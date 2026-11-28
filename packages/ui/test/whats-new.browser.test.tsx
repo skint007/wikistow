@@ -1,10 +1,12 @@
 import { act, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vite-plus/test';
-import { userEvent } from 'vite-plus/test/browser/context';
+import { page, userEvent } from 'vite-plus/test/browser/context';
 import changelog from '../../../CHANGELOG.md?raw';
 import { parseChangelog } from '../src/whats-new/changelog.ts';
 import { highlightParts, matchingHighlights, searchWords } from '../src/whats-new/search.ts';
+// As the app lays it out, so the list is as tall as it would be.
+import '../src/styles/app.css';
 
 // What's new goes to any release from one field (#757), however many
 // releases there are: by mouse, by the arrows, or by Enter on what's typed;
@@ -143,27 +145,88 @@ it('leaves Enter that ends composing text to the text', async () => {
   }
 });
 
-it('scrolls only the list to the option the arrows reach, not the page', async () => {
-  // The field near the bottom of a short window, its list running past it.
+/** The list and where it is, and whether it is in the window, clear of the field. */
+function boxes() {
+  const list = document.querySelector<HTMLElement>('[role=listbox]')!;
+  const at = list.getBoundingClientRect();
+  const box = field().getBoundingClientRect();
+  const clear = at.bottom < box.top || at.top > box.bottom;
+  return { list, at, field: box, fits: clear && at.top >= 0 && at.bottom <= window.innerHeight };
+}
+
+it('fits the list in a short window, so the option the arrows reach shows', async () => {
+  // A phone held sideways (#759).
+  await page.viewport(390, 320);
+  onTestFinished(() => page.viewport(414, 896));
+  const scroller = document.scrollingElement!;
+  const before = { scroll: scroller.scrollTop, field: field().getBoundingClientRect().top };
+  await act(() => userEvent.click(field()));
+  await act(() => userEvent.keyboard('{ArrowDown}'.repeat(10)));
+  const reached = document.getElementById(field().getAttribute('aria-activedescendant')!)!;
+  expect(reached).toBe(options()[9]);
+  const shown = reached.getBoundingClientRect();
+  expect(shown.top).toBeGreaterThanOrEqual(0);
+  expect(shown.bottom).toBeLessThanOrEqual(window.innerHeight);
+  // The list is in the window, and only it scrolled.
+  const { list, at, fits } = boxes();
+  expect(fits).toBe(true);
+  expect(at.height).toBeGreaterThan(shown.height * 2);
+  expect(list.scrollTop).toBeGreaterThan(0);
+  expect(scroller.scrollTop).toBe(before.scroll);
+  expect(field().getBoundingClientRect().top).toBe(before.field);
+});
+
+it('opens the list over the field near the bottom of the window, scrolling only it', async () => {
+  // The field near the bottom of the window, with more room over it.
   const top = field().getBoundingClientRect().top;
   document.body.style.paddingTop = `${Math.max(0, window.innerHeight - 60 - top)}px`;
   onTestFinished(() => void (document.body.style.paddingTop = ''));
   await act(() => userEvent.click(field()));
-  // As the app's styles make it: a list shorter than its options.
-  const list = document.querySelector<HTMLElement>('[role=listbox]')!;
-  Object.assign(list.style, { maxHeight: '100px', overflowY: 'auto' });
-  const page = document.scrollingElement!;
-  const before = page.scrollTop;
+  const { list, at, field: box } = boxes();
+  expect(at.bottom).toBeLessThan(box.top);
+  expect(at.top).toBeGreaterThanOrEqual(0);
+  // No taller than 16rem, room or not.
+  expect(at.height).toBeLessThanOrEqual(256);
+  const scroller = document.scrollingElement!;
+  const before = scroller.scrollTop;
   await act(() => userEvent.keyboard('{ArrowDown}'.repeat(10)));
   expect(list.scrollTop).toBeGreaterThan(0);
-  const at = options()[9]!.getBoundingClientRect();
-  const box = list.getBoundingClientRect();
-  expect(at.top).toBeGreaterThanOrEqual(box.top - 1);
-  expect(at.bottom).toBeLessThanOrEqual(box.bottom + 1);
-  expect(page.scrollTop).toBe(before);
+  const shown = options()[9]!.getBoundingClientRect();
+  expect(shown.top).toBeGreaterThanOrEqual(at.top - 1);
+  expect(shown.bottom).toBeLessThanOrEqual(at.bottom + 1);
+  expect(scroller.scrollTop).toBe(before);
   // And back up to the first.
   await act(() => userEvent.keyboard('{ArrowUp}'.repeat(9)));
   expect(list.scrollTop).toBe(0);
+});
+
+it('fits the list again when the window shrinks with it open', async () => {
+  onTestFinished(() => page.viewport(414, 896));
+  await act(() => userEvent.click(field()));
+  expect(boxes().at.height).toBe(256);
+  // As a phone's keyboard opening, or the window made shorter.
+  await page.viewport(414, 300);
+  await expect.poll(() => boxes().fits).toBe(true);
+  expect(boxes().at.height).toBeGreaterThan(50);
+});
+
+it('keeps the list inside a box that scrolls, as a page is, and clear of a bar over it', async () => {
+  // As a page's card: a scrolling box, with its toolbar over the top.
+  const card = document.querySelector<HTMLElement>('[data-region=whats-new]')!.parentElement!;
+  Object.assign(card.style, { height: '360px', overflowY: 'auto', marginTop: '100px' });
+  const bar = document.createElement('div');
+  bar.dataset['region'] = 'page.toolbar';
+  Object.assign(bar.style, { position: 'fixed', top: '100px', height: '150px', width: '100%' });
+  document.body.append(bar);
+  onTestFinished(() => bar.remove());
+  // The field near the card's bottom, so the list goes over it.
+  card.style.paddingTop = `${card.getBoundingClientRect().bottom - field().getBoundingClientRect().bottom - 40}px`;
+  await act(() => userEvent.click(field()));
+  const { at, field: box } = boxes();
+  expect(at.bottom).toBeLessThan(box.top);
+  // All of it, the count too, under the bar.
+  expect(document.querySelector('[role=status]')!.getBoundingClientRect().top).toBeGreaterThan(250);
+  expect(at.height).toBeGreaterThan(50);
 });
 
 // The longest word of a highlight in an older release, and that release.
