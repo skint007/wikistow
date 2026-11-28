@@ -171,7 +171,7 @@ function Setting({
 /**
  * A text or number field, saved on blur or Enter when it changed and fits,
  * and as it goes, such as when its dialog closes, if what was typed wasn't
- * sent yet.
+ * sent yet. Numbers compare by value: `05` is 5.
  */
 function TypedSetting({
   id,
@@ -189,48 +189,56 @@ function TypedSetting({
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [text, setText] = useState(shown);
   const [wrong, setWrong] = useState(false);
-  // What was last sent and not refused, so it isn't sent again, by a blur
-  // after Enter or by going, before it comes back as `shown`.
-  const sent = useRef<string | null>(null);
+  // What was last sent and not refused, until it comes back as `shown`:
+  // while it is on its way, what is typed is an edit only if it differs
+  // from it, so it isn't sent again by a blur after Enter or by going, and
+  // the value stored is sent if typed back.
+  const sent = useRef<{ text: string } | null>(null);
   const was = useRef(shown);
   const number = field.type === 'number';
   /** Whether two texts give the same value: `7.0` is 7. */
   const same = (one: string, other: string) =>
-    number ? one.trim() !== '' && Number(one) === Number(other) : one === other;
+    one === other ||
+    (number && one.trim() !== '' && other.trim() !== '' && Number(one) === Number(other));
   // A new value, from here or elsewhere, replaces what is typed only if
-  // nothing was typed since the value before, or it is what was typed: an
-  // earlier save landing after the dialog closed and opened again leaves
-  // what was typed since, and what was sent for it.
+  // nothing was typed since the value before, or since what was sent, or
+  // it is what was typed: an earlier save landing after the dialog closed
+  // and opened again leaves what was typed since. While a newer save is on
+  // its way, an earlier one landing leaves what is typed too.
   useEffect(() => {
     if (was.current === shown) return;
-    const untouched = was.current;
-    setText((typed) => (typed === untouched || same(typed, shown) ? shown : typed));
+    const before = sent.current?.text ?? was.current;
     was.current = shown;
-    if (sent.current !== null && same(sent.current, shown)) sent.current = null;
+    if (sent.current) {
+      if (!same(sent.current.text, shown)) return;
+      sent.current = null;
+    }
+    setText((typed) => (same(typed, before) || same(typed, shown) ? shown : typed));
   }, [shown]);
   const commit = () => {
-    if (text === shown) return setWrong(false);
-    if (text === sent.current) return;
+    const before = sent.current?.text ?? shown;
+    if (same(text, before)) {
+      setWrong(false);
+      // Typed in another form, it shows as it was.
+      return setText(before);
+    }
     const next = number ? Number(text) : text;
     const fits = (!number || text.trim() !== '') && settingFits(field, next);
     setWrong(!fits);
     if (!fits) return;
-    sent.current = text;
-    void onSave(next).then((saved) => {
-      // Refused, it can be sent again.
-      if (!saved && sent.current === text) sent.current = null;
+    const mine = { text };
+    sent.current = mine;
+    // Refused, it can be sent again. Saved, it's no longer on its way, as
+    // `shown` may not change: the value stored typed back, say.
+    void onSave(next).then(() => {
+      if (sent.current === mine) sent.current = null;
     });
   };
   // Going, it commits what was typed unless that was sent: a browser may
   // blur a field it takes away, as Chromium does, or may not, as Firefox.
-  const latest = useRef({ commit, text });
-  latest.current = { commit, text };
-  useEffect(
-    () => () => {
-      if (latest.current.text !== sent.current) latest.current.commit();
-    },
-    [],
-  );
+  const latest = useRef(commit);
+  latest.current = commit;
+  useEffect(() => () => latest.current(), []);
   const range =
     field.type === 'number' && (field.min !== undefined || field.max !== undefined)
       ? [

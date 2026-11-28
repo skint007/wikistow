@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### App
+
+- A plugin's text and number settings compare what is typed by value, and with the value on its way while a save is: the value stored, typed back while another save is on its way, is saved, so it is the last value, and a number typed in another form, such as `05` for 5, shows as stored once committed and follows the plugin's later changes. (#761)
+
 ## 0.32.0 - 2026-11-28
 
 ### Highlights
