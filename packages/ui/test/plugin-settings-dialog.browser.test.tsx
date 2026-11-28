@@ -348,7 +348,10 @@ it('sends the value stored, typed back while another save is on its way', async 
   await act(() => userEvent.fill(field('Greeting'), 'Hello'));
   await act(() => userEvent.keyboard('{Escape}'));
   expect(dialog()).toBeNull();
-  expect(calls.map(({ change }) => change)).toEqual([{ greeting: 'Changed' }, { greeting: 'Hello' }]);
+  expect(calls.map(({ change }) => change)).toEqual([
+    { greeting: 'Changed' },
+    { greeting: 'Hello' },
+  ]);
   await act(() => calls[0]!.land());
   await act(() => calls[1]!.land());
   expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
@@ -414,4 +417,23 @@ it('follows the plugin after the value stored is sent back and an earlier save i
   await act(() => host.settings!.update({ greeting: 'Bye' }));
   expect(field('Greeting').value).toBe('Bye');
   expect(calls).toHaveLength(2);
+});
+
+it('keeps the value stored typed back, not yet committed, as the save before it lands', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Greeting'), 'Changed'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Greeting'), 'Hello'));
+  await act(() => calls[0]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Changed' });
+  expect(field('Greeting').value).toBe('Hello');
+  await act(() => userEvent.keyboard('{Escape}'));
+  expect(calls.map(({ change }) => change)).toEqual([
+    { greeting: 'Changed' },
+    { greeting: 'Hello' },
+  ]);
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
 });

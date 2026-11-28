@@ -189,11 +189,13 @@ function TypedSetting({
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [text, setText] = useState(shown);
   const [wrong, setWrong] = useState(false);
-  // What was last sent and not refused, until it comes back as `shown`:
-  // while it is on its way, what is typed is an edit only if it differs
-  // from it, so it isn't sent again by a blur after Enter or by going, and
-  // the value stored is sent if typed back.
-  const sent = useRef<{ text: string } | null>(null);
+  // What was last sent and not refused, until it comes back as `shown`,
+  // and whether it was saved: while it is on its way, what is typed is an
+  // edit only if it differs from it, so it isn't sent again by a blur after
+  // Enter or by going, and the value stored is sent if typed back. Saved,
+  // it stays until `shown` next changes, as it may not: the value stored
+  // typed back, say.
+  const sent = useRef<{ text: string; saved: boolean } | null>(null);
   const was = useRef(shown);
   const number = field.type === 'number';
   /** Whether two texts give the same value: `7.0` is 7. */
@@ -210,7 +212,7 @@ function TypedSetting({
     const before = sent.current?.text ?? was.current;
     was.current = shown;
     if (sent.current) {
-      if (!same(sent.current.text, shown)) return;
+      if (!sent.current.saved && !same(sent.current.text, shown)) return;
       sent.current = null;
     }
     setText((typed) => (same(typed, before) || same(typed, shown) ? shown : typed));
@@ -226,12 +228,13 @@ function TypedSetting({
     const fits = (!number || text.trim() !== '') && settingFits(field, next);
     setWrong(!fits);
     if (!fits) return;
-    const mine = { text };
+    const mine = { text, saved: false };
     sent.current = mine;
-    // Refused, it can be sent again. Saved, it's no longer on its way, as
-    // `shown` may not change: the value stored typed back, say.
-    void onSave(next).then(() => {
-      if (sent.current === mine) sent.current = null;
+    void onSave(next).then((saved) => {
+      if (sent.current !== mine) return;
+      // Refused, it can be sent again.
+      if (saved) mine.saved = true;
+      else sent.current = null;
     });
   };
   // Going, it commits what was typed unless that was sent: a browser may
