@@ -437,3 +437,41 @@ it('keeps the value stored typed back, not yet committed, as the save before it 
   await act(() => calls[1]!.land());
   expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
 });
+
+it('goes on showing a send on its way as an earlier save of the same text lands', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  for (const greeting of ['First', 'Second', 'First']) {
+    await act(() => userEvent.fill(field('Greeting'), greeting));
+    await act(() => userEvent.keyboard('{Enter}'));
+  }
+  await act(() => calls[0]!.land());
+  expect(field('Greeting').value).toBe('First');
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Second' });
+  expect(field('Greeting').value).toBe('First');
+  // Enter here sends nothing, as the last First is on its way.
+  await act(() => userEvent.keyboard('{Enter}'));
+  expect(calls).toHaveLength(3);
+  await act(() => calls[2]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'First' });
+  expect(field('Greeting').value).toBe('First');
+});
+
+it('shows a number sent in another form as stored, though the value stored is unchanged', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Speed'), '6'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Speed'), '05'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  expect(calls.map(({ change }) => change)).toEqual([{ speed: 6 }, { speed: 5 }]);
+  await act(async () => calls[0]!.refuse('Offline.'));
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ speed: 5 });
+  expect(field('Speed').value).toBe('5');
+  await act(() => host.settings!.update({ speed: 6 }));
+  expect(field('Speed').value).toBe('6');
+});
