@@ -562,7 +562,10 @@ export async function catalogInfo(
     // Every catalog plugin held, whatever is known of it: what isn't is null.
     plugins: held.map(({ id, authorName, authorLogin, repo }) => ({
       id,
-      author: authorLogin ? { login: authorLogin, name: authorName ?? authorLogin } : null,
+      author:
+        authorName || authorLogin
+          ? { login: authorLogin, name: authorName ?? authorLogin ?? '' }
+          : null,
       repo,
       versions: signed
         .filter((version) => version.pluginId === id)

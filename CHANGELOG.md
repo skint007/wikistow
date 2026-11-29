@@ -8,7 +8,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### Features
 
-- Settings → Plugins lists plugins from the public plugin catalog beside your server’s own, marked Catalog, with their author and a link to their source, and Read me shows a plugin’s README. Installing one says it comes from the catalog and that its author signed it. The library’s search finds plugins by author too.
+- Settings → Plugins lists plugins from the public plugin catalog beside your server’s own, marked Catalog, with their author and a link to their source where the server knows them, and Read me shows a plugin’s README. Installing one says it comes from the catalog and that its author signed it. The library’s search finds plugins by author too.
 
 ### Changes
 

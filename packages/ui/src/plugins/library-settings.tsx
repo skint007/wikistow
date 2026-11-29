@@ -334,6 +334,7 @@ export function Library({
                   key={plugin.id}
                   plugin={plugin}
                   catalog={fromCatalog(plugin.id)}
+                  provenance={catalog ? 'known' : catalogUnknown ? 'unavailable' : 'checking'}
                   installed={approvals.some((approval) => approval.id === plugin.id)}
                   removable={plugin.mine || admin}
                   visibility={onlyMe?.has(plugin.id) ? 'private' : 'shared'}
@@ -416,6 +417,7 @@ export function Library({
 export function LibraryRow({
   plugin,
   catalog,
+  provenance = 'known',
   installed,
   removable,
   visibility,
@@ -427,6 +429,12 @@ export function LibraryRow({
   plugin: LibraryPlugin;
   /** Where it is from the public plugin catalog, its author and repository. */
   catalog: FromCatalog | null;
+  /**
+   * Whether the app knows yet which plugins are the catalog's: until it
+   * does, a plugin not the person's own is neither called an upload nor
+   * offered for removal, whose effect hangs on it.
+   */
+  provenance?: 'known' | 'checking' | 'unavailable';
   installed: boolean;
   removable: boolean;
   /** Known for the caller's own plugins only. */
@@ -460,11 +468,15 @@ export function LibraryRow({
       )}
       <p className="text-sm text-muted-foreground">
         Asks for {ACCESS[manifest.access]}.{' '}
-        {catalog ? null : (
+        {catalog ? null : plugin.mine || provenance === 'known' ? (
           <>
             Uploaded by {plugin.owner.name}
             {plugin.mine && ' (you)'}.
           </>
+        ) : provenance === 'checking' ? (
+          'Checking whether it comes from the public plugin catalog…'
+        ) : (
+          'This server couldn’t say whether it comes from the public plugin catalog.'
         )}
       </p>
       {catalog && <CatalogNote plugin={catalog} />}
@@ -488,7 +500,7 @@ export function LibraryRow({
             Change with the assistant
           </Button>
         )}
-        {removable && (
+        {removable && (plugin.mine || provenance === 'known') && (
           <Button size="sm" variant="outline" onClick={() => onRemove(null)}>
             {catalog ? 'Remove from this server' : 'Remove from library'}
           </Button>
@@ -516,11 +528,13 @@ export function LibraryRow({
                 <span>
                   {version.manifest.version}, {day(version.uploadedAt)}, {size(version.size)}
                 </span>
-                {removable && plugin.versions.length > 1 && (
-                  <Button size="sm" variant="outline" onClick={() => onRemove(version)}>
-                    Remove version
-                  </Button>
-                )}
+                {removable &&
+                  (plugin.mine || provenance === 'known') &&
+                  plugin.versions.length > 1 && (
+                    <Button size="sm" variant="outline" onClick={() => onRemove(version)}>
+                      Remove version
+                    </Button>
+                  )}
               </div>
               <code className="text-xs break-all text-muted-foreground">{version.hash}</code>
             </li>
@@ -663,17 +677,20 @@ export function ConfirmUpload({
 function CatalogNote({ plugin, hash }: { plugin: FromCatalog; hash?: string }) {
   const version = hash ? plugin.versions.find((each) => each.hash === hash) : undefined;
   const signer = version?.signedBy ?? null;
+  const author = plugin.author;
   return (
     <p className="text-sm text-muted-foreground">
-      {plugin.author
-        ? `From the public plugin catalog, by ${plugin.author.name} (@${plugin.author.login}). `
+      {author
+        ? `From the public plugin catalog, by ${author.name}${author.login ? ` (@${author.login})` : ''}. `
         : 'From the public plugin catalog; this server doesn’t know its author. '}
       {hash &&
         (signer
           ? `${signer.name} (@${signer.login}) signed this version, and this server checked its files against that signature before adding it. `
           : 'This server checked its files against its author’s signature before adding it, but didn’t keep who signed it. ')}
-      {plugin.repo && (
+      {plugin.repo ? (
         <BodyLink href={`https://github.com/${plugin.repo}`}>Its source, {plugin.repo}</BodyLink>
+      ) : (
+        'This server doesn’t know where its source is.'
       )}
     </p>
   );

@@ -440,7 +440,7 @@ describe('following the plugin catalog', () => {
     );
   });
 
-  it('fills in what plugins imported before migration 0053 lack, from the catalog last read', async () => {
+  it('fills in a plugin’s author and repository from before migration 0053, but no signer', async () => {
     const host = catalogHost();
     const { hash } = await host.add('from-before', '1.0.0');
     await host.follow();
@@ -455,10 +455,10 @@ describe('following the plugin catalog', () => {
       .where(eq(pluginVersions.hash, hash));
     const read = () =>
       createApiClient({ fetch: ann.browser.fetch }).call(pluginRoutes.catalogInfo, {});
-    // Still the catalog's, with what isn't known said so.
+    // Still the catalog's, with what isn't known said so; its author's name was kept.
     expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({
       id: 'from-before',
-      author: null,
+      author: { login: null, name: 'Ada Lovelace' },
       repo: null,
       versions: [{ hash, signedBy: null }],
     });
@@ -472,11 +472,13 @@ describe('following the plugin catalog', () => {
     for (const statement of migration.split('--> statement-breakpoint')) {
       if (statement.includes('UPDATE')) await t.db.execute(sql.raw(statement));
     }
+    // Its author and repository from the catalog; who signed the version stays
+    // unknown, as the catalog may have handed the plugin on since.
     expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({
       id: 'from-before',
       author: { login: 'ada', name: 'Ada Lovelace' },
       repo: 'ada/from-before',
-      versions: [{ hash, signedBy: { login: 'ada', name: 'Ada Lovelace' } }],
+      versions: [{ hash, signedBy: null }],
     });
   });
 

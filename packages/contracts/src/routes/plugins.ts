@@ -148,7 +148,7 @@ export const CatalogInfo = z.strictObject({
     z.strictObject({
       id: PluginId,
       /** Null where the server doesn't know: a plugin imported before it kept authors. */
-      author: z.strictObject({ login: z.string(), name: z.string() }).nullable(),
+      author: z.strictObject({ login: z.string().nullable(), name: z.string() }).nullable(),
       /** The GitHub repository, as `owner/name`, or null where unknown. */
       repo: z.string().nullable(),
       /**

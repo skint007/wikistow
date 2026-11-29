@@ -143,3 +143,48 @@ it('shows a README nested too deeply as its plain text', async () => {
   await expect.poll(() => box.querySelector('pre')?.textContent).toBe(deep);
   expect(box.querySelector('blockquote')).toBeNull();
 });
+
+it('neither calls a plugin an upload nor offers removing it until it knows where it is from', async () => {
+  const box = document.createElement('div');
+  document.body.append(box);
+  const root = createRoot(box);
+  const plugin: pluginRoutes.LibraryPlugin = {
+    id: 'word-count',
+    owner: { name: 'Ada Lovelace' },
+    mine: false,
+    versions: [version(['wikistow-plugin.json'])],
+  };
+  for (const provenance of ['checking', 'unavailable'] as const) {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ul>
+            <LibraryRow
+              plugin={plugin}
+              catalog={null}
+              provenance={provenance}
+              installed={false}
+              removable
+              visibility="shared"
+              onInstall={() => {}}
+              onChange={null}
+              onRemove={() => {}}
+              onVisibility={async () => {}}
+            />
+          </ul>
+        </QueryClientProvider>,
+      ),
+    );
+    expect(box.textContent).not.toContain('Uploaded by');
+    expect(box.textContent).not.toContain('Remove');
+    expect(box.textContent).toContain(
+      provenance === 'checking'
+        ? 'Checking whether it comes from the public plugin catalog…'
+        : 'This server couldn’t say whether it comes from the public plugin catalog.',
+    );
+  }
+  unmounts.push(() => {
+    root.unmount();
+    box.remove();
+  });
+});
