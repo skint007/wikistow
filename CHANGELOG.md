@@ -8,7 +8,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### CLI
 
-- Commands for a plugin's author and the public plugin catalog (#780), which need no enrolling: `plugin key` makes and shows your plugin signing key, kept in the CLI's directory; `plugin pack FOLDER` turns a built plugin's folder, such as the workshop's Export…, into the bundle a release attaches, with its signed entry for the catalog; `plugin sign ID HASH` signs a version again after a new key; and `plugin catalog DIR` checks the catalog as its CI will, with `--base` to say what needs a maintainer and `--download` to check each new version's files.
+- Commands for a plugin's author and the public plugin catalog (#780), which need no enrolling: `plugin key` makes and shows your plugin signing key, kept in the CLI's directory; `plugin pack FOLDER` turns a built plugin's folder, such as the workshop's Export…, into the bundle a release attaches, with its signed entry for the catalog; `plugin sign ID HASH` signs a version again after a new key; and `plugin catalog DIR` checks the catalog as its CI will, with `--base` to say what needs a maintainer and `--download` to check each new version's files. (#783)
 
 #### Development
 
