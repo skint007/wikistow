@@ -103,9 +103,10 @@ export function pluginKey(io: Io, out: Printer, { name }: { name: string | null 
   }
   // Printed only once its name is on disk, whichever run made it: after a
   // power cut, a key printed is still the key. The CLI's folder is the
-  // person's own, so it can always be flushed; the one above it may be
-  // one they can enter but not read, so it is flushed where it can be, as
-  // for the CLI's other files (writePrivateFile).
+  // person's own, so it can always be flushed, as writePrivateFile flushes
+  // it for the CLI's other files. The one above it, which holds the CLI's
+  // folder's own name, may be one they can enter but not read, so it is
+  // flushed only where it can be.
   const dir = configDir(io.env);
   syncDir(dir, { strict: true });
   syncDir(dirname(dir));
