@@ -139,7 +139,8 @@ export function createApiClient({
     });
     const { json, defective } = await readJson(res);
     // Given up on while its answer was read: no status of it counts.
-    if (signal?.aborted) throw new ApiError(res.status, 'network', 'The request was given up');
+    // Status 0, as no answer: the headers' status mustn't be taken for one.
+    if (signal?.aborted) throw new ApiError(0, 'network', 'The request was given up');
     if (!res.ok) throw toError(res, json);
     const parsed = route.response.safeParse(json);
     if (defective || !parsed.success)

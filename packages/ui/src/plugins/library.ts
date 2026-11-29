@@ -67,11 +67,17 @@ export const privatePluginsQuery = queryOptions({
  * authors, repositories, pulls and conflicts. A server from before it has
  * no such route; it reads as none.
  */
+/** How long reading the catalog details may take, their body included. */
+export const CATALOG_READ_MS = 15_000;
+
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
-  // No cancelling signal here: a query cancelled as the page goes would read
-  // as the server gone (connection.lost) while it waits for an answer.
-  queryFn: () => readCatalogInfo(),
+  // Not TanStack's signal, which cancels as the page goes and would read as
+  // the server gone (connection.lost) while it waits for an answer. A
+  // deadline longer than the API's wait for headers instead, which gives up
+  // only on an answer that began and stalled, so the query never stays
+  // pending for the next visit.
+  queryFn: () => readCatalogInfo(AbortSignal.timeout(CATALOG_READ_MS)),
 });
 
 /**

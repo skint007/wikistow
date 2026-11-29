@@ -26,6 +26,7 @@ import { useNewDraft } from '../workshop/drafts';
 import { ChooseFolder, folderFiles } from './choose-folder';
 import { DEVICE_LABELS, DeviceTags, useDevice, Warning, worksOn } from './devices';
 import {
+  CATALOG_READ_MS,
   catalogQuery,
   LIBRARY_KEY,
   readCatalogInfo,
@@ -75,9 +76,6 @@ type Removal = {
 
 /** A library plugin from the public plugin catalog: its author and repository. */
 type FromCatalog = pluginRoutes.CatalogInfo['plugins'][number];
-
-/** How long Remove waits to learn whether a plugin is the catalog's. */
-const REMOVAL_CHECK_MS = 15_000;
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -176,7 +174,7 @@ export function Library({
       // Aborting gives the request up, body and connection with it. Longer
       // than the API's own wait for an answer to start (READ_MS), so this
       // only ever gives up on one that began and stalled.
-      const fresh = await readCatalogInfo(AbortSignal.timeout(REMOVAL_CHECK_MS));
+      const fresh = await readCatalogInfo(AbortSignal.timeout(CATALOG_READ_MS));
       if (attempt !== removalAttempt.current) {
         // Moved on from: nothing opens, and another may start.
         release();
