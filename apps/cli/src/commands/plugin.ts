@@ -101,11 +101,14 @@ export function pluginKey(io: Io, out: Printer, { name }: { name: string | null 
     made = publishNew(path, bytes, 0o600, { inPlace: false }) === 'made';
     key = made ? { ...pair, path } : requireAuthorKey(io);
   }
-  // Printed only once its name, and its folder's, are on disk, whichever
-  // run made it: after a power cut, a key printed is still the key.
+  // Printed only once its name is on disk, whichever run made it: after a
+  // power cut, a key printed is still the key. The CLI's folder is the
+  // person's own, so it can always be flushed; the one above it may be
+  // one they can enter but not read, so it is flushed where it can be, as
+  // for the CLI's other files (writePrivateFile).
   const dir = configDir(io.env);
   syncDir(dir, { strict: true });
-  syncDir(dirname(dir), { strict: true });
+  syncDir(dirname(dir));
   const author = { name: name?.trim() ?? 'Your name', key: key.key };
   out.result({ made, file: key.path, key: key.key, author }, () => {
     out.line(made ? `Made a plugin signing key in ${key.path}.` : `Your key is in ${key.path}.`);

@@ -297,11 +297,13 @@ describe('plugin catalog', () => {
   it('counts every entry against the limit, whatever it is', async () => {
     const { cli } = await author();
     const dir = await catalogRepo({ 'removed.json': '{' });
-    await mkdir(join(dir, 'authors'));
-    await Promise.all(
-      Array.from({ length: 20_000 }, (_, i) => writeFile(join(dir, 'authors', `x${i}.txt`), '')),
-    );
     try {
+      await mkdir(join(dir, 'authors'));
+      // Every write settles before the folder goes, whether or not one fails.
+      const writes = await Promise.allSettled(
+        Array.from({ length: 20_000 }, (_, i) => writeFile(join(dir, 'authors', `x${i}.txt`), '')),
+      );
+      expect(writes.every(({ status }) => status === 'fulfilled')).toBe(true);
       const result = await cli(['plugin', 'catalog', dir]);
       const { problems } = result.json.error;
       expect(problems).toHaveLength(20_001);
