@@ -894,7 +894,7 @@ With --json:
 `,
   'plugin sign': `Usage: ${PROGRAM} plugin sign PLUGIN_ID HASH
 
-Print your signature over version HASH (64 hex digits, as plugins/<id>.json
+Print your signature over version HASH (64 lowercase hex digits, as plugins/<id>.json
 lists it) of PLUGIN_ID, made with your key (plugin key). After a new key,
 sign every version you list again with it and put each signature in place
 of the old one: a maintainer reviews the key change.
@@ -912,13 +912,20 @@ fails with exit 1 and names each problem.
               plugins), and which versions servers would newly download
 --download    with --base, download each of those from its release and
               check it: within the library's limits, of its ID and
-              version, and hashing to its hash. One that fails exits 1
---out FILE    write the catalog.json servers read, never over a file
+              version, and hashing to its hash. Each download has a
+              minute, and all of them 10 minutes; one that fails, or
+              isn't reached in time, exits 1
+--out FILE    write the catalog.json servers read, never over a file,
+              and only once everything asked for passed
+
+Only plain files are read: authors/ and plugins/ hold <name>.json files,
+at most 1 MB each, and the whole catalog at most 64 MB and 20,000 files.
 
 A change that needs a maintainer doesn't fail: review lists why.
 With --json:
   {"plugins":N,"authors":N,"review":["..."],"check":[{"id":"...",
    "version":"...","hash":"...","url":"..."}],"failures":[],"out":"..."}
-A failure's error holds "problems", or the result with its "failures".
+A failure's error holds "problems", every one found, or the result with its
+"failures".
 `,
 } as const satisfies Record<CommandName, string>;

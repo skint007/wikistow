@@ -26,7 +26,7 @@ async function builtPlugin(version = '1.0.0', id = 'word-count') {
 async function author() {
   const { home } = await privateDir();
   const cli = async (argv: string[], deps: Partial<Deps> = {}) => {
-    const fake = fakeIo({ env: { HOME: home } });
+    const fake = fakeIo({ env: { HOME: home, APPDATA: join(home, 'AppData') } });
     const status = await run([...argv, '--json'], fake.io, deps);
     return { status, json: JSON.parse(fake.written.stdout || 'null'), stderr: fake.written.stderr };
   };
@@ -39,9 +39,13 @@ describe('plugin key', () => {
     const first = await cli(['plugin', 'key', '--name', '  Ada  ']);
     expect(first.status).toBe(EXIT.ok);
     expect(first.json).toMatchObject({ made: true, author: { name: 'Ada' } });
-    const file = join(home, '.config', 'wikistow', 'plugin-author-key.json');
-    expect(first.json.file).toBe(file);
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    const file = first.json.file;
+    expect(file).toBe(
+      process.platform === 'win32'
+        ? join(home, 'AppData', 'wikistow', 'plugin-author-key.json')
+        : join(home, '.config', 'wikistow', 'plugin-author-key.json'),
+    );
+    if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
     const again = await cli(['plugin', 'key']);
     expect(again.json).toMatchObject({ made: false, key: first.json.key });
     expect(again.json.author).toEqual({ name: 'Your name', key: first.json.key });
@@ -50,8 +54,8 @@ describe('plugin key', () => {
   it('refuses a name too long, and a damaged key file', async () => {
     const { home, cli } = await author();
     expect((await cli(['plugin', 'key', '--name', 'x'.repeat(81)])).status).toBe(EXIT.usage);
-    await cli(['plugin', 'key']);
-    const file = join(home, '.config', 'wikistow', 'plugin-author-key.json');
+    const { file } = (await cli(['plugin', 'key'])).json;
+    void home;
     const kept = JSON.parse(await readFile(file, 'utf8'));
     await writeFile(file, JSON.stringify({ ...kept, key: 'A'.repeat(43) }));
     const damaged = await cli(['plugin', 'key']);
@@ -127,7 +131,9 @@ async function catalogRepo(files: Record<string, unknown>) {
   const dir = await mkdtemp(join(tmpdir(), 'wikistow-catalog-'));
   for (const [path, value] of Object.entries(files)) {
     await mkdir(join(dir, path, '..'), { recursive: true });
-    await writeFile(join(dir, path), typeof value === 'string' ? value : JSON.stringify(value));
+    const contents =
+      typeof value === 'string' || value instanceof Uint8Array ? value : JSON.stringify(value);
+    await writeFile(join(dir, path), contents);
   }
   return dir;
 }
@@ -220,22 +226,76 @@ describe('plugin catalog', () => {
     expect(missing.json.error.failures[0].problem).toBe('Downloading it answered 404.');
   });
 
-  it('fails with every problem named, and refuses links in the repository', async () => {
+  it('fails with every problem named, files it won’t read included', async () => {
     const { cli, files } = await listed();
-    const broken = await catalogRepo({ ...files, 'authors/ada.json': '{' });
+    const broken = await catalogRepo({
+      ...files,
+      'authors/ada.json': '{',
+      'authors/notes.txt': 'not read',
+      'authors/odd\nname.json': '{}',
+      'plugins/nested/x.json': '{}',
+      'removed.json': new Uint8Array([0x7b, 0xff, 0x7d]),
+    });
+    await symlink('/etc/hostname', join(broken, 'authors', 'bob.json'));
     const result = await cli(['plugin', 'catalog', broken]);
     expect(result.status).toBe(EXIT.failed);
     expect(result.json.error.problems).toEqual([
+      'authors/bob.json isn’t a plain file.',
+      'authors/"notes.txt": only <name>.json files belong here.',
+      'authors/"odd\\nname.json": only <name>.json files belong here.',
+      'plugins/"nested": only <name>.json files belong here.',
+      'removed.json isn’t UTF-8 text.',
       'authors/ada.json isn’t JSON.',
       'plugins/word-count.json: no authors/ada.json names its author.',
     ]);
-    const linked = await catalogRepo(files);
-    await symlink('/etc/hostname', join(linked, 'authors', 'bob.json'));
-    expect((await cli(['plugin', 'catalog', linked])).json.error.message).toBe(
-      'authors/bob.json isn’t a plain file',
-    );
-    expect((await cli(['plugin', 'catalog', linked, '--download'])).status).toBe(EXIT.usage);
+    expect((await cli(['plugin', 'catalog', broken, '--download'])).status).toBe(EXIT.usage);
     const ok = await cli(['plugin', 'catalog', await catalogRepo(files)]);
     expect(ok.json).toEqual({ plugins: 1, authors: 1 });
+  });
+
+  it('checks every new version, writing catalog.json only when all pass', async () => {
+    const { cli, files, entry } = await listed();
+    const base = await catalogRepo(files);
+    const out = await mkdtemp(join(tmpdir(), 'wikistow-out-'));
+    const later = (await cli(['plugin', 'pack', await builtPlugin('1.1.0'), '--out', out])).json;
+    const last = (await cli(['plugin', 'pack', await builtPlugin('1.2.0'), '--out', out])).json;
+    const dir = await catalogRepo({
+      ...files,
+      'plugins/word-count.json': {
+        ...files['plugins/word-count.json'],
+        versions: [entry, later.entry, last.entry],
+      },
+    });
+    const served = new Map([
+      [later.entry.version, null],
+      [last.entry.version, await readFile(last.file)],
+    ]);
+    const asked: string[] = [];
+    const fetchFiles: Deps['fetchFiles'] = async (url) => {
+      asked.push(url);
+      const body = served.get(/download\/([^/]+)\//.exec(url)?.[1] ?? '');
+      return body ? new Response(body) : new Response('Unavailable', { status: 503 });
+    };
+    const outFile = join(out, 'catalog.json');
+    const failed = await cli(
+      ['plugin', 'catalog', dir, '--base', base, '--download', '--out', outFile],
+      { fetchFiles },
+    );
+    expect(failed.status).toBe(EXIT.failed);
+    // The first fails, and the next is still checked.
+    expect(asked.map((url) => /download\/([^/]+)\//.exec(url)?.[1])).toEqual(['1.1.0', '1.2.0']);
+    expect(failed.json.error.failures).toEqual([
+      expect.objectContaining({ version: '1.1.0', problem: 'Downloading it answered 503.' }),
+    ]);
+    expect(failed.json.error.out).toBeUndefined();
+    await expect(stat(outFile)).rejects.toThrow();
+    // Once it is there, the same run passes and writes it.
+    served.set(later.entry.version, await readFile(later.file));
+    const passed = await cli(
+      ['plugin', 'catalog', dir, '--base', base, '--download', '--out', outFile],
+      { fetchFiles },
+    );
+    expect(passed.json).toMatchObject({ review: [], failures: [], out: outFile });
+    expect((await stat(outFile)).isFile()).toBe(true);
   });
 });

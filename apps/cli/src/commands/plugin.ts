@@ -23,7 +23,13 @@ import { closeSync, lstatSync, openSync, readdirSync, readFileSync, writeSync } 
 import { join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { CliError } from '../exit.ts';
-import { configDir, ensurePrivateDir, readPrivateFile, writePrivateFile } from '../files.ts';
+import {
+  configDir,
+  ensurePrivateDir,
+  readPrivateFile,
+  withFileLock,
+  writePrivateFile,
+} from '../files.ts';
 import type { Io, Printer } from '../io.ts';
 import { PROGRAM } from '../program.ts';
 
@@ -76,17 +82,19 @@ export function pluginKey(io: Io, out: Printer, { name }: { name: string | null 
   if (name !== null && (name.trim() === '' || name.trim().length > 80)) {
     throw new CliError('usage', '--name takes a name of 1 to 80 characters');
   }
-  let key = readAuthorKey(io);
-  const made = key === null;
-  if (!key) {
+  ensurePrivateDir(configDir(io.env));
+  const path = keyPath(io);
+  // Two first runs at once make one key, not one each with the last kept.
+  const { key, made } = withFileLock(`${path}.lock`, () => {
+    const kept = readAuthorKey(io);
+    if (kept) return { key: kept, made: false };
     const pair = makeAuthorKey();
-    const path = keyPath(io);
     writePrivateFile(
       path,
       new TextEncoder().encode(`${JSON.stringify({ format: 1, ...pair }, null, 2)}\n`),
     );
-    key = { ...pair, path };
-  }
+    return { key: { ...pair, path }, made: true };
+  });
   const author = { name: name?.trim() ?? 'Your name', key: key.key };
   out.result({ made, file: key.path, key: key.key, author }, () => {
     out.line(made ? `Made a plugin signing key in ${key.path}.` : `Your key is in ${key.path}.`);
@@ -249,23 +257,53 @@ export function pluginSign(io: Io, out: Printer, { id, hash }: { id: string; has
   out.result({ id, hash, signature }, () => out.line(signature));
 }
 
-/** The most bytes a catalog's source file may be, and how many it may have. */
+/** The most a catalog's source file may be, all of them together, and how many entries it may have. */
 const MAX_SOURCE_BYTES = 1024 * 1024;
-const MAX_SOURCES = 100_000;
+const MAX_SOURCES_BYTES = 64 * 1024 * 1024;
+const MAX_SOURCES = 20_000;
+
+/** A name in `authors/` or `plugins/` that may be read: `buildCatalog` checks the rest. */
+const SOURCE_NAME = /^[a-z0-9][a-z0-9-]{0,63}\.json$/;
 
 /**
- * A catalog repository's files that `buildCatalog` reads: `authors/*.json`,
- * `plugins/*.json` and `removed.json`, as text. Links and anything that
- * isn't a plain file are refused, so nothing outside DIR is read.
+ * A catalog repository's files that `buildCatalog` reads, `authors/*.json`,
+ * `plugins/*.json` and `removed.json`, as text, with every problem found
+ * reading them. Only plain files with names those folders can hold are
+ * read, so nothing outside DIR is, and at most 1 MB each, 64 MB and 20,000
+ * entries in all. A name is shown as JSON when it isn't one of those, so
+ * a strange one can't break a CI log's lines.
  */
-function readCatalogFolder(dir: string): Map<string, string> {
+function readCatalogFolder(dir: string): { files: Map<string, string>; problems: string[] } {
   const files = new Map<string, string>();
-  const read = (path: string, name: string) => {
-    const stats = lstatSync(join(dir, path));
-    if (!stats.isFile()) throw new CliError('usage', `${path} isn’t a plain file`);
-    if (stats.size > MAX_SOURCE_BYTES) throw new CliError('usage', `${path} is over 1 MB`);
-    if (files.size >= MAX_SOURCES) throw new CliError('usage', 'The catalog has too many files');
-    files.set(name, new TextDecoder().decode(readFileSync(join(dir, path))));
+  const problems: string[] = [];
+  let entries = 0;
+  let total = 0;
+  const statOf = (path: string) => {
+    try {
+      return lstatSync(join(dir, path));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      problems.push(`${path} can’t be read.`);
+      return null;
+    }
+  };
+  const read = (path: string) => {
+    const stats = statOf(path);
+    if (!stats) return;
+    if (!stats.isFile()) return void problems.push(`${path} isn’t a plain file.`);
+    if (stats.size > MAX_SOURCE_BYTES) return void problems.push(`${path} is over 1 MB.`);
+    total += stats.size;
+    if (total > MAX_SOURCES_BYTES) {
+      throw new CliError('failed', 'The catalog is over 64 MB', { detail: { problems } });
+    }
+    try {
+      files.set(
+        path,
+        new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(join(dir, path))),
+      );
+    } catch {
+      problems.push(`${path} isn’t UTF-8 text.`);
+    }
   };
   let top;
   try {
@@ -275,28 +313,38 @@ function readCatalogFolder(dir: string): Map<string, string> {
   }
   if (!top.isDirectory()) throw new CliError('usage', `${dir} isn’t a folder`);
   for (const folder of ['authors', 'plugins']) {
-    let stats;
-    try {
-      stats = lstatSync(join(dir, folder));
-    } catch {
+    const stats = statOf(folder);
+    if (!stats) continue;
+    if (!stats.isDirectory()) {
+      problems.push(`${folder} isn’t a folder.`);
       continue;
     }
-    if (!stats.isDirectory()) throw new CliError('usage', `${folder} isn’t a folder`);
     for (const name of readdirSync(join(dir, folder)).sort()) {
-      const stat = lstatSync(join(dir, folder, name));
-      // buildCatalog names anything else in these folders as a problem.
-      if (stat.isDirectory()) files.set(`${folder}/${name}/`, '');
-      else read(join(folder, name), `${folder}/${name}`);
+      entries += 1;
+      if (entries > MAX_SOURCES) {
+        throw new CliError('failed', `The catalog has over ${MAX_SOURCES} entries`, {
+          detail: { problems },
+        });
+      }
+      if (SOURCE_NAME.test(name)) read(`${folder}/${name}`);
+      else problems.push(`${folder}/${JSON.stringify(name)}: only <name>.json files belong here.`);
     }
   }
-  let removed = true;
-  try {
-    lstatSync(join(dir, 'removed.json'));
-  } catch {
-    removed = false;
+  read('removed.json');
+  return { files, problems };
+}
+
+/** The catalog at `dir`, built, or a failure naming every problem. */
+function builtAt(dir: string, what: string) {
+  const read = readCatalogFolder(dir);
+  const built = buildCatalog(read.files);
+  const problems = [...read.problems, ...built.problems];
+  if (!built.catalog || problems.length > 0) {
+    throw new CliError('failed', `${what} has ${problems.length} problem(s)`, {
+      detail: { problems },
+    });
   }
-  if (removed) read('removed.json', 'removed.json');
-  return files;
+  return { catalog: built.catalog, sources: built.sources };
 }
 
 /** Plain https downloads, redirects followed: GitHub sends release files from another host. */
@@ -304,12 +352,13 @@ export type FilesFetch = (url: string, init: RequestInit) => Promise<Response>;
 const fetchFiles: FilesFetch = (url, init) =>
   globalThis.fetch(url, { ...init, redirect: 'follow' });
 
-/** How long one version's download may take. */
+/** How long one version's download may take, and all of them together. */
 const DOWNLOAD_MS = 60_000;
+const DOWNLOADS_MS = 10 * 60_000;
 
 /** A version's bundle, at most `MAX_BUNDLE_BYTES`, or why it couldn't be had. */
-async function download(fetch: FilesFetch, url: string): Promise<Uint8Array> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_MS) });
+async function download(fetch: FilesFetch, url: string, ms: number): Promise<Uint8Array> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(ms) });
   if (!response.ok || !response.body) {
     throw new CatalogFilesError(`Downloading it answered ${response.status}.`);
   }
@@ -354,52 +403,51 @@ export async function pluginCatalog(
   if (args.download && args.base === null) {
     throw new CliError('usage', '--download checks what a change adds, so it goes with --base');
   }
-  const built = buildCatalog(readCatalogFolder(args.dir));
-  if (!built.catalog) {
-    throw new CliError('failed', `The catalog has ${built.problems.length} problem(s)`, {
-      detail: { problems: built.problems },
-    });
-  }
+  const built = builtAt(args.dir, 'The catalog');
   let review: string[] | null = null;
   let check: AddedVersion[] = [];
   if (args.base !== null) {
-    const before = buildCatalog(readCatalogFolder(args.base));
-    if (!before.sources) {
-      throw new CliError('failed', `The base catalog has ${before.problems.length} problem(s)`, {
-        detail: { problems: before.problems },
-      });
-    }
+    const before = builtAt(args.base, 'The base catalog');
     ({ review, check } = catalogReview(before.sources, built.sources));
   }
   const failures: { id: string; version: string; url: string; problem: string }[] = [];
   if (args.download) {
+    const until = Date.now() + DOWNLOADS_MS;
     for (const version of check) {
-      try {
-        const files = readCatalogBundle(await download(fetch, version.url));
-        await checkCatalogFiles(files, version);
-      } catch (error) {
-        const problem =
-          error instanceof CatalogFilesError
-            ? error.message
-            : `Downloading it failed: ${error instanceof Error ? error.message : String(error)}`;
+      const left = until - Date.now();
+      let problem: string | null = null;
+      if (left <= 0) problem = 'Not checked: the 10 minutes for downloads ran out.';
+      else {
+        try {
+          const bytes = await download(fetch, version.url, Math.min(DOWNLOAD_MS, left));
+          await checkCatalogFiles(readCatalogBundle(bytes), version);
+        } catch (error) {
+          problem =
+            error instanceof CatalogFilesError
+              ? error.message
+              : `Downloading it failed: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
+      if (problem !== null) {
         failures.push({ id: version.id, version: version.version, url: version.url, problem });
       }
     }
   }
-  if (args.outFile !== null) writeNew(args.outFile, `${JSON.stringify(built.catalog, null, 2)}\n`);
   const result = {
     plugins: built.catalog.plugins.length,
     authors: Object.keys(built.catalog.authors).length,
     ...(review === null ? {} : { review, check }),
     ...(args.download ? { failures } : {}),
-    ...(args.outFile === null ? {} : { out: args.outFile }),
   };
   if (failures.length > 0) {
     throw new CliError('failed', `${failures.length} version(s) failed their check`, {
       detail: result,
     });
   }
-  out.result(result, () => {
+  // Only once everything asked for passed, so a failed run leaves nothing in the way.
+  if (args.outFile !== null) writeNew(args.outFile, `${JSON.stringify(built.catalog, null, 2)}\n`);
+  const written = { ...result, ...(args.outFile === null ? {} : { out: args.outFile }) };
+  out.result(written, () => {
     out.line(`${result.plugins} plugin(s) by ${result.authors} author(s); no problems.`);
     if (review !== null) {
       if (review.length === 0) out.line('It only adds versions: no maintainer needed.');
