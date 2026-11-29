@@ -13,6 +13,7 @@ import {
 import { checkPlugin } from '@wikistow/plugin-sdk/files';
 import { trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { ApiError } from '@wikistow/client/api';
 import { api } from '../api';
 import { vaultStore, type VaultState } from '../vault/store';
 import { tabSafeMode } from './safe-mode';
@@ -69,13 +70,12 @@ export const privatePluginsQuery = queryOptions({
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
   queryFn: async (): Promise<pluginRoutes.CatalogInfo> =>
-    api.call(pluginRoutes.catalogInfo).catch(() => ({
-      following: false,
-      fetchedAt: null,
-      plugins: [],
-      pulled: [],
-      conflicts: [],
-    })),
+    api.call(pluginRoutes.catalogInfo).catch((error: unknown) => {
+      // Only a server that has no such route reads as none; any other
+      // failure keeps what was read before.
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+      return { following: false, fetchedAt: null, plugins: [], pulled: [], conflicts: [] };
+    }),
 });
 
 export type LibraryPlugin = pluginRoutes.LibraryPlugin;

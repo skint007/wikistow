@@ -228,6 +228,11 @@ export function Library({
                       : 'A development folder loaded in this tab replaces it here, until you remove that one.'}
                   </p>
                 )}
+                {pulledWhy(approval.id, approval.hash) && (
+                  <p className="text-sm">
+                    The plugin catalog pulled this version: {pulledWhy(approval.id, approval.hash)}
+                  </p>
+                )}
                 {update && (
                   <p className="text-sm">Version {update.manifest.version} is in the library.</p>
                 )}
@@ -357,7 +362,7 @@ export function Library({
       {newDraft.dialog}
       <Approval candidate={request} onDone={() => setRequest(null)} onApprove={approve}>
         {request && fromCatalog(request.id) && (
-          <CatalogNote plugin={fromCatalog(request.id) as FromCatalog} signed />
+          <CatalogNote plugin={fromCatalog(request.id) as FromCatalog} hash={request.hash} />
         )}
       </Approval>
       <ConfirmUpload
@@ -638,17 +643,19 @@ export function ConfirmUpload({
 
 /**
  * Where a library plugin from the public plugin catalog comes from: its
- * author, by name and GitHub login, and its repository; with `signed`, in
- * the approval dialog, that its author signed the version.
+ * author, by name and GitHub login, and its repository; with `hash`, in
+ * the approval dialog, who signed that version, if the server says, since
+ * a plugin's author can change after a version was signed.
  */
-function CatalogNote({ plugin, signed = false }: { plugin: FromCatalog; signed?: boolean }) {
+function CatalogNote({ plugin, hash }: { plugin: FromCatalog; hash?: string }) {
   const repo = `https://github.com/${plugin.repo}`;
+  const signer = hash ? plugin.versions.find((version) => version.hash === hash)?.signedBy : null;
   return (
     <p className="text-sm text-muted-foreground">
       From the public plugin catalog, by {plugin.author.name} (@{plugin.author.login}).{' '}
-      {signed &&
-        'Its author signed this version, and this server checked its files against that signature before adding it. '}
-      <BodyLink href={repo}>Its source</BodyLink>
+      {signer &&
+        `${signer.name} (@${signer.login}) signed this version, and this server checked its files against that signature before adding it. `}
+      <BodyLink href={repo}>Its source, {plugin.repo}</BodyLink>
     </p>
   );
 }

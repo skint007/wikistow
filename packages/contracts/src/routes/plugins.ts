@@ -133,9 +133,10 @@ export const privatePlugins = {
 
 /**
  * What the library's plugins from the public plugin catalog (#780) are:
- * each one's author and repository, as the catalog this server last
- * followed says, what it pulled and why, and the catalog IDs this server's
- * own library had first, which it doesn't follow. `following` is false
+ * each one's author and repository as the catalog last listed them, and who
+ * signed each version the server imported, what the catalog pulled and
+ * why, and, for administrators, the catalog IDs this server's own library
+ * had first, which it doesn't follow (empty for anyone else). `following` is false
  * where the server's `PLUGIN_CATALOG` is off; what it followed before
  * stays listed.
  */
@@ -149,6 +150,13 @@ export const CatalogInfo = z.strictObject({
       author: z.strictObject({ login: z.string(), name: z.string() }),
       /** The GitHub repository, as `owner/name`. */
       repo: z.string(),
+      /** Each version this server imported, and whose key its signature checked against. */
+      versions: z.array(
+        z.strictObject({
+          hash: PluginHash,
+          signedBy: z.strictObject({ login: z.string(), name: z.string() }),
+        }),
+      ),
     }),
   ),
   pulled: z.array(

@@ -368,28 +368,47 @@ describe('following the plugin catalog', () => {
     ).rejects.toThrow(/https/);
   });
 
-  it('says which library plugins are the catalog’s, what it pulled, and its conflicts', async () => {
+  it('says which library plugins are the catalog’s, who signed each version, what it pulled, and its conflicts', async () => {
     expect((await upload(ann, built('mine-first', '1.0.0'))).status).toBe(201);
     const host = catalogHost();
-    await host.add('info-one', '1.0.0');
+    const kept = await host.add('info-one', '1.0.0');
     await host.add('mine-first', '2.0.0');
     const gone = await host.add('info-one', '1.1.0');
     host.catalog.removed.versions.push({ id: 'info-one', hash: gone.hash, reason: 'Broken.' });
+    // A plugin whose only version is pulled: named in removed only.
+    const sole = await host.add('sole-one', '1.0.0');
     await host.follow();
-    const info = await createApiClient({ fetch: ann.browser.fetch }).call(
-      pluginRoutes.catalogInfo,
-      {},
-    );
+    host.catalog.plugins = host.catalog.plugins.filter((p) => p.id !== 'sole-one');
+    host.catalog.removed.versions.push({ id: 'sole-one', hash: sole.hash, reason: 'Pulled.' });
+    await host.follow();
+    const read = (person: Person) =>
+      createApiClient({ fetch: person.browser.fetch }).call(pluginRoutes.catalogInfo, {});
+    const info = await read(ann);
     expect(info.following).toBe(false);
     expect(info.fetchedAt).not.toBeNull();
-    expect(info.plugins).toEqual(
+    expect(info.plugins.find((p) => p.id === 'info-one')).toEqual({
+      id: 'info-one',
+      author: { login: 'ada', name: 'Ada Lovelace' },
+      repo: 'ada/info-one',
+      versions: [{ hash: kept.hash, signedBy: { login: 'ada', name: 'Ada Lovelace' } }],
+    });
+    expect(info.plugins.map((p) => p.id)).not.toContain('mine-first');
+    expect(info.pulled).toEqual(
       expect.arrayContaining([
-        { id: 'info-one', author: { login: 'ada', name: 'Ada Lovelace' }, repo: 'ada/info-one' },
+        { id: 'info-one', hash: gone.hash, reason: 'Broken.' },
+        { id: 'sole-one', hash: sole.hash, reason: 'Pulled.' },
       ]),
     );
-    expect(info.plugins.map((p) => p.id)).not.toContain('mine-first');
-    expect(info.pulled).toEqual([{ id: 'info-one', hash: gone.hash, reason: 'Broken.' }]);
-    expect(info.conflicts).toEqual(['mine-first']);
+    // A member's plugin may be Only me: only administrators see conflicts.
+    expect(info.conflicts).toEqual([]);
+    expect((await read(admin)).conflicts).toEqual(['mine-first']);
+
+    // Once the catalog lists it no more, it is still the catalog's here, as its author left it.
+    host.catalog.plugins = host.catalog.plugins.filter((p) => p.id !== 'info-one');
+    await host.follow();
+    expect((await read(ann)).plugins.find((p) => p.id === 'info-one')?.author.name).toBe(
+      'Ada Lovelace',
+    );
   });
 
   it('serves a version’s README through the API, its own or its source’s', async () => {
@@ -398,6 +417,10 @@ describe('following the plugin catalog', () => {
     files.set('source/README.md', text('# Read one\n\nIt reads.'));
     const { hash } = await host.add('read-one', '1.0.0', ada, files);
     const bare = await host.add('read-one', '1.1.0');
+    const topFiles = built('read-one', '1.2.0');
+    topFiles.set('README.md', text('Top.'));
+    topFiles.set('source/README.md', text('Source.'));
+    const top = await host.add('read-one', '1.2.0', ada, topFiles);
     await host.follow();
     const client = createApiClient({ fetch: ann.browser.fetch });
     expect(
@@ -408,6 +431,12 @@ describe('following the plugin catalog', () => {
         params: { pluginId: 'read-one', hash: bare.hash },
       }),
     ).toEqual({ readme: null, cut: false });
+    // Its own, before its source's.
+    expect(
+      await client.call(pluginRoutes.versionReadme, {
+        params: { pluginId: 'read-one', hash: top.hash },
+      }),
+    ).toEqual({ readme: 'Top.', cut: false });
   });
 
   it('refuses a catalog it can’t read, and one from anywhere but https', async () => {

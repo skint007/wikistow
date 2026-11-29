@@ -58,6 +58,7 @@ async function draw(files: string[], catalog = true) {
                     id: 'word-count',
                     author: { login: 'ada', name: 'Ada Lovelace' },
                     repo: 'ada/word-count',
+                    versions: [],
                   }
                 : null
             }
@@ -80,14 +81,14 @@ async function draw(files: string[], catalog = true) {
   return box;
 }
 
-it('marks a catalog plugin, names its author and source, and removes it from this server only', async () => {
+it('marks a catalog plugin, names its author and source, and offers removing it from this server', async () => {
   const box = await draw(['wikistow-plugin.json', 'ui.js']);
   const row = box.querySelector('li[aria-label="Word count"]');
   expect(row?.textContent).toContain('Catalog');
   expect(row?.textContent).toContain('From the public plugin catalog, by Ada Lovelace (@ada).');
   expect(row?.textContent).not.toContain('Uploaded by');
   const source = [...(row?.querySelectorAll('a') ?? [])].find(
-    (a) => a.textContent === 'Its source',
+    (a) => a.textContent === 'Its source, ada/word-count',
   );
   expect(source?.getAttribute('href')).toBe('https://github.com/ada/word-count');
   expect(row?.textContent).toContain('Remove from this server');
@@ -109,7 +110,7 @@ it('reads its README when opened, with nothing in it loading', async () => {
     fetched.push(input instanceof Request ? input.url : input.toString());
     return Response.json({
       readme:
-        '# Word count\n\nCounts **words**. ![a cat](https://example.com/cat.png)\n\n<script>alert(1)</script>',
+        '# Word count\n\nCounts **words**. ![a cat](https://example.com/cat.png) [the guide](./guide.md) [site](https://example.com/)\n\n<script>alert(1)</script>',
       cut: false,
     });
   });
@@ -119,9 +120,26 @@ it('reads its README when opened, with nothing in it loading', async () => {
   await act(async () => userEvent.click(summary!));
   await expect.poll(() => box.querySelector('h1')?.textContent).toBe('Word count');
   expect(fetched[0]).toContain(`/api/plugins/word-count/versions/${'a'.repeat(64)}/readme`);
-  expect(box.querySelector('strong')?.textContent).toBe('Word count');
+  const readme = box.querySelector('details > div');
+  expect(readme?.querySelector('strong')?.textContent).toBe('words');
+  // A relative link points into the plugin's repository: words only.
+  const links = [...(readme?.querySelectorAll('a') ?? [])].map((a) => a.textContent);
+  expect(links).toEqual(['site']);
+  expect(readme?.textContent).toContain('the guide');
   expect(box.textContent).toContain('[a cat]');
   expect(box.querySelector('img')).toBeNull();
   expect(box.querySelector('script')).toBeNull();
   expect(box.textContent).toContain('<script>alert(1)</script>');
+});
+
+it('shows a README nested too deeply as its plain text', async () => {
+  const deep = `${'> '.repeat(200)}deep`;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ readme: deep, cut: false }),
+  );
+  const box = await draw(['wikistow-plugin.json', 'README.md']);
+  const summary = [...box.querySelectorAll('summary')].find((s) => s.textContent === 'Read me');
+  await act(async () => userEvent.click(summary!));
+  await expect.poll(() => box.querySelector('pre')?.textContent).toBe(deep);
+  expect(box.querySelector('blockquote')).toBeNull();
 });

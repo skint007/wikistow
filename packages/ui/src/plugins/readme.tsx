@@ -12,6 +12,23 @@ import type { LibraryVersion } from './library';
 export const readmeOf = (version: LibraryVersion) =>
   ['README.md', 'source/README.md'].find((path) => version.files.includes(path)) ?? null;
 
+/** How deep a README's blocks and spans may nest before it shows as plain text. */
+const MAX_DEPTH = 32;
+
+/** Whether `tree` nests deeper than `MAX_DEPTH`, found without recursion. */
+function tooDeep(tree: Root) {
+  const stack: [Nodes, number][] = [[tree, 0]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [node, depth] = next;
+    if (depth > MAX_DEPTH) return true;
+    if ('children' in node) for (const child of node.children) stack.push([child, depth + 1]);
+  }
+  return false;
+}
+
+/** A link with a scheme, or to a place on the same page; anything else, relative to who knows what, is text. */
+const linkable = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#');
+
 /** The tree with wikilinks and raw HTML made the text they are: a README has no pages. */
 function plain(tree: Root): Root {
   const map = (node: RootContent): RootContent => {
@@ -31,8 +48,9 @@ const readTree = (tree: Root) => () => tree;
 const components: Components = {
   // Nothing in a README loads: an image shows as its words.
   img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
+  // A relative link points into the plugin's repository, not this app: its words only.
   a: ({ href, children }) =>
-    href ? <BodyLink href={href}>{children}</BodyLink> : <span>{children}</span>,
+    href && linkable(href) ? <BodyLink href={href}>{children}</BodyLink> : <span>{children}</span>,
 };
 
 /**
@@ -51,12 +69,24 @@ export function Readme({ pluginId, version }: { pluginId: string; version: Libra
       api.call(pluginRoutes.versionReadme, { params: { pluginId, hash: version.hash } }),
   });
   const text = data?.readme;
-  const tree = useMemo(() => (text == null ? null : plain(readComment(text))), [text]);
+  const tree = useMemo(() => {
+    if (text == null) return null;
+    try {
+      const read = readComment(text);
+      return tooDeep(read) ? 'deep' : plain(read);
+    } catch {
+      // Nested past what the reader takes.
+      return 'deep';
+    }
+  }, [text]);
   if (path === null) return null;
   if (error || data?.readme === null) {
     return <p className="text-sm text-muted-foreground">The README couldn’t be read.</p>;
   }
   if (!tree) return <p className="text-sm text-muted-foreground">Reading…</p>;
+  if (tree === 'deep') {
+    return <pre className="overflow-x-auto text-sm whitespace-pre-wrap">{text}</pre>;
+  }
   return (
     <div className="grid gap-2 text-sm break-words [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
       <ReactMarkdown

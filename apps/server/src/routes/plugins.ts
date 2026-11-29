@@ -60,7 +60,8 @@ export function mountPluginRoutes(
 
   routes.account(
     pluginRoutes.catalogInfo,
-    async () => catalogInfo(db, { following: catalogFollowed }),
+    async (_input, { principal }) =>
+      catalogInfo(db, { following: catalogFollowed, admin: principal.role === 'admin' }),
     { rateLimit: FETCH_LIMIT },
   );
 
@@ -120,7 +121,12 @@ export function mountPluginRoutes(
           return { readme: null, cut: false };
         }
         const cut = text.length > pluginRoutes.MAX_README_CHARACTERS;
-        return { readme: cut ? text.slice(0, pluginRoutes.MAX_README_CHARACTERS) : text, cut };
+        if (!cut) return { readme: text, cut };
+        // Cut on a character's boundary, never inside a surrogate pair.
+        let end = pluginRoutes.MAX_README_CHARACTERS;
+        const last = text.charCodeAt(end - 1);
+        if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+        return { readme: text.slice(0, end), cut };
       }
       return { readme: null, cut: false };
     },
