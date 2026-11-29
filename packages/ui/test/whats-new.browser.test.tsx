@@ -335,6 +335,23 @@ it('keeps the count hidden once hiding it lets the rows grow shorter', async () 
   expect(box.querySelectorAll('[role=option]')).toHaveLength(2);
 });
 
+it('draws no part of the list out of the window when the window leaves the field out', async () => {
+  await page.viewport(390, 320);
+  onTestFinished(() => page.viewport(414, 896));
+  await act(() => userEvent.click(field()));
+  await act(() => userEvent.keyboard('{ArrowDown}'.repeat(10)));
+  // Shorter than the field's top: nowhere next to it is in the window.
+  await page.viewport(390, Math.floor(field().getBoundingClientRect().top) - 10);
+  await expect.poll(() => window.innerHeight).toBeLessThan(field().getBoundingClientRect().top);
+  await act(() => userEvent.keyboard('{ArrowDown}'));
+  await expect
+    .poll(() => {
+      const { at } = boxes();
+      return at.height === 0 || (at.top >= 0 && at.bottom <= window.innerHeight);
+    })
+    .toBe(true);
+});
+
 it('opens the list under the field when a bar covers the top of it', async () => {
   await page.viewport(390, 320);
   onTestFinished(() => page.viewport(414, 896));

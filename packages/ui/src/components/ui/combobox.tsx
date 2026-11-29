@@ -72,8 +72,10 @@ function placeFor(
     // A bar over the field, even in part, leaves no room over it.
     if (rect.height > 0 && rect.top < field.top) top = Math.max(top, rect.bottom);
   }
-  const under = Math.max(0, bottom - field.bottom - GAP - MARGIN);
-  const over = Math.max(0, field.top - top - GAP - MARGIN);
+  // Only room the whole list can be in: none on a side of the field the
+  // window leaves out, as the list starts at the field.
+  const under = field.bottom + GAP < top ? 0 : Math.max(0, bottom - field.bottom - GAP - MARGIN);
+  const over = field.top - GAP > bottom ? 0 : Math.max(0, field.top - top - GAP - MARGIN);
   // All of the list, up to its 16rem, with the count and padding around it.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const row = (list?.firstElementChild as HTMLElement | null)?.offsetHeight ?? 2.25 * rem;
@@ -194,7 +196,8 @@ export function Combobox({
     const reached = active >= 0 ? document.getElementById(optionId(active)) : null;
     const row = Math.max(first?.offsetHeight ?? 0, reached?.offsetHeight ?? 0);
     if (!place.tight && place.room < chrome.current + row * 1.5) {
-      setPlace({ ...place, tight: true });
+      // Unless it was placed again meanwhile.
+      setPlace((was) => (was === place ? { ...place, tight: true } : was));
     }
   });
   // The option the arrows reach scrolls into the list's view, and only
