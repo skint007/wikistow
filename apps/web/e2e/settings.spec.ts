@@ -264,6 +264,8 @@ test('on a phone the list of sections is a screen of its own', async ({
 
   await test.step('first the list, with nothing marked and no section beside it', async () => {
     await expect(page).toHaveURL(/\/settings$/);
+    // Off the row the drawer's link was over, for the picture.
+    await page.mouse.move(380, 790);
     await expect(nav.getByRole('link')).toHaveCount(11);
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Account' })).toHaveCount(0);
@@ -276,6 +278,8 @@ test('on a phone the list of sections is a screen of its own', async ({
     await expect(section(page, 'Vault and keys')).toBeVisible();
     await expect(nav).toHaveCount(0);
     await expect(page.getByRole('switch', { name: 'Remember unlock' })).toBeVisible();
+    // The way back names another screen, not this one.
+    await expect(back).not.toHaveAttribute('aria-current', 'page');
     // Nothing is wider than the screen.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,

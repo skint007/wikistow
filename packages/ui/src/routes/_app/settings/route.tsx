@@ -1,4 +1,10 @@
-import { createFileRoute, Link, Outlet, useLocation } from '@tanstack/react-router';
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useChildMatches,
+  useLocation,
+} from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { OneOpen } from '../../../settings/rows';
@@ -21,14 +27,28 @@ export const Route = createFileRoute('/_app/settings')({ component: Settings });
 function Settings() {
   const phone = usePhoneLayout();
   useSettingsPreviewEnds();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const tab = useLocation({
-    select: (location) => (location.search as { tab?: string }).tab,
+  // What the pane shows goes by the route shown, not the address: the
+  // address moves on first, while the next page loads, and until then the
+  // section before is still on the screen.
+  const pathname = useChildMatches({
+    select: (matches) => matches.at(-1)?.pathname ?? '/settings',
+  });
+  const tab = useChildMatches({
+    select: (matches) => (matches.at(-1)?.search as { tab?: string } | undefined)?.tab,
   });
   const section = sectionAt(pathname, tab);
-  // `/settings` itself is the list on a phone, and Account beside it on a computer.
-  const current = section ?? (phone ? null : 'account');
   const alone = phone && section !== null;
+  // The sidebar's mark goes by the address, as each link's own does, so one
+  // entry is marked at a time: the one chosen, as soon as it is. An address
+  // outside Settings is one being left for, and marks nothing new.
+  const address = useLocation({ select: (location) => location.pathname });
+  const addressTab = useLocation({
+    select: (location) => (location.search as { tab?: string }).tab,
+  });
+  const leaving = !/^\/settings(\/|$)/.test(address);
+  const chosen = leaving ? section : sectionAt(address, addressTab);
+  // `/settings` itself is the list on a phone, and Account beside it on a computer.
+  const current = chosen ?? (phone ? null : 'account');
 
   const nav = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -62,6 +82,8 @@ function Settings() {
           {alone && (
             <Link
               to="/settings"
+              // The list is another screen: by its start alone, every section's address is "it".
+              activeOptions={{ exact: true }}
               className="mb-1.5 inline-flex min-h-9 items-center gap-1 rounded-row pr-2.5 pl-1 text-sm font-bold text-subtle-foreground hover:tint active:tint-strong"
             >
               <ChevronLeft className="size-4" strokeWidth={1.75} />

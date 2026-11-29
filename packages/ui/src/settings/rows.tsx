@@ -4,6 +4,7 @@ import {
   Children,
   createContext,
   use,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -178,12 +179,37 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
 export const settingElement = (id: SettingId): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
 
-type Opened = { open: string | null; setOpen: (id: string | null) => void };
+type Opened = {
+  open: string | null;
+  setOpen: (id: string | null) => void;
+  /** What rows keep while Settings stays open (`useKeptInSettings`). */
+  kept: Map<string, unknown>;
+};
 
-const OpenedContext = createContext<Opened>({ open: null, setOpen: () => {} });
+const OpenedContext = createContext<Opened | null>(null);
+const NONE_OPEN: Opened = { open: null, setOpen: () => {}, kept: new Map() };
 
 /** Which row's form is open, to close it or open another's in the same section. */
-export const useOpenedRow = () => use(OpenedContext);
+export const useOpenedRow = () => use(OpenedContext) ?? NONE_OPEN;
+
+/**
+ * State a row keeps for as long as Settings stays open, whichever section
+ * shows: going to another section takes the row off the page, and what
+ * can't be shown again, such as new backup codes, must still be there on
+ * the way back. Leaving Settings drops it. Outside Settings it is plain state.
+ */
+export function useKeptInSettings<T>(key: string, initial: T): [T, (value: T) => void] {
+  const kept = use(OpenedContext)?.kept;
+  const [value, setValue] = useState<T>(() => (kept?.has(key) ? (kept.get(key) as T) : initial));
+  const set = useCallback(
+    (next: T) => {
+      kept?.set(key, next);
+      setValue(next);
+    },
+    [kept, key],
+  );
+  return [value, set];
+}
 
 /**
  * Around the rows whose forms open in place, so only one is open at a time.
@@ -197,9 +223,10 @@ export function OneOpen({ children }: { children: ReactNode }) {
   // Each new address starts afresh from its own hash.
   if (opened.at !== at) setOpened({ at, open: hash });
   const open = opened.at === at ? opened.open : hash;
+  const [kept] = useState(() => new Map<string, unknown>());
   const value = useMemo(
-    () => ({ open, setOpen: (id: string | null) => setOpened({ at, open: id }) }),
-    [open, at],
+    () => ({ open, setOpen: (id: string | null) => setOpened({ at, open: id }), kept }),
+    [open, at, kept],
   );
   return <OpenedContext value={value}>{children}</OpenedContext>;
 }
@@ -227,7 +254,7 @@ export function FormRow({
   offline?: boolean;
   children: ReactNode;
 } & Omit<RowProps, 'id' | 'name' | 'action' | 'info' | 'children' | 'dialog'>) {
-  const { open, setOpen } = use(OpenedContext);
+  const { open, setOpen } = useOpenedRow();
   const needs = useNeedsConnection();
   const { name } = settingOf(id);
   const shown = open === id;

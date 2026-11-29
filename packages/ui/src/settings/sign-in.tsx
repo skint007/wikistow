@@ -21,7 +21,7 @@ import { useReauth } from '../auth/reauth';
 import { desktop } from '../desktop';
 import { errorMessage, unwrap } from '../errors';
 import { useNeedsConnection } from '../shell/availability';
-import { Explanation, FormRow, SettingRow } from './rows';
+import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
 import { settingOf } from './sections';
 
 const NewPassword = z
@@ -108,10 +108,11 @@ type Setup = { uri: string; backupCodes: string[] };
 export function TwoFactor() {
   const { data: session } = authClient.useSession();
   const enabled = session?.user.twoFactorEnabled === true;
-  // Kept here, so a setup under way and new backup codes show again if the
-  // flow is closed before they're finished or saved.
-  const [setup, setSetup] = useState<Setup | null>(null);
-  const [codes, setCodes] = useState<string[] | null>(null);
+  // Kept for as long as Settings is open, so a setup under way and new
+  // backup codes show again if the flow is closed, or another section
+  // opened, before they're finished or saved.
+  const [setup, setSetup] = useKeptInSettings<Setup | null>('two-factor-setup', null);
+  const [codes, setCodes] = useKeptInSettings<string[] | null>('two-factor-codes', null);
   return (
     <FormRow
       id="two-factor"

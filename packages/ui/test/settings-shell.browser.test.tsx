@@ -8,6 +8,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
 } from '@tanstack/react-router';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,7 +16,13 @@ import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { catalogQuery, libraryQuery } from '../src/plugins/library.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
-import { FormRow, OneOpen, SettingRow, SettingsCard } from '../src/settings/rows.tsx';
+import {
+  FormRow,
+  OneOpen,
+  SettingRow,
+  SettingsCard,
+  useKeptInSettings,
+} from '../src/settings/rows.tsx';
 import { sectionAt } from '../src/settings/sections.ts';
 import { SettingsNav } from '../src/settings/settings-nav.tsx';
 import { openVault } from './page-view.ts';
@@ -284,4 +291,28 @@ it('heads rows kept on this device, names each from the list, and keeps the rest
   );
   await userEvent.click(about);
   expect(row.textContent).not.toContain('Typing is saved first.');
+});
+
+/** A row holding what can't be shown again, as Two-factor sign-in holds new backup codes. */
+function Codes() {
+  const [codes, setCodes] = useKeptInSettings<string | null>('codes', null);
+  return <button onClick={() => setCodes('1234-5678')}>{codes ?? 'No codes'}</button>;
+}
+const Sections = () => {
+  const signIn = useLocation({ select: (location) => location.pathname.endsWith('/sign-in') });
+  return <OneOpen>{signIn ? <Codes /> : <p>Another section</p>}</OneOpen>;
+};
+
+it('keeps what a row can’t show again while another section shows, and drops it with Settings', async () => {
+  const { router, container } = await draw(Sections, { at: '/settings/sign-in' });
+  await userEvent.click(button('No codes'));
+  expect(container.textContent).toBe('1234-5678');
+  await act(() => router.navigate({ to: '/settings/$', params: { _splat: 'vault' } }));
+  expect(container.textContent).toBe('Another section');
+  await act(() => router.navigate({ to: '/settings/$', params: { _splat: 'sign-in' } }));
+  expect(container.textContent).toBe('1234-5678');
+  // Settings left and opened again starts afresh.
+  for (const unmount of unmounts.splice(0)) unmount();
+  const again = await draw(Sections, { at: '/settings/sign-in' });
+  expect(again.container.textContent).toBe('No codes');
 });

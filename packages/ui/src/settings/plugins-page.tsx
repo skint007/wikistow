@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { desktop } from '../desktop';
@@ -10,6 +9,7 @@ import {
   type PluginsView,
 } from '../plugins/plugin-settings';
 import { usePlugins } from '../plugins/runtime';
+import { useKeptInSettings } from './rows';
 
 const TABS = [
   { tab: 'installed', search: undefined, label: 'Installed' },
@@ -26,7 +26,8 @@ const TABS = [
  */
 export function PluginsPage({ tab }: { tab: PluginsView['tab'] }) {
   const { safeMode } = usePlugins();
-  const [query, setQuery] = useState('');
+  // Kept across the tabs, which are routes of their own here.
+  const [query, setQuery] = useKeptInSettings('plugins-search', '');
   const view: PluginsView = { tab, query };
   const tabClass =
     'rounded-row px-3 py-1.5 text-sm font-bold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong aria-[current=page]:bg-primary-soft aria-[current=page]:text-primary-ink aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';
