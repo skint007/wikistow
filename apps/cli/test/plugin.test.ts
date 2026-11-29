@@ -22,6 +22,16 @@ async function builtPlugin(version = '1.0.0', id = 'word-count') {
   return dir;
 }
 
+/** Whether a link to `target` could be made at `path`. */
+const linkMade = (target: string, path: string) =>
+  symlink(target, path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (process.platform === 'win32' && error.code === 'EPERM') return false;
+      throw error;
+    },
+  );
+
 /** A person's CLI with its own home, and what each command printed. */
 async function author() {
   const { home } = await privateDir();
@@ -103,10 +113,12 @@ describe('plugin pack and sign', () => {
     const beta = await cli(['plugin', 'pack', await builtPlugin('1.0.0-beta.1'), '--out', out]);
     expect(beta.json.error.message).toMatch(/takes versions as x\.y\.z/);
     const linked = await builtPlugin();
-    await symlink(join(linked, 'ui.js'), join(linked, 'link.js'));
-    expect((await cli(['plugin', 'pack', linked, '--out', out])).json.error.message).toBe(
-      'link.js is a link or special file; a plugin holds files only',
-    );
+    // Windows makes links only with a privilege tests may lack.
+    if (await linkMade(join(linked, 'ui.js'), join(linked, 'link.js'))) {
+      expect((await cli(['plugin', 'pack', linked, '--out', out])).json.error.message).toBe(
+        'link.js is a link or special file; a plugin holds files only',
+      );
+    }
     const named = await builtPlugin();
     await writeFile(join(named, 'bad name.js'), '');
     expect((await cli(['plugin', 'pack', named, '--out', out])).json.error.message).toBe(
@@ -237,11 +249,11 @@ describe('plugin catalog', () => {
       'plugins/nested/x.json': '{}',
       'removed.json': new Uint8Array([0x7b, 0xff, 0x7d]),
     });
-    await symlink('/etc/hostname', join(broken, 'authors', 'bob.json'));
+    const link = await linkMade(join(broken, 'README.md'), join(broken, 'authors', 'bob.json'));
     const result = await cli(['plugin', 'catalog', broken]);
     expect(result.status).toBe(EXIT.failed);
     expect(result.json.error.problems).toEqual([
-      'authors/bob.json isn’t a plain file.',
+      ...(link ? ['authors/bob.json isn’t a plain file.'] : []),
       'authors/"notes.txt": only <name>.json files belong here.',
       ...(process.platform === 'win32'
         ? []
@@ -281,6 +293,21 @@ describe('plugin catalog', () => {
       }
     },
   );
+
+  it('counts every entry against the limit, whatever it is', async () => {
+    const { cli } = await author();
+    const dir = await catalogRepo({ 'removed.json': '{' });
+    await mkdir(join(dir, 'authors'));
+    await Promise.all(
+      Array.from({ length: 20_000 }, (_, i) => writeFile(join(dir, 'authors', `x${i}.txt`), '')),
+    );
+    const result = await cli(['plugin', 'catalog', dir]);
+    const { problems } = result.json.error;
+    expect(problems).toHaveLength(20_001);
+    expect(problems.at(-1)).toBe(
+      'The catalog is over its limits, 20000 files and 64 MB: the rest wasn’t read.',
+    );
+  }, 60_000);
 
   it('checks every new version, writing catalog.json only when all pass', async () => {
     const { cli, files, entry } = await listed();

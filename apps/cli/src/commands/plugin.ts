@@ -33,10 +33,10 @@ import {
   rmSync,
   writeSync,
 } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { CliError } from '../exit.ts';
-import { configDir, ensurePrivateDir, readPrivateFile } from '../files.ts';
+import { configDir, ensurePrivateDir, readPrivateFile, WINDOWS } from '../files.ts';
 import type { Io, Printer } from '../io.ts';
 import { PROGRAM } from '../program.ts';
 
@@ -185,41 +185,89 @@ function idAndVersion(files: ReadonlyMap<string, Uint8Array>) {
   return { id, version };
 }
 
+/** What a file system says when it can't make hard links. */
+const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
+
+const writeAll = (fd: number, bytes: Uint8Array) => {
+  let written = 0;
+  while (written < bytes.length) written += writeSync(fd, bytes, written);
+  fsyncSync(fd);
+};
+
+/** Flush `dir`'s entries, so a file just named there survives a power cut. Windows can't. */
+function syncDir(dir: string) {
+  if (WINDOWS) return;
+  try {
+    const fd = openSync(dir, 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // The file is written; only its name's durability is less sure.
+  }
+}
+
 /**
  * Put `bytes` at `path` whole, or not at all, and never over a file there:
  * written to a new file beside it, flushed, then linked into place, which
- * fails if something took the name first, and the temporary removed. A
- * write that fails leaves nothing behind, so running again works.
+ * fails if something took the name first. Where the file system has no
+ * hard links (FAT, exFAT, some network drives), it is made in place,
+ * still never over a file, and removed if writing it fails. A write that
+ * fails leaves nothing behind, so running again works.
  */
 function publishNew(path: string, bytes: Uint8Array, mode: number): 'made' | 'there' {
-  const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
-  let fd: number;
+  const dir = dirname(path);
+  const temporary = join(dir, `.wikistow-${randomBytes(6).toString('hex')}.tmp`);
+  const failed = (cause: unknown) => new CliError('failed', `Can’t write ${path}`, { cause });
+  let linked: 'made' | 'there' | 'no-links';
   try {
-    fd = openSync(temporary, 'wx', mode);
-  } catch (cause) {
-    throw new CliError('failed', `Can’t write in ${dirname(path)}`, { cause });
-  }
-  try {
+    const fd = openSync(temporary, 'wx', mode);
     try {
-      let written = 0;
-      while (written < bytes.length) written += writeSync(fd, bytes, written);
-      fsyncSync(fd);
+      writeAll(fd, bytes);
     } finally {
       closeSync(fd);
     }
     try {
       linkSync(temporary, path);
+      linked = 'made';
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === 'EEXIST') return 'there';
-      throw new CliError('failed', `Can’t write ${path}`, { cause });
+      const code = (cause as NodeJS.ErrnoException).code ?? '';
+      if (code === 'EEXIST') linked = 'there';
+      else if (NO_LINKS.has(code)) linked = 'no-links';
+      else throw failed(cause);
     }
-    return 'made';
   } catch (error) {
-    if (error instanceof CliError) throw error;
-    throw new CliError('failed', `Can’t write ${path}`, { cause: error });
+    throw error instanceof CliError ? error : failed(error);
   } finally {
-    rmSync(temporary, { force: true });
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // A leftover hidden .tmp file is harmless; what was published stands.
+    }
   }
+  if (linked !== 'no-links') {
+    if (linked === 'made') syncDir(dir);
+    return linked;
+  }
+  let fd: number;
+  try {
+    fd = openSync(path, 'wx', mode);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'EEXIST') return 'there';
+    throw failed(cause);
+  }
+  try {
+    writeAll(fd, bytes);
+  } catch (cause) {
+    closeSync(fd);
+    rmSync(path, { force: true });
+    throw failed(cause);
+  }
+  closeSync(fd);
+  syncDir(dir);
+  return 'made';
 }
 
 /** Write a new file, refusing to write over one that is there. */
@@ -312,7 +360,9 @@ function readCatalogFolder(
   const root = (() => {
     try {
       const real = realpathSync(dir);
-      return lstatSync(real).isDirectory() ? real : null;
+      // Listable, not only there: a folder whose contents can't be seen reads as empty.
+      opendirSync(real).closeSync();
+      return real;
     } catch {
       return null;
     }
@@ -330,9 +380,9 @@ function readCatalogFolder(
     }
   };
   /** Count one entry against the limits; false once they are reached. */
-  const counted = (bytes: number) => {
+  const counted = (entry: number, bytes: number) => {
     if (full) return false;
-    entries += 1;
+    entries += entry;
     total += bytes;
     if (entries > MAX_SOURCES || total > MAX_SOURCES_BYTES) {
       full = true;
@@ -343,12 +393,13 @@ function readCatalogFolder(
     }
     return true;
   };
+  /** Read `path`, an entry already counted. */
   const read = (path: string) => {
     const stats = statOf(path);
     if (!stats) return;
     if (!stats.isFile()) return void problems.push(`${path} isn’t a plain file.`);
     if (stats.size > MAX_SOURCE_BYTES) return void problems.push(`${path} is over 1 MB.`);
-    if (!counted(stats.size)) return;
+    if (!counted(0, stats.size)) return;
     let bytes: Uint8Array;
     try {
       bytes = readFileSync(join(root, path));
@@ -387,14 +438,13 @@ function readCatalogFolder(
       continue;
     }
     for (const name of names(folder)) {
-      if (full) break;
+      // Every entry counts, whatever it turns out to be.
+      if (!counted(1, 0)) break;
       if (SOURCE_NAME.test(name)) read(`${folder}/${name}`);
-      else if (counted(0)) {
-        problems.push(`${folder}/${JSON.stringify(name)}: only <name>.json files belong here.`);
-      }
+      else problems.push(`${folder}/${JSON.stringify(name)}: only <name>.json files belong here.`);
     }
   }
-  read('removed.json');
+  if (statOf('removed.json') && counted(1, 0)) read('removed.json');
   return { files, problems };
 }
 
@@ -478,7 +528,8 @@ export async function pluginCatalog(
   if (args.download) {
     const until = performance.now() + DOWNLOADS_MS;
     for (const version of check) {
-      const left = until - performance.now();
+      // Whole milliseconds, as AbortSignal.timeout takes them.
+      const left = Math.floor(until - performance.now());
       let problem: string | null = null;
       if (left <= 0) problem = 'Not checked: the 10 minutes for downloads ran out.';
       else {
