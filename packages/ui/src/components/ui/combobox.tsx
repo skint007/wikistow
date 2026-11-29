@@ -43,9 +43,15 @@ type Place = { above: boolean; room: number; tight: boolean };
  * the bars drawn over the list, such as the phone's top bar. The list goes
  * under the field when the whole of it fits there, else where there is
  * more room. `chrome` is the popup's height less the list's: its count,
- * padding and border.
+ * padding and border. The list is taken as `count` rows, all the options,
+ * not what typing leaves, so it doesn't move as a word is typed.
  */
-function placeFor(anchor: HTMLElement, list: HTMLElement | null, chrome: number): Place {
+function placeFor(
+  anchor: HTMLElement,
+  list: HTMLElement | null,
+  chrome: number,
+  count: number,
+): Place {
   const view = window.visualViewport;
   let top = view?.offsetTop ?? 0;
   let bottom = view ? view.offsetTop + view.height : window.innerHeight;
@@ -65,11 +71,11 @@ function placeFor(anchor: HTMLElement, list: HTMLElement | null, chrome: number)
   const over = Math.max(0, field.top - top - GAP - MARGIN);
   // All of the list, up to its 16rem, with the count and padding around it.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const whole = Math.min(16 * rem, list?.scrollHeight ?? 0) + chrome;
+  const row = (list?.firstElementChild as HTMLElement | null)?.offsetHeight ?? 2.25 * rem;
+  const whole = Math.min(16 * rem, count * row) + chrome;
   const above = under < whole && over > under;
   const room = Math.floor(above ? over : under);
-  const row = (list?.firstElementChild as HTMLElement | null)?.offsetHeight ?? 2 * rem;
-  return { above, room, tight: !!list && room < chrome + row * 1.5 };
+  return { above, room, tight: count > 0 && room < chrome + row * 1.5 };
 }
 
 /**
@@ -136,8 +142,10 @@ export function Combobox({
   // The count and padding, as last measured with the count showing.
   const chrome = useRef(0);
   const [place, setPlace] = useState<Place | null>(null);
-  const tight = !!place?.tight;
+  // The count goes to screen readers only when a list would lose its room to it.
+  const tight = !!place?.tight && shown.length > 0;
   const drawn = open && !!options;
+  const count = Math.min(options?.length ?? 0, SHOWN);
   // The list fits the room the window has, kept as the window resizes, the
   // keyboard opens or the page scrolls, so the option the arrows reach
   // shows without the page scrolling to it.
@@ -147,9 +155,10 @@ export function Combobox({
       if (!anchor.current || !popup.current) return;
       const list = document.getElementById(`${ids}-list`);
       if (!popup.current.querySelector('[role=status].sr-only')) {
-        chrome.current = popup.current.offsetHeight - (list?.offsetHeight ?? 0);
+        // With no list, nor the gap over it.
+        chrome.current = popup.current.offsetHeight - (list ? list.offsetHeight : -GAP);
       }
-      const next = placeFor(anchor.current, list, chrome.current);
+      const next = placeFor(anchor.current, list, chrome.current, count);
       setPlace((was) =>
         was?.above === next.above && was.room === next.room && was.tight === next.tight
           ? was
@@ -172,7 +181,7 @@ export function Combobox({
       view?.removeEventListener('resize', measure);
       view?.removeEventListener('scroll', measure);
     };
-  }, [drawn, ids]);
+  }, [drawn, ids, count]);
   // The option the arrows reach scrolls into the list's view, and only
   // the list scrolls: moving the page could take the field under a bar.
   useEffect(() => {

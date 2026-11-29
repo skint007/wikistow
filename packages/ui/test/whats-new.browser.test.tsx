@@ -229,6 +229,19 @@ it('keeps the list inside a box that scrolls, as a page is, and clear of a bar o
   expect(at.height).toBeGreaterThan(50);
 });
 
+it('places the list by every release, not what was typed when it opened', async () => {
+  await page.viewport(390, 320);
+  onTestFinished(() => page.viewport(414, 896));
+  await act(() => userEvent.click(field()));
+  const fresh = boxes().at;
+  // Opened again on text matching nothing, then emptied: where it opens fresh.
+  await act(() => userEvent.keyboard('no such release{Escape}'));
+  await act(() => userEvent.click(field()));
+  await act(() => userEvent.clear(field()));
+  expect(boxes().at.toJSON()).toEqual(fresh.toJSON());
+  expect(boxes().fits).toBe(true);
+});
+
 it('opens the list under the field when a bar covers the top of it', async () => {
   await page.viewport(390, 320);
   onTestFinished(() => page.viewport(414, 896));
