@@ -243,7 +243,7 @@ test('the browser stores no page content or key material', async ({ page, freshP
   await expect(exporting).toBeHidden();
   await check();
   // Remembered for later visits, and forgotten by the lock with the rest.
-  await page.goto('/settings');
+  await page.goto('/settings/vault');
   const remember = page.getByRole('switch', { name: 'Remember unlock' });
   await remember.click();
   await expect(remember).toBeChecked();

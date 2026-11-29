@@ -177,7 +177,7 @@ Cut, copy, paste, undo, redo and select all are Cmd+X, C, V, Z, Shift+Z and A, t
 
 The app asks for your server's address, such as `https://wiki.example.com`, then opens your browser. Sign in there as usual and choose **Sign in to the desktop app**. The browser hands the app back to you through a `wikistow://` link (`wikistow-beta://` for the [beta](#arch-linux)). The first time, your browser may ask whether to open it, as Edge does with "This site is trying to open WikiStow"; choose **Open**. On Linux the app's launcher entry claims those links, on Windows the installer does, and on a Mac the app does once it has opened.
 
-Each computer gets its own desktop session. You can see them, and sign any of them out, under **Settings → Desktop apps → Review** in the browser.
+Each computer gets its own desktop session. You can see them, and sign any of them out, under **Settings → Sign-in → Desktop apps → Review** in the browser.
 
 If the server stops answering as WikiStow, say because its address moved, the app says so and names it, with **Try again** and **Sign out on this computer**. Signing out offers the same when it can't reach the server. Signing out on this computer forgets the session, your remembered unlock, the kept files below and the server's address, without asking the server, and then asks for a server, so you can sign in to another. The old session stays on the server until it expires, or until you sign it out there under **Settings → Desktop apps**.
 

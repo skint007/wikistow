@@ -67,7 +67,10 @@ test('pages opened here read, search and unlock offline', async ({
   await expect(page.getByRole('heading', { level: 1, name: 'Bread' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-keeping', 'done', { timeout: 30_000 });
   await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('link', { name: 'Offline and search' }).click();
   await expect(page.getByText(/^2 pages, /)).toBeVisible();
+  // Back past the section, then Settings.
+  await page.goBack();
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1, name: 'Bread' })).toBeVisible();
 

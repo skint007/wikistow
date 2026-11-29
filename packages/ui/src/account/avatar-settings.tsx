@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { api, meQuery } from '../api';
 import { errorMessage } from '../errors';
 import { SettingRow } from '../settings/rows';
+import { settingOf } from '../settings/sections';
 import { PLAIN } from '../vault/store';
 
 const ACCEPT = '.jpg,.jpeg,.png,.gif,.svg,image/jpeg,image/png,image/gif,image/svg+xml';
@@ -188,12 +189,15 @@ export function AvatarSettings() {
           className="size-10 text-sm"
         />
       }
-      name="Avatar"
+      id="avatar"
       state={
         chosen
           ? `Previewing ${chosen.name}. Save it to use it everywhere.`
-          : `JPEG, PNG, GIF or SVG, up to ${LIMIT_MB} MB. Anyone with its link can see it.`
+          : me.account.avatar
+            ? 'Your picture'
+            : 'Your initial on a colour'
       }
+      info={`${settingOf('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT_MB} MB.`}
       action={
         <>
           <input

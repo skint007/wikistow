@@ -318,6 +318,7 @@ test('an extension reaches the app through the helper', async ({
 
   // Turning it off closes the socket and deletes the manifests.
   await desktop.window.getByRole('link', { name: 'Settings' }).first().click();
+  await desktop.window.getByRole('link', { name: 'Pages', exact: true }).click();
   const row = desktop.window.getByRole('heading', { name: 'Browser clipping' });
   await expect(row).toHaveAccessibleDescription(
     'The WikiStow extension in Chromium and Firefox can save pages here as drafts.',

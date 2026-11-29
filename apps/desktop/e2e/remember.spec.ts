@@ -69,7 +69,7 @@ test('keeps nothing between launches without a trusted keyring', async ({
   expect(await secretsFile(profile)).toBe(false);
   expect(await profileText(profile)).not.toContain('session_token');
   // Kept nowhere, the session ended on the server as the app quit.
-  await page.goto('/settings');
+  await page.goto('/settings/sign-in');
   await expect(page.getByRole('heading', { name: 'Desktop apps' })).toHaveAccessibleDescription(
     'None',
   );
@@ -109,7 +109,7 @@ test('remembers the session, and the unlock until the vault is locked', async ({
   await accountMenu(third.window, 'Sign out');
   await expect(third.window.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(await secretsFile(profile)).toBe(false);
-  await page.goto('/settings');
+  await page.goto('/settings/sign-in');
   await expect(page.getByRole('heading', { name: 'Desktop apps' })).toHaveAccessibleDescription(
     'None',
   );

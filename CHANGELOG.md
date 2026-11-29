@@ -4,6 +4,18 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Features
+
+- Settings now lists its sections on the left and shows one at a time. Security is split into Sign-in, and Vault and keys. Keep for offline and Search by meaning moved from Pages to Offline and search. Plugins are four entries in the same list: Installed, Catalog, This server, and Build and test.
+
+### Changes
+
+#### App
+
+- Settings is two panes (#791): a sidebar of sections under You, This app and Plugins, and the one section shown, each at an address of its own (`/settings/vault`). On a phone the list is the first screen, and a section shows alone with a link back. Security became **Sign-in** (Password, Two-factor sign-in, Passkeys, Desktop apps) and **Vault and keys** (Lock when idle, Remember unlock, Replace my keys, People who replaced their keys, now behind **Review**); **Offline and search** took Keep for offline and Search by meaning from Pages. A row is its name, one line of state and its control: the fuller explanation is in its form or dialog, or behind an info button beside the name where the control acts at once. A heading, "On this browser" or "On this computer", over a card replaces the pill on each row. The sidebar's Installed, Catalog and This server count their plugins once the vault is open, with a dot on Installed when a plugin needs attention; until each has a page of its own, the four Plugins entries show the Plugins page in the pane. Old links (`/settings#appearance`, `/settings#password`, `/settings/plugins`) still land. (#PRNUM)
+
 ## 0.34.0 - 2026-11-29
 
 ### Highlights

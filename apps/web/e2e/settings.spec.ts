@@ -1,0 +1,305 @@
+// Settings in two panes (#791): the sections in a sidebar, one shown at a
+// time, each at an address of its own, with the links from before still
+// landing where they did. On a phone the list is a screen of its own.
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { adminTab, memberWithVault } from './vault';
+
+// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
+const shot = async (page: Page, name: string) => {
+  const dir = process.env['E2E_SHOTS'];
+  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
+};
+
+/** Every section a browser on a computer shows, with its rows, in order. */
+const SECTIONS = [
+  { link: 'Account', path: '/settings/account', rows: ['Name', 'Avatar', 'Email'] },
+  {
+    link: 'Sign-in',
+    path: '/settings/sign-in',
+    rows: ['Password', 'Two-factor sign-in', 'Passkeys', 'Desktop apps'],
+  },
+  {
+    link: 'Vault and keys',
+    path: '/settings/vault',
+    rows: ['Lock when idle', 'Remember unlock', 'Replace my keys'],
+  },
+  { link: 'Appearance', path: '/settings/appearance', rows: ['Palette'] },
+  { link: 'Pages', path: '/settings/pages', rows: ['Ask before moving', 'Show properties'] },
+  {
+    link: 'Offline and search',
+    path: '/settings/offline',
+    rows: ['Keep for offline', 'Search by meaning'],
+  },
+] as const;
+
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Settings' });
+const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+
+test('Settings shows one section at a time, each row in one section', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const nav = sidebar(page);
+
+  await test.step('with no section, Account shows, and is marked in the sidebar', async () => {
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(section(page, 'Account')).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Account' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await shot(page, 'account');
+  });
+
+  await test.step('each section has its address, its rows, and nobody else’s', async () => {
+    const seen: string[] = [];
+    for (const { link, path, rows } of SECTIONS) {
+      await nav.getByRole('link', { name: link, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      const shown = section(page, link);
+      await expect(shown.getByRole('heading', { level: 3 })).toHaveText([...rows]);
+      await expect(nav.locator('[aria-current="page"]')).toContainText(link);
+      seen.push(...rows);
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    // The assistant's row is the server's AI provider, or says there is none.
+    await nav.getByRole('link', { name: 'AI assistant' }).click();
+    await expect(section(page, 'AI assistant').getByRole('heading', { level: 3 })).toHaveCount(1);
+  });
+
+  await test.step('rows kept on this device sit under “On this browser”', async () => {
+    await nav.getByRole('link', { name: 'Vault and keys' }).click();
+    const here = page.getByRole('group', { name: 'On this browser' });
+    await expect(here.getByRole('heading', { level: 3 })).toHaveText([
+      'Lock when idle',
+      'Remember unlock',
+    ]);
+    await expect(here.getByRole('heading', { name: 'Replace my keys' })).toHaveCount(0);
+    // The shortened warning stays in the row.
+    await expect(
+      page.getByRole('heading', { name: 'Remember unlock' }),
+    ).toHaveAccessibleDescription(
+      'Skips the passphrase on later visits. Anyone using this browser profile can read your vault.',
+    );
+    await shot(page, 'vault-and-keys');
+  });
+
+  await test.step('a row that acts at once keeps its fuller explanation behind an info button', async () => {
+    const about = page.getByRole('button', { name: 'About Lock when idle' });
+    const more = page.getByText('Typing is saved first.');
+    await expect(more).toHaveCount(0);
+    await about.click();
+    await expect(about).toHaveAttribute('aria-expanded', 'true');
+    await expect(more).toBeVisible();
+    await about.click();
+    await expect(more).toHaveCount(0);
+  });
+
+  await test.step('a form opens under its row, says what it is for, and closes with the section', async () => {
+    await nav.getByRole('link', { name: 'Account' }).click();
+    await page.getByRole('button', { name: 'Change name' }).click();
+    await expect(page.getByLabel('New name')).toBeFocused();
+    await expect(page.getByText('Nobody else on this server can use the same name.')).toBeVisible();
+    // One at a time.
+    await page.getByRole('button', { name: 'Change email' }).click();
+    await expect(page.getByLabel('New name')).toHaveCount(0);
+    await expect(page.getByLabel('New email')).toBeFocused();
+    await shot(page, 'account-form');
+    await nav.getByRole('link', { name: 'Sign-in' }).click();
+    await page.goBack();
+    await expect(section(page, 'Account')).toBeVisible();
+    await expect(page.getByLabel('New email')).toHaveCount(0);
+  });
+
+  await test.step('a switch still switches', async () => {
+    await nav.getByRole('link', { name: 'Pages' }).click();
+    const ask = page.getByRole('switch', { name: 'Ask before moving' });
+    const row = page.getByRole('heading', { name: 'Ask before moving' });
+    await expect(ask).not.toBeChecked();
+    await expect(row).toHaveAccessibleDescription(/moves it at once, with Undo/);
+    await ask.click();
+    await expect(ask).toBeChecked();
+    await expect(row).toHaveAccessibleDescription(/opens Move to…/);
+    await ask.click();
+    await expect(ask).not.toBeChecked();
+  });
+
+  await test.step('the palette changes at once, from its new place', async () => {
+    await nav.getByRole('link', { name: 'Appearance' }).click();
+    await page.getByRole('button', { name: 'Midnight slate' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
+    await expect(page.getByRole('button', { name: 'Midnight slate' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await shot(page, 'appearance-dark');
+    await nav.getByRole('link', { name: 'Sign-in' }).click();
+    await expect(section(page, 'Sign-in')).toBeVisible();
+    await shot(page, 'sign-in-dark');
+    await nav.getByRole('link', { name: 'Installed' }).click();
+    await expect(page.getByRole('navigation', { name: 'Plugins' })).toBeVisible();
+    await shot(page, 'plugins-in-the-pane-dark');
+  });
+
+  await test.step('the keyboard reaches the list, then the section', async () => {
+    await nav.getByRole('link', { name: 'Sign-in' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(section(page, 'Sign-in')).toBeVisible();
+    // The link pressed keeps the focus, to go on down the list from.
+    await expect(nav.getByRole('link', { name: 'Sign-in' })).toBeFocused();
+    await nav.getByRole('link', { name: 'Build and test' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Change password' })).toBeFocused();
+  });
+});
+
+test('links into Settings from before it had sections still land', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const nav = sidebar(page);
+  const current = nav.locator('[aria-current="page"]');
+
+  await test.step('inside the app, the Change theme command opens Appearance', async () => {
+    // First, while the vault is open: the loads below lock it.
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill('>Change theme');
+    await page.getByRole('option', { name: /Change theme/ }).click();
+    await expect(page).toHaveURL(/\/settings\/appearance$/);
+    await expect(section(page, 'Appearance')).toBeVisible();
+    await expect(current).toContainText('Appearance');
+    // Again from there: the same link, with the section already open.
+    await nav.getByRole('link', { name: 'Pages' }).click();
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill('>Change theme');
+    await page.getByRole('option', { name: /Change theme/ }).click();
+    await expect(page).toHaveURL(/\/settings\/appearance$/);
+    await expect(current).toContainText('Appearance');
+  });
+
+  await test.step('a group’s name opens the section that holds most of it', async () => {
+    for (const [hash, path, title] of [
+      ['account', '/settings/account', 'Account'],
+      ['security', '/settings/sign-in', 'Sign-in'],
+      ['appearance', '/settings/appearance', 'Appearance'],
+      ['pages', '/settings/pages', 'Pages'],
+      ['ai', '/settings/ai', 'AI assistant'],
+    ] as const) {
+      await page.goto(`/settings#${hash}`);
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(section(page, title)).toBeVisible();
+      await expect(current).toContainText(title);
+    }
+  });
+
+  await test.step('a row’s name opens its section with its form open', async () => {
+    await page.goto('/settings#password');
+    await expect(page).toHaveURL(/\/settings\/sign-in#password$/);
+    await expect(section(page, 'Sign-in')).toBeVisible();
+    await expect(page.getByLabel('Current password')).toBeFocused();
+    await page.goto('/settings#passkeys');
+    await expect(page).toHaveURL(/\/settings\/sign-in#passkeys$/);
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await page.goto('/settings#email');
+    await expect(page).toHaveURL(/\/settings\/account#email$/);
+    await expect(page.getByLabel('New email')).toBeFocused();
+  });
+
+  await test.step('the Plugins page’s addresses show it in the pane, beside the sidebar', async () => {
+    await page.goto('/settings#plugins');
+    await expect(page).toHaveURL(/\/settings\/installed$/);
+    await expect(current).toContainText('Installed');
+    const tabs = page.getByRole('navigation', { name: 'Plugins' });
+    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Installed');
+    await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveCount(0);
+
+    await page.goto('/settings/plugins');
+    await expect(current).toContainText('Installed');
+    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Installed');
+
+    await page.goto('/settings/plugins?tab=library');
+    await expect(current).toContainText('Catalog');
+    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Library');
+
+    // Until each has a page of its own, the other three open the Library tab.
+    for (const [link, path] of [
+      ['Catalog', '/settings/catalog'],
+      ['This server', '/settings/this-server'],
+      ['Build and test', '/settings/build-and-test'],
+    ] as const) {
+      await nav.getByRole('link', { name: link }).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(current).toContainText(link);
+      await expect(tabs.locator('[aria-current="page"]')).toHaveText('Library');
+    }
+    await nav.getByRole('link', { name: 'Installed' }).click();
+    await expect(page).toHaveURL(/\/settings\/installed$/);
+    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Installed');
+  });
+});
+
+test('on a phone the list of sections is a screen of its own', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page
+    .getByRole('dialog', { name: 'Navigation' })
+    .getByRole('link', { name: 'Settings' })
+    .click();
+  const nav = sidebar(page);
+  const back = page.getByRole('link', { name: 'Settings', exact: true });
+
+  await test.step('first the list, with nothing marked and no section beside it', async () => {
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(nav.getByRole('link')).toHaveCount(11);
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Account' })).toHaveCount(0);
+    await shot(page, 'phone-list');
+  });
+
+  await test.step('then a section alone, with the way back', async () => {
+    await nav.getByRole('link', { name: 'Vault and keys' }).click();
+    await expect(page).toHaveURL(/\/settings\/vault$/);
+    await expect(section(page, 'Vault and keys')).toBeVisible();
+    await expect(nav).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: 'Remember unlock' })).toBeVisible();
+    // Nothing is wider than the screen.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await shot(page, 'phone-section');
+    await back.click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(nav.getByRole('link', { name: 'Vault and keys' })).toBeFocused();
+  });
+
+  await test.step('a link straight to a section shows it alone too', async () => {
+    await page.goto('/settings#password');
+    await expect(page).toHaveURL(/\/settings\/sign-in#password$/);
+    await expect(nav).toHaveCount(0);
+    await expect(page.getByLabel('Current password')).toBeVisible();
+    await back.click();
+    await expect(nav.getByRole('link')).toHaveCount(11);
+  });
+
+  await test.step('widened, the list and the section sit side by side', async () => {
+    await nav.getByRole('link', { name: 'Appearance' }).click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(nav).toBeVisible();
+    await expect(section(page, 'Appearance')).toBeVisible();
+    await expect(nav.locator('[aria-current="page"]')).toContainText('Appearance');
+  });
+});

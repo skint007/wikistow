@@ -1,0 +1,287 @@
+import type { ClientContext } from '@wikistow/client';
+import type { pluginRoutes } from '@wikistow/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { userEvent } from 'vite-plus/test/browser/context';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { catalogQuery, libraryQuery } from '../src/plugins/library.ts';
+import { PluginsContext } from '../src/plugins/runtime.ts';
+import { FormRow, OneOpen, SettingRow, SettingsCard } from '../src/settings/rows.tsx';
+import { sectionAt } from '../src/settings/sections.ts';
+import { SettingsNav } from '../src/settings/settings-nav.tsx';
+import { openVault } from './page-view.ts';
+import { testRuntime, type TestPlugin } from './plugin-runtime.ts';
+
+// Settings' shell (#791): the sidebar marks the section shown and counts
+// the plugins once it knows them, and a section's forms open one at a time,
+// by the address's hash too.
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const unmounts: (() => void)[] = [];
+afterEach(() => {
+  for (const unmount of unmounts.splice(0)) unmount();
+  vi.restoreAllMocks();
+});
+
+// The stand-in vault can't be locked again once open: the locked test goes
+// first, and the rest share the one unlock.
+const ctx = {
+  contacts: { book: { payloads: { private: { extensions: {} } } } },
+} as unknown as ClientContext;
+let opened = false;
+const unlock = () => {
+  if (!opened) openVault(ctx);
+  opened = true;
+};
+
+const manifest = (id: string) =>
+  ({
+    id,
+    name: id,
+    version: '1.0.0',
+    api: 1,
+    description: '',
+    styles: [],
+    themes: [],
+    access: 'none',
+    blocks: [],
+  }) as pluginRoutes.LibraryVersion['manifest'];
+
+const inLibrary = (id: string): pluginRoutes.LibraryPlugin => ({
+  id,
+  owner: { name: 'Ada Lovelace' },
+  mine: false,
+  versions: [
+    {
+      hash: 'a'.repeat(64),
+      manifest: manifest(id),
+      files: [],
+      size: 10,
+      uploadedAt: '2026-11-29T00:00:00.000Z',
+    },
+  ],
+});
+
+const catalogOf = (...ids: string[]): pluginRoutes.CatalogInfo => ({
+  following: true,
+  fetchedAt: '2026-11-29T00:00:00.000Z',
+  plugins: ids.map((id) => ({ id, author: null, repo: null, versions: [] })),
+  pulled: [],
+  conflicts: [],
+});
+
+/** Draw `page` at `at`, under a router, a query client and a plugin runtime. */
+async function draw(
+  page: () => ReactNode,
+  {
+    at = '/settings/vault',
+    plugins = [],
+    library,
+    catalog,
+  }: {
+    at?: string;
+    plugins?: TestPlugin[];
+    library?: pluginRoutes.LibraryPlugin[];
+    catalog?: pluginRoutes.CatalogInfo;
+  } = {},
+) {
+  const made = await testRuntime(plugins);
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  if (library) client.setQueryData(libraryQuery(ctx).queryKey, library);
+  if (catalog) client.setQueryData(catalogQuery.queryKey, catalog);
+  const root = createRootRoute({ component: Outlet });
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: '/settings/$',
+    component: page,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([settings]),
+    history: createMemoryHistory({ initialEntries: [at] }),
+  });
+  const container = document.createElement('div');
+  document.body.prepend(container);
+  const react = createRoot(container);
+  await act(async () =>
+    react.render(
+      <QueryClientProvider client={client}>
+        <PluginsContext value={made.runtime}>
+          <RouterProvider router={router} />
+        </PluginsContext>
+      </QueryClientProvider>,
+    ),
+  );
+  unmounts.push(() => {
+    act(() => react.unmount());
+    container.remove();
+  });
+  await expect.poll(() => container.firstElementChild).not.toBeNull();
+  return { ...made, router, container };
+}
+
+const Nav = () => <SettingsNav current={sectionAt(location.pathname)} />;
+const link = (box: HTMLElement, section: string) =>
+  box.querySelector<HTMLAnchorElement>(`a[data-section="${section}"]`)!;
+/** A link's text with its spaces tidied, as a screen reader would say it. */
+const said = (element: HTMLElement) => element.textContent.replace(/\s+/g, ' ').trim();
+
+it('shows no plugin counts while the vault is locked', async () => {
+  const { container } = await draw(() => <SettingsNav current="vault" />, {
+    plugins: [{ id: 'one' }],
+    library: [inLibrary('one'), inLibrary('two')],
+    catalog: catalogOf('one'),
+  });
+  expect(said(link(container, 'installed'))).toBe('Installed');
+  expect(said(link(container, 'catalog'))).toBe('Catalog');
+  expect(said(link(container, 'this-server'))).toBe('This server');
+});
+
+it('lists every section under its heading and marks the one shown', async () => {
+  unlock();
+  const { container } = await draw(() => <SettingsNav current="vault" />);
+  const nav = container.querySelector('nav')!;
+  expect(nav.getAttribute('aria-label')).toBe('Settings');
+  const lists = [...nav.querySelectorAll('ul')].map((list) => ({
+    name: document.getElementById(list.getAttribute('aria-labelledby')!)!.textContent,
+    links: [...list.querySelectorAll('a')].map((each) => each.textContent),
+  }));
+  expect(lists).toEqual([
+    { name: 'You', links: ['Account', 'Sign-in', 'Vault and keys'] },
+    { name: 'This app', links: ['Appearance', 'Pages', 'Offline and search', 'AI assistant'] },
+    { name: 'Plugins', links: ['Installed', 'Catalog', 'This server', 'Build and test'] },
+  ]);
+  expect(
+    [...nav.querySelectorAll('[aria-current="page"]')].map((each) => each.textContent),
+  ).toEqual(['Vault and keys']);
+  expect(link(container, 'vault').getAttribute('href')).toBe('/settings/vault');
+});
+
+it('counts the plugins once it knows them, with a dot when one needs attention', async () => {
+  unlock();
+  const { container, runtime } = await draw(() => <SettingsNav current="installed" />, {
+    plugins: [
+      { id: 'works' },
+      {
+        id: 'breaks',
+        activate: () => {
+          throw new Error('It broke');
+        },
+      },
+    ],
+    library: [inLibrary('one'), inLibrary('two'), inLibrary('three')],
+    catalog: catalogOf('one'),
+  });
+  await expect.poll(() => runtime.get().plugins.filter(({ problem }) => problem).length).toBe(1);
+  await expect
+    .poll(() => said(link(container, 'installed')))
+    .toBe('Installed, 1 needs attention, 2');
+  expect(link(container, 'installed').querySelector('[title="1 needs attention"]')).not.toBeNull();
+  // The catalog's own, and what people on this server uploaded.
+  expect(said(link(container, 'catalog'))).toBe('Catalog, 1');
+  expect(said(link(container, 'this-server'))).toBe('This server, 2');
+  expect(said(link(container, 'build-and-test'))).toBe('Build and test');
+});
+
+it('counts nothing of the library until the server says which plugins are the catalog’s', async () => {
+  unlock();
+  // The catalog's answer never comes.
+  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+  const { container } = await draw(() => <SettingsNav current="installed" />, {
+    plugins: [{ id: 'works' }],
+    library: [inLibrary('one'), inLibrary('two')],
+  });
+  await expect.poll(() => said(link(container, 'installed'))).toBe('Installed, 1');
+  expect(said(link(container, 'catalog'))).toBe('Catalog');
+  expect(said(link(container, 'this-server'))).toBe('This server');
+});
+
+it('leaves a count of none out', async () => {
+  unlock();
+  const { container } = await draw(Nav, { library: [inLibrary('one')], catalog: catalogOf('one') });
+  await expect.poll(() => said(link(container, 'catalog'))).toBe('Catalog, 1');
+  expect(said(link(container, 'installed'))).toBe('Installed');
+  expect(said(link(container, 'this-server'))).toBe('This server');
+});
+
+/** Two rows with forms and one with an info button, as a section holds them. */
+const Rows = () => (
+  <OneOpen>
+    <SettingsCard here>
+      <FormRow id="password" state="Its state">
+        <input aria-label="Current password" />
+      </FormRow>
+      <FormRow id="passkeys" label="Manage" close="Close">
+        <input aria-label="Passkey name" />
+      </FormRow>
+      <SettingRow id="lock-when-idle" state="Locks your vault" info="Typing is saved first." />
+    </SettingsCard>
+  </OneOpen>
+);
+const field = (label: string) =>
+  document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`);
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find(
+    (each) => (each.getAttribute('aria-label') ?? each.textContent) === name,
+  )!;
+
+it('opens the row the address’s hash names, and one form at a time', async () => {
+  const { router } = await draw(Rows, { at: '/settings/sign-in#password' });
+  await expect.poll(() => field('Current password')).not.toBeNull();
+  expect(document.activeElement).toBe(field('Current password'));
+  expect(field('Passkey name')).toBeNull();
+
+  await userEvent.click(button('Manage passkeys'));
+  expect(field('Current password')).toBeNull();
+  expect(document.activeElement).toBe(field('Passkey name'));
+  // Escape closes it and gives the focus back to its button.
+  await userEvent.keyboard('{Escape}');
+  expect(field('Passkey name')).toBeNull();
+  expect(document.activeElement).toBe(button('Manage passkeys'));
+
+  // Another section closes what was open; a link with a hash opens its row.
+  await userEvent.click(button('Change password'));
+  expect(field('Current password')).not.toBeNull();
+  await act(() => router.navigate({ to: '/settings/$', params: { _splat: 'account' } }));
+  expect(field('Current password')).toBeNull();
+  await act(() =>
+    router.navigate({ to: '/settings/$', params: { _splat: 'sign-in' }, hash: 'passkeys' }),
+  );
+  await expect.poll(() => field('Passkey name')).not.toBeNull();
+  expect(field('Current password')).toBeNull();
+});
+
+it('heads rows kept on this device, names each from the list, and keeps the rest behind an info button', async () => {
+  const { container } = await draw(Rows);
+  const card = container.querySelector('[role="group"]')!;
+  expect(document.getElementById(card.getAttribute('aria-labelledby')!)!.textContent).toBe(
+    'On this browser',
+  );
+  const row = container.querySelector<HTMLElement>('[data-setting="lock-when-idle"]')!;
+  const heading = row.querySelector('h3')!;
+  expect(heading.textContent).toBe('Lock when idle');
+  expect(document.getElementById(heading.getAttribute('aria-describedby')!)!.textContent).toBe(
+    'Locks your vault',
+  );
+  const about = button('About Lock when idle');
+  expect(about.getAttribute('aria-expanded')).toBe('false');
+  expect(row.textContent).not.toContain('Typing is saved first.');
+  await userEvent.click(about);
+  expect(about.getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById(about.getAttribute('aria-controls')!)!.textContent).toBe(
+    'Typing is saved first.',
+  );
+  await userEvent.click(about);
+  expect(row.textContent).not.toContain('Typing is saved first.');
+});

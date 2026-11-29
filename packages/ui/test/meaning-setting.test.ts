@@ -32,20 +32,25 @@ describe('where search by meaning is offered (ADR 0016, decision 5)', () => {
   });
 
   it('says what it does, and what it needs where it isn’t offered', () => {
+    // One line each (#791): the row's info button says the rest.
     expect(meaningSettingState('offered', { on: false, desktop: false, status: null })).toBe(
-      'Finds pages close in meaning to what you search for, below the pages with its words. Downloads 26 MB once, then indexes your pages in the background on this device.',
+      'Finds pages by what they mean, not only by their words. Downloads 26 MB once.',
+    );
+    expect(meaningSettingState('offered', { on: false, desktop: true, status: null })).toBe(
+      'Finds pages by what they mean, not only by their words',
+    );
+    expect(meaningSettingState('offered', { on: true, desktop: true, status: null })).toBe(
+      'Finds pages by what they mean, not only by their words',
     );
     expect(
       meaningSettingState('offered', { on: true, desktop: true, status: { pages: 3, total: 10 } }),
-    ).toBe(
-      'By meaning: 3 of 10 pages so far. Finds pages close in meaning to what you search for, below the pages with its words. Nothing you search for or write leaves this device.',
-    );
+    ).toBe('By meaning: 3 of 10 pages so far');
     expect(
       meaningSettingState('offered', { on: true, desktop: false, status: { pages: 2, total: 2 } }),
-    ).toMatch(/^All 2 pages indexed\. Finds pages/);
+    ).toBe('All 2 pages indexed');
     expect(
       meaningSettingState('offered', { on: true, desktop: false, status: { pages: 1, total: 1 } }),
-    ).toMatch(/^1 page indexed\. /);
+    ).toBe('1 page indexed');
     expect(meaningSettingState('every-page', { on: true, desktop: false, status: null })).toBe(
       'Needs Keep for offline on Every page: indexing again each session would take minutes.',
     );
@@ -53,7 +58,7 @@ describe('where search by meaning is offered (ADR 0016, decision 5)', () => {
       'Needs Keep for offline on Every page, which needs a keyring here.',
     );
     expect(meaningSettingState('phone', { on: false, desktop: false, status: null })).toBe(
-      'Not on phones yet.',
+      'Not on phones yet',
     );
   });
 });

@@ -1,3 +1,5 @@
+import { useLocation } from '@tanstack/react-router';
+import { Info } from 'lucide-react';
 import {
   Children,
   createContext,
@@ -10,11 +12,16 @@ import {
   type ReactNode,
 } from 'react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { desktop } from '../desktop';
 import { useNeedsConnection } from '../shell/availability';
+import { sectionOf, settingOf, type SectionId, type SettingId } from './sections';
 
-/** The pill on a setting kept on this device only. Unmarked settings follow the account. */
+/** What a setting kept on this device only is marked with. Unmarked settings follow the account. */
 export const THIS_DEVICE = desktop ? 'This computer' : 'This browser';
+
+/** The heading over a card of settings kept on this device only. */
+export const ON_THIS_DEVICE = desktop ? 'On this computer' : 'On this browser';
 
 export function ScopePill({ children = THIS_DEVICE }: { children?: ReactNode }) {
   return (
@@ -25,63 +32,126 @@ export function ScopePill({ children = THIS_DEVICE }: { children?: ReactNode }) 
 }
 
 /**
- * One group of Settings: its heading, which other places link to as
- * `/settings#<id>`, a short note, and a card of rows.
+ * A card of rows. `here` heads it "On this browser" or "On this computer",
+ * for rows kept on this device only.
  */
-export function SettingsGroup({
+export function SettingsCard({ here = false, children }: { here?: boolean; children: ReactNode }) {
+  const heading = useId();
+  return (
+    <div
+      role={here ? 'group' : undefined}
+      aria-labelledby={here ? heading : undefined}
+      className="grid gap-1.5"
+    >
+      {here && (
+        <p
+          id={heading}
+          className="px-2 pt-1.5 text-xs font-bold tracking-wide text-muted-foreground uppercase"
+        >
+          {ON_THIS_DEVICE}
+        </p>
+      )}
+      {/* Hidden while its rows have nothing to show yet, as one still loading. */}
+      <div className="divide-y divide-border rounded-card bg-card shadow-card empty:hidden">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One section's page in the pane beside the sidebar: its title and note
+ * from `sections.ts`, then what it holds. `action` sits beside the title,
+ * and `wide` lets a page of more than rows, such as a grid, use the whole pane.
+ */
+export function SettingsPage({
   id,
-  title,
-  note,
+  action,
+  wide = false,
   children,
 }: {
-  id: string;
-  title: string;
-  note: string;
+  id: SectionId;
+  action?: ReactNode;
+  wide?: boolean;
   children: ReactNode;
 }) {
+  const heading = useId();
+  const { title, note } = sectionOf(id);
   return (
-    <section aria-labelledby={id} className="grid gap-2">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 px-1.5">
-        <h2 id={id} className="scroll-mt-4 text-lg font-extrabold max-[899px]:scroll-mt-16">
-          {title}
-        </h2>
-        <p className="text-sm text-muted-foreground">{note}</p>
+    <section
+      aria-labelledby={heading}
+      className={cn('grid content-start gap-3 pb-10', !wide && 'max-w-[45rem]')}
+    >
+      <div className="flex flex-wrap items-center gap-2 px-1.5">
+        <div className="min-w-48 flex-1">
+          <h2 id={heading} className="text-[28px] leading-tight font-extrabold">
+            {title}
+          </h2>
+          <p className="pt-1 text-sm text-muted-foreground">{note}</p>
+        </div>
+        {action}
       </div>
-      <div className="divide-y divide-border rounded-card bg-card shadow-card">{children}</div>
+      {children}
     </section>
   );
 }
 
 type RowProps = {
-  name: ReactNode;
-  /** The ScopePill's text, for a setting kept on this device only. */
-  scope?: string;
+  /**
+   * Which setting this is, from `sections.ts`. The row takes its name from
+   * there, and search finds the row on the page by it (`settingElement`).
+   */
+  id?: SettingId;
+  /** In place of the setting's own name, or for a row that is no setting. */
+  name?: ReactNode;
+  /** One line of where the setting stands now. It describes the name's heading. */
   state?: ReactNode;
+  /**
+   * The fuller explanation, for a row whose control acts at once and so has
+   * no form or dialog to say it in. It stays behind an info button beside
+   * the name until asked for.
+   */
+  info?: ReactNode;
   /** Drawn before the name, such as the avatar. */
   icon?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
+  /** The row's dialog, which takes no room in the row. */
+  dialog?: ReactNode;
 };
 
 /**
- * One setting in a group: its name with any scope pill, its current state
- * in muted text, which describes the name's heading, and its action.
- * `children` go under it, such as a form that is open.
+ * One setting in a card: its name, one line of its current state in muted
+ * text, and its control. `children` go under it, such as a form that is open.
  */
-export function SettingRow({ name, scope, state, icon, action, children }: RowProps) {
+export function SettingRow({ id, name, state, info, icon, action, children, dialog }: RowProps) {
   const stateId = useId();
+  const infoId = useId();
+  const [told, setTold] = useState(false);
+  const setting = id ? settingOf(id) : null;
+  const shownName = name ?? setting?.name;
   return (
-    <div>
+    <div data-setting={id}>
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3">
         {icon}
-        <div className="min-w-48 flex-1">
-          <h3
-            aria-describedby={state ? stateId : undefined}
-            className="flex flex-wrap items-center gap-2 font-bold"
-          >
-            {name}
-            {scope && <ScopePill>{scope}</ScopePill>}
-          </h3>
+        <div className="min-w-44 flex-1">
+          <div className="flex items-center gap-1">
+            <h3 aria-describedby={state ? stateId : undefined} className="font-bold">
+              {shownName}
+            </h3>
+            {info && (
+              <button
+                type="button"
+                aria-label={`About ${typeof shownName === 'string' ? shownName : (setting?.name ?? 'this setting')}`}
+                aria-expanded={told}
+                aria-controls={told ? infoId : undefined}
+                onClick={() => setTold(!told)}
+                className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:tint active:tint-strong aria-expanded:text-foreground"
+              >
+                <Info className="size-4" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
           {state && (
             <div id={stateId} className="text-[13px] text-muted-foreground">
               {state}
@@ -90,28 +160,47 @@ export function SettingRow({ name, scope, state, icon, action, children }: RowPr
         </div>
         {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
       </div>
+      {info && told && (
+        <p id={infoId} className="px-4 pb-3 text-[13px] text-muted-foreground">
+          {info}
+        </p>
+      )}
       {/* Not for children that are all false, as a row's conditional notes can be. */}
       {Children.toArray(children).length > 0 && (
         <div className="grid gap-3 px-4 pb-4">{children}</div>
       )}
+      {dialog}
     </div>
   );
 }
+
+/** The row of this setting on the page, or null where the section shown doesn't hold it. */
+export const settingElement = (id: SettingId): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
 
 type Opened = { open: string | null; setOpen: (id: string | null) => void };
 
 const OpenedContext = createContext<Opened>({ open: null, setOpen: () => {} });
 
-/** Which row's form is open, to open another's from inside one. */
+/** Which row's form is open, to close it or open another's in the same section. */
 export const useOpenedRow = () => use(OpenedContext);
 
-/** Around the rows whose forms open in place, so only one is open at a time. */
+/**
+ * Around the rows whose forms open in place, so only one is open at a time.
+ * A link to `/settings/<section>#<row>` opens that row's form, if it has
+ * one, and going to another section closes the one that was open.
+ */
 export function OneOpen({ children }: { children: ReactNode }) {
-  // A link to `/settings#<row>` opens that row's form, if it has one.
-  const [open, setOpen] = useState<string | null>(() =>
-    typeof location === 'undefined' ? null : location.hash.slice(1) || null,
+  const at = useLocation({ select: ({ pathname, hash }) => `${pathname}#${hash}` });
+  const hash = at.slice(at.indexOf('#') + 1) || null;
+  const [opened, setOpened] = useState({ at, open: hash });
+  // Each new address starts afresh from its own hash.
+  if (opened.at !== at) setOpened({ at, open: hash });
+  const open = opened.at === at ? opened.open : hash;
+  const value = useMemo(
+    () => ({ open, setOpen: (id: string | null) => setOpened({ at, open: id }) }),
+    [open, at],
   );
-  const value = useMemo(() => ({ open, setOpen }), [open]);
   return <OpenedContext value={value}>{children}</OpenedContext>;
 }
 
@@ -125,21 +214,22 @@ const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]:not([tab
  */
 export function FormRow({
   id,
-  name,
   label = 'Change',
   close = 'Cancel',
+  offline = false,
   children,
   ...row
 }: {
-  /** Unique on the page. */
-  id: string;
-  name: string;
+  id: SettingId;
   label?: string;
   close?: string;
+  /** Opens offline too, for a form that changes nothing on the server by itself. */
+  offline?: boolean;
   children: ReactNode;
-} & Omit<RowProps, 'name' | 'action' | 'children'>) {
+} & Omit<RowProps, 'id' | 'name' | 'action' | 'info' | 'children' | 'dialog'>) {
   const { open, setOpen } = use(OpenedContext);
   const needs = useNeedsConnection();
+  const { name } = settingOf(id);
   const shown = open === id;
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -152,10 +242,11 @@ export function FormRow({
     setOpen(null);
     button.current?.focus();
   };
+  const show = () => setOpen(id);
   return (
     <SettingRow
       {...row}
-      name={name}
+      id={id}
       action={
         <Button
           ref={button}
@@ -165,8 +256,8 @@ export function FormRow({
           variant={shown ? 'ghost' : 'outline'}
           aria-expanded={shown}
           aria-controls={shown ? panelId : undefined}
-          // What these rows change is the server's: offline it waits (ADR 0009, decision 8).
-          {...(shown ? { onClick: hide } : needs.click(() => setOpen(id)))}
+          // What most of these rows change is the server's: offline it waits (ADR 0009, decision 8).
+          {...(shown ? { onClick: hide } : offline ? { onClick: show } : needs.click(show))}
         >
           {shown ? close : label}
         </Button>
@@ -190,4 +281,9 @@ export function FormRow({
       )}
     </SettingRow>
   );
+}
+
+/** A setting's fuller explanation, as the first lines of its form. */
+export function Explanation({ of }: { of: SettingId }) {
+  return <p className="text-sm text-muted-foreground">{settingOf(of).explanation}</p>;
 }

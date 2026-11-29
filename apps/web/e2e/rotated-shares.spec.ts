@@ -27,7 +27,7 @@ const shot = async (page: Page, name: string) => {
 
 /** Replace the keys of the person on `page`, keeping no agents; `check` looks before sending. */
 async function replaceKeys(page: Page, check?: () => Promise<void>) {
-  await page.goto('/settings#security');
+  await page.goto('/settings/vault');
   await page.getByRole('button', { name: 'Start replace my keys' }).click();
   await check?.();
   await choosePassphrase(page, NEW_PASSPHRASE);
@@ -46,9 +46,9 @@ async function replaceKeys(page: Page, check?: () => Promise<void>) {
   });
 }
 
-/** Settings → Security with Replace my keys open, as the page may have kept it open. */
+/** Settings → Vault and keys with Replace my keys open, as the page may have kept it open. */
 async function openReplaceKeys(page: Page) {
-  await page.goto('/settings#security');
+  await page.goto('/settings/vault');
   // Read afresh: a goto that changes only the hash keeps what the page loaded.
   await page.reload();
   const start = page.getByRole('button', { name: 'Start replace my keys' });

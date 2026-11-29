@@ -178,6 +178,7 @@ test('indexes by meaning in the background, typing and searching staying respons
   const row = page.getByRole('heading', { level: 3, name: /^Search by meaning/ });
   await test.step('turned on in Settings, once Every page is kept', async () => {
     await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('link', { name: 'Offline and search' }).click();
     const toggle = page.getByRole('switch', { name: 'Search by meaning' });
     await expect(row).toHaveAccessibleDescription(/^Needs Keep for offline on Every page/);
     await expect(toggle).toHaveCount(0);
@@ -191,7 +192,8 @@ test('indexes by meaning in the background, typing and searching staying respons
   });
 
   await test.step('typing in a page stays responsive while it indexes', async () => {
-    // Back to the page Settings was opened from, in the app: nothing reloads.
+    // Back to the page Settings was opened from, past its section, in the app: nothing reloads.
+    await page.goBack();
     await page.goBack();
     await expect(page.locator('#page-title')).toHaveValue('Notes');
     await watchKeys(page);
@@ -228,6 +230,7 @@ test('indexes by meaning in the background, typing and searching staying respons
 
   await test.step('it was indexing all the while, and keeps the vectors once done', async () => {
     await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('link', { name: 'Offline and search' }).click();
     // Still going after the typing and the search: they didn't wait on it.
     await expect(row).toHaveAccessibleDescription(/By meaning: \d of 2 pages so far/);
     expect(workers.filter((url) => /\/embed\.worker-[\w-]+\.js$/.test(url))).toHaveLength(1);
@@ -296,9 +299,11 @@ test('finds a page by meaning in search, in another tab too', async ({
 
   const row = page.getByRole('heading', { level: 3, name: /^Search by meaning/ });
   await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('link', { name: 'Offline and search' }).click();
   await pick(page.getByLabel(/^Keep for offline: /), 'Every page');
   await page.getByRole('switch', { name: 'Search by meaning' }).click();
-  await expect(row).toHaveAccessibleDescription(/^All 2 pages indexed\./, { timeout: 120_000 });
+  await expect(row).toHaveAccessibleDescription('All 2 pages indexed', { timeout: 120_000 });
+  await page.goBack();
   await page.goBack();
 
   /** Search `tab` for "trip to the coast", and open what it finds by meaning. */

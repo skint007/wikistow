@@ -21,7 +21,7 @@ const shot = async (page: Page, name: string) => {
 
 /** Replace the keys of the person signed in on `page`, from Settings, keeping no agents. */
 async function replaceKeys(page: Page) {
-  await page.goto('/settings#security');
+  await page.goto('/settings/vault');
   await page.getByRole('button', { name: 'Start replace my keys' }).click();
   await choosePassphrase(page, NEW_PASSPHRASE);
   await page.getByRole('button', { name: 'Make new keys' }).click();
@@ -114,7 +114,10 @@ test('a contact follows replaced keys with a notice, and the person still opens 
   });
 
   await test.step('Settings shows both keys again, and declining goes back to the key it had', async () => {
-    await reader.goto('/settings#security');
+    await reader.goto('/settings/vault');
+    const row = reader.getByRole('heading', { name: 'People who replaced their keys' });
+    await expect(row).toHaveAccessibleDescription('1 new fingerprint to check');
+    await reader.getByRole('button', { name: 'Review people who replaced their keys' }).click();
     const people = reader.getByRole('list', { name: 'People who replaced their keys' });
     await people.getByRole('button', { name: 'Details' }).click();
     const notice = reader.getByRole('dialog', { name: 'Olive Owner replaced their keys' });
@@ -126,5 +129,6 @@ test('a contact follows replaced keys with a notice, and the person still opens 
     await shot(reader, 'declined');
     await declined.getByRole('button', { name: 'Done' }).click();
     await expect(people).toBeHidden();
+    await expect(row).toBeHidden();
   });
 });

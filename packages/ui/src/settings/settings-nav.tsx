@@ -1,0 +1,142 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import type { ClientContext } from '@wikistow/client';
+import { useId, type ReactNode, type Ref } from 'react';
+import { cn } from '@/lib/utils';
+import { catalogQuery, libraryQuery } from '../plugins/library';
+import { usePlugins } from '../plugins/runtime';
+import { useVault } from '../vault/store';
+import { SECTION_GROUPS, SETTINGS_SECTIONS, type SectionId } from './sections';
+
+const LINK =
+  'flex min-h-[34px] items-center gap-2.5 rounded-row px-2.5 py-1 text-[14.5px] font-semibold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong max-[899px]:min-h-11 aria-[current=page]:bg-primary-soft aria-[current=page]:font-bold aria-[current=page]:text-primary-ink aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';
+
+/**
+ * Settings' sidebar: every section, under You, This app and Plugins, in a
+ * card. The section shown is marked as the current page. On a phone the
+ * list is a screen of its own (`routes/_app/settings/route.tsx`).
+ */
+export function SettingsNav({
+  current,
+  ref,
+  className,
+}: {
+  /** The section the pane shows, or null where the list is all there is. */
+  current: SectionId | null;
+  ref?: Ref<HTMLElement>;
+  className?: string;
+}) {
+  return (
+    <nav
+      ref={ref}
+      aria-label="Settings"
+      className={cn(
+        'grid content-start rounded-card bg-card px-2.5 pt-4 pb-3 shadow-card min-[900px]:overflow-y-auto',
+        className,
+      )}
+    >
+      <h1 className="px-2 text-[22px] leading-tight font-extrabold">Settings</h1>
+      {SECTION_GROUPS.map((group) => (
+        <SectionGroup key={group.id} title={group.title}>
+          {SETTINGS_SECTIONS.filter((section) => section.group === group.id).map((section) => (
+            <li key={section.id}>
+              <Link
+                to={section.to}
+                data-section={section.id}
+                aria-current={section.id === current ? 'page' : undefined}
+                className={LINK}
+              >
+                <section.icon className="size-4 shrink-0" strokeWidth={1.75} />
+                <span className="min-w-0 flex-1 truncate">{section.title}</span>
+                {section.id === 'installed' && <InstalledCount />}
+                {(section.id === 'catalog' || section.id === 'this-server') && (
+                  <LibraryCount of={section.id} />
+                )}
+              </Link>
+            </li>
+          ))}
+        </SectionGroup>
+      ))}
+    </nav>
+  );
+}
+
+function SectionGroup({ title, children }: { title: string; children: ReactNode }) {
+  const heading = useId();
+  return (
+    <>
+      <p
+        id={heading}
+        className="px-2.5 pt-4 pb-1 text-xs font-bold tracking-wide text-muted-foreground uppercase"
+      >
+        {title}
+      </p>
+      <ul aria-labelledby={heading} className="grid gap-0.5">
+        {children}
+      </ul>
+    </>
+  );
+}
+
+/** A count beside a section's name. Read after the name, set off by a comma. */
+function Count({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded-full bg-muted px-[7px] text-xs leading-[18px] font-bold text-muted-foreground">
+      <span className="sr-only">, </span>
+      {children}
+    </span>
+  );
+}
+
+/**
+ * How many plugins are installed, with a dot when one needs attention: it
+ * didn't load, or what it was installed from is gone. Nothing until the
+ * plugins are listed, which they aren't while the vault is locked, since
+ * which ones are installed from the library is encrypted.
+ */
+function InstalledCount() {
+  const { listed, plugins, unavailable } = usePlugins();
+  const unlocked = useVault().status === 'unlocked';
+  if (!listed || !unlocked) return null;
+  // One that couldn't load is installed too.
+  const installed = new Set([
+    ...plugins.map(({ plugin }) => plugin.manifest.id),
+    ...Object.keys(unavailable),
+  ]).size;
+  const troubled = new Set([
+    ...plugins.filter(({ problem }) => problem).map(({ plugin }) => plugin.manifest.id),
+    ...Object.keys(unavailable),
+  ]).size;
+  const attention = troubled === 1 ? '1 needs attention' : `${troubled} need attention`;
+  return (
+    <>
+      {troubled > 0 && (
+        <span title={attention} className="size-[7px] shrink-0 rounded-full bg-destructive">
+          <span className="sr-only">, {attention}</span>
+        </span>
+      )}
+      {installed > 0 && <Count>{installed}</Count>}
+    </>
+  );
+}
+
+/** A count of the server's library, known only with the vault open. */
+function LibraryCount({ of }: { of: 'catalog' | 'this-server' }) {
+  const vault = useVault();
+  return vault.status === 'unlocked' ? <LibraryCountOf ctx={vault.ctx} of={of} /> : null;
+}
+
+/**
+ * How many of the library's plugins are the public plugin catalog's, or
+ * how many people on this server uploaded. Nothing until the server has
+ * said both what the library holds and which of it is the catalog's.
+ */
+function LibraryCountOf({ ctx, of }: { ctx: ClientContext; of: 'catalog' | 'this-server' }) {
+  const { data: library } = useQuery(libraryQuery(ctx));
+  const { data: catalog } = useQuery(catalogQuery);
+  if (!library || !catalog) return null;
+  const catalogs = new Set(catalog.plugins.map((plugin) => plugin.id));
+  const fromCatalog = library.filter((plugin) => catalogs.has(plugin.id)).length;
+  const count = of === 'catalog' ? fromCatalog : library.length - fromCatalog;
+  return count > 0 ? <Count>{count}</Count> : null;
+}

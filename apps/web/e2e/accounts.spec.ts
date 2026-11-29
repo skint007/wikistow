@@ -65,7 +65,7 @@ test('a forgotten password is reset by email', async ({ freshPage, admin }) => {
 
 test('a sign-in with two-factor turned on asks for a code', async ({ freshPage, admin }) => {
   const { email, page } = await invited(freshPage, admin.email);
-  await page.goto('/settings');
+  await page.goto('/settings/sign-in');
   await page.getByRole('button', { name: 'Manage two-factor sign-in' }).click();
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Set up two-factor' }).click();
@@ -104,7 +104,7 @@ test('a passkey signs in on its own, without the password or a two-factor code',
       automaticPresenceSimulation: true,
     },
   });
-  await page.goto('/settings');
+  await page.goto('/settings/sign-in');
   await page.getByRole('button', { name: 'Manage two-factor sign-in' }).click();
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Set up two-factor' }).click();
