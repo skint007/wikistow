@@ -264,6 +264,27 @@ it('opens a short list under the field when it fits there, though there is more 
   expect(list.bottom).toBeLessThanOrEqual(window.innerHeight);
 });
 
+it("gives the list the count's room when typing makes the rows taller", async () => {
+  await page.viewport(390, 294);
+  onTestFinished(() => page.viewport(414, 896));
+  // The phone's top bar, leaving a little more room over the field than under it.
+  const bar = document.createElement('header');
+  bar.dataset['region'] = 'topbar';
+  Object.assign(bar.style, { position: 'fixed', top: '0', height: '60px', width: '100%' });
+  document.body.append(bar);
+  onTestFinished(() => bar.remove());
+  const { word } = wordIn();
+  await act(() => userEvent.click(field()));
+  // Releases found by a word in their highlights show the change too.
+  await act(() => userEvent.keyboard(word));
+  await act(() => userEvent.keyboard('{ArrowDown}'));
+  const shown = options()[0]!.getBoundingClientRect();
+  const { at, fits } = boxes();
+  expect(fits).toBe(true);
+  expect(shown.top).toBeGreaterThanOrEqual(at.top - 1);
+  expect(shown.bottom).toBeLessThanOrEqual(at.bottom + 1);
+});
+
 it('opens the list under the field when a bar covers the top of it', async () => {
   await page.viewport(390, 320);
   onTestFinished(() => page.viewport(414, 896));

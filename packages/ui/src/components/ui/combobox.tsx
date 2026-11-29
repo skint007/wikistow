@@ -29,12 +29,8 @@ const MARGIN = 8;
 /** Bars over the page (z-10), drawn over the list: the phone's top bar and a page's toolbar. */
 const BARS = '[data-region=topbar], [data-region="page.toolbar"]';
 
-/**
- * Where the list goes: under the field or over it, and how tall it may be.
- * `tight` when the room would leave the list less than a row and a half
- * under the count, which then only a screen reader hears.
- */
-type Place = { above: boolean; room: number; tight: boolean };
+/** Where the list goes: under the field or over it, and how tall it may be. */
+type Place = { above: boolean; room: number };
 
 /**
  * The room the window has for a list at `anchor`, under it and over it:
@@ -74,8 +70,7 @@ function placeFor(
   const row = (list?.firstElementChild as HTMLElement | null)?.offsetHeight ?? 2.25 * rem;
   const whole = Math.min(16 * rem, count * row) + chrome;
   const above = under < whole && over > under;
-  const room = Math.floor(above ? over : under);
-  return { above, room, tight: count > 0 && room < chrome + row * 1.5 };
+  return { above, room: Math.floor(above ? over : under) };
 }
 
 /**
@@ -141,29 +136,32 @@ export function Combobox({
   const popup = useRef<HTMLDivElement>(null);
   // The count and padding, as last measured with the count showing.
   const chrome = useRef(0);
+  const measureChrome = (list: HTMLElement | null) => {
+    if (!popup.current || popup.current.querySelector('[role=status].sr-only')) return;
+    // With no list, nor the gap over it.
+    chrome.current = popup.current.offsetHeight - (list ? list.offsetHeight : -GAP);
+  };
   const [place, setPlace] = useState<Place | null>(null);
-  // The count goes to screen readers only when a list would lose its room to it.
-  const tight = !!place?.tight && shown.length > 0;
+  // When the room would leave the list less than a row and a half under the
+  // count, the count goes to screen readers only.
+  const [tight, setTight] = useState(false);
   const drawn = open && !!options;
   const count = Math.min(options?.length ?? 0, SHOWN);
   // The list fits the room the window has, kept as the window resizes, the
   // keyboard opens or the page scrolls, so the option the arrows reach
   // shows without the page scrolling to it.
   useLayoutEffect(() => {
-    if (!drawn) return setPlace(null);
+    if (!drawn) {
+      // Opened again, it measures with the count showing.
+      setTight(false);
+      return setPlace(null);
+    }
     const measure = () => {
-      if (!anchor.current || !popup.current) return;
+      if (!anchor.current) return;
       const list = document.getElementById(`${ids}-list`);
-      if (!popup.current.querySelector('[role=status].sr-only')) {
-        // With no list, nor the gap over it.
-        chrome.current = popup.current.offsetHeight - (list ? list.offsetHeight : -GAP);
-      }
+      measureChrome(list);
       const next = placeFor(anchor.current, list, chrome.current, count);
-      setPlace((was) =>
-        was?.above === next.above && was.room === next.room && was.tight === next.tight
-          ? was
-          : next,
-      );
+      setPlace((was) => (was?.above === next.above && was.room === next.room ? was : next));
     };
     measure();
     // Any scroll that moves the field, but not the list's own.
@@ -182,6 +180,17 @@ export function Combobox({
       view?.removeEventListener('scroll', measure);
     };
   }, [drawn, ids, count]);
+  // Whether the count must give the list its room, after every change to
+  // what the list shows: typing can make its rows or the count taller.
+  useLayoutEffect(() => {
+    const list = document.getElementById(`${ids}-list`);
+    if (!place || !list) return;
+    measureChrome(list);
+    const first = list.firstElementChild as HTMLElement | null;
+    const reached = active >= 0 ? document.getElementById(optionId(active)) : null;
+    const row = Math.max(first?.offsetHeight ?? 0, reached?.offsetHeight ?? 0);
+    setTight(place.room < chrome.current + row * 1.5);
+  });
   // The option the arrows reach scrolls into the list's view, and only
   // the list scrolls: moving the page could take the field under a bar.
   useEffect(() => {
@@ -270,7 +279,10 @@ export function Combobox({
           >
             <p
               role="status"
-              className={cn('shrink-0 px-2 pt-1 text-xs text-muted-foreground', tight && 'sr-only')}
+              className={cn(
+                'shrink-0 px-2 pt-1 text-xs text-muted-foreground',
+                tight && shown.length > 0 && 'sr-only',
+              )}
             >
               {filter.trim()
                 ? `${matches.length.toLocaleString()} of ${options.length.toLocaleString()} ${noun}`
