@@ -559,23 +559,19 @@ export async function catalogInfo(
   return {
     following,
     fetchedAt: read,
-    plugins: held.flatMap(({ id, authorName, authorLogin, repo }) =>
-      authorName && authorLogin && repo
-        ? [
-            {
-              id,
-              author: { login: authorLogin, name: authorName },
-              repo,
-              versions: signed
-                .filter((version) => version.pluginId === id && version.login && version.name)
-                .map((version) => ({
-                  hash: version.hash,
-                  signedBy: { login: version.login ?? '', name: version.name ?? '' },
-                })),
-            },
-          ]
-        : [],
-    ),
+    // Every catalog plugin held, whatever is known of it: what isn't is null.
+    plugins: held.map(({ id, authorName, authorLogin, repo }) => ({
+      id,
+      author: authorLogin ? { login: authorLogin, name: authorName ?? authorLogin } : null,
+      repo,
+      versions: signed
+        .filter((version) => version.pluginId === id)
+        .map((version) => ({
+          hash: version.hash,
+          signedBy:
+            version.login && version.name ? { login: version.login, name: version.name } : null,
+        })),
+    })),
     pulled: [
       ...catalog.removed.plugins.map(({ id, reason }) => ({ id, hash: null, reason })),
       ...catalog.removed.versions.map(({ id, hash, reason }) => ({ id, hash, reason })),

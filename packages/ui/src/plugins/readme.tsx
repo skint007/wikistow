@@ -26,8 +26,8 @@ function tooDeep(tree: Root) {
   return false;
 }
 
-/** A link with a scheme, or to a place on the same page; anything else, relative to who knows what, is text. */
-const linkable = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#');
+/** A link with a scheme; anything else, relative to the plugin's repository or to a heading, is text. */
+const linkable = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
 
 /** The tree with wikilinks and raw HTML made the text they are: a README has no pages. */
 function plain(tree: Root): Root {
@@ -84,8 +84,16 @@ export function Readme({ pluginId, version }: { pluginId: string; version: Libra
     return <p className="text-sm text-muted-foreground">The README couldn’t be read.</p>;
   }
   if (!tree) return <p className="text-sm text-muted-foreground">Reading…</p>;
+  const cut = data?.cut && (
+    <p className="text-sm text-muted-foreground">The rest is too long to show here.</p>
+  );
   if (tree === 'deep') {
-    return <pre className="overflow-x-auto text-sm whitespace-pre-wrap">{text}</pre>;
+    return (
+      <div className="grid gap-2">
+        <pre className="overflow-x-auto text-sm whitespace-pre-wrap">{text}</pre>
+        {cut}
+      </div>
+    );
   }
   return (
     <div className="grid gap-2 text-sm break-words [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
@@ -94,7 +102,7 @@ export function Readme({ pluginId, version }: { pluginId: string; version: Libra
         urlTransform={defaultUrlTransform}
         components={components}
       />
-      {data?.cut && <p className="text-muted-foreground">The rest is too long to show here.</p>}
+      {cut}
     </div>
   );
 }

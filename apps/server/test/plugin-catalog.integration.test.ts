@@ -17,8 +17,8 @@ import {
   schema,
   type CatalogFetch,
 } from '@wikistow/server';
-import { eq } from 'drizzle-orm';
-import { stat } from 'node:fs/promises';
+import { eq, sql } from 'drizzle-orm';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { signedInPerson } from './support/accounts.ts';
@@ -406,9 +406,78 @@ describe('following the plugin catalog', () => {
     // Once the catalog lists it no more, it is still the catalog's here, as its author left it.
     host.catalog.plugins = host.catalog.plugins.filter((p) => p.id !== 'info-one');
     await host.follow();
-    expect((await read(ann)).plugins.find((p) => p.id === 'info-one')?.author.name).toBe(
+    expect((await read(ann)).plugins.find((p) => p.id === 'info-one')?.author?.name).toBe(
       'Ada Lovelace',
     );
+  });
+
+  it('keeps each version’s own signer when the catalog hands the plugin to another author', async () => {
+    const grace = makeAuthorKey();
+    const host = catalogHost();
+    host.catalog.authors.grace = { name: 'Grace Hopper', key: grace.key };
+    const first = await host.add('handed-on', '1.0.0');
+    await host.follow();
+    const plugin = host.catalog.plugins.find((p) => p.id === 'handed-on');
+    if (!plugin) throw new Error('not listed');
+    plugin.author = 'grace';
+    plugin.versions = plugin.versions.map((v) => ({
+      ...v,
+      signature: signCatalogVersion(grace.secretKey, 'handed-on', v.hash),
+    }));
+    const second = await host.add('handed-on', '2.0.0', grace);
+    await host.follow();
+    const info = await createApiClient({ fetch: ann.browser.fetch }).call(
+      pluginRoutes.catalogInfo,
+      {},
+    );
+    const listed = info.plugins.find((p) => p.id === 'handed-on');
+    expect(listed?.author).toEqual({ login: 'grace', name: 'Grace Hopper' });
+    expect(new Map(listed?.versions.map((v) => [v.hash, v.signedBy?.login]))).toEqual(
+      new Map([
+        [first.hash, 'ada'],
+        [second.hash, 'grace'],
+      ]),
+    );
+  });
+
+  it('fills in what plugins imported before migration 0053 lack, from the catalog last read', async () => {
+    const host = catalogHost();
+    const { hash } = await host.add('from-before', '1.0.0');
+    await host.follow();
+    const { plugins, pluginVersions } = schema;
+    await t.db
+      .update(plugins)
+      .set({ authorLogin: null, repo: null })
+      .where(eq(plugins.id, 'from-before'));
+    await t.db
+      .update(pluginVersions)
+      .set({ signedByLogin: null, signedByName: null })
+      .where(eq(pluginVersions.hash, hash));
+    const read = () =>
+      createApiClient({ fetch: ann.browser.fetch }).call(pluginRoutes.catalogInfo, {});
+    // Still the catalog's, with what isn't known said so.
+    expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({
+      id: 'from-before',
+      author: null,
+      repo: null,
+      versions: [{ hash, signedBy: null }],
+    });
+    const migration = await readFile(
+      new URL(
+        '../../../packages/server/drizzle/0053_plugin_catalog_provenance.sql',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    for (const statement of migration.split('--> statement-breakpoint')) {
+      if (statement.includes('UPDATE')) await t.db.execute(sql.raw(statement));
+    }
+    expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({
+      id: 'from-before',
+      author: { login: 'ada', name: 'Ada Lovelace' },
+      repo: 'ada/from-before',
+      versions: [{ hash, signedBy: { login: 'ada', name: 'Ada Lovelace' } }],
+    });
   });
 
   it('serves a version’s README through the API, its own or its source’s', async () => {

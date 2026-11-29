@@ -98,7 +98,7 @@ export function Library({
   const queryClient = useQueryClient();
   const { data: library, error: listError } = useQuery(libraryQuery(ctx));
   const { data: onlyMe } = useQuery(privatePluginsQuery);
-  const { data: catalog } = useQuery(catalogQuery);
+  const { data: catalog, isError: catalogUnknown } = useQuery(catalogQuery);
   const fromCatalog = (id: string) => catalog?.plugins.find((plugin) => plugin.id === id) ?? null;
   /** Why the catalog pulled version `hash` of `id`, or the whole plugin, if it did. */
   const pulledWhy = (id: string, hash: string) =>
@@ -301,6 +301,12 @@ export function Library({
               Works on {thisDevice}
             </label>
           )}
+          {!catalog && catalogUnknown && (
+            <p className="text-sm text-muted-foreground">
+              This server couldn’t say which plugins come from the public plugin catalog, so none is
+              marked.
+            </p>
+          )}
           {admin && catalog && catalog.conflicts.length > 0 && (
             <p className="text-sm text-muted-foreground">
               The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own
@@ -363,6 +369,13 @@ export function Library({
       <Approval candidate={request} onDone={() => setRequest(null)} onApprove={approve}>
         {request && fromCatalog(request.id) && (
           <CatalogNote plugin={fromCatalog(request.id) as FromCatalog} hash={request.hash} />
+        )}
+        {request && !catalog && (
+          <p className="text-sm text-muted-foreground">
+            {catalogUnknown
+              ? 'This server couldn’t say whether it comes from the public plugin catalog.'
+              : 'Checking whether it comes from the public plugin catalog…'}
+          </p>
         )}
       </Approval>
       <ConfirmUpload
@@ -648,14 +661,20 @@ export function ConfirmUpload({
  * a plugin's author can change after a version was signed.
  */
 function CatalogNote({ plugin, hash }: { plugin: FromCatalog; hash?: string }) {
-  const repo = `https://github.com/${plugin.repo}`;
-  const signer = hash ? plugin.versions.find((version) => version.hash === hash)?.signedBy : null;
+  const version = hash ? plugin.versions.find((each) => each.hash === hash) : undefined;
+  const signer = version?.signedBy ?? null;
   return (
     <p className="text-sm text-muted-foreground">
-      From the public plugin catalog, by {plugin.author.name} (@{plugin.author.login}).{' '}
-      {signer &&
-        `${signer.name} (@${signer.login}) signed this version, and this server checked its files against that signature before adding it. `}
-      <BodyLink href={repo}>Its source, {plugin.repo}</BodyLink>
+      {plugin.author
+        ? `From the public plugin catalog, by ${plugin.author.name} (@${plugin.author.login}). `
+        : 'From the public plugin catalog; this server doesn’t know its author. '}
+      {hash &&
+        (signer
+          ? `${signer.name} (@${signer.login}) signed this version, and this server checked its files against that signature before adding it. `
+          : 'This server checked its files against its author’s signature before adding it, but didn’t keep who signed it. ')}
+      {plugin.repo && (
+        <BodyLink href={`https://github.com/${plugin.repo}`}>Its source, {plugin.repo}</BodyLink>
+      )}
     </p>
   );
 }

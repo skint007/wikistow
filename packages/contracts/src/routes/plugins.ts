@@ -147,14 +147,18 @@ export const CatalogInfo = z.strictObject({
   plugins: z.array(
     z.strictObject({
       id: PluginId,
-      author: z.strictObject({ login: z.string(), name: z.string() }),
-      /** The GitHub repository, as `owner/name`. */
-      repo: z.string(),
-      /** Each version this server imported, and whose key its signature checked against. */
+      /** Null where the server doesn't know: a plugin imported before it kept authors. */
+      author: z.strictObject({ login: z.string(), name: z.string() }).nullable(),
+      /** The GitHub repository, as `owner/name`, or null where unknown. */
+      repo: z.string().nullable(),
+      /**
+       * Each version this server imported, and whose key its signature
+       * checked against: null for one imported before it kept signers.
+       */
       versions: z.array(
         z.strictObject({
           hash: PluginHash,
-          signedBy: z.strictObject({ login: z.string(), name: z.string() }),
+          signedBy: z.strictObject({ login: z.string(), name: z.string() }).nullable(),
         }),
       ),
     }),
