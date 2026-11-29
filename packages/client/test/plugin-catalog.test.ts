@@ -14,6 +14,7 @@ import {
   signCatalogVersion,
   verifyCatalogVersion,
   type Catalog,
+  type CatalogSources,
 } from '../src/plugin-catalog.ts';
 import { canonical, toBase64 } from '../src/encoding.ts';
 import { sodium } from '../src/sodium.ts';
@@ -62,10 +63,13 @@ const repo = (files: Record<string, unknown>) =>
   );
 
 const built = (files: Record<string, unknown>) => {
-  const { catalog, problems } = buildCatalog(repo(files));
-  expect(problems).toEqual([]);
-  return catalog as Catalog;
+  const result = buildCatalog(repo(files));
+  expect(result.problems).toEqual([]);
+  if (!result.catalog) throw new Error('not built');
+  return result;
 };
+const catalogOf = (files: Record<string, unknown>): Catalog => built(files).catalog;
+const sourcesOf = (files: Record<string, unknown>): CatalogSources => built(files).sources;
 
 describe('author keys and signatures', () => {
   it('signs a version as wikistow/plugin-catalog-version/v1 over the ID and hash', () => {
@@ -109,25 +113,36 @@ describe('author keys and signatures', () => {
   });
 });
 
+const wordCount = (versions: unknown[], more: Record<string, unknown> = {}) => ({
+  id: 'word-count',
+  author: 'ada',
+  repo: 'ada/word-count',
+  versions,
+  ...more,
+});
+
 describe('buildCatalog', () => {
   it('builds catalog.json: authors by login, plugins by ID, versions newest first with their release URLs', () => {
-    const catalog = built({
+    const catalog = catalogOf({
       'README.md': '# The catalog',
       '.github/workflows/check.yml': 'on: pull_request',
+      'authors/bob.json': { name: 'Bob', key: bob.key },
       'authors/ada.json': { name: 'Ada', key: ada.key },
-      'plugins/word-count.json': {
-        id: 'word-count',
-        author: 'ada',
-        repo: 'ada/wikistow-word-count',
-        versions: [
-          version(ada, 'word-count', '1.2.0', HASH_A),
-          version(ada, 'word-count', '1.10.0', HASH_B),
-        ],
+      'plugins/word-count.json': wordCount(
+        [version(ada, 'word-count', '1.2.0', HASH_A), version(ada, 'word-count', '1.10.0', HASH_B)],
+        { repo: 'ada/wikistow-word-count' },
+      ),
+      'plugins/tables.json': {
+        id: 'tables',
+        author: 'bob',
+        repo: 'bob/tables',
+        versions: [version(bob, 'tables', '0.1.0', 'c'.repeat(64))],
       },
     });
-    expect(catalog.authors).toEqual({ ada: { name: 'Ada', key: ada.key } });
-    expect(catalog.plugins.map((plugin) => plugin.id)).toEqual(['word-count']);
-    expect(catalog.plugins[0]?.versions.map((v) => [v.version, v.url])).toEqual([
+    expect(Object.keys(catalog.authors)).toEqual(['ada', 'bob']);
+    expect(catalog.authors.ada).toEqual({ name: 'Ada', key: ada.key });
+    expect(catalog.plugins.map((plugin) => plugin.id)).toEqual(['tables', 'word-count']);
+    expect(catalog.plugins[1]?.versions.map((v) => [v.version, v.url])).toEqual([
       ['1.10.0', releaseUrl('ada/wikistow-word-count', 'word-count', '1.10.0')],
       [
         '1.2.0',
@@ -137,26 +152,22 @@ describe('buildCatalog', () => {
   });
 
   it('reports every problem, naming its file, and builds nothing', () => {
-    const { catalog, problems } = buildCatalog(
+    const result = buildCatalog(
       repo({
         'authors/ada.json': { name: 'Ada', key: ada.key },
         'authors/ADA.json': { name: 'Ada again', key: bob.key },
         'authors/bob.json': '{',
+        'authors/carl.json': `{"name": "Carl", "name": "Karl", "key": "${bob.key}"}`,
         'authors/notes.txt': 'hello',
-        'plugins/word-count.json': {
-          id: 'word-count',
-          author: 'ada',
-          repo: 'ada/word-count',
-          versions: [
-            version(ada, 'word-count', '1.0.0', HASH_A),
-            version(bob, 'word-count', '1.0.0', HASH_B),
-          ],
-        },
+        'plugins/word-count.json': wordCount([
+          version(ada, 'word-count', '1.0.0', HASH_A),
+          version(bob, 'word-count', '1.0.0', HASH_B),
+        ]),
         'plugins/tables.json': {
           id: 'tables',
           author: 'carol',
           repo: 'carol/tables',
-          versions: [version(ada, 'tables', '1.0.0', HASH_B)],
+          versions: [version(ada, 'tables', '1.0.0', 'e'.repeat(64))],
         },
         'plugins/misnamed.json': {
           id: 'other',
@@ -172,16 +183,31 @@ describe('buildCatalog', () => {
         },
       }),
     );
-    expect(catalog).toBeNull();
-    expect(problems).toEqual([
+    expect(result.catalog).toBeNull();
+    expect(result.sources).toBeNull();
+    expect(result.problems).toEqual([
       'authors/ADA.json: the file name must be the author’s GitHub login, in lowercase.',
       'authors/bob.json isn’t JSON.',
+      'authors/carl.json names a member twice.',
       'authors/notes.txt: only <name>.json files belong in authors/.',
       expect.stringMatching(/^plugins\/beta\.json isn’t valid: versions\.0\.version: /),
       'plugins/misnamed.json: its id is other; the file must be plugins/other.json.',
       'plugins/tables.json: no authors/carol.json names its author.',
       'plugins/word-count.json, version 1.0.0: the version is listed twice.',
       'plugins/word-count.json, version 1.0.0: the signature isn’t ada’s over this hash.',
+    ]);
+  });
+
+  it('takes an author with a login an object already has, such as constructor', () => {
+    const { problems } = buildCatalog(
+      repo({
+        'plugins/word-count.json': wordCount([version(ada, 'word-count', '1.0.0', HASH_A)], {
+          author: 'constructor',
+        }),
+      }),
+    );
+    expect(problems).toEqual([
+      'plugins/word-count.json: no authors/constructor.json names its author.',
     ]);
   });
 
@@ -208,22 +234,17 @@ describe('buildCatalog', () => {
     ]);
   });
 
-  it('leaves out what removed.json pulled, keeping the reasons', () => {
+  it('leaves out what removed.json pulled, keeping the reasons and the sources', () => {
     const removed = {
       plugins: [{ id: 'gone', reason: 'It sent pages elsewhere.' }],
       versions: [{ id: 'word-count', hash: HASH_B, reason: 'It broke tables.' }],
     };
-    const catalog = built({
+    const { catalog, sources } = built({
       'authors/ada.json': { name: 'Ada', key: ada.key },
-      'plugins/word-count.json': {
-        id: 'word-count',
-        author: 'ada',
-        repo: 'ada/word-count',
-        versions: [
-          version(ada, 'word-count', '1.0.0', HASH_A),
-          version(ada, 'word-count', '1.1.0', HASH_B),
-        ],
-      },
+      'plugins/word-count.json': wordCount([
+        version(ada, 'word-count', '1.0.0', HASH_A),
+        version(ada, 'word-count', '1.1.0', HASH_B),
+      ]),
       'plugins/gone.json': {
         id: 'gone',
         author: 'ada',
@@ -236,35 +257,47 @@ describe('buildCatalog', () => {
       ['word-count', ['1.0.0']],
     ]);
     expect(catalog.removed).toEqual(removed);
+    expect([...sources.plugins.keys()].sort()).toEqual(['gone', 'word-count']);
+  });
+
+  it('refuses a removal naming another plugin’s version', () => {
+    const { problems } = buildCatalog(
+      repo({
+        'authors/ada.json': { name: 'Ada', key: ada.key },
+        'plugins/word-count.json': wordCount([version(ada, 'word-count', '1.0.0', HASH_A)]),
+        'removed.json': {
+          plugins: [],
+          versions: [{ id: 'tables', hash: HASH_A, reason: 'Wrong one.' }],
+        },
+      }),
+    );
+    expect(problems).toEqual([
+      `removed.json: ${HASH_A} is a version of word-count, not of tables.`,
+    ]);
   });
 });
 
 describe('catalogReview', () => {
   const base = {
     'authors/ada.json': { name: 'Ada', key: ada.key },
-    'plugins/word-count.json': {
-      id: 'word-count',
-      author: 'ada',
-      repo: 'ada/word-count',
-      versions: [version(ada, 'word-count', '1.0.0', HASH_A)],
-    },
+    'plugins/word-count.json': wordCount([version(ada, 'word-count', '1.0.0', HASH_A)]),
   };
-  const before = built(base);
+  const before = sourcesOf(base);
+  const withVersions = (...versions: unknown[]) => ({
+    ...base,
+    'plugins/word-count.json': wordCount(versions),
+  });
 
-  it('needs no person for a new version of an accepted plugin', () => {
-    const after = built({
-      ...base,
-      'plugins/word-count.json': {
-        ...base['plugins/word-count.json'],
-        versions: [
-          version(ada, 'word-count', '1.0.0', HASH_A),
-          version(ada, 'word-count', '1.1.0', HASH_B),
-        ],
-      },
-    });
+  it('needs no person for a new version of a listed plugin, and checks only it', () => {
+    const after = sourcesOf(
+      withVersions(
+        version(ada, 'word-count', '1.0.0', HASH_A),
+        version(ada, 'word-count', '1.1.0', HASH_B),
+      ),
+    );
     expect(catalogReview(before, after)).toEqual({
       review: [],
-      added: [
+      check: [
         {
           id: 'word-count',
           version: '1.1.0',
@@ -275,57 +308,124 @@ describe('catalogReview', () => {
     });
   });
 
-  it('needs a person for a new author or plugin, and lists its versions to check', () => {
-    const { review, added } = catalogReview(null, before);
+  it('needs a person for a new author or plugin, and checks its versions', () => {
+    const { review, check } = catalogReview(null, before);
     expect(review).toEqual(['A new author, ada.', 'A new plugin, word-count.']);
-    expect(added.map(({ hash }) => hash)).toEqual([HASH_A]);
+    expect(check.map(({ hash }) => hash)).toEqual([HASH_A]);
+  });
+
+  it('needs a person when a listed version’s number changes, and checks it again', () => {
+    const after = sourcesOf(withVersions(version(ada, 'word-count', '2.0.0', HASH_A)));
+    expect(catalogReview(before, after)).toEqual({
+      review: ['word-count’s version 1.0.0 becomes 2.0.0.'],
+      check: [
+        {
+          id: 'word-count',
+          version: '2.0.0',
+          hash: HASH_A,
+          url: releaseUrl('ada/word-count', 'word-count', '2.0.0'),
+        },
+      ],
+    });
   });
 
   it('needs a person for a key, name, author or repository change, a lost version, or a removal', () => {
-    const rekeyed = built({
-      'authors/ada.json': { name: 'Ada', key: bob.key },
-      'plugins/word-count.json': {
-        ...base['plugins/word-count.json'],
-        versions: [version(bob, 'word-count', '1.0.0', HASH_A)],
-      },
+    const rekeyed = sourcesOf({
+      'authors/ada.json': { name: 'Ada L.', key: bob.key },
+      'plugins/word-count.json': wordCount([version(bob, 'word-count', '1.0.0', HASH_A)]),
     });
-    expect(catalogReview(before, rekeyed)).toEqual({ review: ['ada’s key changes.'], added: [] });
+    expect(catalogReview(before, rekeyed)).toEqual({
+      review: ['ada’s key changes.', 'ada’s name changes.'],
+      check: [],
+    });
 
-    const renamed = built({ ...base, 'authors/ada.json': { name: 'Ada L.', key: ada.key } });
-    expect(catalogReview(before, renamed).review).toEqual(['ada’s name changes.']);
-
-    const moved = built({
+    const handedOver = sourcesOf({
       ...base,
-      'plugins/word-count.json': { ...base['plugins/word-count.json'], repo: 'ada/elsewhere' },
+      'authors/bob.json': { name: 'Bob', key: bob.key },
+      'plugins/word-count.json': wordCount([version(bob, 'word-count', '1.0.0', HASH_A)], {
+        author: 'bob',
+      }),
     });
-    expect(catalogReview(before, moved).review).toEqual(['word-count’s repository changes.']);
+    expect(catalogReview(before, handedOver).review).toEqual([
+      'A new author, bob.',
+      'word-count’s author changes.',
+    ]);
 
-    const replaced = built({
+    const moved = sourcesOf({
       ...base,
-      'plugins/word-count.json': {
-        ...base['plugins/word-count.json'],
-        versions: [version(ada, 'word-count', '1.0.1', HASH_B)],
-      },
+      'plugins/word-count.json': wordCount([version(ada, 'word-count', '1.0.0', HASH_A)], {
+        repo: 'ada/elsewhere',
+      }),
     });
+    expect(catalogReview(before, moved)).toEqual({
+      review: ['word-count’s repository changes.'],
+      check: [
+        {
+          id: 'word-count',
+          version: '1.0.0',
+          hash: HASH_A,
+          url: releaseUrl('ada/elsewhere', 'word-count', '1.0.0'),
+        },
+      ],
+    });
+
+    const replaced = sourcesOf(withVersions(version(ada, 'word-count', '1.0.1', HASH_B)));
     expect(catalogReview(before, replaced).review).toEqual(['word-count loses a version.']);
 
-    const pulled = built({
+    const pulled = sourcesOf({
       ...base,
       'removed.json': { plugins: [{ id: 'word-count', reason: 'Malware.' }], versions: [] },
     });
-    expect(catalogReview(before, pulled).review).toEqual([
-      'word-count leaves the catalog.',
-      'removed.json changes.',
-    ]);
+    expect(catalogReview(before, pulled).review).toEqual(['removed.json changes.']);
+
+    const gone = sourcesOf({ 'authors/ada.json': base['authors/ada.json'] });
+    expect(catalogReview(before, gone).review).toEqual(['word-count leaves the catalog.']);
+  });
+
+  it('sees changes to a pulled plugin, which the built catalog leaves out', () => {
+    const removed = { plugins: [{ id: 'word-count', reason: 'Malware.' }], versions: [] };
+    const pulled = sourcesOf({ ...base, 'removed.json': removed });
+    const changed = sourcesOf({
+      ...base,
+      'removed.json': removed,
+      'plugins/word-count.json': wordCount(
+        [version(ada, 'word-count', '1.0.0', HASH_A), version(ada, 'word-count', '1.1.0', HASH_B)],
+        { repo: 'ada/elsewhere' },
+      ),
+    });
+    const { review, check } = catalogReview(pulled, changed);
+    expect(review).toEqual(['word-count’s repository changes.']);
+    expect(check.map(({ version }) => version)).toEqual(['1.0.0', '1.1.0']);
+  });
+
+  it('takes only sources buildCatalog checked', () => {
+    const forged: CatalogSources = {
+      authors: new Map([['ada', { name: 'Ada', key: ada.key }]]),
+      plugins: new Map(),
+      removed: { plugins: [], versions: [] },
+    };
+    expect(() => catalogReview(before, forged)).toThrow('Sources buildCatalog didn’t check');
   });
 });
+
+/** `zipped` with entry `name`'s claimed uncompressed size, in both headers, set to `size`. */
+function claimSize(zipped: Uint8Array, size: number) {
+  const view = new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength);
+  for (let at = 0; at < zipped.length - 4; at += 1) {
+    const signature = view.getUint32(at, true);
+    if (signature === 0x04034b50) view.setUint32(at + 22, size, true);
+    if (signature === 0x02014b50) view.setUint32(at + 24, size, true);
+  }
+  return zipped;
+}
 
 describe('a version’s files', () => {
   it('reads back the zip a release attaches, and checks it against its entry', async () => {
     const files = pluginFiles('word-count', '1.0.0');
+    files.set('__proto__', text('a file named so'));
     const hash = await pluginHash(files);
     const read = readCatalogZip(catalogZip(files));
-    expect([...read.keys()].sort()).toEqual(['ui.js', MANIFEST_FILE]);
+    expect([...read.keys()].sort()).toEqual(['__proto__', 'ui.js', MANIFEST_FILE]);
     const checked = await checkCatalogFiles(read, { id: 'word-count', version: '1.0.0', hash });
     expect(checked.hash).toBe(hash);
   });
@@ -351,6 +451,18 @@ describe('a version’s files', () => {
     ).rejects.toThrow(/no readable wikistow-plugin\.json/);
   });
 
+  it('holds files given directly to the library’s limits too', async () => {
+    const entry = { id: 'word-count', version: '1.0.0', hash: HASH_A };
+    const big = pluginFiles('word-count', '1.0.0');
+    big.set('big.bin', new Uint8Array(10 * 1024 * 1024));
+    await expect(checkCatalogFiles(big, entry)).rejects.toThrow('It holds over 10 MB.');
+    const both = pluginFiles('word-count', '1.0.0');
+    both.set('assets', text('')).set('assets/icon.svg', text('<svg/>'));
+    await expect(checkCatalogFiles(both, entry)).rejects.toThrow('assets is a file and a folder.');
+    const out = pluginFiles('word-count', '1.0.0').set('../ui.js', text(''));
+    await expect(checkCatalogFiles(out, entry)).rejects.toThrow(/isn’t a path/);
+  });
+
   it('leaves out folders and refuses paths out of the folder, too many files, or too many bytes', () => {
     const zipped = zipSync({ 'public/': new Uint8Array(0), 'public/a.css': text('a{}') });
     expect([...readCatalogZip(zipped).keys()]).toEqual(['public/a.css']);
@@ -358,28 +470,37 @@ describe('a version’s files', () => {
       '../evil.js isn’t a path a library plugin can have.',
     );
     expect(() => readCatalogZip(zipSync({ 'a\\b.js': text('') }))).toThrow(/isn’t a path/);
+    expect(() => readCatalogZip(zipSync({ assets: text(''), 'assets/a.svg': text('') }))).toThrow(
+      'assets is a file and a folder.',
+    );
     const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`f${i}.js`, text('')]));
     expect(() => readCatalogZip(zipSync(many))).toThrow('It holds over 500 files.');
     const big = { 'big.bin': new Uint8Array(10 * 1024 * 1024 + 1) };
     expect(() => readCatalogZip(zipSync(big))).toThrow('It holds over 10 MB.');
-    expect(() => readCatalogZip(text('not a zip'))).toThrow(/The zip can’t be read/);
+    expect(() => readCatalogZip(text('not a zip'))).toThrow(/isn’t a zip/);
   });
 
-  it('unpacks no more than an entry claims, so a zip can’t lie its way past the limit', () => {
-    const zipped = zipSync({ 'big.bin': new Uint8Array(1024 * 1024) }, { level: 9 });
-    // The local and central headers both say 16 bytes uncompressed.
-    const view = new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength);
-    for (let at = 0; at < zipped.length - 4; at += 1) {
-      const signature = view.getUint32(at, true);
-      if (signature === 0x04034b50) view.setUint32(at + 22, 16, true);
-      if (signature === 0x02014b50) view.setUint32(at + 24, 16, true);
+  it('refuses an entry whose bytes aren’t the size it claims, stored or deflated', () => {
+    for (const level of [0, 9] as const) {
+      const larger = claimSize(zipSync({ 'a.bin': new Uint8Array(32).fill(1) }, { level }), 16);
+      expect(() => readCatalogZip(larger)).toThrow('a.bin isn’t the size the zip says, 16 bytes.');
+      const smaller = claimSize(zipSync({ 'a.bin': new Uint8Array(32).fill(1) }, { level }), 64);
+      expect(() => readCatalogZip(smaller)).toThrow('a.bin isn’t the size the zip says, 64 bytes.');
     }
-    let read: Map<string, Uint8Array> | null = null;
-    try {
-      read = readCatalogZip(zipped);
-    } catch {
-      // Refusing it is as good.
-    }
-    expect(read?.get('big.bin')?.length ?? 0).toBeLessThanOrEqual(16);
+  });
+
+  it('stops at the limit whatever an entry claims, so a zip can’t lie its way past it', () => {
+    const zipped = claimSize(
+      zipSync({ 'big.bin': new Uint8Array(11 * 1024 * 1024) }, { level: 9 }),
+      16,
+    );
+    expect(() => readCatalogZip(zipped)).toThrow(/isn’t the size the zip says|over 10 MB/);
+    const honest = zipSync(
+      Object.fromEntries(
+        Array.from({ length: 3 }, (_, i) => [`f${i}.bin`, new Uint8Array(4 * 1024 * 1024)]),
+      ),
+      { level: 9 },
+    );
+    expect(() => readCatalogZip(honest)).toThrow('It holds over 10 MB.');
   });
 });

@@ -5,11 +5,17 @@
 // are downloaded from. The catalog's CI builds the files into one
 // `catalog.json`, which servers read; both check every signature.
 import { pluginRoutes } from '@wikistow/contracts';
-import { checkPlugin, PluginFolderError, type CheckedPlugin } from '@wikistow/plugin-sdk/files';
+import {
+  checkPlugin,
+  folderNamed,
+  PluginFolderError,
+  type CheckedPlugin,
+} from '@wikistow/plugin-sdk/files';
 import { PluginFile, PluginId } from '@wikistow/plugin-sdk/manifest';
-import { unzipSync, zipSync } from 'fflate';
+import { Unzip, UnzipInflate, Zip, ZipDeflate } from 'fflate';
 import { z } from 'zod';
 import { canonical, fromBase64, toBase64 } from './encoding.ts';
+import { parseJsonText } from './json.ts';
 import { sodium } from './sodium.ts';
 
 /** The built catalog's format. A server refuses a catalog of any other. */
@@ -195,33 +201,56 @@ const issueText = (error: z.ZodError) => {
 };
 
 /**
+ * The catalog repository's files, read and checked by `buildCatalog`, before
+ * anything pulled is left out: what `catalogReview` compares.
+ */
+export type CatalogSources = {
+  readonly authors: ReadonlyMap<string, CatalogAuthor>;
+  readonly plugins: ReadonlyMap<string, CatalogPluginFile>;
+  readonly removed: CatalogRemoved;
+};
+
+/** Sources `buildCatalog` checked with no problems; `catalogReview` takes no others. */
+const checkedSources = new WeakSet<CatalogSources>();
+
+/**
  * Build `catalog.json` from the catalog repository's files, by path from its
  * top. Only `authors/`, `plugins/` and `removed.json` are read; anything
  * else, such as its README and workflows, is left alone. `problems` lists
- * everything wrong, each naming its file; the catalog is built only when
- * there are none. Pulled plugins and versions are left out of `plugins`.
+ * everything wrong, each naming its file; the catalog and its `sources` are
+ * built only when there are none. Pulled plugins and versions are left out
+ * of the catalog's `plugins`, and kept in `sources`.
  */
-export function buildCatalog(files: ReadonlyMap<string, string>): {
-  catalog: Catalog | null;
-  problems: string[];
-} {
+export function buildCatalog(
+  files: ReadonlyMap<string, string>,
+):
+  | { catalog: Catalog; sources: CatalogSources; problems: [] }
+  | { catalog: null; sources: null; problems: string[] } {
   const problems: string[] = [];
   const read = <T>(path: string, schema: z.ZodType<T>): T | null => {
-    let json: unknown;
+    let parsed: ReturnType<typeof parseJsonText>;
     try {
-      json = JSON.parse(files.get(path) ?? '');
+      parsed = parseJsonText(files.get(path) ?? '');
     } catch {
       problems.push(`${path} isn’t JSON.`);
       return null;
     }
-    const parsed = schema.safeParse(json);
-    if (parsed.success) return parsed.data;
-    problems.push(`${path} isn’t valid: ${issueText(parsed.error)}`);
+    if (parsed.defects.some(({ problem }) => problem === 'duplicate-member')) {
+      problems.push(`${path} names a member twice.`);
+      return null;
+    }
+    if (parsed.defects.some(({ problem }) => problem === 'ill-formed-string')) {
+      problems.push(`${path} holds a broken character.`);
+      return null;
+    }
+    const checked = schema.safeParse(parsed.value);
+    if (checked.success) return checked.data;
+    problems.push(`${path} isn’t valid: ${issueText(checked.error)}`);
     return null;
   };
 
-  const authors: Record<string, CatalogAuthor> = {};
-  const pluginFiles: CatalogPluginFile[] = [];
+  const authors = new Map<string, CatalogAuthor>();
+  const pluginFiles = new Map<string, CatalogPluginFile>();
   let removed: CatalogRemoved = { plugins: [], versions: [] };
   for (const path of [...files.keys()].sort()) {
     const author = AUTHOR_FILE.exec(path);
@@ -231,12 +260,12 @@ export function buildCatalog(files: ReadonlyMap<string, string>): {
       const entry = read(path, CatalogAuthor);
       if (!AuthorLogin.safeParse(login).success) {
         problems.push(`${path}: the file name must be the author’s GitHub login, in lowercase.`);
-      } else if (entry) authors[login] = entry;
+      } else if (entry) authors.set(login, entry);
     } else if (plugin?.[1] !== undefined) {
       const entry = read(path, CatalogPluginFile);
       if (entry && entry.id !== plugin[1]) {
         problems.push(`${path}: its id is ${entry.id}; the file must be plugins/${entry.id}.json.`);
-      } else if (entry) pluginFiles.push(entry);
+      } else if (entry) pluginFiles.set(entry.id, entry);
     } else if (path === REMOVED_FILE) {
       removed = read(path, CatalogRemoved) ?? removed;
     } else if (path.startsWith('authors/') || path.startsWith('plugins/')) {
@@ -244,101 +273,123 @@ export function buildCatalog(files: ReadonlyMap<string, string>): {
     }
   }
 
-  const pulledPlugins = new Set(removed.plugins.map(({ id }) => id));
-  const pulledVersions = new Set(removed.versions.map(({ hash }) => hash));
-  const hashes = new Map<string, string>();
-  const plugins: CatalogPlugin[] = [];
-  for (const entry of pluginFiles) {
+  // Every version's hash, with where it is listed and whose it is.
+  const hashes = new Map<string, { at: string; id: string }>();
+  for (const entry of pluginFiles.values()) {
     const path = `plugins/${entry.id}.json`;
-    const author = authors[entry.author];
-    if (!author) {
-      problems.push(`${path}: no authors/${entry.author}.json names its author.`);
-      continue;
-    }
+    const author = authors.get(entry.author);
+    if (!author) problems.push(`${path}: no authors/${entry.author}.json names its author.`);
     const numbers = new Set<string>();
-    const versions: CatalogPlugin['versions'] = [];
     for (const version of entry.versions) {
       const at = `${path}, version ${version.version}`;
       if (numbers.has(version.version)) problems.push(`${at}: the version is listed twice.`);
       numbers.add(version.version);
       const other = hashes.get(version.hash);
-      if (other) problems.push(`${at}: ${other} has the same hash.`);
-      hashes.set(version.hash, at);
-      if (!verifyCatalogVersion(author.key, entry.id, version.hash, version.signature)) {
+      if (other) problems.push(`${at}: ${other.at} has the same hash.`);
+      else hashes.set(version.hash, { at, id: entry.id });
+      if (author && !verifyCatalogVersion(author.key, entry.id, version.hash, version.signature)) {
         problems.push(`${at}: the signature isn’t ${entry.author}’s over this hash.`);
       }
-      if (!pulledVersions.has(version.hash)) {
-        versions.push({ ...version, url: releaseUrl(entry.repo, entry.id, version.version) });
-      }
     }
-    if (pulledPlugins.has(entry.id) || versions.length === 0) continue;
-    versions.sort((a, b) => newestFirst(a.version, b.version));
-    plugins.push({ id: entry.id, author: entry.author, repo: entry.repo, versions });
   }
-  if (problems.length > 0) return { catalog: null, problems };
-  plugins.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { catalog: { format: CATALOG_FORMAT, authors, plugins, removed }, problems };
+  for (const { id, hash } of removed.versions) {
+    const owner = hashes.get(hash);
+    if (owner && owner.id !== id) {
+      problems.push(`${REMOVED_FILE}: ${hash} is a version of ${owner.id}, not of ${id}.`);
+    }
+  }
+  if (problems.length > 0) return { catalog: null, sources: null, problems };
+
+  const pulledPlugins = new Set(removed.plugins.map(({ id }) => id));
+  const pulledVersions = new Set(removed.versions.map(({ id, hash }) => `${id} ${hash}`));
+  const plugins: CatalogPlugin[] = [];
+  for (const id of [...pluginFiles.keys()].sort()) {
+    const entry = pluginFiles.get(id);
+    if (!entry || pulledPlugins.has(id)) continue;
+    const versions = entry.versions
+      .filter(({ hash }) => !pulledVersions.has(`${id} ${hash}`))
+      .map((version) => ({ ...version, url: releaseUrl(entry.repo, id, version.version) }))
+      .sort((a, b) => newestFirst(a.version, b.version));
+    if (versions.length === 0) continue;
+    plugins.push({ id, author: entry.author, repo: entry.repo, versions });
+  }
+  const sources: CatalogSources = { authors, plugins: pluginFiles, removed };
+  checkedSources.add(sources);
+  const catalog: Catalog = {
+    format: CATALOG_FORMAT,
+    authors: Object.fromEntries([...authors].sort(([a], [b]) => (a < b ? -1 : 1))),
+    plugins,
+    removed,
+  };
+  return { catalog, sources, problems: [] };
 }
 
 /** A version a catalog change adds, to download and check (`checkCatalogFiles`). */
 export type AddedVersion = { id: string; version: string; hash: string; url: string };
 
 /**
- * What a change from catalog `before` (null for an empty one) to `after`
- * needs: `review`, the reasons a person must review it, and `added`, the
- * versions it adds. A change that only adds versions to accepted plugins,
- * by their own authors' keys, needs no person (Scott, 2026-11-28).
+ * What a change from the catalog repository's `before` (null for an empty
+ * one) to `after` needs, both as `buildCatalog` checked them: `review`, the
+ * reasons a person must review it, and `check`, the versions to download
+ * and check, which are those it adds and, where a plugin's repository
+ * changes, those it keeps. A change that only adds versions to plugins
+ * already listed, signed with their authors' keys as they were, needs no
+ * person (Scott, 2026-11-28). Pulled plugins are compared too, so a change
+ * to one is never hidden by its being pulled.
  */
 export function catalogReview(
-  before: Catalog | null,
-  after: Catalog,
-): { review: string[]; added: AddedVersion[] } {
+  before: CatalogSources | null,
+  after: CatalogSources,
+): { review: string[]; check: AddedVersion[] } {
+  for (const sources of before ? [before, after] : [after]) {
+    if (!checkedSources.has(sources)) throw new Error('Sources buildCatalog didn’t check');
+  }
   const review: string[] = [];
-  const added: AddedVersion[] = [];
-  const old: Pick<Catalog, 'authors' | 'plugins' | 'removed'> = before ?? {
-    authors: {},
-    plugins: [],
+  const check: AddedVersion[] = [];
+  const old: CatalogSources = before ?? {
+    authors: new Map(),
+    plugins: new Map(),
     removed: { plugins: [], versions: [] },
   };
-  for (const [login, author] of Object.entries(after.authors)) {
-    const was = old.authors[login];
+  for (const [login, author] of after.authors) {
+    const was = old.authors.get(login);
     if (!was) review.push(`A new author, ${login}.`);
-    else if (was.key !== author.key) review.push(`${login}’s key changes.`);
-    else if (was.name !== author.name) review.push(`${login}’s name changes.`);
+    else {
+      if (was.key !== author.key) review.push(`${login}’s key changes.`);
+      if (was.name !== author.name) review.push(`${login}’s name changes.`);
+    }
   }
-  for (const login of Object.keys(old.authors)) {
-    if (!(login in after.authors)) review.push(`${login} is no longer an author.`);
+  for (const login of old.authors.keys()) {
+    if (!after.authors.has(login)) review.push(`${login} is no longer an author.`);
   }
-  const oldPlugins = new Map(old.plugins.map((plugin) => [plugin.id, plugin]));
-  const newPlugins = new Map(after.plugins.map((plugin) => [plugin.id, plugin]));
-  for (const plugin of after.plugins) {
-    const was = oldPlugins.get(plugin.id);
-    if (!was) review.push(`A new plugin, ${plugin.id}.`);
-    else if (was.author !== plugin.author) review.push(`${plugin.id}’s author changes.`);
-    else if (was.repo !== plugin.repo) review.push(`${plugin.id}’s repository changes.`);
-    const had = new Set(was?.versions.map(({ hash }) => hash));
+  for (const [id, plugin] of after.plugins) {
+    const was = old.plugins.get(id);
+    if (!was) review.push(`A new plugin, ${id}.`);
+    else {
+      if (was.author !== plugin.author) review.push(`${id}’s author changes.`);
+      if (was.repo !== plugin.repo) review.push(`${id}’s repository changes.`);
+    }
+    const had = new Map(was?.versions.map((version) => [version.hash, version.version]));
     for (const version of plugin.versions) {
-      if (!had.has(version.hash)) {
-        added.push({
-          id: plugin.id,
-          version: version.version,
-          hash: version.hash,
-          url: version.url,
-        });
+      const number = had.get(version.hash);
+      if (number !== undefined && number !== version.version) {
+        review.push(`${id}’s version ${number} becomes ${version.version}.`);
+      }
+      if (number === undefined || number !== version.version || was?.repo !== plugin.repo) {
+        const url = releaseUrl(plugin.repo, id, version.version);
+        check.push({ id, version: version.version, hash: version.hash, url });
       }
     }
     const kept = new Set(plugin.versions.map(({ hash }) => hash));
-    if (was?.versions.some(({ hash }) => !kept.has(hash))) {
-      review.push(`${plugin.id} loses a version.`);
-    }
+    if (was?.versions.some(({ hash }) => !kept.has(hash))) review.push(`${id} loses a version.`);
   }
-  for (const id of oldPlugins.keys()) {
-    if (!newPlugins.has(id)) review.push(`${id} leaves the catalog.`);
+  for (const id of old.plugins.keys()) {
+    if (!after.plugins.has(id)) review.push(`${id} leaves the catalog.`);
   }
   if (JSON.stringify(old.removed) !== JSON.stringify(after.removed)) {
-    review.push('removed.json changes.');
+    review.push(`${REMOVED_FILE} changes.`);
   }
-  return { review, added };
+  return { review, check };
 }
 
 /** A version's zip or files can't be taken; the message says why. */
@@ -349,54 +400,116 @@ export class CatalogFilesError extends Error {
   }
 }
 
+const OVER_SIZE = `It holds over ${MAX_VERSION_BYTES / (1024 * 1024)} MB.`;
+const OVER_COUNT = `It holds over ${MAX_VERSION_FILES} files.`;
+const BAD_PATH = (path: string) => `${path} isn’t a path a library plugin can have.`;
+const isPath = (path: string) => PluginFile.max(200).safeParse(path).success;
+
+const joined = (chunks: readonly Uint8Array[]) => {
+  const all = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.length;
+  }
+  return all;
+};
+
 /**
- * A version's files from its zip, within the library's limits: at most 500
- * files and 10 MB unpacked, each path one a library plugin can have, so no
- * way out of the folder. Folders are left out. The sizes the zip claims are
- * checked before anything is unpacked, and the sizes unpacked after.
+ * Whether `files` can be a library version: at most 500 files and 10 MB,
+ * each path one a library plugin can have, so none leads out of the
+ * folder, and none also a folder of another (`checkUpload`'s rules).
+ */
+function checkFileSet(files: ReadonlyMap<string, Uint8Array>) {
+  if (files.size > MAX_VERSION_FILES) throw new CatalogFilesError(OVER_COUNT);
+  let size = 0;
+  for (const [path, data] of files) {
+    if (!isPath(path)) throw new CatalogFilesError(BAD_PATH(path));
+    size += data.length;
+  }
+  if (size > MAX_VERSION_BYTES) throw new CatalogFilesError(OVER_SIZE);
+  const folder = folderNamed([...files.keys()]);
+  if (folder !== undefined) throw new CatalogFilesError(`${folder} is a file and a folder.`);
+}
+
+/**
+ * A version's files from its zip, within the library's limits
+ * (`checkFileSet`). Folders are left out. Entries are read in order and
+ * their bytes counted as they are unpacked, so it stops at the first byte
+ * over the limit whatever sizes the zip claims, and an entry whose bytes
+ * aren't the size it claims is refused.
  */
 export function readCatalogZip(bytes: Uint8Array): Map<string, Uint8Array> {
-  let count = 0;
-  let claimed = 0;
-  let refusal: string | null = null;
-  let entries: Record<string, Uint8Array>;
+  const files = new Map<string, Uint8Array>();
+  const unfinished = new Set<string>();
+  let total = 0;
+  const unzip = new Unzip();
+  unzip.register(UnzipInflate);
+  unzip.onfile = (file) => {
+    const { name } = file;
+    if (name.endsWith('/')) return;
+    if (files.has(name) || unfinished.has(name)) {
+      throw new CatalogFilesError(`${name} is in it twice.`);
+    }
+    if (files.size + unfinished.size >= MAX_VERSION_FILES) throw new CatalogFilesError(OVER_COUNT);
+    if (!isPath(name)) throw new CatalogFilesError(BAD_PATH(name));
+    unfinished.add(name);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const wrongSize = () =>
+      new CatalogFilesError(`${name} isn’t the size the zip says, ${file.originalSize} bytes.`);
+    file.ondata = (error, chunk, final) => {
+      if (error) throw new CatalogFilesError(`The zip can’t be read: ${error.message}`);
+      size += chunk.length;
+      total += chunk.length;
+      if (total > MAX_VERSION_BYTES) throw new CatalogFilesError(OVER_SIZE);
+      if (file.originalSize !== undefined && size > file.originalSize) throw wrongSize();
+      chunks.push(chunk);
+      if (!final) return;
+      if (file.originalSize !== undefined && size !== file.originalSize) throw wrongSize();
+      unfinished.delete(name);
+      files.set(name, joined(chunks));
+    };
+    file.start();
+  };
   try {
-    entries = unzipSync(bytes, {
-      filter: (file) => {
-        if (file.name.endsWith('/')) return false;
-        count += 1;
-        claimed += file.originalSize;
-        if (count > MAX_VERSION_FILES) refusal = `It holds over ${MAX_VERSION_FILES} files.`;
-        else if (claimed > MAX_VERSION_BYTES) refusal = 'It holds over 10 MB.';
-        else if (!PluginFile.max(200).safeParse(file.name).success) {
-          refusal = `${file.name} isn’t a path a library plugin can have.`;
-        }
-        return refusal === null;
-      },
-    });
+    unzip.push(bytes, true);
   } catch (cause) {
+    if (cause instanceof CatalogFilesError) throw cause;
     throw new CatalogFilesError(`The zip can’t be read: ${String(cause)}`);
   }
-  if (refusal !== null) throw new CatalogFilesError(refusal);
-  const files = new Map(Object.entries(entries));
-  if (files.size !== count) throw new CatalogFilesError('A file is listed twice.');
-  const size = [...files.values()].reduce((total, data) => total + data.length, 0);
-  if (size > MAX_VERSION_BYTES) throw new CatalogFilesError('It holds over 10 MB.');
+  if (unfinished.size > 0) throw new CatalogFilesError('The zip is cut short.');
+  if (files.size === 0) throw new CatalogFilesError('It isn’t a zip of a plugin’s files.');
+  checkFileSet(files);
   return files;
 }
 
 /** A version's files as the zip a release attaches (`readCatalogZip` reads it back). */
-export const catalogZip = (files: ReadonlyMap<string, Uint8Array>) =>
-  zipSync(Object.fromEntries(files), { level: 9 });
+export function catalogZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  const chunks: Uint8Array[] = [];
+  const zip = new Zip((error, chunk) => {
+    if (error) throw error;
+    chunks.push(chunk);
+  });
+  for (const path of [...files.keys()].sort()) {
+    const entry = new ZipDeflate(path, { level: 9 });
+    zip.add(entry);
+    entry.push(files.get(path) ?? new Uint8Array(0), true);
+  }
+  zip.end();
+  return joined(chunks);
+}
 
 /**
- * Check a version's files against its catalog entry: a built plugin within
- * the library's limits, of that ID and version, hashing to its hash.
+ * Check a version's files against its catalog entry: within the library's
+ * limits (`checkFileSet`), a built plugin of that ID and version whose
+ * script is at most 1 MB, hashing to its hash.
  */
 export async function checkCatalogFiles(
   files: ReadonlyMap<string, Uint8Array>,
   entry: { id: string; version: string; hash: string },
 ): Promise<CheckedPlugin> {
+  checkFileSet(files);
   const plugin = await checkPlugin(files).catch((error: unknown) => {
     throw error instanceof PluginFolderError ? new CatalogFilesError(error.message) : error;
   });

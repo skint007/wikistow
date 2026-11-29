@@ -31,6 +31,19 @@ export type CheckedPlugin = {
   hash: string;
 };
 
+/** The first of `paths` that is also a folder of another, as can't be on disk. */
+export function folderNamed(paths: readonly string[]) {
+  const folders = new Set(
+    paths.flatMap((path) =>
+      path
+        .split('/')
+        .slice(0, -1)
+        .map((_, i, parts) => parts.slice(0, i + 1).join('/')),
+    ),
+  );
+  return paths.find((path) => folders.has(path));
+}
+
 /**
  * The plugin's hash, in hex: SHA-256 over each file in path order, as its
  * path, a NUL, its length in bytes, a NUL, then its contents.
