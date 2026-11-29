@@ -146,6 +146,8 @@ async function pullVersions(
       .from(plugins)
       .where(and(eq(plugins.id, pluginId), eq(plugins.fromCatalog, true)))
       .for('update');
+    // Again, as the row lock may have waited past the lease's end.
+    await holdLease(tx, token);
     return tx
       .delete(pluginVersions)
       .where(
@@ -336,7 +338,10 @@ async function followOnce(
   const pulledVersions = new Set(catalog.removed.versions.map(({ id, hash }) => `${id} ${hash}`));
   const byPlugin = new Map<string, string[]>();
   for (const { id, hash } of catalog.removed.versions) {
-    if (ours.has(id) && !pulled.has(id)) byPlugin.set(id, [...(byPlugin.get(id) ?? []), hash]);
+    if (!ours.has(id) || pulled.has(id)) continue;
+    const hashes = byPlugin.get(id);
+    if (hashes) hashes.push(hash);
+    else byPlugin.set(id, [hash]);
   }
   for (const id of pulled) {
     counts.pulled += await pullVersions(db, store, token, id, { all: true, hashes: [] });
@@ -408,6 +413,8 @@ async function followOnce(
             ),
           );
         if (skip) return false;
+        // Again, as the row lock may have waited past the lease's end.
+        await holdLease(tx, token);
         await put();
         const inserted = await tx
           .insert(pluginVersions)
