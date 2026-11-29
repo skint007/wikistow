@@ -4,11 +4,18 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.34.0-beta.1 - 2026-11-29
+
 ### Highlights
+
+#### Upgrade notes
+
+- Servers now follow the public plugin catalog every hour, adding its plugins to the plugin library, where nothing runs until someone installs it. To turn that off, set `PLUGIN_CATALOG=off` in the server’s environment. Plugin IDs the catalog lists can no longer be uploaded as your server’s own.
 
 #### Features
 
 - Settings → Plugins lists plugins from the public plugin catalog beside your server’s own, marked Catalog, with their author and a link to their source where the server knows them, and Read me shows a plugin’s README. Installing one says it comes from the catalog and that its author signed it. The library’s search finds plugins by author too.
+- Plugin authors can publish to the public plugin catalog: `wikistow plugin key` makes your signing key, and `wikistow plugin pack` turns a plugin exported from the desktop app’s workshop into a signed version to release and list.
 
 ### Changes
 
