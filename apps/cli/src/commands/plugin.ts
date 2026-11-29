@@ -101,6 +101,11 @@ export function pluginKey(io: Io, out: Printer, { name }: { name: string | null 
     made = publishNew(path, bytes, 0o600, { inPlace: false }) === 'made';
     key = made ? { ...pair, path } : requireAuthorKey(io);
   }
+  // Printed only once its name, and its folder's, are on disk, whichever
+  // run made it: after a power cut, a key printed is still the key.
+  const dir = configDir(io.env);
+  syncDir(dir, { strict: true });
+  syncDir(dirname(dir), { strict: true });
   const author = { name: name?.trim() ?? 'Your name', key: key.key };
   out.result({ made, file: key.path, key: key.key, author }, () => {
     out.line(made ? `Made a plugin signing key in ${key.path}.` : `Your key is in ${key.path}.`);
@@ -194,8 +199,13 @@ const writeAll = (fd: number, bytes: Uint8Array) => {
   fsyncSync(fd);
 };
 
-/** Flush `dir`'s entries, so a file just named there survives a power cut. Windows can't. */
-function syncDir(dir: string) {
+/**
+ * Flush `dir`'s entries, so a file just named there survives a power cut.
+ * Windows can't, and NTFS journals names itself. `strict` fails if it
+ * can't; otherwise the file is written, and only its name's durability is
+ * less sure.
+ */
+function syncDir(dir: string, { strict = false } = {}) {
   if (WINDOWS) return;
   try {
     const fd = openSync(dir, 'r');
@@ -204,8 +214,8 @@ function syncDir(dir: string) {
     } finally {
       closeSync(fd);
     }
-  } catch {
-    // The file is written; only its name's durability is less sure.
+  } catch (cause) {
+    if (strict) throw new CliError('failed', `Can’t save ${dir} to disk`, { cause });
   }
 }
 
@@ -248,7 +258,7 @@ function publishNew(
       else if (NO_LINKS.has(code)) {
         throw new CliError(
           'failed',
-          `${dir} is on a drive without hard links, which a signing key needs to be made safely`,
+          `Can’t make the hard link a signing key needs in ${dir}: its drive may have no hard links, or the link was refused`,
           { cause },
         );
       } else throw failed(cause);

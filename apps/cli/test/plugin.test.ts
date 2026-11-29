@@ -301,13 +301,16 @@ describe('plugin catalog', () => {
     await Promise.all(
       Array.from({ length: 20_000 }, (_, i) => writeFile(join(dir, 'authors', `x${i}.txt`), '')),
     );
-    const result = await cli(['plugin', 'catalog', dir]);
-    const { problems } = result.json.error;
-    expect(problems).toHaveLength(20_001);
-    expect(problems.at(-1)).toBe(
-      'The catalog is over its limits, 20000 files and 64 MB: the rest wasn’t read.',
-    );
-    await rm(dir, { recursive: true, force: true });
+    try {
+      const result = await cli(['plugin', 'catalog', dir]);
+      const { problems } = result.json.error;
+      expect(problems).toHaveLength(20_001);
+      expect(problems.at(-1)).toBe(
+        'The catalog is over its limits, 20000 files and 64 MB: the rest wasn’t read.',
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }, 60_000);
 
   it('checks every new version, writing catalog.json only when all pass', async () => {
