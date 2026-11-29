@@ -125,23 +125,42 @@ export function checkCatalog(json: unknown): Catalog {
 }
 
 /** Remove `hashes` of catalog plugins from the library: their rows, then their files. */
-async function removeVersions(
+/**
+ * Remove what the catalog pulled of catalog plugin `pluginId`: every
+ * version if `all`, else those of `hashes`. Under the plugin's row lock,
+ * as an administrator's removal takes it, one plugin at a time; then each
+ * version's files, under its hash's lock, still holding the lease.
+ */
+async function pullVersions(
   db: Database,
   store: PluginStore,
   token: string,
-  hashes: readonly string[],
+  pluginId: string,
+  { all, hashes }: { all: boolean; hashes: readonly string[] },
 ) {
-  if (hashes.length === 0) return 0;
+  if (!all && hashes.length === 0) return 0;
   const gone = await db.transaction(async (tx) => {
     await holdLease(tx, token);
+    await tx
+      .select({ id: plugins.id })
+      .from(plugins)
+      .where(and(eq(plugins.id, pluginId), eq(plugins.fromCatalog, true)))
+      .for('update');
     return tx
       .delete(pluginVersions)
-      .where(inArray(pluginVersions.hash, [...hashes]))
+      .where(
+        and(
+          eq(pluginVersions.pluginId, pluginId),
+          all ? undefined : inArray(pluginVersions.hash, [...hashes]),
+        ),
+      )
       .returning({ hash: pluginVersions.hash });
   });
-  // After the delete commits, each under its hash's lock: another run or an
-  // upload may have named the same files since.
-  for (const { hash } of gone) await deleteUnlistedVersion(db, store, hash);
+  // After the delete commits: another run or an upload may have named the
+  // same files since, which the hash's lock and its row check see.
+  for (const { hash } of gone) {
+    await deleteUnlistedVersion(db, store, hash, { check: (tx) => holdLease(tx, token) });
+  }
   return gone.length;
 }
 
@@ -166,7 +185,8 @@ async function holdLease(tx: Pick<Database, 'select'>, token: string) {
       and(
         eq(pluginCatalog.id, 1),
         eq(pluginCatalog.leaseToken, token),
-        gt(pluginCatalog.leaseUntil, sql`now()`),
+        // The time now, not the transaction's start, which may be before a lock wait.
+        gt(pluginCatalog.leaseUntil, sql`clock_timestamp()`),
       ),
     )
     .for('share');
@@ -314,25 +334,18 @@ async function followOnce(
   // What it pulled, of catalog plugins only.
   const pulled = new Set(catalog.removed.plugins.map(({ id }) => id).filter((id) => ours.has(id)));
   const pulledVersions = new Set(catalog.removed.versions.map(({ id, hash }) => `${id} ${hash}`));
-  const held: { hash: string; pluginId: string }[] = [];
-  for (const group of chunks([...ours])) {
-    held.push(
-      ...(await db
-        .select({ hash: pluginVersions.hash, pluginId: pluginVersions.pluginId })
-        .from(pluginVersions)
-        .where(inArray(pluginVersions.pluginId, group))),
-    );
+  const byPlugin = new Map<string, string[]>();
+  for (const { id, hash } of catalog.removed.versions) {
+    if (ours.has(id) && !pulled.has(id)) byPlugin.set(id, [...(byPlugin.get(id) ?? []), hash]);
   }
-  counts.pulled = await removeVersions(
-    db,
-    store,
-    token,
-    held
-      .filter(
-        ({ hash, pluginId }) => pulled.has(pluginId) || pulledVersions.has(`${pluginId} ${hash}`),
-      )
-      .map(({ hash }) => hash),
-  );
+  for (const id of pulled) {
+    counts.pulled += await pullVersions(db, store, token, id, { all: true, hashes: [] });
+  }
+  for (const [id, hashes] of byPlugin) {
+    for (const group of chunks(hashes)) {
+      counts.pulled += await pullVersions(db, store, token, id, { all: false, hashes: group });
+    }
+  }
 
   // Each version this server lacks, in a new order each run, so versions
   // that keep failing can't keep the others waiting.
@@ -376,7 +389,7 @@ async function followOnce(
       const checked = await checkCatalogFiles(files, { id: plugin.id, ...version });
       const size = [...files.values()].reduce((total, data) => total + data.length, 0);
       // Its files and row together, under its hash's lock (`storeVersion`).
-      const added = await storeVersion(db, store, version.hash, files, async (tx) => {
+      const added = await storeVersion(db, store, version.hash, files, async (tx, put) => {
         await holdLease(tx, token);
         // Under the row an administrator's removal locks, so one made
         // while this downloaded is seen here, and wins.
@@ -395,6 +408,7 @@ async function followOnce(
             ),
           );
         if (skip) return false;
+        await put();
         const inserted = await tx
           .insert(pluginVersions)
           .values({

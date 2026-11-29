@@ -88,7 +88,18 @@ export function filePluginStore(dir: string): PluginStore {
       }
     },
     async delete(hash) {
-      await rm(folderFor(hash), { recursive: true, force: true });
+      // Moved out of its name first, at once, so a delete cut short never
+      // leaves part of a version under its hash for an upload to adopt.
+      // What is left in staging, clearStaging removes.
+      const aside = join(staging, `deleted-${randomBytes(12).toString('hex')}`);
+      await mkdir(staging, { recursive: true });
+      try {
+        await rename(folderFor(hash), aside);
+      } catch (error) {
+        if (isMissing(error)) return;
+        throw error;
+      }
+      await rm(aside, { recursive: true, force: true });
     },
     async writtenAt(hash) {
       try {
@@ -105,7 +116,12 @@ export function filePluginStore(dir: string): PluginStore {
       });
       for (const name of names) {
         if (!HASH.test(name)) continue;
-        yield { hash: name, writtenAt: (await stat(join(versions, name))).mtime };
+        // One removed since the listing is skipped, not the whole sweep.
+        const written = await stat(join(versions, name)).catch((error: unknown) => {
+          if (isMissing(error)) return null;
+          throw error;
+        });
+        if (written) yield { hash: name, writtenAt: written.mtime };
       }
     },
     async clearStaging(olderThanMs) {

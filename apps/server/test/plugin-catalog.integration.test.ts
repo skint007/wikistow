@@ -266,7 +266,7 @@ describe('following the plugin catalog', () => {
 
   it('stops a run that outlived its lease, once another run took it', async () => {
     const host = catalogHost();
-    const { url } = await host.add('outlived', '1.0.0');
+    const { url, hash } = await host.add('outlived', '1.0.0');
     const paused = pausedAt(host, url);
     const stale = paused.follow();
     await paused.arrived;
@@ -277,21 +277,24 @@ describe('following the plugin catalog', () => {
     paused.release();
     await expect(stale).rejects.toThrow('Another run took over following the catalog');
     expect((await list(ann)).map((p) => p.id)).not.toContain('outlived');
+    // Nothing written to disk either.
+    await expect(stat(join(t.blobDir, 'plugins', hash))).rejects.toThrow();
   });
 
   it('keeps an administrator’s removal made while a version downloads', async () => {
     const host = catalogHost();
     await host.add('removed-meanwhile', '1.0.0');
     await host.follow();
-    const { url } = await host.add('removed-meanwhile', '2.0.0');
+    const { url, hash } = await host.add('removed-meanwhile', '2.0.0');
     const paused = pausedAt(host, url);
     const run = paused.follow();
     await paused.arrived;
     const res = await admin.browser.request('/api/plugins/removed-meanwhile', { method: 'DELETE' });
     expect(res.status).toBe(200);
     paused.release();
-    expect(await run).toMatchObject({ imported: 0 });
+    expect(await run).toMatchObject({ imported: 0, failed: 0 });
     expect((await list(ann)).map((p) => p.id)).not.toContain('removed-meanwhile');
+    await expect(stat(join(t.blobDir, 'plugins', hash))).rejects.toThrow();
   });
 
   it('lists catalog versions by number, whatever order they arrived in', async () => {
