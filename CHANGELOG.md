@@ -9,6 +9,11 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### App
 
 - A plugin's text and number settings compare what is typed by value, and with the value on its way while a save is: the value stored, typed back while another save is on its way, is saved, so it is the last value, and a number typed in another form, such as `05` for 5, shows as stored once committed and follows the plugin's later changes. (#776)
+- The app's comboboxes (What's new's release finder, Add property, and the AI model field) fit their list to the room the window has: no taller than the space under the field, or over it when there is more room there, inside the page and clear of its bars, and fitted again as the window or the keyboard changes it. The option the arrows reach always shows, and still only the list scrolls. (#777)
+
+#### Development
+
+- A browser test can import the app's stylesheet (`src/styles/app.css`) to lay out as the app does: the `ui-browser` project runs the web app's Tailwind. (#777)
 
 ## 0.32.0 - 2026-11-28
 
