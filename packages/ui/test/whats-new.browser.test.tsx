@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser/context';
 import changelog from '../../../CHANGELOG.md?raw';
+import { Combobox } from '../src/components/ui/combobox.tsx';
 import { parseChangelog } from '../src/whats-new/changelog.ts';
 import { highlightParts, matchingHighlights, searchWords } from '../src/whats-new/search.ts';
 // As the app lays it out, so the list is as tall as it would be.
@@ -240,6 +241,27 @@ it('places the list by every release, not what was typed when it opened', async 
   await act(() => userEvent.clear(field()));
   expect(boxes().at.toJSON()).toEqual(fresh.toJSON());
   expect(boxes().fits).toBe(true);
+});
+
+it('opens a short list under the field when it fits there, though there is more room over it', async () => {
+  const box = document.createElement('div');
+  // Room for the three under the field, and more over it.
+  Object.assign(box.style, { position: 'fixed', left: '0', right: '0', bottom: '180px' });
+  document.body.append(box);
+  const root = createRoot(box);
+  const few = ['red', 'green', 'blue'].map((value) => ({ value, label: null }));
+  await act(async () =>
+    root.render(<Combobox id="few" value="" onChange={() => {}} options={few} />),
+  );
+  onTestFinished(() => {
+    act(() => root.unmount());
+    box.remove();
+  });
+  const input = document.querySelector<HTMLInputElement>('#few')!;
+  await act(() => userEvent.click(input));
+  const list = box.querySelector('[role=listbox]')!.getBoundingClientRect();
+  expect(list.top).toBeGreaterThan(input.getBoundingClientRect().bottom);
+  expect(list.bottom).toBeLessThanOrEqual(window.innerHeight);
 });
 
 it('opens the list under the field when a bar covers the top of it', async () => {
