@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### Development
+
+- The plugin catalog's format (#780, `wikistow/protocol.md` section 19): `authors/<login>.json`, `plugins/<id>.json` and `removed.json` in a Git repository, built into one `catalog.json`; authors sign each version's hash (`plugin-catalog-version/v1`); a change that only adds versions needs no person; and a version's zip is read within the library's limits and checked against its entry (`@wikistow/client/plugin-catalog`).
+
 ## 0.33.0 - 2026-11-29
 
 ### Highlights
