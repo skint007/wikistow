@@ -1,6 +1,7 @@
 import {
   DEFAULT_CONTENT_LIMITS,
   DEFAULT_DRAFT_RETENTION_MS,
+  DEFAULT_PLUGIN_CATALOG,
   MIN_VAULT_KDF,
   type ContentLimits,
   type KdfParams,
@@ -68,6 +69,13 @@ const Env = z.object({
    * #327), on unless turned off.
    */
   IDENTITY_ROTATION: z.enum(['on', 'off']).default('on'),
+  /**
+   * The public plugin catalog this server follows (#780): its catalog.json's
+   * https address, or `off`.
+   */
+  PLUGIN_CATALOG: z
+    .union([z.literal('off'), z.url({ protocol: /^https$/ })])
+    .default(DEFAULT_PLUGIN_CATALOG),
   /** Rate limiting can be turned off for browser tests only. */
   RATE_LIMIT: z.enum(['on', 'off']).default('on'),
   /**
@@ -120,6 +128,8 @@ export type Config = {
   rateLimit: boolean;
   /** Whether `POST /api/me/identity/rotate` is taken; on unless turned off. */
   identityRotation?: boolean;
+  /** The plugin catalog's catalog.json to follow, or null for none. Only the server's main runs it. */
+  pluginCatalog?: string | null;
   /** Optional for embedded callers, which use the environment default. */
   passwordGuessesPerHour?: number;
   /** The cheapest vault passphrase wrapper accepted. Lowered only in tests. */
@@ -165,6 +175,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     trustProxy: e.TRUST_PROXY === 'true',
     rateLimit: e.RATE_LIMIT === 'on',
     identityRotation: e.IDENTITY_ROTATION === 'on',
+    pluginCatalog: e.PLUGIN_CATALOG === 'off' ? null : e.PLUGIN_CATALOG,
     passwordGuessesPerHour: e.PASSWORD_GUESS_FAILURES,
     minKdf: MIN_VAULT_KDF,
     blobDir: e.BLOB_DIR,

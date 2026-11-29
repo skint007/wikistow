@@ -4,6 +4,7 @@ import {
   DatabaseLockedError,
   fileBlobStore,
   filePluginStore,
+  followCatalog,
   listenForTreeChanges,
   lockDatabase,
   MIGRATIONS_DIR,
@@ -84,6 +85,15 @@ const sweeps = [
   })),
   scheduleSweep(stdoutLog, 'public-link-sweep', () => sweepPublicLinks(db), 10 * 60 * 1000),
   scheduleSweep(stdoutLog, 'trash-sweep', () => sweepTrash(db, blobs)),
+  // The public plugin catalog, every hour, unless PLUGIN_CATALOG is off
+  // (see followCatalog).
+  ...(config.pluginCatalog
+    ? [
+        scheduleSweep(stdoutLog, 'plugin-catalog', () =>
+          followCatalog(db, filePluginStore(config.blobDir), { url: config.pluginCatalog ?? '' }),
+        ),
+      ]
+    : []),
   scheduleSweep(
     stdoutLog,
     'live-sweep',

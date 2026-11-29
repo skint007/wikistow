@@ -5,6 +5,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { ContentError } from '../content/errors.ts';
 import type { Database } from '../db/client.ts';
 import { plugins, pluginVersions, users } from '../db/schema/index.ts';
+import { catalogAuthors, skipCatalogPlugin } from './catalog.ts';
 import type { PluginStore } from './store.ts';
 
 /*
@@ -88,15 +89,20 @@ export async function uploadPlugin(
 ) {
   const { byPath, manifest, paths, hash, size } = await checkUpload(files);
 
-  const notYours = () =>
-    new ContentError('forbidden', `Another account owns the plugin ID ${manifest.id}.`);
+  const notYours = (fromCatalog: boolean) =>
+    new ContentError(
+      'forbidden',
+      fromCatalog
+        ? `The plugin ID ${manifest.id} is the public plugin catalog's: give yours another ID.`
+        : `Another account owns the plugin ID ${manifest.id}.`,
+    );
 
   // Refused before any file is written, and again below, where it counts.
   const [claimed] = await db
-    .select({ ownerId: plugins.ownerId })
+    .select({ ownerId: plugins.ownerId, fromCatalog: plugins.fromCatalog })
     .from(plugins)
     .where(eq(plugins.id, manifest.id));
-  if (claimed && claimed.ownerId !== accountId) throw notYours();
+  if (claimed && claimed.ownerId !== accountId) throw notYours(claimed.fromCatalog);
   const [stored] = await db.select().from(pluginVersions).where(eq(pluginVersions.hash, hash));
   if (stored) {
     // The ID is the caller's, since the hash covers the manifest.
@@ -113,12 +119,12 @@ export async function uploadPlugin(
     // Held until the version is in, so a removal waits for it. The row only
     // goes with its owner's account.
     const [plugin] = await tx
-      .select({ ownerId: plugins.ownerId })
+      .select({ ownerId: plugins.ownerId, fromCatalog: plugins.fromCatalog })
       .from(plugins)
       .where(eq(plugins.id, manifest.id))
       .for('update');
     if (!plugin) throw new Error('plugin row went with its owner');
-    if (plugin.ownerId !== accountId) throw notYours();
+    if (plugin.ownerId !== accountId) throw notYours(plugin.fromCatalog);
     if (visibility) await setVisibility(tx, manifest.id, visibility);
     const [inserted] = await tx
       .insert(pluginVersions)
@@ -166,23 +172,28 @@ export async function listPlugins(
       id: plugins.id,
       ownerId: plugins.ownerId,
       ownerName: users.name,
+      fromCatalog: plugins.fromCatalog,
       visibility: plugins.visibility,
     })
     .from(plugins)
-    .innerJoin(users, eq(users.id, plugins.ownerId))
+    .leftJoin(users, eq(users.id, plugins.ownerId))
     .orderBy(plugins.id);
   const versions = await db.select().from(pluginVersions).orderBy(desc(pluginVersions.createdAt));
+  // A catalog plugin's owner, as the app shows it, is its author.
+  const authors = owned.some((plugin) => plugin.fromCatalog) ? await catalogAuthors(db) : null;
   const known = new Set(have);
-  return owned.flatMap(({ id, ownerId, ownerName, visibility }) => {
+  return owned.flatMap(({ id, ownerId, ownerName, fromCatalog, visibility }) => {
     const own = versions.filter(
       (version) => version.pluginId === id && readable(version.manifest, reads),
     );
-    const mine = ownerId === accountId;
+    const name = fromCatalog ? (authors?.get(id) ?? 'The plugin catalog') : ownerName;
+    if (name === null) return [];
+    const mine = ownerId !== null && ownerId === accountId;
     const listed =
       visibility === 'shared' || mine || own.some((version) => known.has(version.hash));
     return own.length === 0 || !listed
       ? []
-      : [{ id, owner: { name: ownerName }, mine, versions: own.map(versionOut) }];
+      : [{ id, owner: { name }, mine, versions: own.map(versionOut) }];
   });
 }
 
@@ -237,14 +248,16 @@ export async function removePlugin(
 ) {
   const removed = await db.transaction(async (tx) => {
     const [plugin] = await tx
-      .select({ ownerId: plugins.ownerId })
+      .select({ ownerId: plugins.ownerId, fromCatalog: plugins.fromCatalog })
       .from(plugins)
       .where(eq(plugins.id, pluginId))
       .for('update');
     if (!plugin) throw new ContentError('not-found', 'No such plugin');
-    if (plugin.ownerId !== accountId && !admin) {
+    if ((plugin.ownerId === null || plugin.ownerId !== accountId) && !admin) {
       throw new ContentError('forbidden', 'Only its owner or an administrator removes a plugin.');
     }
+    // Removed here for good: following the catalog doesn't bring it back.
+    if (plugin.fromCatalog) await skipCatalogPlugin(tx, { pluginId, hash: hash ?? null });
     const gone = await tx
       .delete(pluginVersions)
       .where(
