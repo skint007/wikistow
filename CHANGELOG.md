@@ -4,6 +4,15 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.33.0-beta.1 - 2026-11-29
+
+### Highlights
+
+#### Fixes
+
+- On a short window, such as a phone held sideways, a list that opens from a field (What’s new’s release finder, Add property, the AI model field) fits in the window, so the option the arrow keys reach always shows.
+- A plugin’s text and number settings keep what you last typed: typing the saved value back while another save is on its way saves it, and a number typed as `05` shows as `5` once saved.
+
 ### Changes
 
 #### App
