@@ -281,9 +281,10 @@ export function Combobox({
             onMouseDown={(event) => event.preventDefault()}
             // Over the page, but under its sticky bars (z-10), such as the
             // phone's top bar, so a list scrolled under one doesn't take its taps.
-            // The list shrinks to the room, the count over it kept.
+            // The list shrinks to the room, the count over it kept, and
+            // nothing in it spills over the field when the room is less.
             className={cn(
-              'absolute right-0 left-0 z-5 flex flex-col gap-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
+              'absolute right-0 left-0 z-5 flex flex-col gap-1 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
               place?.above ? 'bottom-full mb-1' : 'top-full mt-1',
             )}
             style={place ? { maxHeight: place.room } : undefined}
