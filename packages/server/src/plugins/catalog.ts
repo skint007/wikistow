@@ -303,6 +303,8 @@ async function followOnce(
             group.map((id) => ({ id, fromCatalog: true, authorName: listedAs.get(id) ?? null })),
           )
           .onConflictDoNothing();
+        // Again, as the insert may have waited on another's insert of an ID past the lease's end.
+        await holdLease(tx, token);
         return tx
           .select({
             id: plugins.id,
@@ -321,10 +323,25 @@ async function followOnce(
     const name = listedAs.get(row.id);
     return row.fromCatalog && name && name !== row.authorName;
   });
-  if (renamed.length > 0) {
+  for (const group of chunks(renamed)) {
     await db.transaction(async (tx) => {
+      await tx
+        .select({ id: plugins.id })
+        .from(plugins)
+        .where(
+          and(
+            inArray(
+              plugins.id,
+              group.map(({ id }) => id),
+            ),
+            eq(plugins.fromCatalog, true),
+          ),
+        )
+        .orderBy(plugins.id)
+        .for('update');
+      // After the row locks, which may have waited past the lease's end.
       await holdLease(tx, token);
-      for (const row of renamed) {
+      for (const row of group) {
         await tx
           .update(plugins)
           .set({ authorName: listedAs.get(row.id) ?? null })
