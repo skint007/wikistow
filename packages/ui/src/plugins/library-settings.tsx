@@ -173,13 +173,8 @@ export function Library({
       // A request of its own: one already on its way may predate the import.
       // Within a deadline of its own, which covers reading the answer too,
       // so one that stalls frees the way rather than holding it.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const fresh = await Promise.race([
-        readCatalogInfo(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('timed out')), REMOVAL_CHECK_MS);
-        }),
-      ]).finally(() => clearTimeout(timer));
+      // Aborting gives the request up, body and connection with it.
+      const fresh = await readCatalogInfo(AbortSignal.timeout(REMOVAL_CHECK_MS));
       if (attempt !== removalAttempt.current) {
         // Moved on from: nothing opens, and another may start.
         release();

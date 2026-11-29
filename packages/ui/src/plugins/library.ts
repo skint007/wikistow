@@ -69,7 +69,7 @@ export const privatePluginsQuery = queryOptions({
  */
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
-  queryFn: () => readCatalogInfo(),
+  queryFn: ({ signal }) => readCatalogInfo(signal),
 });
 
 /**
@@ -78,9 +78,9 @@ export const catalogQuery = queryOptions({
  * from before a plugin's import, as its removal. A server from before the
  * catalog (404) has none; any other failure throws.
  */
-export async function readCatalogInfo(): Promise<pluginRoutes.CatalogInfo> {
+export async function readCatalogInfo(signal?: AbortSignal): Promise<pluginRoutes.CatalogInfo> {
   try {
-    return await api.call(pluginRoutes.catalogInfo);
+    return await api.call(pluginRoutes.catalogInfo, {}, signal ? { signal } : {});
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
     return { following: false, fetchedAt: null, plugins: [], pulled: [], conflicts: [] };

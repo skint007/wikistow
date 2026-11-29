@@ -59,6 +59,12 @@ async function withDeadline(url: string, init: RequestInit): Promise<Response> {
   const timer = deadline === null ? undefined : setTimeout(() => stop.abort(), deadline);
   if (!reading) writes.add(stop);
   try {
+    // The caller's own signal too, which can give up on the body as well.
+    const own = init.signal;
+    if (own) {
+      if (own.aborted) stop.abort();
+      else own.addEventListener('abort', () => stop.abort(), { once: true });
+    }
     return await fetch(url, { ...init, signal: stop.signal });
   } finally {
     clearTimeout(timer);
