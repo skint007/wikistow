@@ -131,6 +131,39 @@ export const privatePlugins = {
   response: z.strictObject({ ids: z.array(PluginId) }),
 } as const satisfies RouteDef;
 
+/**
+ * What the library's plugins from the public plugin catalog (#780) are:
+ * each one's author and repository, as the catalog this server last
+ * followed says, what it pulled and why, and the catalog IDs this server's
+ * own library had first, which it doesn't follow. `following` is false
+ * where the server's `PLUGIN_CATALOG` is off; what it followed before
+ * stays listed.
+ */
+export const CatalogInfo = z.strictObject({
+  following: z.boolean(),
+  /** When the catalog was last read, or null if never. */
+  fetchedAt: Timestamp.nullable(),
+  plugins: z.array(
+    z.strictObject({
+      id: PluginId,
+      author: z.strictObject({ login: z.string(), name: z.string() }),
+      /** The GitHub repository, as `owner/name`. */
+      repo: z.string(),
+    }),
+  ),
+  pulled: z.array(
+    z.strictObject({ id: PluginId, hash: PluginHash.nullable(), reason: z.string() }),
+  ),
+  conflicts: z.array(PluginId),
+});
+export type CatalogInfo = z.infer<typeof CatalogInfo>;
+
+export const catalogInfo = {
+  method: 'GET',
+  path: '/api/plugins/catalog',
+  response: CatalogInfo,
+} as const satisfies RouteDef;
+
 /** Make the caller's plugin Shared or Only me. Its owner only. */
 export const setVisibility = {
   method: 'PUT',
@@ -175,6 +208,27 @@ export const removePlugin = {
  * Remove one version and its files. Its owner or an administrator. A
  * plugin with no versions left isn't listed; its ID stays the owner's.
  */
+/** The most of a README the server sends. */
+export const MAX_README_CHARACTERS = 64 * 1024;
+
+/**
+ * A library version's README: its `README.md`, or its source's, as text,
+ * at most `MAX_README_CHARACTERS`, or null if it has none or it isn't
+ * UTF-8. Through the API, so the desktop app reaches it as the browser does.
+ */
+export const versionReadme = {
+  method: 'GET',
+  path: '/api/plugins/:pluginId/versions/:hash/readme',
+  params: z.object({ pluginId: PluginId, hash: PluginHash }),
+  response: z.strictObject({
+    readme: z
+      .string()
+      .max(MAX_README_CHARACTERS + 1)
+      .nullable(),
+    cut: z.boolean(),
+  }),
+} as const satisfies RouteDef;
+
 export const removeVersion = {
   method: 'DELETE',
   path: '/api/plugins/:pluginId/versions/:hash',

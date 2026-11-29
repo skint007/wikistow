@@ -1,6 +1,7 @@
 import { pluginRoutes } from '@wikistow/contracts';
 import { fileType } from '@wikistow/plugin-sdk/files';
 import {
+  catalogInfo,
   listPlugins,
   pluginDevelopmentFile,
   pluginDraftBuildFile,
@@ -43,13 +44,23 @@ const DEVELOPMENT_KEY = /^dev-([0-9a-f]{64})-\d{1,9}$/;
 /** The plugin library (ADR 0002, `pluginRoutes`): people only, never agents. */
 export function mountPluginRoutes(
   routes: Routes,
-  { db, plugins }: { db: Database; plugins: PluginStore },
+  {
+    db,
+    plugins,
+    catalogFollowed = false,
+  }: { db: Database; plugins: PluginStore; catalogFollowed?: boolean },
 ) {
   routes.account(
     pluginRoutes.listPlugins,
     async ({ query }, { principal }) => ({
       plugins: await listPlugins(db, principal.accountId, query.have, query.manifest),
     }),
+    { rateLimit: FETCH_LIMIT },
+  );
+
+  routes.account(
+    pluginRoutes.catalogInfo,
+    async () => catalogInfo(db, { following: catalogFollowed }),
     { rateLimit: FETCH_LIMIT },
   );
 
@@ -94,6 +105,26 @@ export function mountPluginRoutes(
       return { ok: true as const };
     },
     { rateLimit: WRITE_LIMIT },
+  );
+
+  routes.account(
+    pluginRoutes.versionReadme,
+    async ({ params }) => {
+      for (const path of ['README.md', 'source/README.md']) {
+        const bytes = await pluginFile(db, plugins, { ...params, path });
+        if (!bytes) continue;
+        let text: string;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          return { readme: null, cut: false };
+        }
+        const cut = text.length > pluginRoutes.MAX_README_CHARACTERS;
+        return { readme: cut ? text.slice(0, pluginRoutes.MAX_README_CHARACTERS) : text, cut };
+      }
+      return { readme: null, cut: false };
+    },
+    { rateLimit: FETCH_LIMIT },
   );
 
   routes.account(

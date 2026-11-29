@@ -474,3 +474,56 @@ export async function skipCatalogPlugin(
 ) {
   await db.insert(pluginCatalogSkips).values({ pluginId, hash }).onConflictDoNothing();
 }
+
+/**
+ * What the library's catalog plugins are, from the catalog this server
+ * last followed (`pluginRoutes.catalogInfo`): authors and repositories of
+ * the catalog plugins it holds, what the catalog pulled and why, and the
+ * catalog IDs this server's own library has (`conflicts`).
+ */
+export async function catalogInfo(db: Database, { following }: { following: boolean }) {
+  const [row] = await db
+    .select({ catalog: pluginCatalog.catalog, fetchedAt: pluginCatalog.fetchedAt })
+    .from(pluginCatalog)
+    .where(eq(pluginCatalog.id, 1));
+  const catalog = row?.catalog ?? EMPTY;
+  const read = row && row.fetchedAt.getTime() > 0 ? row.fetchedAt.toISOString() : null;
+  const named = [
+    ...new Set([
+      ...catalog.plugins.map(({ id }) => id),
+      ...catalog.removed.plugins.map(({ id }) => id),
+    ]),
+  ];
+  const owned = new Map<string, boolean>();
+  for (const group of chunks(named)) {
+    for (const plugin of await db
+      .select({ id: plugins.id, fromCatalog: plugins.fromCatalog })
+      .from(plugins)
+      .where(inArray(plugins.id, group))) {
+      owned.set(plugin.id, plugin.fromCatalog);
+    }
+  }
+  return {
+    following,
+    fetchedAt: read,
+    plugins: catalog.plugins.flatMap((plugin) => {
+      const author = Object.hasOwn(catalog.authors, plugin.author)
+        ? catalog.authors[plugin.author]
+        : undefined;
+      return owned.get(plugin.id) === true && author
+        ? [
+            {
+              id: plugin.id,
+              author: { login: plugin.author, name: author.name },
+              repo: plugin.repo,
+            },
+          ]
+        : [];
+    }),
+    pulled: [
+      ...catalog.removed.plugins.map(({ id, reason }) => ({ id, hash: null, reason })),
+      ...catalog.removed.versions.map(({ id, hash, reason }) => ({ id, hash, reason })),
+    ].filter(({ id }) => owned.get(id) === true),
+    conflicts: named.filter((id) => owned.get(id) === false).sort(),
+  };
+}

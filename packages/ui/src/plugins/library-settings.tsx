@@ -18,6 +18,7 @@ import {
 import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
 import { aiStatusQuery } from '../ai/session';
+import { BodyLink } from '../page/body-link';
 import { api, meQuery } from '../api';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
@@ -25,6 +26,7 @@ import { useNewDraft } from '../workshop/drafts';
 import { ChooseFolder, folderFiles } from './choose-folder';
 import { DEVICE_LABELS, DeviceTags, useDevice, Warning, worksOn } from './devices';
 import {
+  catalogQuery,
   LIBRARY_KEY,
   libraryQuery,
   libraryRequest,
@@ -49,6 +51,7 @@ import {
   type PluginsView,
 } from './plugin-settings';
 import { useAppPlugins } from './app-plugins';
+import { Readme, readmeOf } from './readme';
 import { usePlugins } from './runtime';
 import type { LibraryRequest, PluginRef } from './store';
 
@@ -60,7 +63,15 @@ const VISIBILITY = [
 ] as const;
 
 /** What removing from the library takes away: a whole plugin, or one version. */
-type Removal = { plugin: LibraryPlugin; version: LibraryVersion | null };
+type Removal = {
+  plugin: LibraryPlugin;
+  version: LibraryVersion | null;
+  /** From the public plugin catalog: removed from this server only. */
+  catalog: boolean;
+};
+
+/** A library plugin from the public plugin catalog: its author and repository. */
+type FromCatalog = pluginRoutes.CatalogInfo['plugins'][number];
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -87,6 +98,12 @@ export function Library({
   const queryClient = useQueryClient();
   const { data: library, error: listError } = useQuery(libraryQuery(ctx));
   const { data: onlyMe } = useQuery(privatePluginsQuery);
+  const { data: catalog } = useQuery(catalogQuery);
+  const fromCatalog = (id: string) => catalog?.plugins.find((plugin) => plugin.id === id) ?? null;
+  /** Why the catalog pulled version `hash` of `id`, or the whole plugin, if it did. */
+  const pulledWhy = (id: string, hash: string) =>
+    catalog?.pulled.find((pull) => pull.id === id && (pull.hash === null || pull.hash === hash))
+      ?.reason ?? null;
   const { data: me } = useQuery(meQuery);
   // Its problems, and drawn again as each change lands.
   const { plugins: running, listed, unavailable, safeMode, offHere } = usePlugins();
@@ -156,6 +173,11 @@ export function Library({
                 The version you installed is no longer in the library, so it doesn’t load. Pages
                 keep its blocks.
               </p>
+              {pulledWhy(approval.id, approval.hash) && (
+                <p className="text-sm">
+                  The plugin catalog pulled it: {pulledWhy(approval.id, approval.hash)}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 {plugin && newest && (
                   <Button size="sm" onClick={() => setRequest(libraryRequest(newest))}>
@@ -230,7 +252,7 @@ export function Library({
     const [newest] = plugin.versions;
     return (
       newest &&
-      matches(query, itemText(newest.manifest)) &&
+      matches(query, `${itemText(newest.manifest)} ${plugin.owner.name}`) &&
       (!here || worksOn(newest.manifest.platforms, device))
     );
   });
@@ -274,8 +296,18 @@ export function Library({
               Works on {thisDevice}
             </label>
           )}
+          {admin && catalog && catalog.conflicts.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own
+              plugin of that ID was here first, so the catalog’s isn’t followed here.
+            </p>
+          )}
           {library?.length === 0 && (
-            <p className="text-sm text-muted-foreground">Nobody has uploaded a plugin yet.</p>
+            <p className="text-sm text-muted-foreground">
+              {catalog?.following
+                ? 'No plugins yet. Plugins from the public plugin catalog show here once this server has followed it.'
+                : 'Nobody has uploaded a plugin yet.'}
+            </p>
           )}
           {library && library.length > 0 && listedHere?.length === 0 && (
             <p className="text-sm text-muted-foreground">
@@ -290,6 +322,7 @@ export function Library({
                 <LibraryRow
                   key={plugin.id}
                   plugin={plugin}
+                  catalog={fromCatalog(plugin.id)}
                   installed={approvals.some((approval) => approval.id === plugin.id)}
                   removable={plugin.mine || admin}
                   visibility={onlyMe?.has(plugin.id) ? 'private' : 'shared'}
@@ -304,7 +337,9 @@ export function Library({
                         }
                       : null
                   }
-                  onRemove={(version) => setRemoval({ plugin, version })}
+                  onRemove={(version) =>
+                    setRemoval({ plugin, version, catalog: fromCatalog(plugin.id) !== null })
+                  }
                   onVisibility={(visibility) =>
                     act(() =>
                       api.call(pluginRoutes.setVisibility, {
@@ -320,7 +355,11 @@ export function Library({
         </div>
       )}
       {newDraft.dialog}
-      <Approval candidate={request} onDone={() => setRequest(null)} onApprove={approve} />
+      <Approval candidate={request} onDone={() => setRequest(null)} onApprove={approve}>
+        {request && fromCatalog(request.id) && (
+          <CatalogNote plugin={fromCatalog(request.id) as FromCatalog} signed />
+        )}
+      </Approval>
       <ConfirmUpload
         ctx={ctx}
         upload={upload}
@@ -356,8 +395,9 @@ export function Library({
  * Change with the assistant if the version carries its source, and its
  * versions with their hashes.
  */
-function LibraryRow({
+export function LibraryRow({
   plugin,
+  catalog,
   installed,
   removable,
   visibility,
@@ -367,6 +407,8 @@ function LibraryRow({
   onVisibility,
 }: {
   plugin: LibraryPlugin;
+  /** Where it is from the public plugin catalog, its author and repository. */
+  catalog: FromCatalog | null;
   installed: boolean;
   removable: boolean;
   /** Known for the caller's own plugins only. */
@@ -378,6 +420,7 @@ function LibraryRow({
   onRemove: (version: LibraryVersion | null) => void;
   onVisibility: (visibility: Visibility) => Promise<void>;
 }) {
+  const [reading, setReading] = useState(false);
   const [newest] = plugin.versions;
   if (!newest) return null;
   const { manifest } = newest;
@@ -389,6 +432,7 @@ function LibraryRow({
         <span className="text-sm text-muted-foreground">{manifest.version}</span>
         <Badge variant="secondary">{level.label}</Badge>
         <DeviceTags platforms={manifest.platforms} />
+        {catalog && <Badge variant="outline">Catalog</Badge>}
         {installed && <Badge variant="outline">Installed</Badge>}
         {plugin.mine && visibility === 'private' && <Badge variant="outline">Only me</Badge>}
       </div>
@@ -397,9 +441,15 @@ function LibraryRow({
         <p className="text-sm text-muted-foreground">{manifest.platforms.note}</p>
       )}
       <p className="text-sm text-muted-foreground">
-        Asks for {ACCESS[manifest.access]}. Uploaded by {plugin.owner.name}
-        {plugin.mine && ' (you)'}.
+        Asks for {ACCESS[manifest.access]}.{' '}
+        {catalog ? null : (
+          <>
+            Uploaded by {plugin.owner.name}
+            {plugin.mine && ' (you)'}.
+          </>
+        )}
       </p>
+      {catalog && <CatalogNote plugin={catalog} />}
       <div className="flex flex-wrap gap-2">
         {plugin.mine && (
           <Picker
@@ -422,10 +472,21 @@ function LibraryRow({
         )}
         {removable && (
           <Button size="sm" variant="outline" onClick={() => onRemove(null)}>
-            Remove from library
+            {catalog ? 'Remove from this server' : 'Remove from library'}
           </Button>
         )}
       </div>
+      {readmeOf(newest) && (
+        <details className="text-sm" onToggle={(event) => setReading(event.currentTarget.open)}>
+          <summary className="cursor-pointer text-muted-foreground">Read me</summary>
+          {/* Fetched only once opened. */}
+          {reading && (
+            <div className="mt-2">
+              <Readme pluginId={plugin.id} version={newest} />
+            </div>
+          )}
+        </details>
+      )}
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">
           {plugin.versions.length === 1 ? '1 version' : `${plugin.versions.length} versions`}
@@ -471,11 +532,15 @@ function RemoveFromLibrary({
             <DialogTitle>
               {removal.version
                 ? `Remove version ${removal.version.manifest.version} of ${name}?`
-                : `Remove ${name} from the library?`}
+                : removal.catalog
+                  ? `Remove ${name} from this server?`
+                  : `Remove ${name} from the library?`}
             </DialogTitle>
             <DialogDescription>
               Its files are deleted from the server for everyone. Browsers that installed it stop
               loading it; desktop apps keep their copy. Pages keep its blocks.
+              {removal.catalog &&
+                ' The public plugin catalog keeps it, but this server won’t take it from the catalog again.'}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -568,5 +633,22 @@ export function ConfirmUpload({
         add versions of it.
       </p>
     </Approval>
+  );
+}
+
+/**
+ * Where a library plugin from the public plugin catalog comes from: its
+ * author, by name and GitHub login, and its repository; with `signed`, in
+ * the approval dialog, that its author signed the version.
+ */
+function CatalogNote({ plugin, signed = false }: { plugin: FromCatalog; signed?: boolean }) {
+  const repo = `https://github.com/${plugin.repo}`;
+  return (
+    <p className="text-sm text-muted-foreground">
+      From the public plugin catalog, by {plugin.author.name} (@{plugin.author.login}).{' '}
+      {signed &&
+        'Its author signed this version, and this server checked its files against that signature before adding it. '}
+      <BodyLink href={repo}>Its source</BodyLink>
+    </p>
   );
 }

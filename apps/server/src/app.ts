@@ -220,7 +220,11 @@ export function createApp({
   });
   // Library plugins' files live beside the attachment blobs, so backups take both.
   const pluginStore = filePluginStore(config.blobDir);
-  mountPluginRoutes(routes, { db, plugins: pluginStore });
+  mountPluginRoutes(routes, {
+    db,
+    plugins: pluginStore,
+    catalogFollowed: (config.pluginCatalog ?? null) !== null,
+  });
   mountPluginDraftRoutes(routes, { db, plugins: pluginStore });
   // Public pages (`/p/<id>`) answer before the web app's fallback would.
   mountPublicLinkRoutes(routes, { db, renderer, limits: config.limits });

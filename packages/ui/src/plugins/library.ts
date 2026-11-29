@@ -61,6 +61,23 @@ export const privatePluginsQuery = queryOptions({
   queryFn: async () => new Set((await api.call(pluginRoutes.privatePlugins)).ids),
 });
 
+/**
+ * What the library's plugins from the public plugin catalog are (#780):
+ * authors, repositories, pulls and conflicts. A server from before it has
+ * no such route; it reads as none.
+ */
+export const catalogQuery = queryOptions({
+  queryKey: [...LIBRARY_KEY, 'catalog'],
+  queryFn: async (): Promise<pluginRoutes.CatalogInfo> =>
+    api.call(pluginRoutes.catalogInfo).catch(() => ({
+      following: false,
+      fetchedAt: null,
+      plugins: [],
+      pulled: [],
+      conflicts: [],
+    })),
+});
+
 export type LibraryPlugin = pluginRoutes.LibraryPlugin;
 export type LibraryVersion = pluginRoutes.LibraryVersion;
 

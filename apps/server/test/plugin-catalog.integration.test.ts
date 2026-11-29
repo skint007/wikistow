@@ -368,6 +368,48 @@ describe('following the plugin catalog', () => {
     ).rejects.toThrow(/https/);
   });
 
+  it('says which library plugins are the catalog’s, what it pulled, and its conflicts', async () => {
+    expect((await upload(ann, built('mine-first', '1.0.0'))).status).toBe(201);
+    const host = catalogHost();
+    await host.add('info-one', '1.0.0');
+    await host.add('mine-first', '2.0.0');
+    const gone = await host.add('info-one', '1.1.0');
+    host.catalog.removed.versions.push({ id: 'info-one', hash: gone.hash, reason: 'Broken.' });
+    await host.follow();
+    const info = await createApiClient({ fetch: ann.browser.fetch }).call(
+      pluginRoutes.catalogInfo,
+      {},
+    );
+    expect(info.following).toBe(false);
+    expect(info.fetchedAt).not.toBeNull();
+    expect(info.plugins).toEqual(
+      expect.arrayContaining([
+        { id: 'info-one', author: { login: 'ada', name: 'Ada Lovelace' }, repo: 'ada/info-one' },
+      ]),
+    );
+    expect(info.plugins.map((p) => p.id)).not.toContain('mine-first');
+    expect(info.pulled).toEqual([{ id: 'info-one', hash: gone.hash, reason: 'Broken.' }]);
+    expect(info.conflicts).toEqual(['mine-first']);
+  });
+
+  it('serves a version’s README through the API, its own or its source’s', async () => {
+    const host = catalogHost();
+    const files = built('read-one', '1.0.0');
+    files.set('source/README.md', text('# Read one\n\nIt reads.'));
+    const { hash } = await host.add('read-one', '1.0.0', ada, files);
+    const bare = await host.add('read-one', '1.1.0');
+    await host.follow();
+    const client = createApiClient({ fetch: ann.browser.fetch });
+    expect(
+      await client.call(pluginRoutes.versionReadme, { params: { pluginId: 'read-one', hash } }),
+    ).toEqual({ readme: '# Read one\n\nIt reads.', cut: false });
+    expect(
+      await client.call(pluginRoutes.versionReadme, {
+        params: { pluginId: 'read-one', hash: bare.hash },
+      }),
+    ).toEqual({ readme: null, cut: false });
+  });
+
   it('refuses a catalog it can’t read, and one from anywhere but https', async () => {
     const broken: CatalogFetch = async () => new Response('{"format": 2}');
     await expect(
