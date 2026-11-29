@@ -1,4 +1,4 @@
-import type { SettingsViewProps } from '@wikistow/plugin-sdk';
+import type { AppHost, SettingsViewProps } from '@wikistow/plugin-sdk';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -38,6 +38,8 @@ let opened = false;
 const sections: SettingsViewProps[] = [];
 /** How wide each drawing found its section as it drew, as for sizing a canvas. */
 const widths: number[] = [];
+/** The host of the plugin drawn last, to change its settings as the plugin does. */
+let host: AppHost;
 
 async function draw(at = '/settings/plugins', { open = true } = {}) {
   if (open && !opened) {
@@ -51,8 +53,9 @@ async function draw(at = '/settings/plugins', { open = true } = {}) {
         { key: 'greeting', label: 'Greeting', type: 'text', default: 'Hello' },
         { key: 'speed', label: 'Speed', type: 'number', default: 5, min: 1, max: 10 },
       ],
-      activate: (host) =>
-        void host.ui.register('settings.section', {
+      activate: (given) => {
+        host = given;
+        void given.ui.register('settings.section', {
           id: 'more',
           title: 'More options',
           view: (element, props) => {
@@ -62,7 +65,8 @@ async function draw(at = '/settings/plugins', { open = true } = {}) {
             element.append(button);
             widths.push(element.parentElement!.getBoundingClientRect().width);
           },
-        }),
+        });
+      },
     },
   ]);
   const root = createRootRoute({ component: Outlet });
@@ -333,4 +337,141 @@ it('says nothing of a save a newer one of the same field replaced', async () => 
   await act(async () => calls[0]!.refuse('Offline.'));
   expect(saved(runtime)()).toMatchObject({ greeting: 'Latest' });
   expect(row()!.textContent).not.toContain('wasn’t saved');
+});
+
+it('sends the value stored, typed back while another save is on its way', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Greeting'), 'Changed'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Greeting'), 'Hello'));
+  await act(() => userEvent.keyboard('{Escape}'));
+  expect(dialog()).toBeNull();
+  expect(calls.map(({ change }) => change)).toEqual([
+    { greeting: 'Changed' },
+    { greeting: 'Hello' },
+  ]);
+  await act(() => calls[0]!.land());
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
+});
+
+it('goes on showing what is on its way as an earlier save lands', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Greeting'), 'Changed'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Greeting'), 'Hello'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => calls[0]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Changed' });
+  expect(field('Greeting').value).toBe('Hello');
+  // Refused, it stays to be sent again.
+  await act(async () => calls[1]!.refuse('Offline.'));
+  await expect.poll(() => dialog()!.textContent).toContain('Offline.');
+  expect(field('Greeting').value).toBe('Hello');
+  await act(() => userEvent.keyboard('{Enter}'));
+  expect(calls.map(({ change }) => change)).toEqual([
+    { greeting: 'Changed' },
+    { greeting: 'Hello' },
+    { greeting: 'Hello' },
+  ]);
+  await act(() => calls[2]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
+  expect(field('Greeting').value).toBe('Hello');
+});
+
+it('shows a number typed in another form as stored, and what the plugin sets after', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Speed'), '05'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  // The same value, so nothing to send.
+  expect(calls).toHaveLength(0);
+  expect(field('Speed').value).toBe('5');
+  await act(() => host.settings!.update({ speed: 6 }));
+  expect(saved(runtime)()).toMatchObject({ speed: 6 });
+  expect(field('Speed').value).toBe('6');
+  // Typed again and left without a commit, it still follows the plugin.
+  await act(() => userEvent.fill(field('Speed'), '6.0'));
+  await act(() => host.settings!.update({ speed: 8 }));
+  expect(field('Speed').value).toBe('8');
+  expect(calls).toHaveLength(0);
+});
+
+it('follows the plugin after the value stored is sent back and an earlier save is refused', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Greeting'), 'Changed'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Greeting'), 'Hello'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(async () => calls[0]!.refuse('Offline.'));
+  // Landing, it leaves the value stored as it was.
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
+  await act(() => host.settings!.update({ greeting: 'Bye' }));
+  expect(field('Greeting').value).toBe('Bye');
+  expect(calls).toHaveLength(2);
+});
+
+it('keeps the value stored typed back, not yet committed, as the save before it lands', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Greeting'), 'Changed'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Greeting'), 'Hello'));
+  await act(() => calls[0]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Changed' });
+  expect(field('Greeting').value).toBe('Hello');
+  await act(() => userEvent.keyboard('{Escape}'));
+  expect(calls.map(({ change }) => change)).toEqual([
+    { greeting: 'Changed' },
+    { greeting: 'Hello' },
+  ]);
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Hello' });
+});
+
+it('goes on showing a send on its way as an earlier save of the same text lands', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  for (const greeting of ['First', 'Second', 'First']) {
+    await act(() => userEvent.fill(field('Greeting'), greeting));
+    await act(() => userEvent.keyboard('{Enter}'));
+  }
+  await act(() => calls[0]!.land());
+  expect(field('Greeting').value).toBe('First');
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'Second' });
+  expect(field('Greeting').value).toBe('First');
+  // Enter here sends nothing, as the last First is on its way.
+  await act(() => userEvent.keyboard('{Enter}'));
+  expect(calls).toHaveLength(3);
+  await act(() => calls[2]!.land());
+  expect(saved(runtime)()).toMatchObject({ greeting: 'First' });
+  expect(field('Greeting').value).toBe('First');
+});
+
+it('shows a number sent in another form as stored, though the value stored is unchanged', async () => {
+  const { runtime } = await draw();
+  const calls = held(runtime);
+  await act(() => userEvent.click(button()));
+  await act(() => userEvent.fill(field('Speed'), '6'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  await act(() => userEvent.fill(field('Speed'), '05'));
+  await act(() => userEvent.keyboard('{Enter}'));
+  expect(calls.map(({ change }) => change)).toEqual([{ speed: 6 }, { speed: 5 }]);
+  await act(async () => calls[0]!.refuse('Offline.'));
+  await act(() => calls[1]!.land());
+  expect(saved(runtime)()).toMatchObject({ speed: 5 });
+  expect(field('Speed').value).toBe('5');
+  await act(() => host.settings!.update({ speed: 6 }));
+  expect(field('Speed').value).toBe('6');
 });
