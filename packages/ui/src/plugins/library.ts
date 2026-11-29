@@ -69,14 +69,23 @@ export const privatePluginsQuery = queryOptions({
  */
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
-  queryFn: async (): Promise<pluginRoutes.CatalogInfo> =>
-    api.call(pluginRoutes.catalogInfo).catch((error: unknown) => {
-      // Only a server that has no such route reads as none; any other
-      // failure keeps what was read before.
-      if (!(error instanceof ApiError && error.status === 404)) throw error;
-      return { following: false, fetchedAt: null, plugins: [], pulled: [], conflicts: [] };
-    }),
+  queryFn: () => readCatalogInfo(),
 });
+
+/**
+ * The catalog details as the server has them now, in a request of its
+ * own, never one already on its way: for what must not hang on an answer
+ * from before a plugin's import, as its removal. A server from before the
+ * catalog (404) has none; any other failure throws.
+ */
+export async function readCatalogInfo(): Promise<pluginRoutes.CatalogInfo> {
+  try {
+    return await api.call(pluginRoutes.catalogInfo);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) throw error;
+    return { following: false, fetchedAt: null, plugins: [], pulled: [], conflicts: [] };
+  }
+}
 
 export type LibraryPlugin = pluginRoutes.LibraryPlugin;
 export type LibraryVersion = pluginRoutes.LibraryVersion;

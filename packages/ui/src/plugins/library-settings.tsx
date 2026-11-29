@@ -28,6 +28,7 @@ import { DEVICE_LABELS, DeviceTags, useDevice, Warning, worksOn } from './device
 import {
   catalogQuery,
   LIBRARY_KEY,
+  readCatalogInfo,
   libraryQuery,
   libraryRequest,
   privatePluginsQuery,
@@ -150,7 +151,9 @@ export function Library({
     setError(null);
     setNotice(null);
     try {
-      const fresh = await queryClient.fetchQuery({ ...catalogQuery, staleTime: 0 });
+      // A request of its own: one already on its way may predate the import.
+      const fresh = await readCatalogInfo();
+      queryClient.setQueryData(catalogQuery.queryKey, fresh);
       setRemoval({ plugin, version, catalog: fresh.plugins.some((each) => each.id === plugin.id) });
     } catch {
       setError(
