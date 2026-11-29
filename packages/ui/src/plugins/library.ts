@@ -69,7 +69,9 @@ export const privatePluginsQuery = queryOptions({
  */
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
-  queryFn: ({ signal }) => readCatalogInfo(signal),
+  // No cancelling signal here: a query cancelled as the page goes would read
+  // as the server gone (connection.lost) while it waits for an answer.
+  queryFn: () => readCatalogInfo(),
 });
 
 /**

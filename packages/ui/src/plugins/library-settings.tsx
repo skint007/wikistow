@@ -173,7 +173,9 @@ export function Library({
       // A request of its own: one already on its way may predate the import.
       // Within a deadline of its own, which covers reading the answer too,
       // so one that stalls frees the way rather than holding it.
-      // Aborting gives the request up, body and connection with it.
+      // Aborting gives the request up, body and connection with it. Longer
+      // than the API's own wait for an answer to start (READ_MS), so this
+      // only ever gives up on one that began and stalled.
       const fresh = await readCatalogInfo(AbortSignal.timeout(REMOVAL_CHECK_MS));
       if (attempt !== removalAttempt.current) {
         // Moved on from: nothing opens, and another may start.
