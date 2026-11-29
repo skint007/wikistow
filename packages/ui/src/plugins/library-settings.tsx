@@ -76,6 +76,9 @@ type Removal = {
 /** A library plugin from the public plugin catalog: its author and repository. */
 type FromCatalog = pluginRoutes.CatalogInfo['plugins'][number];
 
+/** How long Remove waits to learn whether a plugin is the catalog's. */
+const REMOVAL_CHECK_MS = 15_000;
+
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /**
@@ -168,7 +171,15 @@ export function Library({
     setNotice(null);
     try {
       // A request of its own: one already on its way may predate the import.
-      const fresh = await readCatalogInfo();
+      // Within a deadline of its own, which covers reading the answer too,
+      // so one that stalls frees the way rather than holding it.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const fresh = await Promise.race([
+        readCatalogInfo(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timed out')), REMOVAL_CHECK_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
       if (attempt !== removalAttempt.current) {
         // Moved on from: nothing opens, and another may start.
         release();
