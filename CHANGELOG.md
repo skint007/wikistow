@@ -4,6 +4,37 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.34.0 - 2026-11-29
+
+### Highlights
+
+#### Upgrade notes
+
+- Servers now follow the public plugin catalog every hour, adding its plugins to the plugin library, where nothing runs until someone installs it. To turn that off, set `PLUGIN_CATALOG=off` in the server’s environment. Plugin IDs the catalog lists can no longer be uploaded as your server’s own.
+
+#### Features
+
+- Settings → Plugins lists plugins from the public plugin catalog beside your server’s own, marked Catalog, with their author and a link to their source where the server knows them, and Read me shows a plugin’s README. Installing one says it comes from the catalog and that its author signed it. The library’s search finds plugins by author too.
+- Plugin authors can publish to the public plugin catalog: `wikistow plugin key` makes your signing key, and `wikistow plugin pack` turns a plugin exported from the desktop app’s workshop into a signed version to release and list.
+
+### Changes
+
+#### App
+
+- Settings → Plugins marks the public plugin catalog's plugins (#780) **Catalog**, names their author and links their source, where the server knows them, in place of who uploaded them, and offers admins **Remove from this server**, which keeps the server from taking it again. **Read me** shows a version's README (its `README.md` or its source's), read as a comment is. The approval dialog says a catalog plugin's author signed the version, a pulled version gives the catalog's reason, admins see catalog IDs the server's own plugins keep, and the library's search matches the author's name. New routes `GET /api/plugins/catalog` and `GET /api/plugins/:pluginId/versions/:hash/readme`. (#785)
+
+#### Server
+
+- The server follows the public plugin catalog (#780) every hour: it checks every version's signature, downloads each new version from its author's release and checks its files, and adds it to the plugin library, listed under its author's name. Catalog plugin IDs are reserved, versions go only when the catalog pulls them, and one an administrator removes stays removed. `PLUGIN_CATALOG` names another catalog, or `off` (docs/operations.md, The plugin catalog). (#784)
+
+#### CLI
+
+- Commands for a plugin's author and the public plugin catalog (#780), which need no enrolling: `plugin key` makes your plugin signing key, kept in the CLI's directory, and shows its public key; `plugin pack FOLDER` turns a built plugin's folder, such as the workshop's Export…, into the bundle a release attaches, with its signed entry for the catalog; `plugin sign ID HASH` signs a version again after a new key; and `plugin catalog DIR` checks the catalog as its CI will, with `--base` to say what needs a maintainer and `--download` to check each new version's files. (#783)
+
+#### Development
+
+- The plugin catalog's format (#780, `wikistow/protocol.md` section 19): `authors/<login>.json`, `plugins/<id>.json` and `removed.json` in a Git repository, built into one `catalog.json`; authors sign each version's hash (`plugin-catalog-version/v1`); a change that only adds versions needs no person; and a version's files come as a JSON bundle on its release, read within the library's limits and checked against its entry (`@wikistow/client/plugin-catalog`). (#782)
+
 ## 0.34.0-beta.1 - 2026-11-29
 
 ### Highlights
