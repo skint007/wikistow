@@ -2,7 +2,8 @@
 // time, each at an address of its own, with the links from before still
 // landing where they did. On a phone the list is a screen of its own.
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { secretFromUri, totp } from '@wikistow/server-app/testing/totp';
+import { expect, PASSWORD, test } from './fixtures';
 import { adminTab, memberWithVault } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
@@ -216,34 +217,41 @@ test('links into Settings from before it had sections still land', async ({
 
   await test.step('the Plugins page’s addresses show it in the pane, beside the sidebar', async () => {
     await page.goto('/settings#plugins');
-    await expect(page).toHaveURL(/\/settings\/installed$/);
+    await expect(page).toHaveURL(/\/settings\/plugins$/);
     await expect(current).toContainText('Installed');
     const tabs = page.getByRole('navigation', { name: 'Plugins' });
-    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Installed');
+    const tab = tabs.locator('[aria-current="page"]');
+    await expect(tab).toHaveText('Installed');
     await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveCount(0);
-
-    await page.goto('/settings/plugins');
-    await expect(current).toContainText('Installed');
-    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Installed');
 
     await page.goto('/settings/plugins?tab=library');
     await expect(current).toContainText('Catalog');
-    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Library');
+    await expect(tab).toHaveText('Library');
 
-    // Until each has a page of its own, the other three open the Library tab.
-    for (const [link, path] of [
-      ['Catalog', '/settings/catalog'],
-      ['This server', '/settings/this-server'],
-      ['Build and test', '/settings/build-and-test'],
+    // Until each has a page of its own, the four entries open that page:
+    // Installed its Installed tab, the other three its Library tab.
+    for (const [link, address] of [
+      ['Catalog', /\/settings\/plugins\?tab=library$/],
+      ['This server', /\/settings\/plugins\?tab=library#this-server$/],
+      ['Build and test', /\/settings\/plugins\?tab=library#build-and-test$/],
     ] as const) {
       await nav.getByRole('link', { name: link }).click();
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page).toHaveURL(address);
       await expect(current).toContainText(link);
-      await expect(tabs.locator('[aria-current="page"]')).toHaveText('Library');
+      await expect(tab).toHaveText('Library');
     }
+    // The page is the one page throughout, as before: what is typed in
+    // its search stays as the tabs change, and the entry chosen stays marked.
+    await page.getByRole('searchbox', { name: 'Search plugins' }).fill('tables');
+    await tabs.getByRole('link', { name: 'Library' }).click();
+    await expect(current).toContainText('Build and test');
+    await tabs.getByRole('link', { name: 'Installed' }).click();
+    await expect(tab).toHaveText('Installed');
+    await expect(current).toContainText('Installed');
+    await expect(page.getByRole('searchbox', { name: 'Search plugins' })).toHaveValue('tables');
     await nav.getByRole('link', { name: 'Installed' }).click();
-    await expect(page).toHaveURL(/\/settings\/installed$/);
-    await expect(tabs.locator('[aria-current="page"]')).toHaveText('Installed');
+    await expect(page).toHaveURL(/\/settings\/plugins$/);
+    await expect(tab).toHaveText('Installed');
   });
 });
 
@@ -306,4 +314,57 @@ test('on a phone the list of sections is a screen of its own', async ({
     await expect(section(page, 'Appearance')).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toContainText('Appearance');
   });
+});
+
+test('new backup codes stay while Settings is open, on a phone’s two screens too', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page
+    .getByRole('dialog', { name: 'Navigation' })
+    .getByRole('link', { name: 'Settings' })
+    .click();
+  const nav = sidebar(page);
+  await nav.getByRole('link', { name: 'Sign-in' }).click();
+  await page.getByRole('button', { name: 'Manage two-factor sign-in' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Set up two-factor' }).click();
+  const key = await page.locator('code').first().textContent();
+  await page.getByLabel('Code').fill(totp(secretFromUri(`otpauth://totp/x?secret=${key ?? ''}`)));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  const codes = page.getByRole('list', { name: 'Backup codes' });
+  await expect(codes).toBeVisible();
+  const shown = await codes.getByRole('listitem').allTextContents();
+  expect(shown.length).toBeGreaterThan(0);
+
+  // They won't be shown again: the list, another section and back keeps them.
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await nav.getByRole('link', { name: 'Vault and keys' }).click();
+  await expect(section(page, 'Vault and keys')).toBeVisible();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await nav.getByRole('link', { name: 'Sign-in' }).click();
+  await page.getByRole('button', { name: 'Manage two-factor sign-in' }).click();
+  await expect(codes.getByRole('listitem')).toHaveText(shown);
+
+  // Leaving Settings drops them.
+  await page.goBack();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page
+    .getByRole('dialog', { name: 'Navigation' })
+    .getByRole('link', { name: 'Shared' })
+    .click();
+  await expect(page).not.toHaveURL(/\/settings/);
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page
+    .getByRole('dialog', { name: 'Navigation' })
+    .getByRole('link', { name: 'Settings' })
+    .click();
+  await nav.getByRole('link', { name: 'Sign-in' }).click();
+  await page.getByRole('button', { name: 'Manage two-factor sign-in' }).click();
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+  await expect(codes).toHaveCount(0);
 });

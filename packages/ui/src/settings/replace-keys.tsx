@@ -1,4 +1,4 @@
-// Settings → Security → Replace my keys (protocol section 4.6, #327), in a
+// Settings → Vault and keys → Replace my keys (protocol section 4.6, #327), in a
 // dialog of its own that only its close button closes (#771): new
 // identity keys at the next key version, a new vault, passphrase and
 // recovery key, and the agents the person ticks kept at the new key; then

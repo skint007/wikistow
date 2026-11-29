@@ -1,7 +1,9 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { PluginsPage } from '../../../settings/plugins-page';
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { OLD_PLUGINS_PAGE } from '../../../settings/sections';
 
 // Until this section has a page of its own, the Plugins page's Library tab.
 export const Route = createFileRoute('/_app/settings/this-server')({
-  component: () => <PluginsPage tab="library" />,
+  beforeLoad: () => {
+    throw redirect({ ...OLD_PLUGINS_PAGE['this-server'], replace: true });
+  },
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  isSectionList,
+  OLD_PLUGINS_PAGE,
   SECTION_GROUPS,
   SETTINGS_SECTIONS,
   sectionAt,
@@ -121,9 +123,29 @@ describe('the section an address shows', () => {
     expect(sectionAt('/settings/nowhere')).toBeNull();
   });
 
-  it('is Installed for the old Plugins page, and Catalog on its Library tab', () => {
+  it('is Installed for the old Plugins page, and on its Library tab the entry that led there', () => {
     expect(sectionAt('/settings/plugins')).toBe('installed');
+    expect(sectionAt('/settings/plugins', undefined, 'this-server')).toBe('installed');
     expect(sectionAt('/settings/plugins', 'library')).toBe('catalog');
-    expect(sectionAt('/settings/catalog', 'library')).toBe('catalog');
+    expect(sectionAt('/settings/plugins', 'library', 'password')).toBe('catalog');
+    expect(sectionAt('/settings/plugins', 'library', 'this-server')).toBe('this-server');
+    expect(sectionAt('/settings/plugins', 'library', 'build-and-test')).toBe('build-and-test');
+    for (const id of ['installed', 'catalog', 'this-server', 'build-and-test'] as const) {
+      const { to, search, ...rest } = OLD_PLUGINS_PAGE[id];
+      expect(
+        sectionAt(
+          to,
+          'tab' in search ? search.tab : undefined,
+          'hash' in rest ? rest.hash : undefined,
+        ),
+      ).toBe(id);
+    }
+  });
+
+  it('tells the list itself from an address Settings doesn’t have', () => {
+    expect(isSectionList('/settings')).toBe(true);
+    expect(isSectionList('/settings/')).toBe(true);
+    expect(isSectionList('/settings/nowhere')).toBe(false);
+    expect(isSectionList('/settings/vault')).toBe(false);
   });
 });

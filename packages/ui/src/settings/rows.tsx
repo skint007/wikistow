@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { Button } from '@/components/ui/button';
@@ -179,42 +180,66 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
 export const settingElement = (id: SettingId): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
 
-type Opened = {
-  open: string | null;
-  setOpen: (id: string | null) => void;
-  /** What rows keep while Settings stays open (`useKeptInSettings`). */
-  kept: Map<string, unknown>;
+/** What rows keep while Settings stays open, by key, telling whoever shows a value when it changes. */
+type Kept = {
+  get: (key: string) => unknown;
+  has: (key: string) => boolean;
+  set: (key: string, value: unknown) => void;
+  subscribe: (listener: () => void) => () => void;
 };
 
+function keptStore(): Kept {
+  const values = new Map<string, unknown>();
+  const listeners = new Set<() => void>();
+  return {
+    get: (key) => values.get(key),
+    has: (key) => values.has(key),
+    set: (key, value) => {
+      values.set(key, value);
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+type Opened = { open: string | null; setOpen: (id: string | null) => void; kept: Kept };
+
 const OpenedContext = createContext<Opened | null>(null);
-const NONE_OPEN: Opened = { open: null, setOpen: () => {}, kept: new Map() };
+const NOT_OPENING = { open: null, setOpen: () => {} };
 
 /** Which row's form is open, to close it or open another's in the same section. */
-export const useOpenedRow = () => use(OpenedContext) ?? NONE_OPEN;
+export const useOpenedRow = (): Pick<Opened, 'open' | 'setOpen'> =>
+  use(OpenedContext) ?? NOT_OPENING;
 
 /**
  * State a row keeps for as long as Settings stays open, whichever section
- * shows: going to another section takes the row off the page, and what
- * can't be shown again, such as new backup codes, must still be there on
- * the way back. Leaving Settings drops it. Outside Settings it is plain state.
+ * shows: going to another section, or on a phone back to the list, takes
+ * the row off the page, and what can't be shown again, such as new backup
+ * codes, must still be there on the way back. It is the one value for
+ * every row reading `key`, so an answer that lands after its row went
+ * shows in the row drawn since. Leaving Settings drops it. Outside
+ * Settings it is plain state.
  */
 export function useKeptInSettings<T>(key: string, initial: T): [T, (value: T) => void] {
-  const kept = use(OpenedContext)?.kept;
-  const [value, setValue] = useState<T>(() => (kept?.has(key) ? (kept.get(key) as T) : initial));
-  const set = useCallback(
-    (next: T) => {
-      kept?.set(key, next);
-      setValue(next);
-    },
-    [kept, key],
+  const [own] = useState(keptStore);
+  const kept = use(OpenedContext)?.kept ?? own;
+  const value = useSyncExternalStore(kept.subscribe, () =>
+    kept.has(key) ? (kept.get(key) as T) : initial,
   );
+  const set = useCallback((next: T) => kept.set(key, next), [kept, key]);
   return [value, set];
 }
 
 /**
- * Around the rows whose forms open in place, so only one is open at a time.
- * A link to `/settings/<section>#<row>` opens that row's form, if it has
- * one, and going to another section closes the one that was open.
+ * Around Settings, so only one of the forms that open in place is open at
+ * a time. A link to `/settings/<section>#<row>` opens that row's form, if
+ * it has one, and going to another section closes the one that was open.
+ * It also holds what rows keep while Settings stays open
+ * (`useKeptInSettings`), so it goes around the whole of Settings, not
+ * around one section.
  */
 export function OneOpen({ children }: { children: ReactNode }) {
   const at = useLocation({ select: ({ pathname, hash }) => `${pathname}#${hash}` });
@@ -223,7 +248,7 @@ export function OneOpen({ children }: { children: ReactNode }) {
   // Each new address starts afresh from its own hash.
   if (opened.at !== at) setOpened({ at, open: hash });
   const open = opened.at === at ? opened.open : hash;
-  const [kept] = useState(() => new Map<string, unknown>());
+  const [kept] = useState(keptStore);
   const value = useMemo(
     () => ({ open, setOpen: (id: string | null) => setOpened({ at, open: id }), kept }),
     [open, at, kept],

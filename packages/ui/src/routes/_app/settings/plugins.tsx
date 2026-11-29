@@ -1,6 +1,21 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { z } from 'zod';
-import { PluginsPage } from '../../../settings/plugins-page';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { desktop } from '../../../desktop';
+import {
+  InstallFromFolder,
+  PluginSettings,
+  SafeModeNotice,
+  type PluginsView,
+} from '../../../plugins/plugin-settings';
+import { usePlugins } from '../../../plugins/runtime';
+
+const TABS = [
+  { tab: undefined, label: 'Installed' },
+  { tab: 'library', label: 'Library' },
+] as const;
 
 export const Route = createFileRoute('/_app/settings/plugins')({
   // The tab is in the address, so other places can link to Library. Installed has none.
@@ -9,15 +24,73 @@ export const Route = createFileRoute('/_app/settings/plugins')({
     tab: z.literal('library').optional().catch(undefined),
     plugin: z.string().max(40).optional().catch(undefined),
   }),
-  component: Plugins,
+  component: PluginsPage,
 });
 
 /**
- * The address of the Plugins page from before Settings had sections, which
- * links elsewhere in the app still use. The sidebar marks Installed for
- * it, or Catalog on its Library tab.
+ * The Plugins page from before Settings had sections, shown in Settings'
+ * pane until each Plugins section has a page of its own (#793 to #795):
+ * the install actions, the safe mode shortcut, then the Installed and
+ * Library tabs, searched by name and description. The sidebar's four
+ * Plugins entries lead here (`OLD_PLUGINS_PAGE`), as the links from before do.
  */
-function Plugins() {
+function PluginsPage() {
   const { tab = 'installed' } = Route.useSearch();
-  return <PluginsPage tab={tab} />;
+  const { safeMode } = usePlugins();
+  const [query, setQuery] = useState('');
+  const view: PluginsView = { tab, query };
+  const tabClass =
+    'rounded-row px-3 py-1.5 text-sm font-bold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong aria-[current=page]:bg-primary-soft aria-[current=page]:text-primary-ink aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';
+  return (
+    <div>
+      <div className="grid max-w-4xl content-start gap-3.5 pb-10">
+        <div className="flex flex-wrap items-center gap-2 px-1.5">
+          <h2 className="flex-1 text-[28px] leading-tight font-extrabold">Plugins</h2>
+          <InstallFromFolder />
+          {!safeMode && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/workshop">Build one with the assistant</Link>
+            </Button>
+          )}
+        </div>
+        <div className="grid gap-2 px-1.5 text-sm text-muted-foreground">
+          <p>
+            {desktop
+              ? 'If one breaks the app, Ctrl+Shift+Alt+P restarts it without plugins.'
+              : 'If one breaks the app, Ctrl+Shift+Alt+P, or ?safe-mode in the address, opens this tab without plugins.'}
+          </p>
+          <SafeModeNotice />
+        </div>
+        <div className="grid gap-4 rounded-card bg-card p-4 shadow-card">
+          <div className="flex flex-wrap items-center gap-2">
+            <nav aria-label="Plugins" className="flex gap-1">
+              {TABS.map(({ tab: value, label }) => (
+                <Link
+                  key={label}
+                  to="/settings/plugins"
+                  search={{ tab: value }}
+                  // The Library tab keeps the hash that says which sidebar entry opened it.
+                  hash={(now) => (value === 'library' ? (now ?? '') : '')}
+                  // Installed is active only on the page without a tab.
+                  activeOptions={{ exact: true }}
+                  className={tabClass}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+            <Input
+              type="search"
+              aria-label="Search plugins"
+              placeholder="Search plugins"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="ml-auto w-auto min-w-48 flex-1 rounded-row border-0 bg-muted sm:max-w-64"
+            />
+          </div>
+          <PluginSettings {...view} />
+        </div>
+      </div>
+    </div>
+  );
 }
