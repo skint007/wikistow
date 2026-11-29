@@ -27,7 +27,8 @@ describe('loadConfig', () => {
     );
     expect(loadConfig({ ...valid, PLUGIN_CATALOG: 'off' }).pluginCatalog).toBeNull();
     expect(
-      loadConfig({ ...valid, PLUGIN_CATALOG: 'https://plugins.example/catalog.json' }).pluginCatalog,
+      loadConfig({ ...valid, PLUGIN_CATALOG: 'https://plugins.example/catalog.json' })
+        .pluginCatalog,
     ).toBe('https://plugins.example/catalog.json');
     expect(() =>
       loadConfig({ ...valid, PLUGIN_CATALOG: 'http://plugins.example/catalog.json' }),
