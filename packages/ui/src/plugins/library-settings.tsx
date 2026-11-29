@@ -3,7 +3,7 @@ import { libraryInstall, pluginRoutes } from '@wikistow/contracts';
 import { MANIFEST_FILE, platformWarnings, trustLevel } from '@wikistow/plugin-sdk/manifest';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -119,6 +119,7 @@ export function Library({
   const approvals = pluginStore.approvals();
   const [request, setRequest] = useState<LibraryRequest | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
+  const removalAttempt = useRef(0);
   const [upload, setUpload] = useState<PluginUpload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -150,12 +151,17 @@ export function Library({
   const confirmRemoval = async (plugin: LibraryPlugin, version: LibraryVersion | null) => {
     setError(null);
     setNotice(null);
+    // Only the latest Remove clicked is answered: an earlier one's answer,
+    // arriving later, never changes what the confirmation removes.
+    const attempt = ++removalAttempt.current;
     try {
       // A request of its own: one already on its way may predate the import.
       const fresh = await readCatalogInfo();
+      if (attempt !== removalAttempt.current) return;
       queryClient.setQueryData(catalogQuery.queryKey, fresh);
       setRemoval({ plugin, version, catalog: fresh.plugins.some((each) => each.id === plugin.id) });
     } catch {
+      if (attempt !== removalAttempt.current) return;
       setError(
         'This server couldn’t say whether it comes from the public plugin catalog, so nothing was removed. Try again.',
       );
