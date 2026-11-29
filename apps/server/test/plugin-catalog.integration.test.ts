@@ -17,8 +17,8 @@ import {
   schema,
   type CatalogFetch,
 } from '@wikistow/server';
-import { eq } from 'drizzle-orm';
-import { stat } from 'node:fs/promises';
+import { eq, sql } from 'drizzle-orm';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { signedInPerson } from './support/accounts.ts';
@@ -366,6 +366,159 @@ describe('following the plugin catalog', () => {
     await expect(
       followCatalog(t.db, filePluginStore(t.blobDir), { url: CATALOG_URL, fetch: plain }),
     ).rejects.toThrow(/https/);
+  });
+
+  it('says which library plugins are the catalog’s, who signed each version, what it pulled, and its conflicts', async () => {
+    expect((await upload(ann, built('mine-first', '1.0.0'))).status).toBe(201);
+    const host = catalogHost();
+    const kept = await host.add('info-one', '1.0.0');
+    await host.add('mine-first', '2.0.0');
+    const gone = await host.add('info-one', '1.1.0');
+    host.catalog.removed.versions.push({ id: 'info-one', hash: gone.hash, reason: 'Broken.' });
+    // A plugin whose only version is pulled: named in removed only.
+    const sole = await host.add('sole-one', '1.0.0');
+    await host.follow();
+    host.catalog.plugins = host.catalog.plugins.filter((p) => p.id !== 'sole-one');
+    host.catalog.removed.versions.push({ id: 'sole-one', hash: sole.hash, reason: 'Pulled.' });
+    await host.follow();
+    const read = (person: Person) =>
+      createApiClient({ fetch: person.browser.fetch }).call(pluginRoutes.catalogInfo, {});
+    const info = await read(ann);
+    expect(info.following).toBe(false);
+    expect(info.fetchedAt).not.toBeNull();
+    expect(info.plugins.find((p) => p.id === 'info-one')).toEqual({
+      id: 'info-one',
+      author: { login: 'ada', name: 'Ada Lovelace' },
+      repo: 'ada/info-one',
+      versions: [{ hash: kept.hash, signedBy: { login: 'ada', name: 'Ada Lovelace' } }],
+    });
+    expect(info.plugins.map((p) => p.id)).not.toContain('mine-first');
+    expect(info.pulled).toEqual(
+      expect.arrayContaining([
+        { id: 'info-one', hash: gone.hash, reason: 'Broken.' },
+        { id: 'sole-one', hash: sole.hash, reason: 'Pulled.' },
+      ]),
+    );
+    // A member's plugin may be Only me: only administrators see conflicts.
+    expect(info.conflicts).toEqual([]);
+    expect((await read(admin)).conflicts).toEqual(['mine-first']);
+
+    // Once the catalog lists it no more, it is still the catalog's here, as its author left it.
+    host.catalog.plugins = host.catalog.plugins.filter((p) => p.id !== 'info-one');
+    await host.follow();
+    expect((await read(ann)).plugins.find((p) => p.id === 'info-one')?.author?.name).toBe(
+      'Ada Lovelace',
+    );
+  });
+
+  it('keeps each version’s own signer when the catalog hands the plugin to another author', async () => {
+    const grace = makeAuthorKey();
+    const host = catalogHost();
+    host.catalog.authors.grace = { name: 'Grace Hopper', key: grace.key };
+    const first = await host.add('handed-on', '1.0.0');
+    await host.follow();
+    const plugin = host.catalog.plugins.find((p) => p.id === 'handed-on');
+    if (!plugin) throw new Error('not listed');
+    plugin.author = 'grace';
+    plugin.versions = plugin.versions.map((v) => ({
+      ...v,
+      signature: signCatalogVersion(grace.secretKey, 'handed-on', v.hash),
+    }));
+    const second = await host.add('handed-on', '2.0.0', grace);
+    await host.follow();
+    const info = await createApiClient({ fetch: ann.browser.fetch }).call(
+      pluginRoutes.catalogInfo,
+      {},
+    );
+    const listed = info.plugins.find((p) => p.id === 'handed-on');
+    expect(listed?.author).toEqual({ login: 'grace', name: 'Grace Hopper' });
+    expect(new Map(listed?.versions.map((v) => [v.hash, v.signedBy?.login]))).toEqual(
+      new Map([
+        [first.hash, 'ada'],
+        [second.hash, 'grace'],
+      ]),
+    );
+  });
+
+  it('fills in a plugin’s author and repository from before migration 0053, but no signer', async () => {
+    const host = catalogHost();
+    const { hash } = await host.add('from-before', '1.0.0');
+    await host.add('renamed-before', '1.0.0');
+    await host.follow();
+    await t.db
+      .update(schema.plugins)
+      .set({ authorLogin: null, repo: null, authorName: 'Grace Hopper' })
+      .where(eq(schema.plugins.id, 'renamed-before'));
+    const { plugins, pluginVersions } = schema;
+    await t.db
+      .update(plugins)
+      .set({ authorLogin: null, repo: null })
+      .where(eq(plugins.id, 'from-before'));
+    await t.db
+      .update(pluginVersions)
+      .set({ signedByLogin: null, signedByName: null })
+      .where(eq(pluginVersions.hash, hash));
+    const read = () =>
+      createApiClient({ fetch: ann.browser.fetch }).call(pluginRoutes.catalogInfo, {});
+    // Still the catalog's, with what isn't known said so; its author's name was kept.
+    expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({
+      id: 'from-before',
+      author: { login: null, name: 'Ada Lovelace' },
+      repo: null,
+      versions: [{ hash, signedBy: null }],
+    });
+    const migration = await readFile(
+      new URL(
+        '../../../packages/server/drizzle/0053_plugin_catalog_provenance.sql',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    for (const statement of migration.split('--> statement-breakpoint')) {
+      if (statement.includes('UPDATE')) await t.db.execute(sql.raw(statement));
+    }
+    // One whose stored name is another author's than the catalog last read lists
+    // keeps no login or repository: they'd be someone else's.
+    expect((await read()).plugins.find((p) => p.id === 'renamed-before')?.author).toEqual({
+      login: null,
+      name: 'Grace Hopper',
+    });
+    // Its author and repository from the catalog; who signed the version stays
+    // unknown, as the catalog may have handed the plugin on since.
+    expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({
+      id: 'from-before',
+      author: { login: 'ada', name: 'Ada Lovelace' },
+      repo: 'ada/from-before',
+      versions: [{ hash, signedBy: null }],
+    });
+  });
+
+  it('serves a version’s README through the API, its own or its source’s', async () => {
+    const host = catalogHost();
+    const files = built('read-one', '1.0.0');
+    files.set('source/README.md', text('# Read one\n\nIt reads.'));
+    const { hash } = await host.add('read-one', '1.0.0', ada, files);
+    const bare = await host.add('read-one', '1.1.0');
+    const topFiles = built('read-one', '1.2.0');
+    topFiles.set('README.md', text('Top.'));
+    topFiles.set('source/README.md', text('Source.'));
+    const top = await host.add('read-one', '1.2.0', ada, topFiles);
+    await host.follow();
+    const client = createApiClient({ fetch: ann.browser.fetch });
+    expect(
+      await client.call(pluginRoutes.versionReadme, { params: { pluginId: 'read-one', hash } }),
+    ).toEqual({ readme: '# Read one\n\nIt reads.', cut: false });
+    expect(
+      await client.call(pluginRoutes.versionReadme, {
+        params: { pluginId: 'read-one', hash: bare.hash },
+      }),
+    ).toEqual({ readme: null, cut: false });
+    // Its own, before its source's.
+    expect(
+      await client.call(pluginRoutes.versionReadme, {
+        params: { pluginId: 'read-one', hash: top.hash },
+      }),
+    ).toEqual({ readme: 'Top.', cut: false });
   });
 
   it('refuses a catalog it can’t read, and one from anywhere but https', async () => {

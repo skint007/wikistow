@@ -70,7 +70,11 @@ export type CallInput<R extends RouteDef> = Part<R['params'], 'params'> &
  * again makes another body, which the key refuses as `duplicate`, so a retry
  * must resend the bytes it sent first.
  */
-export type CallOptions = { idempotencyKey?: string };
+export type CallOptions = {
+  idempotencyKey?: string;
+  /** Gives up on the request, its answer's body included, when aborted. */
+  signal?: AbortSignal;
+};
 
 type CallArgs<R extends RouteDef> =
   object extends CallInput<R>
@@ -121,7 +125,7 @@ export function createApiClient({
     ...args: CallArgs<R>
   ): Promise<z.output<R['response']>> {
     const input: { params?: unknown; query?: unknown; body?: unknown } = args[0] ?? {};
-    const { idempotencyKey } = args[1] ?? {};
+    const { idempotencyKey, signal } = args[1] ?? {};
     const hasBody = 'body' in input && input.body !== undefined;
     const res = await fetch(url(route, input), {
       method: route.method,
@@ -131,8 +135,12 @@ export function createApiClient({
         ...(idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey }),
       },
       ...(hasBody ? { body: JSON.stringify(input.body) } : {}),
+      ...(signal ? { signal } : {}),
     });
     const { json, defective } = await readJson(res);
+    // Given up on while its answer was read: no status of it counts.
+    // Status 0, as no answer: the headers' status mustn't be taken for one.
+    if (signal?.aborted) throw new ApiError(0, 'network', 'The request was given up');
     if (!res.ok) throw toError(res, json);
     const parsed = route.response.safeParse(json);
     if (defective || !parsed.success)

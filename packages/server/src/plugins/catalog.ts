@@ -280,7 +280,17 @@ async function followOnce(
     );
   }
   const catalog = checkCatalog(json);
-  const authorOf = (plugin: CatalogPlugin) => catalog.authors[plugin.author]?.name ?? null;
+  /** A plugin's author as the catalog lists them: name, GitHub login, and the plugin's repository. */
+  const listingOf = (plugin: CatalogPlugin) => ({
+    authorName: catalog.authors[plugin.author]?.name ?? null,
+    authorLogin: plugin.author,
+    repo: plugin.repo,
+  });
+  const nobody: { authorName: null; authorLogin: null; repo: null } = {
+    authorName: null,
+    authorLogin: null,
+    repo: null,
+  };
 
   // Every ID it names is the catalog's here, pulled ones included, so a
   // version of another account's can never arrive as an update of one.
@@ -291,17 +301,20 @@ async function followOnce(
       ...catalog.removed.versions.map(({ id }) => id),
     ]),
   ];
-  const listedAs = new Map(catalog.plugins.map((plugin) => [plugin.id, authorOf(plugin)]));
-  const rows: { id: string; fromCatalog: boolean; authorName: string | null }[] = [];
+  const listedAs = new Map(catalog.plugins.map((plugin) => [plugin.id, listingOf(plugin)]));
+  type Listing = {
+    authorName: string | null;
+    authorLogin: string | null;
+    repo: string | null;
+  };
+  const rows: ({ id: string; fromCatalog: boolean } & Listing)[] = [];
   for (const group of chunks(named)) {
     rows.push(
       ...(await db.transaction(async (tx) => {
         await holdLease(tx, token);
         await tx
           .insert(plugins)
-          .values(
-            group.map((id) => ({ id, fromCatalog: true, authorName: listedAs.get(id) ?? null })),
-          )
+          .values(group.map((id) => ({ id, fromCatalog: true, ...(listedAs.get(id) ?? nobody) })))
           .onConflictDoNothing();
         // Again, as the insert may have waited on another's insert of an ID past the lease's end.
         await holdLease(tx, token);
@@ -310,6 +323,8 @@ async function followOnce(
             id: plugins.id,
             fromCatalog: plugins.fromCatalog,
             authorName: plugins.authorName,
+            authorLogin: plugins.authorLogin,
+            repo: plugins.repo,
           })
           .from(plugins)
           .where(inArray(plugins.id, group));
@@ -318,10 +333,16 @@ async function followOnce(
   }
   const ours = new Set(rows.filter((row) => row.fromCatalog).map((row) => row.id));
   counts.conflicts = rows.filter((row) => !row.fromCatalog).length;
-  // The author's name as the catalog says it now; kept when it lists the plugin no more.
+  // The author and repository as the catalog says them now; kept when it lists the plugin no more.
   const renamed = rows.filter((row) => {
-    const name = listedAs.get(row.id);
-    return row.fromCatalog && name && name !== row.authorName;
+    const now = listedAs.get(row.id);
+    return (
+      row.fromCatalog &&
+      now?.authorName &&
+      (now.authorName !== row.authorName ||
+        now.authorLogin !== row.authorLogin ||
+        now.repo !== row.repo)
+    );
   });
   for (const group of chunks(renamed)) {
     await db.transaction(async (tx) => {
@@ -344,7 +365,7 @@ async function followOnce(
       for (const row of group) {
         await tx
           .update(plugins)
-          .set({ authorName: listedAs.get(row.id) ?? null })
+          .set(listedAs.get(row.id) ?? nobody)
           .where(and(eq(plugins.id, row.id), eq(plugins.fromCatalog, true)));
       }
     });
@@ -442,6 +463,9 @@ async function followOnce(
             files: checked.files,
             size,
             uploadedBy: null,
+            // Whose key its signature checked against, as the catalog named them then.
+            signedByLogin: plugin.author,
+            signedByName: catalog.authors[plugin.author]?.name ?? plugin.author,
           })
           .onConflictDoNothing()
           .returning({ hash: pluginVersions.hash });
@@ -473,4 +497,88 @@ export async function skipCatalogPlugin(
   { pluginId, hash }: { pluginId: string; hash: string | null },
 ) {
   await db.insert(pluginCatalogSkips).values({ pluginId, hash }).onConflictDoNothing();
+}
+
+/**
+ * What the library's catalog plugins are (`pluginRoutes.catalogInfo`), as
+ * this server holds them, whatever the catalog lists now: each one's
+ * author and repository as last listed, and who signed each version it
+ * imported; what the catalog it last read pulled and why; and, for an
+ * administrator only, the catalog IDs this server's own library has
+ * (`conflicts`), which may be Only me plugins.
+ */
+export async function catalogInfo(
+  db: Database,
+  { following, admin }: { following: boolean; admin: boolean },
+) {
+  const [row] = await db
+    .select({ catalog: pluginCatalog.catalog, fetchedAt: pluginCatalog.fetchedAt })
+    .from(pluginCatalog)
+    .where(eq(pluginCatalog.id, 1));
+  const catalog = row?.catalog ?? EMPTY;
+  const read = row && row.fetchedAt.getTime() > 0 ? row.fetchedAt.toISOString() : null;
+  const held = await db
+    .select({
+      id: plugins.id,
+      authorName: plugins.authorName,
+      authorLogin: plugins.authorLogin,
+      repo: plugins.repo,
+    })
+    .from(plugins)
+    .where(eq(plugins.fromCatalog, true))
+    .orderBy(plugins.id);
+  const signed = await db
+    .select({
+      pluginId: pluginVersions.pluginId,
+      hash: pluginVersions.hash,
+      login: pluginVersions.signedByLogin,
+      name: pluginVersions.signedByName,
+    })
+    .from(pluginVersions)
+    .innerJoin(plugins, eq(plugins.id, pluginVersions.pluginId))
+    .where(eq(plugins.fromCatalog, true));
+  const ours = new Set(held.map(({ id }) => id));
+  const named = [
+    ...new Set([
+      ...catalog.plugins.map(({ id }) => id),
+      ...catalog.removed.plugins.map(({ id }) => id),
+      ...catalog.removed.versions.map(({ id }) => id),
+    ]),
+  ];
+  const conflicts: string[] = [];
+  if (admin) {
+    for (const group of chunks(named.filter((id) => !ours.has(id)))) {
+      for (const plugin of await db
+        .select({ id: plugins.id })
+        .from(plugins)
+        .where(and(inArray(plugins.id, group), eq(plugins.fromCatalog, false)))) {
+        conflicts.push(plugin.id);
+      }
+    }
+  }
+  return {
+    following,
+    fetchedAt: read,
+    // Every catalog plugin held, whatever is known of it: what isn't is null.
+    plugins: held.map(({ id, authorName, authorLogin, repo }) => ({
+      id,
+      author:
+        authorName || authorLogin
+          ? { login: authorLogin, name: authorName ?? authorLogin ?? '' }
+          : null,
+      repo,
+      versions: signed
+        .filter((version) => version.pluginId === id)
+        .map((version) => ({
+          hash: version.hash,
+          signedBy:
+            version.login && version.name ? { login: version.login, name: version.name } : null,
+        })),
+    })),
+    pulled: [
+      ...catalog.removed.plugins.map(({ id, reason }) => ({ id, hash: null, reason })),
+      ...catalog.removed.versions.map(({ id, hash, reason }) => ({ id, hash, reason })),
+    ].filter(({ id }) => ours.has(id)),
+    conflicts: conflicts.sort(),
+  };
 }

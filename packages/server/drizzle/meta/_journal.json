@@ -372,6 +372,13 @@
       "when": 1795934861799,
       "tag": "0052_plugin_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795943614379,
+      "tag": "0053_plugin_catalog_provenance",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,7 @@ import {
 import { checkPlugin } from '@wikistow/plugin-sdk/files';
 import { trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { ApiError } from '@wikistow/client/api';
 import { api } from '../api';
 import { vaultStore, type VaultState } from '../vault/store';
 import { tabSafeMode } from './safe-mode';
@@ -60,6 +61,39 @@ export const privatePluginsQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'private'],
   queryFn: async () => new Set((await api.call(pluginRoutes.privatePlugins)).ids),
 });
+
+/** How long reading the catalog details may take, their body included. */
+export const CATALOG_READ_MS = 15_000;
+
+/**
+ * What the library's plugins from the public plugin catalog are (#780):
+ * authors, repositories, pulls and conflicts. A server from before it has
+ * no such route; it reads as none.
+ */
+export const catalogQuery = queryOptions({
+  queryKey: [...LIBRARY_KEY, 'catalog'],
+  // Not TanStack's signal, which cancels as the page goes and would read as
+  // the server gone (connection.lost) while it waits for an answer. A
+  // deadline longer than the API's wait for headers instead, which gives up
+  // only on an answer that began and stalled, so the query never stays
+  // pending for the next visit.
+  queryFn: () => readCatalogInfo(AbortSignal.timeout(CATALOG_READ_MS)),
+});
+
+/**
+ * The catalog details as the server has them now, in a request of its
+ * own, never one already on its way: for what must not hang on an answer
+ * from before a plugin's import, as its removal. A server from before the
+ * catalog (404) has none; any other failure throws.
+ */
+export async function readCatalogInfo(signal?: AbortSignal): Promise<pluginRoutes.CatalogInfo> {
+  try {
+    return await api.call(pluginRoutes.catalogInfo, {}, signal ? { signal } : {});
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) throw error;
+    return { following: false, fetchedAt: null, plugins: [], pulled: [], conflicts: [] };
+  }
+}
 
 export type LibraryPlugin = pluginRoutes.LibraryPlugin;
 export type LibraryVersion = pluginRoutes.LibraryVersion;

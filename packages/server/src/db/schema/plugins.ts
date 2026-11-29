@@ -31,8 +31,10 @@ export const plugins = pgTable(
     id: text().primaryKey(),
     ownerId: uuid().references(() => users.id, { onDelete: 'cascade' }),
     fromCatalog: boolean().notNull().default(false),
-    /** A catalog plugin's author's name, as the catalog last said it. */
+    /** A catalog plugin's author's name, GitHub login and repository, as the catalog last said them. */
     authorName: text(),
+    authorLogin: text(),
+    repo: text(),
     visibility: text().$type<pluginRoutes.PluginVisibility>().notNull().default('shared'),
     createdAt: timestamptz().notNull().defaultNow(),
   },
@@ -102,6 +104,12 @@ export const pluginVersions = pgTable(
     files: jsonb().$type<string[]>().notNull(),
     size: bigint({ mode: 'number' }).notNull(),
     uploadedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * A catalog version's author, by GitHub login and name, whose key its
+     * signature checked against when it was imported; null for uploads.
+     */
+    signedByLogin: text(),
+    signedByName: text(),
     createdAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [index('plugin_versions_plugin_idx').on(table.pluginId, table.createdAt)],
