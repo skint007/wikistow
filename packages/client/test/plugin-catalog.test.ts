@@ -400,7 +400,10 @@ describe('catalogReview', () => {
     });
     // Nothing to download while it stays pulled; it is checked once it isn't.
     expect(catalogReview(pulled, changed)).toEqual({
-      review: ['word-count’s repository changes.'],
+      review: [
+        'word-count’s repository changes.',
+        'word-count, which isn’t listed, gains a version.',
+      ],
       check: [],
     });
   });
@@ -482,6 +485,22 @@ describe('catalogReview', () => {
     });
   });
 
+  it('needs a person for a version added to a plugin that stays pulled', () => {
+    const whole = { plugins: [{ id: 'word-count', reason: 'Bad.' }], versions: [] };
+    const pulled = sourcesOf({ ...base, 'removed.json': whole });
+    const more = sourcesOf({
+      ...withVersions(
+        version(ada, 'word-count', '1.0.0', HASH_A),
+        version(ada, 'word-count', '1.1.0', HASH_B),
+      ),
+      'removed.json': whole,
+    });
+    expect(catalogReview(pulled, more)).toEqual({
+      review: ['word-count, which isn’t listed, gains a version.'],
+      check: [],
+    });
+  });
+
   it('takes only sources buildCatalog checked', () => {
     const forged: CatalogSources = {
       authors: new Map([['ada', { name: 'Ada', key: ada.key }]]),
@@ -555,8 +574,20 @@ describe('a version’s files', () => {
     const files = new Map([['big.bin', new Uint8Array(10 * 1024 * 1024 + 1)]]);
     expect(() => readCatalogBundle(text(catalogBundle(files)))).toThrow('It holds over 10 MB.');
     const padded = new Uint8Array(MAX_BUNDLE_BYTES + 1).fill(0x20);
-    expect(() => readCatalogBundle(padded)).toThrow('It holds over 10 MB.');
-    // 500 files whose paths are as long as they may be, and 10 MB, fit.
+    expect(() => readCatalogBundle(padded)).toThrow(
+      /^It is over \d+ bytes, more than 10 MB of files can be\.$/,
+    );
+    // 500 files whose paths are as long as they may be, and 10 MB, each
+    // rounding up in base64url, fit, with nothing to spare.
+    const longest = new Map(
+      Array.from({ length: 500 }, (_, i) => [
+        `${String(i).padStart(3, '0')}${'x'.repeat(193)}.bin`,
+        new Uint8Array(i < 499 ? 1 : 10 * 1024 * 1024 - 499),
+      ]),
+    );
+    const written = text(catalogBundle(longest));
+    expect(MAX_BUNDLE_BYTES - written.length).toBeLessThan(1000);
+    expect(readCatalogBundle(written).size).toBe(500);
     const most = new Map(
       Array.from({ length: 500 }, (_, i) => [
         `${String(i).padStart(3, '0')}${'x'.repeat(193)}.bin`,
@@ -572,6 +603,14 @@ describe('a version’s files', () => {
       ['not json', 'It isn’t JSON.'],
       [new Uint8Array([0xff, 0xfe]), 'It isn’t UTF-8 text.'],
       ['{"format": 1, "format": 1, "files": []}', 'It isn’t strict JSON: a member is named twice.'],
+      [
+        '{"format": 1.0, "files": []}',
+        'It isn’t strict JSON: a number isn’t written as a plain integer.',
+      ],
+      [
+        '{"format": 1, "files": [{"path": "a", "data": "\\ud800"}]}',
+        'It isn’t strict JSON: a string holds a broken character.',
+      ],
       [{ format: 2, files: [] }, /^It isn’t a plugin bundle: format: /],
       [{ ...one('a.js'), more: true }, /^It isn’t a plugin bundle: /],
       [{ format: 1, files: [] }, /^It isn’t a plugin bundle: files: /],

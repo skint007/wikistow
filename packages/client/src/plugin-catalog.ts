@@ -406,8 +406,12 @@ export function catalogReview(
     // A plugin the built catalog left out, every version pulled, that it lists again.
     const listed = (sources: CatalogSources, versions: readonly CatalogVersion[]) =>
       versions.some(({ hash }) => shown(sources, id, hash));
-    if (was && !listed(old, was.versions) && listed(after, plugin.versions)) {
-      review.push(`${id} is listed again.`);
+    if (was && !listed(old, was.versions)) {
+      // Only versions of listed plugins pass without a person.
+      if (listed(after, plugin.versions)) review.push(`${id} is listed again.`);
+      else if (plugin.versions.some(({ hash }) => !had.has(hash))) {
+        review.push(`${id}, which isn’t listed, gains a version.`);
+      }
     }
     const kept = new Set(plugin.versions.map(({ hash }) => hash));
     if (was?.versions.some(({ hash }) => !kept.has(hash))) review.push(`${id} loses a version.`);
@@ -432,7 +436,7 @@ export class CatalogFilesError extends Error {
 const OVER_SIZE = `It holds over ${MAX_VERSION_BYTES / (1024 * 1024)} MB.`;
 const OVER_COUNT = `It holds over ${MAX_VERSION_FILES} files.`;
 const BAD_PATH = (path: string) => `${path} isn’t a path a library plugin can have.`;
-const isPath = (path: string) => PluginFile.max(200).safeParse(path).success;
+const isPath = (path: string) => PluginFile.max(MAX_PATH).safeParse(path).success;
 
 /**
  * Whether `files` can be a library version: at most 500 files and 10 MB,
@@ -454,19 +458,25 @@ function checkFileSet(files: ReadonlyMap<string, Uint8Array>) {
 /** A version's bundle's format: the release asset holding its files. */
 export const BUNDLE_FORMAT = 1;
 
+/** The most characters a bundle's path may have. */
+const MAX_PATH = 200;
+
 /**
- * The most a bundle may be, in bytes: 10 MB of files in base64url, with
- * room for 500 paths and the JSON around them. Readers refuse a larger one
- * before parsing it, and need download no more.
+ * The most a bundle `catalogBundle` writes may be, in bytes: 10 MB of files
+ * in base64url, each file rounding up by a character at most, 500 paths of
+ * 200 characters, and the JSON around them, with no spaces. Readers refuse
+ * a larger one before parsing it, and need download no more.
  */
 export const MAX_BUNDLE_BYTES =
-  Math.ceil((MAX_VERSION_BYTES * 4) / 3) + MAX_VERSION_FILES * 256 + 1024;
+  Math.ceil((MAX_VERSION_BYTES * 4) / 3) +
+  MAX_VERSION_FILES * (1 + MAX_PATH + '{"path":"","data":""},'.length) +
+  '{"format":1,"files":[]}\n'.length;
 
 /** `<id>-<version>.json`: a version's files, each its path and its bytes in base64url. */
 const Bundle = z.strictObject({
   format: z.literal(BUNDLE_FORMAT),
   files: z
-    .array(z.strictObject({ path: PluginFile.max(200), data: z.string() }))
+    .array(z.strictObject({ path: PluginFile.max(MAX_PATH), data: z.string() }))
     .min(1)
     .max(MAX_VERSION_FILES),
 });
@@ -481,7 +491,9 @@ export function readCatalogBundle(bytes: Uint8Array): Map<string, Uint8Array> {
   const fail = (message: string): never => {
     throw new CatalogFilesError(message);
   };
-  if (bytes.length > MAX_BUNDLE_BYTES) fail(OVER_SIZE);
+  if (bytes.length > MAX_BUNDLE_BYTES) {
+    fail(`It is over ${MAX_BUNDLE_BYTES} bytes, more than 10 MB of files can be.`);
+  }
   let text = '';
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -494,7 +506,17 @@ export function readCatalogBundle(bytes: Uint8Array): Map<string, Uint8Array> {
   } catch {
     fail('It isn’t JSON.');
   }
-  if (parsed.defects.length > 0) fail('It isn’t strict JSON: a member is named twice.');
+  const defect = parsed.defects[0]?.problem;
+  if (defect !== undefined) {
+    fail(
+      {
+        'duplicate-member': 'It isn’t strict JSON: a member is named twice.',
+        'ill-formed-string': 'It isn’t strict JSON: a string holds a broken character.',
+        'number-token': 'It isn’t strict JSON: a number isn’t written as a plain integer.',
+        'non-finite': 'It isn’t strict JSON: a number isn’t written as a plain integer.',
+      }[defect],
+    );
+  }
   const bundle = Bundle.safeParse(parsed.value);
   if (!bundle.success) {
     const path = bundle.error.issues[0]?.path ?? [];
