@@ -310,6 +310,31 @@ it("leaves out the boxes around a dialog, which don't clip the list in it", asyn
   expect(dialog.querySelector('[role=listbox]')!.getBoundingClientRect().height).toBe(256);
 });
 
+it('keeps the count hidden once hiding it lets the rows grow shorter', async () => {
+  // As a scrollbar the count brings wraps a row: rows taller while it shows.
+  const style = document.createElement('style');
+  style.textContent = '[role=status]:not(.sr-only) + [role=listbox] li { height: 60px }';
+  document.head.append(style);
+  // Room for the count and a row and a half of the short rows, not of the tall.
+  const box = document.createElement('div');
+  Object.assign(box.style, { position: 'fixed', top: '0', width: '300px', height: '138px' });
+  box.style.overflowY = 'auto';
+  document.body.append(box);
+  const root = createRoot(box);
+  const two = ['red', 'green'].map((value) => ({ value, label: null }));
+  await act(async () =>
+    root.render(<Combobox id="two" value="" onChange={() => {}} options={two} />),
+  );
+  onTestFinished(() => {
+    act(() => root.unmount());
+    box.remove();
+    style.remove();
+  });
+  await act(() => userEvent.click(document.querySelector<HTMLInputElement>('#two')!));
+  expect(box.querySelector('[role=status]')!.classList.contains('sr-only')).toBe(true);
+  expect(box.querySelectorAll('[role=option]')).toHaveLength(2);
+});
+
 it('opens the list under the field when a bar covers the top of it', async () => {
   await page.viewport(390, 320);
   onTestFinished(() => page.viewport(414, 896));
