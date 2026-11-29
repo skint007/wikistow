@@ -1,6 +1,6 @@
 import { readCatalogBundle, verifyCatalogVersion } from '@wikistow/client/plugin-catalog';
 import { pluginHash } from '@wikistow/plugin-sdk/files';
-import { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
@@ -232,7 +232,8 @@ describe('plugin catalog', () => {
       ...files,
       'authors/ada.json': '{',
       'authors/notes.txt': 'not read',
-      'authors/odd\nname.json': '{}',
+      // Windows takes no line break in a name.
+      ...(process.platform === 'win32' ? {} : { 'authors/odd\nname.json': '{}' }),
       'plugins/nested/x.json': '{}',
       'removed.json': new Uint8Array([0x7b, 0xff, 0x7d]),
     });
@@ -242,16 +243,44 @@ describe('plugin catalog', () => {
     expect(result.json.error.problems).toEqual([
       'authors/bob.json isn’t a plain file.',
       'authors/"notes.txt": only <name>.json files belong here.',
-      'authors/"odd\\nname.json": only <name>.json files belong here.',
+      ...(process.platform === 'win32'
+        ? []
+        : ['authors/"odd\\nname.json": only <name>.json files belong here.']),
       'plugins/"nested": only <name>.json files belong here.',
       'removed.json isn’t UTF-8 text.',
       'authors/ada.json isn’t JSON.',
       'plugins/word-count.json: no authors/ada.json names its author.',
     ]);
     expect((await cli(['plugin', 'catalog', broken, '--download'])).status).toBe(EXIT.usage);
+    const missing = await cli(['plugin', 'catalog', join(broken, 'nothing')]);
+    expect(missing.status).toBe(EXIT.failed);
+    expect(missing.json.error.problems).toEqual([
+      `The catalog: ${join(broken, 'nothing')} isn’t a folder that can be read.`,
+    ]);
     const ok = await cli(['plugin', 'catalog', await catalogRepo(files)]);
     expect(ok.json).toEqual({ plugins: 1, authors: 1 });
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'names a folder it can’t list with the other problems',
+    async () => {
+      const { cli, files } = await listed();
+      const base = await catalogRepo({ ...files, 'plugins/bad.json': '{' });
+      await chmod(join(base, 'authors'), 0o000);
+      try {
+        const result = await cli(['plugin', 'catalog', await catalogRepo(files), '--base', base]);
+        expect(result.status).toBe(EXIT.failed);
+        expect(result.json.error.message).toBe('The base catalog has 3 problem(s)');
+        expect(result.json.error.problems).toEqual([
+          'authors can’t be listed.',
+          'plugins/bad.json isn’t JSON.',
+          'plugins/word-count.json: no authors/ada.json names its author.',
+        ]);
+      } finally {
+        await chmod(join(base, 'authors'), 0o700);
+      }
+    },
+  );
 
   it('checks every new version, writing catalog.json only when all pass', async () => {
     const { cli, files, entry } = await listed();

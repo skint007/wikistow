@@ -19,17 +19,24 @@ import {
 } from '@wikistow/client/plugin-catalog';
 import { pluginHash } from '@wikistow/plugin-sdk/files';
 import { PluginFile, PluginId } from '@wikistow/plugin-sdk/manifest';
-import { closeSync, lstatSync, openSync, readdirSync, readFileSync, writeSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import {
+  closeSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  openSync,
+  opendirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeSync,
+} from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { CliError } from '../exit.ts';
-import {
-  configDir,
-  ensurePrivateDir,
-  readPrivateFile,
-  withFileLock,
-  writePrivateFile,
-} from '../files.ts';
+import { configDir, ensurePrivateDir, readPrivateFile } from '../files.ts';
 import type { Io, Printer } from '../io.ts';
 import { PROGRAM } from '../program.ts';
 
@@ -84,17 +91,16 @@ export function pluginKey(io: Io, out: Printer, { name }: { name: string | null 
   }
   ensurePrivateDir(configDir(io.env));
   const path = keyPath(io);
-  // Two first runs at once make one key, not one each with the last kept.
-  const { key, made } = withFileLock(`${path}.lock`, () => {
-    const kept = readAuthorKey(io);
-    if (kept) return { key: kept, made: false };
+  // Made only where there is none, all at once: of two first runs, one
+  // makes the key and the other reads it, whatever order they finish in.
+  let key = readAuthorKey(io);
+  let made = false;
+  if (!key) {
     const pair = makeAuthorKey();
-    writePrivateFile(
-      path,
-      new TextEncoder().encode(`${JSON.stringify({ format: 1, ...pair }, null, 2)}\n`),
-    );
-    return { key: { ...pair, path }, made: true };
-  });
+    const bytes = new TextEncoder().encode(`${JSON.stringify({ format: 1, ...pair }, null, 2)}\n`);
+    made = publishNew(path, bytes, 0o600) === 'made';
+    key = made ? { ...pair, path } : requireAuthorKey(io);
+  }
   const author = { name: name?.trim() ?? 'Your name', key: key.key };
   out.result({ made, file: key.path, key: key.key, author }, () => {
     out.line(made ? `Made a plugin signing key in ${key.path}.` : `Your key is in ${key.path}.`);
@@ -180,27 +186,46 @@ function idAndVersion(files: ReadonlyMap<string, Uint8Array>) {
 }
 
 /**
- * Write a file nobody else's: never over one that is there, and not
- * following a link in its place.
+ * Put `bytes` at `path` whole, or not at all, and never over a file there:
+ * written to a new file beside it, flushed, then linked into place, which
+ * fails if something took the name first, and the temporary removed. A
+ * write that fails leaves nothing behind, so running again works.
  */
-function writeNew(path: string, text: string) {
+function publishNew(path: string, bytes: Uint8Array, mode: number): 'made' | 'there' {
+  const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
   let fd: number;
   try {
-    fd = openSync(path, 'wx', 0o644);
+    fd = openSync(temporary, 'wx', mode);
   } catch (cause) {
-    const code = (cause as NodeJS.ErrnoException).code;
-    throw new CliError(
-      'usage',
-      code === 'EEXIST' ? `${path} is there already; nothing was written` : `Can’t write ${path}`,
-      { cause },
-    );
+    throw new CliError('failed', `Can’t write in ${dirname(path)}`, { cause });
   }
   try {
-    const bytes = new TextEncoder().encode(text);
-    let written = 0;
-    while (written < bytes.length) written += writeSync(fd, bytes, written);
+    try {
+      let written = 0;
+      while (written < bytes.length) written += writeSync(fd, bytes, written);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    try {
+      linkSync(temporary, path);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === 'EEXIST') return 'there';
+      throw new CliError('failed', `Can’t write ${path}`, { cause });
+    }
+    return 'made';
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    throw new CliError('failed', `Can’t write ${path}`, { cause: error });
   } finally {
-    closeSync(fd);
+    rmSync(temporary, { force: true });
+  }
+}
+
+/** Write a new file, refusing to write over one that is there. */
+function writeNew(path: string, text: string) {
+  if (publishNew(path, new TextEncoder().encode(text), 0o644) === 'there') {
+    throw new CliError('usage', `${path} is there already; nothing was written`);
   }
 }
 
@@ -268,50 +293,92 @@ const SOURCE_NAME = /^[a-z0-9][a-z0-9-]{0,63}\.json$/;
 /**
  * A catalog repository's files that `buildCatalog` reads, `authors/*.json`,
  * `plugins/*.json` and `removed.json`, as text, with every problem found
- * reading them. Only plain files with names those folders can hold are
- * read, so nothing outside DIR is, and at most 1 MB each, 64 MB and 20,000
- * entries in all. A name is shown as JSON when it isn't one of those, so
- * a strange one can't break a CI log's lines.
+ * reading them, each naming `what`'s file. Only plain files with names
+ * those folders can hold are read, through DIR as its links resolve once,
+ * so nothing outside it is, and at most 1 MB each, 64 MB and 20,000
+ * entries in all: past a limit it reads no more, says so, and keeps what
+ * it read. A name is shown as JSON when it isn't one of those, so a
+ * strange one can't break a CI log's lines.
  */
-function readCatalogFolder(dir: string): { files: Map<string, string>; problems: string[] } {
+function readCatalogFolder(
+  dir: string,
+  what: string,
+): { files: Map<string, string>; problems: string[] } {
   const files = new Map<string, string>();
   const problems: string[] = [];
   let entries = 0;
   let total = 0;
-  const statOf = (path: string) => {
+  let full = false;
+  const root = (() => {
     try {
-      return lstatSync(join(dir, path));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      problems.push(`${path} can’t be read.`);
+      const real = realpathSync(dir);
+      return lstatSync(real).isDirectory() ? real : null;
+    } catch {
       return null;
     }
+  })();
+  if (root === null)
+    return { files, problems: [`${what}: ${dir} isn’t a folder that can be read.`] };
+  const statOf = (path: string) => {
+    try {
+      return lstatSync(join(root, path));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        problems.push(`${path} can’t be read.`);
+      }
+      return null;
+    }
+  };
+  /** Count one entry against the limits; false once they are reached. */
+  const counted = (bytes: number) => {
+    if (full) return false;
+    entries += 1;
+    total += bytes;
+    if (entries > MAX_SOURCES || total > MAX_SOURCES_BYTES) {
+      full = true;
+      problems.push(
+        `${what} is over its limits, ${MAX_SOURCES} files and 64 MB: the rest wasn’t read.`,
+      );
+      return false;
+    }
+    return true;
   };
   const read = (path: string) => {
     const stats = statOf(path);
     if (!stats) return;
     if (!stats.isFile()) return void problems.push(`${path} isn’t a plain file.`);
     if (stats.size > MAX_SOURCE_BYTES) return void problems.push(`${path} is over 1 MB.`);
-    total += stats.size;
-    if (total > MAX_SOURCES_BYTES) {
-      throw new CliError('failed', 'The catalog is over 64 MB', { detail: { problems } });
+    if (!counted(stats.size)) return;
+    let bytes: Uint8Array;
+    try {
+      bytes = readFileSync(join(root, path));
+    } catch {
+      return void problems.push(`${path} can’t be read.`);
     }
     try {
-      files.set(
-        path,
-        new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(join(dir, path))),
-      );
+      files.set(path, new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     } catch {
       problems.push(`${path} isn’t UTF-8 text.`);
     }
   };
-  let top;
-  try {
-    top = lstatSync(dir);
-  } catch (cause) {
-    throw new CliError('not-found', `${dir} doesn’t exist`, { cause });
-  }
-  if (!top.isDirectory()) throw new CliError('usage', `${dir} isn’t a folder`);
+  /** The names in `folder`, sorted, at most one past the limit. */
+  const names = (folder: string) => {
+    const found: string[] = [];
+    try {
+      const listing = opendirSync(join(root, folder));
+      try {
+        for (let entry = listing.readSync(); entry; entry = listing.readSync()) {
+          found.push(entry.name);
+          if (found.length > MAX_SOURCES) break;
+        }
+      } finally {
+        listing.closeSync();
+      }
+    } catch {
+      problems.push(`${folder} can’t be listed.`);
+    }
+    return found.sort();
+  };
   for (const folder of ['authors', 'plugins']) {
     const stats = statOf(folder);
     if (!stats) continue;
@@ -319,15 +386,12 @@ function readCatalogFolder(dir: string): { files: Map<string, string>; problems:
       problems.push(`${folder} isn’t a folder.`);
       continue;
     }
-    for (const name of readdirSync(join(dir, folder)).sort()) {
-      entries += 1;
-      if (entries > MAX_SOURCES) {
-        throw new CliError('failed', `The catalog has over ${MAX_SOURCES} entries`, {
-          detail: { problems },
-        });
-      }
+    for (const name of names(folder)) {
+      if (full) break;
       if (SOURCE_NAME.test(name)) read(`${folder}/${name}`);
-      else problems.push(`${folder}/${JSON.stringify(name)}: only <name>.json files belong here.`);
+      else if (counted(0)) {
+        problems.push(`${folder}/${JSON.stringify(name)}: only <name>.json files belong here.`);
+      }
     }
   }
   read('removed.json');
@@ -336,7 +400,7 @@ function readCatalogFolder(dir: string): { files: Map<string, string>; problems:
 
 /** The catalog at `dir`, built, or a failure naming every problem. */
 function builtAt(dir: string, what: string) {
-  const read = readCatalogFolder(dir);
+  const read = readCatalogFolder(dir, what);
   const built = buildCatalog(read.files);
   const problems = [...read.problems, ...built.problems];
   if (!built.catalog || problems.length > 0) {
@@ -412,9 +476,9 @@ export async function pluginCatalog(
   }
   const failures: { id: string; version: string; url: string; problem: string }[] = [];
   if (args.download) {
-    const until = Date.now() + DOWNLOADS_MS;
+    const until = performance.now() + DOWNLOADS_MS;
     for (const version of check) {
-      const left = until - Date.now();
+      const left = until - performance.now();
       let problem: string | null = null;
       if (left <= 0) problem = 'Not checked: the 10 minutes for downloads ran out.';
       else {
