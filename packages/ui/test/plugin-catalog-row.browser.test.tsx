@@ -152,7 +152,8 @@ it('neither calls a plugin an upload nor offers removing it until it knows where
     id: 'word-count',
     owner: { name: 'Ada Lovelace' },
     mine: false,
-    versions: [version(['wikistow-plugin.json'])],
+    // Two, so a version could be offered for removal too.
+    versions: [version(['wikistow-plugin.json']), { ...version([]), hash: 'b'.repeat(64) }],
   };
   for (const provenance of ['checking', 'unavailable'] as const) {
     await act(async () =>

@@ -443,7 +443,12 @@ describe('following the plugin catalog', () => {
   it('fills in a plugin’s author and repository from before migration 0053, but no signer', async () => {
     const host = catalogHost();
     const { hash } = await host.add('from-before', '1.0.0');
+    await host.add('renamed-before', '1.0.0');
     await host.follow();
+    await t.db
+      .update(schema.plugins)
+      .set({ authorLogin: null, repo: null, authorName: 'Grace Hopper' })
+      .where(eq(schema.plugins.id, 'renamed-before'));
     const { plugins, pluginVersions } = schema;
     await t.db
       .update(plugins)
@@ -472,6 +477,12 @@ describe('following the plugin catalog', () => {
     for (const statement of migration.split('--> statement-breakpoint')) {
       if (statement.includes('UPDATE')) await t.db.execute(sql.raw(statement));
     }
+    // One whose stored name is another author's than the catalog last read lists
+    // keeps no login or repository: they'd be someone else's.
+    expect((await read()).plugins.find((p) => p.id === 'renamed-before')?.author).toEqual({
+      login: null,
+      name: 'Grace Hopper',
+    });
     // Its author and repository from the catalog; who signed the version stays
     // unknown, as the catalog may have handed the plugin on since.
     expect((await read()).plugins.find((p) => p.id === 'from-before')).toEqual({

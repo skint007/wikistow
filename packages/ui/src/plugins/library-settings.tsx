@@ -141,6 +141,23 @@ export function Library({
     await pluginRuntime.refresh();
   };
   const approve = (chosen: LibraryRequest) => act(() => pluginStore.approve(chosen));
+  /**
+   * Ask whether `plugin` is the catalog's afresh, then confirm its removal:
+   * what removing does hangs on it, as a catalog plugin removed here isn't
+   * taken from the catalog again, and a cached answer may predate it.
+   */
+  const confirmRemoval = async (plugin: LibraryPlugin, version: LibraryVersion | null) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const fresh = await queryClient.fetchQuery({ ...catalogQuery, staleTime: 0 });
+      setRemoval({ plugin, version, catalog: fresh.plugins.some((each) => each.id === plugin.id) });
+    } catch {
+      setError(
+        'This server couldn’t say whether it comes from the public plugin catalog, so nothing was removed. Try again.',
+      );
+    }
+  };
 
   const inLibrary = (id: string) => library?.find((plugin) => plugin.id === id);
   const installed = approvals.flatMap((approval): InstalledItem[] => {
@@ -349,9 +366,7 @@ export function Library({
                         }
                       : null
                   }
-                  onRemove={(version) =>
-                    setRemoval({ plugin, version, catalog: fromCatalog(plugin.id) !== null })
-                  }
+                  onRemove={(version) => void confirmRemoval(plugin, version)}
                   onVisibility={(visibility) =>
                     act(() =>
                       api.call(pluginRoutes.setVisibility, {

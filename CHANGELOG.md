@@ -14,7 +14,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- Settings → Plugins marks the public plugin catalog's plugins (#780) **Catalog**, names their author and links their source in place of who uploaded them, and offers admins **Remove from this server**, which keeps the server from taking it again. **Read me** shows a version's README (its `README.md` or its source's), read as a comment is. The approval dialog says a catalog plugin's author signed the version, a pulled version gives the catalog's reason, admins see catalog IDs the server's own plugins keep, and the library's search matches the author's name. New routes `GET /api/plugins/catalog` and `GET /api/plugins/:pluginId/versions/:hash/readme`. (#785)
+- Settings → Plugins marks the public plugin catalog's plugins (#780) **Catalog**, names their author and links their source, where the server knows them, in place of who uploaded them, and offers admins **Remove from this server**, which keeps the server from taking it again. **Read me** shows a version's README (its `README.md` or its source's), read as a comment is. The approval dialog says a catalog plugin's author signed the version, a pulled version gives the catalog's reason, admins see catalog IDs the server's own plugins keep, and the library's search matches the author's name. New routes `GET /api/plugins/catalog` and `GET /api/plugins/:pluginId/versions/:hash/readme`. (#785)
 
 #### Server
 
