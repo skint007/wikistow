@@ -8,7 +8,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### Server
 
-- The server follows the public plugin catalog (#780) every hour: it checks every version's signature, downloads each new version from its author's release and checks its files, and adds it to the plugin library, listed under its author's name. Catalog plugin IDs are reserved, versions go only when the catalog pulls them, and one an administrator removes stays removed. `PLUGIN_CATALOG` names another catalog, or `off` (docs/operations.md, The plugin catalog).
+- The server follows the public plugin catalog (#780) every hour: it checks every version's signature, downloads each new version from its author's release and checks its files, and adds it to the plugin library, listed under its author's name. Catalog plugin IDs are reserved, versions go only when the catalog pulls them, and one an administrator removes stays removed. `PLUGIN_CATALOG` names another catalog, or `off` (docs/operations.md, The plugin catalog). (#784)
 
 #### CLI
 
