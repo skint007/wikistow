@@ -335,7 +335,11 @@ describe('catalogReview', () => {
       'plugins/word-count.json': wordCount([version(bob, 'word-count', '1.0.0', HASH_A)]),
     });
     expect(catalogReview(before, rekeyed)).toEqual({
-      review: ['ada’s key changes.', 'ada’s name changes.'],
+      review: [
+        'ada’s key changes.',
+        'ada’s name changes.',
+        'word-count 1.0.0’s signature changes.',
+      ],
       check: [],
     });
 
@@ -349,6 +353,7 @@ describe('catalogReview', () => {
     expect(catalogReview(before, handedOver).review).toEqual([
       'A new author, bob.',
       'word-count’s author changes.',
+      'word-count 1.0.0’s signature changes.',
     ]);
 
     const moved = sourcesOf({
@@ -393,9 +398,65 @@ describe('catalogReview', () => {
         { repo: 'ada/elsewhere' },
       ),
     });
-    const { review, check } = catalogReview(pulled, changed);
-    expect(review).toEqual(['word-count’s repository changes.']);
-    expect(check.map(({ version }) => version)).toEqual(['1.0.0', '1.1.0']);
+    // Nothing to download while it stays pulled; it is checked once it isn't.
+    expect(catalogReview(pulled, changed)).toEqual({
+      review: ['word-count’s repository changes.'],
+      check: [],
+    });
+  });
+
+  it('checks a version again when it is no longer pulled', () => {
+    const versions = {
+      plugins: [],
+      versions: [{ id: 'word-count', hash: HASH_A, reason: 'Bad.' }],
+    };
+    const whole = { plugins: [{ id: 'word-count', reason: 'Bad.' }], versions: [] };
+    for (const removed of [versions, whole]) {
+      const pulled = sourcesOf({ ...base, 'removed.json': removed });
+      expect(catalogReview(pulled, before)).toEqual({
+        review: ['removed.json changes.'],
+        check: [
+          {
+            id: 'word-count',
+            version: '1.0.0',
+            hash: HASH_A,
+            url: releaseUrl('ada/word-count', 'word-count', '1.0.0'),
+          },
+        ],
+      });
+      expect(catalogReview(before, pulled).check).toEqual([]);
+    }
+  });
+
+  it('needs a person when a listed version’s signature changes', () => {
+    // Ed25519 signers may pick any nonce, so one key has many valid
+    // signatures over one version. Make a second one with a random nonce.
+    const seed = new Uint8Array(32).fill(5);
+    const pair = sodium.crypto_sign_seed_keypair(seed);
+    const message = canonical('plugin-catalog-version/v1', ['word-count', HASH_A]);
+    const expanded = sodium.crypto_hash_sha512(seed);
+    const a = expanded.slice(0, 32);
+    a[0] = (a[0] ?? 0) & 248;
+    a[31] = ((a[31] ?? 0) & 127) | 64;
+    const r = sodium.crypto_core_ed25519_scalar_random();
+    const R = sodium.crypto_scalarmult_ed25519_base_noclamp(r);
+    const k = sodium.crypto_core_ed25519_scalar_reduce(
+      sodium.crypto_hash_sha512(new Uint8Array([...R, ...pair.publicKey, ...message])),
+    );
+    const S = sodium.crypto_core_ed25519_scalar_add(r, sodium.crypto_core_ed25519_scalar_mul(k, a));
+    const key = toBase64(pair.publicKey);
+    const first = signCatalogVersion(toBase64(pair.privateKey), 'word-count', HASH_A);
+    const second = toBase64(new Uint8Array([...R, ...S]));
+    expect(second).not.toBe(first);
+    expect(verifyCatalogVersion(key, 'word-count', HASH_A, second)).toBe(true);
+    const files = (signature: string) => ({
+      'authors/ada.json': { name: 'Ada', key },
+      'plugins/word-count.json': wordCount([{ version: '1.0.0', hash: HASH_A, signature }]),
+    });
+    expect(catalogReview(sourcesOf(files(first)), sourcesOf(files(second)))).toEqual({
+      review: ['word-count 1.0.0’s signature changes.'],
+      check: [],
+    });
   });
 
   it('takes only sources buildCatalog checked', () => {
@@ -405,6 +466,11 @@ describe('catalogReview', () => {
       removed: { plugins: [], versions: [] },
     };
     expect(() => catalogReview(before, forged)).toThrow('Sources buildCatalog didn’t check');
+    const changed = sourcesOf(base);
+    changed.plugins
+      .get('word-count')
+      ?.versions.push({ ...version(bob, 'word-count', '9.0.0', HASH_B) });
+    expect(() => catalogReview(before, changed)).toThrow('or changed since');
   });
 });
 
@@ -483,18 +549,13 @@ describe('a version’s files', () => {
   it('refuses an entry whose bytes aren’t the size it claims, stored or deflated', () => {
     for (const level of [0, 9] as const) {
       const larger = claimSize(zipSync({ 'a.bin': new Uint8Array(32).fill(1) }, { level }), 16);
-      expect(() => readCatalogZip(larger)).toThrow('a.bin isn’t the size the zip says, 16 bytes.');
+      expect(() => readCatalogZip(larger)).toThrow(/a\.bin isn’t the size (the zip|it) says/);
       const smaller = claimSize(zipSync({ 'a.bin': new Uint8Array(32).fill(1) }, { level }), 64);
-      expect(() => readCatalogZip(smaller)).toThrow('a.bin isn’t the size the zip says, 64 bytes.');
+      expect(() => readCatalogZip(smaller)).toThrow(/a\.bin isn’t the size (the zip|it) says/);
     }
   });
 
-  it('stops at the limit whatever an entry claims, so a zip can’t lie its way past it', () => {
-    const zipped = claimSize(
-      zipSync({ 'big.bin': new Uint8Array(11 * 1024 * 1024) }, { level: 9 }),
-      16,
-    );
-    expect(() => readCatalogZip(zipped)).toThrow(/isn’t the size the zip says|over 10 MB/);
+  it('refuses a claim over the limit before unpacking, and never unpacks past a claim', () => {
     const honest = zipSync(
       Object.fromEntries(
         Array.from({ length: 3 }, (_, i) => [`f${i}.bin`, new Uint8Array(4 * 1024 * 1024)]),
@@ -502,5 +563,40 @@ describe('a version’s files', () => {
       { level: 9 },
     );
     expect(() => readCatalogZip(honest)).toThrow('It holds over 10 MB.');
+    // 50 MB of zeros claiming 16 bytes: refused having unpacked 17 at most.
+    const bomb = claimSize(zipSync({ 'big.bin': new Uint8Array(50_000_000) }, { level: 9 }), 16);
+    expect(() => readCatalogZip(bomb)).toThrow('big.bin isn’t the size the zip says, 16 bytes.');
+  });
+
+  it('reads each entry from where the directory says, whatever its contents look like', () => {
+    const inner = zipSync({ 'other.js': text('not mine') }, { level: 0 });
+    const files = readCatalogZip(
+      zipSync({ 'inner.zip': [inner, { level: 0 }], 'a.js': text('a') }),
+    );
+    expect([...files.keys()].sort()).toEqual(['a.js', 'inner.zip']);
+    expect(files.get('inner.zip')).toEqual(inner);
+    // catalogZip writes each entry's sizes after its data, in a descriptor.
+    const described = readCatalogZip(catalogZip(new Map([['hello.txt', text('hello world')]])));
+    expect(new TextDecoder().decode(described.get('hello.txt'))).toBe('hello world');
+  });
+
+  it('refuses a zip cut short or with its directory damaged, and a damaged entry', () => {
+    const zipped = zipSync({ 'a.js': text('a'.repeat(100)) }, { level: 0 });
+    const directory = zipped.length - 22 - (46 + 4);
+    expect(() => readCatalogZip(zipped.subarray(0, directory))).toThrow(/isn’t a zip/);
+    expect(() => readCatalogZip(zipped.subarray(0, zipped.length - 1))).toThrow(/isn’t a zip/);
+    const damaged = zipped.slice();
+    damaged[40] = (damaged[40] ?? 0) ^ 1;
+    expect(() => readCatalogZip(damaged)).toThrow('The zip can’t be read: a.js is damaged.');
+  });
+
+  it('refuses links and special files, as a folder install does', () => {
+    const link = zipSync({
+      'ui.js': text('export default {};'),
+      asset: [text('ui.js'), { os: 3, attrs: 0o120777 << 16 }],
+    });
+    expect(() => readCatalogZip(link)).toThrow('asset is a link or special file, not a file.');
+    const file = zipSync({ 'a.js': [text('a'), { os: 3, attrs: 0o100644 << 16 }] });
+    expect([...readCatalogZip(file).keys()]).toEqual(['a.js']);
   });
 });

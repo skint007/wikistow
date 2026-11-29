@@ -12,7 +12,7 @@ import {
   type CheckedPlugin,
 } from '@wikistow/plugin-sdk/files';
 import { PluginFile, PluginId } from '@wikistow/plugin-sdk/manifest';
-import { Unzip, UnzipInflate, Zip, ZipDeflate } from 'fflate';
+import { inflateSync, Zip, ZipDeflate } from 'fflate';
 import { z } from 'zod';
 import { canonical, fromBase64, toBase64 } from './encoding.ts';
 import { parseJsonText } from './json.ts';
@@ -210,8 +210,19 @@ export type CatalogSources = {
   readonly removed: CatalogRemoved;
 };
 
-/** Sources `buildCatalog` checked with no problems; `catalogReview` takes no others. */
-const checkedSources = new WeakSet<CatalogSources>();
+/**
+ * Sources `buildCatalog` checked with no problems, each with its contents
+ * as checked: `catalogReview` takes no others, and none changed since.
+ */
+const checkedSources = new WeakMap<CatalogSources, string>();
+
+const sourcesText = (sources: CatalogSources) =>
+  JSON.stringify([[...sources.authors], [...sources.plugins], sources.removed]);
+
+/** Whether a version is in the built catalog: neither it nor its plugin pulled. */
+const shown = (sources: CatalogSources, id: string, hash: string) =>
+  !sources.removed.plugins.some((pulled) => pulled.id === id) &&
+  !sources.removed.versions.some((pulled) => pulled.id === id && pulled.hash === hash);
 
 /**
  * Build `catalog.json` from the catalog repository's files, by path from its
@@ -314,7 +325,7 @@ export function buildCatalog(
     plugins.push({ id, author: entry.author, repo: entry.repo, versions });
   }
   const sources: CatalogSources = { authors, plugins: pluginFiles, removed };
-  checkedSources.add(sources);
+  checkedSources.set(sources, sourcesText(sources));
   const catalog: Catalog = {
     format: CATALOG_FORMAT,
     authors: Object.fromEntries([...authors].sort(([a], [b]) => (a < b ? -1 : 1))),
@@ -331,8 +342,9 @@ export type AddedVersion = { id: string; version: string; hash: string; url: str
  * What a change from the catalog repository's `before` (null for an empty
  * one) to `after` needs, both as `buildCatalog` checked them: `review`, the
  * reasons a person must review it, and `check`, the versions to download
- * and check, which are those it adds and, where a plugin's repository
- * changes, those it keeps. A change that only adds versions to plugins
+ * and check: every version the built catalog lists after it whose files
+ * servers wouldn't have had before, as new, renumbered, moved to another
+ * repository, or no longer pulled. A change that only adds versions to plugins
  * already listed, signed with their authors' keys as they were, needs no
  * person (Scott, 2026-11-28). Pulled plugins are compared too, so a change
  * to one is never hidden by its being pulled.
@@ -342,7 +354,9 @@ export function catalogReview(
   after: CatalogSources,
 ): { review: string[]; check: AddedVersion[] } {
   for (const sources of before ? [before, after] : [after]) {
-    if (!checkedSources.has(sources)) throw new Error('Sources buildCatalog didn’t check');
+    if (checkedSources.get(sources) !== sourcesText(sources)) {
+      throw new Error('Sources buildCatalog didn’t check, or changed since');
+    }
   }
   const review: string[] = [];
   const check: AddedVersion[] = [];
@@ -369,13 +383,22 @@ export function catalogReview(
       if (was.author !== plugin.author) review.push(`${id}’s author changes.`);
       if (was.repo !== plugin.repo) review.push(`${id}’s repository changes.`);
     }
-    const had = new Map(was?.versions.map((version) => [version.hash, version.version]));
+    const had = new Map(was?.versions.map((version) => [version.hash, version]));
     for (const version of plugin.versions) {
-      const number = had.get(version.hash);
-      if (number !== undefined && number !== version.version) {
-        review.push(`${id}’s version ${number} becomes ${version.version}.`);
+      const earlier = had.get(version.hash);
+      if (earlier && earlier.version !== version.version) {
+        review.push(`${id}’s version ${earlier.version} becomes ${version.version}.`);
+      } else if (earlier && earlier.signature !== version.signature) {
+        review.push(`${id} ${version.version}’s signature changes.`);
       }
-      if (number === undefined || number !== version.version || was?.repo !== plugin.repo) {
+      // Whatever servers would now download: what is new, renumbered,
+      // elsewhere, or no longer pulled.
+      const fresh =
+        !earlier ||
+        earlier.version !== version.version ||
+        was?.repo !== plugin.repo ||
+        !shown(old, id, version.hash);
+      if (fresh && shown(after, id, version.hash)) {
         const url = releaseUrl(plugin.repo, id, version.version);
         check.push({ id, version: version.version, hash: version.hash, url });
       }
@@ -432,54 +455,161 @@ function checkFileSet(files: ReadonlyMap<string, Uint8Array>) {
   if (folder !== undefined) throw new CatalogFilesError(`${folder} is a file and a folder.`);
 }
 
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+const crc32 = (bytes: Uint8Array) => {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+};
+
+/** The most entries a version's zip may list, folders included. */
+const MAX_ZIP_ENTRIES = 2 * MAX_VERSION_FILES;
+/** A Unix file's type, in the high half of a zip entry's external attributes. */
+const UNIX_TYPE = 0xf000;
+const UNIX_FILE = 0x8000;
+const UNIX_FOLDER = 0x4000;
+
+type ZipEntry = {
+  name: string;
+  method: number;
+  crc: number;
+  compressed: number;
+  size: number;
+  offset: number;
+};
+
 /**
  * A version's files from its zip, within the library's limits
- * (`checkFileSet`). Folders are left out. Entries are read in order and
- * their bytes counted as they are unpacked, so it stops at the first byte
- * over the limit whatever sizes the zip claims, and an entry whose bytes
- * aren't the size it claims is refused.
+ * (`checkFileSet`). It is read from its central directory, which must be
+ * whole and end the file: every entry's type, sizes and place come from
+ * there, and each one's local header must agree. Folders are left out;
+ * links and other special files, encrypted, ZIP64 and multi-part zips,
+ * and methods but stored and deflated are refused. The sizes it claims are
+ * checked against the limits before anything is unpacked, and each entry
+ * is unpacked into room for one byte more than it claims, so it never
+ * holds more than the limit, and an entry that isn't the size or checksum
+ * it claims is refused.
  */
 export function readCatalogZip(bytes: Uint8Array): Map<string, Uint8Array> {
-  const files = new Map<string, Uint8Array>();
-  const unfinished = new Set<string>();
-  let total = 0;
-  const unzip = new Unzip();
-  unzip.register(UnzipInflate);
-  unzip.onfile = (file) => {
-    const { name } = file;
-    if (name.endsWith('/')) return;
-    if (files.has(name) || unfinished.has(name)) {
-      throw new CatalogFilesError(`${name} is in it twice.`);
-    }
-    if (files.size + unfinished.size >= MAX_VERSION_FILES) throw new CatalogFilesError(OVER_COUNT);
-    if (!isPath(name)) throw new CatalogFilesError(BAD_PATH(name));
-    unfinished.add(name);
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    const wrongSize = () =>
-      new CatalogFilesError(`${name} isn’t the size the zip says, ${file.originalSize} bytes.`);
-    file.ondata = (error, chunk, final) => {
-      if (error) throw new CatalogFilesError(`The zip can’t be read: ${error.message}`);
-      size += chunk.length;
-      total += chunk.length;
-      if (total > MAX_VERSION_BYTES) throw new CatalogFilesError(OVER_SIZE);
-      if (file.originalSize !== undefined && size > file.originalSize) throw wrongSize();
-      chunks.push(chunk);
-      if (!final) return;
-      if (file.originalSize !== undefined && size !== file.originalSize) throw wrongSize();
-      unfinished.delete(name);
-      files.set(name, joined(chunks));
-    };
-    file.start();
+  const fail = (message: string): never => {
+    throw new CatalogFilesError(message);
   };
-  try {
-    unzip.push(bytes, true);
-  } catch (cause) {
-    if (cause instanceof CatalogFilesError) throw cause;
-    throw new CatalogFilesError(`The zip can’t be read: ${String(cause)}`);
+  const notZip = () => fail('It isn’t a zip of a plugin’s files.');
+  const broken = (why: string) => fail(`The zip can’t be read: ${why}.`);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (at: number) =>
+    at + 2 <= bytes.length ? view.getUint16(at, true) : broken('cut short');
+  const u32 = (at: number) =>
+    at + 4 <= bytes.length ? view.getUint32(at, true) : broken('cut short');
+  const ascii = (at: number, length: number) => {
+    if (at + length > bytes.length) broken('cut short');
+    const part = bytes.subarray(at, at + length);
+    // Every path a library plugin can have is ASCII.
+    return part.every((byte) => byte >= 0x20 && byte < 0x7f) ? String.fromCharCode(...part) : null;
+  };
+
+  // The end of central directory record, with nothing after it but its comment.
+  let end = -1;
+  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 0xffff); at -= 1) {
+    if (
+      view.getUint32(at, true) === 0x06054b50 &&
+      at + 22 + view.getUint16(at + 20, true) === bytes.length
+    ) {
+      end = at;
+      break;
+    }
   }
-  if (unfinished.size > 0) throw new CatalogFilesError('The zip is cut short.');
-  if (files.size === 0) throw new CatalogFilesError('It isn’t a zip of a plugin’s files.');
+  if (end < 0) notZip();
+  const listed = u16(end + 10);
+  const directorySize = u32(end + 12);
+  const directoryAt = u32(end + 16);
+  if (u16(end + 4) !== 0 || u16(end + 6) !== 0 || u16(end + 8) !== listed) {
+    broken('it is in parts');
+  }
+  if (listed === 0xffff || directorySize === 0xffffffff || directoryAt === 0xffffffff) {
+    broken('ZIP64 isn’t taken');
+  }
+  if (listed > MAX_ZIP_ENTRIES) fail(OVER_COUNT);
+  if (directoryAt + directorySize !== end) broken('its directory isn’t where it says');
+
+  const entries: ZipEntry[] = [];
+  const names = new Set<string>();
+  let count = 0;
+  let claimed = 0;
+  let at = directoryAt;
+  for (let i = 0; i < listed; i += 1) {
+    if (u32(at) !== 0x02014b50) broken('its directory is damaged');
+    const host = u16(at + 4) >> 8;
+    const flags = u16(at + 8);
+    const method = u16(at + 10);
+    const entry = {
+      method,
+      crc: u32(at + 16),
+      compressed: u32(at + 20),
+      size: u32(at + 24),
+      offset: u32(at + 42),
+    };
+    const nameLength = u16(at + 28);
+    const name =
+      ascii(at + 46, nameLength) ?? fail('A file’s name isn’t one a library plugin can have.');
+    const mode = u32(at + 38) >>> 16;
+    at += 46 + nameLength + u16(at + 30) + u16(at + 32);
+    if (at > end) broken('its directory is damaged');
+    if (names.has(name)) fail(`${name} is in it twice.`);
+    names.add(name);
+    if (flags & 1) fail(`${name} is encrypted.`);
+    const type = host === 3 ? mode & UNIX_TYPE : 0;
+    if (name.endsWith('/')) {
+      if ((type !== 0 && type !== UNIX_FOLDER) || entry.size !== 0)
+        broken(`${name} isn’t a folder`);
+      continue;
+    }
+    if (type !== 0 && type !== UNIX_FILE) fail(`${name} is a link or special file, not a file.`);
+    if (method !== 0 && method !== 8) fail(`${name} is packed in a way this app doesn’t read.`);
+    if (method === 0 && entry.compressed !== entry.size) broken(`${name} isn’t the size it says`);
+    if (!isPath(name)) fail(BAD_PATH(name));
+    count += 1;
+    claimed += entry.size;
+    if (count > MAX_VERSION_FILES) fail(OVER_COUNT);
+    if (claimed > MAX_VERSION_BYTES) fail(OVER_SIZE);
+    entries.push({ name, ...entry });
+  }
+  if (at !== end) broken('its directory isn’t the size it says');
+
+  // Each entry's data, from its local header, ending before the next entry starts.
+  const placed = [...entries].sort((x, y) => x.offset - y.offset);
+  const files = new Map<string, Uint8Array>();
+  for (const [i, entry] of placed.entries()) {
+    const { name, offset } = entry;
+    if (u32(offset) !== 0x04034b50) broken(`${name} isn’t where its directory says`);
+    if (u16(offset + 8) !== entry.method || ascii(offset + 30, u16(offset + 26)) !== name) {
+      broken(`${name}’s header doesn’t match its directory`);
+    }
+    const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
+    const stop = start + entry.compressed;
+    if (stop > (placed[i + 1]?.offset ?? directoryAt))
+      broken(`${name} overlaps what comes after it`);
+    const data = bytes.subarray(start, stop);
+    let file: Uint8Array;
+    if (entry.method === 0) file = data.slice();
+    else {
+      try {
+        file = inflateSync(data, { out: new Uint8Array(entry.size + 1) });
+      } catch (cause) {
+        return broken(`${name}: ${String(cause)}`);
+      }
+    }
+    if (file.length !== entry.size)
+      fail(`${name} isn’t the size the zip says, ${entry.size} bytes.`);
+    if (crc32(file) !== entry.crc) broken(`${name} is damaged`);
+    files.set(name, file);
+  }
+  if (files.size === 0) notZip();
   checkFileSet(files);
   return files;
 }
