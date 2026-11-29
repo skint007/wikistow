@@ -586,7 +586,7 @@ describe('a version’s files', () => {
       ]),
     );
     const written = text(catalogBundle(longest));
-    expect(MAX_BUNDLE_BYTES - written.length).toBeLessThan(1000);
+    expect(written.length).toBe(MAX_BUNDLE_BYTES);
     expect(readCatalogBundle(written).size).toBe(500);
     const most = new Map(
       Array.from({ length: 500 }, (_, i) => [
@@ -605,7 +605,7 @@ describe('a version’s files', () => {
       ['{"format": 1, "format": 1, "files": []}', 'It isn’t strict JSON: a member is named twice.'],
       [
         '{"format": 1.0, "files": []}',
-        'It isn’t strict JSON: a number isn’t written as a plain integer.',
+        'It isn’t strict JSON: a number isn’t a plain safe integer.',
       ],
       [
         '{"format": 1, "files": [{"path": "a", "data": "\\ud800"}]}',

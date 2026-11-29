@@ -463,13 +463,14 @@ const MAX_PATH = 200;
 
 /**
  * The most a bundle `catalogBundle` writes may be, in bytes: 10 MB of files
- * in base64url, each file rounding up by a character at most, 500 paths of
+ * in base64url, each file rounding up by two characters at most, 500 paths of
  * 200 characters, and the JSON around them, with no spaces. Readers refuse
  * a larger one before parsing it, and need download no more.
  */
 export const MAX_BUNDLE_BYTES =
-  Math.ceil((MAX_VERSION_BYTES * 4) / 3) +
-  MAX_VERSION_FILES * (1 + MAX_PATH + '{"path":"","data":""},'.length) +
+  Math.floor((4 * MAX_VERSION_BYTES + 2 * MAX_VERSION_FILES) / 3) +
+  MAX_VERSION_FILES * (MAX_PATH + '{"path":"","data":""}'.length) +
+  (MAX_VERSION_FILES - 1) +
   '{"format":1,"files":[]}\n'.length;
 
 /** `<id>-<version>.json`: a version's files, each its path and its bytes in base64url. */
@@ -512,8 +513,8 @@ export function readCatalogBundle(bytes: Uint8Array): Map<string, Uint8Array> {
       {
         'duplicate-member': 'It isn’t strict JSON: a member is named twice.',
         'ill-formed-string': 'It isn’t strict JSON: a string holds a broken character.',
-        'number-token': 'It isn’t strict JSON: a number isn’t written as a plain integer.',
-        'non-finite': 'It isn’t strict JSON: a number isn’t written as a plain integer.',
+        'number-token': 'It isn’t strict JSON: a number isn’t a plain safe integer.',
+        'non-finite': 'It isn’t strict JSON: a number is too large to read.',
       }[defect],
     );
   }
