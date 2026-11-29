@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { api, meQuery } from '../api';
 import { errorMessage } from '../errors';
-import { SettingRow } from '../settings/rows';
+import { SettingRow, useKeptInSettings } from '../settings/rows';
 import { settingOf } from '../settings/sections';
 import { PLAIN } from '../vault/store';
 
@@ -74,6 +74,8 @@ type Status =
   | { kind: 'done'; text: string }
   | { kind: 'failed'; text: string };
 
+const IDLE: Status = { kind: 'idle' };
+
 /**
  * Choose, preview, upload, replace or remove the account's avatar, as a
  * Settings row. A chosen image shows in place until it is saved or dropped.
@@ -86,7 +88,9 @@ export function AvatarSettings() {
   const [preview, setPreview] = useState<string | undefined>(undefined);
   // Whether the chosen file decoded; it can't be saved before.
   const [drawable, setDrawable] = useState(false);
-  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  // Kept while Settings is open: an upload goes on while another section
+  // shows, and the row drawn on the way back must still be busy with it.
+  const [status, setStatus] = useKeptInSettings<Status>('avatar-status', IDLE);
 
   // The chosen file as a local address for its preview, released when it
   // goes. A file this browser can't draw is dropped: saved, it would only

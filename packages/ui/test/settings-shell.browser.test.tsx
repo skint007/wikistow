@@ -267,6 +267,15 @@ it('opens the row the address’s hash names, and one form at a time', async () 
   );
   await expect.poll(() => field('Passkey name')).not.toBeNull();
   expect(field('Current password')).toBeNull();
+  // The section's own link, which has no hash, leaves the open form alone.
+  await act(() => router.navigate({ to: '/settings/$', params: { _splat: 'sign-in' } }));
+  expect(field('Passkey name')).not.toBeNull();
+  // And a hash for another row there opens that one.
+  await act(() =>
+    router.navigate({ to: '/settings/$', params: { _splat: 'sign-in' }, hash: 'password' }),
+  );
+  await expect.poll(() => field('Current password')).not.toBeNull();
+  expect(field('Passkey name')).toBeNull();
 });
 
 it('heads rows kept on this device, names each from the list, and keeps the rest behind an info button', async () => {

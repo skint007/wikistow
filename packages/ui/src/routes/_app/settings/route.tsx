@@ -38,7 +38,8 @@ function Settings() {
   });
   const hash = useLocation({ select: (location) => location.hash });
   const section = sectionAt(pathname, tab, hash);
-  // `/settings` itself is the list on a phone, and Account beside it on a computer.
+  // `/settings` itself is the list: a phone's first screen. A computer goes
+  // on from it to Account (`index.tsx`).
   const list = isSectionList(pathname);
   const alone = phone && !list;
   // The sidebar's mark goes by the address, as each link's own does, so one
@@ -50,27 +51,35 @@ function Settings() {
   });
   const leaving = !/^\/settings(\/|$)/.test(address);
   const chosen = leaving ? section : sectionAt(address, addressTab, hash);
+  // On a computer the list's own address is on its way to Account.
   const beside = !phone && (leaving ? list : isSectionList(address));
   const current = chosen ?? (beside ? 'account' : null);
 
   const nav = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const last = useRef({ pathname, section });
+  // Whether the address is the one shown, not one the next page is loading for.
+  const settled = address.replace(/\/+$/, '') === pathname.replace(/\/+$/, '');
   useEffect(() => {
     const from = last.current;
-    last.current = { pathname, section };
-    if (from.pathname === pathname) return;
-    // Each section starts at its top.
-    if (pane.current) pane.current.scrollTop = 0;
-    if (!phone) return;
+    // Read only once settled: on the way out the address, and its hash,
+    // are already the next page's.
+    if (settled) last.current = { pathname, section };
+    const moved = from.pathname !== pathname;
+    // The Plugins entries share a page for now, and differ by section alone.
+    if (!moved && (!settled || from.section === section)) return;
+    // A form or a row the link opened there took the focus and is in view already.
+    const taken = pane.current?.contains(document.activeElement) ?? false;
+    // Otherwise each section starts at its top.
+    if (pane.current && !taken) pane.current.scrollTop = 0;
+    if (!moved || !phone) return;
     // On a phone each screen replaces the other, and the link that was
-    // pressed goes with it: the focus moves to what replaced it, unless a
-    // form the link opened there already took it.
+    // pressed goes with it: the focus moves to what replaced it.
     if (!list) {
-      if (!pane.current?.contains(document.activeElement)) pane.current?.focus();
+      if (!taken) pane.current?.focus();
     } else if (from.section !== null)
       nav.current?.querySelector<HTMLElement>(`[data-section="${from.section}"]`)?.focus();
-  }, [pathname, section, list, phone]);
+  }, [pathname, section, list, phone, settled]);
 
   return (
     // Around both panes: what rows keep must outlive the phone's list screen too.

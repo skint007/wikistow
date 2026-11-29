@@ -221,7 +221,8 @@ export const useOpenedRow = (): Pick<Opened, 'open' | 'setOpen'> =>
  * codes, must still be there on the way back. It is the one value for
  * every row reading `key`, so an answer that lands after its row went
  * shows in the row drawn since. Leaving Settings drops it. Outside
- * Settings it is plain state.
+ * Settings it is plain state. `initial` must be the same value at every
+ * render: a constant, not an object made in the caller's body.
  */
 export function useKeptInSettings<T>(key: string, initial: T): [T, (value: T) => void] {
   const [own] = useState(keptStore);
@@ -242,16 +243,27 @@ export function useKeptInSettings<T>(key: string, initial: T): [T, (value: T) =>
  * around one section.
  */
 export function OneOpen({ children }: { children: ReactNode }) {
-  const at = useLocation({ select: ({ pathname, hash }) => `${pathname}#${hash}` });
-  const hash = at.slice(at.indexOf('#') + 1) || null;
-  const [opened, setOpened] = useState({ at, open: hash });
-  // Each new address starts afresh from its own hash.
-  if (opened.at !== at) setOpened({ at, open: hash });
-  const open = opened.at === at ? opened.open : hash;
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const hash = useLocation({ select: (location) => location.hash }) || null;
+  const [opened, setOpened] = useState({ pathname, hash, open: hash });
+  let { open } = opened;
+  if (opened.pathname !== pathname) {
+    // Another section starts afresh, from its own hash.
+    open = hash;
+  } else if (opened.hash !== hash) {
+    // In the same section a new hash opens its row. The hash going, as when
+    // the section's own link is pressed, leaves what is open alone.
+    open = hash ?? opened.open;
+  }
+  if (opened.pathname !== pathname || opened.hash !== hash) setOpened({ pathname, hash, open });
   const [kept] = useState(keptStore);
   const value = useMemo(
-    () => ({ open, setOpen: (id: string | null) => setOpened({ at, open: id }), kept }),
-    [open, at, kept],
+    () => ({
+      open,
+      setOpen: (id: string | null) => setOpened({ pathname, hash, open: id }),
+      kept,
+    }),
+    [open, pathname, hash, kept],
   );
   return <OpenedContext value={value}>{children}</OpenedContext>;
 }

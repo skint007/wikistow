@@ -46,8 +46,8 @@ test('Settings shows one section at a time, each row in one section', async ({
   await page.getByRole('link', { name: 'Settings' }).click();
   const nav = sidebar(page);
 
-  await test.step('with no section, Account shows, and is marked in the sidebar', async () => {
-    await expect(page).toHaveURL(/\/settings$/);
+  await test.step('with no section, Settings opens on Account, marked in the sidebar', async () => {
+    await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(section(page, 'Account')).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Account' })).toHaveAttribute(
       'aria-current',
@@ -110,6 +110,10 @@ test('Settings shows one section at a time, each row in one section', async ({
     await expect(page.getByLabel('New name')).toHaveCount(0);
     await expect(page.getByLabel('New email')).toBeFocused();
     await shot(page, 'account-form');
+    // The section's own link, pressed while it shows, changes nothing.
+    await page.getByLabel('New email').fill('typed@example.test');
+    await nav.getByRole('link', { name: 'Account' }).click();
+    await expect(page.getByLabel('New email')).toHaveValue('typed@example.test');
     await nav.getByRole('link', { name: 'Sign-in' }).click();
     await page.goBack();
     await expect(section(page, 'Account')).toBeVisible();
@@ -309,10 +313,21 @@ test('on a phone the list of sections is a screen of its own', async ({
 
   await test.step('widened, the list and the section sit side by side', async () => {
     await nav.getByRole('link', { name: 'Appearance' }).click();
+    await expect(section(page, 'Appearance')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(nav).toBeVisible();
     await expect(section(page, 'Appearance')).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toContainText('Appearance');
+  });
+
+  await test.step('and widened from the list, Account opens beside it', async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await back.click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(section(page, 'Account')).toBeVisible();
+    await expect(nav.locator('[aria-current="page"]')).toContainText('Account');
   });
 });
 

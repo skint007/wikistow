@@ -422,7 +422,7 @@ Comments on a page, or on a passage of it ([ADR 0014](../docs/adr/0014-comments.
 
 Two panes (#791). On the left, a card: the title, then the sections as links under three small uppercase headings. **You** has Account, Sign-in, and Vault and keys. **This app** has Appearance, Pages, Offline and search, and AI assistant. **Plugins** has Installed, Catalog, This server, and Build and test. Each link has a 16px icon. The section shown is marked as the current page, in `primary-soft`, as a selected tree row is. On the right, on the page background, the one section shown: its title, a muted note, then its rows in cards, no wider than 720px.
 
-Each section has an address: `/settings/account`, `/settings/sign-in`, `/settings/vault`, `/settings/appearance`, `/settings/pages`, `/settings/offline`, `/settings/ai`, and `/settings/installed`, `/settings/catalog`, `/settings/this-server` and `/settings/build-and-test`, which for now lead on to the Plugins page. `/settings` alone shows Account. The list of them, with every row each holds, is `packages/ui/src/settings/sections.ts`.
+Each section has an address: `/settings/account`, `/settings/sign-in`, `/settings/vault`, `/settings/appearance`, `/settings/pages`, `/settings/offline`, `/settings/ai`, and `/settings/installed`, `/settings/catalog`, `/settings/this-server` and `/settings/build-and-test`, which for now lead on to the Plugins page. `/settings` alone is the list, which only a phone shows by itself: a computer goes on from it to `/settings/account`. The list of them, with every row each holds, is `packages/ui/src/settings/sections.ts`.
 
 | Section | Rows |
 | --- | --- |

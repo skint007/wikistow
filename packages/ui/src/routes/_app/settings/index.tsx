@@ -1,22 +1,28 @@
-import { createFileRoute, redirect } from '@tanstack/react-router';
-import { SettingsSectionView } from '../../../settings/section-view';
-import { sectionForHash } from '../../../settings/sections';
-import { usePhoneLayout } from '../../../shell/phone-layout';
+import { createFileRoute, Navigate, redirect, useLocation } from '@tanstack/react-router';
+import { isSectionList, sectionForHash } from '../../../settings/sections';
+import { PHONE_LAYOUT, usePhoneLayout } from '../../../shell/phone-layout';
 
 export const Route = createFileRoute('/_app/settings/')({
-  // Links from before Settings had sections: `/settings#appearance` named a
-  // group, and `/settings#password` a row, whose form the hash still opens.
   beforeLoad: ({ location }) => {
+    // Links from before Settings had sections: `/settings#appearance` named a
+    // group, and `/settings#password` a row, whose form the hash still opens.
     const old = sectionForHash(location.hash);
     if (old) throw redirect({ ...old, replace: true });
+    // With no section, a computer shows Account, at Account's own address.
+    if (!window.matchMedia(PHONE_LAYOUT).matches)
+      throw redirect({ to: '/settings/account', replace: true });
   },
-  component: Start,
+  component: List,
 });
 
 /**
- * `/settings` with no section: Account on a computer. On a phone the list
- * of sections is the screen, and there is nothing beside it.
+ * `/settings` itself: on a phone the list of sections is the screen
+ * (`route.tsx` draws it), with nothing beside it. A window widened from
+ * there goes on to Account, as a computer's does from the start, unless
+ * the person is already on their way to a section they chose.
  */
-function Start() {
-  return usePhoneLayout() ? null : <SettingsSectionView id="account" />;
+function List() {
+  const phone = usePhoneLayout();
+  const here = useLocation({ select: (location) => isSectionList(location.pathname) });
+  return phone || !here ? null : <Navigate to="/settings/account" replace />;
 }
