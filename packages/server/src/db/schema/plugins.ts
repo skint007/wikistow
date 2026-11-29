@@ -31,6 +31,8 @@ export const plugins = pgTable(
     id: text().primaryKey(),
     ownerId: uuid().references(() => users.id, { onDelete: 'cascade' }),
     fromCatalog: boolean().notNull().default(false),
+    /** A catalog plugin's author's name, as the catalog last said it. */
+    authorName: text(),
     visibility: text().$type<pluginRoutes.PluginVisibility>().notNull().default('shared'),
     createdAt: timestamptz().notNull().defaultNow(),
   },
@@ -46,7 +48,7 @@ export const plugins = pgTable(
 /**
  * The plugin catalog as this server last followed it (#780): one row,
  * the catalog's address and the `catalog.json` read from it, every
- * signature checked.
+ * signature checked, and the lease of the run following it.
  */
 export const pluginCatalog = pgTable(
   'plugin_catalog',
@@ -54,7 +56,14 @@ export const pluginCatalog = pgTable(
     id: smallint().primaryKey().default(1),
     url: text().notNull(),
     catalog: jsonb().$type<Catalog>().notNull(),
+    /** When it was last read; the start of time before the first run that read it. */
     fetchedAt: timestamptz().notNull().defaultNow(),
+    /**
+     * The run following it now, by its token, until when: one run at a
+     * time, whatever number of servers share the database.
+     */
+    leaseToken: text(),
+    leaseUntil: timestamptz().notNull().defaultNow(),
   },
   (table) => [check('plugin_catalog_one', sql`${table.id} = 1`)],
 );

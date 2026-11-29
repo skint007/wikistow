@@ -7,7 +7,8 @@ import {
   verifyCatalogVersion,
   type CatalogPlugin,
 } from '@wikistow/client/plugin-catalog';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from '../db/client.ts';
 import { pluginCatalog, pluginCatalogSkips, plugins, pluginVersions } from '../db/schema/index.ts';
 import type { PluginStore } from './store.ts';
@@ -35,10 +36,16 @@ const RUN_MS = 10 * 60_000;
 /** The most versions one run adds; the rest wait for the next. */
 const MAX_IMPORTS = 50;
 
-/** Downloads: GitHub sends release files from another host, so redirects are followed. */
+/**
+ * How the follower fetches: one request, redirects not followed, so each
+ * hop can be held to https (`download`). Tests pass their own.
+ */
 export type CatalogFetch = (url: string, init: RequestInit) => Promise<Response>;
-const fetchFollowing: CatalogFetch = (url, init) =>
-  globalThis.fetch(url, { ...init, redirect: 'follow' });
+const fetchOnce: CatalogFetch = (url, init) =>
+  globalThis.fetch(url, { ...init, redirect: 'manual' });
+
+/** The most redirects a download follows: GitHub sends release files from another host. */
+const MAX_REDIRECTS = 5;
 
 /** A catalog that can't be followed; the run changes nothing. */
 export class CatalogUnreadable extends Error {
@@ -48,11 +55,22 @@ export class CatalogUnreadable extends Error {
   }
 }
 
-/** The bytes at `url`, https only, at most `max`, within `ms`. */
+/** The bytes at `url`, at most `max`, within `ms`, every hop of it https. */
 async function download(fetch: CatalogFetch, url: string, max: number, ms: number) {
-  if (new URL(url).protocol !== 'https:')
-    throw new CatalogFilesError('It isn’t at an https address.');
-  const response = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, Math.floor(ms))) });
+  const signal = AbortSignal.timeout(Math.max(1, Math.floor(ms)));
+  let at = url;
+  let response: Response;
+  for (let hops = 0; ; hops += 1) {
+    if (new URL(at).protocol !== 'https:') {
+      throw new CatalogFilesError('It isn’t at an https address.');
+    }
+    response = await fetch(at, { signal, redirect: 'manual' });
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status > 399 || location === null) break;
+    await response.body?.cancel();
+    if (hops >= MAX_REDIRECTS) throw new CatalogFilesError('It redirects too many times.');
+    at = new URL(location, at).href;
+  }
   if (!response.ok || !response.body) {
     throw new CatalogFilesError(`Downloading it answered ${response.status}.`);
   }
@@ -70,10 +88,10 @@ async function download(fetch: CatalogFetch, url: string, max: number, ms: numbe
     chunks.push(value);
   }
   const all = new Uint8Array(size);
-  let at = 0;
+  let offset = 0;
   for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.length;
+    all.set(chunk, offset);
+    offset += chunk.length;
   }
   return all;
 }
@@ -116,17 +134,69 @@ async function removeVersions(db: Database, store: PluginStore, hashes: readonly
   return gone.length;
 }
 
+/** How long a run may hold the catalog: its time, with room to save. */
+const LEASE_MS = RUN_MS + 5 * 60_000;
+
+const EMPTY: Catalog = {
+  format: 1,
+  authors: {},
+  plugins: [],
+  removed: { plugins: [], versions: [] },
+};
+
+/** `items` in a random order, so no few of them always go first. */
+const shuffled = <T>(items: readonly T[]) => {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+};
+
 /**
- * Follow the catalog at `url` once. Counts of what changed: versions
- * `imported`, versions `pulled`, versions that `failed` their download or
- * check (tried again next run), versions `waiting` for a later run, and
- * catalog IDs this server's own library already has (`conflicts`), which
- * aren't followed here.
+ * Follow the catalog at `url` once, if no other run, here or on another
+ * server sharing the database, is following it (`busy` 1, changing
+ * nothing). Counts of what changed: versions `imported`, versions
+ * `pulled`, versions that `failed` their download or check (tried again
+ * next run), versions `waiting` for a later run, and catalog IDs this
+ * server's own library already has (`conflicts`), which aren't followed
+ * here.
  */
 export async function followCatalog(
   db: Database,
   store: PluginStore,
-  { url, fetch = fetchFollowing }: { url: string; fetch?: CatalogFetch },
+  { url, fetch = fetchOnce }: { url: string; fetch?: CatalogFetch },
+) {
+  const counts = { busy: 0, imported: 0, pulled: 0, failed: 0, waiting: 0, conflicts: 0 };
+  const token = randomUUID();
+  await db
+    .insert(pluginCatalog)
+    .values({ id: 1, url, catalog: EMPTY, fetchedAt: new Date(0), leaseUntil: new Date(0) })
+    .onConflictDoNothing();
+  const [claimed] = await db
+    .update(pluginCatalog)
+    .set({ leaseToken: token, leaseUntil: sql`now() + ${`${LEASE_MS} milliseconds`}::interval` })
+    .where(and(eq(pluginCatalog.id, 1), lt(pluginCatalog.leaseUntil, sql`now()`)))
+    .returning({ id: pluginCatalog.id });
+  if (!claimed) return { ...counts, busy: 1 };
+  try {
+    await followOnce(db, store, url, fetch, counts);
+  } finally {
+    await db
+      .update(pluginCatalog)
+      .set({ leaseToken: null, leaseUntil: sql`now()` })
+      .where(and(eq(pluginCatalog.id, 1), eq(pluginCatalog.leaseToken, token)));
+  }
+  return counts;
+}
+
+async function followOnce(
+  db: Database,
+  store: PluginStore,
+  url: string,
+  fetch: CatalogFetch,
+  counts: Record<'imported' | 'pulled' | 'failed' | 'waiting' | 'conflicts', number>,
 ) {
   const started = performance.now();
   let json: unknown;
@@ -142,7 +212,7 @@ export async function followCatalog(
     );
   }
   const catalog = checkCatalog(json);
-  const counts = { imported: 0, pulled: 0, failed: 0, waiting: 0, conflicts: 0 };
+  const authorOf = (plugin: CatalogPlugin) => catalog.authors[plugin.author]?.name ?? null;
 
   // Every ID it names is the catalog's here, pulled ones included, so a
   // version of another account's can never arrive as an update of one.
@@ -153,24 +223,37 @@ export async function followCatalog(
       ...catalog.removed.versions.map(({ id }) => id),
     ]),
   ];
+  const listedAs = new Map(catalog.plugins.map((plugin) => [plugin.id, authorOf(plugin)]));
   if (named.length > 0) {
     await db
       .insert(plugins)
-      .values(named.map((id) => ({ id, fromCatalog: true })))
+      .values(named.map((id) => ({ id, fromCatalog: true, authorName: listedAs.get(id) ?? null })))
       .onConflictDoNothing();
   }
   const rows =
     named.length === 0
       ? []
       : await db
-          .select({ id: plugins.id, fromCatalog: plugins.fromCatalog })
+          .select({
+            id: plugins.id,
+            fromCatalog: plugins.fromCatalog,
+            authorName: plugins.authorName,
+          })
           .from(plugins)
           .where(inArray(plugins.id, named));
   const ours = new Set(rows.filter((row) => row.fromCatalog).map((row) => row.id));
   counts.conflicts = rows.filter((row) => !row.fromCatalog).length;
+  // The author's name as the catalog says it now; kept when it lists the plugin no more.
+  for (const row of rows) {
+    const name = listedAs.get(row.id);
+    if (row.fromCatalog && name && name !== row.authorName) {
+      await db.update(plugins).set({ authorName: name }).where(eq(plugins.id, row.id));
+    }
+  }
 
   // What it pulled, of catalog plugins only.
-  const pulledIds = catalog.removed.plugins.map(({ id }) => id).filter((id) => ours.has(id));
+  const pulled = new Set(catalog.removed.plugins.map(({ id }) => id).filter((id) => ours.has(id)));
+  const pulledVersions = new Set(catalog.removed.versions.map(({ id, hash }) => `${id} ${hash}`));
   const held =
     ours.size === 0
       ? []
@@ -178,8 +261,6 @@ export async function followCatalog(
           .select({ hash: pluginVersions.hash, pluginId: pluginVersions.pluginId })
           .from(pluginVersions)
           .where(inArray(pluginVersions.pluginId, [...ours]));
-  const pulled = new Set(pulledIds);
-  const pulledVersions = new Set(catalog.removed.versions.map(({ id, hash }) => `${id} ${hash}`));
   counts.pulled = await removeVersions(
     db,
     store,
@@ -190,29 +271,35 @@ export async function followCatalog(
       .map(({ hash }) => hash),
   );
 
-  // What an administrator removed here stays removed.
-  const skips = await db.select().from(pluginCatalogSkips);
-  const skipped = (id: string, hash: string) =>
-    skips.some((skip) => skip.pluginId === id && (skip.hash === null || skip.hash === hash));
-  const have = new Set(
-    (await db.select({ hash: pluginVersions.hash }).from(pluginVersions)).map(({ hash }) => hash),
+  // Each version this server lacks, in a new order each run, so versions
+  // that keep failing can't keep the others waiting.
+  const have = new Map(
+    (
+      await db
+        .select({ hash: pluginVersions.hash, pluginId: pluginVersions.pluginId })
+        .from(pluginVersions)
+    ).map(({ hash, pluginId }) => [hash, pluginId]),
   );
   const wanted: { plugin: CatalogPlugin; version: CatalogPlugin['versions'][number] }[] = [];
   for (const plugin of catalog.plugins) {
     if (!ours.has(plugin.id) || pulled.has(plugin.id)) continue;
-    // Oldest first, so the library lists them in their order.
-    for (const version of [...plugin.versions].reverse()) {
-      if (have.has(version.hash) || skipped(plugin.id, version.hash)) continue;
+    for (const version of plugin.versions) {
       if (pulledVersions.has(`${plugin.id} ${version.hash}`)) continue;
-      wanted.push({ plugin, version });
+      const owner = have.get(version.hash);
+      // Another plugin's version under this one's ID: a hash covers its
+      // manifest, so it can only be a mistake. Left alone, and counted.
+      if (owner !== undefined && owner !== plugin.id) counts.failed += 1;
+      if (owner === undefined) wanted.push({ plugin, version });
     }
   }
-  for (const { plugin, version } of wanted) {
+  let attempts = 0;
+  for (const { plugin, version } of shuffled(wanted)) {
     const left = RUN_MS - (performance.now() - started);
-    if (counts.imported + counts.failed >= MAX_IMPORTS || left < 1000) {
+    if (attempts >= MAX_IMPORTS || left < 1000) {
       counts.waiting += 1;
       continue;
     }
+    attempts += 1;
     try {
       const files = readCatalogBundle(
         await download(fetch, version.url, MAX_BUNDLE_BYTES, Math.min(FETCH_MS, left)),
@@ -220,30 +307,49 @@ export async function followCatalog(
       const checked = await checkCatalogFiles(files, { id: plugin.id, ...version });
       await store.put(version.hash, files);
       const size = [...files.values()].reduce((total, data) => total + data.length, 0);
-      const [added] = await db
-        .insert(pluginVersions)
-        .values({
-          hash: version.hash,
-          pluginId: plugin.id,
-          manifest: checked.manifest,
-          files: checked.files,
-          size,
-          uploadedBy: null,
-        })
-        .onConflictDoNothing()
-        .returning({ hash: pluginVersions.hash });
+      const added = await db.transaction(async (tx) => {
+        // Under the row an administrator's removal locks, so one made
+        // while this downloaded is seen here, and wins.
+        await tx
+          .select({ id: plugins.id })
+          .from(plugins)
+          .where(and(eq(plugins.id, plugin.id), eq(plugins.fromCatalog, true)))
+          .for('update');
+        const [skip] = await tx
+          .select({ pluginId: pluginCatalogSkips.pluginId })
+          .from(pluginCatalogSkips)
+          .where(
+            and(
+              eq(pluginCatalogSkips.pluginId, plugin.id),
+              or(isNull(pluginCatalogSkips.hash), eq(pluginCatalogSkips.hash, version.hash)),
+            ),
+          );
+        if (skip) return false;
+        const inserted = await tx
+          .insert(pluginVersions)
+          .values({
+            hash: version.hash,
+            pluginId: plugin.id,
+            manifest: checked.manifest,
+            files: checked.files,
+            size,
+            uploadedBy: null,
+          })
+          .onConflictDoNothing()
+          .returning({ hash: pluginVersions.hash });
+        return inserted.length > 0;
+      });
       if (added) counts.imported += 1;
     } catch {
-      // Tried again next run; its files, if any were stored, the sweep removes.
+      // Tried again next run; files stored for it, the sweep removes.
       counts.failed += 1;
     }
   }
 
   await db
-    .insert(pluginCatalog)
-    .values({ id: 1, url, catalog, fetchedAt: new Date() })
-    .onConflictDoUpdate({ target: pluginCatalog.id, set: { url, catalog, fetchedAt: new Date() } });
-  return counts;
+    .update(pluginCatalog)
+    .set({ url, catalog, fetchedAt: new Date() })
+    .where(eq(pluginCatalog.id, 1));
 }
 
 /**
@@ -255,19 +361,4 @@ export async function skipCatalogPlugin(
   { pluginId, hash }: { pluginId: string; hash: string | null },
 ) {
   await db.insert(pluginCatalogSkips).values({ pluginId, hash }).onConflictDoNothing();
-}
-
-/** Each catalog plugin's author's name, by plugin ID, from the catalog last followed. */
-export async function catalogAuthors(db: Database): Promise<Map<string, string>> {
-  const [row] = await db
-    .select({ catalog: pluginCatalog.catalog })
-    .from(pluginCatalog)
-    .where(eq(pluginCatalog.id, 1));
-  const names = new Map<string, string>();
-  const authors = row?.catalog.authors ?? {};
-  for (const plugin of row?.catalog.plugins ?? []) {
-    const author = Object.hasOwn(authors, plugin.author) ? authors[plugin.author] : undefined;
-    if (author) names.set(plugin.id, author.name);
-  }
-  return names;
 }

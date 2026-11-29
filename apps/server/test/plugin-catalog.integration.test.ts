@@ -18,6 +18,8 @@ import {
   type CatalogFetch,
 } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { signedInPerson } from './support/accounts.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
@@ -82,7 +84,7 @@ function catalogHost() {
     return new Response(new Uint8Array(body));
   };
   const follow = () => followCatalog(t.db, filePluginStore(t.blobDir), { url: CATALOG_URL, fetch });
-  return { catalog, served, asked, add, follow };
+  return { catalog, served, asked, add, follow, fetch };
 }
 
 const list = async (person: Person) =>
@@ -112,6 +114,7 @@ describe('following the plugin catalog', () => {
     const first = await host.add('word-count', '1.0.0');
     const second = await host.add('word-count', '1.1.0');
     expect(await host.follow()).toEqual({
+      busy: 0,
       imported: 2,
       pulled: 0,
       failed: 0,
@@ -154,9 +157,13 @@ describe('following the plugin catalog', () => {
 
   it('refuses a catalog with a version its author didn’t sign, changing nothing', async () => {
     const host = catalogHost();
+    await host.add('honest', '1.0.0');
     await host.add('forged', '1.0.0', mallory);
     await expect(host.follow()).rejects.toThrow(CatalogUnreadable);
-    expect((await list(ann)).map((p) => p.id)).not.toContain('forged');
+    // Not even the signed one before it.
+    const ids = (await list(ann)).map((p) => p.id);
+    expect(ids).not.toContain('forged');
+    expect(ids).not.toContain('honest');
     expect((await upload(ann, built('forged', '1.0.0'))).status).toBe(201);
   });
 
@@ -198,6 +205,7 @@ describe('following the plugin catalog', () => {
     expect((await ann.browser.request(`/plugins/pulled-one/${one.hash}/script.js`)).status).toBe(
       404,
     );
+    await expect(stat(join(t.blobDir, 'plugins', one.hash))).rejects.toThrow();
     expect((await list(ann)).find((p) => p.id === 'kept-one')?.versions[0]?.hash).toBe(kept.hash);
   });
 
@@ -223,6 +231,87 @@ describe('following the plugin catalog', () => {
       .from(pluginVersions)
       .where(eq(pluginVersions.pluginId, 'admin-gone'));
     expect(rows).toEqual([]);
+  });
+
+  it('runs one follow at a time, whichever server starts it', async () => {
+    const host = catalogHost();
+    await host.add('one-at-a-time', '1.0.0');
+    const [a, b] = await Promise.all([host.follow(), host.follow()]);
+    expect(a.busy + b.busy).toBe(1);
+    expect(a.imported + b.imported).toBe(1);
+    // The lease is given back: the next run follows.
+    expect((await host.follow()).busy).toBe(0);
+  });
+
+  it('lists catalog versions by number, whatever order they arrived in', async () => {
+    const host = catalogHost();
+    const old = await host.add('late-one', '1.0.0');
+    host.served.set(old.url, 503);
+    await host.add('late-one', '2.0.0');
+    await host.follow();
+    host.served.set(old.url, text(catalogBundle(built('late-one', '1.0.0'))));
+    expect((await host.follow()).imported).toBe(1);
+    const listed = (await list(ann)).find((p) => p.id === 'late-one');
+    expect(listed?.versions.map((v) => v.manifest.version)).toEqual(['2.0.0', '1.0.0']);
+  });
+
+  it('keeps an author’s name once the catalog stops listing the plugin', async () => {
+    const host = catalogHost();
+    await host.add('named-one', '1.0.0');
+    await host.follow();
+    host.catalog.plugins.length = 0;
+    await host.follow();
+    expect((await list(ann)).find((p) => p.id === 'named-one')?.owner.name).toBe('Ada Lovelace');
+  });
+
+  it('counts a hash another plugin already has, leaving that plugin alone', async () => {
+    const host = catalogHost();
+    const first = await host.add('first-one', '1.0.0');
+    await host.follow();
+    host.catalog.plugins.push({
+      id: 'second-one',
+      author: 'ada',
+      repo: 'ada/second-one',
+      versions: [
+        {
+          version: '1.0.0',
+          hash: first.hash,
+          signature: signCatalogVersion(ada.secretKey, 'second-one', first.hash),
+          url: releaseUrl('ada/second-one', 'second-one', '1.0.0'),
+        },
+      ],
+    });
+    expect(await host.follow()).toMatchObject({ imported: 0, failed: 1 });
+    expect((await list(ann)).find((p) => p.id === 'first-one')?.versions[0]?.hash).toBe(first.hash);
+  });
+
+  it('follows https redirects, and refuses one to http', async () => {
+    const host = catalogHost();
+    const { url } = await host.add('moved-one', '1.0.0');
+    const bundle = host.served.get(url) as Uint8Array;
+    const hops: CatalogFetch = async (at, init) => {
+      if (at === url) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://objects.example/b' },
+        });
+      }
+      if (at === 'https://objects.example/b') return new Response(new Uint8Array(bundle));
+      return host.fetch(at, init);
+    };
+    expect(
+      await followCatalog(t.db, filePluginStore(t.blobDir), { url: CATALOG_URL, fetch: hops }),
+    ).toMatchObject({ imported: 1 });
+    const plain: CatalogFetch = async (at, init) =>
+      at === CATALOG_URL
+        ? new Response(null, {
+            status: 301,
+            headers: { location: 'http://catalog.example/c.json' },
+          })
+        : host.fetch(at, init);
+    await expect(
+      followCatalog(t.db, filePluginStore(t.blobDir), { url: CATALOG_URL, fetch: plain }),
+    ).rejects.toThrow(/https/);
   });
 
   it('refuses a catalog it can’t read, and one from anywhere but https', async () => {

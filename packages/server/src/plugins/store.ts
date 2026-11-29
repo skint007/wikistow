@@ -1,6 +1,6 @@
 import { PluginFile } from '@wikistow/plugin-sdk/manifest';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 /** Where library plugins' files live. Postgres keeps their rows. */
@@ -8,7 +8,9 @@ export type PluginStore = {
   /**
    * Store a version's files under its hash, all at once: they are written
    * to staging and moved into place, so a crash never leaves half a
-   * version under its name. Nothing changes if the hash is there already.
+   * version under its name. If the hash is there already, its files stay
+   * and are dated now, so the orphan sweep leaves them for the row that
+   * names them.
    */
   put(hash: string, files: ReadonlyMap<string, Uint8Array>): Promise<void>;
   /** A file's bytes, or null if the version has no such file. */
@@ -62,9 +64,13 @@ export function filePluginStore(dir: string): PluginStore {
           await writeFile(to, bytes);
         }
         await mkdir(versions, { recursive: true });
-        await rename(temporary, target).catch((error: unknown) => {
-          // The same upload landed first; its files are these.
+        await rename(temporary, target).catch(async (error: unknown) => {
+          // The same upload landed first; its files are these. Dated now,
+          // as if written now, so the sweep's grace covers the row that
+          // is about to name them.
           if (!isTaken(error)) throw error;
+          const now = new Date();
+          await utimes(target, now, now);
         });
       } finally {
         await rm(temporary, { recursive: true, force: true });

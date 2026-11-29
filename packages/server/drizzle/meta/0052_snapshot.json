@@ -1,5 +1,5 @@
 {
-  "id": "e065ce71-855a-4f1e-a872-2b490c02ce6d",
+  "id": "ff2a384f-2d6b-4ddc-b9cb-e5657222bd8d",
   "prevId": "9511ca82-a7f9-4359-a5f5-73ece102ef99",
   "version": "7",
   "dialect": "postgresql",
@@ -7329,6 +7329,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
@@ -7512,6 +7525,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "author_name": {
+          "name": "author_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "visibility": {
           "name": "visibility",

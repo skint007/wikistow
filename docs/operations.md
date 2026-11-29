@@ -82,13 +82,13 @@ People can replace their identity keys in **Settings → Security → Replace my
 
 ## The plugin catalog
 
-The server follows the public plugin catalog ([skint007/wikistow-plugins](https://github.com/skint007/wikistow-plugins), [protocol section 19](../wikistow/protocol.md#19-the-plugin-catalog)) every hour, starting when it starts. Each run reads the catalog's `catalog.json`, checks every version's signature against its author's key, and refuses the whole catalog if one fails. It downloads each version the server lacks from its author's GitHub release, at most 50 a run, checks that its files hash to what the author signed, and adds it to the plugin library, where members see it under its author's name and install it as any library plugin. Nothing runs until a person approves it.
+The server follows the public plugin catalog ([skint007/wikistow-plugins](https://github.com/skint007/wikistow-plugins), [protocol section 19](../wikistow/protocol.md#19-the-plugin-catalog)) every hour, starting when it starts. Each run reads the catalog's `catalog.json`, checks every version's signature against its author's key, and refuses the whole catalog if one fails. Only one run follows at a time, however many servers share the database. It downloads each version the server lacks from its author's GitHub release, at most 50 a run, in a new order each run, checks that its files hash to what the author signed, and adds it to the plugin library, where members see it under its author's name and install it as any library plugin. Nothing runs until a person approves it.
 
 - Every plugin ID the catalog names is reserved: no member can upload one. An ID the server's own library already had before the catalog listed it stays the member's, and the catalog's plugin of that ID isn't followed here; the log counts it as a conflict.
 - A version is removed only when the catalog pulls it, never because the catalog stops listing it.
 - An administrator can remove a catalog plugin or version from Settings → Plugins, as any library plugin. It stays removed here: following the catalog doesn't bring it back.
 
-Each run logs `plugin-catalog` with what it `imported`, `pulled`, which versions `failed` their download or check (tried again next run), are `waiting` for a later run, and the `conflicts`; a catalog that can't be read logs `plugin-catalog-failed`.
+Each run logs `plugin-catalog` with `busy` 1 when another run was following, or what it `imported`, `pulled`, which versions `failed` their download or check (tried again next run), are `waiting` for a later run, and the `conflicts`; a catalog that can't be read logs `plugin-catalog-failed`.
 
 | Variable | Meaning |
 | --- | --- |
