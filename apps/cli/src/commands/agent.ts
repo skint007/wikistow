@@ -40,7 +40,13 @@ import {
 import { clearByHand, STORE_NAMES, SYSTEM_STORE } from '../secret-store.ts';
 import { LocalState } from '../state.ts';
 
-export type Deps = { makeStore: StoreFactory; send: Fetch; pollMs: number };
+export type Deps = {
+  makeStore: StoreFactory;
+  send: Fetch;
+  pollMs: number;
+  /** Downloads for `plugin catalog --download`, which follow redirects; tests pass their own. */
+  fetchFiles?: Fetch;
+};
 
 /**
  * The server's origin. Plain HTTP only to this machine: a bearer token and

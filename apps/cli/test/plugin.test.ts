@@ -1,0 +1,241 @@
+import { readCatalogBundle, verifyCatalogVersion } from '@wikistow/client/plugin-catalog';
+import { pluginHash } from '@wikistow/plugin-sdk/files';
+import { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vite-plus/test';
+import { run } from '../src/cli.ts';
+import type { Deps } from '../src/commands/agent.ts';
+import { EXIT } from '../src/exit.ts';
+import { fakeIo, privateDir } from './support/fake-io.ts';
+
+/** A built plugin's folder, with a manifest, its ui.js and a source file. */
+async function builtPlugin(version = '1.0.0', id = 'word-count') {
+  const dir = await mkdtemp(join(tmpdir(), 'wikistow-plugin-'));
+  await mkdir(join(dir, 'source'));
+  await writeFile(
+    join(dir, 'wikistow-plugin.json'),
+    JSON.stringify({ id, name: 'Word count', version, api: 1, ui: 'ui.js', access: 'read' }),
+  );
+  await writeFile(join(dir, 'ui.js'), 'export default {};');
+  await writeFile(join(dir, 'source', 'ui.tsx'), 'export default {};');
+  return dir;
+}
+
+/** A person's CLI with its own home, and what each command printed. */
+async function author() {
+  const { home } = await privateDir();
+  const cli = async (argv: string[], deps: Partial<Deps> = {}) => {
+    const fake = fakeIo({ env: { HOME: home } });
+    const status = await run([...argv, '--json'], fake.io, deps);
+    return { status, json: JSON.parse(fake.written.stdout || 'null'), stderr: fake.written.stderr };
+  };
+  return { home, cli };
+}
+
+describe('plugin key', () => {
+  it('makes a key once, open to its owner alone, and shows it after', async () => {
+    const { home, cli } = await author();
+    const first = await cli(['plugin', 'key', '--name', '  Ada  ']);
+    expect(first.status).toBe(EXIT.ok);
+    expect(first.json).toMatchObject({ made: true, author: { name: 'Ada' } });
+    const file = join(home, '.config', 'wikistow', 'plugin-author-key.json');
+    expect(first.json.file).toBe(file);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    const again = await cli(['plugin', 'key']);
+    expect(again.json).toMatchObject({ made: false, key: first.json.key });
+    expect(again.json.author).toEqual({ name: 'Your name', key: first.json.key });
+  });
+
+  it('refuses a name too long, and a damaged key file', async () => {
+    const { home, cli } = await author();
+    expect((await cli(['plugin', 'key', '--name', 'x'.repeat(81)])).status).toBe(EXIT.usage);
+    await cli(['plugin', 'key']);
+    const file = join(home, '.config', 'wikistow', 'plugin-author-key.json');
+    const kept = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...kept, key: 'A'.repeat(43) }));
+    const damaged = await cli(['plugin', 'key']);
+    expect(damaged.status).toBe(EXIT.locked);
+    expect(damaged.json.error.message).toMatch(/damaged key/);
+  });
+});
+
+describe('plugin pack and sign', () => {
+  it('writes the bundle and prints its signed entry', async () => {
+    const { cli } = await author();
+    const { json: key } = await cli(['plugin', 'key']);
+    const folder = await builtPlugin();
+    const out = await mkdtemp(join(tmpdir(), 'wikistow-out-'));
+    const packed = await cli(['plugin', 'pack', folder, '--out', out]);
+    expect(packed.status).toBe(EXIT.ok);
+    const file = join(out, 'word-count-1.0.0.json');
+    expect(packed.json).toMatchObject({ id: 'word-count', file });
+    const files = readCatalogBundle(new Uint8Array(await readFile(file)));
+    expect([...files.keys()].sort()).toEqual(['source/ui.tsx', 'ui.js', 'wikistow-plugin.json']);
+    const { entry } = packed.json;
+    expect(entry).toEqual({
+      version: '1.0.0',
+      hash: await pluginHash(files),
+      signature: expect.any(String),
+    });
+    expect(verifyCatalogVersion(key.key, 'word-count', entry.hash, entry.signature)).toBe(true);
+
+    const signed = await cli(['plugin', 'sign', 'word-count', entry.hash]);
+    expect(signed.json.signature).toBe(entry.signature);
+
+    // Never over a file that is there.
+    const twice = await cli(['plugin', 'pack', folder, '--out', out]);
+    expect(twice.status).toBe(EXIT.usage);
+    expect(twice.json.error.message).toMatch(/is there already/);
+  });
+
+  it('refuses a folder the catalog wouldn’t take', async () => {
+    const { cli } = await author();
+    const out = await mkdtemp(join(tmpdir(), 'wikistow-out-'));
+    expect(
+      (await cli(['plugin', 'pack', await builtPlugin(), '--out', out])).json.error.message,
+    ).toMatch(/no plugin signing key yet/);
+    await cli(['plugin', 'key']);
+    const beta = await cli(['plugin', 'pack', await builtPlugin('1.0.0-beta.1'), '--out', out]);
+    expect(beta.json.error.message).toMatch(/takes versions as x\.y\.z/);
+    const linked = await builtPlugin();
+    await symlink(join(linked, 'ui.js'), join(linked, 'link.js'));
+    expect((await cli(['plugin', 'pack', linked, '--out', out])).json.error.message).toBe(
+      'link.js is a link or special file; a plugin holds files only',
+    );
+    const named = await builtPlugin();
+    await writeFile(join(named, 'bad name.js'), '');
+    expect((await cli(['plugin', 'pack', named, '--out', out])).json.error.message).toBe(
+      'bad name.js isn’t a path a library plugin can have.',
+    );
+    const empty = await mkdtemp(join(tmpdir(), 'wikistow-empty-'));
+    expect((await cli(['plugin', 'pack', empty, '--out', out])).json.error.message).toMatch(
+      /no readable wikistow-plugin\.json/,
+    );
+  });
+
+  it('refuses a malformed ID or hash to sign', async () => {
+    const { cli } = await author();
+    await cli(['plugin', 'key']);
+    expect((await cli(['plugin', 'sign', 'Word', 'a'.repeat(64)])).status).toBe(EXIT.usage);
+    expect((await cli(['plugin', 'sign', 'word-count', 'A'.repeat(64)])).status).toBe(EXIT.usage);
+  });
+});
+
+/** A catalog repository holding `files`, by path. */
+async function catalogRepo(files: Record<string, unknown>) {
+  const dir = await mkdtemp(join(tmpdir(), 'wikistow-catalog-'));
+  for (const [path, value] of Object.entries(files)) {
+    await mkdir(join(dir, path, '..'), { recursive: true });
+    await writeFile(join(dir, path), typeof value === 'string' ? value : JSON.stringify(value));
+  }
+  return dir;
+}
+
+describe('plugin catalog', () => {
+  /** An author with one packed version, and the catalog files listing it. */
+  async function listed() {
+    const person = await author();
+    const { json: key } = await person.cli(['plugin', 'key', '--name', 'Ada']);
+    const out = await mkdtemp(join(tmpdir(), 'wikistow-out-'));
+    const packed = await person.cli(['plugin', 'pack', await builtPlugin(), '--out', out]);
+    const bundle = await readFile(packed.json.file);
+    const files = {
+      'README.md': '# Catalog',
+      'authors/ada.json': key.author,
+      'plugins/word-count.json': {
+        id: 'word-count',
+        author: 'ada',
+        repo: 'ada/word-count',
+        versions: [packed.json.entry],
+      },
+    };
+    return { ...person, key, entry: packed.json.entry, bundle, files };
+  }
+
+  it('builds catalog.json, says what needs a maintainer, and checks each new version', async () => {
+    const { cli, bundle, files, entry } = await listed();
+    const dir = await catalogRepo(files);
+    const base = await catalogRepo({ 'README.md': '# Catalog' });
+    const asked: string[] = [];
+    const fetchFiles: Deps['fetchFiles'] = async (url) => {
+      asked.push(url);
+      return new Response(bundle);
+    };
+    const outFile = join(await mkdtemp(join(tmpdir(), 'wikistow-built-')), 'catalog.json');
+    const result = await cli(
+      ['plugin', 'catalog', dir, '--base', base, '--download', '--out', outFile],
+      { fetchFiles },
+    );
+    expect(result.status).toBe(EXIT.ok);
+    const url = 'https://github.com/ada/word-count/releases/download/1.0.0/word-count-1.0.0.json';
+    expect(result.json).toEqual({
+      plugins: 1,
+      authors: 1,
+      review: ['A new author, ada.', 'A new plugin, word-count.'],
+      check: [{ id: 'word-count', version: '1.0.0', hash: entry.hash, url }],
+      failures: [],
+      out: outFile,
+    });
+    expect(asked).toEqual([url]);
+    const catalog = JSON.parse(await readFile(outFile, 'utf8'));
+    expect(catalog.plugins[0].versions[0]).toMatchObject({ ...entry, url });
+  });
+
+  it('needs no maintainer for a new version, and fails one whose files aren’t what was signed', async () => {
+    const { cli, files, key, entry } = await listed();
+    const base = await catalogRepo(files);
+    const hash = 'f'.repeat(64);
+    // The author's own signature, over a hash the download won't match.
+    const signature = (await cli(['plugin', 'sign', 'word-count', hash])).json.signature;
+    expect(verifyCatalogVersion(key.key, 'word-count', hash, signature)).toBe(true);
+    const dir = await catalogRepo({
+      ...files,
+      'plugins/word-count.json': {
+        ...files['plugins/word-count.json'],
+        versions: [entry, { version: '1.1.0', hash, signature }],
+      },
+    });
+    const other = await builtPlugin('1.1.0');
+    const bundleFor = await mkdtemp(join(tmpdir(), 'wikistow-out-'));
+    await cli(['plugin', 'pack', other, '--out', bundleFor]);
+    const served = await readFile(join(bundleFor, 'word-count-1.1.0.json'));
+    const result = await cli(['plugin', 'catalog', dir, '--base', base, '--download'], {
+      fetchFiles: async () => new Response(served),
+    });
+    expect(result.status).toBe(EXIT.failed);
+    expect(result.json.error).toMatchObject({
+      review: [],
+      failures: [
+        {
+          id: 'word-count',
+          version: '1.1.0',
+          problem: expect.stringMatching(/^Its files hash to [0-9a-f]{64}, not f{64}\.$/),
+        },
+      ],
+    });
+    const missing = await cli(['plugin', 'catalog', dir, '--base', base, '--download'], {
+      fetchFiles: async () => new Response('Not Found', { status: 404 }),
+    });
+    expect(missing.json.error.failures[0].problem).toBe('Downloading it answered 404.');
+  });
+
+  it('fails with every problem named, and refuses links in the repository', async () => {
+    const { cli, files } = await listed();
+    const broken = await catalogRepo({ ...files, 'authors/ada.json': '{' });
+    const result = await cli(['plugin', 'catalog', broken]);
+    expect(result.status).toBe(EXIT.failed);
+    expect(result.json.error.problems).toEqual([
+      'authors/ada.json isn’t JSON.',
+      'plugins/word-count.json: no authors/ada.json names its author.',
+    ]);
+    const linked = await catalogRepo(files);
+    await symlink('/etc/hostname', join(linked, 'authors', 'bob.json'));
+    expect((await cli(['plugin', 'catalog', linked])).json.error.message).toBe(
+      'authors/bob.json isn’t a plain file',
+    );
+    expect((await cli(['plugin', 'catalog', linked, '--download'])).status).toBe(EXIT.usage);
+    const ok = await cli(['plugin', 'catalog', await catalogRepo(files)]);
+    expect(ok.json).toEqual({ plugins: 1, authors: 1 });
+  });
+});
