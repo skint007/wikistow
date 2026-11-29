@@ -120,6 +120,35 @@ test('Settings shows one section at a time, each row in one section', async ({
     await expect(page.getByLabel('New email')).toHaveCount(0);
   });
 
+  await test.step('the rail’s Settings link, pressed in Settings, leaves an open form alone', async () => {
+    await nav.getByRole('link', { name: 'Account' }).click();
+    await page.getByRole('button', { name: 'Change email' }).click();
+    await page.getByLabel('New email').fill('typed@example.test');
+    await page
+      .getByRole('navigation', { name: 'Spaces and navigation' })
+      .getByRole('link', { name: 'Settings' })
+      .click();
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(page.getByLabel('New email')).toHaveValue('typed@example.test');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test.step('each section starts at its top, in a short window too', async () => {
+    await page.setViewportSize({ width: 1280, height: 260 });
+    const pane = page.locator('[data-settings-pane]');
+    await nav.getByRole('link', { name: 'Sign-in' }).click();
+    await expect(section(page, 'Sign-in')).toBeVisible();
+    await pane.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    expect(await pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await nav.getByRole('link', { name: 'Account' }).click();
+    await expect(section(page, 'Account')).toBeVisible();
+    await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBe(0);
+    // And stays there once the router has settled.
+    await page.waitForTimeout(300);
+    expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
   await test.step('a switch still switches', async () => {
     await nav.getByRole('link', { name: 'Pages' }).click();
     const ask = page.getByRole('switch', { name: 'Ask before moving' });
@@ -236,8 +265,8 @@ test('links into Settings from before it had sections still land', async ({
     // Installed its Installed tab, the other three its Library tab.
     for (const [link, address] of [
       ['Catalog', /\/settings\/plugins\?tab=library$/],
-      ['This server', /\/settings\/plugins\?tab=library#this-server$/],
-      ['Build and test', /\/settings\/plugins\?tab=library#build-and-test$/],
+      ['This server', /\/settings\/plugins\?tab=library&section=this-server$/],
+      ['Build and test', /\/settings\/plugins\?tab=library&section=build-and-test$/],
     ] as const) {
       await nav.getByRole('link', { name: link }).click();
       await expect(page).toHaveURL(address);
@@ -300,6 +329,20 @@ test('on a phone the list of sections is a screen of its own', async ({
     await back.click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(nav.getByRole('link', { name: 'Vault and keys' })).toBeFocused();
+  });
+
+  await test.step('a Plugins entry opens at its top, and the focus goes back to it', async () => {
+    // A short phone, with the list scrolled to its end.
+    await page.setViewportSize({ width: 390, height: 480 });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await nav.getByRole('link', { name: 'Build and test' }).click();
+    await expect(page).toHaveURL(/\/settings\/plugins\?tab=library&section=build-and-test$/);
+    await expect(page.getByRole('navigation', { name: 'Plugins' })).toBeVisible();
+    await expect(back).toBeInViewport();
+    await back.click();
+    await expect(nav.getByRole('link', { name: 'Build and test' })).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 800 });
   });
 
   await test.step('a link straight to a section shows it alone too', async () => {

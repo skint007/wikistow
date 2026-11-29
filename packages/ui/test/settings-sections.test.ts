@@ -125,20 +125,16 @@ describe('the section an address shows', () => {
 
   it('is Installed for the old Plugins page, and on its Library tab the entry that led there', () => {
     expect(sectionAt('/settings/plugins')).toBe('installed');
-    expect(sectionAt('/settings/plugins', undefined, 'this-server')).toBe('installed');
-    expect(sectionAt('/settings/plugins', 'library')).toBe('catalog');
-    expect(sectionAt('/settings/plugins', 'library', 'password')).toBe('catalog');
-    expect(sectionAt('/settings/plugins', 'library', 'this-server')).toBe('this-server');
-    expect(sectionAt('/settings/plugins', 'library', 'build-and-test')).toBe('build-and-test');
+    expect(sectionAt('/settings/plugins', { section: 'this-server' })).toBe('installed');
+    expect(sectionAt('/settings/plugins', { tab: 'library' })).toBe('catalog');
+    expect(sectionAt('/settings/plugins', { tab: 'library', section: '' })).toBe('catalog');
+    expect(sectionAt('/settings/plugins', { tab: 'library', section: 'account' })).toBe('catalog');
+    expect(sectionAt('/settings/plugins', { tab: 'library', section: 'this-server' })).toBe(
+      'this-server',
+    );
     for (const id of ['installed', 'catalog', 'this-server', 'build-and-test'] as const) {
-      const { to, search, ...rest } = OLD_PLUGINS_PAGE[id];
-      expect(
-        sectionAt(
-          to,
-          'tab' in search ? search.tab : undefined,
-          'hash' in rest ? rest.hash : undefined,
-        ),
-      ).toBe(id);
+      const { to, search } = OLD_PLUGINS_PAGE[id];
+      expect(sectionAt(to, search)).toBe(id);
     }
   });
 

@@ -23,6 +23,8 @@ export const Route = createFileRoute('/_app/settings/plugins')({
   validateSearch: z.object({
     tab: z.literal('library').optional().catch(undefined),
     plugin: z.string().max(40).optional().catch(undefined),
+    // Which of the sidebar's entries opened the Library tab, for its mark (`OLD_PLUGINS_PAGE`).
+    section: z.enum(['this-server', 'build-and-test']).optional().catch(undefined),
   }),
   component: PluginsPage,
 });
@@ -35,7 +37,7 @@ export const Route = createFileRoute('/_app/settings/plugins')({
  * Plugins entries lead here (`OLD_PLUGINS_PAGE`), as the links from before do.
  */
 function PluginsPage() {
-  const { tab = 'installed' } = Route.useSearch();
+  const { tab = 'installed', section } = Route.useSearch();
   const { safeMode } = usePlugins();
   const [query, setQuery] = useState('');
   const view: PluginsView = { tab, query };
@@ -68,9 +70,8 @@ function PluginsPage() {
                 <Link
                   key={label}
                   to="/settings/plugins"
-                  search={{ tab: value }}
-                  // The Library tab keeps the hash that says which sidebar entry opened it.
-                  hash={(now) => (value === 'library' ? (now ?? '') : '')}
+                  // The Library tab keeps which sidebar entry opened it.
+                  search={value === 'library' ? { tab: value, section } : {}}
                   // Installed is active only on the page without a tab.
                   activeOptions={{ exact: true }}
                   className={tabClass}

@@ -333,21 +333,28 @@ export function sectionForHash(
 /** The Plugins sections that have no page of their own yet, and show the old Plugins page. */
 type OnOldPage = 'installed' | 'catalog' | 'this-server' | 'build-and-test';
 
+/** What the old Plugins page's address says beside its path. */
+export type OldPluginsSearch = {
+  tab?: 'library' | undefined;
+  /** Which sidebar entry opened the Library tab, where it wasn't Catalog. */
+  section?: 'this-server' | 'build-and-test' | undefined;
+};
+
 /**
  * Where a Plugins section leads until it has a page of its own (#793 to
  * #795): the Plugins page from before sections, on its Installed tab or
  * its Library tab. This server and Build and test share the Library tab
- * with Catalog, so the hash says which of them was asked for.
+ * with Catalog, so the address says which of them was asked for.
  */
 export const OLD_PLUGINS_PAGE = {
   installed: { to: '/settings/plugins', search: {} },
   catalog: { to: '/settings/plugins', search: { tab: 'library' } },
-  'this-server': { to: '/settings/plugins', search: { tab: 'library' }, hash: 'this-server' },
-  'build-and-test': { to: '/settings/plugins', search: { tab: 'library' }, hash: 'build-and-test' },
-} as const satisfies Record<
-  OnOldPage,
-  { to: '/settings/plugins'; search: { tab?: 'library' }; hash?: OnOldPage }
->;
+  'this-server': { to: '/settings/plugins', search: { tab: 'library', section: 'this-server' } },
+  'build-and-test': {
+    to: '/settings/plugins',
+    search: { tab: 'library', section: 'build-and-test' },
+  },
+} as const satisfies Record<OnOldPage, { to: '/settings/plugins'; search: OldPluginsSearch }>;
 
 /** Whether an address is `/settings` itself, which shows the list of sections. */
 export const isSectionList = (pathname: string) => pathname.replace(/\/+$/, '') === '/settings';
@@ -357,13 +364,18 @@ export const isSectionList = (pathname: string) => pathname.replace(/\/+$/, '') 
  * itself (`/settings`) and for an address Settings doesn't have. A page
  * under a section, such as one plugin's under Installed, is that
  * section's. The old Plugins page is Installed's, and on its Library tab
- * Catalog's, or whichever of This server and Build and test the hash names.
+ * Catalog's, or whichever of This server and Build and test its address names.
  */
-export function sectionAt(pathname: string, tab?: string, hash?: string): SectionId | null {
+export function sectionAt(
+  pathname: string,
+  search: { tab?: unknown; section?: unknown } = {},
+): SectionId | null {
   const path = pathname.replace(/\/+$/, '');
   if (path === '/settings/plugins') {
-    if (tab !== 'library') return 'installed';
-    return hash === 'this-server' || hash === 'build-and-test' ? hash : 'catalog';
+    if (search.tab !== 'library') return 'installed';
+    return search.section === 'this-server' || search.section === 'build-and-test'
+      ? search.section
+      : 'catalog';
   }
   return SETTINGS_SECTIONS.find(({ to }) => path === to || path.startsWith(`${to}/`))?.id ?? null;
 }
