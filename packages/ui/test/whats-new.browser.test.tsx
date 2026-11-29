@@ -229,6 +229,39 @@ it('keeps the list inside a box that scrolls, as a page is, and clear of a bar o
   expect(at.height).toBeGreaterThan(50);
 });
 
+it('opens the list under the field when a bar covers the top of it', async () => {
+  await page.viewport(390, 320);
+  onTestFinished(() => page.viewport(414, 896));
+  // More room over the field, but the phone's top bar reaches into it.
+  const bar = document.createElement('header');
+  bar.dataset['region'] = 'topbar';
+  const height = field().getBoundingClientRect().top + 4;
+  Object.assign(bar.style, { position: 'fixed', top: '0', height: `${height}px`, width: '100%' });
+  document.body.append(bar);
+  onTestFinished(() => bar.remove());
+  await act(() => userEvent.click(field()));
+  const { at, field: box, fits } = boxes();
+  expect(at.top).toBeGreaterThan(box.bottom);
+  expect(fits).toBe(true);
+});
+
+it("gives the list the count's room when there is little, so the option reached shows", async () => {
+  // A phone sideways with its keyboard open: the field near the top of a very short window.
+  await page.viewport(390, 150);
+  onTestFinished(() => page.viewport(414, 896));
+  window.scrollBy(0, field().getBoundingClientRect().top - 40);
+  onTestFinished(() => window.scrollTo(0, 0));
+  await act(() => userEvent.click(field()));
+  await act(() => userEvent.keyboard('{ArrowDown}'.repeat(3)));
+  const shown = options()[2]!.getBoundingClientRect();
+  const { at, fits } = boxes();
+  expect(fits).toBe(true);
+  expect(shown.top).toBeGreaterThanOrEqual(at.top - 1);
+  expect(shown.bottom).toBeLessThanOrEqual(at.bottom + 1);
+  // The count is still there for a screen reader.
+  expect(document.querySelector('[role=status]')?.textContent).toContain('releases');
+});
+
 // The longest word of a highlight in an older release, and that release.
 function wordIn() {
   for (const release of releases.slice(1)) {

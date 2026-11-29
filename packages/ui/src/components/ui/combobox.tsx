@@ -29,17 +29,23 @@ const MARGIN = 8;
 /** Bars over the page (z-10), drawn over the list: the phone's top bar and a page's toolbar. */
 const BARS = '[data-region=topbar], [data-region="page.toolbar"]';
 
-/** Where the list goes: under the field or over it, and how tall it may be. */
-type Place = { above: boolean; room: number };
+/**
+ * Where the list goes: under the field or over it, and how tall it may be.
+ * `tight` when the room would leave the list less than a row and a half
+ * under the count, which then only a screen reader hears.
+ */
+type Place = { above: boolean; room: number; tight: boolean };
 
 /**
  * The room the window has for a list at `anchor`, under it and over it:
  * the part of the window that shows (the visual viewport, which the
  * keyboard shortens), inside any box that would clip the list, and below
- * the bars drawn over the list, such as the phone's top bar. The list goes under
- * the field when the whole of it fits there, else where there is more room.
+ * the bars drawn over the list, such as the phone's top bar. The list goes
+ * under the field when the whole of it fits there, else where there is
+ * more room. `chrome` is the popup's height less the list's: its count,
+ * padding and border.
  */
-function placeFor(anchor: HTMLElement, popup: HTMLElement, list: HTMLElement | null): Place {
+function placeFor(anchor: HTMLElement, list: HTMLElement | null, chrome: number): Place {
   const view = window.visualViewport;
   let top = view?.offsetTop ?? 0;
   let bottom = view ? view.offsetTop + view.height : window.innerHeight;
@@ -52,15 +58,18 @@ function placeFor(anchor: HTMLElement, popup: HTMLElement, list: HTMLElement | n
   const field = anchor.getBoundingClientRect();
   for (const bar of document.querySelectorAll(BARS)) {
     const rect = bar.getBoundingClientRect();
-    if (rect.height > 0 && rect.bottom <= field.top) top = Math.max(top, rect.bottom);
+    // A bar over the field, even in part, leaves no room over it.
+    if (rect.height > 0 && rect.top < field.top) top = Math.max(top, rect.bottom);
   }
   const under = Math.max(0, bottom - field.bottom - GAP - MARGIN);
   const over = Math.max(0, field.top - top - GAP - MARGIN);
-  // The list's 16rem, and the count and padding around it.
+  // All of the list, up to its 16rem, with the count and padding around it.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const whole = 16 * rem + popup.offsetHeight - (list?.offsetHeight ?? 0);
+  const whole = Math.min(16 * rem, list?.scrollHeight ?? 0) + chrome;
   const above = under < whole && over > under;
-  return { above, room: Math.floor(above ? over : under) };
+  const room = Math.floor(above ? over : under);
+  const row = (list?.firstElementChild as HTMLElement | null)?.offsetHeight ?? 2 * rem;
+  return { above, room, tight: !!list && room < chrome + row * 1.5 };
 }
 
 /**
@@ -124,7 +133,10 @@ export function Combobox({
   const optionId = (i: number) => `${ids}-${i}`;
   const anchor = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
+  // The count and padding, as last measured with the count showing.
+  const chrome = useRef(0);
   const [place, setPlace] = useState<Place | null>(null);
+  const tight = !!place?.tight;
   const drawn = open && !!options;
   // The list fits the room the window has, kept as the window resizes, the
   // keyboard opens or the page scrolls, so the option the arrows reach
@@ -134,8 +146,15 @@ export function Combobox({
     const measure = () => {
       if (!anchor.current || !popup.current) return;
       const list = document.getElementById(`${ids}-list`);
-      const next = placeFor(anchor.current, popup.current, list);
-      setPlace((was) => (was?.above === next.above && was.room === next.room ? was : next));
+      if (!popup.current.querySelector('[role=status].sr-only')) {
+        chrome.current = popup.current.offsetHeight - (list?.offsetHeight ?? 0);
+      }
+      const next = placeFor(anchor.current, list, chrome.current);
+      setPlace((was) =>
+        was?.above === next.above && was.room === next.room && was.tight === next.tight
+          ? was
+          : next,
+      );
     };
     measure();
     // Any scroll that moves the field, but not the list's own.
@@ -240,7 +259,10 @@ export function Combobox({
             )}
             style={place ? { maxHeight: place.room } : undefined}
           >
-            <p role="status" className="shrink-0 px-2 pt-1 text-xs text-muted-foreground">
+            <p
+              role="status"
+              className={cn('shrink-0 px-2 pt-1 text-xs text-muted-foreground', tight && 'sr-only')}
+            >
               {filter.trim()
                 ? `${matches.length.toLocaleString()} of ${options.length.toLocaleString()} ${noun}`
                 : `${options.length.toLocaleString()} ${noun}`}

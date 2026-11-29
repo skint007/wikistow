@@ -1,14 +1,16 @@
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defineConfig } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 
 // The web app's Tailwind, for a browser test that imports the app's
 // stylesheet to lay out as the app does. A test that doesn't keeps none.
 const { default: tailwindcss } = await import(
-  createRequire(fileURLToPath(new URL('apps/web/package.json', import.meta.url))).resolve(
-    '@tailwindcss/vite',
-  )
+  pathToFileURL(
+    createRequire(fileURLToPath(new URL('apps/web/package.json', import.meta.url))).resolve(
+      '@tailwindcss/vite',
+    ),
+  ).href
 );
 
 export default defineConfig({
