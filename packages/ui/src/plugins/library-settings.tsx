@@ -120,6 +120,7 @@ export function Library({
   const [request, setRequest] = useState<LibraryRequest | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const removalAttempt = useRef(0);
+  const removalChecking = useRef(false);
   const [upload, setUpload] = useState<PluginUpload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,10 +150,14 @@ export function Library({
    * taken from the catalog again, and a cached answer may predate it.
    */
   const confirmRemoval = async (plugin: LibraryPlugin, version: LibraryVersion | null) => {
+    // One check at a time: a click while one is out is left unanswered, so
+    // no answer can arrive for a plugin other than the one clicked last.
+    if (removalChecking.current) return;
+    removalChecking.current = true;
     setError(null);
     setNotice(null);
-    // Only the latest Remove clicked is answered: an earlier one's answer,
-    // arriving later, never changes what the confirmation removes.
+    // Leaving the tab or the page, or closing the dialog, moves this on,
+    // and the answer is dropped.
     const attempt = ++removalAttempt.current;
     try {
       // A request of its own: one already on its way may predate the import.
@@ -165,8 +170,17 @@ export function Library({
       setError(
         'This server couldn’t say whether it comes from the public plugin catalog, so nothing was removed. Try again.',
       );
+    } finally {
+      removalChecking.current = false;
     }
   };
+  // A check pending as the tab changes or the page goes is dropped.
+  useEffect(() => {
+    removalAttempt.current += 1;
+    return () => {
+      removalAttempt.current += 1;
+    };
+  }, [tab]);
 
   const inLibrary = (id: string) => library?.find((plugin) => plugin.id === id);
   const installed = approvals.flatMap((approval): InstalledItem[] => {
@@ -416,7 +430,13 @@ export function Library({
       />
       <RemoveFromLibrary
         removal={removal}
-        onDone={() => setRemoval(null)}
+        onCancel={(closed) => {
+          // Dismissed: a check still out is dropped too.
+          removalAttempt.current += 1;
+          setRemoval((open) => (open === closed ? null : open));
+        }}
+        // Only the confirmation whose removal finished closes, not a newer one.
+        onDone={(closed) => setRemoval((open) => (open === closed ? null : open))}
         onRemove={({ plugin, version }) =>
           act(async () => {
             const params = { pluginId: plugin.id };
@@ -572,16 +592,20 @@ export function LibraryRow({
 /** Confirm removing a plugin, or one version, from the library: for everyone, not only here. */
 function RemoveFromLibrary({
   removal,
+  onCancel,
   onDone,
   onRemove,
 }: {
   removal: Removal | null;
-  onDone: () => void;
+  /** The confirmation `closed` was dismissed. */
+  onCancel: (closed: Removal) => void;
+  /** The removal `closed` asked for finished. */
+  onDone: (closed: Removal) => void;
   onRemove: (removal: Removal) => Promise<void>;
 }) {
   const name = removal?.plugin.versions[0]?.manifest.name;
   return (
-    <Dialog open={removal !== null} onOpenChange={(open) => !open && onDone()}>
+    <Dialog open={removal !== null} onOpenChange={(open) => !open && removal && onCancel(removal)}>
       {removal && (
         <DialogContent>
           <DialogHeader>
@@ -600,10 +624,13 @@ function RemoveFromLibrary({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={onDone}>
+            <Button variant="outline" onClick={() => onCancel(removal)}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={() => void onRemove(removal).then(onDone)}>
+            <Button
+              variant="destructive"
+              onClick={() => void onRemove(removal).then(() => onDone(removal))}
+            >
               Remove
             </Button>
           </DialogFooter>
