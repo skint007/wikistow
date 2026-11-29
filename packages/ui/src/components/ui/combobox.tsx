@@ -52,10 +52,14 @@ function placeFor(
   let top = view?.offsetTop ?? 0;
   let bottom = view ? view.offsetTop + view.height : window.innerHeight;
   for (let box = anchor.parentElement; box && box !== document.body; box = box.parentElement) {
-    if (getComputedStyle(box).overflowY === 'visible') continue;
-    const rect = box.getBoundingClientRect();
-    top = Math.max(top, rect.top);
-    bottom = Math.min(bottom, rect.bottom);
+    const style = getComputedStyle(box);
+    if (style.overflowY !== 'visible') {
+      const rect = box.getBoundingClientRect();
+      top = Math.max(top, rect.top);
+      bottom = Math.min(bottom, rect.bottom);
+    }
+    // Boxes around a fixed one, or a modal dialog, don't clip what's in it.
+    if (style.position === 'fixed' || box.matches(':modal')) break;
   }
   const field = anchor.getBoundingClientRect();
   for (const bar of document.querySelectorAll(BARS)) {

@@ -285,6 +285,31 @@ it("gives the list the count's room when typing makes the rows taller", async ()
   expect(shown.bottom).toBeLessThanOrEqual(at.bottom + 1);
 });
 
+it("leaves out the boxes around a dialog, which don't clip the list in it", async () => {
+  // A dialog whose place in the page is a short scrolling box.
+  const outer = document.createElement('div');
+  Object.assign(outer.style, { height: '60px', overflowY: 'auto' });
+  // Tall enough for the list: as the browser draws it, a dialog scrolls its own.
+  const dialog = document.createElement('dialog');
+  Object.assign(dialog.style, { height: '400px', width: '300px', marginTop: '200px' });
+  outer.append(dialog);
+  // At the top of the page, over the field's place in the dialog.
+  document.body.prepend(outer);
+  const root = createRoot(dialog);
+  const many = Array.from({ length: 30 }, (_, i) => ({ value: `option ${i}`, label: null }));
+  await act(async () =>
+    root.render(<Combobox id="in-dialog" value="" onChange={() => {}} options={many} />),
+  );
+  onTestFinished(() => {
+    act(() => root.unmount());
+    outer.remove();
+  });
+  dialog.showModal();
+  const input = document.querySelector<HTMLInputElement>('#in-dialog')!;
+  await act(() => userEvent.click(input));
+  expect(dialog.querySelector('[role=listbox]')!.getBoundingClientRect().height).toBe(256);
+});
+
 it('opens the list under the field when a bar covers the top of it', async () => {
   await page.viewport(390, 320);
   onTestFinished(() => page.viewport(414, 896));
