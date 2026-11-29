@@ -17,7 +17,8 @@ import {
   pluginVersions,
   users,
 } from '../db/schema/index.ts';
-import { checkUpload, folderNamed } from './library.ts';
+import { folderNamed } from '@wikistow/plugin-sdk/files';
+import { checkUpload } from './library.ts';
 import type { PluginStore } from './store.ts';
 
 /*

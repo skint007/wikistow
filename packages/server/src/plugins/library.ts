@@ -1,5 +1,5 @@
 import { pluginRoutes } from '@wikistow/contracts';
-import { checkPlugin, PluginFolderError } from '@wikistow/plugin-sdk/files';
+import { checkPlugin, folderNamed, PluginFolderError } from '@wikistow/plugin-sdk/files';
 import type { Manifest } from '@wikistow/plugin-sdk/manifest';
 import { and, desc, eq } from 'drizzle-orm';
 import { ContentError } from '../content/errors.ts';
@@ -33,19 +33,6 @@ const versionOut = (row: typeof pluginVersions.$inferSelect) => ({
   size: row.size,
   uploadedAt: row.createdAt.toISOString(),
 });
-
-/** The first of `paths` that is also a folder of another, as can't be on disk. */
-export function folderNamed(paths: string[]) {
-  const folders = new Set(
-    paths.flatMap((path) =>
-      path
-        .split('/')
-        .slice(0, -1)
-        .map((_, i, parts) => parts.slice(0, i + 1).join('/')),
-    ),
-  );
-  return paths.find((path) => folders.has(path));
-}
 
 /**
  * A whole built folder, checked as the desktop checks one and within the
