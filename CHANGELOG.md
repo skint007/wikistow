@@ -6,6 +6,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ### Changes
 
+#### Server
+
+- The server follows the public plugin catalog (#780) every hour: it checks every version's signature, downloads each new version from its author's release and checks its files, and adds it to the plugin library, listed under its author's name. Catalog plugin IDs are reserved, versions go only when the catalog pulls them, and one an administrator removes stays removed. `PLUGIN_CATALOG` names another catalog, or `off` (docs/operations.md, The plugin catalog). (#784)
+
 #### CLI
 
 - Commands for a plugin's author and the public plugin catalog (#780), which need no enrolling: `plugin key` makes your plugin signing key, kept in the CLI's directory, and shows its public key; `plugin pack FOLDER` turns a built plugin's folder, such as the workshop's Export…, into the bundle a release attaches, with its signed entry for the catalog; `plugin sign ID HASH` signs a version again after a new key; and `plugin catalog DIR` checks the catalog as its CI will, with `--base` to say what needs a maintainer and `--download` to check each new version's files. (#783)

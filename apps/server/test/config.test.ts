@@ -22,5 +22,16 @@ describe('loadConfig', () => {
     expect(loadConfig(valid).identityRotation).toBe(true);
     expect(loadConfig({ ...valid, IDENTITY_ROTATION: 'off' }).identityRotation).toBe(false);
     expect(() => loadConfig({ ...valid, IDENTITY_ROTATION: 'yes' })).toThrow(/IDENTITY_ROTATION/);
+    expect(loadConfig(valid).pluginCatalog).toBe(
+      'https://skint007.github.io/wikistow-plugins/catalog.json',
+    );
+    expect(loadConfig({ ...valid, PLUGIN_CATALOG: 'off' }).pluginCatalog).toBeNull();
+    expect(
+      loadConfig({ ...valid, PLUGIN_CATALOG: 'https://plugins.example/catalog.json' })
+        .pluginCatalog,
+    ).toBe('https://plugins.example/catalog.json');
+    expect(() =>
+      loadConfig({ ...valid, PLUGIN_CATALOG: 'http://plugins.example/catalog.json' }),
+    ).toThrow(/PLUGIN_CATALOG/);
   });
 });
