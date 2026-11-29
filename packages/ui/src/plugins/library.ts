@@ -62,14 +62,14 @@ export const privatePluginsQuery = queryOptions({
   queryFn: async () => new Set((await api.call(pluginRoutes.privatePlugins)).ids),
 });
 
+/** How long reading the catalog details may take, their body included. */
+export const CATALOG_READ_MS = 15_000;
+
 /**
  * What the library's plugins from the public plugin catalog are (#780):
  * authors, repositories, pulls and conflicts. A server from before it has
  * no such route; it reads as none.
  */
-/** How long reading the catalog details may take, their body included. */
-export const CATALOG_READ_MS = 15_000;
-
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
   // Not TanStack's signal, which cancels as the page goes and would read as
