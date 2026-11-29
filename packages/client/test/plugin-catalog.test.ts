@@ -1,15 +1,15 @@
 import { pluginHash } from '@wikistow/plugin-sdk/files';
 import { MANIFEST_FILE, PLUGIN_API } from '@wikistow/plugin-sdk/manifest';
-import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   authorKeyOf,
   buildCatalog,
   catalogReview,
-  catalogZip,
+  catalogBundle,
   checkCatalogFiles,
   makeAuthorKey,
-  readCatalogZip,
+  MAX_BUNDLE_BYTES,
+  readCatalogBundle,
   releaseUrl,
   signCatalogVersion,
   verifyCatalogVersion,
@@ -146,7 +146,7 @@ describe('buildCatalog', () => {
       ['1.10.0', releaseUrl('ada/wikistow-word-count', 'word-count', '1.10.0')],
       [
         '1.2.0',
-        'https://github.com/ada/wikistow-word-count/releases/download/1.2.0/word-count-1.2.0.zip',
+        'https://github.com/ada/wikistow-word-count/releases/download/1.2.0/word-count-1.2.0.json',
       ],
     ]);
   });
@@ -414,7 +414,7 @@ describe('catalogReview', () => {
     for (const removed of [versions, whole]) {
       const pulled = sourcesOf({ ...base, 'removed.json': removed });
       expect(catalogReview(pulled, before)).toEqual({
-        review: ['removed.json changes.'],
+        review: ['word-count is listed again.', 'removed.json changes.'],
         check: [
           {
             id: 'word-count',
@@ -459,6 +459,29 @@ describe('catalogReview', () => {
     });
   });
 
+  it('needs a person when a plugin whose every version was pulled is listed again', () => {
+    const removed = { plugins: [], versions: [{ id: 'word-count', hash: HASH_A, reason: 'Bad.' }] };
+    const pulled = sourcesOf({ ...base, 'removed.json': removed });
+    const back = sourcesOf({
+      ...withVersions(
+        version(ada, 'word-count', '1.0.0', HASH_A),
+        version(ada, 'word-count', '1.1.0', HASH_B),
+      ),
+      'removed.json': removed,
+    });
+    expect(catalogReview(pulled, back)).toEqual({
+      review: ['word-count is listed again.'],
+      check: [
+        {
+          id: 'word-count',
+          version: '1.1.0',
+          hash: HASH_B,
+          url: releaseUrl('ada/word-count', 'word-count', '1.1.0'),
+        },
+      ],
+    });
+  });
+
   it('takes only sources buildCatalog checked', () => {
     const forged: CatalogSources = {
       authors: new Map([['ada', { name: 'Ada', key: ada.key }]]),
@@ -474,24 +497,23 @@ describe('catalogReview', () => {
   });
 });
 
-/** `zipped` with entry `name`'s claimed uncompressed size, in both headers, set to `size`. */
-function claimSize(zipped: Uint8Array, size: number) {
-  const view = new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength);
-  for (let at = 0; at < zipped.length - 4; at += 1) {
-    const signature = view.getUint32(at, true);
-    if (signature === 0x04034b50) view.setUint32(at + 22, size, true);
-    if (signature === 0x02014b50) view.setUint32(at + 24, size, true);
-  }
-  return zipped;
-}
+const bundleOf = (value: unknown) =>
+  text(typeof value === 'string' ? value : JSON.stringify(value));
 
 describe('a version’s files', () => {
-  it('reads back the zip a release attaches, and checks it against its entry', async () => {
+  it('reads back the bundle a release attaches, and checks it against its entry', async () => {
     const files = pluginFiles('word-count', '1.0.0');
-    files.set('__proto__', text('a file named so'));
+    files.set('__proto__', text('a file named so')).set('empty.txt', new Uint8Array(0));
     const hash = await pluginHash(files);
-    const read = readCatalogZip(catalogZip(files));
-    expect([...read.keys()].sort()).toEqual(['__proto__', 'ui.js', MANIFEST_FILE]);
+    const bundle = catalogBundle(files);
+    expect(JSON.parse(bundle).files.map((file: { path: string }) => file.path)).toEqual([
+      '__proto__',
+      'empty.txt',
+      'ui.js',
+      MANIFEST_FILE,
+    ]);
+    const read = readCatalogBundle(text(bundle));
+    expect(read).toEqual(files);
     const checked = await checkCatalogFiles(read, { id: 'word-count', version: '1.0.0', hash });
     expect(checked.hash).toBe(hash);
   });
@@ -529,74 +551,61 @@ describe('a version’s files', () => {
     await expect(checkCatalogFiles(out, entry)).rejects.toThrow(/isn’t a path/);
   });
 
-  it('leaves out folders and refuses paths out of the folder, too many files, or too many bytes', () => {
-    const zipped = zipSync({ 'public/': new Uint8Array(0), 'public/a.css': text('a{}') });
-    expect([...readCatalogZip(zipped).keys()]).toEqual(['public/a.css']);
-    expect(() => readCatalogZip(zipSync({ '../evil.js': text('') }))).toThrow(
-      '../evil.js isn’t a path a library plugin can have.',
+  it('refuses a bundle over the limit before parsing it', () => {
+    const files = new Map([['big.bin', new Uint8Array(10 * 1024 * 1024 + 1)]]);
+    expect(() => readCatalogBundle(text(catalogBundle(files)))).toThrow('It holds over 10 MB.');
+    const padded = new Uint8Array(MAX_BUNDLE_BYTES + 1).fill(0x20);
+    expect(() => readCatalogBundle(padded)).toThrow('It holds over 10 MB.');
+    // 500 files whose paths are as long as they may be, and 10 MB, fit.
+    const most = new Map(
+      Array.from({ length: 500 }, (_, i) => [
+        `${String(i).padStart(3, '0')}${'x'.repeat(193)}.bin`,
+        new Uint8Array(Math.floor((10 * 1024 * 1024) / 500)),
+      ]),
     );
-    expect(() => readCatalogZip(zipSync({ 'a\\b.js': text('') }))).toThrow(/isn’t a path/);
-    expect(() => readCatalogZip(zipSync({ assets: text(''), 'assets/a.svg': text('') }))).toThrow(
-      'assets is a file and a folder.',
-    );
-    const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`f${i}.js`, text('')]));
-    expect(() => readCatalogZip(zipSync(many))).toThrow('It holds over 500 files.');
-    const big = { 'big.bin': new Uint8Array(10 * 1024 * 1024 + 1) };
-    expect(() => readCatalogZip(zipSync(big))).toThrow('It holds over 10 MB.');
-    expect(() => readCatalogZip(text('not a zip'))).toThrow(/isn’t a zip/);
+    expect(readCatalogBundle(text(catalogBundle(most))).size).toBe(500);
   });
 
-  it('refuses an entry whose bytes aren’t the size it claims, stored or deflated', () => {
-    for (const level of [0, 9] as const) {
-      const larger = claimSize(zipSync({ 'a.bin': new Uint8Array(32).fill(1) }, { level }), 16);
-      expect(() => readCatalogZip(larger)).toThrow(/a\.bin isn’t the size (the zip|it) says/);
-      const smaller = claimSize(zipSync({ 'a.bin': new Uint8Array(32).fill(1) }, { level }), 64);
-      expect(() => readCatalogZip(smaller)).toThrow(/a\.bin isn’t the size (the zip|it) says/);
+  it('refuses a bundle that isn’t strict JSON of plugin files', () => {
+    const one = (path: string, data = 'YQ') => ({ format: 1, files: [{ path, data }] });
+    const cases: [unknown, string | RegExp][] = [
+      ['not json', 'It isn’t JSON.'],
+      [new Uint8Array([0xff, 0xfe]), 'It isn’t UTF-8 text.'],
+      ['{"format": 1, "format": 1, "files": []}', 'It isn’t strict JSON: a member is named twice.'],
+      [{ format: 2, files: [] }, /^It isn’t a plugin bundle: format: /],
+      [{ ...one('a.js'), more: true }, /^It isn’t a plugin bundle: /],
+      [{ format: 1, files: [] }, /^It isn’t a plugin bundle: files: /],
+      [one('../a.js'), /^File 1 isn’t one a library plugin can have: files\.0\.path: /],
+      [one('a.js', 'YQ=='), 'a.js’s data isn’t base64url.'],
+      [one('a.js', 'YR'), /^a\.js’s data isn’t (strict )?base64url\.$/],
+      [
+        {
+          format: 1,
+          files: [
+            { path: 'a.js', data: 'YQ' },
+            { path: 'a.js', data: 'Yg' },
+          ],
+        },
+        'a.js is in it twice.',
+      ],
+      [
+        {
+          format: 1,
+          files: [
+            { path: 'a', data: '' },
+            { path: 'a/b', data: '' },
+          ],
+        },
+        'a is a file and a folder.',
+      ],
+      [
+        { format: 1, files: Array.from({ length: 501 }, (_, i) => ({ path: `f${i}`, data: '' })) },
+        /^It isn’t a plugin bundle: files: /,
+      ],
+    ];
+    for (const [input, message] of cases) {
+      const bytes = input instanceof Uint8Array ? input : bundleOf(input);
+      expect(() => readCatalogBundle(bytes), String(message)).toThrow(message);
     }
-  });
-
-  it('refuses a claim over the limit before unpacking, and never unpacks past a claim', () => {
-    const honest = zipSync(
-      Object.fromEntries(
-        Array.from({ length: 3 }, (_, i) => [`f${i}.bin`, new Uint8Array(4 * 1024 * 1024)]),
-      ),
-      { level: 9 },
-    );
-    expect(() => readCatalogZip(honest)).toThrow('It holds over 10 MB.');
-    // 50 MB of zeros claiming 16 bytes: refused having unpacked 17 at most.
-    const bomb = claimSize(zipSync({ 'big.bin': new Uint8Array(50_000_000) }, { level: 9 }), 16);
-    expect(() => readCatalogZip(bomb)).toThrow('big.bin isn’t the size the zip says, 16 bytes.');
-  });
-
-  it('reads each entry from where the directory says, whatever its contents look like', () => {
-    const inner = zipSync({ 'other.js': text('not mine') }, { level: 0 });
-    const files = readCatalogZip(
-      zipSync({ 'inner.zip': [inner, { level: 0 }], 'a.js': text('a') }),
-    );
-    expect([...files.keys()].sort()).toEqual(['a.js', 'inner.zip']);
-    expect(files.get('inner.zip')).toEqual(inner);
-    // catalogZip writes each entry's sizes after its data, in a descriptor.
-    const described = readCatalogZip(catalogZip(new Map([['hello.txt', text('hello world')]])));
-    expect(new TextDecoder().decode(described.get('hello.txt'))).toBe('hello world');
-  });
-
-  it('refuses a zip cut short or with its directory damaged, and a damaged entry', () => {
-    const zipped = zipSync({ 'a.js': text('a'.repeat(100)) }, { level: 0 });
-    const directory = zipped.length - 22 - (46 + 4);
-    expect(() => readCatalogZip(zipped.subarray(0, directory))).toThrow(/isn’t a zip/);
-    expect(() => readCatalogZip(zipped.subarray(0, zipped.length - 1))).toThrow(/isn’t a zip/);
-    const damaged = zipped.slice();
-    damaged[40] = (damaged[40] ?? 0) ^ 1;
-    expect(() => readCatalogZip(damaged)).toThrow('The zip can’t be read: a.js is damaged.');
-  });
-
-  it('refuses links and special files, as a folder install does', () => {
-    const link = zipSync({
-      'ui.js': text('export default {};'),
-      asset: [text('ui.js'), { os: 3, attrs: 0o120777 << 16 }],
-    });
-    expect(() => readCatalogZip(link)).toThrow('asset is a link or special file, not a file.');
-    const file = zipSync({ 'a.js': [text('a'), { os: 3, attrs: 0o100644 << 16 }] });
-    expect([...readCatalogZip(file).keys()]).toEqual(['a.js']);
   });
 });

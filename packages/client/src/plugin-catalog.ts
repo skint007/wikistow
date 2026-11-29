@@ -12,7 +12,6 @@ import {
   type CheckedPlugin,
 } from '@wikistow/plugin-sdk/files';
 import { PluginFile, PluginId } from '@wikistow/plugin-sdk/manifest';
-import { inflateSync, Zip, ZipDeflate } from 'fflate';
 import { z } from 'zod';
 import { canonical, fromBase64, toBase64 } from './encoding.ts';
 import { parseJsonText } from './json.ts';
@@ -175,11 +174,12 @@ export function verifyCatalogVersion(
 }
 
 /**
- * Where a version's files are: the zip `<id>-<version>.zip` attached to the
- * release tagged `<version>` in the plugin's repository.
+ * Where a version's files are: the bundle `<id>-<version>.json`
+ * (`catalogBundle`) attached to the release tagged `<version>` in the
+ * plugin's repository.
  */
 export const releaseUrl = (repo: string, id: string, version: string) =>
-  `https://github.com/${repo}/releases/download/${version}/${id}-${version}.zip`;
+  `https://github.com/${repo}/releases/download/${version}/${id}-${version}.json`;
 
 /** Compare `x.y.z` versions, newest first. */
 const newestFirst = (a: string, b: string) => {
@@ -403,6 +403,12 @@ export function catalogReview(
         check.push({ id, version: version.version, hash: version.hash, url });
       }
     }
+    // A plugin the built catalog left out, every version pulled, that it lists again.
+    const listed = (sources: CatalogSources, versions: readonly CatalogVersion[]) =>
+      versions.some(({ hash }) => shown(sources, id, hash));
+    if (was && !listed(old, was.versions) && listed(after, plugin.versions)) {
+      review.push(`${id} is listed again.`);
+    }
     const kept = new Set(plugin.versions.map(({ hash }) => hash));
     if (was?.versions.some(({ hash }) => !kept.has(hash))) review.push(`${id} loses a version.`);
   }
@@ -415,7 +421,7 @@ export function catalogReview(
   return { review, check };
 }
 
-/** A version's zip or files can't be taken; the message says why. */
+/** A version's bundle or files can't be taken; the message says why. */
 export class CatalogFilesError extends Error {
   constructor(message: string) {
     super(message);
@@ -427,16 +433,6 @@ const OVER_SIZE = `It holds over ${MAX_VERSION_BYTES / (1024 * 1024)} MB.`;
 const OVER_COUNT = `It holds over ${MAX_VERSION_FILES} files.`;
 const BAD_PATH = (path: string) => `${path} isn’t a path a library plugin can have.`;
 const isPath = (path: string) => PluginFile.max(200).safeParse(path).success;
-
-const joined = (chunks: readonly Uint8Array[]) => {
-  const all = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.length;
-  }
-  return all;
-};
 
 /**
  * Whether `files` can be a library version: at most 500 files and 10 MB,
@@ -455,179 +451,84 @@ function checkFileSet(files: ReadonlyMap<string, Uint8Array>) {
   if (folder !== undefined) throw new CatalogFilesError(`${folder} is a file and a folder.`);
 }
 
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-const crc32 = (bytes: Uint8Array) => {
-  let crc = 0xffffffff;
-  for (const byte of bytes) crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-};
-
-/** The most entries a version's zip may list, folders included. */
-const MAX_ZIP_ENTRIES = 2 * MAX_VERSION_FILES;
-/** A Unix file's type, in the high half of a zip entry's external attributes. */
-const UNIX_TYPE = 0xf000;
-const UNIX_FILE = 0x8000;
-const UNIX_FOLDER = 0x4000;
-
-type ZipEntry = {
-  name: string;
-  method: number;
-  crc: number;
-  compressed: number;
-  size: number;
-  offset: number;
-};
+/** A version's bundle's format: the release asset holding its files. */
+export const BUNDLE_FORMAT = 1;
 
 /**
- * A version's files from its zip, within the library's limits
- * (`checkFileSet`). It is read from its central directory, which must be
- * whole and end the file: every entry's type, sizes and place come from
- * there, and each one's local header must agree. Folders are left out;
- * links and other special files, encrypted, ZIP64 and multi-part zips,
- * and methods but stored and deflated are refused. The sizes it claims are
- * checked against the limits before anything is unpacked, and each entry
- * is unpacked into room for one byte more than it claims, so it never
- * holds more than the limit, and an entry that isn't the size or checksum
- * it claims is refused.
+ * The most a bundle may be, in bytes: 10 MB of files in base64url, with
+ * room for 500 paths and the JSON around them. Readers refuse a larger one
+ * before parsing it, and need download no more.
  */
-export function readCatalogZip(bytes: Uint8Array): Map<string, Uint8Array> {
+export const MAX_BUNDLE_BYTES =
+  Math.ceil((MAX_VERSION_BYTES * 4) / 3) + MAX_VERSION_FILES * 256 + 1024;
+
+/** `<id>-<version>.json`: a version's files, each its path and its bytes in base64url. */
+const Bundle = z.strictObject({
+  format: z.literal(BUNDLE_FORMAT),
+  files: z
+    .array(z.strictObject({ path: PluginFile.max(200), data: z.string() }))
+    .min(1)
+    .max(MAX_VERSION_FILES),
+});
+
+/**
+ * A version's files from its bundle (`catalogBundle`), within the library's
+ * limits (`checkFileSet`). Strict JSON in UTF-8: no member twice, no other
+ * property, each file's bytes in strict base64url and each path once. It
+ * holds plain bytes, nothing packed, so what it says is what it holds.
+ */
+export function readCatalogBundle(bytes: Uint8Array): Map<string, Uint8Array> {
   const fail = (message: string): never => {
     throw new CatalogFilesError(message);
   };
-  const notZip = () => fail('It isn’t a zip of a plugin’s files.');
-  const broken = (why: string) => fail(`The zip can’t be read: ${why}.`);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const u16 = (at: number) =>
-    at + 2 <= bytes.length ? view.getUint16(at, true) : broken('cut short');
-  const u32 = (at: number) =>
-    at + 4 <= bytes.length ? view.getUint32(at, true) : broken('cut short');
-  const ascii = (at: number, length: number) => {
-    if (at + length > bytes.length) broken('cut short');
-    const part = bytes.subarray(at, at + length);
-    // Every path a library plugin can have is ASCII.
-    return part.every((byte) => byte >= 0x20 && byte < 0x7f) ? String.fromCharCode(...part) : null;
-  };
-
-  // The end of central directory record, with nothing after it but its comment.
-  let end = -1;
-  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 0xffff); at -= 1) {
-    if (
-      view.getUint32(at, true) === 0x06054b50 &&
-      at + 22 + view.getUint16(at + 20, true) === bytes.length
-    ) {
-      end = at;
-      break;
-    }
+  if (bytes.length > MAX_BUNDLE_BYTES) fail(OVER_SIZE);
+  let text = '';
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    fail('It isn’t UTF-8 text.');
   }
-  if (end < 0) notZip();
-  const listed = u16(end + 10);
-  const directorySize = u32(end + 12);
-  const directoryAt = u32(end + 16);
-  if (u16(end + 4) !== 0 || u16(end + 6) !== 0 || u16(end + 8) !== listed) {
-    broken('it is in parts');
+  let parsed: ReturnType<typeof parseJsonText> = { value: undefined, defects: [] };
+  try {
+    parsed = parseJsonText(text);
+  } catch {
+    fail('It isn’t JSON.');
   }
-  if (listed === 0xffff || directorySize === 0xffffffff || directoryAt === 0xffffffff) {
-    broken('ZIP64 isn’t taken');
+  if (parsed.defects.length > 0) fail('It isn’t strict JSON: a member is named twice.');
+  const bundle = Bundle.safeParse(parsed.value);
+  if (!bundle.success) {
+    const path = bundle.error.issues[0]?.path ?? [];
+    const file = path[0] === 'files' && typeof path[1] === 'number' ? path[1] : null;
+    return fail(
+      file === null
+        ? `It isn’t a plugin bundle: ${issueText(bundle.error)}`
+        : `File ${file + 1} isn’t one a library plugin can have: ${issueText(bundle.error)}`,
+    );
   }
-  if (listed > MAX_ZIP_ENTRIES) fail(OVER_COUNT);
-  if (directoryAt + directorySize !== end) broken('its directory isn’t where it says');
-
-  const entries: ZipEntry[] = [];
-  const names = new Set<string>();
-  let count = 0;
-  let claimed = 0;
-  let at = directoryAt;
-  for (let i = 0; i < listed; i += 1) {
-    if (u32(at) !== 0x02014b50) broken('its directory is damaged');
-    const host = u16(at + 4) >> 8;
-    const flags = u16(at + 8);
-    const method = u16(at + 10);
-    const entry = {
-      method,
-      crc: u32(at + 16),
-      compressed: u32(at + 20),
-      size: u32(at + 24),
-      offset: u32(at + 42),
-    };
-    const nameLength = u16(at + 28);
-    const name =
-      ascii(at + 46, nameLength) ?? fail('A file’s name isn’t one a library plugin can have.');
-    const mode = u32(at + 38) >>> 16;
-    at += 46 + nameLength + u16(at + 30) + u16(at + 32);
-    if (at > end) broken('its directory is damaged');
-    if (names.has(name)) fail(`${name} is in it twice.`);
-    names.add(name);
-    if (flags & 1) fail(`${name} is encrypted.`);
-    const type = host === 3 ? mode & UNIX_TYPE : 0;
-    if (name.endsWith('/')) {
-      if ((type !== 0 && type !== UNIX_FOLDER) || entry.size !== 0)
-        broken(`${name} isn’t a folder`);
-      continue;
-    }
-    if (type !== 0 && type !== UNIX_FILE) fail(`${name} is a link or special file, not a file.`);
-    if (method !== 0 && method !== 8) fail(`${name} is packed in a way this app doesn’t read.`);
-    if (method === 0 && entry.compressed !== entry.size) broken(`${name} isn’t the size it says`);
-    if (!isPath(name)) fail(BAD_PATH(name));
-    count += 1;
-    claimed += entry.size;
-    if (count > MAX_VERSION_FILES) fail(OVER_COUNT);
-    if (claimed > MAX_VERSION_BYTES) fail(OVER_SIZE);
-    entries.push({ name, ...entry });
-  }
-  if (at !== end) broken('its directory isn’t the size it says');
-
-  // Each entry's data, from its local header, ending before the next entry starts.
-  const placed = [...entries].sort((x, y) => x.offset - y.offset);
   const files = new Map<string, Uint8Array>();
-  for (const [i, entry] of placed.entries()) {
-    const { name, offset } = entry;
-    if (u32(offset) !== 0x04034b50) broken(`${name} isn’t where its directory says`);
-    if (u16(offset + 8) !== entry.method || ascii(offset + 30, u16(offset + 26)) !== name) {
-      broken(`${name}’s header doesn’t match its directory`);
+  for (const { path, data } of bundle.data.files) {
+    if (files.has(path)) fail(`${path} is in it twice.`);
+    let contents: Uint8Array = new Uint8Array(0);
+    try {
+      contents = fromBase64(data);
+    } catch {
+      fail(`${path}’s data isn’t base64url.`);
     }
-    const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
-    const stop = start + entry.compressed;
-    if (stop > (placed[i + 1]?.offset ?? directoryAt))
-      broken(`${name} overlaps what comes after it`);
-    const data = bytes.subarray(start, stop);
-    let file: Uint8Array;
-    if (entry.method === 0) file = data.slice();
-    else {
-      try {
-        file = inflateSync(data, { out: new Uint8Array(entry.size + 1) });
-      } catch (cause) {
-        return broken(`${name}: ${String(cause)}`);
-      }
-    }
-    if (file.length !== entry.size)
-      fail(`${name} isn’t the size the zip says, ${entry.size} bytes.`);
-    if (crc32(file) !== entry.crc) broken(`${name} is damaged`);
-    files.set(name, file);
+    if (toBase64(contents) !== data) fail(`${path}’s data isn’t strict base64url.`);
+    files.set(path, contents);
   }
-  if (files.size === 0) notZip();
   checkFileSet(files);
   return files;
 }
 
-/** A version's files as the zip a release attaches (`readCatalogZip` reads it back). */
-export function catalogZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
-  const chunks: Uint8Array[] = [];
-  const zip = new Zip((error, chunk) => {
-    if (error) throw error;
-    chunks.push(chunk);
-  });
-  for (const path of [...files.keys()].sort()) {
-    const entry = new ZipDeflate(path, { level: 9 });
-    zip.add(entry);
-    entry.push(files.get(path) ?? new Uint8Array(0), true);
-  }
-  zip.end();
-  return joined(chunks);
+/** A version's files as the bundle a release attaches (`readCatalogBundle` reads it back). */
+export function catalogBundle(files: ReadonlyMap<string, Uint8Array>): string {
+  const sorted = [...files.keys()].sort();
+  const entries = sorted.map((path) => ({
+    path,
+    data: toBase64(files.get(path) ?? new Uint8Array(0)),
+  }));
+  return `${JSON.stringify({ format: BUNDLE_FORMAT, files: entries })}\n`;
 }
 
 /**
