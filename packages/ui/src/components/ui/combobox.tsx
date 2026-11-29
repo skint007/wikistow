@@ -63,8 +63,8 @@ function placeFor(
       top = Math.max(top, rect.top);
       bottom = Math.min(bottom, rect.bottom);
     }
-    // Boxes around a fixed one, or a modal dialog, don't clip what's in it.
-    if (style.position === 'fixed' || box.matches(':modal')) break;
+    // Boxes around a fixed one, as a modal dialog is, don't clip what's in it.
+    if (style.position === 'fixed') break;
   }
   const field = anchor.getBoundingClientRect();
   for (const bar of document.querySelectorAll(BARS)) {
@@ -195,7 +195,9 @@ export function Combobox({
     const first = list.firstElementChild as HTMLElement | null;
     const reached = active >= 0 ? document.getElementById(optionId(active)) : null;
     const row = Math.max(first?.offsetHeight ?? 0, reached?.offsetHeight ?? 0);
-    if (!place.tight && place.room < chrome.current + row * 1.5) {
+    // A row and a half, or the one row there is.
+    const rows = Math.min(list.children.length, 1.5);
+    if (!place.tight && place.room < chrome.current + row * rows) {
       // Unless it was placed again meanwhile.
       setPlace((was) => (was === place ? { ...place, tight: true } : was));
     }
