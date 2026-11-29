@@ -6,6 +6,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ### Changes
 
+#### CLI
+
+- Commands for a plugin's author and the public plugin catalog (#780), which need no enrolling: `plugin key` makes your plugin signing key, kept in the CLI's directory, and shows its public key; `plugin pack FOLDER` turns a built plugin's folder, such as the workshop's Export…, into the bundle a release attaches, with its signed entry for the catalog; `plugin sign ID HASH` signs a version again after a new key; and `plugin catalog DIR` checks the catalog as its CI will, with `--base` to say what needs a maintainer and `--download` to check each new version's files. (#783)
+
 #### Development
 
 - The plugin catalog's format (#780, `wikistow/protocol.md` section 19): `authors/<login>.json`, `plugins/<id>.json` and `removed.json` in a Git repository, built into one `catalog.json`; authors sign each version's hash (`plugin-catalog-version/v1`); a change that only adds versions needs no person; and a version's files come as a JSON bundle on its release, read within the library's limits and checked against its entry (`@wikistow/client/plugin-catalog`). (#782)

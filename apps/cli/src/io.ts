@@ -129,7 +129,17 @@ export class Printer {
     this.note(`${PROGRAM}: ${failure.message}${reason} [${this.foreign(failure.code)}]`);
     if (failure.detail) {
       for (const [name, value] of Object.entries(failure.detail)) {
-        this.note(`  ${name}: ${this.foreign(String(value))}`);
+        if (!Array.isArray(value)) {
+          this.note(`  ${name}: ${this.foreign(String(value))}`);
+          continue;
+        }
+        // A list, such as a catalog's problems, one item to a line.
+        this.note(`  ${name}:${value.length === 0 ? ' none' : ''}`);
+        for (const item of value as unknown[]) {
+          this.note(
+            `    - ${this.foreign(typeof item === 'string' ? item : JSON.stringify(item))}`,
+          );
+        }
       }
     }
   }

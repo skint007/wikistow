@@ -37,6 +37,9 @@ importers:
       '@wikistow/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@wikistow/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
       zod:
         specifier: ^4.6.5
         version: 4.6.7

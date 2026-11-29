@@ -50,7 +50,8 @@ type Value = string | number | boolean | undefined;
 /**
  * The commands an agent works with. Left out: enrolling and the secret
  * store, which are the person's, `skill`, which these tools' instructions
- * stand in for, and import and export, which read or write whole folders.
+ * stand in for, import and export, which read or write whole folders, and
+ * the plugin commands, which sign with the person's own key.
  */
 const TOOLS: readonly Tool[] = [
   { command: 'agent status', reads: true, input: {} },

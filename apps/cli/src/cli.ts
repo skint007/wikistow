@@ -33,6 +33,7 @@ import { copyNode } from './commands/copy.ts';
 import { exportMarkdown } from './commands/export.ts';
 import { importNotes } from './commands/import.ts';
 import { moveNode, renameFolder } from './commands/move.ts';
+import { pluginCatalog, pluginKey, pluginPack, pluginSign } from './commands/plugin.ts';
 import { serveMcp } from './mcp.ts';
 import { search } from './commands/search.ts';
 import { classify, CliError, EXIT, type ExitStatus } from './exit.ts';
@@ -158,6 +159,13 @@ const COMMANDS = {
   'page download-attachment': {
     options: { draft: { type: 'boolean' }, revision: { type: 'string' }, out: { type: 'string' } },
     positionals: 2,
+  },
+  'plugin key': { options: { name: { type: 'string' } }, positionals: 0 },
+  'plugin pack': { options: { out: { type: 'string' } }, positionals: 1 },
+  'plugin sign': { options: {}, positionals: 2 },
+  'plugin catalog': {
+    options: { base: { type: 'string' }, download: { type: 'boolean' }, out: { type: 'string' } },
+    positionals: 1,
   },
 } as const satisfies Record<string, { options: Options; positionals: number }>;
 
@@ -739,6 +747,26 @@ async function dispatch(io: Io, out: Printer, command: Parsed, deps: Deps) {
         deps,
       );
     }
+    case 'plugin key':
+      return pluginKey(io, out, { name: optional(values, 'name') });
+    case 'plugin pack':
+      return pluginPack(io, out, { folder: first, outDir: optional(values, 'out') ?? '.' });
+    case 'plugin sign': {
+      const [, second = ''] = positionals;
+      return pluginSign(io, out, { id: first, hash: second });
+    }
+    case 'plugin catalog':
+      return pluginCatalog(
+        io,
+        out,
+        {
+          dir: first,
+          base: optional(values, 'base'),
+          download: values.download === true,
+          outFile: optional(values, 'out'),
+        },
+        deps.fetchFiles,
+      );
     case 'page history':
       return pageHistory(io, out, { ...content, pageId: id(PageId, first, 'page') }, deps);
     case 'page links':

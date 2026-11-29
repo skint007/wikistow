@@ -118,6 +118,13 @@ Commands:
   page comment PAGE_ID --text TEXT --for readers|editors [--reply-to COMMENT_ID]
   page download-attachment PAGE_ID ATTACHMENT_ID --out PATH|- [--draft] [--revision REVISION_ID]
 
+For a plugin's author, and the plugin catalog (no enrolling needed):
+  plugin key [--name NAME]        make or show your plugin signing key
+  plugin pack FOLDER [--out DIR]  a built plugin as a signed catalog version
+  plugin sign PLUGIN_ID HASH      sign a version again, after a new key
+  plugin catalog DIR [--base DIR [--download]] [--out FILE]
+                                  check the catalog, as its CI does
+
 The usual loop, with --json:
   spaces list                         space IDs, and the folder IDs shared with this agent
   tree --space S                      page IDs, each with its draftHead and publishedHead
@@ -849,5 +856,78 @@ A comment takes no --idempotency-key. If no answer came back, the CLI
 sends it again itself; if none comes then, "outcomeUnknown" is true, and
 the comment may have been made: check page comments before running it
 again, which could add it twice.
+`,
+  'plugin key': `Usage: ${PROGRAM} plugin key [--name NAME]
+
+Make your plugin signing key, if you have none, and show its public key.
+The public plugin catalog lists each author's public key, and takes a
+version of your plugin only if you signed it with your key, so whoever
+takes over your GitHub account can't publish one.
+
+The key is kept in ${DIR}${SEP}plugin-author-key.json, open to you alone${WINDOWS ? '' : ' (mode 600)'},
+and never leaves this computer. It is made all at once, so two runs make
+one key; that needs a drive with hard links, as any but FAT, exFAT and
+some network drives has. It is never replaced: to change keys,
+move the file away, run this again, and sign every version you list again
+(plugin sign). Keep a copy somewhere safe.
+
+It prints what goes in authors/<your GitHub login, in lowercase>.json in
+the catalog, with NAME as the name the app shows (up to 80 characters).
+With --json:
+  {"made":true,"file":"...","key":"...","author":{"name":"...","key":"..."}}
+`,
+  'plugin pack': `Usage: ${PROGRAM} plugin pack FOLDER [--out DIR]
+
+Make a version of your plugin for the public plugin catalog from FOLDER, a
+built plugin's folder, such as one the desktop app's workshop Export…
+wrote: wikistow-plugin.json at its top, and every file the plugin needs.
+Its version must be x.y.z, such as 1.0.0. Every file in FOLDER is part of
+the version, source/ included; links and special files are refused.
+
+It checks the folder as the catalog and servers will, writes
+<id>-<version>.json in DIR (the current folder if left out), never over a
+file that is there, and prints the entry to add to "versions" in
+plugins/<id>.json in the catalog, signed with your key (plugin key):
+  {"version":"1.0.0","hash":"...","signature":"..."}
+Then make a release tagged <version> in your plugin's GitHub repository,
+attach <id>-<version>.json to it, and open a pull request to the catalog.
+With --json:
+  {"id":"...","file":"...","entry":{"version":"...","hash":"...","signature":"..."}}
+`,
+  'plugin sign': `Usage: ${PROGRAM} plugin sign PLUGIN_ID HASH
+
+Print your signature over version HASH (64 lowercase hex digits, as plugins/<id>.json
+lists it) of PLUGIN_ID, made with your key (plugin key). After a new key,
+sign every version you list again with it and put each signature in place
+of the old one: a maintainer reviews the key change.
+With --json: {"id":"...","hash":"...","signature":"..."}
+`,
+  'plugin catalog': `Usage: ${PROGRAM} plugin catalog DIR [--base DIR [--download]] [--out FILE]
+
+Check the plugin catalog's repository at DIR as its CI does: authors/,
+plugins/ and removed.json, every file's shape and every signature. It
+fails with exit 1 and names each problem.
+
+--base DIR    the repository before the change, such as its main branch:
+              say what in the change needs a maintainer (a new author or
+              plugin, a key change, anything but new versions of listed
+              plugins), and which versions servers would newly download
+--download    with --base, download each of those from its release and
+              check it: within the library's limits, of its ID and
+              version, and hashing to its hash. Each download has a
+              minute, and all of them 10 minutes; one that fails, or
+              isn't reached in time, exits 1
+--out FILE    write the catalog.json servers read, never over a file,
+              and only once everything asked for passed
+
+Only plain files are read: authors/ and plugins/ hold <name>.json files,
+at most 1 MB each, and the whole catalog at most 64 MB and 20,000 files.
+
+A change that needs a maintainer doesn't fail: review lists why.
+With --json:
+  {"plugins":N,"authors":N,"review":["..."],"check":[{"id":"...",
+   "version":"...","hash":"...","url":"..."}],"failures":[],"out":"..."}
+A failure's error holds "problems", every one found, or the result with its
+"failures".
 `,
 } as const satisfies Record<CommandName, string>;
