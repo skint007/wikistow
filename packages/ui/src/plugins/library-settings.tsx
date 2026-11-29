@@ -69,6 +69,8 @@ type Removal = {
   version: LibraryVersion | null;
   /** From the public plugin catalog: removed from this server only. */
   catalog: boolean;
+  /** The removal attempt that opened it (`confirmRemoval`). */
+  attempt: number;
 };
 
 /** A library plugin from the public plugin catalog: its author and repository. */
@@ -120,7 +122,8 @@ export function Library({
   const [request, setRequest] = useState<LibraryRequest | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const removalAttempt = useRef(0);
-  const removalChecking = useRef(false);
+  /** The removal attempt under way, from its check to its confirmation's end, or null. */
+  const removalOwner = useRef<number | null>(null);
   const [upload, setUpload] = useState<PluginUpload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -150,33 +153,54 @@ export function Library({
    * taken from the catalog again, and a cached answer may predate it.
    */
   const confirmRemoval = async (plugin: LibraryPlugin, version: LibraryVersion | null) => {
-    // One check at a time: a click while one is out is left unanswered, so
-    // no answer can arrive for a plugin other than the one clicked last.
-    if (removalChecking.current) return;
-    removalChecking.current = true;
+    // One removal at a time, from its check to its confirmation's end: a
+    // click meanwhile isn't taken, so the confirmation shown is always for
+    // the plugin it was opened for.
+    if (removalOwner.current !== null) return;
+    // Leaving the tab or the page moves this on, and the answer is dropped.
+    const attempt = ++removalAttempt.current;
+    removalOwner.current = attempt;
+    /** Let the next removal start, if this one still holds the way. */
+    const release = () => {
+      if (removalOwner.current === attempt) removalOwner.current = null;
+    };
     setError(null);
     setNotice(null);
-    // Leaving the tab or the page, or closing the dialog, moves this on,
-    // and the answer is dropped.
-    const attempt = ++removalAttempt.current;
     try {
       // A request of its own: one already on its way may predate the import.
       const fresh = await readCatalogInfo();
-      if (attempt !== removalAttempt.current) return;
+      if (attempt !== removalAttempt.current) {
+        // Moved on from: nothing opens, and another may start.
+        release();
+        return;
+      }
       queryClient.setQueryData(catalogQuery.queryKey, fresh);
-      setRemoval({ plugin, version, catalog: fresh.plugins.some((each) => each.id === plugin.id) });
+      // Held until this confirmation is dismissed or its removal finishes.
+      setRemoval({
+        plugin,
+        version,
+        catalog: fresh.plugins.some((each) => each.id === plugin.id),
+        attempt,
+      });
     } catch {
+      release();
       if (attempt !== removalAttempt.current) return;
       setError(
         'This server couldn’t say whether it comes from the public plugin catalog, so nothing was removed. Try again.',
       );
-    } finally {
-      removalChecking.current = false;
     }
   };
-  // A check pending as the tab changes or the page goes is dropped.
+  /** The confirmation `closed` is over: the next removal may start. */
+  const removalOver = (closed: Removal) => {
+    if (removalOwner.current === closed.attempt) removalOwner.current = null;
+    setRemoval((open) => (open === closed ? null : open));
+  };
+  // A check pending as the tab changes or the page goes is dropped, and a
+  // confirmation queued for the Library tab never shows on another.
   useEffect(() => {
     removalAttempt.current += 1;
+    removalOwner.current = null;
+    setRemoval(null);
     return () => {
       removalAttempt.current += 1;
     };
@@ -429,14 +453,11 @@ export function Library({
         }
       />
       <RemoveFromLibrary
-        removal={removal}
-        onCancel={(closed) => {
-          // Dismissed: a check still out is dropped too.
-          removalAttempt.current += 1;
-          setRemoval((open) => (open === closed ? null : open));
-        }}
+        // The Library tab's alone.
+        removal={tab === 'installed' ? null : removal}
+        onCancel={removalOver}
         // Only the confirmation whose removal finished closes, not a newer one.
-        onDone={(closed) => setRemoval((open) => (open === closed ? null : open))}
+        onDone={removalOver}
         onRemove={({ plugin, version }) =>
           act(async () => {
             const params = { pluginId: plugin.id };
