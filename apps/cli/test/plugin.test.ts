@@ -1,6 +1,6 @@
 import { readCatalogBundle, verifyCatalogVersion } from '@wikistow/client/plugin-catalog';
 import { pluginHash } from '@wikistow/plugin-sdk/files';
-import { chmod, mkdir, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
@@ -307,6 +307,7 @@ describe('plugin catalog', () => {
     expect(problems.at(-1)).toBe(
       'The catalog is over its limits, 20000 files and 64 MB: the rest wasn’t read.',
     );
+    await rm(dir, { recursive: true, force: true });
   }, 60_000);
 
   it('checks every new version, writing catalog.json only when all pass', async () => {

@@ -98,7 +98,7 @@ export function pluginKey(io: Io, out: Printer, { name }: { name: string | null 
   if (!key) {
     const pair = makeAuthorKey();
     const bytes = new TextEncoder().encode(`${JSON.stringify({ format: 1, ...pair }, null, 2)}\n`);
-    made = publishNew(path, bytes, 0o600) === 'made';
+    made = publishNew(path, bytes, 0o600, { inPlace: false }) === 'made';
     key = made ? { ...pair, path } : requireAuthorKey(io);
   }
   const author = { name: name?.trim() ?? 'Your name', key: key.key };
@@ -213,17 +213,26 @@ function syncDir(dir: string) {
  * Put `bytes` at `path` whole, or not at all, and never over a file there:
  * written to a new file beside it, flushed, then linked into place, which
  * fails if something took the name first. Where the file system has no
- * hard links (FAT, exFAT, some network drives), it is made in place,
- * still never over a file, and removed if writing it fails. A write that
- * fails leaves nothing behind, so running again works.
+ * hard links (FAT, exFAT, some network drives), it is made in place if
+ * `inPlace`, still never over a file, and removed if writing it fails;
+ * a signing key isn't, since another run could read it half written. A
+ * write that fails leaves nothing behind, so running again works.
  */
-function publishNew(path: string, bytes: Uint8Array, mode: number): 'made' | 'there' {
+function publishNew(
+  path: string,
+  bytes: Uint8Array,
+  mode: number,
+  { inPlace }: { inPlace: boolean },
+): 'made' | 'there' {
   const dir = dirname(path);
   const temporary = join(dir, `.wikistow-${randomBytes(6).toString('hex')}.tmp`);
   const failed = (cause: unknown) => new CliError('failed', `Can’t write ${path}`, { cause });
   let linked: 'made' | 'there' | 'no-links';
+  // Removed after only if this run made it: a name another file had is left alone.
+  let made = false;
   try {
     const fd = openSync(temporary, 'wx', mode);
+    made = true;
     try {
       writeAll(fd, bytes);
     } finally {
@@ -235,14 +244,20 @@ function publishNew(path: string, bytes: Uint8Array, mode: number): 'made' | 'th
     } catch (cause) {
       const code = (cause as NodeJS.ErrnoException).code ?? '';
       if (code === 'EEXIST') linked = 'there';
-      else if (NO_LINKS.has(code)) linked = 'no-links';
-      else throw failed(cause);
+      else if (NO_LINKS.has(code) && inPlace) linked = 'no-links';
+      else if (NO_LINKS.has(code)) {
+        throw new CliError(
+          'failed',
+          `${dir} is on a drive without hard links, which a signing key needs to be made safely`,
+          { cause },
+        );
+      } else throw failed(cause);
     }
   } catch (error) {
     throw error instanceof CliError ? error : failed(error);
   } finally {
     try {
-      rmSync(temporary, { force: true });
+      if (made) rmSync(temporary, { force: true });
     } catch {
       // A leftover hidden .tmp file is harmless; what was published stands.
     }
@@ -272,7 +287,7 @@ function publishNew(path: string, bytes: Uint8Array, mode: number): 'made' | 'th
 
 /** Write a new file, refusing to write over one that is there. */
 function writeNew(path: string, text: string) {
-  if (publishNew(path, new TextEncoder().encode(text), 0o644) === 'there') {
+  if (publishNew(path, new TextEncoder().encode(text), 0o644, { inPlace: true }) === 'there') {
     throw new CliError('usage', `${path} is there already; nothing was written`);
   }
 }

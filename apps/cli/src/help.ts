@@ -865,7 +865,9 @@ version of your plugin only if you signed it with your key, so whoever
 takes over your GitHub account can't publish one.
 
 The key is kept in ${DIR}${SEP}plugin-author-key.json, open to you alone${WINDOWS ? '' : ' (mode 600)'},
-and never leaves this computer. It is never replaced: to change keys,
+and never leaves this computer. It is made all at once, so two runs make
+one key; that needs a drive with hard links, as any but FAT, exFAT and
+some network drives has. It is never replaced: to change keys,
 move the file away, run this again, and sign every version you list again
 (plugin sign). Keep a copy somewhere safe.
 
