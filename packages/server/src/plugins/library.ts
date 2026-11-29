@@ -7,6 +7,7 @@ import type { Database } from '../db/client.ts';
 import { plugins, pluginVersions, users } from '../db/schema/index.ts';
 import { skipCatalogPlugin } from './catalog.ts';
 import type { PluginStore } from './store.ts';
+import { deleteUnlistedVersion, lockPluginHash } from './versions.ts';
 
 /*
  * The plugin library (ADR 0002). Any person may upload a built plugin; the
@@ -110,8 +111,10 @@ export async function uploadPlugin(
     return { pluginId: manifest.id, version: versionOut(stored) };
   }
 
-  await store.put(hash, byPath);
   const version = await db.transaction(async (tx) => {
+    // The files go in with the row, under the hash's lock (`lockPluginHash`).
+    await lockPluginHash(tx, hash);
+    await store.put(hash, byPath);
     await tx
       .insert(plugins)
       .values({ id: manifest.id, ownerId: accountId, visibility })
@@ -287,7 +290,7 @@ export async function removePlugin(
       throw new ContentError('not-found', 'No such version');
     return gone.map((row) => row.hash);
   });
-  for (const gone of removed) await store.delete(gone);
+  for (const gone of removed) await deleteUnlistedVersion(db, store, gone);
 }
 
 /** A version's file, if `pluginId` has that version and the version that file. */
@@ -317,13 +320,8 @@ export async function sweepPlugins(
   let removed = 0;
   for await (const { hash, writtenAt } of store.list()) {
     if (writtenAt >= cutoff) continue;
-    const [listed] = await db
-      .select({ hash: pluginVersions.hash })
-      .from(pluginVersions)
-      .where(eq(pluginVersions.hash, hash));
-    if (listed) continue;
-    await store.delete(hash);
-    removed++;
+    // Checked again under the hash's lock: an upload or import may be adopting it.
+    if (await deleteUnlistedVersion(db, store, hash, { writtenBefore: cutoff })) removed++;
   }
   await store.clearStaging(graceMs);
   return removed;

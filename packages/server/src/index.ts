@@ -30,6 +30,7 @@ export * from './plugins/drafts.ts';
 export * from './plugins/proposals.ts';
 export * from './plugins/library.ts';
 export * from './plugins/store.ts';
+export * from './plugins/versions.ts';
 export * from './content/pages.ts';
 export * from './content/imports.ts';
 export * from './content/trash.ts';

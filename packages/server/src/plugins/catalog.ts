@@ -7,11 +7,12 @@ import {
   verifyCatalogVersion,
   type CatalogPlugin,
 } from '@wikistow/client/plugin-catalog';
-import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from '../db/client.ts';
 import { pluginCatalog, pluginCatalogSkips, plugins, pluginVersions } from '../db/schema/index.ts';
 import type { PluginStore } from './store.ts';
+import { deleteUnlistedVersion, storeVersion } from './versions.ts';
 
 /*
  * Following the public plugin catalog (#780, protocol section 19): each
@@ -124,15 +125,59 @@ export function checkCatalog(json: unknown): Catalog {
 }
 
 /** Remove `hashes` of catalog plugins from the library: their rows, then their files. */
-async function removeVersions(db: Database, store: PluginStore, hashes: readonly string[]) {
+async function removeVersions(
+  db: Database,
+  store: PluginStore,
+  token: string,
+  hashes: readonly string[],
+) {
   if (hashes.length === 0) return 0;
-  const gone = await db
-    .delete(pluginVersions)
-    .where(inArray(pluginVersions.hash, [...hashes]))
-    .returning({ hash: pluginVersions.hash });
-  for (const { hash } of gone) await store.delete(hash);
+  const gone = await db.transaction(async (tx) => {
+    await holdLease(tx, token);
+    return tx
+      .delete(pluginVersions)
+      .where(inArray(pluginVersions.hash, [...hashes]))
+      .returning({ hash: pluginVersions.hash });
+  });
+  // After the delete commits, each under its hash's lock: another run or an
+  // upload may have named the same files since.
+  for (const { hash } of gone) await deleteUnlistedVersion(db, store, hash);
   return gone.length;
 }
+
+/** A run whose lease another run took; it stops, having changed only what it held the lease for. */
+class LeaseLost extends Error {
+  constructor() {
+    super('Another run took over following the catalog');
+    this.name = 'LeaseLost';
+  }
+}
+
+/**
+ * Check, in `tx`, that run `token` still holds the lease, and keep it
+ * from being taken until `tx` ends: every write a run makes does this
+ * first, so a run that outlived its lease changes nothing more.
+ */
+async function holdLease(tx: Pick<Database, 'select'>, token: string) {
+  const [held] = await tx
+    .select({ id: pluginCatalog.id })
+    .from(pluginCatalog)
+    .where(
+      and(
+        eq(pluginCatalog.id, 1),
+        eq(pluginCatalog.leaseToken, token),
+        gt(pluginCatalog.leaseUntil, sql`now()`),
+      ),
+    )
+    .for('share');
+  if (!held) throw new LeaseLost();
+}
+
+/** `items` in groups of at most `size`, for statements with fewer binds than Postgres's limit. */
+const chunks = <T>(items: readonly T[], size = 1000) =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
+    items.slice(i * size, (i + 1) * size),
+  );
 
 /** How long a run may hold the catalog: its time, with room to save. */
 const LEASE_MS = RUN_MS + 5 * 60_000;
@@ -181,7 +226,7 @@ export async function followCatalog(
     .returning({ id: pluginCatalog.id });
   if (!claimed) return { ...counts, busy: 1 };
   try {
-    await followOnce(db, store, url, fetch, counts);
+    await followOnce(db, store, url, fetch, token, counts);
   } finally {
     await db
       .update(pluginCatalog)
@@ -196,6 +241,7 @@ async function followOnce(
   store: PluginStore,
   url: string,
   fetch: CatalogFetch,
+  token: string,
   counts: Record<'imported' | 'pulled' | 'failed' | 'waiting' | 'conflicts', number>,
 ) {
   const started = performance.now();
@@ -224,46 +270,63 @@ async function followOnce(
     ]),
   ];
   const listedAs = new Map(catalog.plugins.map((plugin) => [plugin.id, authorOf(plugin)]));
-  if (named.length > 0) {
-    await db
-      .insert(plugins)
-      .values(named.map((id) => ({ id, fromCatalog: true, authorName: listedAs.get(id) ?? null })))
-      .onConflictDoNothing();
-  }
-  const rows =
-    named.length === 0
-      ? []
-      : await db
+  const rows: { id: string; fromCatalog: boolean; authorName: string | null }[] = [];
+  for (const group of chunks(named)) {
+    rows.push(
+      ...(await db.transaction(async (tx) => {
+        await holdLease(tx, token);
+        await tx
+          .insert(plugins)
+          .values(
+            group.map((id) => ({ id, fromCatalog: true, authorName: listedAs.get(id) ?? null })),
+          )
+          .onConflictDoNothing();
+        return tx
           .select({
             id: plugins.id,
             fromCatalog: plugins.fromCatalog,
             authorName: plugins.authorName,
           })
           .from(plugins)
-          .where(inArray(plugins.id, named));
+          .where(inArray(plugins.id, group));
+      })),
+    );
+  }
   const ours = new Set(rows.filter((row) => row.fromCatalog).map((row) => row.id));
   counts.conflicts = rows.filter((row) => !row.fromCatalog).length;
   // The author's name as the catalog says it now; kept when it lists the plugin no more.
-  for (const row of rows) {
+  const renamed = rows.filter((row) => {
     const name = listedAs.get(row.id);
-    if (row.fromCatalog && name && name !== row.authorName) {
-      await db.update(plugins).set({ authorName: name }).where(eq(plugins.id, row.id));
-    }
+    return row.fromCatalog && name && name !== row.authorName;
+  });
+  if (renamed.length > 0) {
+    await db.transaction(async (tx) => {
+      await holdLease(tx, token);
+      for (const row of renamed) {
+        await tx
+          .update(plugins)
+          .set({ authorName: listedAs.get(row.id) ?? null })
+          .where(and(eq(plugins.id, row.id), eq(plugins.fromCatalog, true)));
+      }
+    });
   }
 
   // What it pulled, of catalog plugins only.
   const pulled = new Set(catalog.removed.plugins.map(({ id }) => id).filter((id) => ours.has(id)));
   const pulledVersions = new Set(catalog.removed.versions.map(({ id, hash }) => `${id} ${hash}`));
-  const held =
-    ours.size === 0
-      ? []
-      : await db
-          .select({ hash: pluginVersions.hash, pluginId: pluginVersions.pluginId })
-          .from(pluginVersions)
-          .where(inArray(pluginVersions.pluginId, [...ours]));
+  const held: { hash: string; pluginId: string }[] = [];
+  for (const group of chunks([...ours])) {
+    held.push(
+      ...(await db
+        .select({ hash: pluginVersions.hash, pluginId: pluginVersions.pluginId })
+        .from(pluginVersions)
+        .where(inArray(pluginVersions.pluginId, group))),
+    );
+  }
   counts.pulled = await removeVersions(
     db,
     store,
+    token,
     held
       .filter(
         ({ hash, pluginId }) => pulled.has(pluginId) || pulledVersions.has(`${pluginId} ${hash}`),
@@ -280,11 +343,17 @@ async function followOnce(
         .from(pluginVersions)
     ).map(({ hash, pluginId }) => [hash, pluginId]),
   );
+  // What an administrator removed here isn't downloaded; one removed while
+  // a version downloads is checked again as it is added.
+  const skips = await db.select().from(pluginCatalogSkips);
+  const skipped = (id: string, hash: string) =>
+    skips.some((skip) => skip.pluginId === id && (skip.hash === null || skip.hash === hash));
   const wanted: { plugin: CatalogPlugin; version: CatalogPlugin['versions'][number] }[] = [];
   for (const plugin of catalog.plugins) {
     if (!ours.has(plugin.id) || pulled.has(plugin.id)) continue;
     for (const version of plugin.versions) {
       if (pulledVersions.has(`${plugin.id} ${version.hash}`)) continue;
+      if (skipped(plugin.id, version.hash)) continue;
       const owner = have.get(version.hash);
       // Another plugin's version under this one's ID: a hash covers its
       // manifest, so it can only be a mistake. Left alone, and counted.
@@ -305,9 +374,10 @@ async function followOnce(
         await download(fetch, version.url, MAX_BUNDLE_BYTES, Math.min(FETCH_MS, left)),
       );
       const checked = await checkCatalogFiles(files, { id: plugin.id, ...version });
-      await store.put(version.hash, files);
       const size = [...files.values()].reduce((total, data) => total + data.length, 0);
-      const added = await db.transaction(async (tx) => {
+      // Its files and row together, under its hash's lock (`storeVersion`).
+      const added = await storeVersion(db, store, version.hash, files, async (tx) => {
+        await holdLease(tx, token);
         // Under the row an administrator's removal locks, so one made
         // while this downloaded is seen here, and wins.
         await tx
@@ -340,16 +410,20 @@ async function followOnce(
         return inserted.length > 0;
       });
       if (added) counts.imported += 1;
-    } catch {
+    } catch (error) {
+      if (error instanceof LeaseLost) throw error;
       // Tried again next run; files stored for it, the sweep removes.
       counts.failed += 1;
     }
   }
 
-  await db
-    .update(pluginCatalog)
-    .set({ url, catalog, fetchedAt: new Date() })
-    .where(eq(pluginCatalog.id, 1));
+  await db.transaction(async (tx) => {
+    await holdLease(tx, token);
+    await tx
+      .update(pluginCatalog)
+      .set({ url, catalog, fetchedAt: new Date() })
+      .where(eq(pluginCatalog.id, 1));
+  });
 }
 
 /**

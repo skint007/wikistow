@@ -18,6 +18,8 @@ export type PluginStore = {
   delete(hash: string): Promise<void>;
   /** Stored versions with when each was written, for the orphan sweep. */
   list(): AsyncIterable<{ hash: string; writtenAt: Date }>;
+  /** When a stored version was written, or null if none is stored. */
+  writtenAt(hash: string): Promise<Date | null>;
   /** Remove staged versions older than `olderThanMs`, left by interrupted uploads. */
   clearStaging(olderThanMs: number): Promise<void>;
 };
@@ -87,6 +89,14 @@ export function filePluginStore(dir: string): PluginStore {
     },
     async delete(hash) {
       await rm(folderFor(hash), { recursive: true, force: true });
+    },
+    async writtenAt(hash) {
+      try {
+        return (await stat(folderFor(hash))).mtime;
+      } catch (error) {
+        if (isMissing(error)) return null;
+        throw error;
+      }
     },
     async *list() {
       const names = await readdir(versions).catch((error: unknown) => {

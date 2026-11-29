@@ -233,26 +233,77 @@ describe('following the plugin catalog', () => {
     expect(rows).toEqual([]);
   });
 
+  /** A fetch that waits at `url` until `release`, saying when it got there. */
+  const pausedAt = (host: ReturnType<typeof catalogHost>, url: string) => {
+    let arrive!: () => void;
+    let release!: () => void;
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const fetch: CatalogFetch = async (at, init) => {
+      if (at === url) {
+        arrive();
+        await released;
+      }
+      return host.fetch(at, init);
+    };
+    const follow = () =>
+      followCatalog(t.db, filePluginStore(t.blobDir), { url: CATALOG_URL, fetch });
+    return { arrived, release, follow };
+  };
+
   it('runs one follow at a time, whichever server starts it', async () => {
     const host = catalogHost();
     await host.add('one-at-a-time', '1.0.0');
-    const [a, b] = await Promise.all([host.follow(), host.follow()]);
-    expect(a.busy + b.busy).toBe(1);
-    expect(a.imported + b.imported).toBe(1);
+    const paused = pausedAt(host, CATALOG_URL);
+    const first = paused.follow();
+    await paused.arrived;
+    expect(await host.follow()).toMatchObject({ busy: 1, imported: 0 });
+    paused.release();
+    expect(await first).toMatchObject({ busy: 0, imported: 1 });
     // The lease is given back: the next run follows.
     expect((await host.follow()).busy).toBe(0);
   });
 
+  it('stops a run that outlived its lease, once another run took it', async () => {
+    const host = catalogHost();
+    const { url } = await host.add('outlived', '1.0.0');
+    const paused = pausedAt(host, url);
+    const stale = paused.follow();
+    await paused.arrived;
+    // Its lease runs out, and another run takes over and follows.
+    await t.db.update(schema.pluginCatalog).set({ leaseUntil: new Date(Date.now() - 1000) });
+    const other = catalogHost();
+    expect(await other.follow()).toMatchObject({ busy: 0 });
+    paused.release();
+    await expect(stale).rejects.toThrow('Another run took over following the catalog');
+    expect((await list(ann)).map((p) => p.id)).not.toContain('outlived');
+  });
+
+  it('keeps an administrator’s removal made while a version downloads', async () => {
+    const host = catalogHost();
+    await host.add('removed-meanwhile', '1.0.0');
+    await host.follow();
+    const { url } = await host.add('removed-meanwhile', '2.0.0');
+    const paused = pausedAt(host, url);
+    const run = paused.follow();
+    await paused.arrived;
+    const res = await admin.browser.request('/api/plugins/removed-meanwhile', { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    paused.release();
+    expect(await run).toMatchObject({ imported: 0 });
+    expect((await list(ann)).map((p) => p.id)).not.toContain('removed-meanwhile');
+  });
+
   it('lists catalog versions by number, whatever order they arrived in', async () => {
     const host = catalogHost();
-    const old = await host.add('late-one', '1.0.0');
+    const old = await host.add('late-one', '2.0.0');
     host.served.set(old.url, 503);
-    await host.add('late-one', '2.0.0');
+    await host.add('late-one', '10.0.0');
     await host.follow();
-    host.served.set(old.url, text(catalogBundle(built('late-one', '1.0.0'))));
+    host.served.set(old.url, text(catalogBundle(built('late-one', '2.0.0'))));
     expect((await host.follow()).imported).toBe(1);
     const listed = (await list(ann)).find((p) => p.id === 'late-one');
-    expect(listed?.versions.map((v) => v.manifest.version)).toEqual(['2.0.0', '1.0.0']);
+    expect(listed?.versions.map((v) => v.manifest.version)).toEqual(['10.0.0', '2.0.0']);
   });
 
   it('keeps an author’s name once the catalog stops listing the plugin', async () => {
