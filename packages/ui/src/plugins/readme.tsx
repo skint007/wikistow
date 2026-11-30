@@ -96,7 +96,7 @@ export function Readme({ pluginId, version }: { pluginId: string; version: Libra
     );
   }
   return (
-    <div className="grid gap-2 text-sm break-words [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm wrap-anywhere [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
       <ReactMarkdown
         remarkPlugins={[[readTree, tree]]}
         urlTransform={defaultUrlTransform}

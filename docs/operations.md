@@ -86,7 +86,7 @@ The server follows the public plugin catalog ([skint007/wikistow-plugins](https:
 
 - Every plugin ID the catalog names is reserved: no member can upload one. An ID the server's own library already had before the catalog listed it stays the member's, and the catalog's plugin of that ID isn't followed here; the log counts it as a conflict.
 - A version is removed only when the catalog pulls it, never because the catalog stops listing it.
-- An administrator can remove a catalog plugin or version from Settings → Plugins, as any library plugin. It stays removed here: following the catalog doesn't bring it back.
+- An administrator can remove a catalog plugin or version from Settings → Catalog: open the plugin, then **Remove from this server**, or **Remove version** under its versions. It stays removed here: following the catalog doesn't bring it back.
 
 Each run logs `plugin-catalog` with `busy` 1 when another run was following, or what it `imported`, `pulled`, which versions `failed` their download or check (tried again next run), are `waiting` for a later run, and the `conflicts`; a catalog that can't be read logs `plugin-catalog-failed`.
 
