@@ -154,6 +154,64 @@ describe('fetchWithin', () => {
     expect(gone).not.toHaveBeenCalled();
   });
 
+  it('tells of a write whose answer is cut off, though it keeps no deadline', async () => {
+    const gone = vi.fn();
+    const answered = vi.fn();
+    const send = async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes('{"ok":'));
+          controller.error(new TypeError('The connection was lost'));
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'application/json' } });
+    };
+    const response = await fetchWithin('/api/drafts', {}, { ms: null, gone, answered, send });
+    await expect(response.text()).rejects.toThrow('The connection was lost');
+    expect(gone).toHaveBeenCalledTimes(1);
+    expect(answered).not.toHaveBeenCalled();
+  });
+
+  it('counts an answer as come only once its body did', async () => {
+    const answered = vi.fn();
+    const { send } = stalling();
+    const response = await fetchWithin('/api/pages', {}, { ms: 10_000, answered, send });
+    const text = settled(response.text());
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(answered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(text.error).toBeDefined();
+    expect(answered).not.toHaveBeenCalled();
+
+    const whole = await fetchWithin(
+      '/api/pages',
+      {},
+      {
+        ms: 10_000,
+        answered,
+        send: async () => new Response('{"ok":true}', { status: 201 }),
+      },
+    );
+    expect(answered).not.toHaveBeenCalled();
+    expect(await whole.json()).toEqual({ ok: true });
+    expect(answered).toHaveBeenCalledTimes(1);
+    expect(answered.mock.calls[0]?.[0]).toMatchObject({ status: 201 });
+  });
+
+  it('takes a body its reader cancels, mid-read, for no sign of the server', async () => {
+    const gone = vi.fn();
+    const { send, seen } = stalling([]);
+    const response = await fetchWithin('/api/pages', {}, { ms: 10_000, gone, send });
+    const reader = response.body!.getReader();
+    const read = settled(reader.read());
+    await vi.advanceTimersByTimeAsync(1_000);
+    await reader.cancel();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(read).toMatchObject({ done: true, value: { done: true } });
+    expect(seen.closed).toBe(true);
+    expect(gone).not.toHaveBeenCalled();
+  });
+
   it('reads a whole answer as it is, headers and status included', async () => {
     const send = async () =>
       new Response('{"error":{"code":"not-found","message":"No"}}', {

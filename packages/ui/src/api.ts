@@ -8,7 +8,7 @@ import {
   vaultRoutes,
 } from '@wikistow/contracts';
 import { queryOptions } from '@tanstack/react-query';
-import { fetchWithin } from './data/answer-deadline';
+import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { forgetKeptMe, keepMe, keptMe } from './data/kept-store';
 
@@ -50,9 +50,13 @@ connection.subscribe(() => {
 
 /**
  * `fetch`, giving up on a read with no answer in time, and on a write once
- * offline. `gone` is told when the server didn't answer (`fetchWithin`).
+ * offline. `told` hears whether the server answered (`fetchWithin`).
  */
-async function withDeadline(url: string, init: RequestInit, gone?: () => void): Promise<Response> {
+async function withDeadline(
+  url: string,
+  init: RequestInit,
+  told: Pick<Wait, 'gone' | 'answered'> = {},
+): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   const reading = reads(path, init);
   const ms = !reading
@@ -73,7 +77,7 @@ async function withDeadline(url: string, init: RequestInit, gone?: () => void): 
   const stop = new AbortController();
   if (!reading) writes.add(stop);
   try {
-    return await fetchWithin(url, sent, { ms, stop, ...(gone && { gone }) });
+    return await fetchWithin(url, sent, { ms, stop, ...told });
   } finally {
     writes.delete(stop);
   }
@@ -91,15 +95,21 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     await connection.check();
   }
   if (!connection.get().online) throw new TypeError('Offline');
-  // Offline once the server doesn't answer, but never for a request its
-  // caller gave up, as a query does when the page changes: that says nothing
-  // of the server, and going offline would give up the writes on their way.
-  const response = await withDeadline(url, init, () => connection.lost());
-  // A 5xx that isn't WikiStow's JSON is a proxy's: the server behind it is down.
-  const json = response.headers.get('content-type')?.includes('application/json') ?? false;
-  if (response.status >= 500 && !json) connection.lost();
-  else connection.heard();
-  return response;
+  return withDeadline(url, init, {
+    // Offline once the server doesn't answer, but never for a request its
+    // caller gave up, as a query does when the page changes: that says
+    // nothing of the server, and going offline would give up the writes on
+    // their way.
+    gone: () => connection.lost(),
+    // Heard only once the whole answer came: one that stalls after its
+    // headers mustn't bring the app back online meanwhile.
+    answered: (answer) => {
+      // A 5xx that isn't WikiStow's JSON is a proxy's: the server behind it is down.
+      const json = answer.headers.get('content-type')?.includes('application/json') ?? false;
+      if (answer.status >= 500 && !json) connection.lost();
+      else connection.heard();
+    },
+  });
 }
 
 /** The typed API client. The browser sends the session cookie itself. */

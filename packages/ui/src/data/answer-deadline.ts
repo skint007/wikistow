@@ -9,10 +9,17 @@ export type Wait = {
   stop?: AbortController;
   /**
    * Told when the server didn't answer: no headers in time, a body that
-   * stopped coming, or a connection that failed. Never for the caller's own
-   * cancel (its `signal`), nor for a body the caller stopped reading.
+   * stopped coming, or a connection that failed, before the headers or
+   * during the body. Never for the caller's own cancel (its `signal`), nor
+   * for a body the caller stopped reading.
    */
   gone?: () => void;
+  /**
+   * Told, with the answer, once all of it came: its body read to the end
+   * (or given up by the caller while it came), or at once when it has none.
+   * A body that stalls after its headers is no answer.
+   */
+  answered?: (response: Response) => void;
   /** `fetch`, or a test's. */
   send?: (url: string, init: RequestInit) => Promise<Response>;
 };
@@ -31,7 +38,7 @@ const NO_BODY = new Set([204, 205, 304]);
 export async function fetchWithin(
   url: string,
   init: RequestInit,
-  { ms, stop = new AbortController(), gone, send = (to, how) => fetch(to, how) }: Wait,
+  { ms, stop = new AbortController(), gone, answered, send = (to, how) => fetch(to, how) }: Wait,
 ): Promise<Response> {
   const own = init.signal;
   // Whether the caller gave it up, rather than the deadline or the server.
@@ -49,11 +56,12 @@ export async function fetchWithin(
   /** The request is over, and `failed` says whether the server let it down. */
   const ended = (failed: boolean) => {
     own?.removeEventListener('abort', cancel);
-    if (failed && !cancelled) gone?.();
+    if (!failed) answered?.(response);
+    else if (!cancelled) gone?.();
   };
 
   const timer = ms === null ? undefined : setTimeout(late, ms);
-  let response: Response;
+  let response!: Response;
   try {
     response = await send(url, { ...init, signal: stop.signal });
   } catch (error) {
@@ -63,7 +71,9 @@ export async function fetchWithin(
     clearTimeout(timer);
   }
   const { body, status } = response;
-  if (ms === null || body === null || NO_BODY.has(status) || status < 200 || status > 599) {
+  if (body === null || NO_BODY.has(status) || status < 200 || status > 599) {
+    // The caller's signal still gives up whatever body there is.
+    answered?.(response);
     return response;
   }
   return new Response(watched(body, ms, stop.signal, late, ended), {
@@ -80,7 +90,7 @@ export async function fetchWithin(
  */
 function watched(
   body: ReadableStream<Uint8Array>,
-  ms: number,
+  ms: number | null,
   stopped: AbortSignal,
   late: () => void,
   ended: (failed: boolean) => void,
@@ -93,29 +103,39 @@ function watched(
   // Only ever awaited in a race, which may have settled first.
   given.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Whether it ended: read to the end, failed, or cancelled by its reader.
+  let over = false;
+  const end = (failed: boolean) => {
+    if (over) return;
+    over = true;
+    ended(failed);
+  };
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         // The wait runs only while a part is asked for, so a caller that
         // reads slowly doesn't count against the server.
-        timer = setTimeout(late, ms);
+        if (ms !== null) timer = setTimeout(late, ms);
+        let read: ReadableStreamReadResult<Uint8Array>;
         try {
-          const read = await Promise.race([reader.read(), given]);
-          if (read.done) {
-            controller.close();
-            ended(false);
-          } else controller.enqueue(read.value);
+          read = await Promise.race([reader.read(), given]);
         } catch (error) {
           reader.cancel(error).catch(() => {});
-          ended(true);
+          end(true);
           throw error;
         } finally {
           clearTimeout(timer);
         }
+        // Cancelled while the part was on its way: the stream is closed.
+        if (over) return;
+        if (read.done) {
+          controller.close();
+          end(false);
+        } else controller.enqueue(read.value);
       },
       cancel(reason) {
         clearTimeout(timer);
-        ended(false);
+        end(false);
         return reader.cancel(reason);
       },
     },

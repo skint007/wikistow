@@ -51,3 +51,33 @@ it('gives up a read whose answer stops coming, as no answer, and goes offline', 
   // The desktop app is told how long the page waits.
   expect(new Headers(sent?.headers).get(ANSWER_WAIT_HEADER)).toBe('10000');
 });
+
+it('doesn’t come back online for an answer that stalls after its headers', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    // The first read gets no headers; the second, sent a second later, gets
+    // them after the first gave up, then nothing more.
+    if ((input as string).includes('/api/plugins/private')) return silent(input, init);
+    await new Promise((resolve) => setTimeout(resolve, 9_500));
+    const signal = init?.signal;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"plugins":'));
+        signal?.addEventListener('abort', () => controller.error(signal.reason));
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'application/json' } });
+  });
+  const first = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(1_000);
+  const second = api.call(pluginRoutes.catalogInfo).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(await first).toMatchObject({ code: 'network' });
+  expect(connection.get().online).toBe(false);
+  // The second's headers came, but not its body.
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(connection.get().online).toBe(false);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await second).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(false);
+});
