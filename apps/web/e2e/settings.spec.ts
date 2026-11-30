@@ -425,8 +425,9 @@ test('the sidebar’s search finds a setting and shows its row', async ({
   });
 
   await test.step('the arrow keys and Enter open one: its section, with the row in view, marked', async () => {
-    // A short window, so the row has to be scrolled to.
-    await page.setViewportSize({ width: 1280, height: 330 });
+    // A window too short to show the row with the section at its top.
+    await page.setViewportSize({ width: 1280, height: 240 });
+    const pane = page.locator('[data-settings-pane]');
     await box.fill('pass');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
@@ -437,6 +438,7 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await expect(section(page, 'Vault and keys')).toBeVisible();
     await expect(row('remember-unlock')).toHaveAttribute('data-found', '');
     await expect(row('remember-unlock')).toBeInViewport({ ratio: 1 });
+    expect(await pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     // Its name has the focus, shown as a control's is since the keyboard opened it, and
     // Tab goes on into the row: its info button, then its switch.
     await expect(page.getByRole('heading', { name: 'Remember unlock' })).toBeFocused();
@@ -453,7 +455,9 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await expect(nav.locator('[aria-current="page"]')).toContainText('Vault and keys');
     await expect(row('remember-unlock')).not.toHaveAttribute('data-found');
     // The row stays in view once the router has settled.
+    await page.waitForTimeout(300);
     await expect(row('remember-unlock')).toBeInViewport({ ratio: 1 });
+    expect(await pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
@@ -496,7 +500,8 @@ test('the sidebar’s search finds a setting and shows its row', async ({
   });
 
   await test.step('on a phone the box is at the top of the list, and a result opens its section alone', async () => {
-    await page.setViewportSize({ width: 390, height: 600 });
+    // Short, so the row found is below what the section shows at its top.
+    await page.setViewportSize({ width: 390, height: 420 });
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(box).toBeVisible();
@@ -514,6 +519,11 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await expect(nav).toHaveCount(0);
     await expect(row('replace-keys')).toHaveAttribute('data-found', '');
     await expect(row('replace-keys')).toBeInViewport({ ratio: 1 });
+    // A phone's window scrolls, not the pane.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page.waitForTimeout(300);
+    await expect(row('replace-keys')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await expect(page.getByRole('heading', { name: 'Replace my keys' })).toBeFocused();
     // Back at the list, the box is empty.
     await page.getByRole('link', { name: 'Settings', exact: true }).click();

@@ -1,6 +1,6 @@
 import { useRouter, type AnyRouter } from '@tanstack/react-router';
 import { Search, X } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { notCredential } from '@/components/ui/input';
 import { composing } from '@/lib/composing';
@@ -197,6 +197,9 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
         ?.focus();
     openResult(router, result, keys);
   };
+  /** The second press or click of a double click on a result, which lands on a section. */
+  const second = (event: MouseEvent) =>
+    event.detail > 1 && event.timeStamp - clicked.current < DOUBLE_CLICK;
   const step = (by: 1 | -1) => {
     const next = results[Math.min(Math.max(active + by, 0), results.length - 1)];
     if (!next) return;
@@ -207,7 +210,15 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <div className="relative mt-3">
+      <div
+        className="relative mt-3"
+        // From the box or its Clear button.
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || query === '' || composing(event)) return;
+          event.preventDefault();
+          clear();
+        }}
+      >
         <Search
           aria-hidden
           className="pointer-events-none absolute top-1/2 left-2.5 size-[15px] -translate-y-1/2 text-muted-foreground"
@@ -241,9 +252,6 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
               if (!result) return;
               event.preventDefault();
               open(result, true);
-            } else if (event.key === 'Escape' && query !== '') {
-              event.preventDefault();
-              clear();
             }
           }}
           className="h-9 w-full min-w-0 rounded-row bg-muted pr-9 pl-[34px] text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-[899px]:h-11 max-[899px]:text-base"
@@ -278,19 +286,28 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
       {!searching && (
         <div
           className="contents"
+          // A double click on a result opens that result, and nothing more: its
+          // second press mustn't take the focus, nor its second click open a section.
+          onMouseDownCapture={(event) => {
+            if (second(event)) event.preventDefault();
+          }}
           onClickCapture={(event) => {
-            // The second click of a double click on a result, not a click on a section.
-            if (event.detail > 1 && event.timeStamp - clicked.current < DOUBLE_CLICK) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
+            if (!second(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
           }}
         >
           {children}
         </div>
       )}
       {results.length > 0 && (
-        <ul id={listId} role="listbox" aria-label="Results" className="grid gap-0.5 pt-2">
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Results"
+          data-settings-results
+          className="grid gap-0.5 pt-2"
+        >
           {results.map((result, index) => (
             <li
               key={result.key}
@@ -313,7 +330,8 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
             >
               <span
                 className={cn(
-                  'truncate text-[14.5px] font-semibold',
+                  // The longest name is a little wider than the sidebar: it wraps.
+                  'text-[14.5px] leading-tight font-semibold',
                   index === active && 'text-primary-ink',
                 )}
               >

@@ -39,15 +39,26 @@ const ctx = {
 } as unknown as ClientContext;
 let opened = false;
 
-/** A row that asks the server first, as AI provider does: there only a moment later. */
+/** Draws the late row, once its section is on the page. */
+let arrive: (() => void) | null = null;
+
+/** A row that asks the server first, as AI provider does: there only once the test says so. */
 function Late({ children }: { children: ReactNode }) {
   const [there, setThere] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setThere(true), 300);
-    return () => clearTimeout(timer);
+    arrive = () => setThere(true);
+    return () => {
+      arrive = null;
+    };
   }, []);
   return there ? children : null;
 }
+/** The AI section is open, with its row still to come. */
+const waitingForRow = async (router: { state: { location: { pathname: string } } }) => {
+  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
+  await expect.poll(() => arrive).not.toBeNull();
+  expect(row('ai-provider')).toBeNull();
+};
 
 /** Each section's rows, as far as these tests go into them. */
 const ROWS: Record<string, ReactNode> = {
@@ -242,6 +253,14 @@ it('brings the sections back when the box is cleared, by Escape or its button', 
   expect(sectionLinks()).toBe(11);
   expect(document.activeElement).toBe(box());
 
+  // Escape from the Clear button too.
+  await type('pass');
+  act(() => document.querySelector<HTMLElement>('[aria-label="Clear search"]')!.focus());
+  await userEvent.keyboard('{Escape}');
+  expect(box().value).toBe('');
+  expect(sectionLinks()).toBe(11);
+  expect(document.activeElement).toBe(box());
+
   // Spaces alone search for nothing.
   await type('   ');
   expect(sectionLinks()).toBe(11);
@@ -340,6 +359,8 @@ it('takes the second click of a double click on a result for that result, not fo
   expect(under?.closest('a[data-section]')).not.toBeNull();
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(router.state.location.pathname).toBe('/settings/sign-in');
+  // The second press took no focus either: the row's name has it, as after one click.
+  expect(document.activeElement).toBe(row('passkeys')!.querySelector('h3'));
   // A click on a section later is a click on it.
   await new Promise((resolve) => setTimeout(resolve, 900));
   await userEvent.click(document.querySelector('nav a[data-section="pages"]')!);
@@ -401,8 +422,8 @@ it('shows a row that is drawn late once it is there', async () => {
   await type('ai provider');
   expect(listed()).toEqual(['AI provider / AI assistant']);
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
-  expect(row('ai-provider')).toBeNull();
+  await waitingForRow(router);
+  act(() => arrive!());
   await expect.poll(() => row('ai-provider')?.hasAttribute('data-found')).toBe(true);
   expect(inView('ai-provider')).toBe(true);
   expect(document.activeElement).toBe(row('ai-provider')!.querySelector('h3'));
@@ -412,11 +433,11 @@ it('leaves the focus alone when a late row comes after the person has gone on', 
   const { router } = await draw();
   await type('ai provider');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
-  expect(row('ai-provider')).toBeNull();
+  await waitingForRow(router);
   // Searching again: the row that comes meanwhile is nobody's any more.
   await type('pass');
-  await expect.poll(() => row('ai-provider')).not.toBeNull();
+  act(() => arrive!());
+  expect(row('ai-provider')).not.toBeNull();
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(document.activeElement).toBe(box());
   expect(row('ai-provider')!.hasAttribute('data-found')).toBe(false);
@@ -429,9 +450,10 @@ it('marks a late row but leaves the focus where the person put it meanwhile', as
   const { router } = await draw();
   await type('ai provider');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
+  await waitingForRow(router);
   const link = document.querySelector<HTMLElement>('nav a[data-section="pages"]')!;
   act(() => link.focus());
+  act(() => arrive!());
   await expect.poll(() => row('ai-provider')?.hasAttribute('data-found')).toBe(true);
   expect(inView('ai-provider')).toBe(true);
   expect(document.activeElement).toBe(link);
@@ -441,12 +463,14 @@ it('stops waiting for a row once another page shows', async () => {
   const { router } = await draw();
   await type('ai provider');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
-  expect(row('ai-provider')).toBeNull();
+  await waitingForRow(router);
   // Gone elsewhere before the row came, and back: nobody asked for it this time.
   await act(() => router.navigate({ to: '/settings/$', params: { _splat: 'vault' } }));
+  await expect.poll(() => arrive).toBeNull();
   await act(() => router.navigate({ to: '/settings/$', params: { _splat: 'ai' } }));
-  await expect.poll(() => row('ai-provider')).not.toBeNull();
+  await waitingForRow(router);
+  act(() => arrive!());
+  expect(row('ai-provider')).not.toBeNull();
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(row('ai-provider')!.hasAttribute('data-found')).toBe(false);
   expect(pane().scrollTop).toBe(0);
