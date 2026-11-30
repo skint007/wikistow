@@ -155,7 +155,8 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
             )}
           </div>
           {state && (
-            <div id={stateId} className="text-[13px] text-muted-foreground">
+            // Wrapped anywhere: an address is one long word, and the pane is narrower than the page was.
+            <div id={stateId} className="text-[13px] wrap-anywhere text-muted-foreground">
               {state}
             </div>
           )}
@@ -163,7 +164,7 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
         {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
       </div>
       {info && told && (
-        <p id={infoId} className="px-4 pb-3 text-[13px] text-muted-foreground">
+        <p id={infoId} className="px-4 pb-3 text-[13px] wrap-anywhere text-muted-foreground">
           {info}
         </p>
       )}

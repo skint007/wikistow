@@ -25,6 +25,7 @@ import {
 } from '../src/settings/rows.tsx';
 import { sectionAt } from '../src/settings/sections.ts';
 import { SettingsNav } from '../src/settings/settings-nav.tsx';
+import '../src/styles/app.css';
 import { openVault } from './page-view.ts';
 import { testRuntime, type TestPlugin } from './plugin-runtime.ts';
 
@@ -337,4 +338,28 @@ it('keeps what a row can’t show again while another section shows, and drops i
   for (const unmount of unmounts.splice(0)) unmount();
   await draw(Sections, { at: '/settings/sign-in' });
   expect(button('No codes')).toBeDefined();
+});
+
+it('wraps a long address in a row, clear of the row’s control', async () => {
+  const { container } = await draw(() => (
+    <div className="w-[358px]">
+      <SettingsCard>
+        <SettingRow
+          id="email"
+          state="operationsandcommunications@internationalmanufacturingcompany.example"
+          action={<button className="w-20">Change</button>}
+        />
+      </SettingsCard>
+    </div>
+  ));
+  const row = container.querySelector<HTMLElement>('[data-setting="email"]')!;
+  const heading = row.querySelector('h3')!;
+  const state = document.getElementById(heading.getAttribute('aria-describedby')!)!;
+  const change = row.querySelector('button')!;
+  // On more than one line, inside the card, and not under the button.
+  expect(state.getBoundingClientRect().height).toBeGreaterThan(30);
+  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  const text = state.getBoundingClientRect();
+  const button = change.getBoundingClientRect();
+  expect(text.right <= button.left || text.bottom <= button.top).toBe(true);
 });

@@ -64,10 +64,13 @@ function Settings() {
 
   const nav = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const last = useRef({ pathname, section });
+  const last = useRef({ pathname, section, phone });
   useEffect(() => {
     const from = last.current;
-    last.current = { pathname, section };
+    last.current = { pathname, section, phone };
+    // A window narrowed to a phone's with the focus in the list, which goes: the section takes it.
+    if (phone && !from.phone && !list && document.activeElement === document.body)
+      pane.current?.focus({ preventScroll: true });
     if (from.pathname === pathname || !phone) return;
     // On a phone each screen replaces the other, and the link that was
     // pressed goes with it: the focus moves to what replaced it, unless a
