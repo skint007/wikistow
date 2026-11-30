@@ -545,7 +545,9 @@
 /* A setting that Settings' search just opened (settings/settings-search.tsx): its row is
    marked for a moment, then fades back to the card. The first and last rows of a card
    take its corners, which the card doesn't clip. The row's name holds the focus
-   meanwhile, for a screen reader and for Tab, and the mark stands in for its outline. */
+   meanwhile, for a screen reader and for Tab. Opened with the keyboard (`data-keys`), the
+   name shows the focus as a control does; opened with the pointer, it shows none. Where
+   the system forces its own colours the tint doesn't show, so the row is outlined. */
 @layer components {
   [data-setting][data-found] {
     animation: setting-found 1.6s ease-out;
@@ -560,6 +562,17 @@
   }
   [data-setting] h3[tabindex='-1'] {
     outline: none;
+  }
+  [data-setting] h3[data-keys]:focus {
+    border-radius: 4px;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (forced-colors: active) {
+    [data-setting][data-found] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 }
 @keyframes setting-found {

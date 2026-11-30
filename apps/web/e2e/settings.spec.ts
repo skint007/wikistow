@@ -437,8 +437,13 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await expect(section(page, 'Vault and keys')).toBeVisible();
     await expect(row('remember-unlock')).toHaveAttribute('data-found', '');
     await expect(row('remember-unlock')).toBeInViewport({ ratio: 1 });
-    // Its name has the focus, and Tab goes on into the row: its info button, then its switch.
+    // Its name has the focus, shown as a control's is since the keyboard opened it, and
+    // Tab goes on into the row: its info button, then its switch.
     await expect(page.getByRole('heading', { name: 'Remember unlock' })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Remember unlock' })).toHaveCSS(
+      'outline-style',
+      'solid',
+    );
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'About Remember unlock' })).toBeFocused();
     await page.keyboard.press('Tab');
@@ -458,6 +463,9 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(row('email')).toHaveAttribute('data-found', '');
     await expect(page.getByLabel('New email')).toHaveCount(0);
+    // Opened with the pointer, the name holds the focus without showing it.
+    await expect(page.getByRole('heading', { name: 'Email' })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Email' })).toHaveCSS('outline-style', 'none');
     // A picture of the mark while it shows: it is an animation.
     const dir = process.env['E2E_SHOTS'];
     if (dir) await page.screenshot({ path: `${dir}/found.png` });
@@ -519,15 +527,14 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await page.getByRole('button', { name: 'Midnight slate' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
     await box.fill('key');
-    // What a name says comes first: two settings, and the section between them.
+    // What a name says comes first: the section and its setting, then Passkeys' "security key".
     await expect(results).toHaveText([
-      'PasskeysSign-in',
       'Vault and keysYou',
       'Replace my keysVault and keys',
+      'PasskeysSign-in',
     ]);
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await expect(results.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(results.nth(1)).toHaveAttribute('aria-selected', 'true');
     await shot(page, 'search-dark');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/settings\/vault$/);

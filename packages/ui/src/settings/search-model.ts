@@ -15,41 +15,41 @@ export type SettingsResult = {
 };
 
 /**
- * Text as search compares it: in lower case, with a curly apostrophe as a
- * straight one and a hyphen as a space, so "two factor" finds Two-factor
- * sign-in.
+ * The words of a text as search compares them: in lower case, without
+ * apostrophes, split at whatever is neither a letter nor a digit. So "two
+ * factor" finds Two-factor sign-in, and "wasnt" finds "wasn’t".
  */
-const plain = (text: string) =>
+const wordsOf = (text: string) =>
   text
     .toLowerCase()
-    .replace(/[‘’]/g, "'")
-    .replace(/[-‐‑–]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/['‘’]/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 
 /**
- * The settings and sections of `sections` that `query` finds: those with
- * every word of it somewhere in their name first, then those with every
- * word in their name, explanation and other words together, each in
- * Settings' own order. A setting is found by its name, its explanation and
- * its `words`; a section by its title, its note and its `words`. Nothing
- * for a query of no words.
+ * The settings and sections of `sections` that `query` finds. Each word
+ * typed must start a word of what it finds: "pass" finds Password and
+ * "passphrase", and "ai" finds AI provider but not Email. Those with every
+ * word typed in their name come first, then those with every word in their
+ * name, explanation and other words together, each in Settings' own order.
+ * A setting is found by its name, its explanation and its `words`; a
+ * section by its title, its note and its `words`. Nothing for a query of
+ * no words.
  *
  * Pass what `useShownSettings` returns, so a setting this device doesn't
  * show is never found.
  */
 export function searchSettings(sections: readonly ShownSection[], query: string): SettingsResult[] {
-  const words = plain(query).split(' ').filter(Boolean);
-  if (words.length === 0) return [];
+  const typed = wordsOf(query);
+  if (typed.length === 0) return [];
   const byName: SettingsResult[] = [];
   const byRest: SettingsResult[] = [];
   const consider = (result: SettingsResult, rest: string) => {
-    const name = plain(result.name);
-    if (words.every((word) => name.includes(word))) byName.push(result);
-    else {
-      const all = `${name} ${plain(rest)}`;
-      if (words.every((word) => all.includes(word))) byRest.push(result);
-    }
+    const name = wordsOf(result.name);
+    const starts = (words: readonly string[]) =>
+      typed.every((word) => words.some((each) => each.startsWith(word)));
+    if (starts(name)) byName.push(result);
+    else if (starts([...name, ...wordsOf(rest)])) byRest.push(result);
   };
   for (const section of sections) {
     const at = { section: section.id, to: section.to };

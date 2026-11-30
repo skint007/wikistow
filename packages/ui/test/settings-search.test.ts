@@ -98,12 +98,31 @@ describe('searching Settings', () => {
   });
 
   it('puts what the name says before what only the rest says', () => {
-    // "Lock when idle" is the second row of its section: the name puts it first.
-    expect(found('lock').slice(0, 2)).toEqual([
+    // The section says "Locking your vault", and Remember unlock "until you lock it".
+    expect(found('lock')).toEqual([
       'Lock when idle / Vault and keys',
+      'Vault and keys / You',
       'Remember unlock / Vault and keys',
     ]);
     expect(found('email')).toEqual(['Email / Account', 'Account / You']);
+    // Passkeys only says "security key".
+    expect(found('key')).toEqual([
+      'Vault and keys / You',
+      'Replace my keys / Vault and keys',
+      'People who replaced their keys / Vault and keys',
+      'Passkeys / Sign-in',
+    ]);
+  });
+
+  it('finds a word by its start, not by letters inside it', () => {
+    // Not Email, for the "ai" in it, which would come first.
+    expect(found('ai')).toEqual(['AI assistant / This app', 'AI provider / AI assistant']);
+    // Not Catalog.
+    expect(found('log')).toEqual(['Sign-in / You']);
+    // Not "Typing" or "Dropping".
+    expect(found('pin')).toEqual([]);
+    expect(found('mail')).toEqual(['Email / Account']);
+    expect(found('unlock')).toEqual(['Remember unlock / Vault and keys']);
   });
 
   it('finds every setting and every section first by its own name', () => {
@@ -114,13 +133,14 @@ describe('searching Settings', () => {
     }
   });
 
-  it('takes any case, every word in any order, and a hyphen or apostrophe typed either way', () => {
+  it('takes any case, every word in any order, and a hyphen or apostrophe typed, left out or curly', () => {
     expect(found('PASSKEYS')).toEqual(['Passkeys / Sign-in']);
     expect(found('keys replace my')).toEqual(['Replace my keys / Vault and keys']);
     expect(found('two factor')).toEqual(['Two-factor sign-in / Sign-in']);
     expect(found('two-factor')).toEqual(['Two-factor sign-in / Sign-in']);
     expect(found('  sign-in  ')).toContain('Sign-in / You');
     expect(found("wasn't them")).toEqual(['People who replaced their keys / Vault and keys']);
+    expect(found('wasnt them')).toEqual(['People who replaced their keys / Vault and keys']);
     expect(found('picture’s link')).toEqual(['Avatar / Account']);
   });
 

@@ -13,24 +13,39 @@ import { useShownSettings } from './shown';
 /**
  * How long a row may take to be drawn once its section shows. Most are
  * there at once; one that asks the server first, as AI provider does, comes
- * when the answer does.
+ * when the answer does, and a read gives up waiting for one after ten
+ * seconds (`READ_MS`, `api.ts`).
  */
-const DRAWN_WITHIN = 5000;
+const DRAWN_WITHIN = 15_000;
+
+/** The longest a double click takes, in milliseconds, on any system the app runs on. */
+const DOUBLE_CLICK = 900;
 
 /** Ends the wait for the setting last asked for, where one is still going. */
 let waiting: (() => void) | null = null;
+
+/** Stop waiting to show the setting last asked for: the person has gone on to something else. */
+function forgetAsked() {
+  waiting?.();
+  waiting = null;
+}
 
 const samePath = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 
 /**
  * Bring a setting's row into view, mark it for a moment and move the focus
  * to its name, so a screen reader says which setting this is and Tab goes
- * on to its control. False where the row isn't on the page.
+ * on to its control. `keys` says the result was opened with the keyboard:
+ * the name then shows the focus, as a control would. False where the row
+ * isn't on the page.
  */
-function showSetting(id: SettingId): boolean {
+function showSetting(id: SettingId, keys: boolean): boolean {
   const row = settingElement(id);
   if (!row) return false;
+  const name = row.querySelector<HTMLElement>('h3');
   row.scrollIntoView({ block: 'center' });
+  // A row taller than the pane, as one with its form open, shows its name, not its middle.
+  name?.scrollIntoView({ block: 'nearest' });
   // The mark is an animation (`setting-found`, `styles/app.css`), started
   // again where the row was marked already.
   row.removeAttribute('data-found');
@@ -43,18 +58,33 @@ function showSetting(id: SettingId): boolean {
     row.removeAttribute('data-found');
   };
   row.addEventListener('animationend', marked);
-  const name = row.querySelector<HTMLElement>('h3');
-  if (name) {
+  // The focus moves from where opening a result left it: the box, the pane a
+  // phone's section opened in, or nowhere. Not from wherever the person has
+  // put it since, while a late row was on its way.
+  const focused = document.activeElement;
+  const free =
+    !focused ||
+    focused === document.body ||
+    focused.matches('[data-settings-search], [data-settings-pane]');
+  if (name && free) {
     name.tabIndex = -1;
+    name.toggleAttribute('data-keys', keys);
     name.focus({ preventScroll: true });
-    name.addEventListener('blur', () => name.removeAttribute('tabindex'), { once: true });
+    name.addEventListener(
+      'blur',
+      () => {
+        name.removeAttribute('tabindex');
+        name.removeAttribute('data-keys');
+      },
+      { once: true },
+    );
   }
   return true;
 }
 
 /** Show a setting's row now, or as soon as its section draws it. */
-function showWhenDrawn(router: AnyRouter, id: SettingId) {
-  if (showSetting(id)) return;
+function showWhenDrawn(router: AnyRouter, id: SettingId, keys: boolean) {
+  if (showSetting(id, keys)) return;
   const stop = () => {
     observer.disconnect();
     window.clearTimeout(timer);
@@ -62,7 +92,7 @@ function showWhenDrawn(router: AnyRouter, id: SettingId) {
     if (waiting === stop) waiting = null;
   };
   const observer = new MutationObserver(() => {
-    if (showSetting(id)) stop();
+    if (showSetting(id, keys)) stop();
   });
   observer.observe(document.body, { childList: true, subtree: true });
   const timer = window.setTimeout(stop, DRAWN_WITHIN);
@@ -84,10 +114,11 @@ function showWhenDrawn(router: AnyRouter, id: SettingId) {
  * pane, or on a phone the window, back at its top: this listens after the
  * router's own scrolling does, so it runs after it. It doesn't depend on
  * the sidebar staying on the screen, which on a phone it doesn't.
+ *
+ * `keys` says the keyboard opened it, not the pointer (`showSetting`).
  */
-export function openResult(router: AnyRouter, { to, row }: SettingsResult) {
-  waiting?.();
-  waiting = null;
+export function openResult(router: AnyRouter, { to, row }: SettingsResult, keys: boolean) {
+  forgetAsked();
   if (row === null) {
     void router.navigate({ to });
     return;
@@ -95,14 +126,14 @@ export function openResult(router: AnyRouter, { to, row }: SettingsResult) {
   // The section is on the screen already, and nothing is on its way to replace it.
   const { status, location } = router.state;
   if (status === 'idle' && samePath(location.pathname, to)) {
-    showWhenDrawn(router, row);
+    showWhenDrawn(router, row, keys);
     return;
   }
   const rendered = router.subscribe('onRendered', ({ toLocation }) => {
     rendered();
     waiting = null;
     // Not where something else went in the meantime.
-    if (samePath(toLocation.pathname, to)) showWhenDrawn(router, row);
+    if (samePath(toLocation.pathname, to)) showWhenDrawn(router, row, keys);
   });
   waiting = rendered;
   void router.navigate({ to });
@@ -137,25 +168,34 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
   const type = (text: string) => {
     setQuery(text);
     setChosen(null);
+    // A row still on its way from the search before mustn't take the focus from this one.
+    forgetAsked();
   };
   const ids = useId();
   const listId = `${ids}-results`;
   const optionId = (key: string) => `${ids}-${key}`;
   const box = useRef<HTMLInputElement>(null);
+  // When a click last opened a result. The sections come back under the
+  // pointer at once, where the second click of a double click would land.
+  const clicked = useRef(0);
 
   const clear = () => {
-    type('');
+    // The sections are back before the box is brought into view: a long list
+    // of results may have scrolled the sidebar past it.
+    flushSync(() => type(''));
     box.current?.focus();
+    box.current?.scrollIntoView({ block: 'nearest' });
   };
-  const open = (result: SettingsResult) => {
+  const open = (result: SettingsResult, keys: boolean) => {
     // The list is back before the focus moves, so a section's link can take it.
     flushSync(() => type(''));
+    box.current?.scrollIntoView({ block: 'nearest' });
     if (result.row === null)
       box.current
         ?.closest('nav')
         ?.querySelector<HTMLElement>(`[data-section="${result.section}"]`)
         ?.focus();
-    openResult(router, result);
+    openResult(router, result, keys);
   };
   const step = (by: 1 | -1) => {
     const next = results[Math.min(Math.max(active + by, 0), results.length - 1)];
@@ -176,6 +216,7 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
         <input
           ref={box}
           role="combobox"
+          data-settings-search
           aria-label="Search settings"
           aria-expanded={results.length > 0}
           aria-controls={results.length > 0 ? listId : undefined}
@@ -199,10 +240,10 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
               const result = results[active];
               if (!result) return;
               event.preventDefault();
-              open(result);
+              open(result, true);
             } else if (event.key === 'Escape' && query !== '') {
               event.preventDefault();
-              type('');
+              clear();
             }
           }}
           className="h-9 w-full min-w-0 rounded-row bg-muted pr-9 pl-[34px] text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-[899px]:h-11 max-[899px]:text-base"
@@ -234,7 +275,20 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
               ? '1 result'
               : `${results.length} results`)}
       </p>
-      {!searching && children}
+      {!searching && (
+        <div
+          className="contents"
+          onClickCapture={(event) => {
+            // The second click of a double click on a result, not a click on a section.
+            if (event.detail > 1 && event.timeStamp - clicked.current < DOUBLE_CLICK) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+        >
+          {children}
+        </div>
+      )}
       {results.length > 0 && (
         <ul id={listId} role="listbox" aria-label="Results" className="grid gap-0.5 pt-2">
           {results.map((result, index) => (
@@ -245,7 +299,10 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
               aria-selected={index === active}
               // The focus stays in the box.
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => open(result)}
+              onClick={(event) => {
+                clicked.current = event.timeStamp;
+                open(result, false);
+              }}
               onMouseMove={() => {
                 if (index !== active) setChosen(result.key);
               }}

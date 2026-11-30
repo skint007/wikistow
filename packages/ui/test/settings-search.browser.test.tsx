@@ -248,6 +248,26 @@ it('brings the sections back when the box is cleared, by Escape or its button', 
   expect(status().textContent).toBe('');
 });
 
+it('brings the box back into view when a long list of results is cleared', async () => {
+  await draw();
+  const nav = document.querySelector<HTMLElement>('nav')!;
+  nav.style.height = '200px';
+  nav.style.overflowY = 'auto';
+  await type('a');
+  expect(options().length).toBeGreaterThan(10);
+  await userEvent.keyboard('{End}');
+  for (let i = 0; i < options().length; i++) await userEvent.keyboard('{ArrowDown}');
+  expect(active()).toBe(options().at(-1));
+  expect(nav.scrollTop).toBeGreaterThan(100);
+  await userEvent.keyboard('{Escape}');
+  expect(sectionLinks()).toBe(11);
+  // All of it, to within the pixel a scroll rounds to.
+  const at = box().getBoundingClientRect();
+  const within = nav.getBoundingClientRect();
+  expect(at.top).toBeGreaterThanOrEqual(within.top - 1);
+  expect(at.bottom).toBeLessThanOrEqual(within.bottom + 1);
+});
+
 it('moves through the results with the arrow keys, and opens one with Enter: its section, its row in view, marked', async () => {
   const { router } = await draw({ at: '/settings/sign-in' });
   // Scrolled, as the section was left: the next one starts at its top.
@@ -276,12 +296,14 @@ it('moves through the results with the arrow keys, and opens one with Enter: its
   expect(pane().scrollTop).toBeGreaterThan(0);
   expect(getComputedStyle(row('remember-unlock')!).animationName).toBe('setting-found');
   expect(row('lock-when-idle')!.hasAttribute('data-found')).toBe(false);
-  // Its name holds the focus, and Tab goes on to its control.
+  // Its name holds the focus, shown as a control's is, and Tab goes on to its control.
   const name = row('remember-unlock')!.querySelector('h3')!;
   expect(document.activeElement).toBe(name);
+  expect(getComputedStyle(name).outlineStyle).toBe('solid');
   await userEvent.keyboard('{Tab}');
   expect(document.activeElement?.getAttribute('role')).toBe('switch');
   expect(name.hasAttribute('tabindex')).toBe(false);
+  expect(name.hasAttribute('data-keys')).toBe(false);
   // The row stays where it was put, and the mark goes by itself.
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(inView('remember-unlock')).toBe(true);
@@ -300,6 +322,57 @@ it('opens a result that is clicked, with its form left closed', async () => {
   expect(inView('password')).toBe(true);
   expect(document.querySelector('[aria-label="Current password"]')).toBeNull();
   expect(box().value).toBe('');
+  // Its name holds the focus, without showing it: the pointer opened it.
+  const name = row('password')!.querySelector('h3')!;
+  expect(document.activeElement).toBe(name);
+  expect(getComputedStyle(name).outlineStyle).toBe('none');
+});
+
+it('takes the second click of a double click on a result for that result, not for the section under it', async () => {
+  const { router } = await draw();
+  await type('pass');
+  // Where the sections' links are once the list is back.
+  const at = options()[1]!.getBoundingClientRect();
+  await userEvent.dblClick(options()[1]!);
+  await expect.poll(() => router.state.location.pathname).toBe('/settings/sign-in');
+  await expect.poll(() => row('passkeys')?.hasAttribute('data-found')).toBe(true);
+  const under = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+  expect(under?.closest('a[data-section]')).not.toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(router.state.location.pathname).toBe('/settings/sign-in');
+  // A click on a section later is a click on it.
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  await userEvent.click(document.querySelector('nav a[data-section="pages"]')!);
+  await expect.poll(() => router.state.location.pathname).toBe('/settings/pages');
+});
+
+it('leaves a key that ends composing text to the text', async () => {
+  await draw();
+  await type('pass');
+  // As an input method sends it: Safari's with key code 229 and `isComposing` false.
+  for (const composed of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const key of ['Enter', 'ArrowDown', 'Escape'])
+      act(() => {
+        box().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...composed }));
+      });
+    expect(box().value).toBe('pass');
+    expect(active()?.textContent).toContain('Password');
+    expect(sectionLinks()).toBe(0);
+  }
+});
+
+it('shows the name of a row taller than the pane, not its middle', async () => {
+  await draw({ at: '/settings/sign-in#password' });
+  await expect.poll(() => document.querySelector('[aria-label="Current password"]')).not.toBeNull();
+  // A form too long for the pane, open under the row.
+  document.querySelector<HTMLElement>('[aria-label="Current password"]')!.style.height = '700px';
+  await type('password');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => row('password')?.hasAttribute('data-found')).toBe(true);
+  const name = row('password')!.querySelector('h3')!.getBoundingClientRect();
+  const within = pane().getBoundingClientRect();
+  expect(name.top).toBeGreaterThanOrEqual(within.top);
+  expect(name.bottom).toBeLessThanOrEqual(within.bottom);
 });
 
 it('shows a setting of the section already open without going anywhere', async () => {
@@ -333,6 +406,35 @@ it('shows a row that is drawn late once it is there', async () => {
   await expect.poll(() => row('ai-provider')?.hasAttribute('data-found')).toBe(true);
   expect(inView('ai-provider')).toBe(true);
   expect(document.activeElement).toBe(row('ai-provider')!.querySelector('h3'));
+});
+
+it('leaves the focus alone when a late row comes after the person has gone on', async () => {
+  const { router } = await draw();
+  await type('ai provider');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
+  expect(row('ai-provider')).toBeNull();
+  // Searching again: the row that comes meanwhile is nobody's any more.
+  await type('pass');
+  await expect.poll(() => row('ai-provider')).not.toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(document.activeElement).toBe(box());
+  expect(row('ai-provider')!.hasAttribute('data-found')).toBe(false);
+  expect(pane().scrollTop).toBe(0);
+  await userEvent.keyboard('{ArrowDown}');
+  expect(active()?.textContent).toContain('Passkeys');
+});
+
+it('marks a late row but leaves the focus where the person put it meanwhile', async () => {
+  const { router } = await draw();
+  await type('ai provider');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => router.state.location.pathname).toBe('/settings/ai');
+  const link = document.querySelector<HTMLElement>('nav a[data-section="pages"]')!;
+  act(() => link.focus());
+  await expect.poll(() => row('ai-provider')?.hasAttribute('data-found')).toBe(true);
+  expect(inView('ai-provider')).toBe(true);
+  expect(document.activeElement).toBe(link);
 });
 
 it('stops waiting for a row once another page shows', async () => {
