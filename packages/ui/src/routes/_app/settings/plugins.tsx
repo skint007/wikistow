@@ -1,5 +1,4 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
-import { useState } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +10,7 @@ import {
   type PluginsView,
 } from '../../../plugins/plugin-settings';
 import { usePlugins } from '../../../plugins/runtime';
+import { useKeptInSettings } from '../../../settings/rows';
 
 export const Route = createFileRoute('/_app/settings/plugins')({
   // The tab is in the address, so other places can link to Library.
@@ -50,7 +50,8 @@ function PluginsPage() {
   const { section } = Route.useSearch();
   const tab = 'library';
   const { safeMode } = usePlugins();
-  const [query, setQuery] = useState('');
+  // Kept while Settings stays open: Installed, which was a tab here, is another page now.
+  const [query, setQuery] = useKeptInSettings('plugins-search', '');
   const view: PluginsView = { tab, query };
   const tabClass =
     'rounded-row px-3 py-1.5 text-sm font-bold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong aria-[current=page]:bg-primary-soft aria-[current=page]:text-primary-ink aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';

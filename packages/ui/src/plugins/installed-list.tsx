@@ -290,17 +290,15 @@ function Notices({
               actions={(describes) => (
                 <>
                   {update(entry, describes)}
-                  {/* It can't load: taking it out is the other way to settle it. */}
-                  {!entry.plugin && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-describedby={describes}
-                      onClick={() => onRemove(entry)}
-                    >
-                      Remove
-                    </Button>
-                  )}
+                  {/* Taking it out is the other way to settle it, as its row offered. */}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-describedby={describes}
+                    onClick={() => onRemove(entry)}
+                  >
+                    Remove
+                  </Button>
                   {details(entry, describes)}
                 </>
               )}

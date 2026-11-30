@@ -236,6 +236,15 @@ it('says a plugin whose version left the library doesn’t load, with the newest
   expect(said(dialog())).toContain('Install timeline 1.4.1?');
   await click(button(dialog()!, 'Install'));
   await expect.poll(() => requests.map(({ hash }) => hash)).toEqual([hashOf('e')]);
+
+  // The other, with nothing to install in its place, is removed from its notice.
+  await click(button(container, 'Installed'));
+  const lost = [...container.querySelectorAll('ul[aria-label="Plugin notices"] > li')].find(
+    (item) => said(item).startsWith('lost '),
+  )!;
+  await click(button(lost, 'Remove'));
+  await expect.poll(() => row(container, 'lost')).toBeNull();
+  expect(notices(container).some((notice) => notice.startsWith('lost '))).toBe(false);
 });
 
 it('removes a plugin from its pane, and goes back to the list', async () => {
@@ -272,7 +281,7 @@ it('says the catalog pulled a version that still runs here, as the Catalog’s c
   // One notice, which names the version its Update… installs.
   expect(notices(container)).toEqual([
     'tables needs attention. The plugin catalog pulled the version you installed: its author asked Version 2.0.0 is in the catalog.' +
-      'Update…Details',
+      'Update…RemoveDetails',
   ]);
   expect(said(row(container, 'tables'))).toBe('tablesThemeNeeds attentionCatalog · by Hollis Aren');
   await click(button(container, 'Details'));

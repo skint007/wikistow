@@ -198,7 +198,7 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
                   size="sm"
                   variant="outline"
                   // A long name wraps in a narrow pane, where a button's text otherwise can't.
-                  className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal"
+                  className="h-auto min-h-8 max-w-full py-1 text-left wrap-anywhere whitespace-normal"
                   onClick={() => act(claim, claiming.slice(0, claiming.indexOf(each)), each)}
                 >
                   Use {each.manifest.name}

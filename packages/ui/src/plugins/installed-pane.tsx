@@ -80,10 +80,13 @@ export function PluginPane({
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
   const navigate = useNavigate();
-  const [removing, setRemoving] = useState(false);
+  /** The entry being removed, by its key, until that fails or the list takes over. */
+  const [removing, setRemoving] = useState<string | null>(null);
   const found = entryFor(installed.entries, pluginId, from);
-  // On the way out after Remove, nothing shows: not the other install of the ID either.
-  const entry = removing ? null : found.entry;
+  // Being removed, it stays in view until it is gone, with what went wrong
+  // if it wasn't. Then nothing shows on the way out: not the other install
+  // of the ID either, which would otherwise take its place for a moment.
+  const entry = removing !== null && found.entry?.key !== removing ? null : found.entry;
   const { other } = found;
   const [, setOpened] = useKeptInSettings<string | null>(OPENED_KEY, null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -110,7 +113,7 @@ export function PluginPane({
     };
   }, []);
   const remove = async (target: InstalledEntry) => {
-    setRemoving(true);
+    setRemoving(target.key);
     const removed = await actions.act(() => pluginStore.remove(target.ref));
     // Back to the list, unless the person went elsewhere meanwhile. Its
     // row is gone, so the list hands the focus to the pane around it.
@@ -118,7 +121,7 @@ export function PluginPane({
       setOpened(target.key);
       await navigate({ to: '/settings/installed', replace: true });
     }
-    setRemoving(false);
+    setRemoving(null);
   };
 
   return (
@@ -188,7 +191,7 @@ export function PluginPane({
         </>
       ) : (
         // Nothing while it isn't known yet, or on the way out after Remove.
-        !(installed.loading || removing) && (
+        !(installed.loading || removing !== null) && (
           <div className="grid gap-2 px-1.5">
             <h2 id={headingId} className="text-[28px] leading-tight font-extrabold wrap-anywhere">
               {!installed.ctx

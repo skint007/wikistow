@@ -200,7 +200,11 @@ export function installedEntries({
         text: textOf(shown.manifest),
         // The account's choice, whichever device this is: off here is said beside it.
         plugin: { ...shown, enabled: approval.enabled },
-        problem: runs?.problem ?? unavailable[approval.id] ?? null,
+        // Its own entry alone: an ID can be a name every object has, such as `constructor`.
+        problem:
+          runs?.problem ??
+          (Object.hasOwn(unavailable, approval.id) ? unavailable[approval.id] : null) ??
+          null,
         update: newest && newest.hash !== approval.hash ? newest : null,
         offHere: !replaced && offHere.includes(approval.id),
       },
