@@ -56,12 +56,16 @@ test('a plugin draws a dataview block from the pages it can read', async ({
       .getByRole('navigation', { name: 'Plugins' })
       .getByRole('link', { name: 'Installed' })
       .click();
-    await expect(page.getByRole('region', { name: 'Code blocks plugins draw' })).toContainText(
+    // What it takes over and its pages are in its own pane, not in the list.
+    await expect(page.getByText('Takes over')).toHaveCount(0);
+    await page
+      .getByRole('list', { name: 'Installed plugins' })
+      .getByRole('link', { name: 'Vault tables' })
+      .click();
+    const installed = page.getByRole('region', { name: 'Vault tables', exact: true });
+    await expect(installed.getByRole('region', { name: 'Takes over' })).toContainText(
       'dataview blocks: Vault tables draws them.',
     );
-    const installed = page
-      .getByRole('list', { name: 'Installed plugins' })
-      .getByRole('listitem', { name: 'Vault tables' });
     await installed.getByRole('button', { name: /^Where/ }).click();
     await page
       .getByRole('menuitemradio', { name: /Recipes/ })

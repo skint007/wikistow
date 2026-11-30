@@ -62,9 +62,8 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
   await memberWithVault(page, await adminTab(freshPage, admin.email));
   const space = page.url();
 
-  const installed = page
-    .getByRole('list', { name: 'Installed plugins' })
-    .getByRole('listitem', { name: 'Note refactor' });
+  // The plugin's pane in Settings → Installed.
+  const installed = page.getByRole('region', { name: 'Note refactor', exact: true });
   await test.step('installed and given the space, its commands take shortcuts', async () => {
     await page.goto('/settings/plugins?tab=library');
     await page.getByLabel('Plugin folder').setInputFiles(`${NOTE_REFACTOR}/dist`);
@@ -77,6 +76,10 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
     await page
       .getByRole('navigation', { name: 'Plugins' })
       .getByRole('link', { name: 'Installed' })
+      .click();
+    await page
+      .getByRole('list', { name: 'Installed plugins' })
+      .getByRole('link', { name: 'Note refactor' })
       .click();
     await installed.getByRole('button', { name: /^Where/ }).click();
     await page.getByRole('menuitemradio').first().click();

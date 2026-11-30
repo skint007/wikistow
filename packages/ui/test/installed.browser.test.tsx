@@ -1,0 +1,465 @@
+import { act } from 'react';
+import { userEvent } from 'vite-plus/test/browser/context';
+import { afterEach, expect, it } from 'vite-plus/test';
+import { vaultStore } from '../src/vault/store.ts';
+import '../src/styles/app.css';
+import {
+  approvalOf,
+  catalogOf,
+  CTX,
+  drawInstalled,
+  hashOf,
+  inLibrary,
+  said,
+  versionOf,
+} from './installed-view.tsx';
+import { openVault } from './page-view.ts';
+
+// Settings → Installed (#793): a plain list of what is installed, with
+// notices above it for what needs the person, and a pane for each plugin
+// that holds the rest. Every case a row of the old Plugins page handled
+// shows in one of the two.
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const unmounts: (() => void)[] = [];
+afterEach(() => {
+  for (const unmount of unmounts.splice(0)) unmount();
+});
+
+// The stand-in vault can't be locked again once open: the locked tests go
+// first, and the rest share the one unlock.
+let opened = false;
+const draw = async (given: Parameters<typeof drawInstalled>[0], { open = true } = {}) => {
+  if (open && !opened) {
+    openVault(CTX);
+    opened = true;
+  }
+  const drawn = await drawInstalled(given);
+  unmounts.push(drawn.unmount);
+  return drawn;
+};
+
+const list = (box: HTMLElement) => box.querySelector('ul[aria-label="Installed plugins"]');
+const rows = (box: HTMLElement) => [...(list(box)?.querySelectorAll(':scope > li') ?? [])];
+const row = (box: HTMLElement, name: string) =>
+  rows(box).find((item) => item.getAttribute('aria-label') === name) ?? null;
+const notices = (box: HTMLElement) =>
+  [...box.querySelectorAll('ul[aria-label="Plugin notices"] > li')].map(said);
+const button = (box: ParentNode, label: string) =>
+  [...box.querySelectorAll<HTMLElement>('button, a')].find((item) => said(item) === label) ?? null;
+const toggle = (box: ParentNode, label: string) =>
+  box.querySelector<HTMLElement>(`[role=switch][aria-label="${label}"]`);
+const card = (box: ParentNode, title: string) =>
+  [...box.querySelectorAll('section')].find(
+    (section) => said(section.querySelector(':scope > div > h3')) === title,
+  ) ?? null;
+const heading = (box: ParentNode) => said(box.querySelector('h2'));
+const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
+const click = (element: Element | null) => act(() => userEvent.click(element!));
+
+const HOLLIS = { login: 'hollis', name: 'Hollis Aren' };
+const fromCatalog = (id: string) => ({ id, author: HOLLIS, repo: `hollis/${id}`, versions: [] });
+
+it('lists a computer’s folder installs while the vault is locked, and says why the rest is missing', async () => {
+  const folders = { pick: async () => null, reload: async () => null, files: async () => [] };
+  const { container, router } = await draw(
+    { plugins: [{ id: 'folder-one', library: false }], folders },
+    { open: false },
+  );
+  expect(vaultStore.get().status).not.toBe('unlocked');
+  expect(rows(container).map((item) => item.getAttribute('aria-label'))).toEqual(['folder-one']);
+  expect(said(container)).toContain(
+    'Unlock your vault to see the plugins you installed from the library. Which ones you installed is encrypted.',
+  );
+  // A library plugin's pane says the same of itself.
+  await act(() =>
+    router.navigate({ to: '/settings/installed/$pluginId', params: { pluginId: 'calc' } }),
+  );
+  expect(heading(container)).toBe('Vault locked');
+  expect(said(container)).toContain('Unlock your vault to see this plugin.');
+});
+
+it('says a browser’s plugins need the vault open', async () => {
+  const { container } = await draw({}, { open: false });
+  expect(list(container)).toBeNull();
+  expect(said(container)).toContain(
+    'Unlock your vault to see your plugins. Which ones you installed is encrypted.',
+  );
+});
+
+it('lists each plugin as one row: name, kind, where it came from and its switch', async () => {
+  const { container, store } = await draw({
+    plugins: [
+      { id: 'calc', key: hashOf('a'), activate: () => {}, access: 'read' },
+      { id: 'dusk', key: hashOf('b') },
+      { id: 'mine', key: hashOf('c') },
+      { id: 'standup', library: false, development: 'standup-helper' },
+    ],
+    approvals: [approvalOf('calc', 'a'), approvalOf('dusk', 'b'), approvalOf('mine', 'c')],
+    library: [
+      inLibrary('calc', [versionOf('calc', 'a')]),
+      inLibrary('dusk', [versionOf('dusk', 'b')]),
+      inLibrary('mine', [versionOf('mine', 'c')], { mine: true }),
+    ],
+    catalog: catalogOf([fromCatalog('calc')]),
+    onlyMe: ['mine'],
+  });
+  expect(rows(container).map(said)).toEqual([
+    'calcAppCatalog · by Hollis Aren',
+    'duskThemeThis server',
+    'mineThemeThis server, only you',
+    'standupThemeDevelopment folder, this tab',
+  ]);
+  expect(said(container.querySelector('h2')?.parentElement)).toContain(
+    '4 plugins, 4 on. Click one for its pages, shortcuts and settings.',
+  );
+  // The row's link is the plugin's name, and says the rest after it.
+  const link = row(container, 'calc')!.querySelector('a')!;
+  expect(link.getAttribute('href')).toBe('/settings/installed/calc');
+  expect(
+    link
+      .getAttribute('aria-describedby')!
+      .split(' ')
+      .map((id) => said(document.getElementById(id)))
+      .join(', '),
+  ).toBe('App, Catalog · by Hollis Aren');
+  // Nothing of its pages, shortcuts or parts until it is opened.
+  for (const hidden of ['Page access', 'Shortcuts', 'Takes over', 'Runs on'])
+    expect(said(container)).not.toContain(hidden);
+  expect(notices(container)).toEqual([]);
+
+  // The switch is its on/off, and leaves the row where it is.
+  await click(toggle(container, 'calc enabled'));
+  await expect
+    .poll(() => toggle(container, 'calc enabled')?.getAttribute('aria-checked'))
+    .toBe('false');
+  expect((await store.list()).plugins?.find((each) => each.manifest.id === 'calc')?.enabled).toBe(
+    false,
+  );
+  expect(said(container)).toContain('4 plugins, 3 on.');
+  expect(heading(container)).toBe('Installed');
+});
+
+it('filters the list by name and description', async () => {
+  const { container } = await draw({
+    plugins: [
+      { id: 'calc', key: hashOf('a') },
+      { id: 'dusk', key: hashOf('b') },
+    ],
+    approvals: [approvalOf('calc', 'a'), approvalOf('dusk', 'b')],
+    library: [
+      inLibrary('calc', [versionOf('calc', 'a', { description: 'Adds up the numbers' })]),
+      inLibrary('dusk', [versionOf('dusk', 'b')]),
+    ],
+  });
+  const filter = container.querySelector<HTMLInputElement>('input[aria-label="Filter installed"]')!;
+  await act(() => userEvent.fill(filter, 'DUSK'));
+  expect(rows(container).map((item) => item.getAttribute('aria-label'))).toEqual(['dusk']);
+  await act(() => userEvent.fill(filter, 'nothing like it'));
+  expect(list(container)).toBeNull();
+  expect(said(container)).toContain('No installed plugin matches.');
+});
+
+it('says nothing is installed, once it knows', async () => {
+  const { container } = await draw({ library: [] });
+  expect(said(container)).toContain('No plugins are installed.');
+  expect(container.querySelector('input[aria-label="Filter installed"]')).toBeNull();
+});
+
+it('puts an update waiting above the list, and in the plugin’s pane, with Update…', async () => {
+  const { container, requests } = await draw({
+    plugins: [{ id: 'tables', key: hashOf('a') }],
+    approvals: [approvalOf('tables', 'a')],
+    library: [
+      inLibrary('tables', [
+        versionOf('tables', 'b', { version: '2.0.0' }),
+        versionOf('tables', 'a'),
+      ]),
+    ],
+    catalog: catalogOf([fromCatalog('tables')]),
+  });
+  expect(notices(container)).toEqual(['tables 2.0.0 is in the catalog.Update…']);
+  expect(said(row(container, 'tables'))).toBe('tablesThemeUpdateCatalog · by Hollis Aren');
+  // Its button is read with what it updates.
+  const update = button(container, 'Update…')!;
+  expect(said(document.getElementById(update.getAttribute('aria-describedby')!))).toBe(
+    'tables 2.0.0 is in the catalog.',
+  );
+
+  await click(row(container, 'tables')!.querySelector('a'));
+  expect(heading(container)).toBe('tables');
+  expect(said(container)).toContain('Version 2.0.0 is in the catalog.');
+  await click(button(container, 'Update…'));
+  expect(said(dialog())).toContain('Update tables 2.0.0?');
+  expect(said(dialog())).toContain('It replaces version 1.0.0.');
+  // Where it comes from, as the library says it of a catalog plugin.
+  expect(said(dialog())).toContain('From the public plugin catalog, by Hollis Aren (@hollis).');
+  await click(button(dialog()!, 'Update'));
+  await expect.poll(() => requests.map(({ hash }) => hash)).toEqual([hashOf('b')]);
+  await expect.poll(() => said(container)).not.toContain('is in the catalog');
+});
+
+it('says a plugin whose version left the library doesn’t load, with the newest to install and Remove', async () => {
+  const { container, requests } = await draw({
+    approvals: [approvalOf('timeline', 'c'), approvalOf('lost', 'd')],
+    library: [inLibrary('timeline', [versionOf('timeline', 'e', { version: '1.4.1' })])],
+    catalog: catalogOf(
+      [fromCatalog('timeline')],
+      [{ id: 'timeline', hash: hashOf('c'), reason: 'crashes on pages with tables' }],
+    ),
+  });
+  expect(notices(container)).toEqual([
+    // Gone from the library altogether: nothing to install in its place.
+    'lost doesn’t load. The version you installed is no longer in the library.Details',
+    'timeline doesn’t load. The plugin catalog pulled the version you installed: crashes on pages with tables' +
+      'Install 1.4.1…Details',
+  ]);
+  // It can't run, so it has no switch.
+  expect(said(row(container, 'timeline'))).toBe('timelineNeeds attentionCatalog · by Hollis Aren');
+  expect(toggle(container, 'timeline enabled')).toBeNull();
+
+  await click(
+    button(container.querySelector('ul[aria-label="Plugin notices"] > li:last-child')!, 'Details'),
+  );
+  expect(heading(container)).toBe('timeline');
+  expect(said(container)).toContain(
+    'The version you installed is no longer in the library, so it doesn’t load. Pages keep its blocks. The plugin catalog pulled it: crashes on pages with tables',
+  );
+  expect(card(container, 'Runs on')).toBeNull();
+  await click(button(container, 'Install 1.4.1…'));
+  expect(said(dialog())).toContain('Install timeline 1.4.1?');
+  await click(button(dialog()!, 'Install'));
+  await expect.poll(() => requests.map(({ hash }) => hash)).toEqual([hashOf('e')]);
+});
+
+it('removes a plugin from its pane, and goes back to the list', async () => {
+  const { container, router } = await draw({
+    at: '/settings/installed/lost',
+    approvals: [approvalOf('lost', 'd'), approvalOf('kept', 'a')],
+    library: [inLibrary('kept', [versionOf('kept', 'a')])],
+  });
+  expect(heading(container)).toBe('lost');
+  await click(container.querySelector('button[aria-label="Remove lost"]'));
+  await expect.poll(() => router.state.location.pathname).toBe('/settings/installed');
+  expect(rows(container).map((item) => item.getAttribute('aria-label'))).toEqual(['kept']);
+});
+
+it('says the catalog pulled a version that still runs here', async () => {
+  const { container } = await draw({
+    plugins: [{ id: 'tables', key: hashOf('a') }],
+    approvals: [approvalOf('tables', 'a')],
+    library: [inLibrary('tables', [versionOf('tables', 'a')])],
+    catalog: catalogOf(
+      [fromCatalog('tables')],
+      [{ id: 'tables', hash: null, reason: 'its author asked' }],
+    ),
+  });
+  expect(notices(container)).toEqual([
+    'tables needs attention. The plugin catalog pulled the version you installed: its author askedDetails',
+  ]);
+  await click(button(container, 'Details'));
+  expect(said(container)).toContain('The plugin catalog pulled this version: its author asked');
+});
+
+it('turns a library plugin off for the account, or on this device only, in its pane', async () => {
+  const { container, store, router } = await draw({
+    at: '/settings/installed/calc',
+    plugins: [{ id: 'calc', key: hashOf('a'), activate: () => {} }],
+    approvals: [approvalOf('calc', 'a')],
+    library: [inLibrary('calc', [versionOf('calc', 'a', { ui: 'ui.js' })])],
+  });
+  const runs = () => card(container, 'Runs on')!;
+  expect(said(runs())).toBe(
+    'Runs onYour accountEvery device you sign in onThis browserOff here leaves your other devices alone',
+  );
+  expect(said(container.querySelector('h2')?.parentElement?.parentElement)).toContain(
+    'Uploaded by Ada Lovelace · Updated',
+  );
+
+  await click(toggle(container, 'calc on this browser'));
+  await expect
+    .poll(() => said(runs()))
+    .toContain('Off in this browser. Your other devices still run it.');
+  expect((await store.list()).offHere).toEqual(['calc']);
+  // Still on for the account.
+  expect(toggle(container, 'calc enabled')?.getAttribute('aria-checked')).toBe('true');
+  // The list says so in its row.
+  await click(button(container, 'Installed'));
+  expect(said(row(container, 'calc'))).toBe('calcAppThis server · off in this browser');
+  expect(said(container)).toContain('1 plugin, 0 on.');
+
+  await act(async () => router.history.back());
+  await expect.poll(() => heading(container)).toBe('calc');
+  await click(toggle(container, 'calc enabled'));
+  // Off for the account: this device's own switch has nothing to say.
+  await expect.poll(() => toggle(container, 'calc on this browser')).toBeNull();
+  expect(said(runs())).toBe('Runs onYour accountEvery device you sign in on');
+});
+
+it('shows a development folder as this tab’s, with Reload', async () => {
+  const { container } = await draw({
+    at: '/settings/installed/standup',
+    plugins: [{ id: 'standup', library: false, development: 'standup-helper', access: 'write' }],
+    library: [],
+  });
+  expect(said(card(container, 'Runs on'))).toBe(
+    'Runs onThis tab onlyRead from standup-helper again at each ReloadReload',
+  );
+  expect(toggle(container, 'standup enabled')?.getAttribute('aria-checked')).toBe('true');
+  expect(said(container)).toContain('A development folder · Version 1.0.0');
+  // Its pages, as it asks for some.
+  expect(said(card(container, 'Page access'))).toContain('No pages yet.');
+});
+
+it('shows what a plugin takes over in its pane, and which of two draws it above the list', async () => {
+  const { container, runtime } = await draw({
+    plugins: [
+      { id: 'first', key: hashOf('a'), activate: () => {}, replaces: ['space.home'] },
+      { id: 'second', key: hashOf('b'), activate: () => {}, replaces: ['space.home'] },
+      { id: 'third', key: hashOf('c'), activate: () => {} },
+    ],
+    approvals: [approvalOf('first', 'a'), approvalOf('second', 'b'), approvalOf('third', 'c')],
+    library: [
+      inLibrary('first', [versionOf('first', 'a', { ui: 'ui.js', replaces: ['space.home'] })]),
+      inLibrary('second', [versionOf('second', 'b', { ui: 'ui.js', replaces: ['space.home'] })]),
+      inLibrary('third', [versionOf('third', 'c', { ui: 'ui.js' })]),
+    ],
+  });
+  expect(notices(container)).toEqual([
+    'first and second both replace a space’s home page. first draws it.',
+  ]);
+  const drawer = container.querySelector<HTMLAnchorElement>('ul[aria-label="Plugin notices"] a')!;
+  expect(drawer.getAttribute('href')).toBe('/settings/installed/first');
+
+  await click(drawer);
+  expect(heading(container)).toBe('first');
+  const takes = () => said(card(container, 'Takes over'));
+  expect(takes()).toBe('Takes overA space’s home page: first draws it.Use the app’s ownUse second');
+  await click(button(card(container, 'Takes over')!, 'Use second'));
+  await expect
+    .poll(takes)
+    .toBe('Takes overA space’s home page: second draws it.Use the app’s ownUse first');
+  const ownParts = (id: string) =>
+    runtime.get().plugins.find(({ plugin }) => plugin.manifest.id === id)?.plugin.ownParts;
+  expect(ownParts('first')).toEqual(['space.home']);
+  await click(button(card(container, 'Takes over')!, 'Use the app’s own'));
+  await expect.poll(takes).toBe('Takes overA space’s home page: the app’s own.Use firstUse second');
+  expect(ownParts('second')).toEqual(['space.home']);
+
+  // The app's own, by the person's choice: nothing to say above the list.
+  await click(button(container, 'Installed'));
+  expect(notices(container)).toEqual([]);
+  // A plugin that takes nothing over has no such card.
+  await click(row(container, 'third')!.querySelector('a'));
+  expect(heading(container)).toBe('third');
+  expect(card(container, 'Takes over')).toBeNull();
+});
+
+it('shows an ID installed twice as two rows, and each in a pane that names the other', async () => {
+  const { container } = await draw({
+    plugins: [{ id: 'dup', library: false, access: 'read' }],
+    approvals: [approvalOf('dup', 'a')],
+    library: [inLibrary('dup', [versionOf('dup', 'a', { access: 'read' })])],
+  });
+  expect(rows(container).map(said)).toEqual([
+    'dupThemeA folder on this computer',
+    'dupThemeThis server · a development folder replaces it here',
+  ]);
+  expect(notices(container)).toEqual([
+    'dup from the library doesn’t run here. A development folder loaded in this tab replaces it, until you remove that one.Details',
+  ]);
+  // One plugin, as the sidebar counts it.
+  expect(said(container)).toContain('1 plugin, 1 on.');
+  const links = rows(container).map((item) => item.querySelector('a')!.getAttribute('href'));
+  expect(links).toEqual(['/settings/installed/dup', '/settings/installed/dup?from=library']);
+
+  // The address alone is the one that runs here, with its pages.
+  await click(rows(container)[0]!.querySelector('a'));
+  expect(said(container)).toContain('A folder on this computer · Version 1.0.0');
+  expect(card(container, 'Page access')).not.toBeNull();
+  expect(said(container)).toContain(
+    'You also installed dup from the library. This one replaces it here, until you remove this one.',
+  );
+
+  // The library's keeps its switch for the account, and nothing that runs here.
+  await click(button(container, 'Open the library’s'));
+  await expect.poll(() => said(container)).toContain('Uploaded by Ada Lovelace');
+  expect(said(container)).toContain(
+    'A development folder loaded in this tab replaces it here, until you remove that one.',
+  );
+  expect(said(card(container, 'Runs on'))).toBe('Runs onYour accountEvery device you sign in on');
+  expect(card(container, 'Page access')).toBeNull();
+  expect(container.querySelector('button[aria-label="Remove dup"]')).not.toBeNull();
+  await click(button(container, 'Open that one'));
+  await expect.poll(() => said(container)).toContain('A folder on this computer · Version 1.0.0');
+});
+
+it('moves the focus to the plugin opened, and back to its row', async () => {
+  const { container } = await draw({
+    plugins: [
+      { id: 'calc', key: hashOf('a') },
+      { id: 'dusk', key: hashOf('b') },
+    ],
+    approvals: [approvalOf('calc', 'a'), approvalOf('dusk', 'b')],
+    library: [
+      inLibrary('calc', [versionOf('calc', 'a')]),
+      inLibrary('dusk', [versionOf('dusk', 'b')]),
+    ],
+  });
+  const link = row(container, 'dusk')!.querySelector('a')!;
+  link.focus();
+  await act(() => userEvent.keyboard('{Enter}'));
+  await expect.poll(() => heading(container)).toBe('dusk');
+  expect(document.activeElement).toBe(container.querySelector('h2'));
+  const back = button(container, 'Installed')!;
+  back.focus();
+  await act(() => userEvent.keyboard('{Enter}'));
+  await expect.poll(() => heading(container)).toBe('Installed');
+  expect(document.activeElement).toBe(row(container, 'dusk')!.querySelector('a'));
+});
+
+it('keeps About this plugin closed until asked, and then says what it is and where it is from', async () => {
+  const { container } = await draw({
+    at: '/settings/installed/calc',
+    // Not running: the library's version of what was approved shows.
+    approvals: [approvalOf('calc', 'a')],
+    library: [
+      inLibrary('calc', [
+        versionOf('calc', 'a', {
+          access: 'read',
+          platforms: { desktop: 'full', browser: 'full', phone: 'none' },
+        }),
+      ]),
+    ],
+    catalog: catalogOf([
+      { ...fromCatalog('calc'), versions: [{ hash: hashOf('a'), signedBy: HOLLIS }] },
+    ]),
+  });
+  const about = container.querySelector('details')!;
+  expect(about.open).toBe(false);
+  await click(about.querySelector('summary'));
+  expect(about.open).toBe(true);
+  const facts = Object.fromEntries(
+    [...about.querySelectorAll('dl > div')].map((fact) => [
+      said(fact.querySelector('dt')),
+      said(fact.querySelector('dd')),
+    ]),
+  );
+  expect(facts['Kind']).toContain('Theme It changes how WikiStow looks');
+  expect(facts['Asks for']).toBe('Reading the pages you choose.');
+  expect(facts['Works on']).toBe('Desktop appBrowser');
+  expect(facts['From']).toContain('From the public plugin catalog, by Hollis Aren (@hollis).');
+  expect(facts['From']).toContain('Hollis Aren (@hollis) signed this version');
+  expect(facts['ID']).toBe('calc');
+  expect(facts['Versions']).toContain(
+    `1.0.0, ${new Date('2026-11-26T00:00:00.000Z').toLocaleDateString(undefined, { dateStyle: 'medium' })}, 2 KB, installed`,
+  );
+});
+
+it('says so where no plugin of the ID is installed', async () => {
+  const { container } = await draw({ at: '/settings/installed/nope', library: [] });
+  expect(heading(container)).toBe('Not installed');
+  expect(said(container)).toContain('No plugin with the ID nope is installed.');
+  expect(button(container, 'Installed')?.getAttribute('href')).toBe('/settings/installed');
+});

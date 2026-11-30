@@ -92,6 +92,11 @@ export function usePluginSettingsEntries(): PaletteEntry[] {
       satisfies,
       title: `${manifest.name} settings…`,
       // Where `host.app.navigate({ kind: 'settings' })` and the Plugins menu go.
-      run: () => void navigate({ to: '/settings/plugins', search: { plugin: manifest.id } }),
+      run: () =>
+        void navigate({
+          to: '/settings/installed/$pluginId',
+          params: { pluginId: manifest.id },
+          search: { settings: 'open' },
+        }),
     }));
 }

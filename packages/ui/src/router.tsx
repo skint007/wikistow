@@ -123,8 +123,9 @@ async function navigateTo(router: AppRouter, to: Place, state: HistoryState): Pr
       });
     case 'settings':
       return router.navigate({
-        to: '/settings/plugins',
-        search: { plugin: to.pluginId },
+        to: '/settings/installed/$pluginId',
+        params: { pluginId: to.pluginId },
+        search: { settings: 'open' },
         ...given,
       });
     default:

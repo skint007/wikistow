@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { useState } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -12,32 +12,43 @@ import {
 } from '../../../plugins/plugin-settings';
 import { usePlugins } from '../../../plugins/runtime';
 
-const TABS = [
-  { tab: undefined, label: 'Installed' },
-  { tab: 'library', label: 'Library' },
-] as const;
-
 export const Route = createFileRoute('/_app/settings/plugins')({
-  // The tab is in the address, so other places can link to Library. Installed has none.
-  // `plugin` opens that plugin's settings, as it asked (`navigate({ kind: 'settings' })`).
+  // The tab is in the address, so other places can link to Library.
+  // `plugin` opened that plugin's settings, from before it had a pane of its own.
   validateSearch: z.object({
     tab: z.literal('library').optional().catch(undefined),
     plugin: z.string().max(40).optional().catch(undefined),
     // Which of the sidebar's entries opened the Library tab, for its mark (`OLD_PLUGINS_PAGE`).
     section: z.enum(['this-server', 'build-and-test']).optional().catch(undefined),
   }),
+  // Installed is a section of its own now (#793): the page without a tab,
+  // which was its Installed tab, goes on to it, and a plugin's settings to
+  // that plugin's pane.
+  beforeLoad: ({ search }) => {
+    if (search.plugin)
+      throw redirect({
+        to: '/settings/installed/$pluginId',
+        params: { pluginId: search.plugin },
+        search: { settings: 'open' },
+        replace: true,
+      });
+    if (search.tab !== 'library') throw redirect({ to: '/settings/installed', replace: true });
+  },
   component: PluginsPage,
 });
 
 /**
  * The Plugins page from before Settings had sections, shown in Settings'
- * pane until each Plugins section has a page of its own (#793 to #795):
- * the install actions, the safe mode shortcut, then the Installed and
- * Library tabs, searched by name and description. The sidebar's four
- * Plugins entries lead here (`OLD_PLUGINS_PAGE`), as the links from before do.
+ * pane until Catalog, This server and Build and test each have a page of
+ * their own (#794, #795): the install actions, the safe mode shortcut,
+ * then the Library tab, searched by name and description. Its Installed
+ * tab is a link to Settings → Installed, which replaced it. The sidebar's
+ * other three Plugins entries lead here (`OLD_PLUGINS_PAGE`), as the links
+ * from before do.
  */
 function PluginsPage() {
-  const { tab = 'installed', section } = Route.useSearch();
+  const { section } = Route.useSearch();
+  const tab = 'library';
   const { safeMode } = usePlugins();
   const [query, setQuery] = useState('');
   const view: PluginsView = { tab, query };
@@ -66,19 +77,17 @@ function PluginsPage() {
         <div className="grid gap-4 rounded-card bg-card p-4 shadow-card">
           <div className="flex flex-wrap items-center gap-2">
             <nav aria-label="Plugins" className="flex gap-1">
-              {TABS.map(({ tab: value, label }) => (
-                <Link
-                  key={label}
-                  to="/settings/plugins"
-                  // The Library tab keeps which sidebar entry opened it.
-                  search={value === 'library' ? { tab: value, section } : {}}
-                  // Installed is active only on the page without a tab.
-                  activeOptions={{ exact: true }}
-                  className={tabClass}
-                >
-                  {label}
-                </Link>
-              ))}
+              <Link to="/settings/installed" className={tabClass}>
+                Installed
+              </Link>
+              <Link
+                to="/settings/plugins"
+                // The Library tab keeps which sidebar entry opened it.
+                search={{ tab, section }}
+                className={tabClass}
+              >
+                Library
+              </Link>
             </nav>
             <Input
               type="search"

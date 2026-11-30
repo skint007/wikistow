@@ -186,7 +186,7 @@ test('Settings shows one section at a time, each row in one section', async ({
     await expect(section(page, 'Sign-in')).toBeVisible();
     await shot(page, 'sign-in-dark');
     await nav.getByRole('link', { name: 'Installed' }).click();
-    await expect(page.getByRole('navigation', { name: 'Plugins' })).toBeVisible();
+    await expect(section(page, 'Installed')).toBeVisible();
     await shot(page, 'plugins-in-the-pane-dark');
   });
 
@@ -260,20 +260,23 @@ test('links into Settings from before it had sections still land', async ({
   });
 
   await test.step('the Plugins page’s addresses show it in the pane, beside the sidebar', async () => {
-    await page.goto('/settings#plugins');
-    await expect(page).toHaveURL(/\/settings\/plugins$/);
-    await expect(current).toContainText('Installed');
+    // Installed has a page of its own, which the old page's own address goes on to.
+    for (const old of ['/settings#plugins', '/settings/plugins']) {
+      await page.goto(old);
+      await expect(page).toHaveURL(/\/settings\/installed$/);
+      await expect(current).toContainText('Installed');
+      await expect(section(page, 'Installed')).toBeVisible();
+    }
     const tabs = page.getByRole('navigation', { name: 'Plugins' });
     const tab = tabs.locator('[aria-current="page"]');
-    await expect(tab).toHaveText('Installed');
     await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveCount(0);
 
     await page.goto('/settings/plugins?tab=library');
     await expect(current).toContainText('Catalog');
     await expect(tab).toHaveText('Library');
 
-    // Until each has a page of its own, the four entries open that page:
-    // Installed its Installed tab, the other three its Library tab.
+    // Until each has a page of its own, the other three entries open that
+    // page's Library tab.
     for (const [link, address] of [
       ['Catalog', /\/settings\/plugins\?tab=library$/],
       ['This server', /\/settings\/plugins\?tab=library&section=this-server$/],
@@ -284,18 +287,20 @@ test('links into Settings from before it had sections still land', async ({
       await expect(current).toContainText(link);
       await expect(tab).toHaveText('Library');
     }
-    // The page is the one page throughout, as before: what is typed in
-    // its search stays as the tabs change, and the entry chosen stays marked.
+    // The page is the one page for the three, as before: what is typed
+    // in its search stays, and the entry chosen stays marked.
     await page.getByRole('searchbox', { name: 'Search plugins' }).fill('tables');
     await tabs.getByRole('link', { name: 'Library' }).click();
     await expect(current).toContainText('Build and test');
-    await tabs.getByRole('link', { name: 'Installed' }).click();
-    await expect(tab).toHaveText('Installed');
-    await expect(current).toContainText('Installed');
     await expect(page.getByRole('searchbox', { name: 'Search plugins' })).toHaveValue('tables');
+    // Its Installed tab is a link to the section that replaced it, as the sidebar's is.
+    await tabs.getByRole('link', { name: 'Installed' }).click();
+    await expect(page).toHaveURL(/\/settings\/installed$/);
+    await expect(current).toContainText('Installed');
+    await nav.getByRole('link', { name: 'Build and test' }).click();
     await nav.getByRole('link', { name: 'Installed' }).click();
-    await expect(page).toHaveURL(/\/settings\/plugins$/);
-    await expect(tab).toHaveText('Installed');
+    await expect(page).toHaveURL(/\/settings\/installed$/);
+    await expect(section(page, 'Installed')).toBeVisible();
   });
 });
 

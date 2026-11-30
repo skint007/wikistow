@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
 import { ScopePill, THIS_DEVICE } from '../settings/rows';
 import { isApple } from '../shell/search-model';
+import { PaneCard } from './installed-parts';
 import { pluginName } from './places';
 import { usePlugins } from './runtime';
 import {
@@ -17,8 +18,8 @@ import {
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS']);
 
 /**
- * The shortcuts of a running plugin's commands, under its row in Settings
- * → Plugins (#404): each command with its keys, **Set** to press new ones
+ * The shortcuts of a running plugin's commands, in its pane in Settings →
+ * Installed (#404): each command with its keys, **Set** to press new ones
  * and **Clear**. Keys the app or another command already uses are refused,
  * saying whose they are. Kept on this device (`pluginShortcuts`). A kept
  * shortcut of a command it hasn't registered now is listed to clear, as
@@ -92,11 +93,11 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
   };
 
   return (
-    <section aria-label={`${name} shortcuts`} className="grid gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold">Shortcuts</h3>
-        <ScopePill>{THIS_DEVICE}</ScopePill>
-      </div>
+    <PaneCard
+      title="Shortcuts"
+      label={`${name} shortcuts`}
+      pill={<ScopePill>{THIS_DEVICE}</ScopePill>}
+    >
       <ul className="grid gap-1.5">
         {own.map((command) => {
           const key: CommandKey = { pluginId, commandId: command.id };
@@ -184,6 +185,6 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
           </li>
         ))}
       </ul>
-    </section>
+    </PaneCard>
   );
 }

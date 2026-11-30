@@ -44,6 +44,12 @@ export type TestPlugin = {
   access?: PageAccess;
   /** The settings its manifest declares. */
   settings?: SettingField[];
+  /** From the server's library, as most are, or (false) a folder install on this device. */
+  library?: boolean;
+  /** What its files are served under: for a library plugin, the hash approved. */
+  key?: string;
+  /** The folder a development plugin is read from. */
+  development?: string;
 };
 
 /** A vault session a test opens and locks. */
@@ -122,6 +128,9 @@ export async function testRuntime(
         ownParts,
         access,
         settings,
+        library = true,
+        key = 'one',
+        development = null,
       }) =>
         installedPlugin({
           manifest: Manifest.parse({
@@ -138,9 +147,9 @@ export async function testRuntime(
             access,
             settings,
           }),
-          key: 'one',
-          development: null,
-          library: true,
+          key,
+          development,
+          library,
           enabled: true,
           ownParts,
         }),

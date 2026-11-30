@@ -9,7 +9,12 @@ import {
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { OneOpen } from '../../../settings/rows';
-import { isSectionList, sectionAt, type OldPluginsSearch } from '../../../settings/sections';
+import {
+  isSectionList,
+  sectionAt,
+  sectionOf,
+  type OldPluginsSearch,
+} from '../../../settings/sections';
 import { SettingsNav } from '../../../settings/settings-nav';
 import { usePhoneLayout } from '../../../shell/phone-layout';
 import { useSettingsPreviewEnds } from '../../../theme/theme-picker';
@@ -46,6 +51,9 @@ function Settings() {
   // on from it to Account (`index.tsx`).
   const list = isSectionList(pathname);
   const alone = phone && !list;
+  // A page under a section, such as one plugin's under Installed, has its
+  // own link back to that section, which is the way back to the list too.
+  const under = section !== null && pathname.startsWith(`${sectionOf(section).to}/`);
   // The sidebar's mark goes by the address, as each link's own does, so one
   // entry is marked at a time: the one chosen, as soon as it is. An address
   // outside Settings is one being left for, and marks nothing new.
@@ -114,7 +122,7 @@ function Settings() {
             tabIndex={-1}
             className="min-w-0 outline-none min-[900px]:overflow-y-auto min-[900px]:px-5 min-[900px]:pt-2.5"
           >
-            {alone && (
+            {alone && !under && (
               <Link
                 to="/settings"
                 // The list is another screen: by its start alone, every section's address is "it".
