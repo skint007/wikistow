@@ -84,7 +84,12 @@ export function ThisServerSection() {
 function ThisServer({ ctx }: { ctx: ClientContext }) {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
-  const { data: library, error: listError, dataUpdatedAt: listedAt } = useQuery(libraryQuery(ctx));
+  const {
+    data: library,
+    error: listError,
+    dataUpdatedAt: listedAt,
+    isPlaceholderData: listedBefore,
+  } = useQuery(libraryQuery(ctx));
   const { data: onlyMe } = useQuery(privatePluginsQuery);
   const {
     data: catalog,
@@ -147,8 +152,12 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
   // the server has just taken from the catalog. One asking reads both, in
   // either order, so a listing a little newer still counts, unless the
   // catalog's last asking failed, which leaves its answer from an earlier one.
+  // The listing shown while another is read, as after an install, has no
+  // time of its own: it places nothing more than it did.
   const fresh =
-    catalog !== undefined && catalogAt >= listedAt - (catalogUnknown ? 0 : SAME_ASKING_MS);
+    catalog !== undefined &&
+    !listedBefore &&
+    catalogAt >= listedAt - (catalogUnknown ? 0 : SAME_ASKING_MS);
   // The plugins a fresh answer has placed, kept while Settings stays open:
   // what they are doesn't change, so they stay listed while a newer answer
   // is on its way, and on the way back from another section.

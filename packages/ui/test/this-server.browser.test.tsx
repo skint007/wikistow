@@ -552,14 +552,17 @@ it('lists no plugin the library gained since the catalog last answered, until th
 it('trusts no catalog answer older than the listing it opens with, and never says nobody uploaded meanwhile', async () => {
   // Opened with a listing newer than what is kept of the catalog, as after
   // an install elsewhere in Settings: the answer that places it isn't in yet.
-  const { container, client, router, catalogAnswers } = await draw(
+  const { container, client, router, calls, catalogAnswers } = await draw(
     { library: [GLOSSARY, KANBAN] },
     { at: '/settings/appearance' },
   );
   client.setQueryData(catalogQuery.queryKey, LISTED, { updatedAt: Date.now() - 120_000 });
   catalogAnswers('never');
+  calls.length = 0;
   await act(() => router.navigate({ to: '/settings/this-server' }));
   await expect.poll(() => container.querySelector('h2')?.textContent).toBe('This server');
+  // Nothing else was asking: the section asks for the answer that places it.
+  await expect.poll(() => calls).toEqual(['GET /api/plugins/catalog']);
   // Somebody else's upload waits, and the section asks, by itself, and says so.
   await expect
     .poll(() => said(container))
