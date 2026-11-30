@@ -177,7 +177,7 @@ export function createApiClient({
   /** Fetch raw bytes (an encrypted blob). */
   async function download(path: string): Promise<Uint8Array> {
     const res = await fetch(path, { method: 'GET', credentials: 'same-origin' });
-    if (!res.ok) throw toError(res, await res.json().catch(() => undefined));
+    if (!res.ok) throw toError(res, (await readJson(res, path)).json);
     try {
       return new Uint8Array(await res.arrayBuffer());
     } catch (cause) {

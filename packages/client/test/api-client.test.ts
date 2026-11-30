@@ -96,5 +96,32 @@ describe('the API client', () => {
     const error = await api.download('/api/blobs/abc').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 0, code: 'network' });
+    // Its error too.
+    const refused = await createApiClient({
+      fetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"error":'));
+              controller.error(new TypeError('The connection was lost'));
+            },
+          }),
+          { status: 404, headers: { 'content-type': 'application/json' } },
+        ),
+    })
+      .download('/api/blobs/abc')
+      .catch((e: unknown) => e);
+    expect(refused).toMatchObject({ status: 0, code: 'network' });
+    // A whole refusal is still read as one.
+    const missing = await createApiClient({
+      fetch: async () =>
+        new Response('{"error":{"code":"not-found","message":"No"}}', {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        }),
+    })
+      .download('/api/blobs/abc')
+      .catch((e: unknown) => e);
+    expect(missing).toMatchObject({ status: 404, code: 'not-found' });
   });
 });
