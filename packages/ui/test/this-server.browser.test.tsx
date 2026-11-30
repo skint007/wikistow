@@ -3,7 +3,12 @@ import { act } from 'react';
 import { page, userEvent } from 'vite-plus/test/browser/context';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vite-plus/test';
 import { catalogEntries } from '../src/plugins/catalog-model.ts';
-import { LIBRARY_KEY, readUpload, type LibraryPlugin } from '../src/plugins/library.ts';
+import {
+  catalogQuery,
+  LIBRARY_KEY,
+  readUpload,
+  type LibraryPlugin,
+} from '../src/plugins/library.ts';
 import '../src/styles/app.css';
 import {
   approvalOf,
@@ -90,7 +95,10 @@ type Given = NonNullable<Parameters<typeof drawInstalled>[0]> & {
  * Draw This server over a stand-in for the server's plugin routes, which
  * keeps the library, who sees each plugin and what the catalog lists.
  */
-async function draw({ answers, ...given }: Given = {}, { open = true } = {}) {
+async function draw(
+  { answers, ...given }: Given = {},
+  { open = true, at = '/settings/this-server' } = {},
+) {
   if (open && !opened) {
     openVault(CTX);
     opened = true;
@@ -137,19 +145,19 @@ async function draw({ answers, ...given }: Given = {}, { open = true } = {}) {
     return Response.json({});
   });
   const drawn = await drawInstalled({
-    at: '/settings/this-server',
+    at,
     ...given,
     // Left to the route, where the test says what it answers.
     catalog: answers ? null : (given.catalog ?? LISTED),
   });
   unmounts.push(drawn.unmount);
-  await expect.poll(() => drawn.container.querySelector('h2')?.textContent).toBe('This server');
+  await expect.poll(() => drawn.container.querySelector('h2')).not.toBeNull();
   return {
     ...drawn,
     calls,
     uploads,
     /** From now on the catalog route answers `next`, or with 'unknown' can't. */
-    catalogAnswers: (next: pluginRoutes.CatalogInfo | 'unknown') => {
+    catalogAnswers: (next: pluginRoutes.CatalogInfo | 'unknown' | 'never') => {
       catalog = next;
     },
     /** From now on the library route lists `next`. */
@@ -504,10 +512,12 @@ it('lists only the person’s own uploads, and says why, until the server says w
 });
 
 it('lists no plugin the library gained since the catalog last answered, until the server places it', async () => {
-  const { container, client, catalogAnswers, libraryLists } = await draw({
+  const { container, client, router, catalogAnswers, libraryLists } = await draw({
     library: [DUSK, GLOSSARY],
   });
   const names = () => rows(container).map((item) => item.getAttribute('aria-label'));
+  const COULDNT =
+    'This server couldn’t say just now which plugins come from the public plugin catalog, so some that people uploaded may be missing here.';
   expect(names()).toEqual(['Dusk', 'Team glossary']);
   // The server takes Whiteboard from the catalog and someone uploads Tray,
   // and then it can't say which is which.
@@ -516,22 +526,55 @@ it('lists no plugin the library gained since the catalog last answered, until th
   libraryLists([DUSK, GLOSSARY, whiteboard, tray]);
   catalogAnswers('unknown');
   await act(async () => client.invalidateQueries({ queryKey: LIBRARY_KEY }));
-  await expect
-    .poll(() => said(container))
-    .toContain(
-      'This server couldn’t say whether its newest plugins come from the public plugin catalog, so they aren’t listed here yet.',
-    );
+  await expect.poll(() => said(container)).toContain(COULDNT);
   // What it placed before stays; neither newcomer is called an upload.
   expect(names()).toEqual(['Dusk', 'Team glossary']);
+
+  // The same on the way back from another section: nothing was placed meanwhile.
+  await act(() => router.navigate({ to: '/settings/appearance' }));
+  await act(() => router.navigate({ to: '/settings/this-server' }));
+  await expect.poll(() => said(container)).toContain(COULDNT);
+  expect(names()).toEqual(['Dusk', 'Team glossary']);
+
   // Asked again, it answers: the upload shows, and the catalog's own never does.
   catalogAnswers({
     ...LISTED,
     plugins: [...LISTED.plugins, { id: 'whiteboard', author: null, repo: null, versions: [] }],
   });
-  await click(button(container, 'Try again'));
+  const again = button(container, 'Try again')!;
+  again.focus();
+  await click(again);
   await expect.poll(() => names()).toEqual(['Dusk', 'Team glossary', 'Tray']);
   expect(said(container)).not.toContain('couldn’t say');
   expect(said(container)).not.toContain('Whiteboard');
+});
+
+it('trusts no catalog answer older than the listing it opens with, and never says nobody uploaded meanwhile', async () => {
+  // Opened with a listing newer than what is kept of the catalog, as after
+  // an install elsewhere in Settings: the answer that places it isn't in yet.
+  const { container, client, router, catalogAnswers } = await draw(
+    { library: [GLOSSARY, KANBAN] },
+    { at: '/settings/appearance' },
+  );
+  client.setQueryData(catalogQuery.queryKey, LISTED, { updatedAt: Date.now() - 120_000 });
+  catalogAnswers('never');
+  await act(() => router.navigate({ to: '/settings/this-server' }));
+  await expect.poll(() => container.querySelector('h2')?.textContent).toBe('This server');
+  // Somebody else's upload waits, and the section asks, by itself, and says so.
+  await expect
+    .poll(() => said(container))
+    .toContain(
+      'Asking this server which of its newer plugins come from the public plugin catalog. Until it answers, some that people uploaded may be missing here.',
+    );
+  expect(rows(container)).toEqual([]);
+  expect(said(container)).not.toContain('Nobody on this server has uploaded');
+  // The answer comes: it is an upload.
+  catalogAnswers(LISTED);
+  await act(async () => client.refetchQueries({ queryKey: catalogQuery.queryKey }));
+  await expect
+    .poll(() => rows(container).map((item) => item.getAttribute('aria-label')))
+    .toEqual(['Team glossary']);
+  expect(said(container)).not.toContain('Asking this server');
 });
 
 it('says a phone can’t upload, in place of the button', async () => {

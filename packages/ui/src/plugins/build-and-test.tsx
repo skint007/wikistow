@@ -50,6 +50,11 @@ export function BuildAndTestSection() {
       shows.current = false;
     };
   }, []);
+  // The approval open now, for one that finishes after the person dismissed it or went on to another.
+  const open = useRef<Asked | null>(null);
+  useEffect(() => {
+    open.current = asked;
+  }, [asked]);
 
   const { folders, development } = pluginStore;
   // A browser's development folders are the open account's: locked, the
@@ -192,13 +197,15 @@ export function BuildAndTestSection() {
       </SettingsCard>
       <Approval
         candidate={locked ? null : (asked?.candidate ?? null)}
-        onDone={() => setAsked(null)}
+        // Only the approval this was drawn for closes, not one opened since.
+        onDone={() => setAsked((now) => (now === asked ? null : now))}
         onApprove={async (chosen) => {
           const approved = await actions.act(() => pluginStore.approve(chosen));
           // A folder newly installed or loaded opens as the installed plugin
-          // it now is, unless the person left this section meanwhile. One
+          // it now is, unless the person left this section meanwhile, or
+          // dismissed the approval and went on to something else here. One
           // read again, which asks for more than before, stays in the list.
-          if (approved && asked?.opens && shows.current)
+          if (approved && asked?.opens && shows.current && open.current === asked)
             await navigate({
               to: '/settings/installed/$pluginId',
               params: { pluginId: chosen.manifest.id },

@@ -278,8 +278,9 @@ it('asks again where a folder read again asks for more, and stays in the section
   expect(heading(container)).toBe('Build and test');
 });
 
-it('installs and loads from a folder where plugins are installed from folders, as in the desktop app', async () => {
+it('installs, loads and reloads from a folder where plugins are installed from folders, as in the desktop app', async () => {
   const picked: string[] = [];
+  const reloaded: string[] = [];
   const folders: FolderInstalls = {
     pick: async (kind) => {
       picked.push(kind);
@@ -287,10 +288,13 @@ it('installs and loads from a folder where plugins are installed from folders, a
         ? candidate('probe', 'Probe', { hash: 'a'.repeat(64) })
         : candidate('standup', 'Standup helper', { development: '/home/wren/standup' });
     },
-    reload: async () => null,
+    reload: async (pluginId) => {
+      reloaded.push(pluginId);
+      return null;
+    },
     files: async () => [],
   };
-  const { container, candidates } = await draw({
+  const { container, candidates, router } = await draw({
     folders,
     plugins: [{ id: 'standup-two', library: false, development: '/home/wren/two' }],
   });
@@ -308,11 +312,18 @@ it('installs and loads from a folder where plugins are installed from folders, a
   expect(said(install)).toBe('Choose folder…');
   expect(button(container, 'Choose folder to load…')).not.toBeNull();
 
+  // The folder loaded already is read again from its row, by the app itself.
+  expect(said(loaded(container)[0])).toContain('Read from /home/wren/two again at each Reload');
+  await click(button(loaded(container)[0]!, 'Reload'));
+  await expect.poll(() => reloaded).toEqual(['standup-two']);
+
+  // Cancelled, a folder chosen to load is not loaded.
   await click(button(container, 'Choose folder to load…'));
   await expect.poll(() => dialog()).not.toBeNull();
   expect(said(dialog()!.querySelector('h2'))).toBe('Load Standup helper 1.0.0?');
   await click(button(dialog()!, 'Cancel'));
   await expect.poll(() => dialog()).toBeNull();
+  expect(candidates).toEqual([]);
 
   await click(install);
   await expect.poll(() => dialog()).not.toBeNull();
@@ -322,6 +333,70 @@ it('installs and loads from a folder where plugins are installed from folders, a
   // Installed, it opens under Installed, where its pages are chosen.
   await expect.poll(() => heading(container)).toBe('Probe');
   expect(candidates.map(({ token }) => token)).toEqual(['token-probe']);
+
+  // Loaded for development, it opens there too, and is listed with the other on the way back.
+  await act(() => router.navigate({ to: '/settings/build-and-test' }));
+  await expect.poll(() => heading(container)).toBe('Build and test');
+  await click(button(container, 'Choose folder to load…'));
+  await expect.poll(() => dialog()).not.toBeNull();
+  await click(button(dialog()!, 'Load'));
+  await expect.poll(() => heading(container)).toBe('Standup helper');
+  expect(candidates.map(({ token }) => token)).toEqual(['token-probe', 'token-standup']);
+  await act(() => router.navigate({ to: '/settings/build-and-test' }));
+  await expect
+    .poll(() => loaded(container).map((item) => item.getAttribute('aria-label')))
+    .toEqual(['Standup helper', 'standup-two']);
+});
+
+it('leaves a newer approval open when an older one finishes after it was dismissed', async () => {
+  // The first folder's approval takes a while, as an upload does.
+  let finish = () => {};
+  const development = developmentOf({
+    keepsFolder: true,
+    reload: async () =>
+      candidate('standup', 'standup', {
+        development: 'standup-helper',
+        replaces: { version: '1.0.0', level: 'theme', access: 'none' },
+      }),
+  });
+  Object.assign(window, { showDirectoryPicker: async () => ({ name: 'other' }) });
+  try {
+    const { container, store } = await draw({
+      development: {
+        ...development,
+        load: async () => candidate('other', 'Other', { development: 'other' }),
+      },
+      plugins: [{ id: 'standup', library: false, development: 'standup-helper' }],
+    });
+    const approve = store.approve.bind(store);
+    let slow = true;
+    store.approve = async (request) => {
+      if (slow) {
+        slow = false;
+        await new Promise<void>((done) => {
+          finish = done;
+        });
+      }
+      await approve(request);
+    };
+    await click(button(container, 'Choose folder to load…'));
+    await expect.poll(() => said(dialog()?.querySelector('h2'))).toBe('Load Other 1.0.0?');
+    await click(button(dialog()!, 'Load'));
+    // Dismissed while it loads, and another folder read again, which asks for more.
+    await act(async () => userEvent.keyboard('{Escape}'));
+    await expect.poll(() => dialog()).toBeNull();
+    await click(button(loaded(container)[0]!, 'Reload'));
+    await expect.poll(() => said(dialog()?.querySelector('h2'))).toBe('Update standup 1.0.0?');
+    await act(async () => finish());
+    // The first one is loaded, and the second approval is still there to answer, in this section.
+    await expect
+      .poll(() => loaded(container).map((item) => item.getAttribute('aria-label')))
+      .toEqual(['Other', 'standup']);
+    expect(said(dialog()?.querySelector('h2'))).toBe('Update standup 1.0.0?');
+    expect(heading(container)).toBe('Build and test');
+  } finally {
+    Reflect.deleteProperty(window, 'showDirectoryPicker');
+  }
 });
 
 it('says a phone can’t load a folder, and fits its screen', async () => {

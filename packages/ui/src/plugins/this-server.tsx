@@ -46,6 +46,16 @@ const NOTE = 'px-1.5 text-sm text-muted-foreground';
 const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 /**
+ * How much later than the catalog's answer the library's listing may have
+ * come and still be of the same asking: the two are read together, and
+ * either may come first.
+ */
+const SAME_ASKING_MS = 10_000;
+
+/** No plugin placed yet. One value, as `useKeptInSettings` needs. */
+const NONE_PLACED: ReadonlySet<string> = new Set();
+
+/**
  * Settings' This server section (#795): the plugins people on this server
  * uploaded to its library, and none from the public plugin catalog, which
  * has a section of its own (`CatalogSection`). A row is a plugin's name,
@@ -74,13 +84,14 @@ export function ThisServerSection() {
 function ThisServer({ ctx }: { ctx: ClientContext }) {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
-  const { data: library, error: listError, isFetching: listing } = useQuery(libraryQuery(ctx));
+  const { data: library, error: listError, dataUpdatedAt: listedAt } = useQuery(libraryQuery(ctx));
   const { data: onlyMe } = useQuery(privatePluginsQuery);
   const {
     data: catalog,
     isError: catalogUnknown,
     isFetching: asking,
     refetch: askAgain,
+    dataUpdatedAt: catalogAt,
   } = useQuery(catalogQuery);
   const { data: me } = useQuery(meQuery);
   const { plugins: running, listed, unavailable, offHere } = usePlugins();
@@ -131,25 +142,33 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
   }, [over]);
 
   const catalogs = catalog && new Set(catalog.plugins.map((plugin) => plugin.id));
-  // The catalog's answer is current while no newer one is on its way or
-  // failed. One from before says nothing of a plugin the library has
-  // listed since, which may be one the server has just taken from the catalog.
-  const current = catalog !== undefined && !asking && !catalogUnknown;
-  /** The library's plugins as of the catalog's last current answer, which places each of them. */
-  const [placed, setPlaced] = useState<ReadonlySet<string>>(
-    // What was kept from before this section showed was read together.
-    () => new Set(catalog && library ? library.map((plugin) => plugin.id) : []),
+  // The catalog's answer places every plugin the library lists now only
+  // if it is no older than that listing: a plugin listed since may be one
+  // the server has just taken from the catalog. One asking reads both, in
+  // either order, so a listing a little newer still counts, unless the
+  // catalog's last asking failed, which leaves its answer from an earlier one.
+  const fresh =
+    catalog !== undefined && catalogAt >= listedAt - (catalogUnknown ? 0 : SAME_ASKING_MS);
+  // The plugins a fresh answer has placed, kept while Settings stays open:
+  // what they are doesn't change, so they stay listed while a newer answer
+  // is on its way, and on the way back from another section.
+  const [placed, setPlaced] = useKeptInSettings<ReadonlySet<string>>(
+    'this-server-placed',
+    NONE_PLACED,
   );
   useEffect(() => {
-    if (current && library && !listing) setPlaced(new Set(library.map((plugin) => plugin.id)));
-  }, [current, library, listing]);
-  /** Whether the app can say now if `plugin` is an upload: their own always is. */
-  const sure = (plugin: LibraryPlugin) => plugin.mine || current || placed.has(plugin.id);
+    if (!fresh || !library) return;
+    const listed = new Set(library.map((plugin) => plugin.id));
+    if (listed.size !== placed.size || [...listed].some((id) => !placed.has(id))) setPlaced(listed);
+  }, [fresh, library, placed, setPlaced]);
+  /** Whether the app can say now that `plugin` is an upload: the person's own always is. */
+  const sure = (plugin: LibraryPlugin) => plugin.mine || fresh || placed.has(plugin.id);
   // What people here uploaded is whatever the catalog doesn't list. Until
   // the server has said which plugins those are, only the person's own are
   // sure to be uploads, so only those show.
-  const uploads = library
-    ?.filter((plugin) => (catalogs ? !catalogs.has(plugin.id) && sure(plugin) : plugin.mine))
+  const theirs = library?.filter((plugin) => (catalogs ? !catalogs.has(plugin.id) : plugin.mine));
+  const uploads = theirs
+    ?.filter((plugin) => !catalogs || sure(plugin))
     .toSorted(
       (a, b) =>
         byName.compare(
@@ -157,6 +176,13 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
           b.versions[0]?.manifest.name ?? b.id,
         ) || (a.id < b.id ? -1 : 1),
     );
+  // Listed, and in neither section yet: the catalog's answer is older than its listing.
+  const withheld = catalogs !== undefined && (theirs ?? []).some((plugin) => !sure(plugin));
+  // Nobody is asking for the answer that would place them: ask. One that
+  // fails waits for Try again.
+  useEffect(() => {
+    if (withheld && !asking && !catalogUnknown) void askAgain();
+  }, [withheld, asking, catalogUnknown, askAgain]);
   const shown = uploads?.filter((plugin) => {
     const manifest = plugin.versions[0]?.manifest;
     return (
@@ -172,11 +198,6 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
     unavailable,
     offHere,
   };
-  // Listed since the catalog's last answer, with the next one failed: in neither section yet.
-  const unplaced =
-    catalogs !== undefined &&
-    catalogUnknown &&
-    (library ?? []).some((plugin) => !catalogs.has(plugin.id) && !sure(plugin));
   // Read here, once for every row.
   const now = Date.now();
 
@@ -235,37 +256,29 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
       {error && <FormMessage>{error}</FormMessage>}
       {notice && <FormMessage tone="notice">{notice}</FormMessage>}
       {listError && <FormMessage>{errorMessage(listError)}</FormMessage>}
-      {!catalog &&
-        (catalogUnknown ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1.5">
-            <p className="min-w-48 flex-1 text-sm text-muted-foreground">
-              This server couldn’t say which plugins come from the public plugin catalog, so only
-              the plugins you uploaded are listed here.
-            </p>
-            <Button size="sm" variant="outline" disabled={asking} onClick={() => void askAgain()}>
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <p className={NOTE}>
-            Asking this server which plugins come from the public plugin catalog. Until it answers,
-            only the plugins you uploaded are listed here.
-          </p>
-        ))}
-      {unplaced && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1.5">
-          <p className="min-w-48 flex-1 text-sm text-muted-foreground">
-            This server couldn’t say whether its newest plugins come from the public plugin catalog,
-            so they aren’t listed here yet.
-          </p>
-          <Button size="sm" variant="outline" disabled={asking} onClick={() => void askAgain()}>
-            Try again
-          </Button>
-        </div>
+      {!catalog ? (
+        <CatalogWait
+          failed={catalogUnknown}
+          asking={asking}
+          onAgain={() => void askAgain()}
+          waiting="Asking this server which plugins come from the public plugin catalog. Until it answers, only the plugins you uploaded are listed here."
+          couldnt="This server couldn’t say which plugins come from the public plugin catalog, so only the plugins you uploaded are listed here."
+        />
+      ) : (
+        withheld && (
+          <CatalogWait
+            failed={catalogUnknown}
+            asking={asking}
+            onAgain={() => void askAgain()}
+            waiting="Asking this server which of its newer plugins come from the public plugin catalog. Until it answers, some that people uploaded may be missing here."
+            couldnt="This server couldn’t say just now which plugins come from the public plugin catalog, so some that people uploaded may be missing here."
+          />
+        )
       )}
       {me?.account.role === 'admin' && <CatalogConflicts catalog={catalog} />}
       {!library && !listError && <p className={NOTE}>Reading…</p>}
-      {catalog && uploads?.length === 0 && (
+      {/* Not while a plugin is withheld: somebody may have. */}
+      {catalog && uploads?.length === 0 && !withheld && (
         <p className={NOTE}>Nobody on this server has uploaded a plugin yet.</p>
       )}
       {uploads && uploads.length > 0 && shown?.length === 0 && (
@@ -328,6 +341,51 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
       />
       <AboutPlugin ctx={ctx} pluginId={open} onClose={() => setOpen(null)} />
     </SettingsPage>
+  );
+}
+
+/**
+ * Says the section is waiting to hear which plugins are the catalog's, or
+ * that the server couldn't say, with **Try again**. The button stays
+ * through a retry it started, and the focus on it, though not pressable
+ * meanwhile.
+ */
+function CatalogWait({
+  failed,
+  asking,
+  onAgain,
+  waiting,
+  couldnt,
+}: {
+  /** The last asking failed. */
+  failed: boolean;
+  asking: boolean;
+  onAgain: () => void;
+  /** What to say while an answer is on its way. */
+  waiting: string;
+  /** What to say where the server couldn't answer. */
+  couldnt: string;
+}) {
+  const [retried, setRetried] = useState(false);
+  if (!failed && !retried) return <p className={NOTE}>{waiting}</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1.5">
+      <p role="status" className="min-w-48 flex-1 text-sm text-muted-foreground">
+        {failed && !asking ? couldnt : waiting}
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-disabled={asking || undefined}
+        onClick={() => {
+          if (asking) return;
+          setRetried(true);
+          onAgain();
+        }}
+      >
+        Try again
+      </Button>
+    </div>
   );
 }
 

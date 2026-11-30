@@ -154,12 +154,14 @@ function LibraryCount({ of }: { of: 'catalog' | 'this-server' }) {
 /**
  * How many of the library's plugins are the public plugin catalog's, or
  * how many people on this server uploaded. Nothing until the server has
- * said both what the library holds and which of it is the catalog's.
+ * said both what the library holds and which of it is the catalog's, nor
+ * once it could no longer say.
  */
 function LibraryCountOf({ ctx, of }: { ctx: ClientContext; of: 'catalog' | 'this-server' }) {
   const { data: library } = useQuery(libraryQuery(ctx));
-  const { data: catalog } = useQuery(catalogQuery);
-  if (!library || !catalog) return null;
+  const { data: catalog, isError: unknown } = useQuery(catalogQuery);
+  // An answer from before its last asking failed may not place what the library lists now.
+  if (!library || !catalog || unknown) return null;
   const catalogs = new Set(catalog.plugins.map((plugin) => plugin.id));
   const fromCatalog = library.filter((plugin) => catalogs.has(plugin.id)).length;
   const count = of === 'catalog' ? fromCatalog : library.length - fromCatalog;
