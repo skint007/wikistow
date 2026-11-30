@@ -306,7 +306,17 @@ async function draw({
     container.remove();
   });
   await expect.poll(() => container.querySelector('h2')?.textContent).toBe('Catalog');
-  return { container, router, calls, approving, library: () => library };
+  return {
+    container,
+    router,
+    calls,
+    approving,
+    library: () => library,
+    /** From now on the server can't say what the catalog holds. */
+    catalogFails: () => {
+      info = 'unknown';
+    },
+  };
 }
 
 /** An element's text as it reads, each piece set off by a space. */
@@ -559,7 +569,7 @@ it('draws a card as its name, who it is by, when it was updated, what it does an
 });
 
 it('describes a plugin in a dialog, with Kind and From behind info buttons', async () => {
-  const { container } = await draw({
+  const { container, calls } = await draw({
     catalog: [
       {
         id: 'kanban-boards',
@@ -574,7 +584,10 @@ it('describes a plugin in a dialog, with Kind and From behind info buttons', asy
     ],
   });
   const opener = card(container, 'Kanban boards');
+  // Its read me is fetched as the dialog opens, not before.
+  expect(calls.filter((call) => call.endsWith('/readme'))).toEqual([]);
   const dialog = await open(container, 'Kanban boards');
+  expect(calls.filter((call) => call.endsWith('/readme'))).toHaveLength(1);
   expect(said(dialog.querySelector('h2'))).toBe('Kanban boards');
   expect(dialog.getAttribute('aria-labelledby')).toBe(dialog.querySelector('h2')?.id);
   expect(said(document.getElementById(dialog.getAttribute('aria-describedby')!))).toBe(
@@ -855,6 +868,40 @@ it('warns where the plugin says it doesn’t work on the device in use', async (
   expect(works.querySelector('[role=alert]')).not.toBeNull();
 });
 
+it('brings into view why a change at the dialog’s foot failed', async () => {
+  await page.viewport(1280, 420);
+  try {
+    const { container, catalogFails } = await draw({
+      admin: true,
+      catalog: [
+        {
+          id: 'kanban-boards',
+          name: 'Kanban boards',
+          kind: 'app',
+          description: 'Boards kept as plain Markdown lists. '.repeat(8),
+          files: ['wikistow-plugin.json', 'README.md'],
+          versions: 3,
+        },
+      ],
+    });
+    const dialog = await open(container, 'Kanban boards');
+    await expect.poll(() => said(dialog.querySelector('section h1'))).toBe('How to use it');
+    const body = dialog.firstElementChild!;
+    // Taller than the window: its foot is a scroll away from its head.
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    catalogFails();
+    await act(async () => userEvent.click(button(dialog, 'Remove from this server')));
+    await expect.poll(() => dialog.querySelector('[role=alert]')).not.toBeNull();
+    const alert = dialog.querySelector('[role=alert]')!;
+    expect(said(alert)).toContain('so nothing was removed. Try again.');
+    const [shown, within] = [alert.getBoundingClientRect(), body.getBoundingClientRect()];
+    expect(shown.top).toBeGreaterThanOrEqual(within.top);
+    expect(shown.bottom).toBeLessThanOrEqual(within.bottom);
+  } finally {
+    await page.viewport(1280, 900);
+  }
+});
+
 it('lets an administrator remove a catalog plugin from this server, after asking afresh', async () => {
   const one = { catalog: [{ id: 'kanban-boards', name: 'Kanban boards', kind: 'app' as const }] };
   const member = await draw(one);
@@ -914,6 +961,9 @@ it('is one column at a phone’s width, with a dialog that fits', async () => {
   await page.viewport(390, 800);
   try {
     const { container } = await draw({
+      // An administrator, told of an ID with nowhere to break.
+      admin: true,
+      info: { conflicts: ['w'.repeat(40)] },
       catalog: [
         ...HUNDRED.slice(0, 6),
         {

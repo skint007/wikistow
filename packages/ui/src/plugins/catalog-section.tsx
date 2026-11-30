@@ -117,7 +117,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
   const admin = me?.account.role === 'admin';
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {listError && <FormMessage>{errorMessage(listError)}</FormMessage>}
       {!catalog &&
         (catalogUnknown ? (
@@ -134,7 +134,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
           <p className={`px-1.5 ${NOTE}`}>Asking this server for the catalog…</p>
         ))}
       {admin && catalog && catalog.conflicts.length > 0 && (
-        <p className={`px-1.5 ${NOTE}`}>
+        <p className={`px-1.5 wrap-anywhere ${NOTE}`}>
           The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own
           plugin of that ID was here first, so the catalog’s isn’t followed here.
         </p>
@@ -275,7 +275,11 @@ const CatalogCard = memo(function CatalogCard({
         aria-haspopup="dialog"
         aria-labelledby={name}
         aria-describedby={rest}
-        onClick={() => onOpen(entry.plugin.id)}
+        onClick={(event) => {
+          // Safari leaves a clicked button unfocused: the dialog gives the focus back to this one.
+          event.currentTarget.focus({ preventScroll: true });
+          onOpen(entry.plugin.id);
+        }}
         className="flex min-h-[9.25rem] flex-col rounded-card border border-border bg-card px-4 pt-3.5 pb-[15px] text-left outline-ring hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 max-[899px]:min-h-0"
       >
         <span id={name} className="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">

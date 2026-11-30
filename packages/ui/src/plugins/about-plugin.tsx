@@ -147,6 +147,14 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
     back?.focus({ preventScroll: true });
   }, [over]);
 
+  // Why a change failed, said under the head and brought into view: the
+  // button pressed may be a read me's length below it.
+  const failure = error ?? newDraft.error;
+  const failed = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failure) failed.current?.scrollIntoView({ block: 'nearest' });
+  }, [failure]);
+
   const manage = useManagePage(plugin.id);
   const [newest] = plugin.versions;
   if (!newest) return null;
@@ -216,8 +224,11 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
             </Button>
           )}
         </div>
-        {/* Under the head, where it shows however long the read me is. */}
-        {(error ?? newDraft.error) && <FormMessage>{error ?? newDraft.error}</FormMessage>}
+        {failure && (
+          <div ref={failed}>
+            <FormMessage>{failure}</FormMessage>
+          </div>
+        )}
         {manifest.description && <p className="text-[15px]">{manifest.description}</p>}
         {installed && installed.manifest === null && (
           <Notice
