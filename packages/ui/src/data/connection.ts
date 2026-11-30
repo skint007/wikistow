@@ -15,6 +15,8 @@ export { noAnswer };
 
 let state: Connection = { online: true };
 let heardAt: Date | null = null;
+// How many answers were heard in this page's life.
+let answers = 0;
 const listeners = new Set<() => void>();
 // Asks the server whether it answers; true if it did. Set by the API client.
 let probe: (() => Promise<boolean>) | null = null;
@@ -42,12 +44,19 @@ export const connection = {
 
   /** The server answered, so the app is online. */
   heard() {
+    answers += 1;
     heardAt = new Date();
     if (state.online) return;
     stopProbing?.();
     stopProbing = null;
     set({ online: true });
   },
+
+  /**
+   * How many answers were heard so far: news of a request that failed
+   * counts for less than an answer heard after it began.
+   */
+  answers: (): number => answers,
 
   /** A request got no answer: the app is offline until one does. */
   lost() {

@@ -100,18 +100,25 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   const proxy = (answer: Response) =>
     answer.status >= 500 &&
     !(answer.headers.get('content-type')?.includes('application/json') ?? false);
+  // Answers heard when this one's headers came, if they did.
+  let before: number | null = null;
   const response = await withDeadline(url, init, {
     // Offline once the server doesn't answer, but never for a request its
     // caller gave up, as a query does when the page changes: that says
     // nothing of the server, and going offline would give up the writes on
-    // their way.
-    gone: () => connection.lost(),
+    // their way. Nor for a body that fails after any other answer came since
+    // its headers did, as the probe's once the app is back online: the
+    // server answers, and a proxy's error already counted at its headers.
+    gone: () => {
+      if (before === null || connection.answers() === before) connection.lost();
+    },
     // Heard only once the whole answer came: one that stalls after its
     // headers mustn't bring the app back online meanwhile.
     answered: (answer) => {
       if (!proxy(answer)) connection.heard();
     },
   });
+  before = connection.answers();
   if (proxy(response)) connection.lost();
   return response;
 }

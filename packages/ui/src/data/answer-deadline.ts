@@ -15,14 +15,17 @@ export type Wait = {
    */
   gone?: () => void;
   /**
-   * Told, with the answer, once all of it came: its body read to the end
-   * (or given up by the caller while it came), or at once when it has none.
-   * A body that stalls after its headers is no answer.
+   * Told, with the answer, once all of it came: its body read to the end,
+   * or at once when it has none. A body that stalls after its headers is no
+   * answer, and one its reader cancels says nothing either way.
    */
   answered?: (response: Response) => void;
   /** `fetch`, or a test's. */
   send?: (url: string, init: RequestInit) => Promise<Response>;
 };
+
+/** How a request ended: all of its answer came, the server let it down, or its reader stopped. */
+type Ending = 'whole' | 'failed' | 'dropped';
 
 // Statuses whose answer has no body, which a `Response` can't be made with.
 const NO_BODY = new Set([204, 205, 304]);
@@ -53,11 +56,11 @@ export async function fetchWithin(
   const late = () => {
     if (!stop.signal.aborted) stop.abort(new DOMException('No answer in time', 'TimeoutError'));
   };
-  /** The request is over, and `failed` says whether the server let it down. */
-  const ended = (failed: boolean) => {
+  /** The request is over, as `how` says. */
+  const ended = (how: Ending) => {
     own?.removeEventListener('abort', cancel);
-    if (!failed) answered?.(response);
-    else if (!cancelled) gone?.();
+    if (how === 'whole') answered?.(response);
+    else if (how === 'failed' && !cancelled) gone?.();
   };
 
   const timer = ms === null ? undefined : setTimeout(late, ms);
@@ -65,14 +68,14 @@ export async function fetchWithin(
   try {
     response = await send(url, { ...init, signal: stop.signal });
   } catch (error) {
-    ended(true);
+    ended('failed');
     throw error;
   } finally {
     clearTimeout(timer);
   }
   const { body, status } = response;
   if (body === null || NO_BODY.has(status) || status < 200 || status > 599) {
-    ended(false);
+    ended('whole');
     return response;
   }
   return new Response(watched(body, ms, stop.signal, late, ended), {
@@ -92,7 +95,7 @@ function watched(
   ms: number | null,
   stopped: AbortSignal,
   late: () => void,
-  ended: (failed: boolean) => void,
+  ended: (how: Ending) => void,
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   /** The next part, or a failure as soon as `stopped` aborts. */
@@ -109,10 +112,10 @@ function watched(
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Whether it ended: read to the end, failed, or cancelled by its reader.
   let over = false;
-  const end = (failed: boolean) => {
+  const end = (how: Ending) => {
     if (over) return;
     over = true;
-    ended(failed);
+    ended(how);
   };
   return new ReadableStream<Uint8Array>(
     {
@@ -125,7 +128,7 @@ function watched(
           read = await next();
         } catch (error) {
           reader.cancel(error).catch(() => {});
-          end(true);
+          end('failed');
           throw error;
         } finally {
           clearTimeout(timer);
@@ -134,12 +137,12 @@ function watched(
         if (over) return;
         if (read.done) {
           controller.close();
-          end(false);
+          end('whole');
         } else controller.enqueue(read.value);
       },
       cancel(reason) {
         clearTimeout(timer);
-        end(false);
+        end('dropped');
         return reader.cancel(reason);
       },
     },

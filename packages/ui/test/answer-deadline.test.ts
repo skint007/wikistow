@@ -200,8 +200,9 @@ describe('fetchWithin', () => {
 
   it('takes a body its reader cancels, mid-read, for no sign of the server', async () => {
     const gone = vi.fn();
+    const answered = vi.fn();
     const { send, seen } = stalling([]);
-    const response = await fetchWithin('/api/pages', {}, { ms: 10_000, gone, send });
+    const response = await fetchWithin('/api/pages', {}, { ms: 10_000, gone, answered, send });
     const reader = response.body!.getReader();
     const read = settled(reader.read());
     await vi.advanceTimersByTimeAsync(1_000);
@@ -210,6 +211,8 @@ describe('fetchWithin', () => {
     expect(read).toMatchObject({ done: true, value: { done: true } });
     expect(seen.closed).toBe(true);
     expect(gone).not.toHaveBeenCalled();
+    // Nor a whole answer.
+    expect(answered).not.toHaveBeenCalled();
   });
 
   it('reads a whole answer as it is, headers and status included', async () => {

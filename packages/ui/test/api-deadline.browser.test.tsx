@@ -95,3 +95,25 @@ it('goes offline at a proxy’s error, though its body never ends', async () => 
   void api.download(pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', 'abc')).catch(() => {});
   await vi.waitFor(() => expect(connection.get().online).toBe(false));
 });
+
+it('doesn’t go offline again for a stalled answer once the server answered since', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    const signal = init?.signal;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('<html>Bad gateway'));
+        signal?.addEventListener('abort', () => controller.error(signal.reason));
+      },
+    });
+    return new Response(body, { status: 502, headers: { 'content-type': 'text/html' } });
+  });
+  const read = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(connection.get().online).toBe(false);
+  // The probe hears the server, and the app is back.
+  connection.heard();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await read).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(true);
+});
