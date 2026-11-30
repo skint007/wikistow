@@ -79,13 +79,21 @@ Chromium's sandbox helper, `/usr/lib/wikistow-desktop/chrome-sandbox`, is instal
 
 ### Windows
 
-The app runs on Windows 10 and 11 on x64, and Windows 11 on Arm. Download the installer for your computer from the [latest release](https://github.com/skint007/wikistow/releases/latest): `wikistow-desktop-<version>-x64-setup.exe` for most PCs, or `wikistow-desktop-<version>-arm64-setup.exe` for Windows on Arm, such as a Snapdragon laptop. **Settings → System → About** shows which you have, under **System type**. The x64 app also runs on Windows 11 on Arm, more slowly.
+The app runs on Windows 10 and 11 on x64, and Windows 11 on Arm. Install it with winget, which picks the right installer and updates it with your other apps:
+
+```powershell
+winget install WikiStow.WikiStow
+```
+
+`winget upgrade WikiStow.WikiStow` updates it, or `winget upgrade --all` with the rest, and `winget uninstall WikiStow.WikiStow` removes it. A new release reaches winget once winget's own checks pass, usually within a few days of it, so the update notice may come before `winget upgrade` sees it. winget takes stable releases alone. It runs the same installer as below, so Windows may show the same warning.
+
+Or download the installer for your computer from the [latest release](https://github.com/skint007/wikistow/releases/latest): `wikistow-desktop-<version>-x64-setup.exe` for most PCs, or `wikistow-desktop-<version>-arm64-setup.exe` for Windows on Arm, such as a Snapdragon laptop. **Settings → System → About** shows which you have, under **System type**. The x64 app also runs on Windows 11 on Arm, more slowly.
 
 The installer isn't signed yet (#325), so the first time Windows shows **Windows protected your PC**. Choose **More info**, check that the app is the installer you downloaded and the publisher is **Unknown publisher**, then choose **Run anyway**. To check the download first, compare `Get-FileHash .\wikistow-desktop-<version>-x64-setup.exe` in PowerShell with its line in the release's `SHA256SUMS`.
 
 It installs for you alone, with no administrator prompt, into `%LOCALAPPDATA%\Programs\WikiStow Desktop`, beside the CLI's `%LOCALAPPDATA%\Programs\wikistow` if you have it. It adds **WikiStow** to the Start menu, registers `wikistow://` links for signing in, and lists the app under **Settings → Apps** (**Installed apps** on Windows 11, **Apps & features** on Windows 10), where **Uninstall** removes it.
 
-To update, download the new release's installer and run it; it replaces the old version. Close WikiStow first, or the installer asks you to. Windows shows the SmartScreen prompt again for each new installer.
+To update, download the new release's installer and run it, or use `winget upgrade` if you installed with winget; either replaces the old version. Close WikiStow first, or the installer asks you to. Windows shows the SmartScreen prompt again for each new installer.
 
 ### macOS
 

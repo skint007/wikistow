@@ -4,6 +4,18 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Features
+
+- On Windows, install the desktop app with `winget install WikiStow.WikiStow`, and update it with `winget upgrade`.
+
+### Changes
+
+#### Releases and packaging
+
+- Each stable release sends the Windows installers to winget as `WikiStow.WikiStow`: `.github/workflows/winget.yml` fills in the manifests in `apps/desktop/packaging/winget` and opens the pull request on `microsoft/winget-pkgs` from a fork, with the `winget` environment's token. Without it, it warns and sends nothing. The installer now ignores `/D`, which `winget install --location` passes, since each install deletes every top-level file of its folder. (#807)
+
 ## 0.35.0 - 2026-11-30
 
 ### Highlights

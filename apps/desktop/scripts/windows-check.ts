@@ -12,7 +12,16 @@
 // everything away again. The runner is fresh, so the app runs on its own
 // data folder.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const [given] = process.argv.slice(2);
@@ -100,9 +109,20 @@ async function until<T>(what: string, look: () => Promise<T | null | undefined>,
   throw new Error(`Timed out: ${what}`);
 }
 
-// NSIS's silent install runs to the end before it exits.
-execFileSync(installer, ['/S'], { stdio: 'inherit' });
+// NSIS's silent install runs to the end before it exits. It installs into
+// its own folder whatever /D says, as `winget install --location` passes
+// it, and leaves the other folder's files: each install deletes every
+// top-level file of the folder it installs into. NSIS takes /D unquoted,
+// so the other folder's path has no spaces.
+const elsewhere = join(tmpdir(), 'wikistow-elsewhere');
+mkdirSync(elsewhere, { recursive: true });
+writeFileSync(join(elsewhere, 'keep.txt'), 'not the installer’s\n');
+execFileSync(installer, ['/S', `/D=${elsewhere}`], { stdio: 'inherit' });
 check(existsSync(exe), 'the app is installed in %LOCALAPPDATA%\\Programs\\WikiStow Desktop');
+check(
+  existsSync(join(elsewhere, 'keep.txt')) && !existsSync(join(elsewhere, 'WikiStow.exe')),
+  'the installer ignores /D and leaves that folder’s files',
+);
 check(
   readFileSync(join(folder, 'resources', 'install-source'), 'utf8') === 'windows\n',
   'install-source says windows',

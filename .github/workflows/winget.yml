@@ -1,0 +1,161 @@
+# Sends the desktop app's winget manifests (apps/desktop/packaging/winget)
+# to microsoft/winget-pkgs as a pull request, for a GitHub Release that
+# already has its Windows installers. Its checks and a moderator then let
+# it in. The release workflow runs it after each stable release from main.
+# Run it by hand to send a release again, such as once the token is set.
+# Until the `winget` environment holds the token, it says so and sends
+# nothing (docs/releasing.md#winget).
+name: winget
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to send, such as 0.35.0
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    # Holds the token, for release tags and main only.
+    environment: winget
+    permissions:
+      contents: read
+    defaults:
+      run:
+        # With pipefail, unlike the default bash -e.
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The manifests with the release's version, date and the two
+      # installers' checksums from its SHA256SUMS. Their comments, which
+      # point into this repository, stay here. Each must parse.
+      - name: Fill in
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::winget takes stable releases alone, not $VERSION"; exit 1; }
+          date=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq '.publishedAt[:10]')
+          sums=$(curl -fsSL --retry 10 --retry-all-errors --retry-delay 30 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/SHA256SUMS")
+          sum() {
+            local sha
+            sha=$(awk -v f="$1" '$2 == f { print $1 }' <<< "$sums")
+            [ -n "$sha" ] || { echo "::error::SHA256SUMS has no line for $1" >&2; return 1; }
+            echo "$sha"
+          }
+          x64=$(sum "wikistow-desktop-$VERSION-x64-setup.exe")
+          arm64=$(sum "wikistow-desktop-$VERSION-arm64-setup.exe")
+          out="$RUNNER_TEMP/winget"
+          mkdir -p "$out"
+          for file in apps/desktop/packaging/winget/*.yaml; do
+            sed -e "s/@VERSION@/$VERSION/g" -e "s/@RELEASE_DATE@/$date/" \
+              -e "s/@SHA256_X64@/$x64/" -e "s/@SHA256_ARM64@/$arm64/" "$file" |
+              awk '!/^#/ || /^# yaml-language-server:/' |
+              sed '/./,$!d' > "$out/$(basename "$file")"
+          done
+          if grep -n @ "$out"/*.yaml; then
+            echo "::error::A manifest has a placeholder nothing filled in"
+            exit 1
+          fi
+          for file in "$out"/*.yaml; do
+            ruby -ryaml -e 'YAML.safe_load(File.read(ARGV[0]))' "$file"
+            echo "== $(basename "$file")"
+            cat "$file"
+          done
+      # A branch on the token owner's fork of winget-pkgs, made through the
+      # API so the huge repository is never cloned, and a pull request from
+      # it. A version winget has, or one with a pull request open, is left.
+      - name: Send
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::WINGET_TOKEN is empty, so nothing went to winget: the winget environment holds it (docs/releasing.md#winget)."
+            exit 0
+          fi
+          id=WikiStow.WikiStow
+          upstream=microsoft/winget-pkgs
+          package=manifests/w/WikiStow/WikiStow
+          dir="$package/$VERSION"
+          branch="$id-$VERSION"
+          owner=$(gh api user --jq .login)
+          fork="$owner/winget-pkgs"
+          if gh api "repos/$upstream/contents/$dir" --silent 2>/dev/null; then
+            echo "winget already has $id $VERSION."
+            exit 0
+          fi
+          # This workflow's own, which search may not list yet, then anyone's.
+          open=$(gh api "repos/$upstream/pulls?state=open&head=$owner:$branch" --jq '.[].html_url')
+          [ -n "$open" ] || open=$(gh api -X GET search/issues -f q="repo:$upstream is:pr is:open in:title $id $VERSION" --jq '.items[].html_url')
+          if [ -n "$open" ]; then
+            echo "A pull request for $id $VERSION is already open: $open"
+            exit 0
+          fi
+          if gh api "repos/$upstream/contents/$package" --silent 2>/dev/null; then
+            title="New version: $id version $VERSION"
+          else
+            title="New package: $id version $VERSION"
+          fi
+
+          if ! gh api "repos/$fork" --silent 2>/dev/null; then
+            gh api -X POST "repos/$upstream/forks" -F default_branch_only=true --silent
+            for _ in $(seq 60); do
+              gh api "repos/$fork/git/ref/heads/master" --silent 2>/dev/null && break
+              sleep 10
+            done
+          fi
+          # GitHub refuses to sync a fork whose new commits change
+          # .github/workflows unless the token has the workflow scope.
+          if ! gh api -X POST "repos/$fork/merge-upstream" -f branch=master --jq .message; then
+            echo "::error::Syncing $fork failed. The token needs the public_repo and workflow scopes (docs/releasing.md#repository-settings); or use Sync fork on $fork, then run this again."
+            exit 1
+          fi
+          base=$(gh api "repos/$fork/git/ref/heads/master" --jq .object.sha)
+          base_tree=$(gh api "repos/$fork/git/commits/$base" --jq .tree.sha)
+          files=()
+          for file in "$RUNNER_TEMP"/winget/*.yaml; do
+            files+=(--arg "$(basename "$file")" "$(cat "$file")")
+          done
+          tree=$(jq -n --arg base "$base_tree" --arg dir "$dir" "${files[@]}" '{
+            base_tree: $base,
+            tree: [$ARGS.named | del(.base, .dir) | to_entries[] |
+              {path: "\($dir)/\(.key)", mode: "100644", type: "blob", content: (.value + "\n")}]
+          }' | gh api -X POST "repos/$fork/git/trees" --input - --jq .sha)
+          commit=$(jq -n --arg tree "$tree" --arg base "$base" --arg message "$title" \
+            '{message: $message, tree: $tree, parents: [$base]}' |
+            gh api -X POST "repos/$fork/git/commits" --input - --jq .sha)
+          # A branch left by an earlier run that opened no pull request moves.
+          if gh api "repos/$fork/git/ref/heads/$branch" --silent 2>/dev/null; then
+            gh api -X PATCH "repos/$fork/git/refs/heads/$branch" -f sha="$commit" -F force=true --silent
+          else
+            gh api -X POST "repos/$fork/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent
+          fi
+
+          body=$(cat <<EOF
+          ## 📖 Description
+
+          $id version $VERSION, from WikiStow's release: https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION
+
+          Sent by WikiStow's release workflow: $RUN_URL. The manifests' source is \`apps/desktop/packaging/winget\` in https://github.com/$GITHUB_REPOSITORY.
+
+          ## 📦 Manifest Checklist
+
+          - [x] Checked that there aren't other open [pull requests](https://github.com/microsoft/winget-pkgs/pulls) for the same manifest update/change
+          - [x] This PR only modifies one (1) manifest
+          EOF
+          )
+          gh api -X POST "repos/$upstream/pulls" -f title="$title" -f head="$owner:$branch" -f base=master \
+            -f body="$body" --jq .html_url

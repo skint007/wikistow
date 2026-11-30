@@ -1,0 +1,12 @@
+# The desktop app's winget manifest, sent to microsoft/winget-pkgs by
+# .github/workflows/winget.yml with this folder's other two, which fills in
+# the release's version (docs/releasing.md#winget):
+#
+#   winget install WikiStow.WikiStow
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
+
+PackageIdentifier: WikiStow.WikiStow
+PackageVersion: '@VERSION@'
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.28.0
