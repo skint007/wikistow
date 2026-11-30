@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, pick, test } from './fixtures';
 import { adminTab, memberWithVault } from './vault';
 
 // Settings → Installed (#793): what is installed as one plain list, the
@@ -95,6 +95,14 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
       await inLibrary(page, name).getByRole('button', { name: 'Install…' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Install' }).click();
       await expect(inLibrary(page, name).getByText('Installed', { exact: true })).toBeVisible();
+    }
+    // Only me from here on: the library is the server's, and other tests
+    // list it. Whoever installed one keeps it, and its updates.
+    for (const name of ['Tuned', 'Dusk', 'Timeline']) {
+      await pick(inLibrary(author, name).getByRole('button', { name: /^Who sees it/ }), 'Only me');
+      await expect(
+        inLibrary(author, name).locator('[data-slot="badge"]', { hasText: 'Only me' }),
+      ).toBeVisible();
     }
 
     // The old page's Installed tab is a link to the section.
