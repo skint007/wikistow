@@ -4,6 +4,7 @@ import {
   ANSWER_WAIT_HEADER,
   contactsRoutes,
   pageRoutes,
+  peopleRoutes,
   systemRoutes,
   vaultRoutes,
 } from '@wikistow/contracts';
@@ -23,6 +24,7 @@ const READ_MS = 10_000;
 const BEFORE_VAULT_MS = 5_000;
 const BEFORE_VAULT = new Set<string>([
   accountRoutes.me.path,
+  accountRoutes.inspectInvitation.path,
   vaultRoutes.getVault.path,
   systemRoutes.installation.path,
   contactsRoutes.getContacts.path,
@@ -30,15 +32,24 @@ const BEFORE_VAULT = new Set<string>([
 // The keys check before an unlock (section 4.6), by prefix: its path names the person.
 const BEFORE_VAULT_PREFIX = '/api/identities/';
 const BLOBS = pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', '');
-// Reads sent as POST, for the many versions they ask for.
-const BATCH_READS = new Set<string>([
+// Reads a person asks for as they act, sent as POST so that what they carry
+// (an invitation's token, an email) stays out of the address: they wait as
+// reads do, but while offline ask the server first, as a write does.
+const ASKED_READS = new Set<string>([
+  accountRoutes.inspectInvitation.path,
+  peopleRoutes.lookupPerson.path,
+]);
+// Reads sent as POST: the batch reads, for the many versions they ask for,
+// and the ones above.
+const POST_READS = new Set<string>([
   pageRoutes.fetchRevisions.path,
   pageRoutes.trashRevisions.path,
+  ...ASKED_READS,
 ]);
 
-/** Whether a request only reads: a GET, or one of the batch reads. */
+/** Whether a request only reads: a GET, or one of the reads sent as POST. */
 const reads = (path: string, init: RequestInit) =>
-  (init.method ?? 'GET') === 'GET' || BATCH_READS.has(path);
+  (init.method ?? 'GET') === 'GET' || POST_READS.has(path);
 
 // Writes waiting for their answer, which going offline gives up, as lost answers.
 const writes = new Set<AbortController>();
@@ -85,10 +96,12 @@ async function withDeadline(
  * offline no read is sent: reads come from what's kept, without trying the
  * server for each, and the probe finds out when it is back. A write, which
  * the person just asked for (Try again on a save, say), asks the server
- * first, so one that answers again after a moment's outage takes it.
+ * first, so one that answers again after a moment's outage takes it; so
+ * do the reads a person asks for as they act.
  */
 async function connected(url: string, init: RequestInit): Promise<Response> {
-  if (!connection.get().online && !reads(new URL(url, 'http://app').pathname, init)) {
+  const path = new URL(url, 'http://app').pathname;
+  if (!connection.get().online && (!reads(path, init) || ASKED_READS.has(path))) {
     await connection.check();
   }
   if (!connection.get().online) throw new TypeError('Offline');

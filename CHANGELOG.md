@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### App
+
+- An invitation's check (`POST /api/invitations/inspect`) and a lookup of a person by email (`POST /api/people/lookup`) now count as reads, so they give up without an answer after 5 and 10 seconds, as other reads do; before, they kept no deadline, and the invite page could sit on its empty card for a minute or more. While offline they still ask the server first, as a write does, since the person just asked for them. (#805)
+
 ## 0.35.0-beta.1 - 2026-11-30
 
 ### Highlights
