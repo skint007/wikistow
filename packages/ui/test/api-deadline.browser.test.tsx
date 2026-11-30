@@ -1,5 +1,11 @@
 import { ApiError } from '@wikistow/client/api';
-import { ANSWER_WAIT_HEADER, pageRoutes, peopleRoutes, pluginRoutes } from '@wikistow/contracts';
+import {
+  accountRoutes,
+  ANSWER_WAIT_HEADER,
+  pageRoutes,
+  peopleRoutes,
+  pluginRoutes,
+} from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
@@ -156,7 +162,7 @@ it('gives up a write whose answer’s body is still coming once the app goes off
     const signal = init?.signal;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode('{"person":'));
+        controller.enqueue(new TextEncoder().encode('{"ok":'));
         signal?.addEventListener('abort', () => controller.error(signal.reason));
       },
       pull() {
@@ -165,9 +171,9 @@ it('gives up a write whose answer’s body is still coming once the app goes off
     });
     return new Response(body, { headers: { 'content-type': 'application/json' } });
   });
-  // Sent as POST, so a write here: it keeps no deadline.
+  // A write keeps no deadline.
   const write = api
-    .call(peopleRoutes.lookupPerson, { body: { email: 'a@example.com' } })
+    .call(accountRoutes.requestEmailChange, { body: { email: 'a@example.com' } })
     .catch((e: unknown) => e);
   // Once its headers came, and its body is being read.
   await vi.waitFor(() => expect(pulled).toBe(true));
@@ -194,5 +200,56 @@ it('doesn’t go offline again for a body silent since before the app came back'
   connection.heard();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await read).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(true);
+});
+
+// Reads sent as POST, so that what they carry stays out of the address (#801).
+it('gives up the invite page’s check of its invitation as a read before the vault opens', async () => {
+  vi.useFakeTimers();
+  let sent: RequestInit | undefined;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    sent = init;
+    return silent(input, init);
+  });
+  const check = api
+    .call(accountRoutes.inspectInvitation, { body: { token: 'a'.repeat(43) } })
+    .catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await check).toMatchObject({ status: 0, code: 'network' });
+  expect(new Headers(sent?.headers).get(ANSWER_WAIT_HEADER)).toBe('5000');
+  expect(connection.get().online).toBe(false);
+});
+
+it('gives up a lookup of a person by email as a read', async () => {
+  vi.useFakeTimers();
+  let sent: RequestInit | undefined;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    sent = init;
+    return silent(input, init);
+  });
+  const lookup = api
+    .call(peopleRoutes.lookupPerson, { body: { email: 'a@example.com' } })
+    .catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await lookup).toMatchObject({ status: 0, code: 'network' });
+  expect(new Headers(sent?.headers).get(ANSWER_WAIT_HEADER)).toBe('10000');
+  expect(connection.get().online).toBe(false);
+});
+
+it('asks the server first for a lookup while offline, as for a write, and sends it once it answers', async () => {
+  const asked: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = new URL(input as string, 'http://app').pathname;
+    asked.push(path);
+    // The probe: any answer of the server's own says it is back.
+    if (path === '/api/installation') return Response.json({ error: 'not-found' }, { status: 404 });
+    return Response.json({ person: null });
+  });
+  connection.lost();
+  const { person } = await api.call(peopleRoutes.lookupPerson, {
+    body: { email: 'a@example.com' },
+  });
+  expect(person).toBeNull();
+  expect(asked).toEqual(['/api/installation', '/api/people/lookup']);
   expect(connection.get().online).toBe(true);
 });
