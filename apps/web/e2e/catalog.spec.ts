@@ -295,9 +295,10 @@ test('the catalog is a grid of small cards, and a card opens its plugin in a dia
     await expect(paper.getByText('Installed', { exact: true })).toBeVisible();
     await expect(paper.getByRole('link', { name: 'Manage' })).toBeFocused();
     await paper.getByRole('link', { name: 'Manage' }).click();
-    // Under Installed, whichever page of it this app has.
+    // Its own pane under Installed (#793), which says where it is from.
     await expect(nav.locator('[aria-current="page"]')).toContainText('Installed');
-    await expect(page).toHaveURL(/\/settings\/(installed|plugins)/);
+    await expect(page).toHaveURL(/\/settings\/installed\/[a-z0-9-]+$/);
+    await expect(page.getByRole('heading', { name: 'Paper', level: 2 })).toBeFocused();
     // Back in the catalog, the search is as it was, and the card says Installed.
     await nav.getByRole('link', { name: /^Catalog/ }).click();
     await expect(page.getByRole('searchbox', { name: 'Search the catalog' })).toHaveValue('paper');

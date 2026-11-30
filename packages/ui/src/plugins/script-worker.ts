@@ -295,7 +295,10 @@ export class ScriptWorker {
     if (!worker) {
       return Promise.reject(
         this.#stopped
-          ? new PluginError('failed', 'Its script stopped; turn it back on in Settings → Plugins.')
+          ? new PluginError(
+              'failed',
+              'Its script stopped; turn it back on in Settings → Installed.',
+            )
           : new PluginError('unloaded', 'Its script isn’t running'),
       );
     }

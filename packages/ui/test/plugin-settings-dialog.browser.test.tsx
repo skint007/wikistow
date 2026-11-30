@@ -1,27 +1,17 @@
 import type { AppHost, SettingsViewProps } from '@wikistow/plugin-sdk';
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from '@tanstack/react-router';
 import { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, expect, it } from 'vite-plus/test';
-import { z } from 'zod';
-import { PluginRow } from '../src/plugins/plugin-settings.tsx';
-import { PluginsContext, usePlugins, type PluginRuntime } from '../src/plugins/runtime.ts';
+import type { PluginRuntime } from '../src/plugins/runtime.ts';
 import { vaultStore } from '../src/vault/store.ts';
+import { CTX, drawInstalled } from './installed-view.tsx';
 import { openVault } from './page-view.ts';
-import { testRuntime } from './plugin-runtime.ts';
 
 // A plugin's Settings opens a dialog (#758), titled with its name, holding
-// the fields its manifest declares and then its own sections. The row keeps
-// only the button. Each field saves as it is committed, a text field still
-// being typed in too when the dialog goes, and `?plugin=` opens it at once.
+// the fields its manifest declares and then its own sections. Its pane in
+// Settings → Installed keeps only the button. Each field saves as it is
+// committed, a text field still being typed in too when the dialog goes,
+// and `?settings=open` on the pane's address opens it at once.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -41,79 +31,52 @@ const widths: number[] = [];
 /** The host of the plugin drawn last, to change its settings as the plugin does. */
 let host: AppHost;
 
-async function draw(at = '/settings/plugins', { open = true } = {}) {
+async function draw(at = '/settings/installed/tuned', { open = true } = {}) {
   if (open && !opened) {
-    openVault();
+    openVault(CTX);
     opened = true;
   }
-  const made = await testRuntime([
-    {
-      id: 'tuned',
-      settings: [
-        { key: 'greeting', label: 'Greeting', type: 'text', default: 'Hello' },
-        { key: 'speed', label: 'Speed', type: 'number', default: 5, min: 1, max: 10 },
-      ],
-      activate: (given) => {
-        host = given;
-        void given.ui.register('settings.section', {
-          id: 'more',
-          title: 'More options',
-          view: (element, props) => {
-            sections.push(props);
-            const button = document.createElement('button');
-            button.textContent = 'A plugin button';
-            element.append(button);
-            widths.push(element.parentElement!.getBoundingClientRect().width);
-          },
-        });
+  const drawn = await drawInstalled({
+    at,
+    plugins: [
+      {
+        id: 'tuned',
+        // A folder install, which shows while the vault is locked too.
+        library: false,
+        settings: [
+          { key: 'greeting', label: 'Greeting', type: 'text', default: 'Hello' },
+          { key: 'speed', label: 'Speed', type: 'number', default: 5, min: 1, max: 10 },
+        ],
+        activate: (given) => {
+          host = given;
+          void given.ui.register('settings.section', {
+            id: 'more',
+            title: 'More options',
+            view: (element, props) => {
+              sections.push(props);
+              const button = document.createElement('button');
+              button.textContent = 'A plugin button';
+              element.append(button);
+              widths.push(element.parentElement!.getBoundingClientRect().width);
+            },
+          });
+        },
       },
-    },
-  ]);
-  const root = createRootRoute({ component: Outlet });
-  const plugins = createRoute({
-    getParentRoute: () => root,
-    path: '/settings/plugins',
-    validateSearch: z.object({ plugin: z.string().optional() }),
-    component: () => (
-      <ul>
-        {usePlugins().plugins.map((status) => (
-          <PluginRow
-            key={status.plugin.manifest.id}
-            status={status}
-            onEnabled={() => {}}
-            onRemove={() => {}}
-          />
-        ))}
-      </ul>
-    ),
+    ],
+    library: [],
+    // As in the desktop app, whose folder installs are listed whether the vault is open or not.
+    folders: { pick: async () => null, reload: async () => null, files: async () => [] },
   });
-  const router = createRouter({
-    routeTree: root.addChildren([plugins]),
-    history: createMemoryHistory({ initialEntries: [at] }),
-  });
-  const container = document.createElement('div');
-  document.body.append(container);
-  const react = createRoot(container);
-  const render = () =>
-    react.render(
-      <PluginsContext value={made.runtime}>
-        <RouterProvider router={router} />
-      </PluginsContext>,
-    );
-  await act(async () => render());
+  unmounts.push(drawn.unmount);
   await expect.poll(() => row()).not.toBeNull();
-  let mounted = true;
-  const unmount = () => {
-    if (!mounted) return;
-    mounted = false;
-    act(() => react.unmount());
-    container.remove();
-  };
-  unmounts.push(unmount);
-  return { ...made, router, unmount };
+  return drawn;
 }
 
-const row = () => document.querySelector<HTMLElement>('li[aria-label=tuned]');
+/** The plugin's pane. */
+const row = () =>
+  [...document.querySelectorAll<HTMLElement>('section')].find(
+    (section) => section.querySelector(':scope > div h2')?.textContent === 'tuned',
+  ) ?? null;
 const button = () =>
   [...row()!.querySelectorAll('button')].find((item) => item.textContent === 'Settings')!;
 const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
@@ -149,7 +112,7 @@ function held(runtime: PluginRuntime) {
 }
 
 it('says to unlock the vault in the dialog while it is locked', async () => {
-  await draw('/settings/plugins', { open: false });
+  await draw('/settings/installed/tuned', { open: false });
   expect(vaultStore.get().status).not.toBe('unlocked');
   await act(() => userEvent.click(button()));
   expect(dialog()!.textContent).toContain('Unlock your vault to change its settings.');
@@ -157,7 +120,7 @@ it('says to unlock the vault in the dialog while it is locked', async () => {
   expect(dialog()!.textContent).toContain('A plugin button');
 });
 
-it('opens the settings in a dialog, and closing it leaves the row as it was', async () => {
+it('opens the settings in a dialog, and closing it leaves the pane as it was', async () => {
   await draw();
   const before = row()!.innerHTML;
   expect(button().getAttribute('aria-haspopup')).toBe('dialog');
@@ -174,11 +137,11 @@ it('opens the settings in a dialog, and closing it leaves the row as it was', as
   const section = shown.querySelector('section[aria-label="More options"]')!;
   expect(section.textContent).toContain('A plugin button');
   expect(sections.at(-1)?.settings).toBeDefined();
-  // None of it in the row itself, around the dialog.
+  // None of it in the pane itself, around the dialog.
   const outside = (selector: string) =>
     [...row()!.querySelectorAll(selector)].filter((item) => !item.closest('dialog'));
   expect(outside('input')).toHaveLength(0);
-  expect(outside('section')).toHaveLength(0);
+  expect(outside('section[aria-label="More options"]')).toHaveLength(0);
 
   // Its own section takes focus as any part of the dialog does.
   // Drawn once the dialog shows, so it measures the box it is in.
@@ -235,8 +198,8 @@ it('saves what was typed when the page goes while the dialog is open', async () 
   expect(sent).toEqual([{ greeting: 'Bye' }]);
 });
 
-it('opens the dialog at once for ?plugin=, and forgets the search', async () => {
-  const { router } = await draw('/settings/plugins?plugin=tuned');
+it('opens the dialog at once for ?settings=open, and forgets the search', async () => {
+  const { router } = await draw('/settings/installed/tuned?settings=open');
   await expect.poll(() => dialog()).not.toBeNull();
   expect(field('Greeting').value).toBe('Hello');
   await expect.poll(() => router.state.location.search).toEqual({});
@@ -282,7 +245,7 @@ it('keeps what is typed again when an earlier save lands', async () => {
   expect(field('Greeting').value).toBe('Second');
 });
 
-it('says in the row why a save failed once the dialog has closed', async () => {
+it('says in the pane why a save failed once the dialog has closed', async () => {
   const { runtime } = await draw();
   runtime.updateSettings = () => Promise.reject(new Error('Settings can be at most 16 KB.'));
   await act(() => userEvent.click(button()));

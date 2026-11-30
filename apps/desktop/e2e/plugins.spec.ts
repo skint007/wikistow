@@ -49,17 +49,53 @@ async function runCommand(window: Page, title: string) {
 }
 
 // In the app, never by loading an address: that would lock the vault.
-const toPlugins = async (window: Page) => {
+const toSettings = async (window: Page, section: 'Installed' | 'Build and test') => {
   await window.getByRole('link', { name: 'Settings' }).first().click();
   await window
     .getByRole('navigation', { name: 'Settings' })
-    .getByRole('link', { name: 'Installed' })
+    .getByRole('link', { name: section })
     .click();
 };
-/** Back from Settings' Installed, past Settings. */
+/** To Settings → Installed, the list of what is installed. */
+const toPlugins = (window: Page) => toSettings(window, 'Installed');
+/**
+ * Install the plugin the folder dialog answers with, which opens its pane,
+ * and end on Installed. Until Build and test has a page of its own (#795),
+ * its entry opens the Plugins page from before, whose header holds
+ * **Install plugin…**.
+ */
+const installFromFolder = async (window: Page, name: string) => {
+  await toSettings(window, 'Build and test');
+  await window.getByRole('button', { name: 'Install plugin…' }).click();
+  const approval = window.getByRole('dialog');
+  await expect(approval).toBeVisible();
+  return {
+    approval,
+    approve: async () => {
+      await approval.getByRole('button', { name: 'Install' }).click();
+      await expect(window.getByRole('region', { name, exact: true })).toBeVisible();
+      await window
+        .getByRole('navigation', { name: 'Settings' })
+        .getByRole('link', { name: 'Installed' })
+        .click();
+    },
+  };
+};
+/** One installed plugin's pane, opened from its row in the Installed list. */
+const openPane = async (window: Page, name: string) => {
+  const pane = window.getByRole('region', { name, exact: true });
+  if (!(await pane.isVisible()))
+    await window
+      .getByRole('list', { name: 'Installed plugins' })
+      .getByRole('link', { name, exact: true })
+      .first()
+      .click();
+  await expect(pane).toBeVisible();
+  return pane;
+};
+/** Back out of Settings, however many of its pages were opened. */
 const leavePlugins = async (window: Page) => {
-  await window.goBack();
-  await window.goBack();
+  while (new URL(window.url()).pathname.startsWith('/settings')) await window.goBack();
 };
 const backToPage = async (window: Page) => {
   await leavePlugins(window);
@@ -67,7 +103,7 @@ const backToPage = async (window: Page) => {
 };
 
 async function setAccess(window: Page, access: 'none' | 'Read' | 'Read and write') {
-  const probe = window.getByRole('listitem', { name: 'Probe' });
+  const probe = await openPane(window, 'Probe');
   const listed = probe.getByRole('list', { name: 'Page access' });
   if (await listed.isVisible()) await listed.getByRole('button', { name: 'Remove' }).click();
   if (access === 'none') return;
@@ -80,7 +116,7 @@ async function setAccess(window: Page, access: 'none' | 'Read' | 'Read and write
 }
 
 async function wholeSpace(window: Page) {
-  const probe = window.getByRole('listitem', { name: 'Probe' });
+  const probe = await openPane(window, 'Probe');
   await probe.getByRole('button', { name: /^Where/ }).click();
   const option = window.getByRole('menuitemradio', { name: /whole space/ }).first();
   const name = await option.textContent();
@@ -112,12 +148,10 @@ test('a script plugin gets only the page access it is given', async ({
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
   }, `${PROBE}/dist`);
-  await toPlugins(window);
-  await window.getByRole('button', { name: 'Install plugin…' }).click();
-  const approval = window.getByRole('dialog');
+  const { approval, approve } = await installFromFolder(window, 'Probe');
   await expect(approval).toContainText('Script');
   await expect(approval).toContainText('sandbox');
-  await approval.getByRole('button', { name: 'Install' }).click();
+  await approve();
   await expect(window.getByRole('listitem', { name: 'Probe' })).toBeVisible();
 
   await backToPage(window);
@@ -245,25 +279,28 @@ test('a library plugin installs at unlock, checked against its hash', async ({
   await first.app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
   }, `${PROBE}/dist`);
-  await toPlugins(first.window);
-  await first.window.getByRole('button', { name: 'Install plugin…' }).click();
-  await first.window.getByRole('dialog').getByRole('button', { name: 'Install' }).click();
-  const installed = (from: 'Folder' | 'Library') =>
+  await (await installFromFolder(first.window, 'Probe')).approve();
+  const installed = (from: 'A folder on this computer' | 'This server') =>
     first.window
       .getByRole('list', { name: 'Installed plugins' })
       .getByRole('listitem', { name: 'Probe' })
-      .filter({ has: first.window.getByText(from, { exact: true }) });
-  const folderInstall = installed('Folder');
-  await folderInstall.getByRole('button', { name: 'Share to library…' }).click();
+      .filter({ hasText: from });
+  const folderInstall = installed('A folder on this computer');
+  await expect(folderInstall).toBeVisible();
+  // Shared from its pane, which then says the library's is installed too.
+  const pane = await openPane(first.window, 'Probe');
+  await pane.getByRole('button', { name: 'Share to library…' }).click();
   await first.window.getByRole('dialog').getByRole('button', { name: 'Upload' }).click();
   await expect(
     first.window.getByText(
       'Shared Probe 1.0.0 to the library and installed it on all your devices.',
     ),
   ).toBeVisible();
-  await folderInstall.getByRole('button', { name: 'Remove Probe' }).click();
+  await expect(pane).toContainText('You also installed Probe from the library.');
+  // Removed, the list is left with the library's.
+  await pane.getByRole('button', { name: 'Remove Probe' }).click();
+  await expect(installed('This server')).toBeVisible();
   await expect(folderInstall).toHaveCount(0);
-  await expect(installed('Library')).toBeVisible();
   await backToPage(first.window);
   expect(await runCommand(first.window, 'Try the network')).toContain('probe: network blocked');
   // Copied by now: it ran from the copy.
@@ -282,10 +319,7 @@ test('a library plugin installs at unlock, checked against its hash', async ({
   await newPage(second.window, 'Second computer');
   await toPlugins(second.window);
   await expect(
-    second.window
-      .getByRole('list', { name: 'Installed plugins' })
-      .getByRole('listitem', { name: 'Probe' })
-      .getByRole('alert'),
+    second.window.getByRole('list', { name: 'Plugin notices' }).getByRole('alert'),
   ).toContainText('don’t match the version you approved');
   expect(await copies(second.profile)).toEqual([]);
 
@@ -329,9 +363,7 @@ test('a plugin block keeps its page text whole', async ({ page, freshPage, admin
     });
     await leavePlugins(window);
   };
-  await toPlugins(window);
-  await window.getByRole('button', { name: 'Install plugin…' }).click();
-  await window.getByRole('dialog').getByRole('button', { name: 'Install' }).click();
+  await (await installFromFolder(window, 'Calculator')).approve();
   await expect(window.getByRole('listitem', { name: 'Calculator' })).toBeVisible();
   await leavePlugins(window);
 

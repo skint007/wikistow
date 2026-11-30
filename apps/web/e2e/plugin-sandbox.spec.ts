@@ -112,20 +112,20 @@ test('a library plugin runs in the browser until it leaves the library', async (
   const listed = page
     .getByRole('list', { name: 'Plugin library' })
     .getByRole('listitem', { name: 'Page tools' });
-  const installed = page
-    .getByRole('list', { name: 'Installed plugins' })
-    .getByRole('listitem', { name: 'Page tools' });
+  const installed = page.getByRole('list', { name: 'Installed plugins' });
   await expect(installed.getByRole('switch', { name: 'Page tools enabled' })).toBeChecked();
-  await installed.getByRole('button', { name: /^Where/ }).click();
+  // Its pages are in its own pane, which its row opens.
+  await installed.getByRole('link', { name: 'Page tools' }).click();
+  await expect(page).toHaveURL(/\/settings\/installed\/page-tools$/);
+  const pane = page.getByRole('region', { name: 'Page tools', exact: true });
+  await pane.getByRole('button', { name: /^Where/ }).click();
   await page
     .getByRole('menuitemradio', { name: /whole space/ })
     .first()
     .click();
-  await pick(installed.getByRole('button', { name: /^Access/ }), 'Read and write');
-  await installed.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(installed.getByRole('list', { name: 'Page access' })).toContainText(
-    'read and write',
-  );
+  await pick(pane.getByRole('button', { name: /^Access/ }), 'Read and write');
+  await pane.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(pane.getByRole('list', { name: 'Page access' })).toContainText('read and write');
 
   // On the page, after a reload: its styles, its panel, and its script's
   // command, which writes a page through the access given.
@@ -158,13 +158,19 @@ test('a library plugin runs in the browser until it leaves the library', async (
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByRole('list', { name: 'Plugin library' })).toHaveCount(0);
   await tab('Installed');
-  const gone = page
-    .getByRole('list', { name: 'Installed plugins' })
-    .getByRole('listitem', { name: 'page-tools' });
-  await expect(gone).toContainText('no longer in the library');
+  const notice = page.getByRole('list', { name: 'Plugin notices' }).getByRole('listitem');
+  await expect(notice).toContainText(
+    'page-tools doesn’t load. The version you installed is no longer in the library.',
+  );
   await expect(page.locator('link[data-plugin]')).toHaveCount(0);
   await expect(page.locator('iframe[src="/plugin-host.html"]')).toHaveCount(0);
-  await gone.getByRole('button', { name: 'Remove' }).click();
+  // Its pane says the rest, and removes it.
+  await notice.getByRole('link', { name: 'Details' }).click();
+  const gone = page.getByRole('region', { name: 'page-tools', exact: true });
+  await expect(gone).toContainText('so it doesn’t load. Pages keep its blocks.');
+  await gone.getByRole('button', { name: 'Remove page-tools' }).click();
+  await expect(page).toHaveURL(/\/settings\/installed$/);
+  await expect(page.getByText('No plugins are installed.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Installed plugins' })).toHaveCount(0);
 });
 
@@ -224,18 +230,20 @@ test('a plugin drawing the rail leaves every way back to its settings', async ({
     await expect(ownRail).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
   };
-  /** Safe mode: the app's own rail, and the banner, which leads to Settings → Plugins. */
+  /** Safe mode: the app's own rail, and the banner, which leads to Settings → Installed. */
   const safe = async () => {
     await expect(banner).toContainText('plugins are off');
     await expect(ownRail).toBeVisible();
     await expect(page.getByText('A rail of its own')).toHaveCount(0);
     await banner.getByRole('link', { name: 'Manage plugins' }).click();
-    await expect(page).toHaveURL(/\/settings\/plugins$/);
+    await expect(page).toHaveURL(/\/settings\/installed$/);
     await expect(
       page
         .getByRole('list', { name: 'Installed plugins' })
         .getByRole('listitem', { name: 'Own rail' }),
     ).toBeVisible();
+    // Installed says so too, with the same way out.
+    await expect(page.getByText('Safe mode: no plugins are running.')).toBeVisible();
     await banner.getByRole('button', { name: 'Turn plugins back on' }).click();
     await expect(banner).toHaveCount(0);
   };
@@ -260,5 +268,5 @@ test('a plugin drawing the rail leaves every way back to its settings', async ({
     .locator('[data-region="safe-mode"]')
     .getByRole('link', { name: 'Manage plugins' })
     .click();
-  await expect(other).toHaveURL(/\/settings\/plugins$/);
+  await expect(other).toHaveURL(/\/settings\/installed$/);
 });

@@ -65,14 +65,18 @@ export function SettingsCard({ here = false, children }: { here?: boolean; child
  * One section's page in the pane beside the sidebar: its title and note
  * from `sections.ts`, then what it holds. `action` sits beside the title,
  * and `wide` lets a page of more than rows, such as a grid, use the whole pane.
+ * `note` replaces the section's own, where the page has more to say there,
+ * such as how many plugins are installed.
  */
 export function SettingsPage({
   id,
+  note: said,
   action,
   wide = false,
   children,
 }: {
   id: SectionId;
+  note?: ReactNode;
   action?: ReactNode;
   wide?: boolean;
   children: ReactNode;
@@ -89,7 +93,7 @@ export function SettingsPage({
           <h2 id={heading} className="text-[28px] leading-tight font-extrabold">
             {title}
           </h2>
-          <p className="pt-1 text-sm text-muted-foreground">{note}</p>
+          <p className="pt-1 text-sm text-muted-foreground">{said ?? note}</p>
         </div>
         {action}
       </div>

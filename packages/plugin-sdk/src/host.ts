@@ -302,8 +302,8 @@ export type Command = {
   title: string;
   /**
    * Runs on the page shown: from the page toolbar's Plugins menu, the
-   * command palette, or the keyboard shortcut the person gave it in
-   * Settings → Plugins (a plugin can't choose one).
+   * command palette, or the keyboard shortcut the person gave it in the
+   * plugin's pane in Settings → Installed (a plugin can't choose one).
    */
   run(context: { page: PageHandle }): void | Promise<void>;
 };
@@ -351,7 +351,8 @@ export type AppLocation =
 /**
  * Where `host.app.navigate` goes: a space, a folder, a page (its draft or
  * publication, else the one the app opens), one of the plugin's own
- * `app.view`s, or the plugin's own settings in Settings → Plugins.
+ * `app.view`s, or the plugin's own pane in Settings → Installed with its
+ * settings open.
  */
 export type Destination =
   | { kind: 'space'; spaceId: string }
@@ -903,9 +904,9 @@ export type Regions = {
 /**
  * The regions an app plugin can draw in place of the app's own part, with
  * `host.ui.replace(region, { id, view })`, where its manifest's `replaces`
- * names them (ADR 0011). One view draws each: the first installed (in
- * Settings' order, folder installs first on the desktop) whose plugin the
- * person hasn't turned back to the app's own there. It
+ * names them (ADR 0011). One view draws each: the first installed (folder
+ * installs first on the desktop) whose plugin the person hasn't turned
+ * back to the app's own there. It
  * draws only where the plugin has page access, the app's own part showing
  * elsewhere. A view that throws, or returns having drawn nothing, gives
  * the region back to the app's own part, with a note naming the plugin.
@@ -1045,7 +1046,7 @@ export const REGIONS = {
     policy: 'add',
     registers: '{ id, title, view }',
     where:
-      "In the plugin's settings dialog, opened by its **Settings** button on the Plugins page (Settings → Plugins), after the fields its manifest declares; its view gets `{ settings }`, what `host.settings` gives",
+      "In the plugin's settings dialog, opened by **Settings** in its pane in Settings → Installed, after the fields its manifest declares; its view gets `{ settings }`, what `host.settings` gives",
     phone: 'The same',
   },
   'app.titlebar': {

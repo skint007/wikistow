@@ -1,9 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/react-router';
-import { OLD_PLUGINS_PAGE } from '../../../settings/sections';
+import { createFileRoute } from '@tanstack/react-router';
+import { InstalledSection } from '../../../plugins/installed-list';
 
-// Until this section has a page of its own, the Plugins page's Installed tab.
-export const Route = createFileRoute('/_app/settings/installed')({
-  beforeLoad: () => {
-    throw redirect({ ...OLD_PLUGINS_PAGE['installed'], replace: true });
-  },
-});
+export const Route = createFileRoute('/_app/settings/installed')({ component: InstalledSection });

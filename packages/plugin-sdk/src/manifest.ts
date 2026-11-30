@@ -44,7 +44,7 @@ const SettingCommon = {
   description: z.string().max(400).optional(),
 };
 
-/** A setting the host draws in the plugin's row in Settings → Plugins, and checks values against. */
+/** A setting the host draws in the plugin's settings dialog in Settings → Installed, and checks values against. */
 export const SettingField = z.discriminatedUnion('type', [
   z.strictObject({
     ...SettingCommon,
@@ -152,7 +152,7 @@ export const Manifest = z
      * Bare fence languages its app code draws as one of its `blocks`, each
      * with that block's type, so it needs `ui`: `{ "dataview": "query" }` draws a ```` ```dataview ````
      * fence as its `query` block (#401). Where two running plugins claim a
-     * language, the first in Settings' order draws it, unless the person
+     * language, the first installed draws it, unless the person
      * chose otherwise there (`fencePart`). Left out, not defaulted, as
      * `inline` is.
      */

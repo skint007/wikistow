@@ -1,5 +1,5 @@
 import type { ClientContext } from '@wikistow/client';
-import { libraryInstall, pluginRoutes } from '@wikistow/contracts';
+import { pluginRoutes } from '@wikistow/contracts';
 import { MANIFEST_FILE, platformWarnings, trustLevel } from '@wikistow/plugin-sdk/manifest';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -31,22 +31,12 @@ import {
   type LibraryVersion,
   type PluginUpload,
 } from './library';
-import {
-  ACCESS,
-  Approval,
-  InstalledList,
-  itemText,
-  LEVELS,
-  matches,
-  PluginRow,
-  type InstalledItem,
-  type PluginsView,
-} from './plugin-settings';
+import { ACCESS, Approval, itemText, LEVELS, matches, type PluginsView } from './plugin-settings';
 import { useAppPlugins } from './app-plugins';
 import { useLibraryRemoval } from './library-removal';
 import { Readme, readmeOf } from './readme';
 import { usePlugins } from './runtime';
-import type { LibraryRequest, PluginRef } from './store';
+import type { LibraryRequest } from './store';
 
 type Visibility = pluginRoutes.PluginVisibility;
 
@@ -58,37 +48,24 @@ const VISIBILITY = [
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /**
- * The library plugins this account installed (ADR 0002), in the Installed
- * tab, each on or off with its page access and any update waiting, and the
- * library, in the Library tab, to install from, upload to (which installs
- * it) and remove from. What is installed is in the account's encrypted
- * contacts record, so it shows only while the vault is open. In the
- * desktop app the installed ones are listed with its `folder` installs.
- * There a plugin runs from the copy the app keeps, even once the library
- * drops its version, and a folder install of the same ID replaces it on
- * that computer. The desktop shares to the library from an installed
- * plugin, not by choosing a folder.
+ * The server's plugin library (ADR 0002), in the Plugins page's Library
+ * tab: to install from, upload to (which installs it) and remove from.
+ * Which of its plugins the account installed is in its encrypted contacts
+ * record, so it shows only while the vault is open; those are listed in
+ * Settings → Installed (`InstalledSection`). The desktop shares to the
+ * library from an installed plugin, not by choosing a folder.
  * The owner of a plugin chooses whether it is Shared or Only me.
  */
-export function Library({
-  ctx,
-  tab,
-  query,
-  folder = [],
-}: PluginsView & { ctx: ClientContext; folder?: InstalledItem[] }) {
+export function Library({ ctx, tab, query }: PluginsView & { ctx: ClientContext }) {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
   const { data: library, error: listError } = useQuery(libraryQuery(ctx));
   const { data: onlyMe } = useQuery(privatePluginsQuery);
   const { data: catalog, isError: catalogUnknown } = useQuery(catalogQuery);
   const fromCatalog = (id: string) => catalog?.plugins.find((plugin) => plugin.id === id) ?? null;
-  /** Why the catalog pulled version `hash` of `id`, or the whole plugin, if it did. */
-  const pulledWhy = (id: string, hash: string) =>
-    catalog?.pulled.find((pull) => pull.id === id && (pull.hash === null || pull.hash === hash))
-      ?.reason ?? null;
   const { data: me } = useQuery(meQuery);
   // Its problems, and drawn again as each change lands.
-  const { plugins: running, listed, unavailable, safeMode, offHere } = usePlugins();
+  const { listed, safeMode } = usePlugins();
   const { data: ai } = useQuery(aiStatusQuery);
   const newDraft = useNewDraft();
   const navigate = useNavigate();
@@ -138,117 +115,6 @@ export function Library({
     return dropRemoval;
   }, [tab, dropRemoval]);
 
-  const inLibrary = (id: string) => library?.find((plugin) => plugin.id === id);
-  const installed = approvals.flatMap((approval): InstalledItem[] => {
-    const plugin = inLibrary(approval.id);
-    const version = plugin?.versions.find((each) => each.hash === approval.hash);
-    const newest = plugin?.versions[0];
-    const status = running.find(({ plugin }) => plugin.manifest.id === approval.id);
-    // What runs: in a browser the library's version, in the desktop app its copy,
-    // which stays when the library drops the version.
-    const runs = status?.plugin.library && status.plugin.key === approval.hash ? status : null;
-    // In the desktop app a folder install of the same ID runs instead, in a
-    // browser a development folder.
-    const replaced = status !== undefined && !status.plugin.library;
-    const shown =
-      runs?.plugin ?? (version ? libraryInstall(version.manifest, version.hash, true) : null);
-    const key = `library:${approval.id}`;
-    const ref: PluginRef = { id: approval.id, library: true };
-    if (!shown) {
-      if (!library) return [];
-      const name = newest?.manifest.name ?? approval.id;
-      return [
-        {
-          key,
-          text: newest ? itemText(newest.manifest) : approval.id,
-          problem: true,
-          row: (
-            <li aria-label={name} className="grid gap-2 rounded-control border border-border p-3">
-              <strong>{name}</strong>
-              <p className="text-sm text-muted-foreground">
-                The version you installed is no longer in the library, so it doesn’t load. Pages
-                keep its blocks.
-              </p>
-              {pulledWhy(approval.id, approval.hash) && (
-                <p className="text-sm">
-                  The plugin catalog pulled it: {pulledWhy(approval.id, approval.hash)}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {plugin && newest && (
-                  <Button size="sm" onClick={() => setRequest(libraryRequest(newest))}>
-                    Install {newest.manifest.version}…
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void act(() => pluginStore.remove(ref))}
-                >
-                  Remove
-                </Button>
-              </div>
-            </li>
-          ),
-        },
-      ];
-    }
-    const plugged = { ...shown, enabled: approval.enabled };
-    const update = newest && newest.hash !== approval.hash ? newest : null;
-    const problem = runs?.problem ?? unavailable[approval.id] ?? null;
-    return [
-      {
-        key,
-        text: itemText(plugged.manifest),
-        problem: problem !== null,
-        row: (
-          <PluginRow
-            status={{ plugin: plugged, problem }}
-            onEnabled={(on) => void act(() => pluginStore.enable(ref, on))}
-            onRemove={() => void act(() => pluginStore.remove(ref))}
-            here={!replaced}
-            offHere={
-              replaced
-                ? undefined
-                : {
-                    off: offHere.includes(approval.id),
-                    onChange: (off) => void act(() => pluginStore.setOffHere(ref, off)),
-                  }
-            }
-            note={
-              <>
-                {replaced && (
-                  <p className="text-sm text-muted-foreground">
-                    {desktop
-                      ? 'A plugin installed from a folder on this computer replaces it here, until you remove that one.'
-                      : 'A development folder loaded in this tab replaces it here, until you remove that one.'}
-                  </p>
-                )}
-                {pulledWhy(approval.id, approval.hash) && (
-                  <p className="text-sm">
-                    The plugin catalog pulled this version: {pulledWhy(approval.id, approval.hash)}
-                  </p>
-                )}
-                {update && (
-                  <p className="text-sm">Version {update.manifest.version} is in the library.</p>
-                )}
-              </>
-            }
-            actions={
-              update && (
-                <Button
-                  size="sm"
-                  onClick={() => setRequest(libraryRequest(update, plugged.manifest))}
-                >
-                  Update…
-                </Button>
-              )
-            }
-          />
-        ),
-      },
-    ];
-  });
   const listedHere = library?.filter((plugin) => {
     const [newest] = plugin.versions;
     return (
@@ -264,102 +130,91 @@ export function Library({
       {(error ?? newDraft.error) && <FormMessage>{error ?? newDraft.error}</FormMessage>}
       {notice && <FormMessage tone="notice">{notice}</FormMessage>}
       {listError && <FormMessage>{errorMessage(listError)}</FormMessage>}
-      {tab === 'installed' ? (
-        <InstalledList
-          items={[...folder, ...installed]}
-          query={query}
-          // Rows wait for the library, which says what each approval is.
-          loading={!library && approvals.length > 0}
-        />
-      ) : (
-        <div className="grid gap-2">
-          {desktop ? (
-            <p className="text-sm text-muted-foreground">
-              Share a plugin installed on this computer to add it here.
-            </p>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <ChooseFolder
-                label="Upload plugin folder…"
-                name="Plugin folder"
-                phone="Uploading a plugin needs a computer."
-                onFolder={(chosen) =>
-                  act(async () =>
-                    setUpload(await readUpload(await readFolder(folderFiles(chosen)))),
+      <div className="grid gap-2">
+        {desktop ? (
+          <p className="text-sm text-muted-foreground">
+            Share a plugin installed on this computer to add it here.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <ChooseFolder
+              label="Upload plugin folder…"
+              name="Plugin folder"
+              phone="Uploading a plugin needs a computer."
+              onFolder={(chosen) =>
+                act(async () => setUpload(await readUpload(await readFolder(folderFiles(chosen)))))
+              }
+            />
+          </div>
+        )}
+        {library && library.length > 0 && (
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={here} onCheckedChange={setHere} />
+            Works on {thisDevice}
+          </label>
+        )}
+        {!catalog && catalogUnknown && (
+          <p className="text-sm text-muted-foreground">
+            This server couldn’t say which plugins come from the public plugin catalog, so none is
+            marked.
+          </p>
+        )}
+        {admin && catalog && catalog.conflicts.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own
+            plugin of that ID was here first, so the catalog’s isn’t followed here.
+          </p>
+        )}
+        {library?.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {catalog?.following
+              ? 'No plugins yet. Plugins from the public plugin catalog show here once this server has followed it.'
+              : 'Nobody has uploaded a plugin yet.'}
+          </p>
+        )}
+        {library && library.length > 0 && listedHere?.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {here
+              ? `No plugin in the library that matches says it works on ${thisDevice}.`
+              : 'No plugin in the library matches.'}
+          </p>
+        )}
+        {listedHere && listedHere.length > 0 && (
+          <ul className="grid gap-3" aria-label="Plugin library">
+            {listedHere.map((plugin) => (
+              <LibraryRow
+                key={plugin.id}
+                plugin={plugin}
+                catalog={fromCatalog(plugin.id)}
+                provenance={catalog ? 'known' : catalogUnknown ? 'unavailable' : 'checking'}
+                installed={approvals.some((approval) => approval.id === plugin.id)}
+                removable={plugin.mine || admin}
+                visibility={onlyMe?.has(plugin.id) ? 'private' : 'shared'}
+                onInstall={(version) => setRequest(libraryRequest(version))}
+                onChange={
+                  ai?.enabled && !safeMode && !newDraft.busy
+                    ? async (version) => {
+                        setError(null);
+                        setNotice(null);
+                        const from = { pluginId: plugin.id, hash: version.hash };
+                        if (await newDraft.start({ from })) await navigate({ to: '/workshop' });
+                      }
+                    : null
+                }
+                onRemove={(version) => void removal.confirm(plugin, version)}
+                onVisibility={(visibility) =>
+                  act(() =>
+                    api.call(pluginRoutes.setVisibility, {
+                      params: { pluginId: plugin.id },
+                      body: { visibility },
+                    }),
                   )
                 }
               />
-            </div>
-          )}
-          {library && library.length > 0 && (
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={here} onCheckedChange={setHere} />
-              Works on {thisDevice}
-            </label>
-          )}
-          {!catalog && catalogUnknown && (
-            <p className="text-sm text-muted-foreground">
-              This server couldn’t say which plugins come from the public plugin catalog, so none is
-              marked.
-            </p>
-          )}
-          {admin && catalog && catalog.conflicts.length > 0 && (
-            <p className="text-sm text-muted-foreground">
-              The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own
-              plugin of that ID was here first, so the catalog’s isn’t followed here.
-            </p>
-          )}
-          {library?.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {catalog?.following
-                ? 'No plugins yet. Plugins from the public plugin catalog show here once this server has followed it.'
-                : 'Nobody has uploaded a plugin yet.'}
-            </p>
-          )}
-          {library && library.length > 0 && listedHere?.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {here
-                ? `No plugin in the library that matches says it works on ${thisDevice}.`
-                : 'No plugin in the library matches.'}
-            </p>
-          )}
-          {listedHere && listedHere.length > 0 && (
-            <ul className="grid gap-3" aria-label="Plugin library">
-              {listedHere.map((plugin) => (
-                <LibraryRow
-                  key={plugin.id}
-                  plugin={plugin}
-                  catalog={fromCatalog(plugin.id)}
-                  provenance={catalog ? 'known' : catalogUnknown ? 'unavailable' : 'checking'}
-                  installed={approvals.some((approval) => approval.id === plugin.id)}
-                  removable={plugin.mine || admin}
-                  visibility={onlyMe?.has(plugin.id) ? 'private' : 'shared'}
-                  onInstall={(version) => setRequest(libraryRequest(version))}
-                  onChange={
-                    ai?.enabled && !safeMode && !newDraft.busy
-                      ? async (version) => {
-                          setError(null);
-                          setNotice(null);
-                          const from = { pluginId: plugin.id, hash: version.hash };
-                          if (await newDraft.start({ from })) await navigate({ to: '/workshop' });
-                        }
-                      : null
-                  }
-                  onRemove={(version) => void removal.confirm(plugin, version)}
-                  onVisibility={(visibility) =>
-                    act(() =>
-                      api.call(pluginRoutes.setVisibility, {
-                        params: { pluginId: plugin.id },
-                        body: { visibility },
-                      }),
-                    )
-                  }
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+            ))}
+          </ul>
+        )}
+      </div>
       {newDraft.dialog}
       <Approval candidate={request} onDone={() => setRequest(null)} onApprove={approve}>
         {request && fromCatalog(request.id) && (
@@ -384,8 +239,7 @@ export function Library({
           })
         }
       />
-      {/* The Library tab's alone. */}
-      {tab !== 'installed' && removal.dialog}
+      {removal.dialog}
     </div>
   );
 }

@@ -49,6 +49,7 @@ import { Route as AppVaultUnlockRouteImport } from './routes/_app/vault/unlock'
 import { Route as AppVaultAgentsIndexRouteImport } from './routes/_app/_vault/agents/index'
 import { Route as AppVaultAgentsGuideRouteImport } from './routes/_app/_vault/agents/guide'
 import { Route as AppVaultSSpaceIdRouteImport } from './routes/_app/_vault/s/$spaceId'
+import { Route as AppSettingsInstalledPluginIdRouteImport } from './routes/_app/settings/installed_.$pluginId'
 import { Route as AppVaultPluginPluginIdViewIdRouteImport } from './routes/_app/_vault/plugin/$pluginId/$viewId'
 import { Route as AppVaultSSpaceIdIndexRouteImport } from './routes/_app/_vault/s/$spaceId/index'
 import { Route as AppVaultSSpaceIdMembersRouteImport } from './routes/_app/_vault/s/$spaceId/members'
@@ -255,6 +256,12 @@ const AppVaultSSpaceIdRoute = AppVaultSSpaceIdRouteImport.update({
   path: '/s/$spaceId',
   getParentRoute: () => AppVaultRoute,
 } as any)
+const AppSettingsInstalledPluginIdRoute =
+  AppSettingsInstalledPluginIdRouteImport.update({
+    id: '/installed_/$pluginId',
+    path: '/installed/$pluginId',
+    getParentRoute: () => AppSettingsRouteRoute,
+  } as any)
 const AppVaultPluginPluginIdViewIdRoute =
   AppVaultPluginPluginIdViewIdRouteImport.update({
     id: '/plugin/$pluginId/$viewId',
@@ -333,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof AppSettingsIndexRoute
   '/agents/guide': typeof AppVaultAgentsGuideRoute
   '/s/$spaceId': typeof AppVaultSSpaceIdRouteWithChildren
+  '/settings/installed/$pluginId': typeof AppSettingsInstalledPluginIdRoute
   '/agents/': typeof AppVaultAgentsIndexRoute
   '/plugin/$pluginId/$viewId': typeof AppVaultPluginPluginIdViewIdRoute
   '/s/$spaceId/members': typeof AppVaultSSpaceIdMembersRoute
@@ -377,6 +385,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/agents/guide': typeof AppVaultAgentsGuideRoute
+  '/settings/installed/$pluginId': typeof AppSettingsInstalledPluginIdRoute
   '/agents': typeof AppVaultAgentsIndexRoute
   '/plugin/$pluginId/$viewId': typeof AppVaultPluginPluginIdViewIdRoute
   '/s/$spaceId/members': typeof AppVaultSSpaceIdMembersRoute
@@ -427,6 +436,7 @@ export interface FileRoutesById {
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/_vault/agents/guide': typeof AppVaultAgentsGuideRoute
   '/_app/_vault/s/$spaceId': typeof AppVaultSSpaceIdRouteWithChildren
+  '/_app/settings/installed_/$pluginId': typeof AppSettingsInstalledPluginIdRoute
   '/_app/_vault/agents/': typeof AppVaultAgentsIndexRoute
   '/_app/_vault/plugin/$pluginId/$viewId': typeof AppVaultPluginPluginIdViewIdRoute
   '/_app/_vault/s/$spaceId/members': typeof AppVaultSSpaceIdMembersRoute
@@ -476,6 +486,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/agents/guide'
     | '/s/$spaceId'
+    | '/settings/installed/$pluginId'
     | '/agents/'
     | '/plugin/$pluginId/$viewId'
     | '/s/$spaceId/members'
@@ -520,6 +531,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/settings'
     | '/agents/guide'
+    | '/settings/installed/$pluginId'
     | '/agents'
     | '/plugin/$pluginId/$viewId'
     | '/s/$spaceId/members'
@@ -569,6 +581,7 @@ export interface FileRouteTypes {
     | '/_app/settings/'
     | '/_app/_vault/agents/guide'
     | '/_app/_vault/s/$spaceId'
+    | '/_app/settings/installed_/$pluginId'
     | '/_app/_vault/agents/'
     | '/_app/_vault/plugin/$pluginId/$viewId'
     | '/_app/_vault/s/$spaceId/members'
@@ -872,6 +885,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppVaultSSpaceIdRouteImport
       parentRoute: typeof AppVaultRoute
     }
+    '/_app/settings/installed_/$pluginId': {
+      id: '/_app/settings/installed_/$pluginId'
+      path: '/installed/$pluginId'
+      fullPath: '/settings/installed/$pluginId'
+      preLoaderRoute: typeof AppSettingsInstalledPluginIdRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
     '/_app/_vault/plugin/$pluginId/$viewId': {
       id: '/_app/_vault/plugin/$pluginId/$viewId'
       path: '/plugin/$pluginId/$viewId'
@@ -938,6 +958,7 @@ interface AppSettingsRouteRouteChildren {
   AppSettingsThisServerRoute: typeof AppSettingsThisServerRoute
   AppSettingsVaultRoute: typeof AppSettingsVaultRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
+  AppSettingsInstalledPluginIdRoute: typeof AppSettingsInstalledPluginIdRoute
 }
 
 const AppSettingsRouteRouteChildren: AppSettingsRouteRouteChildren = {
@@ -954,6 +975,7 @@ const AppSettingsRouteRouteChildren: AppSettingsRouteRouteChildren = {
   AppSettingsThisServerRoute: AppSettingsThisServerRoute,
   AppSettingsVaultRoute: AppSettingsVaultRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
+  AppSettingsInstalledPluginIdRoute: AppSettingsInstalledPluginIdRoute,
 }
 
 const AppSettingsRouteRouteWithChildren =
