@@ -1,5 +1,5 @@
 import { ApiError } from '@wikistow/client/api';
-import { ANSWER_WAIT_HEADER, pageRoutes, pluginRoutes } from '@wikistow/contracts';
+import { ANSWER_WAIT_HEADER, pageRoutes, peopleRoutes, pluginRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
@@ -116,4 +116,59 @@ it('doesn’t go offline again for a stalled answer once the server answered sin
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await read).toMatchObject({ status: 0, code: 'network' });
   expect(connection.get().online).toBe(true);
+});
+
+it('goes offline for a body that stalls, though other answers came while it was coming', async () => {
+  vi.useFakeTimers();
+  let more!: () => void;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (!(input as string).includes('/api/plugins/catalog')) {
+      return new Response('{"ids":[]}', { headers: { 'content-type': 'application/json' } });
+    }
+    const signal = init?.signal;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"plugins":'));
+        // One more part when asked, then nothing.
+        more = () => controller.enqueue(new TextEncoder().encode('['));
+        signal?.addEventListener('abort', () => controller.error(signal.reason));
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'application/json' } });
+  });
+  const large = api.call(pluginRoutes.catalogInfo).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(1_000);
+  // Small reads answer while the large one's body is coming.
+  await api.call(pluginRoutes.privatePlugins);
+  await api.call(pluginRoutes.privatePlugins);
+  more();
+  // Then the link drops: nothing more comes, and nothing else is heard.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await large).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(false);
+});
+
+it('gives up a write whose answer’s body is still coming once the app goes offline', async () => {
+  let pulled = false;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    const signal = init?.signal;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"person":'));
+        signal?.addEventListener('abort', () => controller.error(signal.reason));
+      },
+      pull() {
+        pulled = true;
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'application/json' } });
+  });
+  // Sent as POST, so a write here: it keeps no deadline.
+  const write = api
+    .call(peopleRoutes.lookupPerson, { body: { email: 'a@example.com' } })
+    .catch((e: unknown) => e);
+  // Once its headers came, and its body is being read.
+  await vi.waitFor(() => expect(pulled).toBe(true));
+  connection.lost();
+  expect(await write).toMatchObject({ status: 0, code: 'network' });
 });

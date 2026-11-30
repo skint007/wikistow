@@ -40,7 +40,7 @@ const BATCH_READS = new Set<string>([
 const reads = (path: string, init: RequestInit) =>
   (init.method ?? 'GET') === 'GET' || BATCH_READS.has(path);
 
-// Writes waiting for an answer, which going offline gives up, as lost answers.
+// Writes waiting for their answer, which going offline gives up, as lost answers.
 const writes = new Set<AbortController>();
 connection.subscribe(() => {
   if (connection.get().online) return;
@@ -55,7 +55,7 @@ connection.subscribe(() => {
 async function withDeadline(
   url: string,
   init: RequestInit,
-  told: Pick<Wait, 'gone' | 'answered'> = {},
+  told: Pick<Wait, 'gone' | 'answered' | 'progressed'> = {},
 ): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   const reading = reads(path, init);
@@ -75,12 +75,9 @@ async function withDeadline(
     sent = { ...init, headers };
   }
   const stop = new AbortController();
+  // A write is given up offline until all of its answer came, body too.
   if (!reading) writes.add(stop);
-  try {
-    return await fetchWithin(url, sent, { ms, stop, ...told });
-  } finally {
-    writes.delete(stop);
-  }
+  return fetchWithin(url, sent, { ms, stop, ...told, settled: () => writes.delete(stop) });
 }
 
 /**
@@ -100,16 +97,19 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   const proxy = (answer: Response) =>
     answer.status >= 500 &&
     !(answer.headers.get('content-type')?.includes('application/json') ?? false);
-  // Answers heard when this one's headers came, if they did.
+  // Answers heard when this one's last part came (its headers, or a part of
+  // its body), if any did; and whether it is a proxy's error.
   let before: number | null = null;
+  let proxied = false;
   const response = await withDeadline(url, init, {
     // Offline once the server doesn't answer, but never for a request its
     // caller gave up, as a query does when the page changes: that says
     // nothing of the server, and going offline would give up the writes on
-    // their way. Nor for a body that fails after any other answer came since
-    // its headers did, as the probe's once the app is back online: the
-    // server answers, and a proxy's error already counted at its headers.
+    // their way. Nor for a body that fails after another answer came since
+    // its last part did, as the probe's once the app is back online: the
+    // server answers. A proxy's error counted already, at its headers.
     gone: () => {
+      if (proxied) return;
       if (before === null || connection.answers() === before) connection.lost();
     },
     // Heard only once the whole answer came: one that stalls after its
@@ -117,9 +117,13 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     answered: (answer) => {
       if (!proxy(answer)) connection.heard();
     },
+    progressed: () => {
+      before = connection.answers();
+    },
   });
   before = connection.answers();
-  if (proxy(response)) connection.lost();
+  proxied = proxy(response);
+  if (proxied) connection.lost();
   return response;
 }
 

@@ -20,6 +20,10 @@ export type Wait = {
    * answer, and one its reader cancels says nothing either way.
    */
   answered?: (response: Response) => void;
+  /** Told as each part of the body comes. */
+  progressed?: () => void;
+  /** Told once the request is over, however it ended. */
+  settled?: () => void;
   /** `fetch`, or a test's. */
   send?: (url: string, init: RequestInit) => Promise<Response>;
 };
@@ -41,7 +45,15 @@ const NO_BODY = new Set([204, 205, 304]);
 export async function fetchWithin(
   url: string,
   init: RequestInit,
-  { ms, stop = new AbortController(), gone, answered, send = (to, how) => fetch(to, how) }: Wait,
+  {
+    ms,
+    stop = new AbortController(),
+    gone,
+    answered,
+    progressed,
+    settled,
+    send = (to, how) => fetch(to, how),
+  }: Wait,
 ): Promise<Response> {
   const own = init.signal;
   // Whether the caller gave it up, rather than the deadline or the server.
@@ -59,6 +71,7 @@ export async function fetchWithin(
   /** The request is over, as `how` says. */
   const ended = (how: Ending) => {
     own?.removeEventListener('abort', cancel);
+    settled?.();
     if (how === 'whole') answered?.(response);
     else if (how === 'failed' && !cancelled) gone?.();
   };
@@ -78,7 +91,7 @@ export async function fetchWithin(
     ended('whole');
     return response;
   }
-  return new Response(watched(body, ms, stop.signal, late, ended), {
+  return new Response(watched(body, ms, stop.signal, late, ended, progressed), {
     status,
     statusText: response.statusText,
     headers: response.headers,
@@ -96,6 +109,7 @@ function watched(
   stopped: AbortSignal,
   late: () => void,
   ended: (how: Ending) => void,
+  progressed?: () => void,
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   /** The next part, or a failure as soon as `stopped` aborts. */
@@ -138,7 +152,10 @@ function watched(
         if (read.done) {
           controller.close();
           end('whole');
-        } else controller.enqueue(read.value);
+        } else {
+          controller.enqueue(read.value);
+          progressed?.();
+        }
       },
       cancel(reason) {
         clearTimeout(timer);
