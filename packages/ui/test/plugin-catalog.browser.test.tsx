@@ -20,6 +20,7 @@ import { AppPluginsContext, type AppPlugins } from '../src/plugins/app-plugins.t
 import {
   catalogEntries,
   daysAgo,
+  installedOf,
   shownEntries,
   type CatalogView,
 } from '../src/plugins/catalog-model.ts';
@@ -127,13 +128,17 @@ const listed = (
 
 const KINDS: Kind[] = ['theme', 'script', 'app'];
 
-/** 120 catalog plugins: 40 of each kind, each updated a day before the last, every fourth for the desktop app only. */
+/**
+ * 120 catalog plugins: 40 of each kind, every fourth for the desktop app
+ * only, each received on a day of its own, in an order that is neither the
+ * library's (by ID) nor their names'.
+ */
 const HUNDRED: Made[] = Array.from({ length: 120 }, (_, n) => ({
   id: `plugin-${String(n).padStart(3, '0')}`,
   name: `Plugin ${String(119 - n).padStart(3, '0')}`,
   kind: KINDS[n % 3]!,
   description: n === 7 ? 'Counts the words on a page.' : `What plugin ${n} does.`,
-  days: n,
+  days: (n * 37) % 120,
   author:
     n % 10 === 0 ? { login: 'hollis', name: 'Hollis Aren' } : { login: 'junovale', name: 'Juno' },
   platforms:
@@ -397,8 +402,8 @@ it('filters, counts and sorts a hundred and more plugins', () => {
   // Recently updated: the newest first.
   expect(all.shown.slice(0, 3).map((entry) => entry.plugin.id)).toEqual([
     'plugin-000',
-    'plugin-001',
-    'plugin-002',
+    'plugin-013',
+    'plugin-026',
   ]);
   expect(
     show({ sort: 'name' })
@@ -420,6 +425,8 @@ it('filters, counts and sorts a hundred and more plugins', () => {
     'plugin-077',
   ]);
   expect(show({ query: 'HOLLIS' }).shown).toHaveLength(12);
+  // The login as the dialog's From shows it.
+  expect(show({ query: '@hollis' }).shown).toHaveLength(12);
   expect(show({ query: 'hollis' }).counts).toEqual({ all: 12, theme: 4, script: 4, app: 4 });
   expect(show({ query: ' words  counts ' }).shown.map((entry) => entry.plugin.id)).toEqual([
     'plugin-007',
@@ -453,7 +460,7 @@ it('lists a hundred and more catalog plugins, and none that people here uploaded
   expect(said(kind(container, 'Themes'))).toBe('Themes, 40');
   expect(kind(container, 'All').getAttribute('aria-pressed')).toBe('true');
   // Recently updated first.
-  expect(names(container).slice(0, 2)).toEqual(['Plugin 119', 'Plugin 118']);
+  expect(names(container).slice(0, 2)).toEqual(['Plugin 119', 'Plugin 106']);
 
   await type(container, 'hollis');
   await expect.poll(() => count(container)).toBe('Showing 12 plugins');
@@ -623,8 +630,12 @@ it('describes a plugin in a dialog, with Kind and From behind info buttons', asy
   expect(versions.querySelectorAll('li')).toHaveLength(3);
   expect(said(versions.querySelector('li'))).toMatch(/^1\.2\.0, .+, 40 KB [0-9a-f]{64}$/);
 
-  // Closing it gives the focus back to its card.
+  // Closing it gives the focus back to its card: by Escape, and by its Close button.
   await act(async () => userEvent.keyboard('{Escape}'));
+  await expect.poll(() => about(container)).toBeNull();
+  expect(document.activeElement).toBe(opener);
+  const again = await open(container, 'Kanban boards');
+  await act(async () => userEvent.click(button(again, 'Close')));
   await expect.poll(() => about(container)).toBeNull();
   expect(document.activeElement).toBe(opener);
 });
@@ -685,6 +696,34 @@ it('offers an update, and says why what was installed doesn’t load', async () 
   );
   expect(button(dialog, 'Install 1.0.0…')).toBeTruthy();
   expect(button(dialog, 'Manage')).toBeTruthy();
+});
+
+it('calls a pulled version one that needs attention, even where a copy of it still runs', () => {
+  // The desktop app keeps running its copy of 2.0.0 after the catalog pulled it
+  // from the library, where 1.0.0 is the newest left: no plain update.
+  const plugin = inLibrary({ id: 'two', kind: 'theme' });
+  const kept = 'e'.repeat(64);
+  const approvals = [{ id: 'two', hash: kept }] as PluginApproval[];
+  const running = [
+    {
+      plugin: libraryInstall({ ...plugin.versions[0]!.manifest, version: '2.0.0' }, kept, true),
+      problem: null,
+    },
+  ];
+  const details = listed([{ id: 'two' }], [plugin]);
+  expect(installedOf(plugin, approvals, running, {}, details)).toMatchObject({
+    standing: 'update',
+    manifest: { version: '2.0.0' },
+    pulled: null,
+  });
+  const pulled = { ...details, pulled: [{ id: 'two', hash: kept, reason: 'It broke pages.' }] };
+  expect(installedOf(plugin, approvals, running, {}, pulled)).toMatchObject({
+    standing: 'attention',
+    manifest: { version: '2.0.0' },
+    update: { hash: plugin.versions[0]!.hash },
+    pulled: 'It broke pages.',
+  });
+  expect(installedOf(plugin, [], running, {}, pulled)).toBeNull();
 });
 
 it('opens an installed plugin under Installed: its own page once there is one', async () => {
@@ -873,7 +912,9 @@ it('is one column at a phone’s width, with a dialog that fits', async () => {
           id: 'long',
           name: 'A plugin with quite a long name that wraps',
           kind: 'app',
-          description: 'Words. '.repeat(80),
+          // A long address and a long login, neither with anywhere to break.
+          description: `https://example.com/${'a'.repeat(120)} ${'Words. '.repeat(40)}`,
+          author: { login: 'x'.repeat(39), name: 'Someone' },
           files: ['wikistow-plugin.json', 'README.md'],
           versions: 3,
         },
@@ -891,7 +932,7 @@ it('is one column at a phone’s width, with a dialog that fits', async () => {
     // The description is cut off after four lines.
     const long = card(container, 'A plugin with quite a long name that wraps');
     const clamped = [...long.querySelectorAll('span')].find((span) =>
-      span.textContent.startsWith('Words.'),
+      span.textContent.startsWith('https://'),
     )!;
     expect(clamped.getBoundingClientRect().height).toBeLessThan(
       4.5 * parseFloat(getComputedStyle(clamped).lineHeight),

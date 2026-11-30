@@ -85,14 +85,20 @@ export function AboutPlugin({
 }) {
   const { data: library } = useQuery(libraryQuery(ctx));
   const plugin = pluginId === null ? null : (library?.find((each) => each.id === pluginId) ?? null);
-  const gone = pluginId !== null && library !== undefined && plugin === null;
+  // Gone from the library, or the library can't be listed now: closed for
+  // good, not until the plugin is listed again.
+  const gone = pluginId !== null && plugin === null;
   useEffect(() => {
     if (gone) onClose();
   }, [gone, onClose]);
   return (
     <Dialog open={plugin !== null} onOpenChange={(open) => !open && onClose()}>
       {/* Kept while closed, so closing it gives the focus back to what opened it. */}
-      <DialogContent dialogClassName="sm:max-w-2xl" className="grid gap-4">
+      {/* One column no wider than the dialog, whatever long word a plugin's text holds. */}
+      <DialogContent
+        dialogClassName="sm:max-w-2xl"
+        className="grid grid-cols-[minmax(0,1fr)] gap-4 wrap-anywhere"
+      >
         {plugin && <About key={plugin.id} plugin={plugin} onClose={onClose} />}
       </DialogContent>
     </Dialog>
@@ -152,8 +158,8 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
   const known = plugin.mine || catalog !== undefined;
   const admin = me?.account.role === 'admin';
   const removable = (plugin.mine || admin) && known;
-  const installed = installedOf(plugin, pluginStore.approvals(), running, unavailable);
-  const pulled = installed && pulledWhy(catalog, plugin.id, installed.approval.hash);
+  const installed = installedOf(plugin, pluginStore.approvals(), running, unavailable, catalog);
+  const pulled = installed?.pulled;
   const where = from ? 'catalog' : 'library';
   const change =
     ai?.enabled && !safeMode && !newDraft.busy && newest.files.includes(`source/${MANIFEST_FILE}`);
@@ -212,6 +218,8 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
             </Button>
           )}
         </div>
+        {/* Under the head, where it shows however long the read me is. */}
+        {(error ?? newDraft.error) && <FormMessage>{error ?? newDraft.error}</FormMessage>}
         {manifest.description && <p className="text-[15px]">{manifest.description}</p>}
         {installed && installed.manifest === null && (
           <Notice
@@ -359,7 +367,6 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
             )}
           </div>
         )}
-        {(error ?? newDraft.error) && <FormMessage>{error ?? newDraft.error}</FormMessage>}
       </div>
       {newDraft.dialog}
       <Approval

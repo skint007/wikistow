@@ -65,7 +65,13 @@ export function catalogEntries(
         from,
         kind: trustLevel(manifest),
         updated: Date.parse(newest.uploadedAt),
-        text: [manifest.name, from.author?.name, from.author?.login, manifest.description]
+        // The login as From shows it, "@junovale", which holds the bare one too.
+        text: [
+          manifest.name,
+          from.author?.name,
+          from.author?.login && `@${from.author.login}`,
+          manifest.description,
+        ]
           .filter(Boolean)
           .join(' ')
           .toLowerCase(),
@@ -136,8 +142,8 @@ export const forOtherDevices = (manifest: Manifest, device: Device): string | nu
 
 /**
  * How a library plugin the person installed stands: `attention` when what
- * they installed doesn't load, `update` when a newer version waits, else
- * `installed`.
+ * they installed doesn't load, or the catalog pulled it, `update` when
+ * another version is the newest, else `installed`.
  */
 export type Standing = 'installed' | 'update' | 'attention';
 
@@ -151,19 +157,24 @@ export type Installed = {
   update: LibraryVersion | null;
   /** Why it doesn't load, where the runtime says. */
   problem: string | null;
+  /** Why the catalog pulled the version installed, if it did. */
+  pulled: string | null;
 };
 
 /**
  * How `plugin` stands for the person, or null where they haven't installed
  * it. What they installed is the version of the approved hash: the copy
  * that runs (in the desktop app, kept once the library drops the version),
- * or else the library's. With neither, it can't load.
+ * or else the library's. With neither, it can't load. A version the
+ * catalog pulled needs attention even where a copy of it still runs: the
+ * newest version left may be an older one, which is no plain update.
  */
 export function installedOf(
   plugin: LibraryPlugin,
   approvals: readonly PluginApproval[],
   running: readonly PluginStatus[],
   unavailable: Readonly<Record<string, string>>,
+  catalog: pluginRoutes.CatalogInfo | undefined,
 ): Installed | null {
   const approval = approvals.find((each) => each.id === plugin.id);
   if (!approval) return null;
@@ -174,9 +185,14 @@ export function installedOf(
   const [newest] = plugin.versions;
   const update = newest && newest.hash !== approval.hash ? newest : null;
   const problem = runs?.problem ?? unavailable[plugin.id] ?? null;
+  const pulled = pulledWhy(catalog, plugin.id, approval.hash);
   const standing =
-    manifest === null || problem !== null ? 'attention' : update ? 'update' : 'installed';
-  return { standing, approval, manifest, update, problem };
+    manifest === null || problem !== null || pulled !== null
+      ? 'attention'
+      : update
+        ? 'update'
+        : 'installed';
+  return { standing, approval, manifest, update, problem, pulled };
 }
 
 /** Why the catalog pulled version `hash` of plugin `id`, or the whole plugin, if it did. */

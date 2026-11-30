@@ -120,7 +120,8 @@ function library(now: number) {
     ],
   };
   return {
-    plugins: [...plugins.map(({ plugin }) => plugin), own],
+    // Oldest first, so the grid's order is its own doing.
+    plugins: [...plugins.map(({ plugin }) => plugin).reverse(), own],
     catalog: {
       following: true,
       fetchedAt: new Date(now).toISOString(),

@@ -224,7 +224,8 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
                   key={entry.plugin.id}
                   entry={entry}
                   standing={
-                    installedOf(entry.plugin, approvals, running, unavailable)?.standing ?? null
+                    installedOf(entry.plugin, approvals, running, unavailable, catalog)?.standing ??
+                    null
                   }
                   device={device}
                   onOpen={setOpen}
