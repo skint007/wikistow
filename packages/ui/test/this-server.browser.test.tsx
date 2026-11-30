@@ -3,7 +3,7 @@ import { act } from 'react';
 import { page, userEvent } from 'vite-plus/test/browser/context';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vite-plus/test';
 import { catalogEntries } from '../src/plugins/catalog-model.ts';
-import { readUpload, type LibraryPlugin } from '../src/plugins/library.ts';
+import { LIBRARY_KEY, readUpload, type LibraryPlugin } from '../src/plugins/library.ts';
 import '../src/styles/app.css';
 import {
   approvalOf,
@@ -148,9 +148,13 @@ async function draw({ answers, ...given }: Given = {}, { open = true } = {}) {
     ...drawn,
     calls,
     uploads,
-    /** From now on the catalog route answers `next`. */
-    catalogAnswers: (next: pluginRoutes.CatalogInfo) => {
+    /** From now on the catalog route answers `next`, or with 'unknown' can't. */
+    catalogAnswers: (next: pluginRoutes.CatalogInfo | 'unknown') => {
       catalog = next;
+    },
+    /** From now on the library route lists `next`. */
+    libraryLists: (next: LibraryPlugin[]) => {
+      library = next;
     },
   };
 }
@@ -497,6 +501,37 @@ it('lists only the person’s own uploads, and says why, until the server says w
     .poll(() => rows(container).map((item) => item.getAttribute('aria-label')))
     .toEqual(['Dusk', 'Team glossary']);
   expect(said(container)).not.toContain('couldn’t say');
+});
+
+it('lists no plugin the library gained since the catalog last answered, until the server places it', async () => {
+  const { container, client, catalogAnswers, libraryLists } = await draw({
+    library: [DUSK, GLOSSARY],
+  });
+  const names = () => rows(container).map((item) => item.getAttribute('aria-label'));
+  expect(names()).toEqual(['Dusk', 'Team glossary']);
+  // The server takes Whiteboard from the catalog and someone uploads Tray,
+  // and then it can't say which is which.
+  const whiteboard = uploaded('whiteboard', 'Whiteboard', { owner: 'Catalog' });
+  const tray = uploaded('tray', 'Tray', { owner: 'Ines' });
+  libraryLists([DUSK, GLOSSARY, whiteboard, tray]);
+  catalogAnswers('unknown');
+  await act(async () => client.invalidateQueries({ queryKey: LIBRARY_KEY }));
+  await expect
+    .poll(() => said(container))
+    .toContain(
+      'This server couldn’t say whether its newest plugins come from the public plugin catalog, so they aren’t listed here yet.',
+    );
+  // What it placed before stays; neither newcomer is called an upload.
+  expect(names()).toEqual(['Dusk', 'Team glossary']);
+  // Asked again, it answers: the upload shows, and the catalog's own never does.
+  catalogAnswers({
+    ...LISTED,
+    plugins: [...LISTED.plugins, { id: 'whiteboard', author: null, repo: null, versions: [] }],
+  });
+  await click(button(container, 'Try again'));
+  await expect.poll(() => names()).toEqual(['Dusk', 'Team glossary', 'Tray']);
+  expect(said(container)).not.toContain('couldn’t say');
+  expect(said(container)).not.toContain('Whiteboard');
 });
 
 it('says a phone can’t upload, in place of the button', async () => {

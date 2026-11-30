@@ -74,7 +74,7 @@ export function ThisServerSection() {
 function ThisServer({ ctx }: { ctx: ClientContext }) {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
-  const { data: library, error: listError } = useQuery(libraryQuery(ctx));
+  const { data: library, error: listError, isFetching: listing } = useQuery(libraryQuery(ctx));
   const { data: onlyMe } = useQuery(privatePluginsQuery);
   const {
     data: catalog,
@@ -131,11 +131,25 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
   }, [over]);
 
   const catalogs = catalog && new Set(catalog.plugins.map((plugin) => plugin.id));
+  // The catalog's answer is current while no newer one is on its way or
+  // failed. One from before says nothing of a plugin the library has
+  // listed since, which may be one the server has just taken from the catalog.
+  const current = catalog !== undefined && !asking && !catalogUnknown;
+  /** The library's plugins as of the catalog's last current answer, which places each of them. */
+  const [placed, setPlaced] = useState<ReadonlySet<string>>(
+    // What was kept from before this section showed was read together.
+    () => new Set(catalog && library ? library.map((plugin) => plugin.id) : []),
+  );
+  useEffect(() => {
+    if (current && library && !listing) setPlaced(new Set(library.map((plugin) => plugin.id)));
+  }, [current, library, listing]);
+  /** Whether the app can say now if `plugin` is an upload: their own always is. */
+  const sure = (plugin: LibraryPlugin) => plugin.mine || current || placed.has(plugin.id);
   // What people here uploaded is whatever the catalog doesn't list. Until
   // the server has said which plugins those are, only the person's own are
   // sure to be uploads, so only those show.
   const uploads = library
-    ?.filter((plugin) => (catalogs ? !catalogs.has(plugin.id) : plugin.mine))
+    ?.filter((plugin) => (catalogs ? !catalogs.has(plugin.id) && sure(plugin) : plugin.mine))
     .toSorted(
       (a, b) =>
         byName.compare(
@@ -158,6 +172,11 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
     unavailable,
     offHere,
   };
+  // Listed since the catalog's last answer, with the next one failed: in neither section yet.
+  const unplaced =
+    catalogs !== undefined &&
+    catalogUnknown &&
+    (library ?? []).some((plugin) => !catalogs.has(plugin.id) && !sure(plugin));
   // Read here, once for every row.
   const now = Date.now();
 
@@ -233,6 +252,17 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
             only the plugins you uploaded are listed here.
           </p>
         ))}
+      {unplaced && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1.5">
+          <p className="min-w-48 flex-1 text-sm text-muted-foreground">
+            This server couldn’t say whether its newest plugins come from the public plugin catalog,
+            so they aren’t listed here yet.
+          </p>
+          <Button size="sm" variant="outline" disabled={asking} onClick={() => void askAgain()}>
+            Try again
+          </Button>
+        </div>
+      )}
       {me?.account.role === 'admin' && <CatalogConflicts catalog={catalog} />}
       {!library && !listError && <p className={NOTE}>Reading…</p>}
       {catalog && uploads?.length === 0 && (

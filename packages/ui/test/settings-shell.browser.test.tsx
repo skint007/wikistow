@@ -94,16 +94,19 @@ async function draw(
   {
     at = '/settings/vault',
     plugins = [],
+    unavailable,
     library,
     catalog,
   }: {
     at?: string;
     plugins?: TestPlugin[];
+    /** What the runtime couldn't load, by ID, with why. */
+    unavailable?: Record<string, string>;
     library?: pluginRoutes.LibraryPlugin[];
     catalog?: pluginRoutes.CatalogInfo;
   } = {},
 ) {
-  const made = await testRuntime(plugins);
+  const made = await testRuntime(plugins, unavailable ? { unavailable } : {});
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
@@ -223,6 +226,27 @@ it('puts the dot on a plugin the Installed list marks: one whose version the cat
     const { container } = await drawn({
       ...catalogOf('pulled'),
       pulled: [{ id: 'pulled', hash: approved.hash, reason: 'It lost drafts.' }],
+    });
+    await expect
+      .poll(() => said(link(container, 'installed')))
+      .toBe('Installed, 1 needs attention, 1');
+  } finally {
+    delete extensions['wikistow.plugins'];
+  }
+});
+
+it('keeps the dot for a plugin the runtime couldn’t load, where the library doesn’t answer', async () => {
+  unlock();
+  // Approved, its copy missing, and the server away: nothing says what it is.
+  const approved = { id: 'gone', hash: 'b'.repeat(64), enabled: true, access: [] };
+  const extensions = ctx.contacts.book.payloads.private.extensions as Record<string, unknown>;
+  extensions['wikistow.plugins'] = { plugins: [approved] };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ error: 'internal' }, { status: 500 }),
+  );
+  try {
+    const { container } = await draw(() => <SettingsNav current="installed" />, {
+      unavailable: { gone: 'Its files couldn’t be downloaded.' },
     });
     await expect
       .poll(() => said(link(container, 'installed')))

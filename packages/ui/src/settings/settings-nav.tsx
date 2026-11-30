@@ -126,7 +126,12 @@ function InstalledCountOf({ ctx }: { ctx: ClientContext }) {
     ...entries.map((entry) => entry.ref.id),
     ...approvals.map((approval) => approval.id),
   ]).size;
-  const troubled = new Set(entries.filter(needsAttention).map((entry) => entry.ref.id)).size;
+  const troubled = new Set([
+    ...entries.filter(needsAttention).map((entry) => entry.ref.id),
+    // What the runtime couldn't load needs attention before the library has
+    // said what it is, and where the library can't be asked.
+    ...Object.keys(unavailable),
+  ]).size;
   const attention = troubled === 1 ? '1 needs attention' : `${troubled} need attention`;
   return (
     <>
