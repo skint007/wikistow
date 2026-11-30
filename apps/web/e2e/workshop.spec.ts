@@ -170,10 +170,12 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   // Published, it is one of this server's own plugins, and installed.
   await page.getByRole('link', { name: 'See it under This server' }).click();
   await expect(page).toHaveURL(/\/settings\/this-server$/);
+  // Their own: the server's library may hold someone else's Calculator, from another test.
   await expect(
     page
       .getByRole('list', { name: 'Plugins on this server' })
-      .getByRole('listitem', { name: 'Calculator' }),
+      .getByRole('listitem', { name: 'Calculator' })
+      .filter({ hasText: '(you)' }),
   ).toContainText('Installed');
   await page
     .getByRole('navigation', { name: 'Settings' })
