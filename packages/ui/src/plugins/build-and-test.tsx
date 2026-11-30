@@ -52,6 +52,12 @@ export function BuildAndTestSection() {
   }, []);
 
   const { folders, development } = pluginStore;
+  // A browser's development folders are the open account's: locked, the
+  // approval goes at once, and stays gone. The desktop app's folders stay.
+  const locked = !folders && !ctx;
+  useEffect(() => {
+    if (locked) setAsked(null);
+  }, [locked]);
   /** Read a folder the person chose, and ask them to approve what it holds. */
   const ask = (read: () => Promise<PluginCandidate | null | undefined>) =>
     actions.act(async () => {
@@ -185,7 +191,7 @@ export function BuildAndTestSection() {
         />
       </SettingsCard>
       <Approval
-        candidate={asked?.candidate ?? null}
+        candidate={locked ? null : (asked?.candidate ?? null)}
         onDone={() => setAsked(null)}
         onApprove={async (chosen) => {
           const approved = await actions.act(() => pluginStore.approve(chosen));
@@ -221,6 +227,7 @@ function LoadedRow({
   /** The folder now asks for more than was approved. */
   onAsks: (candidate: PluginCandidate) => void;
 }) {
+  const name = useId();
   const badges = useId();
   const folder = useId();
   const development = entry.from.kind === 'folder' ? entry.from.development : null;
@@ -235,6 +242,7 @@ function LoadedRow({
             to="/settings/installed/$pluginId"
             params={{ pluginId: entry.ref.id }}
             search={paneSearch(entry)}
+            id={name}
             // Read after its name: its kind, any badge, and its folder.
             aria-describedby={`${badges} ${folder}`}
             className="font-bold wrap-anywhere outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
@@ -260,7 +268,14 @@ function LoadedRow({
       </div>
       {/* Above the row's link, which covers the row. */}
       <div className="relative flex items-center gap-2">
-        <Reload pluginId={entry.ref.id} name={entry.name} act={act} onAsks={onAsks} />
+        <Reload
+          pluginId={entry.ref.id}
+          name={entry.name}
+          // One Reload per folder: each is read with the plugin it reloads.
+          describedBy={name}
+          act={act}
+          onAsks={onAsks}
+        />
       </div>
       <ChevronRight
         aria-hidden

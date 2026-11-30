@@ -14,12 +14,14 @@ export function useChoosesFolders() {
  * choose it another way (the File System Access picker). Phones can't
  * choose folders (`useChoosesFolders`), so they see `phone` instead, on a
  * line of their own in a wrapping row, or nothing where the caller says it
- * elsewhere. `name` labels the hidden input, and `called` the button where
- * its label alone doesn't say which folder.
+ * elsewhere. `name` labels the hidden input, `called` names the button
+ * where its label alone doesn't say which folder, and `describedBy` is the
+ * ID of what else the button is read with.
  */
 export function ChooseFolder({
   label,
   called,
+  describedBy,
   name,
   phone,
   onFolder,
@@ -27,6 +29,7 @@ export function ChooseFolder({
 }: {
   label: string;
   called?: string;
+  describedBy?: string | undefined;
   name: string;
   phone?: string;
   onFolder: (files: File[]) => Promise<void>;
@@ -42,6 +45,7 @@ export function ChooseFolder({
         size="sm"
         variant="outline"
         aria-label={called}
+        aria-describedby={describedBy}
         onClick={() => (onPick ? onPick() : input.current?.click())}
       >
         {label}

@@ -331,13 +331,23 @@ it('lets an administrator remove someone else’s upload, and tells them of the 
   for (const unmount of unmounts.splice(0)) unmount();
   vi.restoreAllMocks();
 
-  const { container } = await draw({ library: [GLOSSARY], catalog: kept, admin: true });
+  const { container, calls } = await draw({ library: [GLOSSARY], catalog: kept, admin: true });
   expect(said(container)).toContain(
     'The public plugin catalog also lists team-glossary. This server’s own plugin of that ID was here first, so the catalog’s isn’t followed here.',
   );
   await click(row(container, 'Team glossary').querySelector('button'));
   await expect.poll(() => about()).not.toBeNull();
-  expect(button(about()!, 'Remove from library')).not.toBeNull();
+  await click(button(about()!, 'Remove from library'));
+  await expect
+    .poll(() => said(top()?.querySelector('h2')))
+    .toBe('Remove Team glossary from the library?');
+  await click(button(top()!, 'Remove'));
+  await expect.poll(() => calls).toContain('DELETE /api/plugins/team-glossary');
+  // Gone for everyone: its dialog closes, and the section says nothing is left.
+  await expect.poll(() => document.querySelector('dialog[open]')).toBeNull();
+  await expect
+    .poll(() => said(container))
+    .toContain('Nobody on this server has uploaded a plugin yet.');
 });
 
 it('changes who sees the person’s own plugin from its row', async () => {

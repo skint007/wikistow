@@ -45,8 +45,6 @@ const NOTE = 'px-1.5 text-sm text-muted-foreground';
 
 const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
-
 /**
  * Settings' This server section (#795): the plugins people on this server
  * uploaded to its library, and none from the public plugin catalog, which
@@ -369,9 +367,8 @@ function ServerRow({
         <div id={rest} className="line-clamp-2 text-[13px] wrap-anywhere text-muted-foreground">
           Uploaded by {plugin.owner.name}
           {plugin.mine && ' (you)'} · Updated{' '}
-          <time dateTime={newest.uploadedAt} title={day(newest.uploadedAt)}>
-            {updated}
-          </time>
+          {/* No hint with the date: the row's button lies over it, so a pointer never reaches it. */}
+          <time dateTime={newest.uploadedAt}>{updated}</time>
           {elsewhere && ` · ${elsewhere}`}
           {manifest.description && ` · ${manifest.description}`}
         </div>

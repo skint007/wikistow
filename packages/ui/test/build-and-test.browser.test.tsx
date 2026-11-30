@@ -247,7 +247,8 @@ it('lists the development folders loaded, each with Reload, and opens one as an 
       .split(' ')
       .map((id) => said(document.getElementById(id))),
   ).toEqual(['Theme', 'Read from standup-helper again at each Reload']);
-  // Reload reads the folder again, and doesn't open the plugin under it.
+  // Reload is read with the plugin it reloads, reads the folder again, and doesn't open the plugin under it.
+  expect(button(row!, 'Reload')!.getAttribute('aria-describedby')).toBe(link.id);
   await click(button(row!, 'Reload'));
   await expect.poll(() => development.reloaded).toEqual(['standup']);
   expect(heading(container)).toBe('Build and test');

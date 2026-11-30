@@ -562,11 +562,14 @@ function PaneBody({
 export function Reload({
   pluginId,
   name,
+  describedBy,
   act,
   onAsks,
 }: {
   pluginId: string;
   name: string;
+  /** What names the plugin, where the button stands among other plugins' buttons. */
+  describedBy?: string;
   act: InstalledActions['act'];
   onAsks: (candidate: PluginCandidate) => void;
 }) {
@@ -581,6 +584,7 @@ export function Reload({
     return (
       <ChooseFolder
         label="Reload…"
+        describedBy={describedBy}
         name={`${name}’s folder`}
         phone="Reloading needs a computer."
         onFolder={(files) => reload(() => development.reload(pluginId, { files })).then(() => {})}
@@ -590,6 +594,7 @@ export function Reload({
     <Button
       size="sm"
       variant="outline"
+      aria-describedby={describedBy}
       onClick={() =>
         void reload(() => folders?.reload(pluginId) ?? development?.reload(pluginId, null))
       }
