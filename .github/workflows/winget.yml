@@ -97,10 +97,11 @@ jobs:
             echo "winget already has $id $VERSION."
             exit 0
           fi
-          open=$(gh api -X GET search/issues -f q="repo:$upstream is:pr is:open in:title $id $VERSION" --jq .total_count)
-          if [ "$open" != 0 ]; then
-            echo "A pull request for $id $VERSION is already open:"
-            gh api -X GET search/issues -f q="repo:$upstream is:pr is:open in:title $id $VERSION" --jq '.items[].html_url'
+          # This workflow's own, which search may not list yet, then anyone's.
+          open=$(gh api "repos/$upstream/pulls?state=open&head=$owner:$branch" --jq '.[].html_url')
+          [ -n "$open" ] || open=$(gh api -X GET search/issues -f q="repo:$upstream is:pr is:open in:title $id $VERSION" --jq '.items[].html_url')
+          if [ -n "$open" ]; then
+            echo "A pull request for $id $VERSION is already open: $open"
             exit 0
           fi
           if gh api "repos/$upstream/contents/$package" --silent 2>/dev/null; then
@@ -116,7 +117,12 @@ jobs:
               sleep 10
             done
           fi
-          gh api -X POST "repos/$fork/merge-upstream" -f branch=master --jq .message
+          # GitHub refuses to sync a fork whose new commits change
+          # .github/workflows unless the token has the workflow scope.
+          if ! gh api -X POST "repos/$fork/merge-upstream" -f branch=master --jq .message; then
+            echo "::error::Syncing $fork failed. The token needs the public_repo and workflow scopes (docs/releasing.md#repository-settings); or use Sync fork on $fork, then run this again."
+            exit 1
+          fi
           base=$(gh api "repos/$fork/git/ref/heads/master" --jq .object.sha)
           base_tree=$(gh api "repos/$fork/git/commits/$base" --jq .tree.sha)
           files=()
