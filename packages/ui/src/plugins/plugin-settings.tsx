@@ -6,7 +6,7 @@ import {
   type TrustLevel,
 } from '@wikistow/plugin-sdk';
 import { useNavigate } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -105,6 +105,13 @@ export function InstallFromFolder() {
   const [candidate, setCandidate] = useState<PluginCandidate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const shows = useRef(true);
+  useEffect(() => {
+    shows.current = true;
+    return () => {
+      shows.current = false;
+    };
+  }, []);
   const { folders, development } = pluginStore;
   if (!folders && !(development && vault.status === 'unlocked')) return null;
   /** Run a change, then list the plugins afresh. Resolves whether it went through. */
@@ -163,7 +170,8 @@ export function InstallFromFolder() {
         candidate={candidate}
         onDone={() => setCandidate(null)}
         onApprove={async (chosen) => {
-          if (await act(() => pluginStore.approve(chosen)))
+          // To the new plugin's pane, unless the person left this page meanwhile.
+          if ((await act(() => pluginStore.approve(chosen))) && shows.current)
             await navigate({
               to: '/settings/installed/$pluginId',
               params: { pluginId: chosen.manifest.id },

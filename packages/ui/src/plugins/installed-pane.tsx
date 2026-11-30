@@ -111,8 +111,12 @@ export function PluginPane({
   const remove = async (target: InstalledEntry) => {
     setRemoving(true);
     const removed = await actions.act(() => pluginStore.remove(target.ref));
-    // Back to the list, unless the person went elsewhere meanwhile.
-    if (removed && shows.current) await navigate({ to: '/settings/installed', replace: true });
+    // Back to the list, unless the person went elsewhere meanwhile. Its
+    // row is gone, so the list hands the focus to the pane around it.
+    if (removed && shows.current) {
+      setOpened(target.key);
+      await navigate({ to: '/settings/installed', replace: true });
+    }
     setRemoving(false);
   };
 
@@ -211,7 +215,8 @@ export function PluginPane({
                 </>
               )}
             </p>
-            {installed.ctx && other && (
+            {/* Listed while the vault is locked too, in the desktop app. */}
+            {other && (
               <Button size="sm" variant="outline" className="justify-self-start" asChild>
                 <Link
                   to="/settings/installed/$pluginId"

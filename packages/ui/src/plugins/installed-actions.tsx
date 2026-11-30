@@ -41,9 +41,9 @@ export function useInstalledActions() {
       setError(errorMessage(failure));
       done = false;
     }
-    // The running plugins first, which a switch or Reload shows at once. The
-    // library is asked again beside it, not waited for: a server slow to
-    // answer would hold up a change that is only this device's.
+    // The library is asked again beside listing the running plugins, not
+    // waited for first: a change shows once the runtime has listed them,
+    // which in the desktop app needs no answer from the server.
     void queryClient.invalidateQueries({ queryKey: LIBRARY_KEY });
     await pluginRuntime.refresh();
     return done;

@@ -49,7 +49,7 @@ export function InstalledSection() {
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
   const [query, setQuery] = useKeptInSettings('installed-filter', '');
-  const [opened] = useKeptInSettings<string | null>(OPENED_KEY, null);
+  const [opened, setOpened] = useKeptInSettings<string | null>(OPENED_KEY, null);
   const list = useRef<HTMLUListElement>(null);
 
   // Straight back from a plugin's pane, whose link went with it: its row
@@ -57,7 +57,10 @@ export function InstalledSection() {
   // itself only while it shows, so coming from anywhere else, and from a
   // link still on the screen, such as the sidebar's, leaves the focus be.
   useEffect(() => {
-    if (opened === null || document.activeElement !== document.body) return;
+    if (opened === null) return;
+    // Used once: a plugin removed from its pane leaves its name here, with no pane to take it back.
+    setOpened(null);
+    if (document.activeElement !== document.body) return;
     const row = [...(list.current?.querySelectorAll<HTMLElement>('a[data-entry]') ?? [])].find(
       (link) => link.dataset['entry'] === opened,
     );
@@ -93,7 +96,11 @@ export function InstalledSection() {
       <SafeModeNotice />
       {actions.said}
       {listError && <FormMessage>{errorMessage(listError)}</FormMessage>}
-      <Notices entries={entries} actions={actions} />
+      <Notices
+        entries={entries}
+        actions={actions}
+        onRemove={(entry) => void actions.act(() => pluginStore.remove(entry.ref))}
+      />
       {entries.length > 0 &&
         (shown.length > 0 ? (
           <ul
@@ -238,9 +245,11 @@ function attentionText(entry: InstalledEntry) {
 function Notices({
   entries,
   actions,
+  onRemove,
 }: {
   entries: readonly InstalledEntry[];
   actions: InstalledActions;
+  onRemove: (entry: InstalledEntry) => void;
 }) {
   const details = (entry: InstalledEntry, describes: string) => (
     <Button size="sm" variant="outline" asChild>
@@ -267,6 +276,11 @@ function Notices({
       </Button>
     );
   const where = (entry: InstalledEntry) => (entry.from.kind === 'catalog' ? 'catalog' : 'library');
+  /** The newer version waiting, named where its Update… sits in a notice about something else. */
+  const newer = (entry: InstalledEntry) =>
+    entry.plugin &&
+    entry.update &&
+    ` Version ${entry.update.manifest.version} is in the ${where(entry)}.`;
   const items = entries.flatMap((entry) => [
     ...(needsAttention(entry)
       ? [
@@ -276,6 +290,17 @@ function Notices({
               actions={(describes) => (
                 <>
                   {update(entry, describes)}
+                  {/* It can't load: taking it out is the other way to settle it. */}
+                  {!entry.plugin && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-describedby={describes}
+                      onClick={() => onRemove(entry)}
+                    >
+                      Remove
+                    </Button>
+                  )}
                   {details(entry, describes)}
                 </>
               )}
@@ -288,6 +313,7 @@ function Notices({
                   <span role="alert">{entry.problem}</span>
                 </>
               )}
+              {newer(entry)}
             </Notice>
           </li>,
         ]
@@ -305,6 +331,7 @@ function Notices({
                 )}
               >
                 <strong>{entry.name}</strong>: {pulledText(entry)}
+                {newer(entry)}
               </Notice>
             </li>,
           ]

@@ -257,6 +257,8 @@ export function entryFor(
 export const paneSearch = (entry: InstalledEntry): { from?: 'library' } =>
   entry.replaced ? { from: 'library' } : {};
 
+const NONE: readonly PluginStatus[] = [];
+
 /** The library, not asked for while the vault is locked: which plugins are installed is encrypted. */
 const lockedLibrary: LibraryOptions = { queryKey: [...LIBRARY_KEY, 'locked'], queryFn: skipToken };
 
@@ -273,7 +275,11 @@ export function useInstalled() {
   const vault = useVault();
   const ctx: ClientContext | null = vault.status === 'unlocked' ? vault.ctx : null;
   // Its problems, and drawn again as each change lands.
-  const { plugins: running, listed, unavailable, offHere, safeMode } = usePlugins();
+  const { plugins, listed, unavailable, offHere, safeMode } = usePlugins();
+  // A browser shows nothing of its plugins while the vault is locked, a
+  // development folder loaded in this tab included, though the runtime may
+  // take a moment to forget it. The desktop app's folder installs stay.
+  const running = ctx || store.folders ? plugins : NONE;
   const asked: LibraryOptions = ctx ? libraryQuery(ctx) : lockedLibrary;
   const listing = useQuery(asked);
   // Not the last account's listing, kept as a placeholder, once locked.

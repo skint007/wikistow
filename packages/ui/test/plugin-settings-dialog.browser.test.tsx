@@ -64,6 +64,8 @@ async function draw(at = '/settings/installed/tuned', { open = true } = {}) {
       },
     ],
     library: [],
+    // As in the desktop app, whose folder installs are listed whether the vault is open or not.
+    folders: { pick: async () => null, reload: async () => null, files: async () => [] },
   });
   unmounts.push(drawn.unmount);
   await expect.poll(() => row()).not.toBeNull();

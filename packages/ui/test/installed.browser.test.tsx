@@ -82,7 +82,11 @@ it('lists a computer’s folder installs while the vault is locked, and says why
 });
 
 it('says a browser’s plugins need the vault open', async () => {
-  const { container } = await draw({}, { open: false });
+  // Not this tab's development folder either, whatever the runtime still lists.
+  const { container } = await draw(
+    { plugins: [{ id: 'standup', library: false, development: 'standup-helper' }] },
+    { open: false },
+  );
   expect(list(container)).toBeNull();
   expect(said(container)).toContain(
     'Unlock your vault to see your plugins. Which ones you installed is encrypted.',
@@ -212,9 +216,9 @@ it('says a plugin whose version left the library doesn’t load, with the newest
   });
   expect(notices(container)).toEqual([
     // Gone from the library altogether: nothing to install in its place.
-    'lost doesn’t load. The version you installed is no longer in the library.Details',
+    'lost doesn’t load. The version you installed is no longer in the library.RemoveDetails',
     'timeline doesn’t load. The plugin catalog pulled the version you installed: crashes on pages with tables' +
-      'Install 1.4.1…Details',
+      'Install 1.4.1…RemoveDetails',
   ]);
   // It can't run, so it has no switch.
   expect(said(row(container, 'timeline'))).toBe('timelineNeeds attentionCatalog · by Hollis Aren');
@@ -241,26 +245,37 @@ it('removes a plugin from its pane, and goes back to the list', async () => {
     library: [inLibrary('kept', [versionOf('kept', 'a')])],
   });
   expect(heading(container)).toBe('lost');
-  await click(container.querySelector('button[aria-label="Remove lost"]'));
+  const remove = container.querySelector<HTMLElement>('button[aria-label="Remove lost"]')!;
+  remove.focus();
+  await act(() => userEvent.keyboard('{Enter}'));
   await expect.poll(() => router.state.location.pathname).toBe('/settings/installed');
   expect(rows(container).map((item) => item.getAttribute('aria-label'))).toEqual(['kept']);
+  // Its row is gone with it: the focus goes to the pane, not nowhere.
+  expect(document.activeElement).toBe(container.querySelector('[data-settings-pane]'));
 });
 
 it('says the catalog pulled a version that still runs here, without calling it broken', async () => {
   const { container } = await draw({
     plugins: [{ id: 'tables', key: hashOf('a') }],
     approvals: [approvalOf('tables', 'a')],
-    library: [inLibrary('tables', [versionOf('tables', 'a')])],
+    library: [
+      inLibrary('tables', [
+        versionOf('tables', 'b', { version: '2.0.0' }),
+        versionOf('tables', 'a'),
+      ]),
+    ],
     catalog: catalogOf(
       [fromCatalog('tables')],
-      [{ id: 'tables', hash: null, reason: 'its author asked' }],
+      [{ id: 'tables', hash: hashOf('a'), reason: 'its author asked' }],
     ),
   });
+  // One notice, which names the version its Update… installs.
   expect(notices(container)).toEqual([
-    'tables: The plugin catalog pulled the version you installed: its author askedDetails',
+    'tables: The plugin catalog pulled the version you installed: its author asked Version 2.0.0 is in the catalog.' +
+      'Update…Details',
   ]);
   // It loads, so it isn't one the sidebar's dot counts, and has no such badge.
-  expect(said(row(container, 'tables'))).toBe('tablesThemeCatalog · by Hollis Aren');
+  expect(said(row(container, 'tables'))).toBe('tablesThemeUpdateCatalog · by Hollis Aren');
   await click(button(container, 'Details'));
   expect(said(container)).toContain('The plugin catalog pulled this version: its author asked');
 });

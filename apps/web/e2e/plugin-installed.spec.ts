@@ -134,7 +134,7 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
 
     await page.reload();
     await expect(notices).toHaveText([
-      'timeline doesn’t load. The version you installed is no longer in the library.Details',
+      'timeline doesn’t load. The version you installed is no longer in the library.RemoveDetails',
       'Tuned 0.2.0 is in the library.Update…',
     ]);
     await expect(row('timeline')).toContainText('Needs attention');
