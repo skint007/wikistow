@@ -80,4 +80,21 @@ describe('the API client', () => {
       expect(noAnswer(error)).toBe(true);
     }
   });
+
+  it('takes an attachment cut off on its way for no answer', async () => {
+    const api = createApiClient({
+      fetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1, 2]));
+              controller.error(new TypeError('The connection was lost'));
+            },
+          }),
+        ),
+    });
+    const error = await api.download('/api/blobs/abc').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 0, code: 'network' });
+  });
 });

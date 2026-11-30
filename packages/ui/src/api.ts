@@ -97,20 +97,22 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   const proxy = (answer: Response) =>
     answer.status >= 500 &&
     !(answer.headers.get('content-type')?.includes('application/json') ?? false);
-  // Answers heard when this one's last part came (its headers, or a part of
-  // its body), if any did; and whether it is a proxy's error.
+  // How often the app had come back online when this one's last part came
+  // (its headers, or a part of its body), if any did; and whether it is a
+  // proxy's error.
   let before: number | null = null;
   let proxied = false;
   const response = await withDeadline(url, init, {
     // Offline once the server doesn't answer, but never for a request its
     // caller gave up, as a query does when the page changes: that says
     // nothing of the server, and going offline would give up the writes on
-    // their way. Nor for a body that fails after another answer came since
-    // its last part did, as the probe's once the app is back online: the
-    // server answers. A proxy's error counted already, at its headers.
+    // their way. Nor for a body that fails after the app went offline and
+    // came back since its last part came: the server answers again, and
+    // that body's silence is from before. A proxy's error counted already,
+    // at its headers.
     gone: () => {
       if (proxied) return;
-      if (before === null || connection.answers() === before) connection.lost();
+      if (before === null || connection.returns() === before) connection.lost();
     },
     // Heard only once the whole answer came: one that stalls after its
     // headers mustn't bring the app back online meanwhile.
@@ -118,10 +120,10 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
       if (!proxy(answer)) connection.heard();
     },
     progressed: () => {
-      before = connection.answers();
+      before = connection.returns();
     },
   });
-  before = connection.answers();
+  before = connection.returns();
   proxied = proxy(response);
   if (proxied) connection.lost();
   return response;

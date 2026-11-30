@@ -178,7 +178,12 @@ export function createApiClient({
   async function download(path: string): Promise<Uint8Array> {
     const res = await fetch(path, { method: 'GET', credentials: 'same-origin' });
     if (!res.ok) throw toError(res, await res.json().catch(() => undefined));
-    return new Uint8Array(await res.arrayBuffer());
+    try {
+      return new Uint8Array(await res.arrayBuffer());
+    } catch (cause) {
+      // Cut off on its way: no answer, as for `readJson`.
+      throw new ApiError(0, 'network', `The answer from ${path} was cut off`, {}, { cause });
+    }
   }
 
   return { call, upload, download };

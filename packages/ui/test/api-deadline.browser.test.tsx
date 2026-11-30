@@ -142,7 +142,9 @@ it('goes offline for a body that stalls, though other answers came while it was 
   await api.call(pluginRoutes.privatePlugins);
   await api.call(pluginRoutes.privatePlugins);
   more();
-  // Then the link drops: nothing more comes, and nothing else is heard.
+  // And one after its last part came, just before the link drops.
+  await api.call(pluginRoutes.privatePlugins);
+  // Then nothing more comes.
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await large).toMatchObject({ status: 0, code: 'network' });
   expect(connection.get().online).toBe(false);
@@ -171,4 +173,26 @@ it('gives up a write whose answer’s body is still coming once the app goes off
   await vi.waitFor(() => expect(pulled).toBe(true));
   connection.lost();
   expect(await write).toMatchObject({ status: 0, code: 'network' });
+});
+
+it('doesn’t go offline again for a body silent since before the app came back', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    const signal = init?.signal;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"plugins":'));
+        signal?.addEventListener('abort', () => controller.error(signal.reason));
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'application/json' } });
+  });
+  const read = api.call(pluginRoutes.catalogInfo).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(1_000);
+  // Another request found the server gone, and the probe then heard it.
+  connection.lost();
+  connection.heard();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await read).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(true);
 });
