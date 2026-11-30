@@ -14,7 +14,13 @@ import { useAppPlugins } from './app-plugins';
 import { ChooseFolder } from './choose-folder';
 import { CommandShortcuts } from './command-shortcuts';
 import { DeviceTags } from './devices';
-import { entryFor, paneSearch, useInstalled, type InstalledEntry } from './installed';
+import {
+  entryFor,
+  paneSearch,
+  useInstalled,
+  type Installed,
+  type InstalledEntry,
+} from './installed';
 import { useInstalledActions, type InstalledActions } from './installed-actions';
 import { EntryBadge, KindBadge, OPENED_KEY } from './installed-list';
 import { Notice, PaneCard, PaneLine } from './installed-parts';
@@ -82,17 +88,28 @@ export function PluginPane({
 
   // The row that opened it went with the list: the plugin's name takes the
   // focus, unless something in the pane, such as its settings, already has.
-  // The list gives the focus back to that row on the way out.
+  // The list gives the focus back to that row on the way straight back, so
+  // the pane names itself only while it shows.
   useEffect(() => {
     if (key === null) return;
     setOpened(key);
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+    return () => setOpened(null);
   }, [key]);
 
+  // Whether this pane still shows, for what finishes after the person left it.
+  const shows = useRef(true);
+  useEffect(() => {
+    shows.current = true;
+    return () => {
+      shows.current = false;
+    };
+  }, []);
   const remove = async (target: InstalledEntry) => {
     setRemoving(true);
-    if (await actions.act(() => pluginStore.remove(target.ref)))
-      await navigate({ to: '/settings/installed', replace: true });
+    const removed = await actions.act(() => pluginStore.remove(target.ref));
+    // Back to the list, unless the person went elsewhere meanwhile.
+    if (removed && shows.current) await navigate({ to: '/settings/installed', replace: true });
     setRemoving(false);
   };
 
@@ -139,7 +156,7 @@ export function PluginPane({
           {actions.said}
           {installed.listError && <FormMessage>{errorMessage(installed.listError)}</FormMessage>}
           {entry.plugin ? (
-            <Installed
+            <PaneBody
               // Another plugin's pane starts afresh: its dialogs and what it was asked.
               key={entry.key}
               entry={entry}
@@ -147,33 +164,44 @@ export function PluginPane({
               other={other}
               actions={actions}
               ctx={installed.ctx}
-              catalogUnknown={installed.catalogUnknown}
+              provenance={installed.provenance}
               asked={settings}
               onAsked={onSettingsOpened}
               onRemove={() => void remove(entry)}
             />
           ) : (
-            <Gone entry={entry} actions={actions} onRemove={() => void remove(entry)} />
+            <Gone
+              entry={entry}
+              other={other}
+              actions={actions}
+              onRemove={() => void remove(entry)}
+            />
           )}
         </>
       ) : (
         // Nothing while it isn't known yet, or on the way out after Remove.
-        !installed.loading &&
-        !removing && (
+        !(installed.loading || removing) && (
           <div className="grid gap-2 px-1.5">
-            <h2 id={headingId} className="text-[28px] leading-tight font-extrabold">
-              {installed.ctx ? 'Not installed' : 'Vault locked'}
+            <h2 id={headingId} className="text-[28px] leading-tight font-extrabold wrap-anywhere">
+              {!installed.ctx
+                ? 'Vault locked'
+                : installed.unknown.has(pluginId)
+                  ? pluginId
+                  : 'Not installed'}
             </h2>
             <SafeModeNotice />
             {actions.said}
             {installed.listError && <FormMessage>{errorMessage(installed.listError)}</FormMessage>}
             <p className="text-sm text-muted-foreground">
-              {installed.ctx ? (
+              {!installed.ctx ? (
+                'Unlock your vault to see this plugin. Which ones you installed is encrypted.'
+              ) : installed.unknown.has(pluginId) ? (
+                // Installed, as the account's record says: the library, which failed, says what it is.
+                'You installed this plugin, but the server didn’t say what it is, so it can’t be shown now.'
+              ) : (
                 <>
                   No plugin with the ID <code>{pluginId}</code> is installed.
                 </>
-              ) : (
-                'Unlock your vault to see this plugin. Which ones you installed is encrypted.'
               )}
             </p>
           </div>
@@ -187,10 +215,13 @@ export function PluginPane({
 /** The pane of a plugin whose version left the library, so it doesn't load: why, the newest to install, and Remove. */
 function Gone({
   entry,
+  other,
   actions,
   onRemove,
 }: {
   entry: InstalledEntry;
+  /** The other install of its ID on this device, if there is one. */
+  other: InstalledEntry | null;
   actions: InstalledActions;
   onRemove: () => void;
 }) {
@@ -215,10 +246,38 @@ function Gone({
         blocks.
         {entry.pulled && ` The plugin catalog pulled it: ${entry.pulled}`}
       </Notice>
+      <Replaced entry={entry} other={other} />
       <div className="flex flex-wrap gap-2 px-1.5">
         <RemoveButton name={entry.name} onRemove={onRemove} />
       </div>
     </>
+  );
+}
+
+/** Says another install of the ID runs here in a library plugin's place, with the way to that one. */
+function Replaced({ entry, other }: { entry: InstalledEntry; other: InstalledEntry | null }) {
+  if (!entry.replaced) return null;
+  return (
+    <Notice
+      actions={(describes) =>
+        other && (
+          <Button size="sm" variant="outline" asChild>
+            <Link
+              to="/settings/installed/$pluginId"
+              params={{ pluginId: entry.ref.id }}
+              search={paneSearch(other)}
+              aria-describedby={describes}
+            >
+              Open that one
+            </Link>
+          </Button>
+        )
+      }
+    >
+      {desktop
+        ? 'A plugin installed from a folder on this computer replaces it here, until you remove that one.'
+        : 'A development folder loaded in this tab replaces it here, until you remove that one.'}
+    </Notice>
   );
 }
 
@@ -237,13 +296,13 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }
 }
 
 /** The pane of a plugin that shows as installed: one that runs here, or the library's where a folder's replaces it. */
-function Installed({
+function PaneBody({
   entry,
   plugin,
   other,
   actions,
   ctx,
-  catalogUnknown,
+  provenance,
   asked,
   onAsked,
   onRemove,
@@ -255,7 +314,8 @@ function Installed({
   actions: InstalledActions;
   /** The open vault's session, or null while it is locked. */
   ctx: ClientContext | null;
-  catalogUnknown: boolean;
+  /** Whether the server has said which plugins are the catalog's. */
+  provenance: Installed['provenance'];
   asked: boolean;
   onAsked: (() => void) | undefined;
   onRemove: () => void;
@@ -289,30 +349,9 @@ function Installed({
         </Notice>
       )}
       {entry.pulled && (
-        <Notice tone="attention">The plugin catalog pulled this version: {entry.pulled}</Notice>
+        <Notice tone="update">The plugin catalog pulled this version: {entry.pulled}</Notice>
       )}
-      {entry.replaced && (
-        <Notice
-          actions={(describes) =>
-            other && (
-              <Button size="sm" variant="outline" asChild>
-                <Link
-                  to="/settings/installed/$pluginId"
-                  params={{ pluginId: ref.id }}
-                  search={paneSearch(other)}
-                  aria-describedby={describes}
-                >
-                  Open that one
-                </Link>
-              </Button>
-            )
-          }
-        >
-          {desktop
-            ? 'A plugin installed from a folder on this computer replaces it here, until you remove that one.'
-            : 'A development folder loaded in this tab replaces it here, until you remove that one.'}
-        </Notice>
-      )}
+      <Replaced entry={entry} other={other} />
       {other?.replaced && (
         <Notice
           actions={(describes) => (
@@ -463,10 +502,13 @@ function Installed({
             ) : entry.from.kind === 'server' ? (
               `This server’s library. Uploaded by ${entry.from.owner}${entry.from.mine ? ' (you)' : ''}.${entry.from.onlyMe ? ' Only you see it in the library.' : ''}`
             ) : entry.from.kind === 'library' ? (
-              `This server’s library. ${
-                catalogUnknown
-                  ? 'This server couldn’t say whether it comes from the public plugin catalog.'
-                  : 'Checking whether it comes from the public plugin catalog…'
+              // Known, it is one the library no longer lists, which says nothing more of it.
+              `This server’s library.${
+                provenance === 'unavailable'
+                  ? ' This server couldn’t say whether it comes from the public plugin catalog.'
+                  : provenance === 'checking'
+                    ? ' Checking whether it comes from the public plugin catalog…'
+                    : ''
               }`
             ) : plugin.development ? (
               <>

@@ -38,12 +38,18 @@ export type Claim = {
   claiming: InstalledPlugin[];
   /** The one that draws it, or null: the app's own shows, or the block as code. */
   drawing: InstalledPlugin | null;
+  /**
+   * The one the runtime draws it with now, where it says. For a part of the
+   * app that can be a later plugin than `drawing`, whose view failed or
+   * was never registered.
+   */
+  running: InstalledPlugin | null;
 };
 
 /** Every claim enabled app plugins make now, parts of the app first, then languages by name. */
 export function claimsOf(
   plugins: readonly InstalledPlugin[],
-  blocks: PluginsSnapshot['blocks'],
+  { blocks, replaced }: Pick<PluginsSnapshot, 'blocks' | 'replaced'>,
 ): Claim[] {
   // Only app code replaces a part or draws a claimed block.
   const able = plugins.filter((plugin) => plugin.enabled && plugin.level === 'app');
@@ -53,7 +59,11 @@ export function claimsOf(
       const claiming = able.filter((plugin) => plugin.manifest.replaces?.includes(region));
       if (claiming.length === 0) return [];
       const drawing = claiming.find((plugin) => !plugin.ownParts.includes(region)) ?? null;
-      return [{ kind: 'part', part: region, what: REPLACED[region].part, claiming, drawing }];
+      const drawer = replaced[region]?.pluginId;
+      const running = claiming.find((plugin) => plugin.manifest.id === drawer) ?? null;
+      return [
+        { kind: 'part', part: region, what: REPLACED[region].part, claiming, drawing, running },
+      ];
     });
   // Only plugins that draw the block here, running with it registered, can draw the language.
   const draws = (plugin: InstalledPlugin, language: string) => {
@@ -70,12 +80,14 @@ export function claimsOf(
       const claiming = able.filter((plugin) => draws(plugin, language));
       // The plugin the runtime draws it with, so a claim whose block never registered isn't named.
       const drawer = blocks.get(language)?.pluginId;
+      const drawing = claiming.find((plugin) => plugin.manifest.id === drawer) ?? null;
       return {
         kind: 'fence',
         part: fencePart(language),
         what: language,
         claiming,
-        drawing: claiming.find((plugin) => plugin.manifest.id === drawer) ?? null,
+        drawing,
+        running: drawing,
       };
     });
   return [...parts, ...fences];
@@ -132,12 +144,12 @@ const same = (a: InstalledPlugin) => (b: InstalledPlugin) =>
  */
 export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
-  const { plugins, blocks, safeMode } = usePlugins();
+  const snapshot = usePlugins();
   const [error, setError] = useState<string | null>(null);
-  if (safeMode) return null;
+  if (snapshot.safeMode) return null;
   const claims = claimsOf(
-    plugins.map((status) => status.plugin),
-    blocks,
+    snapshot.plugins.map((status) => status.plugin),
+    snapshot,
   ).filter((claim) => claim.claiming.some(same(plugin)));
   if (claims.length === 0) return null;
 
@@ -185,6 +197,8 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
                   key={`${each.library}:${each.manifest.id}`}
                   size="sm"
                   variant="outline"
+                  // A long name wraps in a narrow pane, where a button's text otherwise can't.
+                  className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal"
                   onClick={() => act(claim, claiming.slice(0, claiming.indexOf(each)), each)}
                 >
                   Use {each.manifest.name}
@@ -203,17 +217,19 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
  * Above the Installed list: one notice for each part of the app or code
  * block language that two or more enabled plugins claim, naming them and
  * which one draws it, with a link to that plugin, whose pane changes it.
- * None where the person chose the app's own or plain code for it, and
- * none in safe mode.
+ * It names the one the runtime draws it with, where it says, which is the
+ * one whose view shows. None where the person chose the app's own or
+ * plain code for it, and none in safe mode.
  */
 export function ClaimNotices() {
-  const { plugins, blocks, safeMode } = usePlugins();
-  if (safeMode) return null;
+  const snapshot = usePlugins();
+  if (snapshot.safeMode) return null;
   return claimsOf(
-    plugins.map((status) => status.plugin),
-    blocks,
+    snapshot.plugins.map((status) => status.plugin),
+    snapshot,
   ).map((claim) => {
-    const { claiming, drawing } = claim;
+    const { claiming } = claim;
+    const drawing = claim.running ?? claim.drawing;
     if (claiming.length < 2 || !drawing) return null;
     const names = listed.format(claiming.map((each) => each.manifest.name));
     const all = claiming.length === 2 ? 'both' : 'all';

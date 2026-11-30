@@ -5,6 +5,7 @@ import {
   type PageAccess,
   type TrustLevel,
 } from '@wikistow/plugin-sdk';
+import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -94,23 +95,30 @@ export const itemText = (manifest: Pick<Manifest, 'name' | 'description'>) =>
 /**
  * The Plugins page's install buttons: in the desktop app, install a plugin
  * folder, or load one for development; in a computer's browser, with the
- * vault open, load one for development in this tab. Each asks for approval first.
+ * vault open, load one for development in this tab. Each asks for approval
+ * first, and once approved opens the plugin's pane in Settings → Installed,
+ * where its pages are chosen: the page these buttons are on doesn't list it.
  */
 export function InstallFromFolder() {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const vault = useVault();
   const [candidate, setCandidate] = useState<PluginCandidate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
   const { folders, development } = pluginStore;
   if (!folders && !(development && vault.status === 'unlocked')) return null;
+  /** Run a change, then list the plugins afresh. Resolves whether it went through. */
   const act = async (run: () => Promise<unknown>) => {
     setError(null);
+    let done = true;
     try {
       await run();
     } catch (failure) {
       setError(message(failure));
+      done = false;
     }
     await pluginRuntime.refresh();
+    return done;
   };
   const pick = (kind: 'install' | 'development') =>
     act(async () => setCandidate((await folders?.pick(kind)) ?? null));
@@ -131,7 +139,9 @@ export function InstallFromFolder() {
             label="Load development folder…"
             name="Development folder"
             phone="Loading a development folder needs a computer."
-            onFolder={(files) => act(async () => setCandidate(await development.load({ files })))}
+            onFolder={async (files) => {
+              await act(async () => setCandidate(await development.load({ files })));
+            }}
             onPick={
               development.keepsFolder
                 ? () =>
@@ -152,7 +162,13 @@ export function InstallFromFolder() {
       <Approval
         candidate={candidate}
         onDone={() => setCandidate(null)}
-        onApprove={(chosen) => act(() => pluginStore.approve(chosen))}
+        onApprove={async (chosen) => {
+          if (await act(() => pluginStore.approve(chosen)))
+            await navigate({
+              to: '/settings/installed/$pluginId',
+              params: { pluginId: chosen.manifest.id },
+            });
+        }}
       />
     </>
   );

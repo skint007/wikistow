@@ -27,7 +27,7 @@ const newest = new Map<string, number>();
 
 /**
  * The settings a plugin's manifest declares (`settings`, #310), drawn by
- * the app in the plugin's settings dialog on the Plugins page, whether or
+ * the app in the plugin's settings dialog in Settings → Installed, whether or
  * not it runs:
  * each field with its value or default, saved as it is committed (on blur
  * or Enter for text and numbers, at once for the rest).

@@ -245,7 +245,7 @@ it('removes a plugin from its pane, and goes back to the list', async () => {
   expect(rows(container).map((item) => item.getAttribute('aria-label'))).toEqual(['kept']);
 });
 
-it('says the catalog pulled a version that still runs here', async () => {
+it('says the catalog pulled a version that still runs here, without calling it broken', async () => {
   const { container } = await draw({
     plugins: [{ id: 'tables', key: hashOf('a') }],
     approvals: [approvalOf('tables', 'a')],
@@ -256,10 +256,26 @@ it('says the catalog pulled a version that still runs here', async () => {
     ),
   });
   expect(notices(container)).toEqual([
-    'tables needs attention. The plugin catalog pulled the version you installed: its author askedDetails',
+    'tables: The plugin catalog pulled the version you installed: its author askedDetails',
   ]);
+  // It loads, so it isn't one the sidebar's dot counts, and has no such badge.
+  expect(said(row(container, 'tables'))).toBe('tablesThemeCatalog · by Hollis Aren');
   await click(button(container, 'Details'));
   expect(said(container)).toContain('The plugin catalog pulled this version: its author asked');
+});
+
+it('says a plugin is installed, and why it can’t be shown, where the library didn’t answer', async () => {
+  // No library given: the request for it fails here, as with the server away.
+  const { container } = await draw({
+    at: '/settings/installed/calc',
+    approvals: [approvalOf('calc', 'a')],
+  });
+  await expect.poll(() => heading(container)).toBe('calc');
+  expect(said(container)).toContain(
+    'You installed this plugin, but the server didn’t say what it is, so it can’t be shown now.',
+  );
+  expect(said(container)).not.toContain('is installed.');
+  expect(container.querySelector('[role=alert]')).not.toBeNull();
 });
 
 it('turns a library plugin off for the account, or on this device only, in its pane', async () => {
@@ -356,6 +372,32 @@ it('shows what a plugin takes over in its pane, and which of two draws it above 
   expect(card(container, 'Takes over')).toBeNull();
 });
 
+it('names the plugin whose view shows, where the first to claim a part drew nothing', async () => {
+  const { container } = await draw({
+    plugins: [
+      // Claims the part, and registers no view for it.
+      { id: 'first', key: hashOf('a'), activate: () => {}, replaces: ['space.home'] },
+      {
+        id: 'second',
+        key: hashOf('b'),
+        replaces: ['space.home'],
+        activate: (host) => void host.ui.replace?.('space.home', { id: 'home', view: () => {} }),
+      },
+    ],
+    approvals: [approvalOf('first', 'a'), approvalOf('second', 'b')],
+    library: [
+      inLibrary('first', [versionOf('first', 'a', { ui: 'ui.js', replaces: ['space.home'] })]),
+      inLibrary('second', [versionOf('second', 'b', { ui: 'ui.js', replaces: ['space.home'] })]),
+    ],
+  });
+  expect(notices(container)).toEqual([
+    'first and second both replace a space’s home page. second draws it.',
+  ]);
+  expect(container.querySelector('ul[aria-label="Plugin notices"] a')?.getAttribute('href')).toBe(
+    '/settings/installed/second',
+  );
+});
+
 it('shows an ID installed twice as two rows, and each in a pane that names the other', async () => {
   const { container } = await draw({
     plugins: [{ id: 'dup', library: false, access: 'read' }],
@@ -395,8 +437,26 @@ it('shows an ID installed twice as two rows, and each in a pane that names the o
   await expect.poll(() => said(container)).toContain('A folder on this computer · Version 1.0.0');
 });
 
-it('moves the focus to the plugin opened, and back to its row', async () => {
+it('links both ways between two installs of an ID when the library’s version is gone', async () => {
   const { container } = await draw({
+    at: '/settings/installed/dup?from=library',
+    plugins: [{ id: 'dup', library: false }],
+    approvals: [approvalOf('dup', 'c')],
+    library: [inLibrary('dup', [versionOf('dup', 'e', { version: '2.0.0' })])],
+  });
+  expect(said(container)).toContain('The version you installed is no longer in the library');
+  expect(said(container)).toContain(
+    'A development folder loaded in this tab replaces it here, until you remove that one.',
+  );
+  await click(button(container, 'Open that one'));
+  await expect.poll(() => said(container)).toContain('A folder on this computer · Version 1.0.0');
+  expect(button(container, 'Open the library’s')?.getAttribute('href')).toBe(
+    '/settings/installed/dup?from=library',
+  );
+});
+
+it('moves the focus to the plugin opened, and back to its row', async () => {
+  const { container, router } = await draw({
     plugins: [
       { id: 'calc', key: hashOf('a') },
       { id: 'dusk', key: hashOf('b') },
@@ -417,6 +477,15 @@ it('moves the focus to the plugin opened, and back to its row', async () => {
   await act(() => userEvent.keyboard('{Enter}'));
   await expect.poll(() => heading(container)).toBe('Installed');
   expect(document.activeElement).toBe(row(container, 'dusk')!.querySelector('a'));
+
+  // Only straight back from the pane: by way of another section, no row takes the focus.
+  await click(row(container, 'dusk')!.querySelector('a'));
+  await expect.poll(() => heading(container)).toBe('dusk');
+  await act(() => router.navigate({ to: '/settings/appearance' }));
+  await expect.poll(() => heading(container)).toBe('Appearance');
+  await act(() => router.navigate({ to: '/settings/installed' }));
+  await expect.poll(() => heading(container)).toBe('Installed');
+  expect(document.activeElement).toBe(document.body);
 });
 
 it('keeps About this plugin closed until asked, and then says what it is and where it is from', async () => {

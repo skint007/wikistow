@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FormMessage } from '@/components/layout/auth-card';
 import { errorMessage } from '../errors';
+import { useVault } from '../vault/store';
 import { useAppPlugins } from './app-plugins';
 import { catalogQuery, LIBRARY_KEY } from './library';
 import { CatalogNote } from './library-settings';
@@ -21,6 +22,12 @@ export function useInstalledActions() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [request, setRequest] = useState<LibraryRequest | null>(null);
+  // A library version is the open account's to approve. Locked, the dialog
+  // goes at once, and stays gone: it names a plugin the account installed.
+  const unlocked = useVault().status === 'unlocked';
+  useEffect(() => {
+    if (!unlocked) setRequest(null);
+  }, [unlocked]);
 
   /** Run a change. A string it returns is said. Resolves whether it went through. */
   const act = async (run: () => Promise<unknown>) => {
@@ -50,7 +57,7 @@ export function useInstalledActions() {
     ),
     dialog: (
       <LibraryApproval
-        request={request}
+        request={unlocked ? request : null}
         onDone={() => setRequest(null)}
         onApprove={(chosen) => act(() => pluginStore.approve(chosen)).then(() => {})}
       />
@@ -75,7 +82,8 @@ function LibraryApproval({
   onDone: () => void;
   onApprove: (request: LibraryRequest) => Promise<void>;
 }) {
-  const { data: catalog, isError } = useQuery(catalogQuery);
+  // Asked only once there is a version to approve, which a locked vault never has.
+  const { data: catalog, isError } = useQuery({ ...catalogQuery, enabled: request !== null });
   const from = request && catalog?.plugins.find((plugin) => plugin.id === request.id);
   return (
     <Approval candidate={request} onDone={onDone} onApprove={onApprove}>

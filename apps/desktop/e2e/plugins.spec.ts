@@ -59,11 +59,12 @@ const toSettings = async (window: Page, section: 'Installed' | 'Build and test')
 /** To Settings → Installed, the list of what is installed. */
 const toPlugins = (window: Page) => toSettings(window, 'Installed');
 /**
- * Install the plugin the folder dialog answers with, and end on Installed.
- * Until Build and test has a page of its own (#795), its entry opens the
- * Plugins page from before, whose header holds **Install plugin…**.
+ * Install the plugin the folder dialog answers with, which opens its pane,
+ * and end on Installed. Until Build and test has a page of its own (#795),
+ * its entry opens the Plugins page from before, whose header holds
+ * **Install plugin…**.
  */
-const installFromFolder = async (window: Page) => {
+const installFromFolder = async (window: Page, name: string) => {
   await toSettings(window, 'Build and test');
   await window.getByRole('button', { name: 'Install plugin…' }).click();
   const approval = window.getByRole('dialog');
@@ -72,6 +73,7 @@ const installFromFolder = async (window: Page) => {
     approval,
     approve: async () => {
       await approval.getByRole('button', { name: 'Install' }).click();
+      await expect(window.getByRole('region', { name, exact: true })).toBeVisible();
       await window
         .getByRole('navigation', { name: 'Settings' })
         .getByRole('link', { name: 'Installed' })
@@ -146,7 +148,7 @@ test('a script plugin gets only the page access it is given', async ({
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
   }, `${PROBE}/dist`);
-  const { approval, approve } = await installFromFolder(window);
+  const { approval, approve } = await installFromFolder(window, 'Probe');
   await expect(approval).toContainText('Script');
   await expect(approval).toContainText('sandbox');
   await approve();
@@ -277,7 +279,7 @@ test('a library plugin installs at unlock, checked against its hash', async ({
   await first.app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
   }, `${PROBE}/dist`);
-  await (await installFromFolder(first.window)).approve();
+  await (await installFromFolder(first.window, 'Probe')).approve();
   const installed = (from: 'A folder on this computer' | 'This server') =>
     first.window
       .getByRole('list', { name: 'Installed plugins' })
@@ -361,7 +363,7 @@ test('a plugin block keeps its page text whole', async ({ page, freshPage, admin
     });
     await leavePlugins(window);
   };
-  await (await installFromFolder(window)).approve();
+  await (await installFromFolder(window, 'Calculator')).approve();
   await expect(window.getByRole('listitem', { name: 'Calculator' })).toBeVisible();
   await leavePlugins(window);
 

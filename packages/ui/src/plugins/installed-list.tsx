@@ -24,7 +24,7 @@ import { libraryRequest } from './library';
 import { LEVELS, matches, SafeModeNotice } from './plugin-settings';
 import { ClaimNotices } from './takes-over';
 
-/** Which plugin's pane was open last, so its row takes the focus on the way back. */
+/** Which plugin's pane is open, so its row takes the focus on the way back from it. */
 export const OPENED_KEY = 'installed-opened';
 
 /** The safe mode shortcut, said under the list. */
@@ -49,16 +49,15 @@ export function InstalledSection() {
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
   const [query, setQuery] = useKeptInSettings('installed-filter', '');
-  const [opened, setOpened] = useKeptInSettings<string | null>(OPENED_KEY, null);
+  const [opened] = useKeptInSettings<string | null>(OPENED_KEY, null);
   const list = useRef<HTMLUListElement>(null);
 
-  // Back from a plugin's pane, whose link went with it: its row takes the
-  // focus, or the pane if the plugin is gone. Not from a link still on the
-  // screen, such as the sidebar's, which keeps it.
+  // Straight back from a plugin's pane, whose link went with it: its row
+  // takes the focus, or the pane if the plugin is gone. The pane names
+  // itself only while it shows, so coming from anywhere else, and from a
+  // link still on the screen, such as the sidebar's, leaves the focus be.
   useEffect(() => {
-    if (opened === null) return;
-    setOpened(null);
-    if (document.activeElement !== document.body) return;
+    if (opened === null || document.activeElement !== document.body) return;
     const row = [...(list.current?.querySelectorAll<HTMLElement>('a[data-entry]') ?? [])].find(
       (link) => link.dataset['entry'] === opened,
     );
@@ -216,10 +215,13 @@ function Row({
   );
 }
 
+/** What the plugin catalog pulling an entry's version says, in a notice above the list. */
+const pulledText = (entry: InstalledEntry) =>
+  entry.pulled && `The plugin catalog pulled the version you installed: ${entry.pulled}`;
+
 /** Why an entry needs the person, in one line for its notice above the list. */
 function attentionText(entry: InstalledEntry) {
-  const pulled =
-    entry.pulled && `The plugin catalog pulled the version you installed: ${entry.pulled}`;
+  const pulled = pulledText(entry);
   if (!entry.plugin)
     return `doesn’t load. ${pulled ?? 'The version you installed is no longer in the library.'}`;
   // Its load problem is said after this, as an alert of its own.
@@ -289,16 +291,33 @@ function Notices({
             </Notice>
           </li>,
         ]
-      : entry.update
+      : entry.pulled
         ? [
-            <li key={`${entry.key}:update`}>
-              <Notice tone="update" actions={(describes) => update(entry, describes)}>
-                <strong>{entry.name}</strong> {entry.update.manifest.version} is in the{' '}
-                {where(entry)}.
+            // Still running, from the copy this device keeps or until the server drops it.
+            <li key={`${entry.key}:pulled`}>
+              <Notice
+                tone="update"
+                actions={(describes) => (
+                  <>
+                    {update(entry, describes)}
+                    {details(entry, describes)}
+                  </>
+                )}
+              >
+                <strong>{entry.name}</strong>: {pulledText(entry)}
               </Notice>
             </li>,
           ]
-        : []),
+        : entry.update
+          ? [
+              <li key={`${entry.key}:update`}>
+                <Notice tone="update" actions={(describes) => update(entry, describes)}>
+                  <strong>{entry.name}</strong> {entry.update.manifest.version} is in the{' '}
+                  {where(entry)}.
+                </Notice>
+              </li>,
+            ]
+          : []),
     ...(entry.replaced
       ? [
           <li key={`${entry.key}:replaced`}>

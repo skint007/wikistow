@@ -22,7 +22,10 @@ export type InstalledFrom =
   | { kind: 'catalog'; listed: pluginRoutes.CatalogInfo['plugins'][number] }
   /** Uploaded to this server by one of its people. */
   | { kind: 'server'; owner: string; mine: boolean; onlyMe: boolean }
-  /** The server's library, before it has said which of its plugins are the catalog's. */
+  /**
+   * The server's library, where no more is known: it hasn't said which of
+   * its plugins are the catalog's, or it no longer lists this one.
+   */
   | { kind: 'library' }
   /** A folder on this computer, or a development folder read again at each Reload. */
   | { kind: 'folder'; development: string | null };
@@ -68,9 +71,14 @@ export type InstalledEntry = {
   version: LibraryVersion | null;
 };
 
-/** Whether an entry needs the person: it doesn't load, something went wrong, or its version was pulled. */
+/**
+ * Whether an entry needs the person: it doesn't load, or something went
+ * wrong as it loaded or ran. What the sidebar's dot on Installed counts
+ * (`settings-nav.tsx`), so the two agree. A pulled version that still runs
+ * is said in a notice of its own, as it was a plain note before.
+ */
 export const needsAttention = (entry: InstalledEntry) =>
-  entry.plugin === null || entry.problem !== null || entry.pulled !== null;
+  entry.plugin === null || entry.problem !== null;
 
 /** Whether an entry runs here now, as far as its switches go. */
 export const runsHere = (entry: InstalledEntry) =>
@@ -285,15 +293,29 @@ export function useInstalled() {
     unavailable,
     offHere,
   });
+  // Approved, but not listed above: the library, which says what each is, hasn't answered.
+  const shown = new Set(entries.filter(({ ref }) => ref.library).map(({ ref }) => ref.id));
+  const unknown = new Set(approvals.map(({ id }) => id).filter((id) => !shown.has(id)));
   return {
     entries,
     /** The open vault's session, or null while it is locked. */
     ctx,
+    /**
+     * The approved library plugins `entries` leaves out, by ID, as the
+     * library hasn't said what they are: still on its way, or it failed
+     * (`listError`). They are installed all the same.
+     */
+    unknown,
     /** Rows wait for the library, which says what each approval is, and for the plugins to be listed. */
-    loading: ctx !== null && ((!library && approvals.length > 0) || !listed) && !listing.error,
+    loading: ctx !== null && (unknown.size > 0 || !listed) && !listing.error,
     listError: ctx ? listing.error : null,
-    /** Whether the server couldn't say which plugins are the catalog's. */
-    catalogUnknown: ctx !== null && !catalog && catalogUnknown,
+    /** Whether the server has said which plugins are the catalog's, is yet to, or couldn't. */
+    provenance:
+      ctx && catalog
+        ? ('known' as const)
+        : ctx && catalogUnknown
+          ? ('unavailable' as const)
+          : ('checking' as const),
     safeMode,
   };
 }

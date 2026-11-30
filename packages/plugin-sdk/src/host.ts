@@ -903,9 +903,9 @@ export type Regions = {
 /**
  * The regions an app plugin can draw in place of the app's own part, with
  * `host.ui.replace(region, { id, view })`, where its manifest's `replaces`
- * names them (ADR 0011). One view draws each: the first installed (in
- * Settings' order, folder installs first on the desktop) whose plugin the
- * person hasn't turned back to the app's own there. It
+ * names them (ADR 0011). One view draws each: the first installed (folder
+ * installs first on the desktop) whose plugin the person hasn't turned
+ * back to the app's own there. It
  * draws only where the plugin has page access, the app's own part showing
  * elsewhere. A view that throws, or returns having drawn nothing, gives
  * the region back to the app's own part, with a note naming the plugin.
