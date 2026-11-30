@@ -4,8 +4,8 @@ import { FormMessage } from '@/components/layout/auth-card';
 import { errorMessage } from '../errors';
 import { useVault } from '../vault/store';
 import { useAppPlugins } from './app-plugins';
+import { CatalogNote } from './catalog-note';
 import { catalogQuery, LIBRARY_KEY } from './library';
-import { CatalogNote } from './library-settings';
 import { Approval } from './plugin-settings';
 import type { LibraryRequest } from './store';
 

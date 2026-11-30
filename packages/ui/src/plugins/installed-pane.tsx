@@ -11,6 +11,7 @@ import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
 import { THIS_DEVICE, useKeptInSettings } from '../settings/rows';
 import { useAppPlugins } from './app-plugins';
+import { CatalogNote } from './catalog-note';
 import { ChooseFolder } from './choose-folder';
 import { CommandShortcuts } from './command-shortcuts';
 import { DeviceTags } from './devices';
@@ -25,7 +26,7 @@ import { useInstalledActions, type InstalledActions } from './installed-actions'
 import { EntryBadge, KindBadge, OPENED_KEY } from './installed-list';
 import { Notice, PaneCard, PaneLine } from './installed-parts';
 import { libraryRequest, readUpload, size, uploadAndInstall, type PluginUpload } from './library';
-import { CatalogNote, ConfirmUpload } from './library-settings';
+import { ConfirmUpload } from './library-settings';
 import { PageAccessEditor } from './page-access';
 import { ACCESS, Approval, LEVELS, SafeModeNotice } from './plugin-settings';
 import { usePluginSettingsDialog } from './plugin-settings-dialog';
