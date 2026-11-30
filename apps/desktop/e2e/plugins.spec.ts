@@ -59,14 +59,12 @@ const toSettings = async (window: Page, section: 'Installed' | 'Build and test')
 /** To Settings → Installed, the list of what is installed. */
 const toPlugins = (window: Page) => toSettings(window, 'Installed');
 /**
- * Install the plugin the folder dialog answers with, which opens its pane,
- * and end on Installed. Until Build and test has a page of its own (#795),
- * its entry opens the Plugins page from before, whose header holds
- * **Install plugin…**.
+ * Install the plugin the folder dialog answers with, from Settings → Build
+ * and test, which opens its pane, and end on Installed.
  */
 const installFromFolder = async (window: Page, name: string) => {
   await toSettings(window, 'Build and test');
-  await window.getByRole('button', { name: 'Install plugin…' }).click();
+  await window.getByRole('button', { name: 'Choose folder to install…' }).click();
   const approval = window.getByRole('dialog');
   await expect(approval).toBeVisible();
   return {

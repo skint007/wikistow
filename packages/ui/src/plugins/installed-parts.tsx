@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import type { Standing } from './installed';
 
 const TONES = {
   // A tint of the destructive colour over the card's, so the text keeps the card's contrast.
@@ -109,18 +110,30 @@ export function PaneLine({
   );
 }
 
-/** What a row or a pane's heading marks a plugin with: an update waiting, or that it needs the person. */
-export function StateBadge({ state }: { state: 'update' | 'attention' }) {
+const STANDING: Record<Standing, { label: string; className: string }> = {
+  installed: { label: 'Installed', className: 'bg-primary-soft text-primary-ink' },
+  update: { label: 'Update', className: 'bg-status-draft text-status-draft-foreground' },
+  attention: {
+    label: 'Needs attention',
+    className: 'bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] text-destructive',
+  },
+};
+
+/**
+ * How a plugin the person installed stands (`standingOf`), beside its name
+ * wherever it is listed: Installed, Update when a newer version waits, or
+ * Needs attention.
+ */
+export function StandingBadge({ standing }: { standing: Standing }) {
+  const { label, className } = STANDING[standing];
   return (
     <span
       className={cn(
-        'rounded-md px-1.5 py-0.5 text-[10.5px] leading-none font-extrabold tracking-wider whitespace-nowrap uppercase',
-        state === 'update'
-          ? 'bg-status-draft text-status-draft-foreground'
-          : 'bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] text-destructive',
+        'inline-flex h-[18px] shrink-0 items-center rounded-md px-1.5 text-[10.5px] font-extrabold tracking-wider whitespace-nowrap uppercase',
+        className,
       )}
     >
-      {state === 'update' ? 'Update' : 'Needs attention'}
+      {label}
     </span>
   );
 }

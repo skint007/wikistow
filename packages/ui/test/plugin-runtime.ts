@@ -101,13 +101,22 @@ export const shownHandle = (shown: ShownPage): PageHandle => ({
 /**
  * A runtime running `plugins`, enabled, started and settled once each has
  * activated (if the session is open). `reach` replaces what they reach.
+ * `safeMode` starts it with no plugins running, and `setSafeMode` turns
+ * that on or off afterwards. `unavailable` is what the store says it
+ * couldn't load, by ID, with why.
  */
 export async function testRuntime(
   plugins: TestPlugin[],
   {
     session = testSession(),
+    safeMode = false,
+    unavailable = {},
     ...reach
-  }: Partial<Omit<PluginReach, 'code' | 'session'>> & { session?: TestSession } = {},
+  }: Partial<Omit<PluginReach, 'code' | 'session'>> & {
+    session?: TestSession;
+    safeMode?: boolean;
+    unavailable?: Record<string, string>;
+  } = {},
 ) {
   const byId = new Map(plugins.map((plugin) => [plugin.id, plugin]));
   const of = (id: string) => {
@@ -155,7 +164,12 @@ export async function testRuntime(
         }),
     ),
   });
-  const runtime = createRuntime(store, {
+  let safe = safeMode;
+  const listed = {
+    ...store,
+    list: async () => ({ ...(await store.list()), safeMode: safe, unavailable }),
+  };
+  const runtime = createRuntime(listed, {
     session,
     pages: () => noPages,
     handle: (_caller, shown) => shownHandle(shown),
@@ -182,7 +196,11 @@ export async function testRuntime(
     await Promise.all(plugins.map(({ id }) => runtime.started(id)));
   };
   await settled();
-  return { runtime, store, session, settled };
+  const setSafeMode = async (on: boolean) => {
+    safe = on;
+    await runtime.refresh();
+  };
+  return { runtime, store, session, settled, setSafeMode };
 }
 
 /**

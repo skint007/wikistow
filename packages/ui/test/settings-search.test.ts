@@ -60,8 +60,13 @@ describe('searching Settings', () => {
   it('finds the four Plugins entries by name and by a few words each', () => {
     expect(found('installed')).toEqual(['Installed / Plugins']);
     expect(found('upload')).toEqual(['This server / Plugins']);
+    expect(found('shared')).toEqual(['This server / Plugins']);
+    expect(found('only me')).toEqual(['This server / Plugins']);
     expect(found('safe mode')).toEqual(['Build and test / Plugins']);
     expect(found('workshop')).toEqual(['Build and test / Plugins']);
+    expect(found('development')).toEqual(['Build and test / Plugins']);
+    expect(found('assistant')).toContain('Build and test / Plugins');
+    expect(found('reload')).toEqual(['Build and test / Plugins']);
     expect(found('uninstall')).toEqual(['Installed / Plugins']);
     expect(found('community')).toEqual(['Catalog / Plugins']);
     // Every one of them is a plugin's.

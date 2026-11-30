@@ -72,17 +72,73 @@ export type InstalledEntry = {
 };
 
 /**
- * Whether an entry needs the person: it doesn't load, something went wrong
- * as it loaded or ran, or the catalog pulled its version, even where a copy
- * of it still runs. The Catalog's cards mark a plugin by the same rule
- * (`installedOf` in `catalog-model.ts`).
+ * How an installed plugin stands: `attention` when it needs the person,
+ * `update` when a newer version waits in the library, else `installed`.
  */
-export const needsAttention = (entry: InstalledEntry) =>
-  entry.plugin === null || entry.problem !== null || entry.pulled !== null;
+export type Standing = 'installed' | 'update' | 'attention';
+
+/**
+ * How an entry stands. This is the one rule for "needs attention", which
+ * the Installed list and its notices, a plugin's pane, the Catalog's cards,
+ * This server's rows, the plugin dialog and the sidebar's dot all go by: it
+ * doesn't load, something went wrong as it loaded or ran, or the catalog
+ * pulled its version. A pulled version needs attention even where a copy
+ * of it still runs: the newest version left may be an older one, which is
+ * no plain update.
+ */
+export const standingOf = (
+  entry: Pick<InstalledEntry, 'plugin' | 'problem' | 'pulled' | 'update'>,
+): Standing =>
+  entry.plugin === null || entry.problem !== null || entry.pulled !== null
+    ? 'attention'
+    : entry.update
+      ? 'update'
+      : 'installed';
+
+/** Whether an entry needs the person (`standingOf`). */
+export const needsAttention = (entry: InstalledEntry) => standingOf(entry) === 'attention';
 
 /** Whether an entry runs here now, as far as its switches go. */
 export const runsHere = (entry: InstalledEntry) =>
   entry.plugin !== null && entry.plugin.enabled && !entry.offHere && !entry.replaced;
+
+/** Why the catalog pulled version `hash` of plugin `id`, or the whole plugin, if it did. */
+export const pulledWhy = (
+  catalog: pluginRoutes.CatalogInfo | undefined,
+  id: string,
+  hash: string,
+): string | null =>
+  catalog?.pulled.find((pull) => pull.id === id && (pull.hash === null || pull.hash === hash))
+    ?.reason ?? null;
+
+/**
+ * Where the library plugin `id` is from: the catalog, where the server
+ * lists it there; one of this server's people, where the library lists it
+ * (`listing`) and the server has said which plugins are the catalog's, or
+ * it is the person's own, which they know before that; else the library,
+ * with no more known.
+ */
+export function libraryFrom(
+  id: string,
+  listing: LibraryPlugin | null,
+  catalog: pluginRoutes.CatalogInfo | undefined,
+  onlyMe: ReadonlySet<string> | undefined,
+): InstalledFrom {
+  const listed = catalog?.plugins.find((plugin) => plugin.id === id);
+  if (listed) return { kind: 'catalog', listed };
+  if (listing && (catalog || listing.mine))
+    return {
+      kind: 'server',
+      owner: listing.owner.name,
+      mine: listing.mine,
+      onlyMe: onlyMe?.has(id) ?? false,
+    };
+  return { kind: 'library' };
+}
+
+/** Whether `text` (a plugin's name and description, say) holds what is searched for. */
+export const matches = (query: string, text: string) =>
+  text.toLowerCase().includes(query.trim().toLowerCase());
 
 const textOf = (manifest: { name: string; description?: string | undefined }) =>
   `${manifest.name} ${manifest.description ?? ''}`;
@@ -138,24 +194,6 @@ export function installedEntries({
       };
     });
 
-  /** Why the catalog pulled version `hash` of `id`, or the whole plugin, if it did. */
-  const pulledWhy = (id: string, hash: string) =>
-    catalog?.pulled.find((pull) => pull.id === id && (pull.hash === null || pull.hash === hash))
-      ?.reason ?? null;
-  const fromOf = (id: string, listing: LibraryPlugin | null): InstalledFrom => {
-    const listed = catalog?.plugins.find((plugin) => plugin.id === id);
-    if (listed) return { kind: 'catalog', listed };
-    // Its own uploader knows it is theirs before the catalog is read.
-    if (listing && (catalog || listing.mine))
-      return {
-        kind: 'server',
-        owner: listing.owner.name,
-        mine: listing.mine,
-        onlyMe: onlyMe?.has(id) ?? false,
-      };
-    return { kind: 'library' };
-  };
-
   const approved = approvals.flatMap((approval): InstalledEntry[] => {
     const listing = library?.find((plugin) => plugin.id === approval.id) ?? null;
     const version = listing?.versions.find((each) => each.hash === approval.hash) ?? null;
@@ -171,8 +209,8 @@ export function installedEntries({
     const base = {
       key: `library:${approval.id}`,
       ref: { id: approval.id, library: true },
-      from: fromOf(approval.id, listing),
-      pulled: pulledWhy(approval.id, approval.hash),
+      from: libraryFrom(approval.id, listing, catalog, onlyMe),
+      pulled: pulledWhy(catalog, approval.id, approval.hash),
       replaced,
       listing,
       version,
@@ -213,6 +251,37 @@ export function installedEntries({
 
   return [...folder, ...approved].toSorted(
     (a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
+  );
+}
+
+/**
+ * The library plugin `plugin` as the person installed it, or null where
+ * they haven't: the entry Settings → Installed lists for it, read from the
+ * same things, for a card, a row or the dialog that shows the plugin where
+ * it isn't the Installed list. `standingOf` says how it stands.
+ */
+export function installedOf(
+  plugin: LibraryPlugin,
+  known: {
+    running: readonly PluginStatus[];
+    approvals: readonly PluginApproval[];
+    /** Undefined until the server has said which plugins are the catalog's. */
+    catalog: pluginRoutes.CatalogInfo | undefined;
+    onlyMe?: ReadonlySet<string> | undefined;
+    unavailable: Readonly<Record<string, string>>;
+    offHere?: readonly string[];
+  },
+): InstalledEntry | null {
+  const approval = known.approvals.find((each) => each.id === plugin.id);
+  if (!approval) return null;
+  return (
+    installedEntries({
+      ...known,
+      approvals: [approval],
+      library: [plugin],
+      onlyMe: known.onlyMe,
+      offHere: known.offHere ?? [],
+    }).find((entry) => entry.ref.library) ?? null
   );
 }
 

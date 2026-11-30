@@ -35,22 +35,31 @@ export function ScopePill({ children = THIS_DEVICE }: { children?: ReactNode }) 
 
 /**
  * A card of rows. `here` heads it "On this browser" or "On this computer",
- * for rows kept on this device only.
+ * for rows kept on this device only; `title` heads it with words of its own.
  */
-export function SettingsCard({ here = false, children }: { here?: boolean; children: ReactNode }) {
+export function SettingsCard({
+  here = false,
+  title,
+  children,
+}: {
+  here?: boolean;
+  title?: string;
+  children: ReactNode;
+}) {
   const heading = useId();
+  const head = title ?? (here ? ON_THIS_DEVICE : null);
   return (
     <div
-      role={here ? 'group' : undefined}
-      aria-labelledby={here ? heading : undefined}
+      role={head ? 'group' : undefined}
+      aria-labelledby={head ? heading : undefined}
       className="grid gap-1.5"
     >
-      {here && (
+      {head && (
         <p
           id={heading}
           className="px-2 pt-1.5 text-xs font-bold tracking-wide text-muted-foreground uppercase"
         >
-          {ON_THIS_DEVICE}
+          {head}
         </p>
       )}
       {/* Hidden while its rows have nothing to show yet, as one still loading. */}

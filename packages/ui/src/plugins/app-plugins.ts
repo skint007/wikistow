@@ -49,7 +49,7 @@ export const vaultSession: PluginSession = {
  * person's plugins and choices, and the runtime running them in the app's
  * page. In the desktop app the store holds those installed on this
  * computer and the library plugins it keeps copies of, in the browser the
- * library plugins the person approved. Settings → Plugins changes them only
+ * library plugins the person approved. Settings → Installed changes them only
  * through `store`. What plugins change shows afresh through `queryClient`.
  * `location` is where the person is, which the router and the page route
  * keep current (`router.tsx`). `markdown` holds what plugins draw with

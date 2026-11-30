@@ -2,19 +2,18 @@ import type { ClientContext } from '@wikistow/client';
 import type { InstalledPlugin, PluginCandidate } from '@wikistow/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { FormMessage } from '@/components/layout/auth-card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
 import { THIS_DEVICE, useKeptInSettings } from '../settings/rows';
 import { useAppPlugins } from './app-plugins';
-import { CatalogNote } from './catalog-note';
+import { Approval } from './approval';
 import { ChooseFolder } from './choose-folder';
 import { CommandShortcuts } from './command-shortcuts';
-import { DeviceTags } from './devices';
+import { ConfirmUpload } from './confirm-upload';
 import {
   entryFor,
   paneSearch,
@@ -25,17 +24,15 @@ import {
 import { useInstalledActions, type InstalledActions } from './installed-actions';
 import { EntryBadge, KindBadge, OPENED_KEY } from './installed-list';
 import { Notice, PaneCard, PaneLine } from './installed-parts';
-import { libraryRequest, readUpload, size, uploadAndInstall, type PluginUpload } from './library';
-import { ConfirmUpload } from './library-settings';
+import { libraryRequest, readUpload, uploadAndInstall, type PluginUpload } from './library';
 import { PageAccessEditor } from './page-access';
-import { ACCESS, Approval, LEVELS, SafeModeNotice } from './plugin-settings';
+import { Fact, PluginFacts, PluginVersions } from './plugin-facts';
 import { usePluginSettingsDialog } from './plugin-settings-dialog';
 import { usePlugins } from './runtime';
+import { SafeModeNotice } from './safe-mode-banner';
 import { TakesOver } from './takes-over';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
-
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Who an entry is by, or where it is from, as the line under its name starts. */
 function byline({ from }: InstalledEntry) {
@@ -513,61 +510,24 @@ function PaneBody({
         <summary className="cursor-pointer justify-self-start text-subtle-foreground">
           About this plugin
         </summary>
-        <dl className="mt-3 grid gap-2.5">
-          <Fact name="Kind">
-            <Badge variant="secondary">{LEVELS[plugin.level].label}</Badge>{' '}
-            {LEVELS[plugin.level].trust}
-          </Fact>
-          <Fact name="Asks for">{capitalized(ACCESS[manifest.access])}.</Fact>
-          <Fact name="Works on">
-            <span className="flex flex-wrap gap-1.5">
-              <DeviceTags platforms={manifest.platforms} />
-            </span>
-            {manifest.platforms?.note && (
-              <span className="mt-1 block text-muted-foreground">{manifest.platforms.note}</span>
-            )}
-          </Fact>
-          <Fact name="From">
-            {entry.from.kind === 'catalog' ? (
-              <CatalogNote plugin={entry.from.listed} hash={plugin.key} />
-            ) : entry.from.kind === 'server' ? (
-              `This server’s library. Uploaded by ${entry.from.owner}${entry.from.mine ? ' (you)' : ''}.${entry.from.onlyMe ? ' Only you see it in the library.' : ''}`
-            ) : entry.from.kind === 'library' ? (
-              // Known, it is one the library no longer lists, which says nothing more of it.
-              `This server’s library.${
-                provenance === 'unavailable'
-                  ? ' This server couldn’t say whether it comes from the public plugin catalog.'
-                  : provenance === 'checking'
-                    ? ' Checking whether it comes from the public plugin catalog…'
-                    : ''
-              }`
-            ) : plugin.development ? (
-              <>
-                The development folder <code>{plugin.development}</code>, read again at each Reload.
-              </>
-            ) : (
-              'A folder on this computer.'
-            )}
-          </Fact>
-          <Fact name="ID">
-            <code>{manifest.id}</code>
-          </Fact>
-          {entry.listing && (
-            <Fact name="Versions">
-              <ul className="grid gap-2" aria-label={`${manifest.name} versions`}>
-                {entry.listing.versions.map((version) => (
-                  <li key={version.hash} className="grid gap-0.5">
-                    <span>
-                      {version.manifest.version}, {day(version.uploadedAt)}, {size(version.size)}
-                      {version.hash === plugin.key && ', installed'}
-                    </span>
-                    <code className="text-xs break-all text-muted-foreground">{version.hash}</code>
-                  </li>
-                ))}
-              </ul>
+        <div className="mt-3">
+          {/* The facts the plugin dialog shows, the same way (`AboutPlugin`). */}
+          <PluginFacts
+            manifest={manifest}
+            from={entry.from}
+            provenance={provenance}
+            hash={ref.library ? plugin.key : null}
+          >
+            <Fact name="ID">
+              <code>{manifest.id}</code>
             </Fact>
-          )}
-        </dl>
+            {entry.listing && (
+              <Fact name="Versions">
+                <PluginVersions plugin={entry.listing} installed={plugin.key} />
+              </Fact>
+            )}
+          </PluginFacts>
+        </div>
       </details>
 
       {own.dialog}
@@ -595,28 +555,21 @@ function PaneBody({
   );
 }
 
-/** One line of About this plugin: what it is about, and what it says. */
-function Fact({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2.5">
-      <dt className="text-[13px] leading-5 text-muted-foreground">{name}</dt>
-      <dd className="wrap-anywhere">{children}</dd>
-    </div>
-  );
-}
-
 /**
  * Reload for a development plugin: the desktop and a browser that kept
  * the folder read it again; any other browser asks for it again.
  */
-function Reload({
+export function Reload({
   pluginId,
   name,
+  describedBy,
   act,
   onAsks,
 }: {
   pluginId: string;
   name: string;
+  /** What names the plugin, where the button stands among other plugins' buttons. */
+  describedBy?: string;
   act: InstalledActions['act'];
   onAsks: (candidate: PluginCandidate) => void;
 }) {
@@ -631,6 +584,7 @@ function Reload({
     return (
       <ChooseFolder
         label="Reload…"
+        describedBy={describedBy}
         name={`${name}’s folder`}
         phone="Reloading needs a computer."
         onFolder={(files) => reload(() => development.reload(pluginId, { files })).then(() => {})}
@@ -640,6 +594,7 @@ function Reload({
     <Button
       size="sm"
       variant="outline"
+      aria-describedby={describedBy}
       onClick={() =>
         void reload(() => folders?.reload(pluginId) ?? development?.reload(pluginId, null))
       }

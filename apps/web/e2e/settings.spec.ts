@@ -260,48 +260,37 @@ test('links into Settings from before it had sections still land', async ({
     await expect(page.getByLabel('New email')).toBeFocused();
   });
 
-  await test.step('the Plugins page’s addresses show it in the pane, beside the sidebar', async () => {
-    // Installed has a page of its own, which the old page's own address goes on to.
+  await test.step('the old Plugins page’s addresses lead to the section that holds what they showed', async () => {
+    // Its own address, and Settings' old Plugins group, were its Installed tab.
     for (const old of ['/settings#plugins', '/settings/plugins']) {
       await page.goto(old);
       await expect(page).toHaveURL(/\/settings\/installed$/);
       await expect(current).toContainText('Installed');
       await expect(section(page, 'Installed')).toBeVisible();
     }
-    const tabs = page.getByRole('navigation', { name: 'Plugins' });
-    const tab = tabs.locator('[aria-current="page"]');
-    await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveCount(0);
-
+    // Its Library tab listed the catalog's plugins among the server's own.
     await page.goto('/settings/plugins?tab=library');
+    await expect(page).toHaveURL(/\/settings\/catalog$/);
     await expect(current).toContainText('Catalog');
-    await expect(tab).toHaveText('Library');
+    await expect(section(page, 'Catalog')).toBeVisible();
+    // The page is gone: no tabs, and nothing of its header.
+    await expect(page.getByRole('navigation', { name: 'Plugins' })).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'Search plugins' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveCount(0);
+  });
 
-    // Until each has a page of its own, This server and Build and test open
-    // that page's Library tab. Installed and Catalog have theirs
-    // (plugin-installed.spec.ts, catalog.spec.ts).
+  await test.step('each Plugins entry opens a section of its own', async () => {
     for (const [link, address] of [
-      ['This server', /\/settings\/plugins\?tab=library&section=this-server$/],
-      ['Build and test', /\/settings\/plugins\?tab=library&section=build-and-test$/],
+      ['Installed', /\/settings\/installed$/],
+      ['Catalog', /\/settings\/catalog$/],
+      ['This server', /\/settings\/this-server$/],
+      ['Build and test', /\/settings\/build-and-test$/],
     ] as const) {
       await nav.getByRole('link', { name: link }).click();
       await expect(page).toHaveURL(address);
       await expect(current).toContainText(link);
-      await expect(tab).toHaveText('Library');
+      await expect(section(page, link)).toBeVisible();
     }
-    // The page is the one page for the two, as before: what is typed
-    // in its search stays, and the entry chosen stays marked.
-    await page.getByRole('searchbox', { name: 'Search plugins' }).fill('tables');
-    await tabs.getByRole('link', { name: 'Library' }).click();
-    await expect(current).toContainText('Build and test');
-    await expect(page.getByRole('searchbox', { name: 'Search plugins' })).toHaveValue('tables');
-    // Its Installed tab is a link to the section that replaced it, as the sidebar's is.
-    await tabs.getByRole('link', { name: 'Installed' }).click();
-    await expect(page).toHaveURL(/\/settings\/installed$/);
-    await expect(current).toContainText('Installed');
-    await nav.getByRole('link', { name: 'Build and test' }).click();
-    await nav.getByRole('link', { name: 'Installed' }).click();
-    await expect(page).toHaveURL(/\/settings\/installed$/);
-    await expect(section(page, 'Installed')).toBeVisible();
   });
 });
 
@@ -354,8 +343,8 @@ test('on a phone the list of sections is a screen of its own', async ({
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await nav.getByRole('link', { name: 'Build and test' }).click();
-    await expect(page).toHaveURL(/\/settings\/plugins\?tab=library&section=build-and-test$/);
-    await expect(page.getByRole('navigation', { name: 'Plugins' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/build-and-test$/);
+    await expect(section(page, 'Build and test')).toBeVisible();
     await expect(back).toBeInViewport();
     await back.click();
     // The focus goes back to the entry, and the list shows it.
@@ -499,7 +488,7 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await box.fill('safe mode');
     await expect(results).toHaveText(['Build and testPlugins']);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/settings\/plugins\?tab=library&section=build-and-test$/);
+    await expect(page).toHaveURL(/\/settings\/build-and-test$/);
     await expect(nav.getByRole('link', { name: 'Build and test' })).toBeFocused();
     await expect(nav.locator('[aria-current="page"]')).toContainText('Build and test');
   });

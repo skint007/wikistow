@@ -553,7 +553,7 @@ it('moves the focus to the plugin opened, and back to its row', async () => {
   expect(document.activeElement).toBe(document.body);
 });
 
-it('keeps About this plugin closed until asked, and then says what it is and where it is from', async () => {
+it('keeps About this plugin closed until asked, and then says what the plugin dialog says, the same way', async () => {
   const { container } = await draw({
     at: '/settings/installed/calc',
     // Not running: the library's version of what was approved shows.
@@ -561,33 +561,65 @@ it('keeps About this plugin closed until asked, and then says what it is and whe
     library: [
       inLibrary('calc', [
         versionOf('calc', 'a', {
+          script: 'script.js',
           access: 'read',
-          platforms: { desktop: 'full', browser: 'full', phone: 'none' },
+          platforms: { desktop: 'full', browser: 'full', phone: 'partial' },
         }),
+        versionOf('calc', 'b', { version: '0.9.0', script: 'script.js' }),
       ]),
     ],
-    catalog: catalogOf([
-      { ...fromCatalog('calc'), versions: [{ hash: hashOf('a'), signedBy: HOLLIS }] },
-    ]),
+    catalog: catalogOf(
+      [{ ...fromCatalog('calc'), versions: [{ hash: hashOf('a'), signedBy: HOLLIS }] }],
+      [{ id: 'calc', hash: hashOf('b'), reason: 'It lost drafts.' }],
+    ),
   });
   const about = container.querySelector('details')!;
   expect(about.open).toBe(false);
   await click(about.querySelector('summary'));
   expect(about.open).toBe(true);
-  const facts = Object.fromEntries(
-    [...about.querySelectorAll('dl > div')].map((fact) => [
-      said(fact.querySelector('dt')),
-      said(fact.querySelector('dd')),
-    ]),
-  );
-  expect(facts['Kind']).toContain('Theme It changes how WikiStow looks');
-  expect(facts['Asks for']).toBe('Reading the pages you choose.');
-  expect(facts['Works on']).toBe('Desktop appBrowser');
-  expect(facts['From']).toContain('From the public plugin catalog, by Hollis Aren (@hollis).');
-  expect(facts['From']).toContain('Hollis Aren (@hollis) signed this version');
-  expect(facts['ID']).toBe('calc');
-  expect(facts['Versions']).toContain(
-    `1.0.0, ${new Date('2026-11-26T00:00:00.000Z').toLocaleDateString(undefined, { dateStyle: 'medium' })}, 2 KB, installed`,
+  const facts = () =>
+    Object.fromEntries(
+      [...about.querySelectorAll('dl > div')].map((fact) => [
+        said(fact.querySelector('dt')),
+        said(fact.querySelector('dd')),
+      ]),
+    );
+  // Kind and From show one short value each, with the rest behind an info button.
+  expect(facts()['Kind']).toBe('Script');
+  expect(facts()['Asks for']).toBe('Reading the pages you choose.');
+  expect(facts()['Works on']).toBe('Desktop appBrowserPhone partial');
+  expect(facts()['From']).toBe('@hollis');
+  await click(about.querySelector('button[aria-label="About this kind"]'));
+  expect(facts()['Kind']).toContain('Its code runs in a sandbox of its own');
+  await click(about.querySelector('button[aria-label="About where it’s from"]'));
+  expect(facts()['From']).toContain('From the public plugin catalog, by Hollis Aren (@hollis).');
+  expect(facts()['From']).toContain('Hollis Aren (@hollis) signed this version');
+  expect(facts()['ID']).toBe('calc');
+  const on = new Date('2026-11-26T00:00:00.000Z').toLocaleDateString(undefined, {
+    dateStyle: 'medium',
+  });
+  expect(facts()['Versions']).toContain(`1.0.0, ${on}, 2 KB, the one you installed`);
+  // A version the catalog pulled says why, as the dialog's list does.
+  expect(facts()['Versions']).toContain('The plugin catalog pulled this version: It lost drafts.');
+  // Removing a version is the dialog's, not the pane's.
+  expect(button(about, 'Remove version')).toBeNull();
+});
+
+it('leaves what a theme asks for out of About this plugin, as the plugin dialog does', async () => {
+  const { container } = await draw({
+    at: '/settings/installed/dusk',
+    approvals: [approvalOf('dusk', 'a')],
+    library: [inLibrary('dusk', [versionOf('dusk', 'a')], { mine: true })],
+    onlyMe: ['dusk'],
+  });
+  const about = container.querySelector('details')!;
+  await click(about.querySelector('summary'));
+  const names = [...about.querySelectorAll('dl > div > dt')].map(said);
+  expect(names).toEqual(['Kind', 'Works on', 'From', 'ID', 'Versions']);
+  expect(said(about)).toContain('This server');
+  await click(about.querySelector('button[aria-label="About where it’s from"]'));
+  expect(said(about)).toContain(
+    'This server’s library, not the public plugin catalog. Uploaded by Ada Lovelace (you). Only you see it in the library.',
   );
 });
 

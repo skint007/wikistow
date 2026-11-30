@@ -47,7 +47,7 @@ async function openDraft(page: Page, title: string) {
 /**
  * Splitting and merging notes from a plugin (#404), through the
  * `note-refactor` example, a script: a shortcut the person gives its
- * command in Settings → Plugins, a split whose heading's links follow it
+ * command in Settings → Installed, a split whose heading's links follow it
  * (`relink`), and a merge whose pages go to the trash after one prompt
  * listing them all (`trash`). The runtime's tests hold the script's clock
  * stopping while it waits (`plugin-runtime.browser`).
@@ -65,7 +65,7 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
   // The plugin's pane in Settings → Installed.
   const installed = page.getByRole('region', { name: 'Note refactor', exact: true });
   await test.step('installed and given the space, its commands take shortcuts', async () => {
-    await page.goto('/settings/plugins?tab=library');
+    await page.goto('/settings/this-server');
     await page.getByLabel('Plugin folder').setInputFiles(`${NOTE_REFACTOR}/dist`);
     const approval = page.getByRole('dialog');
     await pick(approval.getByRole('button', { name: /^Who sees it/ }), 'Only me');
@@ -74,7 +74,7 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
       timeout: 15_000,
     });
     await page
-      .getByRole('navigation', { name: 'Plugins' })
+      .getByRole('navigation', { name: 'Settings' })
       .getByRole('link', { name: 'Installed' })
       .click();
     await page
