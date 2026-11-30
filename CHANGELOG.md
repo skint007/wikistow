@@ -9,12 +9,14 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### Features
 
 - Settings now lists its sections on the left and shows one at a time. Security is split into Sign-in, and Vault and keys. Keep for offline and Search by meaning moved from Pages to Offline and search. Plugins are four entries in the same list: Installed, Catalog, This server, and Build and test.
+- Settings has a search box above its sections. Type a few letters, such as "pass", to list the settings that match, each with its section, then choose one to go to it.
 
 ### Changes
 
 #### App
 
 - Settings is two panes (#791): a sidebar of sections under You, This app and Plugins, and the one section shown, each at an address of its own (`/settings/vault`). On a phone the list is the first screen, and a section shows alone with a link back. Security became **Sign-in** (Password, Two-factor sign-in, Passkeys, Desktop apps) and **Vault and keys** (Lock when idle, Remember unlock, Replace my keys, People who replaced their keys, now behind **Review**); **Offline and search** took Keep for offline and Search by meaning from Pages. A row is its name, one line of state and its control: the fuller explanation is in its form or dialog, or behind an info button beside the name where the control acts at once. A heading, "On this browser" or "On this computer", over a card replaces the pill on each row. The sidebar's Installed, Catalog and This server count their plugins once the vault is open, with a dot on Installed when a plugin needs attention; until each has a page of its own, the four Plugins entries show the Plugins page in the pane. Old links (`/settings#appearance`, `/settings#password`, `/settings/plugins`) still land. (#796)
+- Settings' sidebar has a **Search settings** box (#792). Typing replaces the sections with the settings found, each with its section under it: by name, by explanation ("passphrase" finds Remember unlock and Replace my keys) and by a few other words ("2fa" finds Two-factor sign-in). The sections are found too, the four Plugins entries by words such as "upload" for This server and "safe mode" for Build and test. Only settings this device shows are listed. The arrow keys move through the results and Enter opens one: its section opens with the row in view, marked for a moment, and the box clears. Escape, or the box's Clear button, brings the sections back. On a phone the box is at the top of the list of sections, and a result opens its section alone. (#PRNUM)
 
 ## 0.34.0 - 2026-11-29
 

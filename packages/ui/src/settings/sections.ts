@@ -17,13 +17,18 @@ import {
  * One setting: a row of Settings. `name` is the row's heading and
  * `explanation` the fuller text about it, which the row shows where the
  * person acts on it (its form, its dialog, or behind its info button).
- * Search reads both.
+ * Search reads both, and its `words`.
  */
 export type Setting = {
   /** Unique across Settings. `/settings/<section>#<id>` opens the row's form, if it has one. */
   id: string;
   name: string;
   explanation: string;
+  /**
+   * Other words a person might search for it by, which neither its name nor
+   * its explanation has, such as "2fa". Never shown.
+   */
+  words?: string;
   /**
    * Kept on this device only, not with the account. Such rows sit in a card
    * of their own, headed "On this browser" or "On this computer".
@@ -43,11 +48,13 @@ export type SectionGroup = (typeof SECTION_GROUPS)[number]['id'];
 /**
  * Every section of Settings, in the sidebar's order, with the rows it
  * holds, in the order it shows them. This is the one list of what Settings
- * has: the sidebar, each section's page and the old `/settings#…` links
- * all read it. A row some devices leave out is still listed here;
- * `useShownSettings` (`shown.ts`) leaves those out.
+ * has: the sidebar, its search, each section's page and the old
+ * `/settings#…` links all read it. A row some devices leave out is still
+ * listed here; `useShownSettings` (`shown.ts`) leaves those out.
  *
- * The Plugins sections hold no rows: each draws its own page.
+ * The Plugins sections hold no rows: each draws its own page. Search finds
+ * one by its title, its note and its `words`: other words a person might
+ * search for it by, which are never shown.
  */
 export const SETTINGS_SECTIONS = [
   {
@@ -56,6 +63,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/account',
     title: 'Account',
     note: 'How people see you, and your email',
+    words: 'profile',
     icon: User,
     rows: [
       {
@@ -63,12 +71,14 @@ export const SETTINGS_SECTIONS = [
         name: 'Name',
         explanation:
           'People see it when they share with you. Nobody else on this server can use the same name.',
+        words: 'username display',
       },
       {
         id: 'avatar',
         name: 'Avatar',
         explanation:
           'A picture, or your initial on a colour. Anyone with the picture’s link can see it.',
+        words: 'photo profile image',
       },
       {
         id: 'email',
@@ -84,6 +94,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/sign-in',
     title: 'Sign-in',
     note: 'How you sign in, and where you are signed in',
+    words: 'security login',
     icon: LogIn,
     rows: [
       {
@@ -97,18 +108,21 @@ export const SETTINGS_SECTIONS = [
         name: 'Two-factor sign-in',
         explanation:
           'A code from an authenticator app at every sign-in, with backup codes for when you lose your phone.',
+        words: '2fa mfa totp otp verification',
       },
       {
         id: 'passkeys',
         name: 'Passkeys',
         explanation:
           'Sign in with a fingerprint, face or security key, without the password or a code.',
+        words: 'webauthn biometric',
       },
       {
         id: 'desktop-apps',
         name: 'Desktop apps',
         explanation:
           'Computers signed in with the WikiStow desktop app. Signing one out here ends its session there.',
+        words: 'devices sessions',
       },
     ],
   },
@@ -118,12 +132,14 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/vault',
     title: 'Vault and keys',
     note: 'Locking your vault, and the keys that open it',
+    words: 'security encryption',
     icon: KeyRound,
     rows: [
       {
         id: 'lock-when-idle',
         name: 'Lock when idle',
         explanation: 'Locks the vault with nobody using WikiStow. Typing is saved first.',
+        words: 'timeout autolock inactive',
         here: true,
       },
       {
@@ -138,12 +154,14 @@ export const SETTINGS_SECTIONS = [
         name: 'Replace my keys',
         explanation:
           'If your keys may have leaked, make new ones. You choose a new passphrase and get a new recovery key.',
+        words: 'rotate compromised stolen',
       },
       {
         id: 'replaced-keys',
         name: 'People who replaced their keys',
         explanation:
           'This app followed them to their new keys. Check a new fingerprint with them, or say it wasn’t them.',
+        words: 'contacts verify',
       },
     ],
   },
@@ -153,6 +171,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/appearance',
     title: 'Appearance',
     note: 'How WikiStow looks',
+    words: 'theme look',
     icon: Palette,
     rows: [
       {
@@ -160,6 +179,7 @@ export const SETTINGS_SECTIONS = [
         name: 'Palette',
         explanation:
           'Light, Midnight slate, Warm charcoal or OLED black, or whichever your system uses. It follows your account, on every device.',
+        words: 'theme dark mode colours colors',
       },
       {
         id: 'plugin-themes',
@@ -175,6 +195,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/pages',
     title: 'Pages',
     note: 'Working with pages and folders',
+    words: 'notes documents',
     icon: FileText,
     rows: [
       {
@@ -182,12 +203,14 @@ export const SETTINGS_SECTIONS = [
         name: 'Ask before moving',
         explanation:
           'Dropping a page or folder opens Move to…, for you to press Move. Off, a drop moves it at once, with Undo.',
+        words: 'drag confirm',
         here: true,
       },
       {
         id: 'show-properties',
         name: 'Show properties',
         explanation: 'Starts a page’s properties open, not collapsed to one line.',
+        words: 'tags fields',
         here: true,
       },
       {
@@ -195,6 +218,7 @@ export const SETTINGS_SECTIONS = [
         name: 'Browser clipping',
         explanation:
           'Whether the WikiStow extension in your browser can save pages to this computer as drafts.',
+        words: 'web clipper',
         here: true,
       },
     ],
@@ -205,6 +229,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/offline',
     title: 'Offline and search',
     note: 'What this device keeps',
+    words: 'storage',
     icon: HardDrive,
     rows: [
       {
@@ -212,6 +237,7 @@ export const SETTINGS_SECTIONS = [
         name: 'Keep for offline',
         explanation:
           'Every page, or only the pages you open here. Pages stay readable on this device after someone removes your access, until the app is back online.',
+        words: 'download sync',
         here: true,
       },
       {
@@ -219,6 +245,7 @@ export const SETTINGS_SECTIONS = [
         name: 'Search by meaning',
         explanation:
           'Finds pages close in meaning to what you search for, below the pages with its words. It indexes your pages in the background on this device, and nothing you search for or write leaves it. Turning it off deletes that index.',
+        words: 'semantic',
         here: true,
       },
     ],
@@ -229,6 +256,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/ai',
     title: 'AI assistant',
     note: 'Set up by whoever runs the server',
+    words: 'chat',
     icon: Sparkles,
     rows: [
       {
@@ -236,6 +264,7 @@ export const SETTINGS_SECTIONS = [
         name: 'AI provider',
         explanation:
           'The AI provider this server sends the assistant’s conversations to, its model, a connection check, and where your messages go.',
+        words: 'llm',
       },
     ],
   },
@@ -245,6 +274,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/installed',
     title: 'Installed',
     note: 'The plugins you installed',
+    words: 'manage update remove uninstall page access shortcuts',
     icon: Puzzle,
     rows: [],
   },
@@ -254,6 +284,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/catalog',
     title: 'Catalog',
     note: 'Plugins from the public plugin catalog',
+    words: 'community browse find install add',
     icon: LayoutGrid,
     rows: [],
   },
@@ -263,6 +294,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/this-server',
     title: 'This server',
     note: 'Plugins that people on this server uploaded',
+    words: 'upload library shared',
     icon: Server,
     rows: [],
   },
@@ -272,6 +304,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/build-and-test',
     title: 'Build and test',
     note: 'For making plugins, and for when one misbehaves',
+    words: 'development folder workshop safe mode broken',
     icon: Hammer,
     rows: [],
   },
@@ -281,6 +314,7 @@ export const SETTINGS_SECTIONS = [
   to: string;
   title: string;
   note: string;
+  words: string;
   icon: LucideIcon;
   rows: readonly Setting[];
 }[];

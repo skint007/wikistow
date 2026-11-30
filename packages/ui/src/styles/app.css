@@ -541,3 +541,33 @@
     text-decoration-line: inherit;
   }
 }
+
+/* A setting that Settings' search just opened (settings/settings-search.tsx): its row is
+   marked for a moment, then fades back to the card. The first and last rows of a card
+   take its corners, which the card doesn't clip. The row's name holds the focus
+   meanwhile, for a screen reader and for Tab, and the mark stands in for its outline. */
+@layer components {
+  [data-setting][data-found] {
+    animation: setting-found 1.6s ease-out;
+  }
+  [data-setting][data-found]:first-child {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+  [data-setting][data-found]:last-child {
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+  }
+  [data-setting] h3[tabindex='-1'] {
+    outline: none;
+  }
+}
+@keyframes setting-found {
+  0%,
+  55% {
+    background-color: var(--primary-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}

@@ -7,14 +7,17 @@ import { catalogQuery, libraryQuery } from '../plugins/library';
 import { usePlugins } from '../plugins/runtime';
 import { useVault } from '../vault/store';
 import { SECTION_GROUPS, SETTINGS_SECTIONS, type SectionId } from './sections';
+import { SettingsSearch } from './settings-search';
 
 const LINK =
   'flex min-h-[34px] items-center gap-2.5 rounded-row px-2.5 py-1 text-[14.5px] font-semibold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong max-[899px]:min-h-11 aria-[current=page]:bg-primary-soft aria-[current=page]:font-bold aria-[current=page]:text-primary-ink aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';
 
 /**
- * Settings' sidebar: every section, under You, This app and Plugins, in a
- * card. The section shown is marked as the current page. On a phone the
- * list is a screen of its own (`routes/_app/settings/route.tsx`).
+ * Settings' sidebar: a search box (`SettingsSearch`), then every section,
+ * under You, This app and Plugins, in a card. The section shown is marked
+ * as the current page. Typing in the box replaces the sections with what
+ * it finds. On a phone the list is a screen of its own
+ * (`routes/_app/settings/route.tsx`).
  */
 export function SettingsNav({
   current,
@@ -36,27 +39,29 @@ export function SettingsNav({
       )}
     >
       <h1 className="px-2 text-[22px] leading-tight font-extrabold">Settings</h1>
-      {SECTION_GROUPS.map((group) => (
-        <SectionGroup key={group.id} title={group.title}>
-          {SETTINGS_SECTIONS.filter((section) => section.group === group.id).map((section) => (
-            <li key={section.id}>
-              <Link
-                to={section.to}
-                data-section={section.id}
-                aria-current={section.id === current ? 'page' : undefined}
-                className={LINK}
-              >
-                <section.icon className="size-4 shrink-0" strokeWidth={1.75} />
-                <span className="min-w-0 flex-1 truncate">{section.title}</span>
-                {section.id === 'installed' && <InstalledCount />}
-                {(section.id === 'catalog' || section.id === 'this-server') && (
-                  <LibraryCount of={section.id} />
-                )}
-              </Link>
-            </li>
-          ))}
-        </SectionGroup>
-      ))}
+      <SettingsSearch>
+        {SECTION_GROUPS.map((group) => (
+          <SectionGroup key={group.id} title={group.title}>
+            {SETTINGS_SECTIONS.filter((section) => section.group === group.id).map((section) => (
+              <li key={section.id}>
+                <Link
+                  to={section.to}
+                  data-section={section.id}
+                  aria-current={section.id === current ? 'page' : undefined}
+                  className={LINK}
+                >
+                  <section.icon className="size-4 shrink-0" strokeWidth={1.75} />
+                  <span className="min-w-0 flex-1 truncate">{section.title}</span>
+                  {section.id === 'installed' && <InstalledCount />}
+                  {(section.id === 'catalog' || section.id === 'this-server') && (
+                    <LibraryCount of={section.id} />
+                  )}
+                </Link>
+              </li>
+            ))}
+          </SectionGroup>
+        ))}
+      </SettingsSearch>
     </nav>
   );
 }

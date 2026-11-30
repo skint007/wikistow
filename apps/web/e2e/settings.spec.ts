@@ -222,7 +222,8 @@ test('links into Settings from before it had sections still land', async ({
     // Again from there: the same link, with the section already open.
     await nav.getByRole('link', { name: 'Pages' }).click();
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox').fill('>Change theme');
+    // The dialog's own box: Settings' sidebar has a search box too.
+    await page.getByRole('dialog').getByRole('combobox').fill('>Change theme');
     await page.getByRole('option', { name: /Change theme/ }).click();
     await expect(page).toHaveURL(/\/settings\/appearance$/);
     await expect(current).toContainText('Appearance');
@@ -384,6 +385,155 @@ test('on a phone the list of sections is a screen of its own', async ({
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(section(page, 'Account')).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toContainText('Account');
+  });
+});
+
+test('the sidebar’s search finds a setting and shows its row', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const nav = sidebar(page);
+  const box = nav.getByRole('combobox', { name: 'Search settings' });
+  const results = nav.getByRole('listbox', { name: 'Results' }).getByRole('option');
+  const row = (id: string) => page.locator(`[data-setting="${id}"]`);
+  await expect(section(page, 'Account')).toBeVisible();
+
+  await test.step('typing lists the settings found, each with its section, in place of the sections', async () => {
+    await expect(nav.getByRole('link')).toHaveCount(11);
+    await box.fill('pass');
+    await expect(results).toHaveText([
+      'PasswordSign-in',
+      'PasskeysSign-in',
+      'Remember unlockVault and keys',
+      'Replace my keysVault and keys',
+    ]);
+    await expect(nav.getByRole('link')).toHaveCount(0);
+    // A screen reader hears how many, and which one the keys are on.
+    await expect(nav.getByRole('status')).toHaveText('4 results');
+    await expect(results.first()).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'search');
+    // Only the explanations say "passphrase".
+    await box.fill('passphrase');
+    await expect(results).toHaveText([
+      'PasswordSign-in',
+      'Remember unlockVault and keys',
+      'Replace my keysVault and keys',
+    ]);
+  });
+
+  await test.step('the arrow keys and Enter open one: its section, with the row in view, marked', async () => {
+    // A short window, so the row has to be scrolled to.
+    await page.setViewportSize({ width: 1280, height: 330 });
+    await box.fill('pass');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(results.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(box).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/settings\/vault$/);
+    await expect(section(page, 'Vault and keys')).toBeVisible();
+    await expect(row('remember-unlock')).toHaveAttribute('data-found', '');
+    await expect(row('remember-unlock')).toBeInViewport({ ratio: 1 });
+    // Its name has the focus, and Tab goes on into the row: its info button, then its switch.
+    await expect(page.getByRole('heading', { name: 'Remember unlock' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'About Remember unlock' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('switch', { name: 'Remember unlock' })).toBeFocused();
+    // The box is clear, the sections are back, and the mark goes by itself.
+    await expect(box).toHaveValue('');
+    await expect(nav.locator('[aria-current="page"]')).toContainText('Vault and keys');
+    await expect(row('remember-unlock')).not.toHaveAttribute('data-found');
+    // The row stays in view once the router has settled.
+    await expect(row('remember-unlock')).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  await test.step('a click opens one too, and leaves its form closed', async () => {
+    await box.fill('email');
+    await results.filter({ hasText: 'Email' }).first().click();
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(row('email')).toHaveAttribute('data-found', '');
+    await expect(page.getByLabel('New email')).toHaveCount(0);
+    // A picture of the mark while it shows: it is an animation.
+    const dir = process.env['E2E_SHOTS'];
+    if (dir) await page.screenshot({ path: `${dir}/found.png` });
+  });
+
+  await test.step('a setting a browser doesn’t show is never found', async () => {
+    await box.fill('clipping');
+    await expect(results).toHaveCount(0);
+    await expect(nav.getByRole('status')).toHaveText('Nothing in Settings matches.');
+    await shot(page, 'search-nothing');
+    // Escape clears the box and brings the sections back.
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveValue('');
+    await expect(nav.getByRole('link')).toHaveCount(11);
+    await box.fill('clipping');
+    await nav.getByRole('button', { name: 'Clear search' }).click();
+    await expect(nav.getByRole('link')).toHaveCount(11);
+    await expect(box).toBeFocused();
+  });
+
+  await test.step('a Plugins entry is found by a word for it, and opens as its link does', async () => {
+    await box.fill('safe mode');
+    await expect(results).toHaveText(['Build and testPlugins']);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/settings\/plugins\?tab=library&section=build-and-test$/);
+    await expect(nav.getByRole('link', { name: 'Build and test' })).toBeFocused();
+    await expect(nav.locator('[aria-current="page"]')).toContainText('Build and test');
+  });
+
+  await test.step('on a phone the box is at the top of the list, and a result opens its section alone', async () => {
+    await page.setViewportSize({ width: 390, height: 600 });
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(box).toBeVisible();
+    const boxTop = (await box.boundingBox())!.y;
+    const firstLink = (await nav.getByRole('link').first().boundingBox())!.y;
+    expect(boxTop).toBeLessThan(firstLink);
+    await box.fill('pass');
+    await expect(results).toHaveCount(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await shot(page, 'phone-search');
+    await results.filter({ hasText: 'Replace my keys' }).click();
+    await expect(page).toHaveURL(/\/settings\/vault$/);
+    await expect(nav).toHaveCount(0);
+    await expect(row('replace-keys')).toHaveAttribute('data-found', '');
+    await expect(row('replace-keys')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('heading', { name: 'Replace my keys' })).toBeFocused();
+    // Back at the list, the box is empty.
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await expect(box).toHaveValue('');
+    await expect(nav.getByRole('link')).toHaveCount(11);
+  });
+
+  await test.step('and in a dark palette', async () => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await nav.getByRole('link', { name: 'Appearance' }).click();
+    await page.getByRole('button', { name: 'Midnight slate' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
+    await box.fill('key');
+    // What a name says comes first: two settings, and the section between them.
+    await expect(results).toHaveText([
+      'PasskeysSign-in',
+      'Vault and keysYou',
+      'Replace my keysVault and keys',
+    ]);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(results.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'search-dark');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/settings\/vault$/);
+    await expect(row('replace-keys')).toHaveAttribute('data-found', '');
+    const dir = process.env['E2E_SHOTS'];
+    if (dir) await page.screenshot({ path: `${dir}/found-dark.png` });
   });
 });
 
