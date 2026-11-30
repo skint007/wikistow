@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -24,35 +23,31 @@ export const Route = createFileRoute('/_app/settings/plugins')({
   validateSearch: z.object({
     tab: z.literal('library').optional().catch(undefined),
     plugin: z.string().max(40).optional().catch(undefined),
+    // Which of the sidebar's entries opened the Library tab, for its mark (`OLD_PLUGINS_PAGE`).
+    section: z.enum(['this-server', 'build-and-test']).optional().catch(undefined),
   }),
   component: PluginsPage,
 });
 
 /**
- * Plugins, a page of its own so Settings doesn't grow with them: the
- * install actions, the safe mode shortcut, then the Installed and Library
- * tabs, searched by name and description.
+ * The Plugins page from before Settings had sections, shown in Settings'
+ * pane until each Plugins section has a page of its own (#793 to #795):
+ * the install actions, the safe mode shortcut, then the Installed and
+ * Library tabs, searched by name and description. The sidebar's four
+ * Plugins entries lead here (`OLD_PLUGINS_PAGE`), as the links from before do.
  */
 function PluginsPage() {
-  const { tab = 'installed' } = Route.useSearch();
+  const { tab = 'installed', section } = Route.useSearch();
   const { safeMode } = usePlugins();
   const [query, setQuery] = useState('');
   const view: PluginsView = { tab, query };
   const tabClass =
     'rounded-row px-3 py-1.5 text-sm font-bold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong aria-[current=page]:bg-primary-soft aria-[current=page]:text-primary-ink aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';
   return (
-    <div data-region="settings" className="h-full overflow-y-auto">
-      <div className="mx-auto grid max-w-4xl content-start gap-3.5 pb-10">
-        <Link
-          to="/settings"
-          hash="plugins"
-          className="flex items-center gap-1.5 justify-self-start rounded-row px-1.5 py-1 text-sm font-bold text-subtle-foreground hover:tint active:tint-strong"
-        >
-          <ArrowLeft className="size-4" strokeWidth={1.75} />
-          Back to Settings
-        </Link>
+    <div>
+      <div className="grid max-w-4xl content-start gap-3.5 pb-10">
         <div className="flex flex-wrap items-center gap-2 px-1.5">
-          <h1 className="flex-1 text-[32px] leading-tight font-extrabold">Plugins</h1>
+          <h2 className="flex-1 text-[28px] leading-tight font-extrabold">Plugins</h2>
           <InstallFromFolder />
           {!safeMode && (
             <Button size="sm" variant="outline" asChild>
@@ -75,7 +70,8 @@ function PluginsPage() {
                 <Link
                   key={label}
                   to="/settings/plugins"
-                  search={{ tab: value }}
+                  // The Library tab keeps which sidebar entry opened it.
+                  search={value === 'library' ? { tab: value, section } : {}}
                   // Installed is active only on the page without a tab.
                   activeOptions={{ exact: true }}
                   className={tabClass}

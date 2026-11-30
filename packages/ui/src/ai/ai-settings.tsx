@@ -47,19 +47,25 @@ export function AiSettings() {
 
   if (error)
     return (
-      <SettingRow name="AI assistant" state={<FormMessage>{errorMessage(error)}</FormMessage>} />
+      <SettingRow
+        id="ai-provider"
+        name="AI assistant"
+        state={<FormMessage>{errorMessage(error)}</FormMessage>}
+      />
     );
   if (!data) return null;
   if (!data.enabled) {
     return (
       <SettingRow
+        id="ai-provider"
         name="Not set up"
-        state="AI isn’t set up on this server, so there’s no assistant. The person who runs the server can connect an AI provider."
+        state="There’s no assistant until the person who runs this server connects an AI provider"
       />
     );
   }
   return (
     <SettingRow
+      id="ai-provider"
       name={STYLE_LABELS[data.style]}
       state={
         <>

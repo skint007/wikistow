@@ -56,6 +56,7 @@ test('starts offline, unlocks and reads what it kept', async ({
   await expect(first.window.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
   // The desktop keeps every page: Settings counts it once the keeper ran.
   await first.window.getByRole('link', { name: 'Settings' }).click();
+  await first.window.getByRole('link', { name: 'Offline and search' }).click();
   await expect(first.window.getByText(/^1 page, /)).toBeVisible({ timeout: 30_000 });
   // Search by meaning is on by default with a keyring (ADR 0016, decision
   // 5): the page is embedded in the background, and the vectors kept,

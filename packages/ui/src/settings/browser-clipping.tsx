@@ -5,7 +5,7 @@ import { FormMessage } from '@/components/layout/auth-card';
 import { Switch } from '@/components/ui/switch';
 import { errorMessage } from '../errors';
 import { useVault } from '../vault/store';
-import { SettingRow, THIS_DEVICE } from './rows';
+import { SettingRow } from './rows';
 
 const BROWSER_NAMES: Record<ClipBrowser, string> = {
   chrome: 'Chrome',
@@ -66,8 +66,7 @@ export function BrowserClipping({ desktop }: { desktop: DesktopBridge }) {
   });
   return (
     <SettingRow
-      name="Browser clipping"
-      scope={THIS_DEVICE}
+      id="browser-clipping"
       state={clippingState(data)}
       action={
         <Switch

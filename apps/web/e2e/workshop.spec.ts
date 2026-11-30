@@ -168,7 +168,10 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   expect(published).toEqual(expect.arrayContaining(['icon.png', 'source/public/icon.png']));
 
   await page.getByRole('link', { name: 'See it in the library' }).click();
-  await page.getByRole('link', { name: 'Installed' }).click();
+  await page
+    .getByRole('navigation', { name: 'Plugins' })
+    .getByRole('link', { name: 'Installed' })
+    .click();
   await expect(
     page
       .getByRole('list', { name: 'Installed plugins' })

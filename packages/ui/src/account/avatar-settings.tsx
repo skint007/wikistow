@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { api, meQuery } from '../api';
 import { errorMessage } from '../errors';
-import { SettingRow } from '../settings/rows';
+import { SettingRow, useKeptInSettings } from '../settings/rows';
+import { settingOf } from '../settings/sections';
 import { PLAIN } from '../vault/store';
 
 const ACCEPT = '.jpg,.jpeg,.png,.gif,.svg,image/jpeg,image/png,image/gif,image/svg+xml';
@@ -73,6 +74,8 @@ type Status =
   | { kind: 'done'; text: string }
   | { kind: 'failed'; text: string };
 
+const IDLE: Status = { kind: 'idle' };
+
 /**
  * Choose, preview, upload, replace or remove the account's avatar, as a
  * Settings row. A chosen image shows in place until it is saved or dropped.
@@ -85,7 +88,9 @@ export function AvatarSettings() {
   const [preview, setPreview] = useState<string | undefined>(undefined);
   // Whether the chosen file decoded; it can't be saved before.
   const [drawable, setDrawable] = useState(false);
-  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  // Kept while Settings is open: an upload goes on while another section
+  // shows, and the row drawn on the way back must still be busy with it.
+  const [status, setStatus] = useKeptInSettings<Status>('avatar-status', IDLE);
 
   // The chosen file as a local address for its preview, released when it
   // goes. A file this browser can't draw is dropped: saved, it would only
@@ -188,12 +193,16 @@ export function AvatarSettings() {
           className="size-10 text-sm"
         />
       }
-      name="Avatar"
+      id="avatar"
       state={
         chosen
-          ? `Previewing ${chosen.name}. Save it to use it everywhere.`
-          : `JPEG, PNG, GIF or SVG, up to ${LIMIT_MB} MB. Anyone with its link can see it.`
+          ? // Said here, where the person is about to save it, not only behind the info button.
+            `Previewing ${chosen.name}. Save it to use it everywhere: anyone with its link can see it.`
+          : me.account.avatar
+            ? 'Your picture'
+            : 'Your initial on a colour'
       }
+      info={`${settingOf('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT_MB} MB.`}
       action={
         <>
           <input

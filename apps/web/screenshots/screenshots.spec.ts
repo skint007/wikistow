@@ -51,7 +51,7 @@ test('capture the sign-in, admin, and settings pages in every palette', async ({
   await shoot('admin-accounts');
   await bothPalettes(page)('admin-accounts');
 
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   for (const [palette, label] of PALETTES) {
     await page.getByRole('button', { name: label }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', palette);
@@ -112,8 +112,11 @@ test('capture the vault: a page published, its draft, history, palettes, and the
   // Settings is reached inside the app: a reload would lock the vault.
   for (const [palette, label] of PALETTES) {
     await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('link', { name: 'Appearance' }).click();
     await page.getByRole('button', { name: label }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', palette);
+    // Back past Appearance, then Settings.
+    await page.goBack();
     await page.goBack();
     await expect(page.getByRole('heading', { name: 'Network notes', level: 1 })).toBeVisible();
     await shoot(`vault-published-${palette}`);
@@ -128,8 +131,10 @@ test('capture the vault: a page published, its draft, history, palettes, and the
 /** Switch palettes from inside the app: a reload would lock the vault. */
 async function usePalette(page: Page, [value, label]: (typeof PALETTES)[number]) {
   await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('link', { name: 'Appearance' }).click();
   await page.getByRole('button', { name: label }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', value);
+  await page.goBack();
   await page.goBack();
 }
 

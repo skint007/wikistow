@@ -50,6 +50,9 @@ export function createAppRouter({ history }: { history: RouterHistory }) {
     context: { queryClient, plugins },
     defaultPreload: 'intent',
     scrollRestoration: true,
+    // Settings' pane scrolls by itself on a computer, and each section starts at its top:
+    // without this the router carries a scrolling box's place over to the next page.
+    scrollToTopSelectors: ['[data-settings-pane]'],
   });
   // Plugins are told where the person is from here, whatever the app draws there.
   router.subscribe('onResolved', () => plugins.location.routed(locationOf(router)));

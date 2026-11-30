@@ -109,7 +109,7 @@ test('a sign-out that gets a 404 offers to sign out on this computer, which forg
   expect(await exists(join(profile, 'trust-marks'))).toBe(false);
   // The server wasn't asked again: its session is still there.
   expect(await signOutsSent()).toBe(1);
-  await page.goto('/settings');
+  await page.goto('/settings/sign-in');
   await expect(page.getByRole('heading', { name: 'Desktop apps' })).toHaveAccessibleDescription(
     '1 signed in',
   );

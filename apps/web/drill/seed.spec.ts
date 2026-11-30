@@ -244,7 +244,7 @@ test('seed a fresh installation for the restore drill', ({ page, freshPage }) =>
       const page = await freshPage();
       await signInAs(page, reader);
       // Settings isn't behind the vault.
-      await page.goto('/settings');
+      await page.goto('/settings/sign-in');
       await page.getByRole('button', { name: 'Manage two-factor sign-in' }).click();
       await page.getByLabel('Password', { exact: true }).fill(reader.password);
       await page.getByRole('button', { name: 'Set up two-factor' }).click();

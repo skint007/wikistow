@@ -145,7 +145,8 @@ test('a library plugin runs in the browser until it leaves the library', async (
   await page.goto('/settings?safe-mode');
   const banner = page.locator('[data-region="safe-mode"]');
   await expect(banner).toContainText('plugins are off');
-  await expect(page).toHaveURL(/\/settings$/);
+  // On a computer Settings opens on Account, without the safe mode mark in the address.
+  await expect(page).toHaveURL(/\/settings\/account$/);
   await expect(page.locator('link[data-plugin]')).toHaveCount(0);
   await banner.getByRole('button', { name: 'Turn plugins back on' }).click();
   await expect(banner).toHaveCount(0);

@@ -11,7 +11,7 @@ import {
 } from '@wikistow/plugin-sdk';
 import { fencePart } from '@wikistow/plugin-sdk/manifest';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Badge } from '@/components/ui/badge';
@@ -28,7 +28,7 @@ import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
 import { desktop } from '../desktop';
 import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
-import { ScopePill, SettingRow, THIS_DEVICE } from '../settings/rows';
+import { ScopePill, THIS_DEVICE } from '../settings/rows';
 import { useVault } from '../vault/store';
 import { LIBRARY_KEY, readUpload, uploadAndInstall, type PluginUpload } from './library';
 import { ChooseFolder } from './choose-folder';
@@ -96,53 +96,6 @@ export function SafeModeNotice() {
         Turn plugins back on
       </Button>
     </div>
-  );
-}
-
-/**
- * Settings' one Plugins row: how many are installed and on, any that need
- * attention in the destructive colour, safe mode, and Manage plugins.
- */
-export function PluginsSummary() {
-  const { listed, safeMode, plugins, unavailable } = usePlugins();
-  const vault = useVault();
-  // Library plugins are known only while the vault is open, in the desktop app too.
-  const known = listed && vault.status === 'unlocked';
-  // One that couldn't load is installed too, and needs attention.
-  const installed = new Set([
-    ...plugins.map(({ plugin }) => plugin.manifest.id),
-    ...Object.keys(unavailable),
-  ]).size;
-  const on = plugins.filter(({ plugin }) => plugin.enabled).length;
-  const troubled = new Set([
-    ...plugins.filter(({ problem }) => problem).map(({ plugin }) => plugin.manifest.id),
-    ...Object.keys(unavailable),
-  ]).size;
-  return (
-    <SettingRow
-      name="Your plugins"
-      state={
-        <>
-          {!known
-            ? 'Unlock your vault to see your plugins.'
-            : installed === 0
-              ? 'No plugins yet'
-              : `${installed} installed · ${on} on`}
-          {troubled > 0 && (
-            <span className="text-destructive">
-              {' · '}
-              {troubled === 1 ? '1 needs attention' : `${troubled} need attention`}
-            </span>
-          )}
-          {safeMode && <span className="block">Safe mode: plugins are off.</span>}
-        </>
-      }
-      action={
-        <Button size="sm" variant="outline" asChild>
-          <Link to="/settings/plugins">Manage plugins</Link>
-        </Button>
-      }
-    />
   );
 }
 
@@ -791,7 +744,8 @@ export function PluginRow({
     setSettingsOpen(true);
     row.current?.scrollIntoView({ block: 'start' });
     // Done with, so the Installed tab shows as current, and asking again opens them again.
-    void navigate({ to: '/settings/plugins', search: {}, replace: true });
+    // Without the scroll to the top a new address brings: the row was just scrolled to.
+    void navigate({ to: '/settings/plugins', search: {}, replace: true, resetScroll: false });
   }, [asked]);
   return (
     <li

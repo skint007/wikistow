@@ -36,7 +36,7 @@ test('signs in through the browser and opens the vault in the app', async ({
   );
   expect(csp).toContain("connect-src 'self'");
   await window.evaluate(() => {
-    location.assign('/settings');
+    location.assign('/settings/sign-in');
   });
   await expect(window.getByRole('heading', { name: 'Desktop apps' })).toBeVisible();
   await window.reload();

@@ -51,9 +51,12 @@ async function runCommand(window: Page, title: string) {
 // In the app, never by loading an address: that would lock the vault.
 const toPlugins = async (window: Page) => {
   await window.getByRole('link', { name: 'Settings' }).first().click();
-  await window.getByRole('link', { name: 'Manage plugins' }).click();
+  await window
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('link', { name: 'Installed' })
+    .click();
 };
-/** Back from the Plugins page, past Settings. */
+/** Back from Settings' Installed, past Settings. */
 const leavePlugins = async (window: Page) => {
   await window.goBack();
   await window.goBack();

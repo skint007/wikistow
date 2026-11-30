@@ -91,7 +91,7 @@ export function SignOutHere({ signOutHere }: { signOutHere: () => Promise<void> 
       <p className="text-xs text-muted-foreground">
         Forgets your session, remembered unlock and this server here, so you can sign in to another.
         Your pages stay on the server, and so does the session until it expires, or you sign it out
-        in a browser under Settings → Desktop apps.
+        in a browser under Settings → Sign-in → Desktop apps.
       </p>
     </div>
   );

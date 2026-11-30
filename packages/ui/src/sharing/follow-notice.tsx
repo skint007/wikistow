@@ -5,7 +5,7 @@ import {
   type FollowedEntry,
   type IdentityId,
 } from '@wikistow/client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
@@ -21,9 +21,9 @@ import {
 } from '@/components/ui/dialog';
 import { useSpaceNames } from '../agents/pick-form';
 import { refreshAccess } from '../data/queries';
-import { PLAIN } from '../vault/store';
+import { PLAIN, useVault } from '../vault/store';
 import { describePerson } from './people';
-import { SettingRow } from '../settings/rows';
+import { Explanation, FormRow } from '../settings/rows';
 import { ErrorLine, useAction } from './use-action';
 
 // The follow someone asked to see again, from where that person appears.
@@ -373,31 +373,59 @@ function DeclinedWarnings({
 }
 
 /**
- * Settings → Security: the people this app followed to a new key that
- * nobody has confirmed or declined yet, each with their details again (both
+ * The people this app followed to a new key that nobody has confirmed or
+ * declined yet. None while the vault is locked.
+ */
+export function useUncheckedFollows(): readonly FollowedEntry[] {
+  const vault = useVault();
+  const ctx = vault.status === 'unlocked' ? vault.ctx : null;
+  const { data } = useQuery(
+    ctx ? followsQuery(ctx) : { queryKey: [PLAIN, 'follows', 'locked'], queryFn: skipToken },
+  );
+  return (ctx && data) || NO_FOLLOWS;
+}
+const NO_FOLLOWS: readonly FollowedEntry[] = [];
+
+/**
+ * Settings → Vault and keys: the people this app followed to a new key that
+ * nobody has confirmed or declined yet (`useUncheckedFollows`; none, and
+ * there is no row). Review lists them, each with their details again (both
  * keys, and **Not them?**). The contact's details, wherever they share.
  */
-export function ReplacedKeysRow({ ctx }: { ctx: ClientContext }) {
-  const { data: follows } = useQuery(followsQuery(ctx));
-  if (!follows || follows.length === 0) return null;
+export function ReplacedKeysRow() {
+  const vault = useVault();
+  const follows = useUncheckedFollows();
+  if (vault.status !== 'unlocked' || follows.length === 0) return null;
+  const { ctx } = vault;
   return (
-    <SettingRow
-      name="People who replaced their keys"
-      state="This app followed them to their new keys. Check a new fingerprint with them, or say it wasn’t them."
+    <FormRow
+      id="replaced-keys"
+      label="Review"
+      close="Close"
+      // Looking is the device's own; what a decline sends says so itself.
+      offline
+      state={
+        follows.length === 1
+          ? '1 new fingerprint to check'
+          : `${follows.length} new fingerprints to check`
+      }
     >
-      <ul className="grid gap-2" aria-label="People who replaced their keys">
-        {follows.map((entry) => {
-          const id = entry.from.identity.id;
-          return (
-            <li key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <Name>{describePerson(ctx, id, null).name}</Name>
-              <Button size="xs" variant="outline" onClick={() => showFollow(id)}>
-                Details
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-    </SettingRow>
+      <div className="grid gap-3">
+        <Explanation of="replaced-keys" />
+        <ul className="grid gap-2" aria-label="People who replaced their keys">
+          {follows.map((entry) => {
+            const id = entry.from.identity.id;
+            return (
+              <li key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <Name>{describePerson(ctx, id, null).name}</Name>
+                <Button size="xs" variant="outline" onClick={() => showFollow(id)}>
+                  Details
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </FormRow>
   );
 }

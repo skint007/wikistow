@@ -38,7 +38,7 @@ test('Replace my keys makes a new vault, and the other device asks whether it wa
   await expect(sameBrowser.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
 
   await test.step('Settings replaces the keys, with a recovery key to save', async () => {
-    await page.goto('/settings#security');
+    await page.goto('/settings/vault');
     await page.getByRole('button', { name: 'Start replace my keys' }).click();
     const dialog = page.getByRole('dialog', { name: 'Replace my keys' });
     await expect(dialog.getByText('You have no agents to keep.')).toBeVisible();
@@ -157,7 +157,7 @@ test('A page load in the middle of Replace my keys asks only for the new passphr
  * panel says they are replaced.
  */
 async function replaceKeys(page: Page, { wait = true }: { wait?: boolean } = {}) {
-  await page.goto('/settings#security');
+  await page.goto('/settings/vault');
   await page.getByRole('button', { name: 'Start replace my keys' }).click();
   await choosePassphrase(page, NEW_PASSPHRASE);
   await page.getByRole('button', { name: 'Make new keys' }).click();

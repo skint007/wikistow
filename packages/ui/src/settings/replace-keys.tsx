@@ -1,4 +1,4 @@
-// Settings → Security → Replace my keys (protocol section 4.6, #327), in a
+// Settings → Vault and keys → Replace my keys (protocol section 4.6, #327), in a
 // dialog of its own that only its close button closes (#771): new
 // identity keys at the next key version, a new vault, passphrase and
 // recovery key, and the agents the person ticks kept at the new key; then
@@ -15,6 +15,7 @@ import {
 import { ApiError } from '@wikistow/client/api';
 import { accountRoutes, vaultRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
@@ -37,7 +38,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useNeedsConnection } from '../shell/availability';
-import { SettingRow, useOpenedRow } from './rows';
+import { SettingRow } from './rows';
 import { ownedQuery, SpacesAfterRotation, SpacesBeforeRotation } from './rotated-spaces';
 import { finishingQuery, leftToFinish } from '../sharing/finish-rotation';
 
@@ -95,10 +96,23 @@ let preparing = 0;
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
+/**
+ * Whether Settings has the Replace my keys row: where the server lets
+ * people replace their keys, or the person already did. Off on the server,
+ * someone who replaced their keys still finishes and copies what the
+ * rotation left; nobody can start a new one.
+ */
+export function useReplaceKeysShown() {
+  const { data: installation } = useQuery(installationQuery);
+  const { data: me } = useQuery(meQuery);
+  return !!installation?.identityRotation || (me?.identity?.keyVersion ?? 1) > 1;
+}
+
 export function ReplaceKeys() {
   const { data: installation } = useQuery(installationQuery);
   const vault = useVault();
   const { data: me } = useQuery(meQuery);
+  const listed = useReplaceKeysShown();
   // Past key version 1, the person replaced their keys: from the server's
   // answer, so it shows while locked too.
   const retired = (me?.identity?.keyVersion ?? 1) > 1;
@@ -108,12 +122,10 @@ export function ReplaceKeys() {
   const { data: finishing } = useQuery({ ...finishingQuery(unlockedCtx), enabled: checking });
   // Spaces owned with others wait for another owner to add the person again.
   const { data: owned } = useQuery({ ...ownedQuery(unlockedCtx), enabled: checking });
-  // Off on the server, someone who replaced their keys still finishes and
-  // copies what the rotation left; nobody can start a new one.
   const canRotate = !!installation?.identityRotation;
   const needs = useNeedsConnection();
   const [shown, setShown] = useState(false);
-  if (!canRotate && !retired) return null;
+  if (!listed) return null;
   const landed = landedFor !== null && landedFor === me?.account.id;
   const finishedSharing =
     leftToFinish(finishing) === 0 &&
@@ -126,10 +138,10 @@ export function ReplaceKeys() {
         ? 'Your keys were replaced, and your shared folders use the new ones.'
         : retired
           ? 'Your keys were replaced. Moving what you share to the new keys isn’t finished: until it is, people you share with use your earlier keys.'
-          : 'If your keys may have leaked, make new ones. You choose a new passphrase and get a new recovery key.';
+          : 'For when your keys may have leaked';
   return (
     <SettingRow
-      name="Replace my keys"
+      id="replace-keys"
       state={state}
       action={
         <Button
@@ -143,36 +155,38 @@ export function ReplaceKeys() {
           Start
         </Button>
       }
-    >
-      <Dialog open={shown} onOpenChange={setShown}>
-        {/* Many steps, and a recovery key to save: only its close button closes it. */}
-        <DialogContent
-          dialogClassName="sm:max-w-2xl"
-          className="grid gap-4"
-          closesOnBackdrop={false}
-          closesOnEscape={false}
-        >
-          <DialogHeader>
-            <DialogTitle>Replace my keys</DialogTitle>
-            <DialogDescription>
-              For when your keys may have leaked: new keys, a new passphrase and a new recovery key.
-            </DialogDescription>
-          </DialogHeader>
-          {vault.status === 'unlocked' ? (
-            <ReplaceKeysFlow
-              ctx={vault.ctx}
-              vault={vault.vault}
-              canRotate={canRotate}
-              onClose={() => setShown(false)}
-            />
-          ) : (
-            <p className="text-sm">
-              Unlock your vault first. If you lost your passphrase, use your recovery key.
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
-    </SettingRow>
+      dialog={
+        <Dialog open={shown} onOpenChange={setShown}>
+          {/* Many steps, and a recovery key to save: only its close button closes it. */}
+          <DialogContent
+            dialogClassName="sm:max-w-2xl"
+            className="grid gap-4"
+            closesOnBackdrop={false}
+            closesOnEscape={false}
+          >
+            <DialogHeader>
+              <DialogTitle>Replace my keys</DialogTitle>
+              <DialogDescription>
+                For when your keys may have leaked: new keys, a new passphrase and a new recovery
+                key.
+              </DialogDescription>
+            </DialogHeader>
+            {vault.status === 'unlocked' ? (
+              <ReplaceKeysFlow
+                ctx={vault.ctx}
+                vault={vault.vault}
+                canRotate={canRotate}
+                onClose={() => setShown(false)}
+              />
+            ) : (
+              <p className="text-sm">
+                Unlock your vault first. If you lost your passphrase, use your recovery key.
+              </p>
+            )}
+          </DialogContent>
+        </Dialog>
+      }
+    />
   );
 }
 
@@ -714,7 +728,7 @@ const NOT_OPENED =
   'Your keys are replaced, and your new recovery key works, but this tab couldn’t open the new vault. Lock your vault, and unlock it with your new passphrase.';
 
 function Replaced({ password, onClose }: { password: boolean; onClose: () => void }) {
-  const { setOpen } = useOpenedRow();
+  const navigate = useNavigate();
   return (
     <div className="grid gap-3 text-sm" role="status">
       <p className="font-bold">Your keys are replaced.</p>
@@ -728,7 +742,8 @@ function Replaced({ password, onClose }: { password: boolean; onClose: () => voi
           className="justify-self-start"
           onClick={() => {
             onClose();
-            setOpen('password');
+            // Password is under Sign-in: there, the link opens its form.
+            void navigate({ to: '/settings/sign-in', hash: 'password' });
           }}
         >
           Change your password now

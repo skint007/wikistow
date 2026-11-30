@@ -20,6 +20,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppVaultRouteImport } from './routes/_app/_vault'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppDesktopSignInRouteImport } from './routes/_app/desktop-sign-in'
+import { Route as AppSettingsRouteRouteImport } from './routes/_app/settings/route'
 import { Route as AppWhatsNewRouteImport } from './routes/_app/whats-new'
 import { Route as AppVaultIndexRouteImport } from './routes/_app/_vault/index'
 import { Route as AppVaultCommentsRouteImport } from './routes/_app/_vault/comments'
@@ -30,7 +31,18 @@ import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminInvitationsRouteImport } from './routes/_app/admin/invitations'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
+import { Route as AppSettingsAccountRouteImport } from './routes/_app/settings/account'
+import { Route as AppSettingsAiRouteImport } from './routes/_app/settings/ai'
+import { Route as AppSettingsAppearanceRouteImport } from './routes/_app/settings/appearance'
+import { Route as AppSettingsBuildAndTestRouteImport } from './routes/_app/settings/build-and-test'
+import { Route as AppSettingsCatalogRouteImport } from './routes/_app/settings/catalog'
+import { Route as AppSettingsInstalledRouteImport } from './routes/_app/settings/installed'
+import { Route as AppSettingsOfflineRouteImport } from './routes/_app/settings/offline'
+import { Route as AppSettingsPagesRouteImport } from './routes/_app/settings/pages'
 import { Route as AppSettingsPluginsRouteImport } from './routes/_app/settings/plugins'
+import { Route as AppSettingsSignInRouteImport } from './routes/_app/settings/sign-in'
+import { Route as AppSettingsThisServerRouteImport } from './routes/_app/settings/this-server'
+import { Route as AppSettingsVaultRouteImport } from './routes/_app/settings/vault'
 import { Route as AppVaultRecoverRouteImport } from './routes/_app/vault/recover'
 import { Route as AppVaultSetupRouteImport } from './routes/_app/vault/setup'
 import { Route as AppVaultUnlockRouteImport } from './routes/_app/vault/unlock'
@@ -98,6 +110,11 @@ const AppDesktopSignInRoute = AppDesktopSignInRouteImport.update({
   path: '/desktop-sign-in',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsRouteRoute = AppSettingsRouteRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppWhatsNewRoute = AppWhatsNewRouteImport.update({
   id: '/whats-new',
   path: '/whats-new',
@@ -144,14 +161,69 @@ const AppAdminSettingsRoute = AppAdminSettingsRouteImport.update({
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
-  id: '/settings/',
-  path: '/settings/',
-  getParentRoute: () => AppRoute,
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsAccountRoute = AppSettingsAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsAiRoute = AppSettingsAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsAppearanceRoute = AppSettingsAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsBuildAndTestRoute = AppSettingsBuildAndTestRouteImport.update({
+  id: '/build-and-test',
+  path: '/build-and-test',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsCatalogRoute = AppSettingsCatalogRouteImport.update({
+  id: '/catalog',
+  path: '/catalog',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsInstalledRoute = AppSettingsInstalledRouteImport.update({
+  id: '/installed',
+  path: '/installed',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsOfflineRoute = AppSettingsOfflineRouteImport.update({
+  id: '/offline',
+  path: '/offline',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsPagesRoute = AppSettingsPagesRouteImport.update({
+  id: '/pages',
+  path: '/pages',
+  getParentRoute: () => AppSettingsRouteRoute,
 } as any)
 const AppSettingsPluginsRoute = AppSettingsPluginsRouteImport.update({
-  id: '/settings/plugins',
-  path: '/settings/plugins',
-  getParentRoute: () => AppRoute,
+  id: '/plugins',
+  path: '/plugins',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsSignInRoute = AppSettingsSignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsThisServerRoute = AppSettingsThisServerRouteImport.update({
+  id: '/this-server',
+  path: '/this-server',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsVaultRoute = AppSettingsVaultRouteImport.update({
+  id: '/vault',
+  path: '/vault',
+  getParentRoute: () => AppSettingsRouteRoute,
 } as any)
 const AppVaultRecoverRoute = AppVaultRecoverRouteImport.update({
   id: '/vault/recover',
@@ -232,6 +304,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/settings': typeof AppSettingsRouteRouteWithChildren
   '/admin': typeof AppAdminRouteWithChildren
   '/desktop-sign-in': typeof AppDesktopSignInRoute
   '/whats-new': typeof AppWhatsNewRoute
@@ -241,7 +314,18 @@ export interface FileRoutesByFullPath {
   '/workshop': typeof AppVaultWorkshopRoute
   '/admin/invitations': typeof AppAdminInvitationsRoute
   '/admin/settings': typeof AppAdminSettingsRoute
+  '/settings/account': typeof AppSettingsAccountRoute
+  '/settings/ai': typeof AppSettingsAiRoute
+  '/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/settings/build-and-test': typeof AppSettingsBuildAndTestRoute
+  '/settings/catalog': typeof AppSettingsCatalogRoute
+  '/settings/installed': typeof AppSettingsInstalledRoute
+  '/settings/offline': typeof AppSettingsOfflineRoute
+  '/settings/pages': typeof AppSettingsPagesRoute
   '/settings/plugins': typeof AppSettingsPluginsRoute
+  '/settings/sign-in': typeof AppSettingsSignInRoute
+  '/settings/this-server': typeof AppSettingsThisServerRoute
+  '/settings/vault': typeof AppSettingsVaultRoute
   '/vault/recover': typeof AppVaultRecoverRoute
   '/vault/setup': typeof AppVaultSetupRoute
   '/vault/unlock': typeof AppVaultUnlockRoute
@@ -275,7 +359,18 @@ export interface FileRoutesByTo {
   '/workshop': typeof AppVaultWorkshopRoute
   '/admin/invitations': typeof AppAdminInvitationsRoute
   '/admin/settings': typeof AppAdminSettingsRoute
+  '/settings/account': typeof AppSettingsAccountRoute
+  '/settings/ai': typeof AppSettingsAiRoute
+  '/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/settings/build-and-test': typeof AppSettingsBuildAndTestRoute
+  '/settings/catalog': typeof AppSettingsCatalogRoute
+  '/settings/installed': typeof AppSettingsInstalledRoute
+  '/settings/offline': typeof AppSettingsOfflineRoute
+  '/settings/pages': typeof AppSettingsPagesRoute
   '/settings/plugins': typeof AppSettingsPluginsRoute
+  '/settings/sign-in': typeof AppSettingsSignInRoute
+  '/settings/this-server': typeof AppSettingsThisServerRoute
+  '/settings/vault': typeof AppSettingsVaultRoute
   '/vault/recover': typeof AppVaultRecoverRoute
   '/vault/setup': typeof AppVaultSetupRoute
   '/vault/unlock': typeof AppVaultUnlockRoute
@@ -301,6 +396,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/_app/settings': typeof AppSettingsRouteRouteWithChildren
   '/_app/_vault': typeof AppVaultRouteWithChildren
   '/_app/admin': typeof AppAdminRouteWithChildren
   '/_app/desktop-sign-in': typeof AppDesktopSignInRoute
@@ -311,7 +407,18 @@ export interface FileRoutesById {
   '/_app/_vault/workshop': typeof AppVaultWorkshopRoute
   '/_app/admin/invitations': typeof AppAdminInvitationsRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
+  '/_app/settings/account': typeof AppSettingsAccountRoute
+  '/_app/settings/ai': typeof AppSettingsAiRoute
+  '/_app/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/_app/settings/build-and-test': typeof AppSettingsBuildAndTestRoute
+  '/_app/settings/catalog': typeof AppSettingsCatalogRoute
+  '/_app/settings/installed': typeof AppSettingsInstalledRoute
+  '/_app/settings/offline': typeof AppSettingsOfflineRoute
+  '/_app/settings/pages': typeof AppSettingsPagesRoute
   '/_app/settings/plugins': typeof AppSettingsPluginsRoute
+  '/_app/settings/sign-in': typeof AppSettingsSignInRoute
+  '/_app/settings/this-server': typeof AppSettingsThisServerRoute
+  '/_app/settings/vault': typeof AppSettingsVaultRoute
   '/_app/vault/recover': typeof AppVaultRecoverRoute
   '/_app/vault/setup': typeof AppVaultSetupRoute
   '/_app/vault/unlock': typeof AppVaultUnlockRoute
@@ -340,6 +447,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/sign-in'
+    | '/settings'
     | '/admin'
     | '/desktop-sign-in'
     | '/whats-new'
@@ -349,7 +457,18 @@ export interface FileRouteTypes {
     | '/workshop'
     | '/admin/invitations'
     | '/admin/settings'
+    | '/settings/account'
+    | '/settings/ai'
+    | '/settings/appearance'
+    | '/settings/build-and-test'
+    | '/settings/catalog'
+    | '/settings/installed'
+    | '/settings/offline'
+    | '/settings/pages'
     | '/settings/plugins'
+    | '/settings/sign-in'
+    | '/settings/this-server'
+    | '/settings/vault'
     | '/vault/recover'
     | '/vault/setup'
     | '/vault/unlock'
@@ -383,7 +502,18 @@ export interface FileRouteTypes {
     | '/workshop'
     | '/admin/invitations'
     | '/admin/settings'
+    | '/settings/account'
+    | '/settings/ai'
+    | '/settings/appearance'
+    | '/settings/build-and-test'
+    | '/settings/catalog'
+    | '/settings/installed'
+    | '/settings/offline'
+    | '/settings/pages'
     | '/settings/plugins'
+    | '/settings/sign-in'
+    | '/settings/this-server'
+    | '/settings/vault'
     | '/vault/recover'
     | '/vault/setup'
     | '/vault/unlock'
@@ -408,6 +538,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/sign-in'
+    | '/_app/settings'
     | '/_app/_vault'
     | '/_app/admin'
     | '/_app/desktop-sign-in'
@@ -418,7 +549,18 @@ export interface FileRouteTypes {
     | '/_app/_vault/workshop'
     | '/_app/admin/invitations'
     | '/_app/admin/settings'
+    | '/_app/settings/account'
+    | '/_app/settings/ai'
+    | '/_app/settings/appearance'
+    | '/_app/settings/build-and-test'
+    | '/_app/settings/catalog'
+    | '/_app/settings/installed'
+    | '/_app/settings/offline'
+    | '/_app/settings/pages'
     | '/_app/settings/plugins'
+    | '/_app/settings/sign-in'
+    | '/_app/settings/this-server'
+    | '/_app/settings/vault'
     | '/_app/vault/recover'
     | '/_app/vault/setup'
     | '/_app/vault/unlock'
@@ -527,6 +669,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDesktopSignInRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/whats-new': {
       id: '/_app/whats-new'
       path: '/whats-new'
@@ -592,17 +741,94 @@ declare module '@tanstack/react-router' {
     }
     '/_app/settings/': {
       id: '/_app/settings/'
-      path: '/settings'
+      path: '/'
       fullPath: '/settings/'
       preLoaderRoute: typeof AppSettingsIndexRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/account': {
+      id: '/_app/settings/account'
+      path: '/account'
+      fullPath: '/settings/account'
+      preLoaderRoute: typeof AppSettingsAccountRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/ai': {
+      id: '/_app/settings/ai'
+      path: '/ai'
+      fullPath: '/settings/ai'
+      preLoaderRoute: typeof AppSettingsAiRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/appearance': {
+      id: '/_app/settings/appearance'
+      path: '/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof AppSettingsAppearanceRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/build-and-test': {
+      id: '/_app/settings/build-and-test'
+      path: '/build-and-test'
+      fullPath: '/settings/build-and-test'
+      preLoaderRoute: typeof AppSettingsBuildAndTestRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/catalog': {
+      id: '/_app/settings/catalog'
+      path: '/catalog'
+      fullPath: '/settings/catalog'
+      preLoaderRoute: typeof AppSettingsCatalogRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/installed': {
+      id: '/_app/settings/installed'
+      path: '/installed'
+      fullPath: '/settings/installed'
+      preLoaderRoute: typeof AppSettingsInstalledRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/offline': {
+      id: '/_app/settings/offline'
+      path: '/offline'
+      fullPath: '/settings/offline'
+      preLoaderRoute: typeof AppSettingsOfflineRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/pages': {
+      id: '/_app/settings/pages'
+      path: '/pages'
+      fullPath: '/settings/pages'
+      preLoaderRoute: typeof AppSettingsPagesRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
     }
     '/_app/settings/plugins': {
       id: '/_app/settings/plugins'
-      path: '/settings/plugins'
+      path: '/plugins'
       fullPath: '/settings/plugins'
       preLoaderRoute: typeof AppSettingsPluginsRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/sign-in': {
+      id: '/_app/settings/sign-in'
+      path: '/sign-in'
+      fullPath: '/settings/sign-in'
+      preLoaderRoute: typeof AppSettingsSignInRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/this-server': {
+      id: '/_app/settings/this-server'
+      path: '/this-server'
+      fullPath: '/settings/this-server'
+      preLoaderRoute: typeof AppSettingsThisServerRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/vault': {
+      id: '/_app/settings/vault'
+      path: '/vault'
+      fullPath: '/settings/vault'
+      preLoaderRoute: typeof AppSettingsVaultRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
     }
     '/_app/vault/recover': {
       id: '/_app/vault/recover'
@@ -698,6 +924,41 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppSettingsRouteRouteChildren {
+  AppSettingsAccountRoute: typeof AppSettingsAccountRoute
+  AppSettingsAiRoute: typeof AppSettingsAiRoute
+  AppSettingsAppearanceRoute: typeof AppSettingsAppearanceRoute
+  AppSettingsBuildAndTestRoute: typeof AppSettingsBuildAndTestRoute
+  AppSettingsCatalogRoute: typeof AppSettingsCatalogRoute
+  AppSettingsInstalledRoute: typeof AppSettingsInstalledRoute
+  AppSettingsOfflineRoute: typeof AppSettingsOfflineRoute
+  AppSettingsPagesRoute: typeof AppSettingsPagesRoute
+  AppSettingsPluginsRoute: typeof AppSettingsPluginsRoute
+  AppSettingsSignInRoute: typeof AppSettingsSignInRoute
+  AppSettingsThisServerRoute: typeof AppSettingsThisServerRoute
+  AppSettingsVaultRoute: typeof AppSettingsVaultRoute
+  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
+}
+
+const AppSettingsRouteRouteChildren: AppSettingsRouteRouteChildren = {
+  AppSettingsAccountRoute: AppSettingsAccountRoute,
+  AppSettingsAiRoute: AppSettingsAiRoute,
+  AppSettingsAppearanceRoute: AppSettingsAppearanceRoute,
+  AppSettingsBuildAndTestRoute: AppSettingsBuildAndTestRoute,
+  AppSettingsCatalogRoute: AppSettingsCatalogRoute,
+  AppSettingsInstalledRoute: AppSettingsInstalledRoute,
+  AppSettingsOfflineRoute: AppSettingsOfflineRoute,
+  AppSettingsPagesRoute: AppSettingsPagesRoute,
+  AppSettingsPluginsRoute: AppSettingsPluginsRoute,
+  AppSettingsSignInRoute: AppSettingsSignInRoute,
+  AppSettingsThisServerRoute: AppSettingsThisServerRoute,
+  AppSettingsVaultRoute: AppSettingsVaultRoute,
+  AppSettingsIndexRoute: AppSettingsIndexRoute,
+}
+
+const AppSettingsRouteRouteWithChildren =
+  AppSettingsRouteRoute._addFileChildren(AppSettingsRouteRouteChildren)
+
 interface AppVaultSSpaceIdRouteChildren {
   AppVaultSSpaceIdMembersRoute: typeof AppVaultSSpaceIdMembersRoute
   AppVaultSSpaceIdIndexRoute: typeof AppVaultSSpaceIdIndexRoute
@@ -764,27 +1025,25 @@ const AppAdminRouteWithChildren = AppAdminRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
+  AppSettingsRouteRoute: typeof AppSettingsRouteRouteWithChildren
   AppVaultRoute: typeof AppVaultRouteWithChildren
   AppAdminRoute: typeof AppAdminRouteWithChildren
   AppDesktopSignInRoute: typeof AppDesktopSignInRoute
   AppWhatsNewRoute: typeof AppWhatsNewRoute
-  AppSettingsPluginsRoute: typeof AppSettingsPluginsRoute
   AppVaultRecoverRoute: typeof AppVaultRecoverRoute
   AppVaultSetupRoute: typeof AppVaultSetupRoute
   AppVaultUnlockRoute: typeof AppVaultUnlockRoute
-  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppSettingsRouteRoute: AppSettingsRouteRouteWithChildren,
   AppVaultRoute: AppVaultRouteWithChildren,
   AppAdminRoute: AppAdminRouteWithChildren,
   AppDesktopSignInRoute: AppDesktopSignInRoute,
   AppWhatsNewRoute: AppWhatsNewRoute,
-  AppSettingsPluginsRoute: AppSettingsPluginsRoute,
   AppVaultRecoverRoute: AppVaultRecoverRoute,
   AppVaultSetupRoute: AppVaultSetupRoute,
   AppVaultUnlockRoute: AppVaultUnlockRoute,
-  AppSettingsIndexRoute: AppSettingsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

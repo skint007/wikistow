@@ -77,8 +77,10 @@ export function useMeaningPlace(): MeaningPlace | null {
 export const useMeaningOffer = (): MeaningOffer | null => useMeaningPlace()?.offer ?? null;
 
 /**
- * What Settings says of it: how far it has got, or that every page is
- * indexed, in the tab running the queue; what it does; or what it needs.
+ * Settings' one line of it: how far it has got, or that every page is
+ * indexed, in the tab running the queue; what it does, with what turning it
+ * on in a browser downloads; or what it needs. The row's info button says
+ * the rest.
  */
 export function meaningSettingState(
   offer: MeaningOffer,
@@ -86,31 +88,20 @@ export function meaningSettingState(
 ): string {
   switch (offer) {
     case 'phone':
-      return 'Not on phones yet.';
+      return 'Not on phones yet';
     case 'keyring':
       return 'Needs Keep for offline on Every page, which needs a keyring here.';
     case 'every-page':
       return 'Needs Keep for offline on Every page: indexing again each session would take minutes.';
     case 'offered': {
-      const does =
-        'Finds pages close in meaning to what you search for, below the pages with its words.';
-      if (!on && !desktop) {
-        return `${does} Downloads 26 MB once, then indexes your pages in the background on this device.`;
-      }
-      const progress = on ? meaningProgress(status) : null;
-      const done =
-        on && status && status.total > 0 && !progress
-          ? status.total === 1
-            ? '1 page indexed.'
-            : `All ${status.total.toLocaleString('en')} pages indexed.`
-          : null;
-      return [
-        progress ? `${progress}.` : done,
-        does,
-        'Nothing you search for or write leaves this device.',
-      ]
-        .filter(Boolean)
-        .join(' ');
+      const does = 'Finds pages by what they mean, not only by their words';
+      if (!on) return desktop ? does : `${does}. Downloads 26 MB once.`;
+      const progress = meaningProgress(status);
+      if (progress) return progress;
+      if (!status || status.total === 0) return does;
+      return status.total === 1
+        ? '1 page indexed'
+        : `All ${status.total.toLocaleString('en')} pages indexed`;
     }
   }
 }
