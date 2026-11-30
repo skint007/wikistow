@@ -142,16 +142,12 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
               {shownName}
             </h3>
             {info && (
-              <button
-                type="button"
-                aria-label={`About ${typeof shownName === 'string' ? shownName : (setting?.name ?? 'this setting')}`}
-                aria-expanded={told}
-                aria-controls={told ? infoId : undefined}
+              <InfoButton
+                label={`About ${typeof shownName === 'string' ? shownName : (setting?.name ?? 'this setting')}`}
+                shown={told}
+                controls={told ? infoId : undefined}
                 onClick={() => setTold(!told)}
-                className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:tint active:tint-strong aria-expanded:text-foreground"
-              >
-                <Info className="size-4" strokeWidth={1.75} />
-              </button>
+              />
             )}
           </div>
           {state && (
@@ -174,6 +170,37 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
       )}
       {dialog}
     </div>
+  );
+}
+
+/**
+ * The small button that shows a fuller explanation where it is asked for,
+ * and hides it again: beside a row's name, or beside a short value such as
+ * a plugin's kind. `controls` is the ID of what holds the explanation.
+ */
+export function InfoButton({
+  label,
+  shown,
+  controls,
+  onClick,
+}: {
+  /** What it is about, such as "About Lock when idle". */
+  label: string;
+  shown: boolean;
+  controls: string | undefined;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={shown}
+      aria-controls={controls}
+      onClick={onClick}
+      className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:tint active:tint-strong aria-expanded:text-foreground"
+    >
+      <Info className="size-4" strokeWidth={1.75} />
+    </button>
   );
 }
 

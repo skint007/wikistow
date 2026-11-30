@@ -1,9 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/react-router';
-import { OLD_PLUGINS_PAGE } from '../../../settings/sections';
+import { createFileRoute } from '@tanstack/react-router';
+import { CatalogSection } from '../../../plugins/catalog-section';
 
-// Until this section has a page of its own, the Plugins page's Library tab.
-export const Route = createFileRoute('/_app/settings/catalog')({
-  beforeLoad: () => {
-    throw redirect({ ...OLD_PLUGINS_PAGE['catalog'], replace: true });
-  },
-});
+export const Route = createFileRoute('/_app/settings/catalog')({ component: CatalogSection });

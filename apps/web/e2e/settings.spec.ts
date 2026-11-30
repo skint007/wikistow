@@ -272,10 +272,10 @@ test('links into Settings from before it had sections still land', async ({
     await expect(current).toContainText('Catalog');
     await expect(tab).toHaveText('Library');
 
-    // Until each has a page of its own, the four entries open that page:
-    // Installed its Installed tab, the other three its Library tab.
+    // Until each has a page of its own, the entries open that page: Installed
+    // its Installed tab, This server and Build and test its Library tab.
+    // Catalog has its own (catalog.spec.ts).
     for (const [link, address] of [
-      ['Catalog', /\/settings\/plugins\?tab=library$/],
       ['This server', /\/settings\/plugins\?tab=library&section=this-server$/],
       ['Build and test', /\/settings\/plugins\?tab=library&section=build-and-test$/],
     ] as const) {
