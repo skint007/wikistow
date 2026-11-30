@@ -95,7 +95,12 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     await connection.check();
   }
   if (!connection.get().online) throw new TypeError('Offline');
-  return withDeadline(url, init, {
+  // A 5xx that isn't WikiStow's JSON is a proxy's: the server behind it is
+  // down, as its headers say, whatever becomes of its body.
+  const proxy = (answer: Response) =>
+    answer.status >= 500 &&
+    !(answer.headers.get('content-type')?.includes('application/json') ?? false);
+  const response = await withDeadline(url, init, {
     // Offline once the server doesn't answer, but never for a request its
     // caller gave up, as a query does when the page changes: that says
     // nothing of the server, and going offline would give up the writes on
@@ -104,12 +109,11 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     // Heard only once the whole answer came: one that stalls after its
     // headers mustn't bring the app back online meanwhile.
     answered: (answer) => {
-      // A 5xx that isn't WikiStow's JSON is a proxy's: the server behind it is down.
-      const json = answer.headers.get('content-type')?.includes('application/json') ?? false;
-      if (answer.status >= 500 && !json) connection.lost();
-      else connection.heard();
+      if (!proxy(answer)) connection.heard();
     },
   });
+  if (proxy(response)) connection.lost();
+  return response;
 }
 
 /** The typed API client. The browser sends the session cookie itself. */

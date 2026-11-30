@@ -1,5 +1,5 @@
 import { ApiError } from '@wikistow/client/api';
-import { ANSWER_WAIT_HEADER, pluginRoutes } from '@wikistow/contracts';
+import { ANSWER_WAIT_HEADER, pageRoutes, pluginRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
@@ -80,4 +80,18 @@ it('doesn’t come back online for an answer that stalls after its headers', asy
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await second).toMatchObject({ status: 0, code: 'network' });
   expect(connection.get().online).toBe(false);
+});
+
+it('goes offline at a proxy’s error, though its body never ends', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('<html>Bad gateway'));
+      },
+    });
+    return new Response(body, { status: 502, headers: { 'content-type': 'text/html' } });
+  });
+  // An attachment's download keeps no deadline, so its body may wait for ever.
+  void api.download(pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', 'abc')).catch(() => {});
+  await vi.waitFor(() => expect(connection.get().online).toBe(false));
 });

@@ -72,8 +72,7 @@ export async function fetchWithin(
   }
   const { body, status } = response;
   if (body === null || NO_BODY.has(status) || status < 200 || status > 599) {
-    // The caller's signal still gives up whatever body there is.
-    answered?.(response);
+    ended(false);
     return response;
   }
   return new Response(watched(body, ms, stop.signal, late, ended), {
@@ -96,12 +95,17 @@ function watched(
   ended: (failed: boolean) => void,
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
-  const given = new Promise<never>((_resolve, reject) => {
-    if (stopped.aborted) reject(stopped.reason);
-    else stopped.addEventListener('abort', () => reject(stopped.reason), { once: true });
-  });
-  // Only ever awaited in a race, which may have settled first.
-  given.catch(() => {});
+  /** The next part, or a failure as soon as `stopped` aborts. */
+  const next = () =>
+    new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+      const abort = () => reject(stopped.reason);
+      if (stopped.aborted) return abort();
+      stopped.addEventListener('abort', abort, { once: true });
+      reader
+        .read()
+        .then(resolve, reject)
+        .finally(() => stopped.removeEventListener('abort', abort));
+    });
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Whether it ended: read to the end, failed, or cancelled by its reader.
   let over = false;
@@ -118,7 +122,7 @@ function watched(
         if (ms !== null) timer = setTimeout(late, ms);
         let read: ReadableStreamReadResult<Uint8Array>;
         try {
-          read = await Promise.race([reader.read(), given]);
+          read = await next();
         } catch (error) {
           reader.cancel(error).catch(() => {});
           end(true);
