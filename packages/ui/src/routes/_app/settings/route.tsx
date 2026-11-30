@@ -80,14 +80,17 @@ function Settings() {
   }, [pathname, section, list, phone]);
 
   // Each section starts at its top: the router scrolls the pane there
-  // (`scrollToTopSelectors`), or for a link with a hash leaves it where it
-  // was. Either way, what such a link opened and gave the focus stays in view.
+  // (`scrollToTopSelectors`) and the phone's window, or for a link with a
+  // hash leaves them where they were. Either way, what has the focus by then
+  // stays in view: what such a link opened, or on a phone the list's link
+  // the focus went back to.
   const router = useRouter();
   useEffect(
     () =>
       router.subscribe('onRendered', () => {
         const focused = document.activeElement;
-        if (focused !== pane.current && pane.current?.contains(focused))
+        if (focused === pane.current) return;
+        if (pane.current?.contains(focused) || nav.current?.contains(focused))
           focused?.scrollIntoView({ block: 'nearest' });
       }),
     [router],

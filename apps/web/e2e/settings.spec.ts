@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import { secretFromUri, totp } from '@wikistow/server-app/testing/totp';
 import { expect, PASSWORD, test } from './fixtures';
-import { adminTab, memberWithVault } from './vault';
+import { adminTab, memberWithVault, PNG } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
 const shot = async (page: Page, name: string) => {
@@ -110,6 +110,17 @@ test('Settings shows one section at a time, each row in one section', async ({
     await expect(page.getByLabel('New name')).toHaveCount(0);
     await expect(page.getByLabel('New email')).toBeFocused();
     await shot(page, 'account-form');
+    // A picture about to be saved says who can see it, there and not only behind the info button.
+    await page.getByLabel('Avatar image').setInputFiles({
+      name: 'me.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    });
+    const avatar = page.getByRole('heading', { name: 'Avatar' });
+    await expect(avatar).toHaveAccessibleDescription(/anyone with its link can see it/);
+    await expect(page.getByRole('button', { name: 'Save avatar' })).toBeVisible();
+    await page.locator('[data-setting="avatar"]').getByRole('button', { name: 'Cancel' }).click();
+    await expect(avatar).toHaveAccessibleDescription('Your initial on a colour');
     // The section's own link, pressed while it shows, changes nothing.
     await page.getByLabel('New email').fill('typed@example.test');
     await nav.getByRole('link', { name: 'Account' }).click();
@@ -341,7 +352,9 @@ test('on a phone the list of sections is a screen of its own', async ({
     await expect(page.getByRole('navigation', { name: 'Plugins' })).toBeVisible();
     await expect(back).toBeInViewport();
     await back.click();
+    // The focus goes back to the entry, and the list shows it.
     await expect(nav.getByRole('link', { name: 'Build and test' })).toBeFocused();
+    await expect(nav.getByRole('link', { name: 'Build and test' })).toBeInViewport({ ratio: 1 });
     await page.setViewportSize({ width: 390, height: 800 });
   });
 

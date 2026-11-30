@@ -744,7 +744,8 @@ export function PluginRow({
     setSettingsOpen(true);
     row.current?.scrollIntoView({ block: 'start' });
     // Done with, so the Installed tab shows as current, and asking again opens them again.
-    void navigate({ to: '/settings/plugins', search: {}, replace: true });
+    // Without the scroll to the top a new address brings: the row was just scrolled to.
+    void navigate({ to: '/settings/plugins', search: {}, replace: true, resetScroll: false });
   }, [asked]);
   return (
     <li

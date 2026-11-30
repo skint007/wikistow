@@ -196,7 +196,8 @@ export function AvatarSettings() {
       id="avatar"
       state={
         chosen
-          ? `Previewing ${chosen.name}. Save it to use it everywhere.`
+          ? // Said here, where the person is about to save it, not only behind the info button.
+            `Previewing ${chosen.name}. Save it to use it everywhere: anyone with its link can see it.`
           : me.account.avatar
             ? 'Your picture'
             : 'Your initial on a colour'
