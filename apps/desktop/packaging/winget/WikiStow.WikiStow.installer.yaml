@@ -1,0 +1,37 @@
+# The two Windows installers, from the release's downloads, with their
+# checksums from its SHA256SUMS. NSIS, for the person alone, with no
+# administrator prompt (packaging/windows.nsi); /S runs it silently.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: WikiStow.WikiStow
+PackageVersion: '@VERSION@'
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+UpgradeBehavior: install
+# A silent run gives up while WikiStow, or the web clipper's helper, is
+# open (WaitUntilClosed in windows.nsi): NSIS exits 2 for an Abort.
+ExpectedReturnCodes:
+  - InstallerReturnCode: 2
+    ReturnResponse: packageInUse
+Protocols:
+  - wikistow
+# The installer's key under ...\CurrentVersion\Uninstall, which Settings →
+# Apps lists.
+ProductCode: WikiStow
+AppsAndFeaturesEntries:
+  - DisplayName: WikiStow
+    Publisher: WikiStow
+    ProductCode: WikiStow
+ReleaseDate: '@RELEASE_DATE@'
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/skint007/wikistow/releases/download/v@VERSION@/wikistow-desktop-@VERSION@-x64-setup.exe
+    InstallerSha256: '@SHA256_X64@'
+  - Architecture: arm64
+    InstallerUrl: https://github.com/skint007/wikistow/releases/download/v@VERSION@/wikistow-desktop-@VERSION@-arm64-setup.exe
+    InstallerSha256: '@SHA256_ARM64@'
+ManifestType: installer
+ManifestVersion: 1.28.0

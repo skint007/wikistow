@@ -34,7 +34,7 @@ A push to `main` or a release tag also runs four more jobs, which pull requests 
 
 After a push to `main` passes, the `image` job publishes the server image from the same build as `ghcr.io/skint007/wikistow:sha-<commit>`, with the commit's first 8 characters. Each commit gets its own tag, and the tag never moves. The `main` tag moves to the newest of these builds, for a test server that follows `main`. It waits for the packages too, so a release whose packages fail publishes nothing.
 
-Only that job can write packages, and only that job and the release's `github-release` job can write to the repository. The Electron patch check can only read the repository and open issues. Only the release's `aur` job, or a run of the AUR workflow by hand, can use the AUR key, which can push to every AUR package its account maintains. Only the release's `homebrew` job, or a run of the Homebrew workflow by hand, can use the tap's deploy key, which can push only to the tap. Only the release's `packages` job, or a run of the package repositories workflow by hand, can use the packages' signing key, and only its `deploy` job can publish the site on GitHub Pages. Only the release's `chrome-web-store` and `mozilla-add-ons` jobs can use the stores' keys. The Chrome key can update any item of the publisher, and Mozilla's any add-on of the account, so they are as precious as the accounts' passwords.
+Only that job can write packages, and only that job and the release's `github-release` job can write to the repository. The Electron patch check can only read the repository and open issues. Only the release's `aur` job, or a run of the AUR workflow by hand, can use the AUR key, which can push to every AUR package its account maintains. Only the release's `homebrew` job, or a run of the Homebrew workflow by hand, can use the tap's deploy key, which can push only to the tap. Only the release's `winget` job, or a run of the winget workflow by hand, can use the winget token, which can write to every public repository of the maintainer's account. Only the release's `packages` job, or a run of the package repositories workflow by hand, can use the packages' signing key, and only its `deploy` job can publish the site on GitHub Pages. Only the release's `chrome-web-store` and `mozilla-add-ons` jobs can use the stores' keys. The Chrome key can update any item of the publisher, and Mozilla's any add-on of the account, so they are as precious as the accounts' passwords.
 
 ## Versions
 
@@ -90,7 +90,7 @@ The desktop app's two AUR packages install side by side: the beta goes under nam
    1. `verify` checks that the tag names the version in the source, that the commit is on `main` or a `release/` branch, that Electron is its major's newest patch, and that every release in the commit's history, this one too, has a changelog entry dated the day of its tag.
    2. `ci` runs every CI job on the tagged commit, including the desktop packages. With the release's build, `image` publishes `ghcr.io/skint007/wikistow:0.3.0`, `:0.3` for a stable release, `:latest` for a stable release from `main`, and `:beta` for any release from `main`.
    3. `github-release` publishes a GitHub Release named after the version, with the notes made from its changelog entry. It holds the [desktop downloads](#the-desktop-downloads), the [CLI downloads](#the-cli-downloads) and their `SHA256SUMS`.
-   4. For a stable release from `main`, `aur` publishes `wikistow-desktop-bin` and `wikistow-cli-bin` to the AUR ([below](#the-aur-packages)), `homebrew` the cask to the Homebrew tap ([below](#the-homebrew-cask)), and `packages` the `.deb` and `.rpm` to the apt and dnf repositories ([below](#the-apt-and-dnf-repositories)). For any release from `main`, `aur-beta` publishes `wikistow-desktop-beta-bin` and `wikistow-cli-beta-bin`.
+   4. For a stable release from `main`, `aur` publishes `wikistow-desktop-bin` and `wikistow-cli-bin` to the AUR ([below](#the-aur-packages)), `homebrew` the cask to the Homebrew tap ([below](#the-homebrew-cask)), `winget` a pull request to winget's catalog ([below](#winget)), and `packages` the `.deb` and `.rpm` to the apt and dnf repositories ([below](#the-apt-and-dnf-repositories)). For any release from `main`, `aur-beta` publishes `wikistow-desktop-beta-bin` and `wikistow-cli-beta-bin`.
    5. For a stable release from `main` that changes the browser extension's version, `chrome-web-store` and `mozilla-add-ons` send it to the stores ([below](#to-the-stores)).
 
 4. For a stable release, close its release on the board once the tag is pushed: `node scripts/board.ts ship <version>` ([project board](project-board.md#releases)).
@@ -339,6 +339,16 @@ The tap `skint007/homebrew-wikistow` holds the cask, so `brew install --cask ski
 
 `.github/workflows/homebrew.yml` publishes it, once the release's files are up: it fills in the version and the two zips' checksums from the release's `SHA256SUMS`, checks Ruby parses it, and pushes it to the tap's `Casks/wikistow.rb` with the tap's deploy key, as `github-actions[bot]`. A push that would change nothing is skipped. Without the key it warns and publishes nothing, so a release never fails for it. To publish again, such as after a fix to the cask or once the tap exists, merge the fix, then run **Actions → Homebrew → Run workflow** on `main` with the release's version.
 
+## winget
+
+The [Windows Package Manager](https://learn.microsoft.com/windows/package-manager/) installs the app as `WikiStow.WikiStow`: `winget install WikiStow.WikiStow`, then `winget upgrade` with the rest. Its catalog is the `microsoft/winget-pkgs` repository, which takes each version as a pull request. The manifests' source is `apps/desktop/packaging/winget`: the version, the two installers and the English description, as the [1.28 schema](https://github.com/microsoft/winget-pkgs/tree/master/doc/manifest/schema/1.28.0) has them. Change them through a pull request. winget takes stable releases alone: a beta installs over the stable app, in its folder and under its Settings → Apps entry, so a beta package would fight it.
+
+`.github/workflows/winget.yml` sends it, once the release's files are up. It fills in the version, the release's day and the two installers' checksums from its `SHA256SUMS`, drops the files' comments, which point into this repository, and checks each parses. It then makes a branch on the token owner's fork of `winget-pkgs` through the API, making the fork if it's missing, and opens the pull request, "New package: …" the first time and "New version: …" after. A version `winget-pkgs` already has, or one with a pull request open, is left alone. Without the token it warns and sends nothing, so a release never fails for it. To send a release again, such as once the token is set, run **Actions → winget → Run workflow** on `main` with the release's version.
+
+The pull request then waits on `winget-pkgs`' own checks: they download both installers, install and uninstall them silently on Windows, scan them with Microsoft Defender and other antivirus programs, and a moderator approves it. That takes from hours to days, and the update notice doesn't wait for it, so for a while after a release `winget upgrade` doesn't see it yet. Each run's log has the pull request's link. The first one needs the maintainer to sign Microsoft's Contributor License Agreement, by answering the bot's comment on it. The installers aren't signed, so a new release has no SmartScreen reputation yet and may wait longer for a moderator.
+
+The installer always installs into `%LOCALAPPDATA%\Programs\WikiStow Desktop` and ignores `/D`, which `winget install --location` passes, since each install deletes every top-level file of its folder. `windows-packages-check` checks that.
+
 ## The AUR packages
 
 Two packages follow each stable release: `wikistow-desktop-bin` installs the desktop archive, and `wikistow-cli-bin` the CLI's Linux binary for its architecture, x86_64 or aarch64, with `LICENSE`. Their packaging sources are `aur/wikistow-desktop-bin/PKGBUILD` and `aur/wikistow-cli-bin/PKGBUILD`. Change them through a pull request like any other file. Their versions and checksums are only where publishing starts; it replaces them.
@@ -401,7 +411,7 @@ docker image inspect ghcr.io/skint007/wikistow:0.3.0 \
 
 ## Repository settings
 
-The workflows use the token GitHub gives each run, the AUR key, the tap's key, the packages' signing key and the stores' keys. Set up the public repository once, as an administrator:
+The workflows use the token GitHub gives each run, the AUR key, the tap's key, the winget token, the packages' signing key and the stores' keys. Set up the public repository once, as an administrator:
 
 1. **Settings → Actions → General.** Keep the default workflow permissions at **Read repository contents and packages permissions**. The workflows ask for more only in the jobs that publish. Require approval before fork pull requests from outside contributors run workflows.
 2. **Settings → Rules → Rulesets**, for `main`: require a pull request, require the status check **CI passed** from GitHub Actions, and block force pushes and deletion.
@@ -418,8 +428,9 @@ The workflows use the token GitHub gives each run, the AUR key, the tap's key, t
    Upload the key from the computer that holds it, so it never shows on screen: `gh secret set AUR_SSH_PRIVATE_KEY --env aur < <key file>`.
 6. The tap: a public repository `skint007/homebrew-wikistow`, with a `Casks` folder. Make a key for it with `ssh-keygen -t ed25519 -N '' -f homebrew-tap`, and add `homebrew-tap.pub` under the tap's **Settings → Deploy keys**, with **Allow write access**. That key can push only to the tap. Then **Settings → Environments → `homebrew`** here, limited to the `v*` tags and `main`, with the private half as the secret `HOMEBREW_TAP_KEY`: `gh secret set HOMEBREW_TAP_KEY --env homebrew < homebrew-tap`. Delete both files after.
 
-7. **Settings → Pages**: the source **GitHub Actions**. Then **Settings → Environments → `github-pages`**, which that makes, limited to `main` and the `v*` tags. Its tag rule is what lets a release's `deploy` job publish.
-8. **Settings → Environments → `packages`**, limited to the `v*` tags and `main`, with the signing key as the secret `PACKAGES_SIGNING_KEY`: an ASCII-armored private key without a passphrase. Make it in a scratch keyring, so it's kept nowhere else, and upload it without showing it:
+7. **Settings → Environments → `winget`**, limited to the `v*` tags and `main`, with the secret `WINGET_TOKEN`: a classic personal access token of the maintainer's GitHub account with only the `public_repo` scope, which `winget-pkgs` pull requests from a fork need. It can write to every public repository the account owns, so keep it nowhere else, give it an expiry, and set a new one before it runs out: `gh secret set WINGET_TOKEN --env winget`, which asks for it without showing it. The workflow makes the account's fork of `winget-pkgs` the first time.
+8. **Settings → Pages**: the source **GitHub Actions**. Then **Settings → Environments → `github-pages`**, which that makes, limited to `main` and the `v*` tags. Its tag rule is what lets a release's `deploy` job publish.
+9. **Settings → Environments → `packages`**, limited to the `v*` tags and `main`, with the signing key as the secret `PACKAGES_SIGNING_KEY`: an ASCII-armored private key without a passphrase. Make it in a scratch keyring, so it's kept nowhere else, and upload it without showing it:
 
    ```sh
    export GNUPGHOME=$(mktemp -d)
@@ -427,7 +438,7 @@ The workflows use the token GitHub gives each run, the AUR key, the tap's key, t
    gpg --armor --export-secret-keys | gh secret set PACKAGES_SIGNING_KEY --env packages
    rm -rf "$GNUPGHOME"
    ```
-9. **Settings → Environments → `stores`**, limited to the `v*` tags, with the Chrome Web Store's and Mozilla Add-ons' keys, once the extension's first version is in each store ([to the stores](#to-the-stores)). A release makes the environment, empty, if it's missing.
+10. **Settings → Environments → `stores`**, limited to the `v*` tags, with the Chrome Web Store's and Mozilla Add-ons' keys, once the extension's first version is in each store ([to the stores](#to-the-stores)). A release makes the environment, empty, if it's missing.
 
 ## Moving from the private repository
 

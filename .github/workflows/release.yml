@@ -255,6 +255,20 @@ jobs:
     permissions:
       contents: read
 
+  # winget's catalog follows the newest stable release too, through a pull
+  # request on microsoft/winget-pkgs. Without the token, it says so and
+  # sends nothing.
+  winget:
+    needs: [verify, github-release]
+    if: needs.verify.outputs.latest == 'true'
+    uses: ./.github/workflows/winget.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+    # As for the AUR (actions/runner#4453).
+    secrets: inherit
+    permissions:
+      contents: read
+
   # The apt and dnf repositories follow the newest stable release too.
   packages:
     needs: [verify, github-release]

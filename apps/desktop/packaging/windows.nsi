@@ -24,10 +24,11 @@ SetCompressor /SOLID lzma
 !define UNINSTALLER "Uninstall WikiStow.exe"
 ; The web clipper's native messaging host (docs/adr/0017-web-clipper.md).
 !define CLIP_HOST "io.github.skint007.wikistow"
+!define FOLDER "$LOCALAPPDATA\Programs\WikiStow Desktop"
 
 Name "WikiStow"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\WikiStow Desktop"
+InstallDir "${FOLDER}"
 BrandingText "WikiStow ${VERSION}"
 
 VIProductVersion "${FILE_VERSION}"
@@ -74,8 +75,7 @@ VIAddVersionKey LegalCopyright "MIT License"
 
 ; What an install puts in its folder: Electron's files, its `locales` and
 ; `resources` folders, and the uninstaller. The folder is the app's own:
-; nothing offers another (/D isn't documented), and every top-level file
-; in it goes.
+; .onInit ignores /D, and every top-level file in it goes.
 !macro RemoveApp
   Delete "$INSTDIR\*.*"
   RMDir /r "$INSTDIR\locales"
@@ -83,6 +83,10 @@ VIAddVersionKey LegalCopyright "MIT License"
 !macroend
 
 Function .onInit
+  ; Always the app's own folder, whatever /D says, such as from
+  ; `winget install --location`: RemoveApp deletes every top-level file of
+  ; the folder it installs into.
+  StrCpy $INSTDIR "${FOLDER}"
   ; The arm64 app doesn't run on an x64 computer. The x64 one runs on
   ; Windows 11 on Arm, emulated, but more slowly than the arm64 one.
   !if ${ARCH} == arm64
