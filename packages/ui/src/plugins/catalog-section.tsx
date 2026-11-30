@@ -12,23 +12,24 @@ import { meQuery } from '../api';
 import { errorMessage } from '../errors';
 import { SettingsPage, useKeptInSettings } from '../settings/rows';
 import { useVault } from '../vault/store';
-import { AboutPlugin, StandingBadge } from './about-plugin';
+import { AboutPlugin } from './about-plugin';
 import { useAppPlugins } from './app-plugins';
+import { LEVELS } from './approval';
 import {
   catalogEntries,
   daysAgo,
   forOtherDevices,
-  installedOf,
   shownEntries,
   type CatalogEntry,
   type CatalogKind,
   type CatalogSort,
   type CatalogView,
-  type Standing,
 } from './catalog-model';
+import { CatalogConflicts } from './catalog-note';
 import { DEVICE_LABELS, useDevice } from './devices';
+import { installedOf, standingOf, type Standing } from './installed';
+import { StandingBadge } from './installed-parts';
 import { catalogQuery, libraryQuery } from './library';
-import { LEVELS } from './plugin-settings';
 import { usePlugins } from './runtime';
 
 /** What the grid shows until the person chooses otherwise. */
@@ -88,7 +89,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
     refetch: askAgain,
   } = useQuery(catalogQuery);
   const { data: me } = useQuery(meQuery);
-  const { plugins: running, listed, unavailable } = usePlugins();
+  const { plugins: running, listed, unavailable, offHere } = usePlugins();
   // The runtime lists the library at unlock; if that failed, the library
   // shown here means the server answers again.
   useEffect(() => {
@@ -110,7 +111,12 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
     () => shownEntries(entries ?? [], { query, kind, here, sort }, device),
     [entries, query, kind, here, sort, device],
   );
-  const approvals = pluginStore.approvals();
+  const known = { running, approvals: pluginStore.approvals(), catalog, unavailable, offHere };
+  /** How a plugin the person installed stands, or null where they haven't. */
+  const standing = ({ plugin }: CatalogEntry): Standing | null => {
+    const installed = installedOf(plugin, known);
+    return installed && standingOf(installed);
+  };
   // Read here, not in a card, which is drawn again only when what it shows changes.
   const now = Date.now();
   const thisDevice = `this ${DEVICE_LABELS[device].toLowerCase()}`;
@@ -133,12 +139,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
         ) : (
           <p className={`px-1.5 ${NOTE}`}>Asking this server for the catalog…</p>
         ))}
-      {admin && catalog && catalog.conflicts.length > 0 && (
-        <p className={`px-1.5 wrap-anywhere ${NOTE}`}>
-          The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own
-          plugin of that ID was here first, so the catalog’s isn’t followed here.
-        </p>
-      )}
+      {admin && <CatalogConflicts catalog={catalog} />}
       {catalog && !library && !listError && <p className={`px-1.5 ${NOTE}`}>Reading…</p>}
       {catalog && entries?.length === 0 && (
         <p className={`px-1.5 ${NOTE}`}>
@@ -225,10 +226,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
                 <CatalogCard
                   key={entry.plugin.id}
                   entry={entry}
-                  standing={
-                    installedOf(entry.plugin, approvals, running, unavailable, catalog)?.standing ??
-                    null
-                  }
+                  standing={standing(entry)}
                   device={device}
                   updated={daysAgo(entry.updated, now)}
                   onOpen={setOpen}

@@ -40,7 +40,7 @@ test('a plugin draws a dataview block from the pages it can read', async ({
   await publishedPageIn(page, 'Diary', 'Secret', recipe(9));
 
   await test.step('installed, it says which code blocks it draws', async () => {
-    await page.goto('/settings/plugins?tab=library');
+    await page.goto('/settings/this-server');
     await page.getByLabel('Plugin folder').setInputFiles(`${VAULT_TABLES}/dist`);
     const approval = page.getByRole('dialog');
     await expect(approval).toContainText(
@@ -53,7 +53,7 @@ test('a plugin draws a dataview block from the pages it can read', async ({
       timeout: 15_000,
     });
     await page
-      .getByRole('navigation', { name: 'Plugins' })
+      .getByRole('navigation', { name: 'Settings' })
       .getByRole('link', { name: 'Installed' })
       .click();
     // What it takes over and its pages are in its own pane, not in the list.

@@ -2,7 +2,6 @@
 // from the public plugin catalog, searched, narrowed by kind and device,
 // counted and sorted. Kept apart from what draws it, so a catalog of
 // hundreds is filtered from text prepared once, not read again at each key.
-import type { PluginApproval } from '@wikistow/client';
 import type { pluginRoutes } from '@wikistow/contracts';
 import {
   trustLevel,
@@ -13,7 +12,6 @@ import {
 import type { FromCatalog } from './catalog-note';
 import { deviceTags, worksOn } from './devices';
 import type { LibraryPlugin, LibraryVersion } from './library';
-import type { PluginStatus } from './runtime';
 
 /** The kinds the grid narrows to: every one, or one trust level. */
 export type CatalogKind = 'all' | TrustLevel;
@@ -139,71 +137,3 @@ export function daysAgo(time: number, now: number): string {
  */
 export const forOtherDevices = (manifest: Manifest, device: Device): string | null =>
   manifest.platforms?.[device] === 'none' ? deviceTags(manifest.platforms).join(', ') : null;
-
-/**
- * How a library plugin the person installed stands: `attention` when what
- * they installed doesn't load, or the catalog pulled it, `update` when
- * another version is the newest, else `installed`.
- */
-export type Standing = 'installed' | 'update' | 'attention';
-
-/** What is known of a library plugin the person installed. */
-export type Installed = {
-  standing: Standing;
-  approval: PluginApproval;
-  /** The manifest of what they installed, or null where its version is gone and no copy runs. */
-  manifest: Manifest | null;
-  /** The newest version, where it isn't the one installed. */
-  update: LibraryVersion | null;
-  /** Why it doesn't load, where the runtime says. */
-  problem: string | null;
-  /** Why the catalog pulled the version installed, if it did. */
-  pulled: string | null;
-};
-
-/**
- * How `plugin` stands for the person, or null where they haven't installed
- * it. What they installed is the version of the approved hash: the copy
- * that runs (in the desktop app, kept once the library drops the version),
- * or else the library's. With neither, it can't load. A version the
- * catalog pulled needs attention even where a copy of it still runs: the
- * newest version left may be an older one, which is no plain update.
- */
-export function installedOf(
-  plugin: LibraryPlugin,
-  approvals: readonly PluginApproval[],
-  running: readonly PluginStatus[],
-  unavailable: Readonly<Record<string, string>>,
-  catalog: pluginRoutes.CatalogInfo | undefined,
-): Installed | null {
-  const approval = approvals.find((each) => each.id === plugin.id);
-  if (!approval) return null;
-  const status = running.find((each) => each.plugin.manifest.id === plugin.id);
-  const runs = status?.plugin.library && status.plugin.key === approval.hash ? status : null;
-  const version = plugin.versions.find((each) => each.hash === approval.hash);
-  const manifest = runs?.plugin.manifest ?? version?.manifest ?? null;
-  const [newest] = plugin.versions;
-  const update = newest && newest.hash !== approval.hash ? newest : null;
-  // Its own entry only: a plugin may be called `constructor`.
-  const problem =
-    runs?.problem ??
-    (Object.hasOwn(unavailable, plugin.id) ? unavailable[plugin.id] : null) ??
-    null;
-  const pulled = pulledWhy(catalog, plugin.id, approval.hash);
-  const standing =
-    manifest === null || problem !== null || pulled !== null
-      ? 'attention'
-      : update
-        ? 'update'
-        : 'installed';
-  return { standing, approval, manifest, update, problem, pulled };
-}
-
-/** Why the catalog pulled version `hash` of plugin `id`, or the whole plugin, if it did. */
-export const pulledWhy = (
-  catalog: pluginRoutes.CatalogInfo | undefined,
-  id: string,
-  hash: string,
-): string | null =>
-  catalog?.pulled.find((pull) => pull.id === id && (pull.hash === null || pull.hash === hash))
-    ?.reason ?? null;

@@ -9,12 +9,7 @@ import {
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { OneOpen } from '../../../settings/rows';
-import {
-  isSectionList,
-  sectionAt,
-  sectionOf,
-  type OldPluginsSearch,
-} from '../../../settings/sections';
+import { isSectionList, sectionAt, sectionOf } from '../../../settings/sections';
 import { SettingsNav } from '../../../settings/settings-nav';
 import { usePhoneLayout } from '../../../shell/phone-layout';
 import { useSettingsPreviewEnds } from '../../../theme/theme-picker';
@@ -39,14 +34,7 @@ function Settings() {
   const pathname = useChildMatches({
     select: (matches) => matches.at(-1)?.pathname ?? '/settings',
   });
-  // Its search is the old Plugins page's, which says which entry it stands for.
-  const shown = useChildMatches({
-    select: (matches) => {
-      const { tab, section } = (matches.at(-1)?.search ?? {}) as OldPluginsSearch;
-      return `${tab ?? ''} ${section ?? ''}`;
-    },
-  });
-  const section = sectionAt(pathname, searchOf(shown));
+  const section = sectionAt(pathname);
   // `/settings` itself is the list: a phone's first screen. A computer goes
   // on from it to Account (`index.tsx`).
   const list = isSectionList(pathname);
@@ -58,14 +46,8 @@ function Settings() {
   // entry is marked at a time: the one chosen, as soon as it is. An address
   // outside Settings is one being left for, and marks nothing new.
   const address = useLocation({ select: (location) => location.pathname });
-  const asked = useLocation({
-    select: ({ search }) => {
-      const { tab, section } = search as OldPluginsSearch;
-      return `${tab ?? ''} ${section ?? ''}`;
-    },
-  });
   const leaving = !/^\/settings(\/|$)/.test(address);
-  const chosen = leaving ? section : sectionAt(address, searchOf(asked));
+  const chosen = leaving ? section : sectionAt(address);
   // On a computer the list's own address is on its way to Account.
   const beside = !phone && (leaving ? list : isSectionList(address));
   const current = chosen ?? (beside ? 'account' : null);
@@ -140,9 +122,3 @@ function Settings() {
     </OneOpen>
   );
 }
-
-/** A search read as "tab section", so a selector's answer stays the same value. */
-const searchOf = (read: string) => {
-  const [tab, section] = read.split(' ');
-  return { tab, section };
-};

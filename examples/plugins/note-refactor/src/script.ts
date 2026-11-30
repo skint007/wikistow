@@ -1,6 +1,6 @@
 // Splitting and merging notes, as Obsidian's Note Refactor does (#404),
 // from a script, in a worker with no network: its only way to pages is
-// the host. Give it write access to where it works in Settings → Plugins,
+// the host. Give it write access to where it works in Settings → Installed,
 // and a shortcut for each command there if you like.
 //
 // - **Split selection into a page**: what is selected in the draft becomes

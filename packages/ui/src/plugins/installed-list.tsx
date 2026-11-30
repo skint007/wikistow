@@ -10,18 +10,21 @@ import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
 import { SettingsPage, useKeptInSettings } from '../settings/rows';
 import { useAppPlugins } from './app-plugins';
+import { LEVELS } from './approval';
 import {
   fromLine,
+  matches,
   needsAttention,
   paneSearch,
   runsHere,
+  standingOf,
   useInstalled,
   type InstalledEntry,
 } from './installed';
 import { useInstalledActions, type InstalledActions } from './installed-actions';
-import { Notice, StateBadge } from './installed-parts';
+import { Notice, StandingBadge } from './installed-parts';
 import { libraryRequest } from './library';
-import { LEVELS, matches, SafeModeNotice } from './plugin-settings';
+import { SafeModeNotice } from './safe-mode-banner';
 import { ClaimNotices } from './takes-over';
 
 /** Which plugin's pane is open, so its row takes the focus on the way back from it. */
@@ -156,10 +159,10 @@ export function KindBadge({
   );
 }
 
-/** The badge an entry's state earns: Needs attention, or else Update. */
+/** The badge an entry's standing earns among the installed: Needs attention, or Update, or none. */
 export function EntryBadge({ entry }: { entry: InstalledEntry }) {
-  if (needsAttention(entry)) return <StateBadge state="attention" />;
-  return entry.update && <StateBadge state="update" />;
+  const standing = standingOf(entry);
+  return standing !== 'installed' && <StandingBadge standing={standing} />;
 }
 
 /**

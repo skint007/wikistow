@@ -120,7 +120,7 @@ test('on a phone, a plugin’s rail opening a space keeps the drawer open for it
       },
     };`,
   );
-  await page.goto('/settings/plugins?tab=library');
+  await page.goto('/settings/this-server');
   await page.getByLabel('Plugin folder').setInputFiles(dist);
   const approval = page.getByRole('dialog');
   await expect(approval).toContainText('It replaces the rail with its own.');

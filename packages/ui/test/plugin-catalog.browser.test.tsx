@@ -20,11 +20,11 @@ import { AppPluginsContext, type AppPlugins } from '../src/plugins/app-plugins.t
 import {
   catalogEntries,
   daysAgo,
-  installedOf,
   shownEntries,
   type CatalogView,
 } from '../src/plugins/catalog-model.ts';
 import { CatalogSection } from '../src/plugins/catalog-section.tsx';
+import { installedOf, standingOf } from '../src/plugins/installed.ts';
 import { catalogQuery, libraryQuery } from '../src/plugins/library.ts';
 import { createLocation } from '../src/plugins/location.ts';
 import { createRuntime, PluginsContext } from '../src/plugins/runtime.ts';
@@ -151,8 +151,7 @@ type Drawn = Awaited<ReturnType<typeof draw>>;
 
 /**
  * Draw the Catalog section at `/settings/catalog`, with `catalog` plugins
- * and `server` ones in the library. `pluginPage` gives Installed a page for
- * each plugin, as #793 does.
+ * and `server` ones in the library.
  */
 async function draw({
   catalog = [],
@@ -161,7 +160,6 @@ async function draw({
   approvals: approved = () => [],
   admin = false,
   ai = false,
-  pluginPage = false,
   unlock = true,
 }: {
   catalog?: Made[];
@@ -171,7 +169,6 @@ async function draw({
   approvals?: (library: pluginRoutes.LibraryPlugin[]) => { id: string; hash: string }[];
   admin?: boolean;
   ai?: boolean;
-  pluginPage?: boolean;
   unlock?: boolean;
 } = {}) {
   if (unlock && !opened) {
@@ -281,7 +278,7 @@ async function draw({
         at('/catalog', () => <CatalogSection />),
         at('/installed', () => <p>The Installed section</p>),
         at('/vault', () => <p>Vault and keys</p>),
-        ...(pluginPage ? [at('/installed/$pluginId', () => <p>One plugin’s page</p>)] : []),
+        at('/installed/$pluginId', () => <p>One plugin’s page</p>),
       ]),
       createRoute({ getParentRoute: () => root, path: '/workshop', component: () => null }),
     ]),
@@ -728,44 +725,42 @@ it('calls a pulled version one that needs attention, even where a copy of it sti
     },
   ];
   const details = listed([{ id: 'two' }], [plugin]);
-  expect(installedOf(plugin, approvals, running, {}, details)).toMatchObject({
-    standing: 'update',
-    manifest: { version: '2.0.0' },
-    pulled: null,
-  });
+  const known = { running, approvals, unavailable: {} };
+  const waiting = installedOf(plugin, { ...known, catalog: details });
+  expect(waiting).toMatchObject({ plugin: { manifest: { version: '2.0.0' } }, pulled: null });
+  expect(waiting && standingOf(waiting)).toBe('update');
   const pulled = { ...details, pulled: [{ id: 'two', hash: kept, reason: 'It broke pages.' }] };
-  expect(installedOf(plugin, approvals, running, {}, pulled)).toMatchObject({
-    standing: 'attention',
-    manifest: { version: '2.0.0' },
+  const gone = installedOf(plugin, { ...known, catalog: pulled });
+  expect(gone).toMatchObject({
+    plugin: { manifest: { version: '2.0.0' } },
     update: { hash: plugin.versions[0]!.hash },
     pulled: 'It broke pages.',
   });
-  expect(installedOf(plugin, [], running, {}, pulled)).toBeNull();
+  expect(gone && standingOf(gone)).toBe('attention');
+  expect(installedOf(plugin, { ...known, approvals: [], catalog: pulled })).toBeNull();
   // A plugin may be named as something every object has: no problem of its own.
   const named = inLibrary({ id: 'constructor', kind: 'theme' });
   const own = [{ id: 'constructor', hash: named.versions[0]!.hash }] as PluginApproval[];
-  expect(installedOf(named, own, [], {}, details)?.standing).toBe('installed');
+  const plain = installedOf(named, {
+    running: [],
+    approvals: own,
+    unavailable: {},
+    catalog: details,
+  });
+  expect(plain && standingOf(plain)).toBe('installed');
 });
 
-it('opens an installed plugin under Installed: its own page once there is one', async () => {
-  const installed = {
+it('opens an installed plugin’s own page under Installed', async () => {
+  const { container } = await draw({
     catalog: [
       { id: 'note-refactor', name: 'Note refactor', kind: 'script' as const, hash: 'a'.repeat(64) },
     ],
     approvals: () => [{ id: 'note-refactor', hash: 'a'.repeat(64) }],
-  };
-  const before = await draw(installed);
-  let dialog = await open(before.container, 'Note refactor, Installed');
-  expect(button(dialog, 'Manage').getAttribute('href')).toBe('/settings/installed');
-  await act(async () => userEvent.click(button(dialog, 'Manage')));
-  await expect.poll(() => said(before.container)).toContain('The Installed section');
-  for (const unmount of unmounts.splice(0)) unmount();
-
-  const after = await draw({ ...installed, pluginPage: true });
-  dialog = await open(after.container, 'Note refactor, Installed');
+  });
+  const dialog = await open(container, 'Note refactor, Installed');
   expect(button(dialog, 'Manage').getAttribute('href')).toBe('/settings/installed/note-refactor');
   await act(async () => userEvent.click(button(dialog, 'Manage')));
-  await expect.poll(() => said(after.container)).toContain('One plugin’s page');
+  await expect.poll(() => said(container)).toContain('One plugin’s page');
 });
 
 it('keeps the search and the filters while Settings stays open', async () => {

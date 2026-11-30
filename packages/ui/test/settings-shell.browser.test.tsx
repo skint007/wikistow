@@ -179,10 +179,12 @@ it('lists every section under its heading and marks the one shown', async () => 
 it('counts the plugins once it knows them, with a dot when one needs attention', async () => {
   unlock();
   const { container, runtime } = await draw(() => <SettingsNav current="installed" />, {
+    // Installed from folders: a library plugin is counted by the account's approval of it.
     plugins: [
-      { id: 'works' },
+      { id: 'works', library: false },
       {
         id: 'breaks',
+        library: false,
         activate: () => {
           throw new Error('It broke');
         },
@@ -202,12 +204,40 @@ it('counts the plugins once it knows them, with a dot when one needs attention',
   expect(said(link(container, 'build-and-test'))).toBe('Build and test');
 });
 
+it('puts the dot on a plugin the Installed list marks: one whose version the catalog pulled, though it still runs', async () => {
+  unlock();
+  // The account approved it, and its copy still runs here.
+  const approved = { id: 'pulled', hash: 'a'.repeat(64), enabled: true, access: [] };
+  const extensions = ctx.contacts.book.payloads.private.extensions as Record<string, unknown>;
+  extensions['wikistow.plugins'] = { plugins: [approved] };
+  try {
+    const drawn = (catalog: pluginRoutes.CatalogInfo) =>
+      draw(() => <SettingsNav current="installed" />, {
+        plugins: [{ id: 'pulled', key: approved.hash }],
+        library: [inLibrary('pulled')],
+        catalog,
+      });
+    const fine = await drawn(catalogOf('pulled'));
+    await expect.poll(() => said(link(fine.container, 'installed'))).toBe('Installed, 1');
+    for (const unmount of unmounts.splice(0)) unmount();
+    const { container } = await drawn({
+      ...catalogOf('pulled'),
+      pulled: [{ id: 'pulled', hash: approved.hash, reason: 'It lost drafts.' }],
+    });
+    await expect
+      .poll(() => said(link(container, 'installed')))
+      .toBe('Installed, 1 needs attention, 1');
+  } finally {
+    delete extensions['wikistow.plugins'];
+  }
+});
+
 it('counts nothing of the library until the server says which plugins are the catalog’s', async () => {
   unlock();
   // The catalog's answer never comes.
   vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
   const { container } = await draw(() => <SettingsNav current="installed" />, {
-    plugins: [{ id: 'works' }],
+    plugins: [{ id: 'works', library: false }],
     library: [inLibrary('one'), inLibrary('two')],
   });
   await expect.poll(() => said(link(container, 'installed'))).toBe('Installed, 1');

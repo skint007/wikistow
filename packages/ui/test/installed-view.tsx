@@ -1,5 +1,10 @@
 import type { ClientContext, PluginApproval } from '@wikistow/client';
-import { libraryInstall, type pluginRoutes } from '@wikistow/contracts';
+import {
+  installedPlugin,
+  libraryInstall,
+  type PluginCandidate,
+  type pluginRoutes,
+} from '@wikistow/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -14,7 +19,10 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect } from 'vite-plus/test';
 import { z } from 'zod';
+import { aiStatusQuery } from '../src/ai/session.ts';
+import { meQuery } from '../src/api.ts';
 import { AppPluginsContext, type AppPlugins } from '../src/plugins/app-plugins.ts';
+import { BuildAndTestSection } from '../src/plugins/build-and-test.tsx';
 import { InstalledSection } from '../src/plugins/installed-list.tsx';
 import { PluginPane } from '../src/plugins/installed-pane.tsx';
 import {
@@ -26,13 +34,15 @@ import {
 } from '../src/plugins/library.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
 import type { AppPluginStore, LibraryRequest } from '../src/plugins/store.ts';
+import { ThisServerSection } from '../src/plugins/this-server.tsx';
 import { OneOpen } from '../src/settings/rows.tsx';
 import { testRuntime, type TestPlugin } from './plugin-runtime.ts';
 
-// Settings → Installed and a plugin's pane, drawn as the app draws them:
-// over a real runtime and the in-memory store, with the account's
-// approvals, the server's library and what it says of the catalog given
-// by the test.
+// Settings' Plugins sections that list what the account installed or what
+// people on the server uploaded (Installed and a plugin's pane, This server,
+// Build and test), drawn as the app draws them: over a real runtime and
+// the in-memory store, with the account's approvals, the server's library
+// and what it says of the catalog given by the test.
 
 /** The session of the stand-in vault: no approvals of its own, so the library's key is always the same. */
 export const CTX = {
@@ -104,18 +114,31 @@ type Drawn = {
   approvals?: PluginApproval[];
   /** The server's library. Undefined leaves it unanswered. */
   library?: LibraryPlugin[];
-  /** What the server says of the catalog: by default, that none of the library is the catalog's. */
-  catalog?: pluginRoutes.CatalogInfo;
+  /**
+   * What the server says of the catalog: by default, that none of the
+   * library is the catalog's. Null leaves it for the test's `fetch` to answer.
+   */
+  catalog?: pluginRoutes.CatalogInfo | null;
   /** The person's own Only me plugins. */
   onlyMe?: string[];
   /** The desktop's folder installs, where the test stands in for it. */
   folders?: AppPluginStore['folders'];
+  /** A browser's development folders, where the test stands in for them. */
+  development?: AppPluginStore['development'];
+  /** Whether the runtime starts in safe mode. */
+  safeMode?: boolean;
+  /** Whether the server has AI set up, and so a plugin workshop. */
+  ai?: boolean;
+  /** Whether the account is an administrator. */
+  admin?: boolean;
 };
 
 /**
- * Draw Settings' Installed section and plugin panes at `at`, as the app
- * routes them. The store keeps the approvals as the account's record does:
- * on/off, removal and a new version approved change them.
+ * Draw Settings' Installed section and plugin panes, This server and Build
+ * and test at `at`, as the app routes them. The store keeps the approvals
+ * as the account's record does: on/off, removal and a new version approved
+ * change them. A folder's candidate approved is installed as a folder
+ * install, or as a development folder where it names one.
  */
 export async function drawInstalled({
   at = '/settings/installed',
@@ -125,15 +148,31 @@ export async function drawInstalled({
   catalog = catalogOf([]),
   onlyMe = [],
   folders = null,
+  development = null,
+  safeMode = false,
+  ai = false,
+  admin = false,
 }: Drawn = {}) {
-  const made = await testRuntime(plugins);
+  const made = await testRuntime(plugins, { safeMode });
   let approved = [...approvals];
   const requests: LibraryRequest[] = [];
+  const candidates: PluginCandidate[] = [];
   const store: AppPluginStore = {
     ...made.store,
     async approve(request) {
-      // A folder's candidate isn't the library's to approve.
-      if ('token' in request) return;
+      if ('token' in request) {
+        candidates.push(request);
+        await made.store.approve(
+          installedPlugin({
+            manifest: request.manifest,
+            key: request.token,
+            development: request.development,
+            library: false,
+            enabled: true,
+          }),
+        );
+        return;
+      }
       requests.push(request);
       const before = approved.find(({ id }) => id === request.manifest.id);
       approved = [
@@ -154,20 +193,22 @@ export async function drawInstalled({
       await made.store.remove(ref);
     },
     folders,
-    development: null,
+    development,
     approvals: () => approved,
   };
   const app = {
     store,
-    runtime: { ...made.runtime, setSafeMode: async () => {} },
+    runtime: { ...made.runtime, setSafeMode: made.setSafeMode },
   } as unknown as AppPlugins;
 
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   if (library) client.setQueryData(libraryQuery(CTX).queryKey, library);
-  client.setQueryData(catalogQuery.queryKey, catalog);
+  if (catalog) client.setQueryData(catalogQuery.queryKey, catalog);
   client.setQueryData(privatePluginsQuery.queryKey, new Set(onlyMe));
+  client.setQueryData(aiStatusQuery.queryKey, { enabled: ai } as never);
+  client.setQueryData(meQuery.queryKey, { account: { role: admin ? 'admin' : 'member' } } as never);
 
   const root = createRootRoute({
     component: () => (
@@ -220,8 +261,18 @@ export async function drawInstalled({
     path: '/settings/appearance',
     component: () => <h2>Appearance</h2>,
   });
+  const section = (path: string, component: () => React.ReactNode) =>
+    createRoute({ getParentRoute: () => root, path, component });
   const router = createRouter({
-    routeTree: root.addChildren([list, pane, appearance]),
+    routeTree: root.addChildren([
+      list,
+      pane,
+      appearance,
+      section('/settings/this-server', () => <ThisServerSection />),
+      section('/settings/build-and-test', () => <BuildAndTestSection />),
+      section('/settings/catalog', () => <h2>Catalog</h2>),
+      section('/workshop', () => <h2>Plugin workshop</h2>),
+    ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
   const container = document.createElement('div');
@@ -246,7 +297,7 @@ export async function drawInstalled({
     container.remove();
   };
   await expect.poll(() => container.firstElementChild).not.toBeNull();
-  return { ...made, store, router, client, container, unmount, requests };
+  return { ...made, store, router, client, container, unmount, requests, candidates };
 }
 
 /** An element's text with its spaces tidied. */

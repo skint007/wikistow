@@ -45,16 +45,17 @@ const TUNED_UI = `export default {
   },
 };`;
 
-/** Upload a plugin folder from the old Plugins page, which installs it for the uploader. */
+/** Upload a plugin folder under This server, which installs it for the uploader. */
 async function upload(page: Page, dist: string, said: string) {
-  await page.goto('/settings/plugins?tab=library');
+  await page.goto('/settings/this-server');
   await page.getByLabel('Plugin folder').setInputFiles(dist);
   await page.getByRole('dialog').getByRole('button', { name: 'Upload' }).click();
   await expect(page.getByText(`Uploaded and installed ${said}.`)).toBeVisible({ timeout: 15_000 });
 }
 
+/** A plugin's row under This server. */
 const inLibrary = (page: Page, name: string) =>
-  page.getByRole('list', { name: 'Plugin library' }).getByRole('listitem', { name });
+  page.getByRole('list', { name: 'Plugins on this server' }).getByRole('listitem', { name });
 
 /** Whether the page fits its window, with nothing to scroll sideways to. */
 const fits = (page: Page) =>
@@ -90,7 +91,7 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
       folder({ id: 'timeline', name: 'Timeline', version: '1.4.0' }),
       'Timeline 1.4.0',
     );
-    await page.goto('/settings/plugins?tab=library');
+    await page.goto('/settings/this-server');
     for (const name of ['Tuned', 'Dusk', 'Timeline']) {
       await inLibrary(page, name).getByRole('button', { name: 'Install…' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Install' }).click();
@@ -101,13 +102,12 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
     for (const name of ['Tuned', 'Dusk', 'Timeline']) {
       await pick(inLibrary(author, name).getByRole('button', { name: /^Who sees it/ }), 'Only me');
       await expect(
-        inLibrary(author, name).locator('[data-slot="badge"]', { hasText: 'Only me' }),
+        inLibrary(author, name).getByRole('button', { name: 'Who sees it: Only me' }),
       ).toBeVisible();
     }
 
-    // The old page's Installed tab is a link to the section.
     await page
-      .getByRole('navigation', { name: 'Plugins' })
+      .getByRole('navigation', { name: 'Settings' })
       .getByRole('link', { name: 'Installed' })
       .click();
     await expect(page).toHaveURL(/\/settings\/installed$/);
@@ -134,10 +134,18 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
 
   await test.step('an update waiting and a plugin that no longer loads are said above the list', async () => {
     await upload(author, folder({ ...TUNED, version: '0.2.0' }, TUNED_UI), 'Tuned 0.2.0');
+    // Removing from the library is in the plugin's dialog, which its row opens.
     await inLibrary(author, 'Timeline')
+      .getByRole('button', { name: 'Timeline', exact: true })
+      .click();
+    await author
+      .getByRole('dialog', { name: 'Timeline', exact: true })
       .getByRole('button', { name: 'Remove from library' })
       .click();
-    await author.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await author
+      .getByRole('dialog', { name: 'Remove Timeline from the library?' })
+      .getByRole('button', { name: 'Remove', exact: true })
+      .click();
     await expect(inLibrary(author, 'Timeline')).toHaveCount(0);
 
     await page.reload();
@@ -179,12 +187,19 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
     );
     await shot(page, 'pane-light');
     // About this plugin stays closed until asked for.
-    await expect(tuned.getByText('Its code runs inside WikiStow')).toBeHidden();
+    await expect(tuned.getByRole('button', { name: 'About this kind' })).toBeHidden();
     await tuned.getByText('About this plugin').click();
+    // It says what the plugin dialog says, the same way: Kind and From behind info buttons.
+    await expect(tuned.getByText('Its code runs inside WikiStow')).toHaveCount(0);
+    await tuned.getByRole('button', { name: 'About this kind' }).click();
     await expect(tuned.getByText('Its code runs inside WikiStow')).toBeVisible();
+    await tuned.getByRole('button', { name: 'About where it’s from' }).click();
+    await expect(tuned).toContainText(
+      'This server’s library, not the public plugin catalog. Uploaded by Hollis Aren.',
+    );
     await expect(
       tuned.getByRole('list', { name: 'Tuned versions' }).getByRole('listitem'),
-    ).toHaveText([/^0\.2\.0, /, /^0\.1\.0, .*, installed/]);
+    ).toHaveText([/^0\.2\.0, /, /^0\.1\.0, .*, the one you installed/]);
 
     await tuned.getByRole('link', { name: 'Installed' }).focus();
     await page.keyboard.press('Enter');

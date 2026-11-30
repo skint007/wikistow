@@ -30,7 +30,7 @@ import { bodyTop, CoverBand } from '../page/cover/cover-band';
 import { PageCard, PageColumns, PageToolbar } from '../page/page-layout';
 import { joinPage } from '../page/properties';
 import { LIBRARY_KEY, uploadAndInstall, type PluginUpload } from '../plugins/library';
-import { ConfirmUpload } from '../plugins/library-settings';
+import { ConfirmUpload } from '../plugins/confirm-upload';
 import { PagePlugins } from '../plugins/page-plugins';
 import { Place, Replaceable, type OpenPanel } from '../plugins/places';
 import { useAppPlugins } from '../plugins/app-plugins';
@@ -173,8 +173,8 @@ function Status({ workshop }: { workshop: Workshop }) {
         >
           {published.text}{' '}
           {!published.failed && (
-            <Link to="/settings/plugins" search={{ tab: 'library' }} className="quiet-link">
-              See it in the library
+            <Link to="/settings/this-server" className="quiet-link">
+              See it under This server
             </Link>
           )}
         </p>
@@ -654,7 +654,7 @@ function PluginPlaces({
           },
         ]
       : []),
-    // Each plugin's settings together, as its row on the Plugins page shows them: those its
+    // Each plugin's settings together, as its pane in Settings → Installed shows them: those its
     // manifest declares, then its sections. What it keeps there stays in the workshop.
     ...plugins
       .map(({ plugin }) => plugin)

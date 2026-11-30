@@ -183,7 +183,7 @@ export const Manifest = z
       .max(20)
       .optional(),
     /**
-     * The settings the host draws for it in Settings → Plugins (#310), each
+     * The settings the host draws for it in Settings → Installed (#310), each
      * key once, each default a value its field takes. Left out, not
      * defaulted, as `inline` is.
      */

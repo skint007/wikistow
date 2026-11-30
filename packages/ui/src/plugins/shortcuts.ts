@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 /*
  * Keyboard shortcuts for plugins' commands (#404), which the person gives
- * them in Settings → Plugins; a plugin can't choose one. They are kept on
+ * them in Settings → Installed; a plugin can't choose one. They are kept on
  * this device, as a plugin theme and the palette's recent commands are:
  * which keys are free depends on where the app runs (the desktop app's
  * window keys, a browser's own, which never reach the page), so a key is

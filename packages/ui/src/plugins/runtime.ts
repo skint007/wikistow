@@ -987,13 +987,13 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
     deliver: (event: AppEvent, from: string | null = null) => deliver(event, from),
     /** A plugin's settings for the open account, with its declared fields' defaults. */
     settings: (plugin: InstalledPlugin) => settingsOf(plugin),
-    /** Set some of a plugin's settings from Settings → Plugins, checked as its own changes are. */
+    /** Set some of a plugin's settings from Settings → Installed, checked as its own changes are. */
     updateSettings: (plugin: InstalledPlugin, patch: Settings) =>
       changeSettings(plugin, (stored) => ({ ...stored, ...patch })),
     /** What a running plugin's settings sections are given; null once it stopped. */
     settingsViewProps: (pluginId: string): SettingsViewProps | null =>
       loaded.get(pluginId)?.active?.settingsProps ?? null,
-    /** Open a plugin's settings, where this runtime's places are: Settings → Plugins in the app. */
+    /** Open a plugin's settings, where this runtime's places are: Settings → Installed in the app. */
     openSettings: (pluginId: string) => reach.location.navigate({ kind: 'settings', pluginId }),
     /** Turn a running plugin off in its store, from where its view failed. */
     async disable(pluginId: string) {

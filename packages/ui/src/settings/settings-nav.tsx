@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { ClientContext } from '@wikistow/client';
+import { pluginOperations, type ClientContext } from '@wikistow/client';
 import { useId, type ReactNode, type Ref } from 'react';
 import { cn } from '@/lib/utils';
+import { installedEntries, needsAttention } from '../plugins/installed';
 import { catalogQuery, libraryQuery } from '../plugins/library';
 import { usePlugins } from '../plugins/runtime';
 import { useVault } from '../vault/store';
@@ -93,25 +94,39 @@ function Count({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * How many plugins are installed, with a dot when one needs attention: it
- * didn't load, or what it was installed from is gone. Nothing until the
- * plugins are listed, which they aren't while the vault is locked, since
- * which ones are installed from the library is encrypted.
- */
+/** What is installed, known only with the vault open: which library plugins are is encrypted. */
 function InstalledCount() {
-  const { listed, plugins, unavailable } = usePlugins();
-  const unlocked = useVault().status === 'unlocked';
-  if (!listed || !unlocked) return null;
-  // One that couldn't load is installed too.
+  const vault = useVault();
+  return vault.status === 'unlocked' ? <InstalledCountOf ctx={vault.ctx} /> : null;
+}
+
+/**
+ * How many plugins are installed, with a dot when one needs attention, by
+ * the rule the Installed list marks its rows with (`needsAttention`), read
+ * from what that list reads. Nothing until the plugins are listed.
+ */
+function InstalledCountOf({ ctx }: { ctx: ClientContext }) {
+  const { listed, plugins, unavailable, offHere } = usePlugins();
+  const { data: library } = useQuery(libraryQuery(ctx));
+  const { data: catalog } = useQuery(catalogQuery);
+  if (!listed) return null;
+  const approvals = pluginOperations.listPluginApprovals(ctx);
+  const entries = installedEntries({
+    running: plugins,
+    approvals,
+    library,
+    catalog,
+    // Who sees a plugin changes nothing here.
+    onlyMe: undefined,
+    unavailable,
+    offHere,
+  });
+  // One the library hasn't said what it is yet is installed all the same.
   const installed = new Set([
-    ...plugins.map(({ plugin }) => plugin.manifest.id),
-    ...Object.keys(unavailable),
+    ...entries.map((entry) => entry.ref.id),
+    ...approvals.map((approval) => approval.id),
   ]).size;
-  const troubled = new Set([
-    ...plugins.filter(({ problem }) => problem).map(({ plugin }) => plugin.manifest.id),
-    ...Object.keys(unavailable),
-  ]).size;
+  const troubled = new Set(entries.filter(needsAttention).map((entry) => entry.ref.id)).size;
   const attention = troubled === 1 ? '1 needs attention' : `${troubled} need attention`;
   return (
     <>

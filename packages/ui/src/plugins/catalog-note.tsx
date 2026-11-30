@@ -32,3 +32,18 @@ export function CatalogNote({ plugin, hash }: { plugin: FromCatalog; hash?: stri
     </p>
   );
 }
+
+/**
+ * What an administrator is told of the catalog IDs this server doesn't
+ * follow, because a plugin people here uploaded had the ID first. The
+ * server names them to administrators only, so anyone else sees nothing.
+ */
+export function CatalogConflicts({ catalog }: { catalog: pluginRoutes.CatalogInfo | undefined }) {
+  if (!catalog || catalog.conflicts.length === 0) return null;
+  return (
+    <p className="px-1.5 text-sm wrap-anywhere text-muted-foreground">
+      The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own plugin
+      of that ID was here first, so the catalog’s isn’t followed here.
+    </p>
+  );
+}

@@ -167,9 +167,16 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   });
   expect(published).toEqual(expect.arrayContaining(['icon.png', 'source/public/icon.png']));
 
-  await page.getByRole('link', { name: 'See it in the library' }).click();
+  // Published, it is one of this server's own plugins, and installed.
+  await page.getByRole('link', { name: 'See it under This server' }).click();
+  await expect(page).toHaveURL(/\/settings\/this-server$/);
+  await expect(
+    page
+      .getByRole('list', { name: 'Plugins on this server' })
+      .getByRole('listitem', { name: 'Calculator' }),
+  ).toContainText('Installed');
   await page
-    .getByRole('navigation', { name: 'Plugins' })
+    .getByRole('navigation', { name: 'Settings' })
     .getByRole('link', { name: 'Installed' })
     .click();
   await expect(

@@ -1,12 +1,10 @@
-import type { PluginCandidate } from '@wikistow/contracts';
 import {
   isReplaceable,
   type Manifest,
   type PageAccess,
   type TrustLevel,
 } from '@wikistow/plugin-sdk';
-import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,14 +16,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { desktop } from '../desktop';
-import { useVault } from '../vault/store';
-import { ChooseFolder } from './choose-folder';
-import { ApprovalDevices } from './devices';
-import { pickFolder } from './development';
-import { Library } from './library-settings';
-import { REPLACED } from './places';
 import { useAppPlugins } from './app-plugins';
-import { usePlugins } from './runtime';
+import { ApprovalDevices } from './devices';
+import { REPLACED } from './places';
 import type { ApprovalRequest } from './store';
 
 export const LEVELS: Record<TrustLevel, { label: string; trust: string }> = {
@@ -52,9 +45,6 @@ export const ACCESS: Record<PageAccess, string> = {
   write: 'reading and changing drafts in the pages you choose',
 };
 
-export const message = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong.';
-
 const listed = new Intl.ListFormat('en', { type: 'conjunction' });
 
 /** The parts of the app a manifest replaces, by the names this app knows. */
@@ -63,148 +53,6 @@ const replacedParts = (manifest: Manifest) =>
 
 /** The bare fence languages a manifest claims (`fences`), in its order. */
 const fencesOf = (manifest: Manifest) => Object.keys(manifest.fences ?? {});
-
-/** Says safe mode is on, with the way out, in Settings wherever plugins are listed. */
-export function SafeModeNotice() {
-  const { runtime: pluginRuntime } = useAppPlugins();
-  const { safeMode } = usePlugins();
-  if (!safeMode) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      Safe mode: no plugins are running.
-      <Button size="sm" variant="outline" onClick={() => void pluginRuntime.setSafeMode(false)}>
-        Turn plugins back on
-      </Button>
-    </div>
-  );
-}
-
-/**
- * What the Plugins page shows: its tab, and what is searched for. Only
- * the Library tab is left: Installed is a section of Settings.
- */
-export type PluginsView = { tab: 'library'; query: string };
-
-/** Whether `text` (a plugin's name and description) holds what is searched for. */
-export const matches = (query: string, text: string) =>
-  text.toLowerCase().includes(query.trim().toLowerCase());
-
-export const itemText = (manifest: Pick<Manifest, 'name' | 'description'>) =>
-  `${manifest.name} ${manifest.description ?? ''}`;
-
-/**
- * The Plugins page's install buttons: in the desktop app, install a plugin
- * folder, or load one for development; in a computer's browser, with the
- * vault open, load one for development in this tab. Each asks for approval
- * first, and once approved opens the plugin's pane in Settings → Installed,
- * where its pages are chosen: the page these buttons are on doesn't list it.
- */
-export function InstallFromFolder() {
-  const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
-  const vault = useVault();
-  const [candidate, setCandidate] = useState<PluginCandidate | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const navigate = useNavigate();
-  const shows = useRef(true);
-  useEffect(() => {
-    shows.current = true;
-    return () => {
-      shows.current = false;
-    };
-  }, []);
-  const { folders, development } = pluginStore;
-  if (!folders && !(development && vault.status === 'unlocked')) return null;
-  /** Run a change, then list the plugins afresh. Resolves whether it went through. */
-  const act = async (run: () => Promise<unknown>) => {
-    setError(null);
-    let done = true;
-    try {
-      await run();
-    } catch (failure) {
-      setError(message(failure));
-      done = false;
-    }
-    await pluginRuntime.refresh();
-    return done;
-  };
-  const pick = (kind: 'install' | 'development') =>
-    act(async () => setCandidate((await folders?.pick(kind)) ?? null));
-  return (
-    <>
-      {folders ? (
-        <>
-          <Button size="sm" onClick={() => void pick('install')}>
-            Install plugin…
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => void pick('development')}>
-            Load development folder…
-          </Button>
-        </>
-      ) : (
-        development && (
-          <ChooseFolder
-            label="Load development folder…"
-            name="Development folder"
-            phone="Loading a development folder needs a computer."
-            onFolder={async (files) => {
-              await act(async () => setCandidate(await development.load({ files })));
-            }}
-            onPick={
-              development.keepsFolder
-                ? () =>
-                    void act(async () => {
-                      const chosen = await pickFolder();
-                      if (chosen) setCandidate(await development.load(chosen));
-                    })
-                : undefined
-            }
-          />
-        )
-      )}
-      {error && (
-        <p role="alert" className="basis-full text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <Approval
-        candidate={candidate}
-        onDone={() => setCandidate(null)}
-        onApprove={async (chosen) => {
-          // To the new plugin's pane, unless the person left this page meanwhile.
-          if ((await act(() => pluginStore.approve(chosen))) && shows.current)
-            await navigate({
-              to: '/settings/installed/$pluginId',
-              params: { pluginId: chosen.manifest.id },
-            });
-        }}
-      />
-    </>
-  );
-}
-
-/**
- * What is left of the Plugins page until This server and Build and test
- * have pages of their own (#795): the server's library (`Library`), once
- * the vault is open. The plugins installed here are Settings → Installed
- * (`InstalledSection`).
- */
-export function PluginSettings({ tab, query }: PluginsView) {
-  const { store: pluginStore } = useAppPlugins();
-  const vault = useVault();
-  return (
-    <div className="grid gap-4">
-      {vault.status === 'unlocked' ? (
-        <Library ctx={vault.ctx} tab={tab} query={query} />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {pluginStore.folders
-            ? 'Unlock your vault to see the plugins you installed from the library, and the library. Which ones you installed is encrypted.'
-            : 'Unlock your vault to see your plugins. Which ones you installed is encrypted.'}
-        </p>
-      )}
-    </div>
-  );
-}
 
 /**
  * Ask the person to approve a plugin before it runs: its name, version,
