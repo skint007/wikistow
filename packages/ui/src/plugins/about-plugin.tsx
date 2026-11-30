@@ -99,13 +99,13 @@ export function AboutPlugin({
         dialogClassName="sm:max-w-2xl"
         className="grid grid-cols-[minmax(0,1fr)] gap-4 wrap-anywhere"
       >
-        {plugin && <About key={plugin.id} plugin={plugin} onClose={onClose} />}
+        {plugin && <About key={plugin.id} plugin={plugin} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void }) {
+function About({ plugin }: { plugin: LibraryPlugin }) {
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
   const { data: catalog, isError: catalogUnknown } = useQuery(catalogQuery);
@@ -161,8 +161,7 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
   const installed = installedOf(plugin, pluginStore.approvals(), running, unavailable, catalog);
   const pulled = installed?.pulled;
   const where = from ? 'catalog' : 'library';
-  const change =
-    ai?.enabled && !safeMode && !newDraft.busy && newest.files.includes(`source/${MANIFEST_FILE}`);
+  const change = ai?.enabled && !safeMode && newest.files.includes(`source/${MANIFEST_FILE}`);
   const by = from
     ? from.author && `By ${from.author.name}`
     : known && `Uploaded by ${plugin.owner.name}${plugin.mine ? ' (you)' : ''}`;
@@ -202,7 +201,6 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
                 }}
                 // An address the route tree may not hold yet, so not one of its typed ones.
                 to={manage as '/settings/installed'}
-                onClick={onClose}
               >
                 Manage
               </Link>
@@ -309,7 +307,10 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
           )}
         </dl>
         {readmeOf(newest) && (
-          <section aria-labelledby={`${plugin.id}-read-me`} className="grid gap-2">
+          <section
+            aria-labelledby={`${plugin.id}-read-me`}
+            className="grid grid-cols-[minmax(0,1fr)] gap-2"
+          >
             <h3
               id={`${plugin.id}-read-me`}
               className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase"
@@ -345,8 +346,11 @@ function About({ plugin, onClose }: { plugin: LibraryPlugin; onClose: () => void
               <Button
                 size="sm"
                 variant="outline"
+                // Kept while a draft is being made, so the focus can come back to it.
+                aria-disabled={newDraft.busy || undefined}
                 onClick={() =>
                   void (async () => {
+                    if (newDraft.busy) return;
                     setError(null);
                     const made = { pluginId: plugin.id, hash: newest.hash };
                     if (await newDraft.start({ from: made })) await navigate({ to: '/workshop' });

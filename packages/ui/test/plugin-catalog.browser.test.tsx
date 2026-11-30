@@ -196,7 +196,11 @@ async function draw({
     }
     if (url.pathname === '/api/plugins') return Response.json({ plugins: library });
     if (url.pathname.endsWith('/readme'))
-      return Response.json({ readme: '# How to use it\n\nDrag **cards**.', cut: false });
+      return Response.json({
+        // With an address that has nowhere to break, as read mes often hold.
+        readme: `# How to use it\n\nDrag **cards**.\n\nhttps://example.com/${'b'.repeat(150)}`,
+        cut: false,
+      });
     if (method === 'DELETE') {
       const id = url.pathname.split('/')[3];
       library = library.filter((plugin) => plugin.id !== id);
@@ -724,6 +728,10 @@ it('calls a pulled version one that needs attention, even where a copy of it sti
     pulled: 'It broke pages.',
   });
   expect(installedOf(plugin, [], running, {}, pulled)).toBeNull();
+  // A plugin may be named as something every object has: no problem of its own.
+  const named = inLibrary({ id: 'constructor', kind: 'theme' });
+  const own = [{ id: 'constructor', hash: named.versions[0]!.hash }] as PluginApproval[];
+  expect(installedOf(named, own, [], {}, details)?.standing).toBe('installed');
 });
 
 it('opens an installed plugin under Installed: its own page once there is one', async () => {
@@ -943,7 +951,8 @@ it('is one column at a phone’s width, with a dialog that fits', async () => {
     expect(box.right).toBeLessThanOrEqual(390);
     expect(box.top).toBeGreaterThanOrEqual(0);
     expect(box.bottom).toBeLessThanOrEqual(800);
-    // Nothing in it is wider than it is.
+    // Nothing in it is wider than it is, its read me's long address included.
+    await expect.poll(() => said(dialog.querySelector('section h1'))).toBe('How to use it');
     const body = dialog.firstElementChild!;
     expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
   } finally {

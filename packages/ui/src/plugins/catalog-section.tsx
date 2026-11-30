@@ -111,6 +111,8 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
     [entries, query, kind, here, sort, device],
   );
   const approvals = pluginStore.approvals();
+  // Read here, not in a card, which is drawn again only when what it shows changes.
+  const now = Date.now();
   const thisDevice = `this ${DEVICE_LABELS[device].toLowerCase()}`;
   const admin = me?.account.role === 'admin';
 
@@ -228,6 +230,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
                     null
                   }
                   device={device}
+                  updated={daysAgo(entry.updated, now)}
                   onOpen={setOpen}
                 />
               ))}
@@ -251,11 +254,14 @@ const CatalogCard = memo(function CatalogCard({
   entry,
   standing,
   device,
+  updated,
   onOpen,
 }: {
   entry: CatalogEntry;
   standing: Standing | null;
   device: Device;
+  /** How long ago this server received its newest version, as `daysAgo` says it. */
+  updated: string;
   onOpen: (pluginId: string) => void;
 }) {
   const name = useId();
@@ -293,7 +299,7 @@ const CatalogCard = memo(function CatalogCard({
             )}
             Updated{' '}
             <time dateTime={entry.newest.uploadedAt} title={day(entry.updated)}>
-              {daysAgo(entry.updated, Date.now())}
+              {updated}
             </time>
           </span>
           {manifest.description && (

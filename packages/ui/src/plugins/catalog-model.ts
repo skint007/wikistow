@@ -184,7 +184,11 @@ export function installedOf(
   const manifest = runs?.plugin.manifest ?? version?.manifest ?? null;
   const [newest] = plugin.versions;
   const update = newest && newest.hash !== approval.hash ? newest : null;
-  const problem = runs?.problem ?? unavailable[plugin.id] ?? null;
+  // Its own entry only: a plugin may be called `constructor`.
+  const problem =
+    runs?.problem ??
+    (Object.hasOwn(unavailable, plugin.id) ? unavailable[plugin.id] : null) ??
+    null;
   const pulled = pulledWhy(catalog, plugin.id, approval.hash);
   const standing =
     manifest === null || problem !== null || pulled !== null
