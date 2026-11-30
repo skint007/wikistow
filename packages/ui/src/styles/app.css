@@ -541,3 +541,48 @@
     text-decoration-line: inherit;
   }
 }
+
+/* A setting that Settings' search just opened (settings/settings-search.tsx): its row is
+   marked for a moment, then fades back to the card. The first and last rows of a card
+   take its corners, which the card doesn't clip. The row's name holds the focus
+   meanwhile, for a screen reader and for Tab. Opened with the keyboard (`data-keys`), the
+   name shows the focus as a control does; opened with the pointer, it shows none. Where
+   the system forces its own colours no tint shows, so the row is outlined, and so is the
+   result the arrow keys are on. */
+@layer components {
+  [data-setting][data-found] {
+    animation: setting-found 1.6s ease-out;
+  }
+  [data-setting][data-found]:first-child {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+  [data-setting][data-found]:last-child {
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+  }
+  [data-setting] h3[tabindex='-1'] {
+    outline: none;
+  }
+  [data-setting] h3[data-keys]:focus {
+    border-radius: 4px;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (forced-colors: active) {
+    [data-setting][data-found],
+    [data-settings-results] [aria-selected='true'] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}
+@keyframes setting-found {
+  0%,
+  55% {
+    background-color: var(--primary-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
