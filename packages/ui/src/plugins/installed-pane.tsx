@@ -79,9 +79,12 @@ export function PluginPane({
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
   const navigate = useNavigate();
-  const { entry, other } = entryFor(installed.entries, pluginId, from);
-  const [, setOpened] = useKeptInSettings<string | null>(OPENED_KEY, null);
   const [removing, setRemoving] = useState(false);
+  const found = entryFor(installed.entries, pluginId, from);
+  // On the way out after Remove, nothing shows: not the other install of the ID either.
+  const entry = removing ? null : found.entry;
+  const { other } = found;
+  const [, setOpened] = useKeptInSettings<string | null>(OPENED_KEY, null);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const key = entry?.key ?? null;
@@ -198,12 +201,28 @@ export function PluginPane({
               ) : installed.unknown.has(pluginId) ? (
                 // Installed, as the account's record says: the library, which failed, says what it is.
                 'You installed this plugin, but the server didn’t say what it is, so it can’t be shown now.'
+              ) : from === 'library' && other ? (
+                <>
+                  No plugin with the ID <code>{pluginId}</code> is installed from the library.
+                </>
               ) : (
                 <>
                   No plugin with the ID <code>{pluginId}</code> is installed.
                 </>
               )}
             </p>
+            {installed.ctx && other && (
+              <Button size="sm" variant="outline" className="justify-self-start" asChild>
+                <Link
+                  to="/settings/installed/$pluginId"
+                  params={{ pluginId }}
+                  search={paneSearch(other)}
+                  activeOptions={{ exact: true }}
+                >
+                  Open the one installed from a folder
+                </Link>
+              </Button>
+            )}
           </div>
         )
       )}
@@ -266,6 +285,8 @@ function Replaced({ entry, other }: { entry: InstalledEntry; other: InstalledEnt
               to="/settings/installed/$pluginId"
               params={{ pluginId: entry.ref.id }}
               search={paneSearch(other)}
+              // The other install's pane, at this path too: by the search, it isn't this page.
+              activeOptions={{ exact: true }}
               aria-describedby={describes}
             >
               Open that one
@@ -360,6 +381,7 @@ function PaneBody({
                 to="/settings/installed/$pluginId"
                 params={{ pluginId: ref.id }}
                 search={paneSearch(other)}
+                activeOptions={{ exact: true }}
                 aria-describedby={describes}
               >
                 Open the library’s

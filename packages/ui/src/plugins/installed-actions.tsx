@@ -11,8 +11,8 @@ import type { LibraryRequest } from './store';
 
 /**
  * What changing an installed plugin needs, for the Installed list and a
- * plugin's pane alike: `act` runs a change and then shows the library and
- * the running plugins afresh, `said` is how it went, and `ask` opens the
+ * plugin's pane alike: `act` runs a change, then shows the running plugins
+ * afresh and asks for the library again, `said` is how it went, and `ask` opens the
  * approval dialog for a library version, to update to it or install it in
  * place of one that left the library.
  */
@@ -41,7 +41,10 @@ export function useInstalledActions() {
       setError(errorMessage(failure));
       done = false;
     }
-    await queryClient.invalidateQueries({ queryKey: LIBRARY_KEY });
+    // The running plugins first, which a switch or Reload shows at once. The
+    // library is asked again beside it, not waited for: a server slow to
+    // answer would hold up a change that is only this device's.
+    void queryClient.invalidateQueries({ queryKey: LIBRARY_KEY });
     await pluginRuntime.refresh();
     return done;
   };

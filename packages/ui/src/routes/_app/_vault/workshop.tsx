@@ -49,8 +49,8 @@ function WorkshopPage() {
           {safeMode && !workshop ? (
             <p className="text-sm text-muted-foreground">
               Plugins are off in safe mode, so the workshop is too. Turn them back on in{' '}
-              <Link to="/settings/plugins" className="quiet-link">
-                Settings → Plugins
+              <Link to="/settings/installed" className="quiet-link">
+                Settings → Installed
               </Link>
               .
             </p>

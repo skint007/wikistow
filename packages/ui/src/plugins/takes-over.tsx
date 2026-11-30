@@ -39,9 +39,9 @@ export type Claim = {
   /** The one that draws it, or null: the app's own shows, or the block as code. */
   drawing: InstalledPlugin | null;
   /**
-   * The one the runtime draws it with now, where it says. For a part of the
-   * app that can be a later plugin than `drawing`, whose view failed or
-   * was never registered.
+   * The one the runtime draws it with now, or null where none has given a
+   * view. For a part of the app that can be a later plugin than `drawing`,
+   * whose view failed or was never registered.
    */
   running: InstalledPlugin | null;
 };
@@ -172,7 +172,7 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
           const others = claiming.filter((each) => each !== drawing);
           return (
             <li key={claim.part} className="flex flex-wrap items-center gap-2">
-              <span className="min-w-48 flex-1">
+              <span className="min-w-48 flex-1 wrap-anywhere">
                 {claim.kind === 'part' ? (
                   <>
                     {capitalized(claim.what)}:{' '}
@@ -217,9 +217,9 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
  * Above the Installed list: one notice for each part of the app or code
  * block language that two or more enabled plugins claim, naming them and
  * which one draws it, with a link to that plugin, whose pane changes it.
- * It names the one the runtime draws it with, where it says, which is the
- * one whose view shows. None where the person chose the app's own or
- * plain code for it, and none in safe mode.
+ * It names the one the runtime draws it with, whose view shows. None
+ * where no plugin draws it: the person chose the app's own or plain code,
+ * or none of them has given a view. None in safe mode.
  */
 export function ClaimNotices() {
   const snapshot = usePlugins();
@@ -228,8 +228,8 @@ export function ClaimNotices() {
     snapshot.plugins.map((status) => status.plugin),
     snapshot,
   ).map((claim) => {
-    const { claiming } = claim;
-    const drawing = claim.running ?? claim.drawing;
+    // The one whose view shows. None draws it yet, or at all: nothing to say.
+    const { claiming, running: drawing } = claim;
     if (claiming.length < 2 || !drawing) return null;
     const names = listed.format(claiming.map((each) => each.manifest.name));
     const all = claiming.length === 2 ? 'both' : 'all';

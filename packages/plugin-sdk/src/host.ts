@@ -302,8 +302,8 @@ export type Command = {
   title: string;
   /**
    * Runs on the page shown: from the page toolbar's Plugins menu, the
-   * command palette, or the keyboard shortcut the person gave it in
-   * Settings → Plugins (a plugin can't choose one).
+   * command palette, or the keyboard shortcut the person gave it in the
+   * plugin's pane in Settings → Installed (a plugin can't choose one).
    */
   run(context: { page: PageHandle }): void | Promise<void>;
 };
@@ -351,7 +351,8 @@ export type AppLocation =
 /**
  * Where `host.app.navigate` goes: a space, a folder, a page (its draft or
  * publication, else the one the app opens), one of the plugin's own
- * `app.view`s, or the plugin's own settings in Settings → Plugins.
+ * `app.view`s, or the plugin's own pane in Settings → Installed with its
+ * settings open.
  */
 export type Destination =
   | { kind: 'space'; spaceId: string }

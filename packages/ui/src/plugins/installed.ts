@@ -236,7 +236,9 @@ export function fromLine({ from, replaced, offHere, plugin }: InstalledEntry) {
  * The entry `/settings/installed/<pluginId>` shows, and the other install
  * of the same ID on this device, if there is one. Without `from`, it is
  * the one that runs here: the folder or development install where one
- * replaces the library's. `from: 'library'` asks for the library's.
+ * replaces the library's. `from: 'library'` asks for the library's, and
+ * for nothing else: where that one isn't listed, as while the vault is
+ * locked, the folder's never stands in for it under the library's address.
  */
 export function entryFor(
   entries: readonly InstalledEntry[],
@@ -244,8 +246,11 @@ export function entryFor(
   from?: 'library',
 ): { entry: InstalledEntry | null; other: InstalledEntry | null } {
   const mine = entries.filter((each) => each.ref.id === pluginId);
-  const entry = mine.find((each) => each.ref.library === (from === 'library')) ?? mine[0] ?? null;
-  return { entry, other: mine.find((each) => each !== entry) ?? null };
+  const library = mine.find((each) => each.ref.library) ?? null;
+  const folder = mine.find((each) => !each.ref.library) ?? null;
+  return from === 'library'
+    ? { entry: library, other: folder }
+    : { entry: folder ?? library, other: folder && library };
 }
 
 /** The search that names an entry's pane, beside its ID: only the replaced library install needs one. */

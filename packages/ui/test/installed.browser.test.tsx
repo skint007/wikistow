@@ -1,3 +1,4 @@
+import type { AppHost } from '@wikistow/plugin-sdk';
 import { act } from 'react';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, expect, it } from 'vite-plus/test';
@@ -329,10 +330,17 @@ it('shows a development folder as this tab’s, with Reload', async () => {
 });
 
 it('shows what a plugin takes over in its pane, and which of two draws it above the list', async () => {
+  const home = (id: string, key: string) => ({
+    id,
+    key,
+    replaces: ['space.home'],
+    activate: (host: AppHost) =>
+      void host.ui.replace?.('space.home', { id: 'home', view: () => {} }),
+  });
   const { container, runtime } = await draw({
     plugins: [
-      { id: 'first', key: hashOf('a'), activate: () => {}, replaces: ['space.home'] },
-      { id: 'second', key: hashOf('b'), activate: () => {}, replaces: ['space.home'] },
+      home('first', hashOf('a')),
+      home('second', hashOf('b')),
       { id: 'third', key: hashOf('c'), activate: () => {} },
     ],
     approvals: [approvalOf('first', 'a'), approvalOf('second', 'b'), approvalOf('third', 'c')],
@@ -398,6 +406,22 @@ it('names the plugin whose view shows, where the first to claim a part drew noth
   );
 });
 
+it('says nothing above the list of a part two plugins claim and neither draws', async () => {
+  const { container } = await draw({
+    plugins: [
+      { id: 'first', key: hashOf('a'), activate: () => {}, replaces: ['space.home'] },
+      { id: 'second', key: hashOf('b'), activate: () => {}, replaces: ['space.home'] },
+    ],
+    approvals: [approvalOf('first', 'a'), approvalOf('second', 'b')],
+    library: [
+      inLibrary('first', [versionOf('first', 'a', { ui: 'ui.js', replaces: ['space.home'] })]),
+      inLibrary('second', [versionOf('second', 'b', { ui: 'ui.js', replaces: ['space.home'] })]),
+    ],
+  });
+  expect(rows(container)).toHaveLength(2);
+  expect(notices(container)).toEqual([]);
+});
+
 it('shows an ID installed twice as two rows, and each in a pane that names the other', async () => {
   const { container } = await draw({
     plugins: [{ id: 'dup', library: false, access: 'read' }],
@@ -425,8 +449,11 @@ it('shows an ID installed twice as two rows, and each in a pane that names the o
   );
 
   // The library's keeps its switch for the account, and nothing that runs here.
+  // A link to the other install isn't this page, though its path is.
+  expect(button(container, 'Open the library’s')?.getAttribute('aria-current')).toBeNull();
   await click(button(container, 'Open the library’s'));
   await expect.poll(() => said(container)).toContain('Uploaded by Ada Lovelace');
+  expect(button(container, 'Open that one')?.getAttribute('aria-current')).toBeNull();
   expect(said(container)).toContain(
     'A development folder loaded in this tab replaces it here, until you remove that one.',
   );
@@ -435,6 +462,21 @@ it('shows an ID installed twice as two rows, and each in a pane that names the o
   expect(container.querySelector('button[aria-label="Remove dup"]')).not.toBeNull();
   await click(button(container, 'Open that one'));
   await expect.poll(() => said(container)).toContain('A folder on this computer · Version 1.0.0');
+});
+
+it('never shows the folder’s install under the library’s address', async () => {
+  // Never approved from the library, or no longer: only the folder's is installed.
+  const { container } = await draw({
+    at: '/settings/installed/dup?from=library',
+    plugins: [{ id: 'dup', library: false }],
+    library: [],
+  });
+  expect(heading(container)).toBe('Not installed');
+  expect(said(container)).toContain('No plugin with the ID dup is installed from the library.');
+  expect(container.querySelector('button[aria-label="Remove dup"]')).toBeNull();
+  await click(button(container, 'Open the one installed from a folder'));
+  await expect.poll(() => heading(container)).toBe('dup');
+  expect(said(container)).toContain('A folder on this computer · Version 1.0.0');
 });
 
 it('links both ways between two installs of an ID when the library’s version is gone', async () => {
