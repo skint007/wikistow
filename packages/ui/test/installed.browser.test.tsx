@@ -254,7 +254,7 @@ it('removes a plugin from its pane, and goes back to the list', async () => {
   expect(document.activeElement).toBe(container.querySelector('[data-settings-pane]'));
 });
 
-it('says the catalog pulled a version that still runs here, without calling it broken', async () => {
+it('says the catalog pulled a version that still runs here, as the Catalog’s card does', async () => {
   const { container } = await draw({
     plugins: [{ id: 'tables', key: hashOf('a') }],
     approvals: [approvalOf('tables', 'a')],
@@ -271,11 +271,10 @@ it('says the catalog pulled a version that still runs here, without calling it b
   });
   // One notice, which names the version its Update… installs.
   expect(notices(container)).toEqual([
-    'tables: The plugin catalog pulled the version you installed: its author asked Version 2.0.0 is in the catalog.' +
+    'tables needs attention. The plugin catalog pulled the version you installed: its author asked Version 2.0.0 is in the catalog.' +
       'Update…Details',
   ]);
-  // It loads, so it isn't one the sidebar's dot counts, and has no such badge.
-  expect(said(row(container, 'tables'))).toBe('tablesThemeUpdateCatalog · by Hollis Aren');
+  expect(said(row(container, 'tables'))).toBe('tablesThemeNeeds attentionCatalog · by Hollis Aren');
   await click(button(container, 'Details'));
   expect(said(container)).toContain('The plugin catalog pulled this version: its author asked');
 });

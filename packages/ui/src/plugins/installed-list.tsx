@@ -317,34 +317,16 @@ function Notices({
             </Notice>
           </li>,
         ]
-      : entry.pulled
+      : entry.update
         ? [
-            // Still running, from the copy this device keeps or until the server drops it.
-            <li key={`${entry.key}:pulled`}>
-              <Notice
-                tone="update"
-                actions={(describes) => (
-                  <>
-                    {update(entry, describes)}
-                    {details(entry, describes)}
-                  </>
-                )}
-              >
-                <strong>{entry.name}</strong>: {pulledText(entry)}
-                {newer(entry)}
+            <li key={`${entry.key}:update`}>
+              <Notice tone="update" actions={(describes) => update(entry, describes)}>
+                <strong>{entry.name}</strong> {entry.update.manifest.version} is in the{' '}
+                {where(entry)}.
               </Notice>
             </li>,
           ]
-        : entry.update
-          ? [
-              <li key={`${entry.key}:update`}>
-                <Notice tone="update" actions={(describes) => update(entry, describes)}>
-                  <strong>{entry.name}</strong> {entry.update.manifest.version} is in the{' '}
-                  {where(entry)}.
-                </Notice>
-              </li>,
-            ]
-          : []),
+        : []),
     ...(entry.replaced
       ? [
           <li key={`${entry.key}:replaced`}>

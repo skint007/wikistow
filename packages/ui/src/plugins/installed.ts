@@ -72,13 +72,13 @@ export type InstalledEntry = {
 };
 
 /**
- * Whether an entry needs the person: it doesn't load, or something went
- * wrong as it loaded or ran. What the sidebar's dot on Installed counts
- * (`settings-nav.tsx`), so the two agree. A pulled version that still runs
- * is said in a notice of its own, as it was a plain note before.
+ * Whether an entry needs the person: it doesn't load, something went wrong
+ * as it loaded or ran, or the catalog pulled its version, even where a copy
+ * of it still runs. The Catalog's cards mark a plugin by the same rule
+ * (`installedOf` in `catalog-model.ts`).
  */
 export const needsAttention = (entry: InstalledEntry) =>
-  entry.plugin === null || entry.problem !== null;
+  entry.plugin === null || entry.problem !== null || entry.pulled !== null;
 
 /** Whether an entry runs here now, as far as its switches go. */
 export const runsHere = (entry: InstalledEntry) =>

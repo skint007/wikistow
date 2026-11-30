@@ -376,7 +376,7 @@ function PaneBody({
         </Notice>
       )}
       {entry.pulled && (
-        <Notice tone="update">The plugin catalog pulled this version: {entry.pulled}</Notice>
+        <Notice tone="attention">The plugin catalog pulled this version: {entry.pulled}</Notice>
       )}
       <Replaced entry={entry} other={other} />
       {other?.replaced && (

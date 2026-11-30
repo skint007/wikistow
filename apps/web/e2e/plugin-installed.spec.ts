@@ -210,7 +210,8 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
       .getByRole('link', { name: 'Pages' })
       .click();
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox').fill('>Tuned settings');
+    // The dialog's own box: Settings' sidebar has a search box too.
+    await page.getByRole('dialog').getByRole('combobox').fill('>Tuned settings');
     await page.getByRole('option', { name: /Tuned settings…/ }).click();
     await expect(settings).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/installed\/tuned$/);
