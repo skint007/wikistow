@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cookieChange, forward } from '../src/forward.ts';
 
 const SERVER = 'https://wiki.example.com';
@@ -24,6 +25,85 @@ describe('forward', () => {
     expect(response.headers.get('content-type')).toBe('application/json');
     expect(await response.json()).toEqual({ ok: true });
     expect(cookie).toBe('__Secure-better-auth.session_token=new.sig; other=1');
+  });
+});
+
+describe('forward, when the page gives up', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A server that never answers, noting what it was sent and when it was given up. */
+  function silent() {
+    const seen: { headers?: Headers; signal?: AbortSignal | null } = {};
+    const send: typeof fetch = async (_url, init) => {
+      seen.headers = new Headers(init?.headers);
+      seen.signal = init?.signal ?? null;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+    };
+    return { send, seen };
+  }
+
+  it('gives up a read the page waits for no longer, a moment after the page', async () => {
+    vi.useFakeTimers();
+    const { send, seen } = silent();
+    const request = new Request('app://wikistow/api/pages', {
+      headers: { [ANSWER_WAIT_HEADER]: '10000' },
+    });
+    let failed = false;
+    const forwarded = forward(request, { origin: SERVER, cookie: COOKIE }, send).catch(() => {
+      failed = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(seen.signal?.aborted).toBe(true);
+    await forwarded;
+    expect(failed).toBe(true);
+    // The header is the app's own: the server isn't sent it.
+    expect(seen.headers?.has(ANSWER_WAIT_HEADER)).toBe(false);
+  });
+
+  it('gives up its own request when the page’s is aborted', async () => {
+    const { send, seen } = silent();
+    const page = new AbortController();
+    const request = new Request('app://wikistow/api/drafts', {
+      method: 'POST',
+      body: '{}',
+      signal: page.signal,
+    });
+    const forwarded = forward(request, { origin: SERVER, cookie: COOKIE }, send);
+    await vi.waitFor(() => expect(seen.signal).toBeDefined());
+    page.abort();
+    await expect(forwarded).rejects.toBeDefined();
+    expect(seen.signal?.aborted).toBe(true);
+  });
+
+  it('keeps no deadline once the headers came, nor for a write', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | null | undefined;
+    const send: typeof fetch = async (_url, init) => {
+      signal = init?.signal;
+      return new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });
+    };
+    const read = new Request('app://wikistow/api/pages', {
+      headers: { [ANSWER_WAIT_HEADER]: '10000' },
+    });
+    const { response } = await forward(read, { origin: SERVER, cookie: COOKIE }, send);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(signal?.aborted).toBe(false);
+    expect(await response.json()).toEqual({ ok: true });
+
+    const { send: never, seen } = silent();
+    void forward(
+      new Request('app://wikistow/api/drafts', { method: 'POST', body: '{}' }),
+      { origin: SERVER, cookie: COOKIE },
+      never,
+    ).catch(() => {});
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(seen.signal?.aborted).toBe(false);
   });
 });
 

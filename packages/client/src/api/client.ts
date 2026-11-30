@@ -137,7 +137,7 @@ export function createApiClient({
       ...(hasBody ? { body: JSON.stringify(input.body) } : {}),
       ...(signal ? { signal } : {}),
     });
-    const { json, defective } = await readJson(res);
+    const { json, defective } = await readJson(res, route.path);
     // Given up on while its answer was read: no status of it counts.
     // Status 0, as no answer: the headers' status mustn't be taken for one.
     if (signal?.aborted) throw new ApiError(0, 'network', 'The request was given up');
@@ -166,7 +166,7 @@ export function createApiClient({
       headers: { 'content-type': 'application/octet-stream' },
       body: new Uint8Array(bytes),
     });
-    const { json, defective } = await readJson(res);
+    const { json, defective } = await readJson(res, path);
     if (!res.ok) throw toError(res, json);
     const parsed = response.safeParse(json);
     if (defective || !parsed.success)
@@ -211,11 +211,22 @@ function url(route: RouteDef, input: { params?: unknown; query?: unknown }): str
  * `JSON.parse` reads `1.0` as `1` and keeps the last of two members. Every
  * number in every contract is an integer, and the server writes with
  * `JSON.stringify`, so an honest answer never has one. Error bodies only name
- * a code, so callers read them whatever their defects.
+ * a code, so callers read them whatever their defects. A body cut off on its
+ * way, or given up on, is no answer (`network`), whatever the status its
+ * headers gave: what it would have said is unknown.
  */
-async function readJson(res: Response): Promise<{ json: unknown; defective: boolean }> {
+async function readJson(
+  res: Response,
+  path: string,
+): Promise<{ json: unknown; defective: boolean }> {
+  let text: string;
   try {
-    const { value, defects } = parseJsonText(await res.text());
+    text = await res.text();
+  } catch (cause) {
+    throw new ApiError(0, 'network', `The answer from ${path} was cut off`, {}, { cause });
+  }
+  try {
+    const { value, defects } = parseJsonText(text);
     return { json: value, defective: defects.length > 0 };
   } catch {
     return { json: undefined, defective: false };

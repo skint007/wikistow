@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vite-plus/test';
-import { ApiError, createApiClient } from '../src/index.ts';
+import { ApiError, createApiClient, noAnswer } from '../src/index.ts';
 
 const route = {
   method: 'POST',
@@ -54,6 +54,30 @@ describe('the API client', () => {
         .call(route, input)
         .catch((e: unknown) => e);
       expect(error).toMatchObject({ code: 'rate-limited', retryAfterSeconds: null });
+    }
+  });
+
+  it('takes an answer cut off in its body for no answer, whatever its status', async () => {
+    const cut = (status: number) =>
+      createApiClient({
+        fetch: async () => {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"ok":'));
+              controller.error(new TypeError('The connection was lost'));
+            },
+          });
+          return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+        },
+      });
+    const input = { params: { id: 'x' }, query: { limit: 1 }, body: { name: 'x' } };
+    for (const status of [200, 404, 500]) {
+      const error = await cut(status)
+        .call(route, input)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status: 0, code: 'network' });
+      expect(noAnswer(error)).toBe(true);
     }
   });
 });

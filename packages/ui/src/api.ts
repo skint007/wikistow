@@ -1,19 +1,23 @@
 import { ApiError, createApiClient } from '@wikistow/client/api';
 import {
   accountRoutes,
+  ANSWER_WAIT_HEADER,
   contactsRoutes,
   pageRoutes,
   systemRoutes,
   vaultRoutes,
 } from '@wikistow/contracts';
 import { queryOptions } from '@tanstack/react-query';
+import { fetchWithin } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { forgetKeptMe, keepMe, keptMe } from './data/kept-store';
 
-// How long a read waits for the answer's headers before it counts as no
-// answer (ADR 0009, decision 4): a home server that's down often drops
-// packets, and the system then waits a minute or more. The reads before
-// the vault opens, and the probe, wait less. Writes, and downloads of
+// How long a read waits for the answer's headers, and then for each part of
+// its body, before it counts as no answer (ADR 0009, decision 4): a home
+// server that's down often drops packets, and the system then waits a minute
+// or more, and one that sent its headers can stall too. A large answer on a
+// slow link takes as long as it needs while its parts keep coming. The reads
+// before the vault opens, and the probe, wait less. Writes, and downloads of
 // attachments, keep no deadline here.
 const READ_MS = 10_000;
 const BEFORE_VAULT_MS = 5_000;
@@ -44,30 +48,33 @@ connection.subscribe(() => {
   writes.clear();
 });
 
-/** `fetch`, giving up on a read with no answer in time, and on a write once offline. */
-async function withDeadline(url: string, init: RequestInit): Promise<Response> {
+/**
+ * `fetch`, giving up on a read with no answer in time, and on a write once
+ * offline. `gone` is told when the server didn't answer (`fetchWithin`).
+ */
+async function withDeadline(url: string, init: RequestInit, gone?: () => void): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   const reading = reads(path, init);
-  const deadline = !reading
+  const ms = !reading
     ? null
     : BEFORE_VAULT.has(path) || path.startsWith(BEFORE_VAULT_PREFIX)
       ? BEFORE_VAULT_MS
       : path.startsWith(BLOBS)
         ? null
         : READ_MS;
+  // The desktop app sends the request on itself, and isn't told when a page
+  // gives one up: this says how long the page waits.
+  let sent = init;
+  if (ms !== null) {
+    const headers = new Headers(init.headers);
+    headers.set(ANSWER_WAIT_HEADER, `${ms}`);
+    sent = { ...init, headers };
+  }
   const stop = new AbortController();
-  const timer = deadline === null ? undefined : setTimeout(() => stop.abort(), deadline);
   if (!reading) writes.add(stop);
   try {
-    // The caller's own signal too, which can give up on the body as well.
-    const own = init.signal;
-    if (own) {
-      if (own.aborted) stop.abort();
-      else own.addEventListener('abort', () => stop.abort(), { once: true });
-    }
-    return await fetch(url, { ...init, signal: stop.signal });
+    return await fetchWithin(url, sent, { ms, stop, ...(gone && { gone }) });
   } finally {
-    clearTimeout(timer);
     writes.delete(stop);
   }
 }
@@ -84,13 +91,10 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     await connection.check();
   }
   if (!connection.get().online) throw new TypeError('Offline');
-  let response: Response;
-  try {
-    response = await withDeadline(url, init);
-  } catch (error) {
-    connection.lost();
-    throw error;
-  }
+  // Offline once the server doesn't answer, but never for a request its
+  // caller gave up, as a query does when the page changes: that says nothing
+  // of the server, and going offline would give up the writes on their way.
+  const response = await withDeadline(url, init, () => connection.lost());
   // A 5xx that isn't WikiStow's JSON is a proxy's: the server behind it is down.
   const json = response.headers.get('content-type')?.includes('application/json') ?? false;
   if (response.status >= 500 && !json) connection.lost();
