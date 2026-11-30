@@ -62,7 +62,10 @@ export const privatePluginsQuery = queryOptions({
   queryFn: async () => new Set((await api.call(pluginRoutes.privatePlugins)).ids),
 });
 
-/** How long reading the catalog details may take, their body included. */
+/**
+ * How long reading the catalog details for a removal may take in all, their
+ * body included, so an answer that keeps coming slowly doesn't hold it.
+ */
 export const CATALOG_READ_MS = 15_000;
 
 /**
@@ -72,12 +75,8 @@ export const CATALOG_READ_MS = 15_000;
  */
 export const catalogQuery = queryOptions({
   queryKey: [...LIBRARY_KEY, 'catalog'],
-  // Not TanStack's signal, which cancels as the page goes and would read as
-  // the server gone (connection.lost) while it waits for an answer. A
-  // deadline longer than the API's wait for headers instead, which gives up
-  // only on an answer that began and stalled, so the query never stays
-  // pending for the next visit.
-  queryFn: () => readCatalogInfo(AbortSignal.timeout(CATALOG_READ_MS)),
+  // The API gives up an answer that stalls, as it does any read's.
+  queryFn: () => readCatalogInfo(),
 });
 
 /**

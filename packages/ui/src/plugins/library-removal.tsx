@@ -77,11 +77,10 @@ export function useLibraryRemoval({
     say(null);
     try {
       // A request of its own: one already on its way may predate the import.
-      // Within a deadline of its own, which covers reading the answer too,
-      // so one that stalls frees the way rather than holding it.
-      // Aborting gives the request up, body and connection with it. Longer
-      // than the API's own wait for an answer to start (READ_MS), so this
-      // only ever gives up on one that began and stalled.
+      // The API gives up an answer that stops coming; this deadline is for
+      // the whole of it, so one that keeps coming slowly frees the way
+      // rather than holding it. Aborting gives the request up, body and
+      // connection with it.
       const fresh = await readCatalogInfo(AbortSignal.timeout(CATALOG_READ_MS));
       if (attempt !== attempts.current) {
         // Moved on from: nothing opens, and another may start.

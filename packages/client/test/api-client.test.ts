@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vite-plus/test';
-import { ApiError, createApiClient } from '../src/index.ts';
+import { ApiError, createApiClient, noAnswer } from '../src/index.ts';
 
 const route = {
   method: 'POST',
@@ -55,5 +55,73 @@ describe('the API client', () => {
         .catch((e: unknown) => e);
       expect(error).toMatchObject({ code: 'rate-limited', retryAfterSeconds: null });
     }
+  });
+
+  it('takes an answer cut off in its body for no answer, whatever its status', async () => {
+    const cut = (status: number) =>
+      createApiClient({
+        fetch: async () => {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"ok":'));
+              controller.error(new TypeError('The connection was lost'));
+            },
+          });
+          return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+        },
+      });
+    const input = { params: { id: 'x' }, query: { limit: 1 }, body: { name: 'x' } };
+    for (const status of [200, 404, 500]) {
+      const error = await cut(status)
+        .call(route, input)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status: 0, code: 'network' });
+      expect(noAnswer(error)).toBe(true);
+    }
+  });
+
+  it('takes an attachment cut off on its way for no answer', async () => {
+    const api = createApiClient({
+      fetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1, 2]));
+              controller.error(new TypeError('The connection was lost'));
+            },
+          }),
+        ),
+    });
+    const error = await api.download('/api/blobs/abc').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 0, code: 'network' });
+    // Its error too.
+    const refused = await createApiClient({
+      fetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"error":'));
+              controller.error(new TypeError('The connection was lost'));
+            },
+          }),
+          { status: 404, headers: { 'content-type': 'application/json' } },
+        ),
+    })
+      .download('/api/blobs/abc')
+      .catch((e: unknown) => e);
+    expect(refused).toMatchObject({ status: 0, code: 'network' });
+    // A whole refusal is still read as one.
+    const missing = await createApiClient({
+      fetch: async () =>
+        new Response('{"error":{"code":"not-found","message":"No"}}', {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        }),
+    })
+      .download('/api/blobs/abc')
+      .catch((e: unknown) => e);
+    expect(missing).toMatchObject({ status: 404, code: 'not-found' });
   });
 });
