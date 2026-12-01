@@ -1,116 +1,175 @@
 # Releasing WikiStow
 
-GitHub Actions checks every change and publishes the server image and the desktop app. A release is a tag, `v` and the version, on a commit of `main`. Everything it publishes comes from that commit's build, after its checks pass.
+GitHub Actions tests every change and publishes the server image, desktop installers, CLI binaries, and browser extension. A release is an annotated tag (`v<version>`) on `main` (or a `release/<major>.<minor>` maintenance branch), and every published artifact comes from that commit's tested build.
+
+- **CI & versioning:** [What CI does](#what-ci-does) · [Versions](#versions) · [Beta and stable](#beta-and-stable)
+- **Cutting a release & changelog:** [Cut a release](#cut-a-release) · [The changelog](#the-changelog)
+- **Artifacts & channels:** [Desktop downloads](#the-desktop-downloads) ([clipper helper](#the-clippers-helper), [browser extension](#the-browser-extension)) · [CLI downloads](#the-cli-downloads) · [.deb and .rpm](#the-deb-and-rpm) · [Windows installers](#the-windows-installers) · [Mac app](#the-mac-app) · [Homebrew cask](#the-homebrew-cask) · [winget](#winget) · [AUR packages](#the-aur-packages) · [apt and dnf repositories](#the-apt-and-dnf-repositories) · [Server image](#the-server-image)
+- **Repository settings:** [Repository settings](#repository-settings)
 
 ## What CI does
 
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`, on GitHub-hosted runners:
+`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
 
-| Job | What it checks |
+| Job | Scope |
 | --- | --- |
-| `check` | Formatting, lint and types (`vp check`), that every package carries the same version, and the [changelog](#the-changelog) |
-| `test` | The client and unit tests |
-| `test-integration` | The integration tests against a Postgres 17 service, including the backup and restore drill |
-| `test-browser` | The protocol vectors and editor surfaces in Chromium |
-| `clip-host` | The web clipper's [helper](#the-clippers-helper), vetted and tested against a fake app on Linux, Windows and macOS |
-| `build` | The server, CLI, web and desktop bundles, the desktop `app.asar`, the clipper's helper for every system, and the [browser extension](#the-browser-extension). The committed route tree must not change |
-| `clipper` | Mozilla's `web-ext lint` on the extension's Firefox build, and its tests in Chromium against a fake native host |
-| `smoke` | The server and CLI bundles, run outside the workspace as the image runs them |
-| `e2e` | The web app's browser tests against the built pages, split across four runners: the live tests, and the rest in three shards |
-| `e2e-desktop` | The desktop app's tests under a virtual display, with GNOME Keyring |
-| `macos-app` | Builds the [Mac app](#the-mac-app) for Apple silicon on a `macos-15` runner and for Intel on `macos-15-intel`, and starts each |
-| `CI passed` | Passes only when every job above passed. Require this one check on `main` |
+| `check` | Formatting, lint, types (`vp check`), uniform package version, and [changelog](#the-changelog) |
+| `test` | Client and unit tests |
+| `test-integration` | Integration tests against Postgres 17, including backup and restore drill |
+| `test-browser` | Protocol vectors and editor surfaces in Chromium |
+| `clip-host` | Web clipper [helper](#the-clippers-helper) vetted and tested against a fake app on Linux, Windows, and macOS |
+| `build` | Server, CLI, web, and desktop bundles; `app.asar`; clipper helper for every OS; [browser extension](#the-browser-extension). Committed route tree must not change |
+| `clipper` | Mozilla `web-ext lint` on Firefox build, source-zip reproducibility check, and Chromium tests against a fake native host |
+| `smoke` | Server and CLI bundles run outside the workspace, matching container execution |
+| `e2e` | Web app browser tests against built pages across 4 runners (live tests plus 3 shards) |
+| `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
+| `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each |
+| `CI passed` | Gate job requiring every job above. Require this single status check on `main` |
 
-Pull-request jobs, forks' included, get a token that can only read the repository, and no secrets. They publish nothing.
+Pushes to `main` and release tags run four additional packaging jobs (skipped on PRs for speed; trigger manually on a branch via **Actions -> CI -> Run workflow**):
 
-A push to `main` or a release tag also runs four more jobs, which pull requests skip for time. To run them on a branch before it merges, start CI by hand: **Actions → CI → Run workflow**, and pick the branch.
-
-| Job | What it does |
+| Job | Scope |
 | --- | --- |
-| `linux-packages` | Builds the `.deb` and `.rpm` from the build ([below](#the-deb-and-rpm)) |
-| `linux-packages-check` | Installs them on each supported distribution, and checks every library resolves |
-| `windows-packages` | Builds the Windows installers from the build, x64 and arm64 ([below](#the-windows-installers)) |
-| `windows-packages-check` | Installs each on Windows of its architecture, starts the app, and uninstalls it |
+| `linux-packages` | Builds `.deb` and `.rpm` ([below](#the-deb-and-rpm)) |
+| `linux-packages-check` | Installs on each supported distro and verifies every library resolves |
+| `windows-packages` | Builds Windows x64 and arm64 installers ([below](#the-windows-installers)) |
+| `windows-packages-check` | Installs each on matching Windows architecture, launches the app, and uninstalls |
 
-After a push to `main` passes, the `image` job publishes the server image from the same build as `ghcr.io/skint007/wikistow:sha-<commit>`, with the commit's first 8 characters. Each commit gets its own tag, and the tag never moves. The `main` tag moves to the newest of these builds, for a test server that follows `main`. It waits for the packages too, so a release whose packages fail publishes nothing.
+After a push to `main` passes (including packages), the `image` job publishes `ghcr.io/skint007/wikistow:sha-<8-char-commit>` (immutable) and moves `:main` to the newest build for test servers. If packaging fails, nothing publishes.
 
-Only that job can write packages, and only that job and the release's `github-release` job can write to the repository. The Electron patch check can only read the repository and open issues. Only the release's `aur` job, or a run of the AUR workflow by hand, can use the AUR key, which can push to every AUR package its account maintains. Only the release's `homebrew` job, or a run of the Homebrew workflow by hand, can use the tap's deploy key, which can push only to the tap. Only the release's `winget` job, or a run of the winget workflow by hand, can use the winget token, which can write to every public repository of the maintainer's account. Only the release's `packages` job, or a run of the package repositories workflow by hand, can use the packages' signing key, and only its `deploy` job can publish the site on GitHub Pages. Only the release's `chrome-web-store` and `mozilla-add-ons` jobs can use the stores' keys. The Chrome key can update any item of the publisher, and Mozilla's any add-on of the account, so they are as precious as the accounts' passwords.
+<details>
+<summary>Job permissions and credential boundaries</summary>
+
+| Job / Workflow | Permissions / Credentials | Blast radius |
+| --- | --- | --- |
+| `image` | Package write + repo write | Only job that writes container images |
+| `github-release` | Repo write | Creates GitHub Releases and uploads assets |
+| `electron-patch.yml` | Repo read + issues write | Opens Electron patch reminder issues only |
+| `aur` (release or manual AUR workflow) | `AUR_SSH_PRIVATE_KEY` | Can push to every AUR package the account maintains |
+| `homebrew` (release or manual Homebrew workflow) | `HOMEBREW_TAP_KEY` | Deploy key scoped only to `skint007/homebrew-wikistow` |
+| `winget` (release or manual winget workflow) | `WINGET_TOKEN` | Writes to every public repository of the maintainer's account |
+| `packages` / `deploy` (release or manual package repos workflow) | `PACKAGES_SIGNING_KEY` / Pages deploy | Only `packages` accesses signing key; only `deploy` publishes GitHub Pages |
+| `chrome-web-store`, `mozilla-add-ons` (release only) | Store WIF / AMO JWT credentials | Updates any Chrome publisher item or Mozilla account add-on; treat like account passwords |
+
+</details>
 
 ## Versions
 
-WikiStow has one version, such as `0.2.0`. Every `package.json` in the workspace carries it, save the browser extension's, which has [its own](#the-browser-extension):
+Every workspace `package.json` shares one [semantic version](https://semver.org) (e.g., `0.2.0`), except the browser extension, which has [its own](#the-browser-extension):
 
 ```sh
-node scripts/version.ts         # prints it, and fails if any disagree
-node scripts/version.ts 0.3.0   # sets it everywhere
+node scripts/version.ts         # prints version; fails if packages disagree
+node scripts/version.ts 0.3.0   # updates every package
 ```
 
-A release build shows the version alone in the account menu, as `0.2.0`. Any other build adds the commit it was built from, as `0.2.0+5b9e5ec4`, the same 8 characters as its image's `sha-` tag. The desktop app's `app.asar`, the CLI's `wikistow --version`, the image's `org.opencontainers.image.version` label and the desktop packages all carry the same version.
-
-Versions follow [semantic versioning](https://semver.org). A version with a suffix, such as `0.3.0-beta.1`, is a prerelease. Its GitHub Release is marked as one, and only the [beta channel](#beta-and-stable) takes it. Its `.deb` and `.rpm` carry `0.3.0~beta.1`, which apt and dnf sort before `0.3.0`.
+- **Display format:** Release builds show `0.2.0` in the account menu; non-release builds append the 8-character commit (`0.2.0+5b9e5ec4`, matching the `sha-` image tag). The same version appears in desktop `app.asar`, `wikistow --version`, the image `org.opencontainers.image.version` label, and desktop packages.
+- **Prereleases:** Versions with a suffix (e.g., `0.3.0-beta.1`) are marked as prereleases on GitHub and ship only to the [beta channel](#beta-and-stable). Their `.deb` and `.rpm` packages use `0.3.0~beta.1` so `apt` and `dnf` sort them before `0.3.0`.
 
 ## Beta and stable
 
-Each new version goes out as a beta first, then as a stable release once it has been tried. Both are tagged on `main`; there is no beta branch.
+Every new version ships as a beta first, then promotes to stable after testing. Both are tagged on `main`; there is no beta branch.
 
-| | Beta channel | Stable channel |
+| Channel target | Beta channel | Stable channel |
 | --- | --- | --- |
-| Takes | every release from `main`: betas, and stable releases too | stable releases only |
-| Server image | `:beta`, plus each release's own tag | `:latest`, `:<major>.<minor>`, each release's own tag |
+| Accepts | Every release from `main` (betas and stable) | Stable releases only |
+| Server image | `:beta`, plus release tag | `:latest`, `:<major>.<minor>`, release tag |
 | AUR | `wikistow-desktop-beta-bin`, `wikistow-cli-beta-bin` | `wikistow-desktop-bin`, `wikistow-cli-bin` |
-| apt and dnf repositories | | `wikistow-desktop` |
-| GitHub Release | marked as a prerelease | marked as the latest |
-| Desktop update notice | the newest release, betas included | the newest stable release |
+| apt / dnf repos | *(none)* | `wikistow-desktop` |
+| GitHub Release | Marked prerelease | Marked latest |
+| Desktop update notice | Newest release (betas included) | Newest stable release |
 
-1. **Cut a beta.** [Cut a release](#cut-a-release) with the next version and `-beta.1`, such as `0.23.0-beta.1`. The beta channel takes it; nothing changes for stable.
-2. **Fix what the beta finds.** Merge the fixes to `main`, then cut `-beta.2`, and so on.
-3. **Promote it.** Cut a release of the version without its suffix, `0.23.0`. Its version pull request changes only the version and the changelog. Its entry describes everything since the stable release before, the betas' changes included ([below](#who-writes-what)). Both channels take it.
+**Promotion workflow:**
 
-A stable release is cut from `main` as it is then, so whatever merged after the last beta ships in it untried. Promote right after the last beta, or cut another beta first. A fix to an older stable release still goes on a `release/` branch ([below](#cut-a-release)), which neither channel's newest moves for.
+1. **Cut a beta:** [Cut a release](#cut-a-release) with `-beta.1` (e.g., `0.23.0-beta.1`). Beta channel updates; stable does not move.
+2. **Iterate:** Merge fixes to `main` and cut `-beta.2`, `-beta.3`, etc.
+3. **Promote:** Cut the release without the suffix (`0.23.0`). The version PR changes only the version and `CHANGELOG.md`, summarizing all changes since the prior stable release ([below](#who-writes-what)). Both channels update.
 
-The desktop app's two AUR packages install side by side: the beta goes under names of its own (`/usr/lib/wikistow-desktop-beta`, `wikistow-desktop-beta`, **WikiStow Beta** with a violet icon), with its own data folder, keyring key and `wikistow-beta://` sign-in link ([desktop](desktop.md#arch-linux)). The CLI's two do as well: the beta installs as `wikistow-beta`, which keeps its files in `~/.config/wikistow-beta` and so enrolls as an agent of its own, and its help and skill name `wikistow-beta` (`apps/cli/src/program.ts`). The web app built from a prerelease version shows the same violet mark as its tab's icon (`favicon-beta.svg`, swapped in by `apps/web/vite.config.ts`), so a beta server's tab stands apart from a stable one's; public link pages keep the orange one.
+Promote immediately after the final beta or cut another beta first; anything merged to `main` after the last beta ships untried in stable. Fixes for older stable releases go on a `release/` branch ([below](#cut-a-release)) and do not move either channel's latest tags.
+
+<details>
+<summary>Side-by-side beta isolation (desktop, CLI, web)</summary>
+
+- **Desktop (AUR):** `wikistow-desktop-beta-bin` installs alongside stable under `/usr/lib/wikistow-desktop-beta`, `wikistow-desktop-beta`, **WikiStow Beta** (violet icon), separate data directory, keyring entry, and `wikistow-beta://` sign-in scheme ([desktop](desktop.md#arch-linux)).
+- **CLI (AUR):** `wikistow-cli-beta-bin` installs as `wikistow-beta` with config in `~/.config/wikistow-beta` (enrolls as a separate agent) and names `wikistow-beta` in help and skill output (`apps/cli/src/program.ts`).
+- **Web app:** Prerelease builds swap in the violet tab favicon (`favicon-beta.svg` via `apps/web/vite.config.ts`) so beta server tabs stand apart from stable ones. Public link pages keep the orange icon.
+
+</details>
 
 ## Cut a release
 
-1. Open the version pull request, from a branch of `main`:
-   1. Check what is left in the version's release: `node scripts/board.ts list --release <version>` without the suffix. Ask Scott about any issue still open that the release needs; anything that can wait moves to the next version with `board plan`, once he says so.
-   2. Run `node scripts/version.ts <version>`. If Electron has a newer patch of the major in `apps/desktop/package.json`, raise it too ([below](#the-deb-and-rpm)).
-   3. In `CHANGELOG.md`, rename `## Unreleased` to `## <version> - <day>`, with the day you will tag it in UTC (`date -u +%F`). Put a new, empty `## Unreleased` above it.
-   4. Finish the entry ([below](#the-changelog)). Check that its Changes list every pull request merged since the release before, or for a stable release, since the stable release before: `git log --merges --first-parent --oneline v<previous>..origin/main`. Write or edit its highlights.
-   5. Run `node scripts/changelog.ts --tags`, then read the notes the release will publish: `node scripts/changelog.ts notes v<version>`.
-   6. Commit, and merge once CI passes. A pull request that changes only the version and `CHANGELOG.md` can merge as soon as `.claude/version-check.sh` passes, if CI passed on `main`. Raising Electron changes more, so it waits for CI.
-2. Wait for CI on the merged commit of `main`, which also builds and checks the desktop packages. Then, on the day the entry names in UTC, tag that commit and push the tag:
+### 1. Open and merge the version PR (from `main`)
 
+1. Check open issues for the release (omit beta suffix):
    ```sh
-   git tag -a v0.3.0 -m 'WikiStow 0.3.0' <commit>
-   git push origin v0.3.0
+   node scripts/board.ts list --release <version>
    ```
+   Confirm open blockers with Scott; move deferrable issues with `board plan` once approved.
+2. Set the version:
+   ```sh
+   node scripts/version.ts <version>
+   ```
+   If a newer patch exists for the Electron major in `apps/desktop/package.json`, bump it too ([below](#the-deb-and-rpm)).
+3. In `CHANGELOG.md`, rename `## Unreleased` to `## <version> - <YYYY-MM-DD>` using today's UTC tag date (`date -u +%F`), and add a new empty `## Unreleased` above it.
+4. Complete the entry ([below](#the-changelog)). Verify `Changes` includes every PR merged since the previous release (or previous stable release when promoting):
+   ```sh
+   git log --merges --first-parent --oneline v<previous>..origin/main
+   ```
+   Write or edit the highlights.
+5. Validate the changelog and inspect generated notes:
+   ```sh
+   node scripts/changelog.ts --tags
+   node scripts/changelog.ts notes v<version>
+   ```
+6. Commit, push, and merge once checks pass. A PR modifying only version files and `CHANGELOG.md` may merge once `.claude/version-check.sh` passes (provided CI already passed on `main`). Bumping Electron modifies more and must wait for full CI.
 
-3. `.github/workflows/release.yml` then runs on the tag:
-   1. `verify` checks that the tag names the version in the source, that the commit is on `main` or a `release/` branch, that Electron is its major's newest patch, and that every release in the commit's history, this one too, has a changelog entry dated the day of its tag.
-   2. `ci` runs every CI job on the tagged commit, including the desktop packages. With the release's build, `image` publishes `ghcr.io/skint007/wikistow:0.3.0`, `:0.3` for a stable release, `:latest` for a stable release from `main`, and `:beta` for any release from `main`.
-   3. `github-release` publishes a GitHub Release named after the version, with the notes made from its changelog entry. It holds the [desktop downloads](#the-desktop-downloads), the [CLI downloads](#the-cli-downloads) and their `SHA256SUMS`.
-   4. For a stable release from `main`, `aur` publishes `wikistow-desktop-bin` and `wikistow-cli-bin` to the AUR ([below](#the-aur-packages)), `homebrew` the cask to the Homebrew tap ([below](#the-homebrew-cask)), `winget` a pull request to winget's catalog ([below](#winget)), and `packages` the `.deb` and `.rpm` to the apt and dnf repositories ([below](#the-apt-and-dnf-repositories)). For any release from `main`, `aur-beta` publishes `wikistow-desktop-beta-bin` and `wikistow-cli-beta-bin`.
-   5. For a stable release from `main` that changes the browser extension's version, `chrome-web-store` and `mozilla-add-ons` send it to the stores ([below](#to-the-stores)).
+### 2. Tag and push
 
-4. For a stable release, close its release on the board once the tag is pushed: `node scripts/board.ts ship <version>` ([project board](project-board.md#releases)).
+Wait for CI on the merged `main` commit (including desktop package jobs). On the UTC day recorded in `CHANGELOG.md`, create and push the annotated tag:
 
-If `verify` fails, or a CI job before `image` does, nothing was published. Delete the tag, fix the cause, and tag again. If the tag's day isn't the entry's, change the date through a pull request and tag its merge. If a job fails by chance, or a later job fails, use **Re-run failed jobs** on the same run, which keeps the build it made. Never move a tag that published anything: release a new version instead.
+```sh
+git tag -a v0.3.0 -m 'WikiStow 0.3.0' <commit>
+git push origin v0.3.0
+```
 
-To fix an older release while `main` has moved on, branch `release/<major>.<minor>` from its tag, merge the fix and the version change, with its changelog entry, into that branch through a pull request, and tag there. Its image gets its version and `<major>.<minor>` tags, but not `latest`. Its GitHub Release isn't marked as the latest, and the AUR packages stay on the newest release. Only `main` builds get `sha-` images.
+### 3. Automated release pipeline (`.github/workflows/release.yml`)
+
+1. **`verify`:** Checks that the tag matches the source version, the commit is on `main` or a `release/` branch, Electron is the newest patch of its major, and every release in commit history (including this one) has a changelog entry dated its tag day.
+2. **`ci` & `image`:** Runs all CI jobs including desktop packages. Publishes `ghcr.io/skint007/wikistow:<version>`, plus `:<major>.<minor>` (stable), `:latest` (stable from `main`), and `:beta` (any release from `main`).
+3. **`github-release`:** Creates the GitHub Release from changelog notes with [desktop downloads](#the-desktop-downloads), [CLI downloads](#the-cli-downloads), and `SHA256SUMS`.
+4. **Package channels:**
+   - Stable from `main`: `aur` (`wikistow-desktop-bin`, `wikistow-cli-bin`), `homebrew` (tap cask), `winget` (PR to `microsoft/winget-pkgs`), and `packages` (`.deb`/`.rpm` to apt/dnf repos).
+   - Any release from `main`: `aur-beta` (`wikistow-desktop-beta-bin`, `wikistow-cli-beta-bin`).
+5. **Extension stores:** For stable releases from `main` that bump `apps/clipper/package.json`, `chrome-web-store` and `mozilla-add-ons` submit the extension ([below](#to-the-stores)).
+
+### 4. Close the board milestone (stable releases only)
+
+Once the stable tag is pushed, close the release on the board ([project board](project-board.md#releases)):
+
+```sh
+node scripts/board.ts ship <version>
+```
+
+<details>
+<summary>Failure recovery and maintenance branches (release/*)</summary>
+
+- **Failure before `image` (`verify` or CI):** Nothing was published. Delete the tag, fix the cause, and re-tag. If the UTC date changed, update the changelog date via PR and tag that merge.
+- **Transient or downstream job failure:** Use **Re-run failed jobs** on the same workflow run to reuse its build. Never move a tag that has already published artifacts; cut a new version instead.
+- **Patching an older release:** Branch `release/<major>.<minor>` from its tag, merge the fix, version bump, and changelog entry via PR into that branch, and tag there. The image gets `<version>` and `<major>.<minor>` tags (no `:latest`, no `sha-` tag), the GitHub Release is not marked latest, and AUR packages remain on the newest `main` release.
+
+</details>
 
 ## The changelog
 
-`CHANGELOG.md` is the one record of what each release changed. The app's **What's new** page, in the account menu, shows each release's highlights from the copy built into it. The release publishes each GitHub Release's notes from its entry: the highlights, the technical changes, and a link comparing it with the release before. Nothing else needs writing.
+`CHANGELOG.md` is the sole record of changes. The in-app **What's new** view (account menu) renders its built-in highlights, and `github-release` publishes release notes (highlights, technical changes, comparison link) directly from it.
 
 ### Who writes what
 
-- Each pull request that changes what ships adds a line under `## Unreleased`, in `### Changes`, ending with its number, such as `(#51)`. Lines go under `####` headings by area: App (the interface the web and desktop share), Desktop, Server, CLI, Releases and packaging, Development. One that people will notice can add a highlight too.
-- The version pull request owns the entry. It dates it, writes the final highlights, and checks that its changes are complete. In a batch of parallel pull requests, they leave this to it.
-- Every release gets an entry, a maintenance release too.
-- A fix on a `release/` branch gets its entry in that branch's `CHANGELOG.md`, describing only what the branch changed since its last release. Once it's released, the next version pull request on `main` copies that entry into its place by version, newest first, so later builds list it. Before then, `main`'s newest entry must stay its own version.
+- **Feature/fix PRs:** Add a line under `## Unreleased` -> `### Changes` ending with the PR number (e.g., `(#51)`), grouped under `####` area headings: `App` (shared web/desktop UI), `Desktop`, `Server`, `CLI`, `Releases and packaging`, `Development`. User-visible PRs may also add a highlight.
+- **Version PR:** Owns the release entry, sets the UTC date, finalizes highlights, and ensures `Changes` is complete. Parallel PR batches may defer changelog edits to the version PR.
+- **Every release:** Must have an entry, including maintenance releases.
+- **`release/` branches:** Record only what changed on that branch since its prior release. After publishing, the next version PR on `main` copies the entry into `main`'s `CHANGELOG.md` in newest-first version order. Until then, `main`'s newest entry must remain its own version.
 
-### The format
+### Format and guidelines
 
 ```md
 ## 0.6.0 - 2026-10-16
@@ -128,26 +187,24 @@ To fix an older release while `main` has moved on, branch `release/<major>.<mino
 - Folder emoji and colour in New folder and the folder menu. (#55)
 ```
 
-- Each release starts `## <version> - <YYYY-MM-DD>`, newest first, below `## Unreleased`. The day is the tag's, in UTC.
-- Highlights go under these kinds, which the app and the notes show in this order: `Upgrade notes`, `Features`, `Fixes`, `Optimizations`, `UI polish`, `Maintenance`. Leave out a kind with nothing in it. Each highlight is one line starting with `- `. The app shows them as plain text, with backticks as code, so links and pull request numbers go under Changes.
-- Changes are any Markdown, with `####` headings or smaller, published as written.
+- **Headers:** `## <version> - <YYYY-MM-DD>` (tag day in UTC), newest first below `## Unreleased`.
+- **Highlight kinds (in fixed display order):** `Upgrade notes`, `Features`, `Fixes`, `Optimizations`, `UI polish`, `Maintenance`. Omit empty kinds. Each highlight is a single `- ` line rendered as plain text with backticks as code (put links and PR numbers in `Changes`).
+- **Changes:** Any Markdown with `####` headings or smaller, published as written.
+- **Writing highlights:**
+  - Use a short, plain sentence describing what people can do or will notice. Match exact UI control names, including curly apostrophes.
+  - When moving or renaming a control, state both old and new name or location.
+  - Put required user actions (e.g., updating other devices, changing proxy settings) under `Upgrade notes`.
+  - Do not claim faster, more reliable, or more secure without measurement or proof; state what changed instead.
+  - Releases with no user-visible changes get one line under `Maintenance`.
+  - A stable release following a release candidate covers everything since the prior stable release (including candidate changes); a release candidate covers changes since the previous release.
 
-### Writing highlights
+### Validation and editing published notes
 
-- Say in a short, plain sentence what people can do or will notice. Name controls as the app shows them, with curly apostrophes as its text has.
-- When a control moves or is renamed, give its old and new name or place.
-- Put anything someone has to do, such as updating other devices or changing a proxy setting, under Upgrade notes.
-- Don't say something is faster, more reliable or more secure unless the change measured or proved it. Say what changed instead.
-- A release with nothing people notice gets one line under Maintenance, rather than a benefit made up for it.
-- A stable release after a release candidate describes everything since the stable release before, the candidate's changes included. A release candidate describes what it has since the release before it.
+- `node scripts/changelog.ts` (CI `check` job): checks format, non-empty highlights and changes, real dates, newest-first ordering, and that the top version matches `package.json`.
+- `node scripts/changelog.ts --tags` (release `verify` job): checks every history tag has an entry, every entry has a tag except the version being prepared, and every entry date matches its tag's UTC day.
+- `node scripts/changelog.ts notes <tag>` (`github-release`): generates release notes and fails if an entry is missing.
 
-### What checks it
-
-- `node scripts/changelog.ts`, in CI's `check` job: the file follows the format, every release has highlights and changes, each day is real, versions run newest first, and the newest is the version in `package.json`. So a version change can't merge without its entry.
-- `node scripts/changelog.ts --tags`, in the release's `verify` job, which has the tags a pull request's checkout lacks: every tag in the history has an entry, every entry has a tag apart from the version being prepared, and each entry has its tag's day.
-- `github-release` makes the notes with `node scripts/changelog.ts notes <tag>`, which fails without an entry, so nothing is published without notes.
-
-To correct a published release's notes, fix its entry through a pull request, then replace only its description. That keeps its tag, files, and prerelease and latest marks:
+To fix notes on an already-published release (preserving tag, files, and prerelease/latest flags), merge the `CHANGELOG.md` edit via PR and run:
 
 ```sh
 node scripts/changelog.ts notes v0.5.0 > notes.md
@@ -156,75 +213,80 @@ gh release edit v0.5.0 --notes-file notes.md
 
 ## The desktop downloads
 
-Each release has the desktop app, for Linux on x86_64, for Windows and for macOS, from the tested build:
+Each release publishes tested desktop packages for Linux x86_64, Windows, and macOS, plus the browser extension zips and checksums:
 
-| File | For |
+| File | Target |
 | --- | --- |
-| `wikistow-desktop-<version>.tar.gz` | The AUR package, which runs it on Arch's `electron44` |
-| `wikistow-desktop-<version>-amd64.deb` | Debian 13, Ubuntu 24.04 and Ubuntu 26.04 |
-| `wikistow-desktop-<version>-x86_64.rpm` | Fedora 43 and 44 |
-| `wikistow-desktop-<version>-x64-setup.exe` | Windows 10 and 11 on x64 |
-| `wikistow-desktop-<version>-arm64-setup.exe` | Windows 11 on Arm |
-| `wikistow-desktop-<version>-macos-arm64.zip` | Macs with Apple silicon, and the Homebrew cask |
-| `wikistow-desktop-<version>-macos-x64.zip` | Intel Macs, and the Homebrew cask |
-| `wikistow-clipper-<clipper version>-chrome.zip` | The [browser extension](#the-browser-extension) for Chrome, Edge and Brave, as the Chrome Web Store takes it |
-| `wikistow-clipper-<clipper version>-firefox.zip` | The browser extension for Firefox, as Mozilla Add-ons takes it |
-| `SHA256SUMS` | The checksums of these, and of the [CLI downloads](#the-cli-downloads) |
+| `wikistow-desktop-<version>.tar.gz` | AUR package (runs on Arch's `electron44`); reproducible from commit files and timestamp |
+| `wikistow-desktop-<version>-amd64.deb` | Debian 13, Ubuntu 24.04, Ubuntu 26.04 |
+| `wikistow-desktop-<version>-x86_64.rpm` | Fedora 43, Fedora 44 |
+| `wikistow-desktop-<version>-x64-setup.exe` | Windows 10 and 11 (x64) |
+| `wikistow-desktop-<version>-arm64-setup.exe` | Windows 11 (Arm) |
+| `wikistow-desktop-<version>-macos-arm64.zip` | Apple silicon Macs, Homebrew cask |
+| `wikistow-desktop-<version>-macos-x64.zip` | Intel Macs, Homebrew cask |
+| `wikistow-clipper-<clipper version>-chrome.zip` | [Browser extension](#the-browser-extension) for Chrome, Edge, Brave (Chrome Web Store format) |
+| `wikistow-clipper-<clipper version>-firefox.zip` | Browser extension for Firefox (Mozilla Add-ons format) |
+| `SHA256SUMS` | Checksums for all desktop, clipper, and [CLI downloads](#the-cli-downloads) |
 
-Check a download before you use it:
+Verify any download before use:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-`wikistow-desktop-<version>.tar.gz` holds what the Arch package installs:
+<details>
+<summary>Contents of wikistow-desktop-&lt;version&gt;.tar.gz (Arch package layout)</summary>
 
-| File | Installed as |
+| File | Installed path |
 | --- | --- |
 | `app.asar` | `/usr/lib/wikistow-desktop/app.asar` |
-| `wikistow-clip-host` | `/usr/lib/wikistow-desktop/wikistow-clip-host`, the web clipper's [helper](#the-clippers-helper) |
-| `wikistow-desktop` | `/usr/bin/wikistow-desktop`, which runs the app on the system `electron44` |
+| `wikistow-clip-host` | `/usr/lib/wikistow-desktop/wikistow-clip-host` (web clipper [helper](#the-clippers-helper)) |
+| `wikistow-desktop` | `/usr/bin/wikistow-desktop` (launches on system `electron44`) |
 | `wikistow-desktop.desktop` | `/usr/share/applications/wikistow-desktop.desktop` |
-| `wikistow-desktop.svg`, `wikistow-desktop.png` | The app's icons |
-| `wikistow-desktop-beta.desktop`, `wikistow-desktop-beta.svg`, `wikistow-desktop-beta.png` | The same for the AUR's beta app, under `wikistow-desktop-beta` names |
+| `wikistow-desktop.svg`, `wikistow-desktop.png` | App icons |
+| `wikistow-desktop-beta.desktop`, `wikistow-desktop-beta.svg`, `wikistow-desktop-beta.png` | AUR beta equivalents under `wikistow-desktop-beta` names |
 | `LICENSE` | `/usr/share/licenses/wikistow-desktop-bin/LICENSE` |
 
-The archive is built the same way every time, from the commit's files and time.
+</details>
 
 ### The clipper's helper
 
-Every desktop package carries `wikistow-clip-host`, the program the browser starts for the web clipper ([desktop](desktop.md#clipping-from-your-browser), [ADR 0017](adr/0017-web-clipper.md)). It is Go, in `apps/desktop/clip-host`. `apps/desktop/scripts/clip-host.sh` builds it in CI's `build` job for every system a package ships on (Linux x86_64, Windows x64 and arm64, macOS arm64 and x64), into `apps/desktop/out/clip-host/<GOOS>-<GOARCH>/`, where each package takes it from; a CI artifact keeps no file modes, so each sets the mode itself. The same Go and source give the same bytes: no paths, build IDs or symbol tables go in. `go.mod` names the Go version CI installs; raise it on purpose. The `.deb` and `.rpm` check that their copy runs and answers.
+Every desktop package bundles `wikistow-clip-host`, the Go native-messaging helper (`apps/desktop/clip-host`) started by the browser ([desktop](desktop.md#clipping-from-your-browser), [ADR 0017](adr/0017-web-clipper.md)).
+
+- **Build:** `apps/desktop/scripts/clip-host.sh` cross-builds it during CI's `build` job for Linux x86_64, Windows x64/arm64, and macOS arm64/x64 into `apps/desktop/out/clip-host/<GOOS>-<GOARCH>/`. Because CI artifacts drop file modes, each packager sets execute permissions itself.
+- **Reproducibility & Go version:** Same Go toolchain and source produce identical bytes (no paths, build IDs, or symbol tables). `go.mod` pins the Go version CI installs; raise it deliberately.
+- **Verification:** `.deb` and `.rpm` checks verify their bundled helper executes and responds.
 
 ### The browser extension
 
-The web clipper's extension is `apps/clipper` ([its README](../apps/clipper/README.md), [privacy](web-clipper-privacy.md), [store listings](web-clipper-store-listing.md)). CI's `build` job builds it for Chrome and Firefox, and its tests' build, into `apps/clipper/dist`, with the source zip Mozilla Add-ons takes beside the Firefox build. Each release carries the three zips:
+Source lives in `apps/clipper` ([README](../apps/clipper/README.md), [privacy](web-clipper-privacy.md), [store listings](web-clipper-store-listing.md)). CI's `build` job produces Chrome, Firefox, and test builds in `apps/clipper/dist`, plus the reviewer source archive:
 
-| File | What |
+| File | Purpose |
 | --- | --- |
-| `wikistow-clipper-<version>-chrome.zip` | What the Chrome Web Store takes |
-| `wikistow-clipper-<version>-firefox.zip` | What Mozilla Add-ons takes |
-| `wikistow-clipper-<version>-source.zip` | The Firefox build's source, for Mozilla's reviewers: the clipper, the workspace's root files and lockfile, and a README that says how to build it |
+| `wikistow-clipper-<version>-chrome.zip` | Chrome Web Store upload |
+| `wikistow-clipper-<version>-firefox.zip` | Mozilla Add-ons upload |
+| `wikistow-clipper-<version>-source.zip` | Firefox build source for Mozilla reviewers (clipper, workspace root files, lockfile, build README) |
 
-CI's `clipper` job unpacks the source zip in a folder of its own, runs its README's commands, and checks that they give `dist/firefox` byte for byte, as Mozilla's reviewers compare it (`apps/clipper/scripts/check-source.ts`).
-
-The extension has versions of its own, in `apps/clipper/package.json`, which `scripts/version.ts` leaves alone: the stores take numbers only, and update it apart from the app, so raise it when the extension changes, never as a beta. The Firefox build's add-on ID comes from the repository variable `CLIPPER_FIREFOX_ID` (**Settings → Secrets and variables → Actions → Variables**), `web-clipper@wikistow.skint007.github.io`; unset, it names a placeholder no app trusts.
+- **Source reproducibility:** CI's `clipper` job unpacks `source.zip` into a clean directory, runs its README build commands, and checks that output matches `dist/firefox` byte for byte (`apps/clipper/scripts/check-source.ts`).
+- **Independent versioning:** `apps/clipper/package.json` carries its own numeric version, untouched by `scripts/version.ts`. Stores accept numeric versions only and update independently from the app; bump only when the extension changes, never as a beta.
+- **Firefox add-on ID:** Set via repository variable `CLIPPER_FIREFOX_ID` (**Settings -> Secrets and variables -> Actions -> Variables**) to `web-clipper@wikistow.skint007.github.io`. When unset, the build uses a placeholder no app trusts.
 
 #### To the stores
 
-The first version of the extension goes to each store by hand, which makes its listing and fixes Chrome's ID ([the store listing](web-clipper-store-listing.md)). After that, the release sends each new version itself, from the files in the GitHub Release, checked against its `SHA256SUMS`. It does so only for the newest stable release from `main`, never a beta, and only when `apps/clipper/package.json`'s version changed since the stable release before it, which must have had the extension (`verify` works that out, from the tags). The stores take each version once.
+Upload the initial version manually to create each store listing and fix Chrome's item ID ([store listing](web-clipper-store-listing.md)). Subsequent updates publish automatically from GitHub Release zips (verified against `SHA256SUMS`), only for the newest stable release from `main` (never betas) when `apps/clipper/package.json` changed since the prior stable release (which must have included the extension; determined by `verify` from tags). Stores accept each version only once.
 
-- `chrome-web-store` uploads `wikistow-clipper-<version>-chrome.zip` to the item through the Chrome Web Store API v2, as a service account it signs in as through workload identity federation, with no key, waits for the store to read it, checks the version it read when the store says at once, and submits it for review (`apps/clipper/scripts/chrome-store.ts`). The store publishes it once it's approved.
-- `mozilla-add-ons` submits `wikistow-clipper-<version>-firefox.zip` to Mozilla Add-ons as a listed version, with `wikistow-clipper-<version>-source.zip` as its source, the MIT license and the category Bookmarks (`apps/clipper/amo-metadata.json`), which a listed version needs, through `web-ext sign` from the lockfile. It first checks the build names the published ID, `web-clipper@wikistow.skint007.github.io`, so a release built without `CLIPPER_FIREFOX_ID` can't make a second add-on. It doesn't wait for Mozilla's review, which signs the version and offers it as an update once it passes.
+- **`chrome-web-store`:** Uploads `wikistow-clipper-<version>-chrome.zip` via Chrome Web Store API v2 using keyless service account auth (workload identity federation), waits for processing, checks the reported version when returned immediately, and submits for review (`apps/clipper/scripts/chrome-store.ts`). Publishes automatically once approved.
+- **`mozilla-add-ons`:** Submits `wikistow-clipper-<version>-firefox.zip` as a listed version with `wikistow-clipper-<version>-source.zip`, MIT license, and Bookmarks category (`apps/clipper/amo-metadata.json`) via `web-ext sign` from the lockfile. Verifies the build uses `web-clipper@wikistow.skint007.github.io` first so builds lacking `CLIPPER_FIREFOX_ID` cannot create a duplicate add-on. Does not wait for Mozilla review.
 
-Both run in the `stores` environment. Without a store's keys there, its job warns, sends nothing and passes, so the release never fails for it: upload that version by hand from the GitHub Release. A job that fails once it has its keys, such as when a store refuses the version, fails the run; fix the cause and use **Re-run failed jobs**, or upload by hand. A store that already has the version refuses it again: if Mozilla Add-ons took the version but not its source, attach the source zip on that version's page in its dashboard instead. The Chrome Web Store refuses a new version while the one before is still in review; wait for that review, or cancel it in the dashboard, then re-run.
+**Failure handling:** Both jobs run in the `stores` environment. Missing credentials cause a warning and clean skip (upload manually from the GitHub Release). When credentials are configured, store rejections fail the run; fix the issue and use **Re-run failed jobs** or upload manually. If Mozilla accepted the version but not the source zip, attach the source zip on that version's page in the AMO dashboard. Chrome Web Store refuses new uploads while a prior version is in review; wait for or cancel that review in the dashboard, then re-run. Delete a store's environment keys/variables to disable uploads.
 
-The keys, set once after the first version is in each store:
+<details>
+<summary>One-time store API setup (Google Cloud WIF, Mozilla Add-ons, and stores environment)</summary>
 
-1. **Chrome Web Store** ([service accounts](https://developer.chrome.com/docs/webstore/service-accounts)). The job signs in as a service account with no key: Google trades the job's GitHub token for an hour's token for the account ([workload identity federation](https://github.com/google-github-actions/auth#workload-identity-federation-through-a-service-account)). New Google Cloud organizations forbid service account keys anyway.
-   1. In the [Google Cloud console](https://console.cloud.google.com/), make a project, and under **APIs & Services → Library**, enable the **Chrome Web Store API**.
-   2. Under **IAM & Admin → Service accounts**, make a service account, such as `wikistow-release`. It needs no roles and no key.
-   3. In Cloud Shell, let this repository's jobs in `stores` act as it. `1419777112` is the repository's ID (`gh api repos/skint007/wikistow --jq .id`), which a renamed or re-made repository of the same name wouldn't have:
-
+1. **Chrome Web Store ([service accounts](https://developer.chrome.com/docs/webstore/service-accounts), [workload identity federation](https://github.com/google-github-actions/auth#workload-identity-federation-through-a-service-account)):** Uses keyless OIDC token exchange (new Google Cloud organizations disallow service account keys).
+   1. In [Google Cloud console](https://console.cloud.google.com/), create a project and enable **Chrome Web Store API** under **APIs & Services -> Library**.
+   2. Under **IAM & Admin -> Service accounts**, create a service account (e.g., `wikistow-release`) with no roles and no keys.
+   3. In Cloud Shell, bind this repository's `stores` environment (`1419777112` is from `gh api repos/skint007/wikistow --jq .id`, preventing renamed or recreated repos from matching):
       ```sh
       PROJECT=<project ID>
       SA=wikistow-release@$PROJECT.iam.gserviceaccount.com
@@ -240,169 +302,184 @@ The keys, set once after the first version is in each store:
         --member="principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/1419777112"
       echo projects/$NUMBER/locations/global/workloadIdentityPools/github/providers/wikistow
       ```
-
-      The last line prints the provider's name.
-   4. In the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole), under **Account**, add the service account's email (`…@….iam.gserviceaccount.com`). A publisher can have only one.
-   5. Note the publisher ID, under **Publisher → Settings**, and the item's ID, the extension's 32-letter ID.
-2. **Mozilla Add-ons:** at [Manage API Keys](https://addons.mozilla.org/developers/addon/api/key/), generate credentials: a JWT issuer, such as `user:12345:67`, and a JWT secret.
-3. **Settings → Environments → `stores`**, limited to the `v*` tags, so nothing but a release sees what it holds ([repository settings](#repository-settings)). Give it:
+      The final line outputs the workload identity provider name.
+   4. In [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) -> **Account**, add the service account email (`...@....iam.gserviceaccount.com`; one per publisher).
+   5. Record the publisher ID (**Publisher -> Settings**) and 32-letter item ID.
+2. **Mozilla Add-ons:** Generate a JWT issuer (e.g., `user:12345:67`) and JWT secret at [Manage API Keys](https://addons.mozilla.org/developers/addon/api/key/).
+3. **Configure `Settings -> Environments -> stores`** (restricted to `v*` tags; see [Repository settings](#repository-settings)):
 
    | Name | Kind | Value |
    | --- | --- | --- |
-   | `CHROME_WORKLOAD_IDENTITY_PROVIDER` | Variable | The provider's name, `projects/<number>/locations/global/workloadIdentityPools/github/providers/wikistow` |
-   | `CHROME_SERVICE_ACCOUNT` | Variable | The service account's email |
-   | `CHROME_PUBLISHER_ID` | Variable | The publisher ID |
-   | `CHROME_ITEM_ID` | Variable | The extension's ID in the Chrome Web Store |
-   | `AMO_API_KEY` | Secret | The JWT issuer |
-   | `AMO_API_SECRET` | Secret | The JWT secret |
+   | `CHROME_WORKLOAD_IDENTITY_PROVIDER` | Variable | `projects/<number>/locations/global/workloadIdentityPools/github/providers/wikistow` |
+   | `CHROME_SERVICE_ACCOUNT` | Variable | Service account email |
+   | `CHROME_PUBLISHER_ID` | Variable | Publisher ID |
+   | `CHROME_ITEM_ID` | Variable | Extension ID in Chrome Web Store |
+   | `AMO_API_KEY` | Secret | JWT issuer |
+   | `AMO_API_SECRET` | Secret | JWT secret |
 
-   Upload the secrets so they never show on screen: `gh secret set AMO_API_SECRET --env stores`, which asks for it. The Chrome service account can update every item the publisher has, and Mozilla's credentials act as the account for every add-on it owns, but neither reaches WikiStow's code or releases. Only a job in `stores`, which runs for `v*` tags, can act as the Chrome service account. If Mozilla's leak, revoke them and make others.
+   Upload secrets without echoing them: `gh secret set AMO_API_SECRET --env stores`. Neither credential grants access to WikiStow's repository or releases; only `stores` jobs on `v*` tags can assume the Chrome service account. If Mozilla credentials leak, revoke and replace them immediately.
 
-To stop the uploads, delete a store's keys or variables from the environment.
+</details>
 
 ## The CLI downloads
 
-Each release has the `wikistow` command-line client as one binary per system, which runs with nothing else installed:
+Each release ships standalone `wikistow` binaries requiring no runtime dependencies, plus install scripts and a Node.js fallback archive:
 
-| File | System |
+| File | Target |
 | --- | --- |
-| `wikistow-linux-x64`, `wikistow-linux-arm64` | Linux with glibc |
+| `wikistow-linux-x64`, `wikistow-linux-arm64` | Linux (glibc) |
 | `wikistow-darwin-arm64`, `wikistow-darwin-x64` | macOS |
 | `wikistow-windows-x64.exe` | Windows |
+| `install.sh`, `install.ps1` | Installers from `apps/cli/install/` |
+| `wikistow-cli-<version>.tar.gz` | `wikistow.mjs` + license for non-binary systems (`node wikistow.mjs` on Node.js 26+); reproducible per commit |
+| `LICENSE` | Standalone license file for the Arch package |
 
-`apps/cli/scripts/binaries.sh` builds them with `bun build --compile` from `wikistow.mjs`, the one-file bundle CI built and tested. Bun cross-builds every system from the Linux runner, putting the bundle into the Bun runtime for that system. `release.yml` pins Bun's version; raise it on purpose, and check the binaries on each system when you do. The script then copies the Linux x64 binary outside the workspace and checks that it prints the release's version and, unenrolled, exits with status 5. A `.env` or `bunfig.toml` in the folder a binary runs in changes nothing: the build turns off Bun's loading of both.
+**Install scripts:**
+- **Linux / macOS:** `curl -fsSL https://github.com/skint007/wikistow/releases/latest/download/install.sh | sh`. Detects OS/arch, checks `SHA256SUMS`, installs to `~/.local/bin`, updates shell startup file (`.zshrc`, `.bashrc`, `.bash_profile` on macOS, fish's `config.fish`, or `.profile`), and cleanly refuses musl systems such as Alpine.
+- **Windows:** `irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex`. Verifies `SHA256SUMS`, installs to `%LOCALAPPDATA%\Programs\wikistow`, and updates the user's stored `PATH` while preserving existing `%VARIABLES%`.
+- Re-running either script updates the CLI. Set `WIKISTOW_RELEASE_URL` (e.g., `https://github.com/skint007/wikistow/releases/download/v0.13.0` or a local directory URL) to install a specific release or test locally.
 
-Bun signs the macOS binaries ad hoc, which Apple Silicon requires before it runs anything. They aren't notarized, so macOS refuses one downloaded in a browser until its quarantine flag is removed. `curl` sets no such flag, so the install script needs nothing more.
+<details>
+<summary>CLI build details, verification, and local build</summary>
 
-Beside the binaries are their install scripts, from `apps/cli/install/`:
+- **Build:** `apps/cli/scripts/binaries.sh` cross-compiles all five binaries on the Linux runner via `bun build --compile` from CI's tested `wikistow.mjs` bundle, with Bun's `.env` and `bunfig.toml` autoloading disabled. `release.yml` pins Bun's version; bump intentionally and test binaries on every OS.
+- **Signing:** Bun ad-hoc signs macOS binaries (required by Apple silicon). They are not notarized, so browser downloads need their quarantine flag removed; `curl` sets no quarantine flag.
+- **Verification:** Before publish, the Linux x64 binary is copied outside the workspace and checked for version output and exit code `5` when unenrolled; `wikistow-cli-<version>.tar.gz` is unpacked outside the workspace and checked for version output.
+- **Local build:** After running the README build, put Oven's official Bun at the pinned version from [Bun releases](https://github.com/oven-sh/bun/releases) on your `PATH` (distro packages such as Arch's `bun` link local libraries and produce non-portable binaries):
+  ```sh
+  cd apps/cli
+  scripts/binaries.sh "$(node ../../scripts/version.ts)" dist/binaries
+  ```
 
-- `install.sh`, for Linux and macOS: `curl -fsSL https://github.com/skint007/wikistow/releases/latest/download/install.sh | sh`. It picks the binary for the system, checks it against `SHA256SUMS`, puts it in `~/.local/bin`, and adds that to `PATH` in the shell's startup file (`.zshrc`, `.bashrc`, `.bash_profile` on macOS, fish's `config.fish`, or `.profile`) if it's missing. Musl systems such as Alpine get a plain refusal.
-- `install.ps1`, for Windows: `irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex`. The same checks, into `%LOCALAPPDATA%\Programs\wikistow`, added to the user's `PATH` as stored, so its other entries keep their `%VARIABLES%`.
-
-Running either again updates the CLI. Both install the latest release; `WIKISTOW_RELEASE_URL` points them at another release's downloads, such as `https://github.com/skint007/wikistow/releases/download/v0.13.0`, or a local copy for testing.
-
-The release also has `wikistow-cli-<version>.tar.gz`, with `wikistow.mjs` and the licence, for systems without a binary: run it as `node wikistow.mjs` on Node.js 26 or newer. Before publishing, the release unpacks it outside the workspace and checks that it prints the release's version. Like the desktop archive, it comes out the same every time from the same commit. `LICENSE` is a download of its own too, for the Arch package.
-
-To build the binaries yourself, after the build in the README, put Oven's own Bun at the pinned version on your `PATH`, from [its releases](https://github.com/oven-sh/bun/releases). A distribution's package, such as Arch's `bun`, builds the binary for its own system with the libraries it links to, so that one won't run elsewhere:
-
-```sh
-cd apps/cli
-scripts/binaries.sh "$(node ../../scripts/version.ts)" dist/binaries
-```
+</details>
 
 ## The .deb and .rpm
 
-`apps/desktop/scripts/linux-packages.sh` builds both with [nfpm](https://nfpm.goreleaser.com), from `apps/desktop/packaging/nfpm.yaml`. They hold the same files as the archive, the clipper's helper included, with Electron in `/usr/lib/wikistow-desktop`, renamed `wikistow-desktop`, and the app as its `resources/app.asar`. The launcher starts that Electron when it's there. Chromium's sandbox helper, `chrome-sandbox`, is setuid root. Each package also writes the [install source](desktop.md#how-it-was-installed), as the PKGBUILD does. Like the archive, both come out the same every time from the same commit.
+`apps/desktop/scripts/linux-packages.sh` builds both packages reproducibly per commit using [nfpm](https://nfpm.goreleaser.com) (`apps/desktop/packaging/nfpm.yaml`; CI pins nfpm's version and checksum in `linux-packages`). Each package contains the archive files (including the clipper helper), bundled Electron in `/usr/lib/wikistow-desktop` renamed `wikistow-desktop` with `resources/app.asar`, setuid-root `chrome-sandbox`, and the [install source](desktop.md#how-it-was-installed). The launcher starts the bundled Electron when present.
 
-The Electron is the one `apps/desktop/package.json` pins, which the desktop tests run on. Arch's `electron44` gets security fixes from Arch, but this copy only changes when WikiStow releases. So:
+**Electron maintenance policy:** Unlike Arch's system `electron44`, the bundled Electron (`apps/desktop/package.json`) updates only when WikiStow releases:
+- Before every release, bump to the newest patch of the current major (`pnpm -C apps/desktop add -DE electron@<version>`, listed at [Electron releases](https://releases.electronjs.org)). `verify` rejects older patches.
+- Ship a release for Electron security fixes even with no other changes.
+- `.github/workflows/electron-patch.yml` runs every Monday (or manually via **Actions -> Electron patch -> Run workflow**) and opens `"Raise Electron to its newest patch"` if outdated and no such issue is open.
+- Upgrade to a newer Electron major before EOL; review PKGBUILD's `electron44`, the launcher, and package dependencies.
 
-- Before each release, raise `electron` to the newest patch of its major: `pnpm -C apps/desktop add -DE electron@<version>`. [Electron's releases](https://releases.electronjs.org) list them. `verify` fails until it is the newest.
-- When Electron ships a security fix, raise it and release, even with nothing else to ship.
-- Each Monday, `.github/workflows/electron-patch.yml` runs the same check as `verify`. When a newer patch is out, it opens the issue "Raise Electron to its newest patch", unless one is already open. Run it by hand with **Actions → Electron patch → Run workflow**.
-- Before Electron's major leaves support, move to a newer one. That changes the PKGBUILD's `electron44`, the launcher, and maybe the packages' dependencies.
+<details>
+<summary>Dependency checks and local build</summary>
 
-The dependencies in `nfpm.yaml` are the libraries Electron links against, plus libsecret for the keyring and `xdg-utils` for signing in. On every push to `main` and every release, `linux-packages-check` installs each package in a container of every supported distribution, and fails if `ldd -r` can't resolve a library or symbol. It doesn't start the app. After a new Electron major, or to support a new distribution release, also start the app on each one and open a `wikistow://` link.
+- `nfpm.yaml` declares Electron's shared library dependencies plus `libsecret` (keyring) and `xdg-utils` (sign-in).
+- `linux-packages-check` installs each package in containers for every supported distro and verifies `ldd -r` resolves all libraries and symbols (it does not launch the UI). After an Electron major upgrade or adding a distro release, manually start the app on each distro and open a `wikistow://` link.
+- **Local build** (requires `nfpm` on `PATH` after the README build):
+  ```sh
+  cd apps/desktop
+  SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) scripts/linux-packages.sh "$(node ../../scripts/version.ts)" out/packages
+  ```
 
-To build them yourself, with nfpm on your `PATH`, after the build in the README. CI gives the files the commit's time:
-
-```sh
-cd apps/desktop
-SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) scripts/linux-packages.sh "$(node ../../scripts/version.ts)" out/packages
-```
-
-CI pins nfpm's version and checksum in `linux-packages`.
+</details>
 
 ## The Windows installers
 
-`apps/desktop/scripts/windows-packages.sh` builds both on Linux, as the app has no native modules. For each architecture it downloads Electron's Windows build of the pinned version, checked against the checksums the `electron` package ships, renames `electron.exe` to `WikiStow.exe` and gives it the app's icon and name (`scripts/windows-exe.ts`, with [resedit](https://github.com/jet2jet/resedit-js)), adds `app.asar`, the [install source](desktop.md#how-it-was-installed) and the clipper's helper, and packs it with [NSIS](https://nsis.sourceforge.io) from `apps/desktop/packaging/windows.nsi`. The installer is per-user, so it needs no administrator, and adds the Start menu entry, the `wikistow://` links and the uninstaller. Compressing takes a few minutes per architecture, so CI builds them in parallel jobs. Unlike the Linux packages, they don't come out byte for byte the same each time.
+`apps/desktop/scripts/windows-packages.sh` builds both x64 and arm64 installers on Linux (the app has no native modules) in parallel CI jobs. They are not byte-for-byte reproducible.
 
-`windows-packages-check` runs `scripts/windows-check.ts` on GitHub's Windows x64 and Windows 11 Arm runners: a silent install, the app's sign-in page, DPAPI as its secret store, a second launch handing over a `wikistow://` link, the clipper's helper reaching the app over its pipe and answering for it once it's closed, and a silent uninstall that leaves nothing behind, the host manifests and their keys included.
+- **Pipeline:** Downloads Windows Electron at the pinned version (verified against the `electron` package checksums), renames `electron.exe` to `WikiStow.exe` and embeds icon and metadata (`scripts/windows-exe.ts` via [resedit](https://github.com/jet2jet/resedit-js)), bundles `app.asar`, [install source](desktop.md#how-it-was-installed), and the clipper helper, and packs with [NSIS](https://nsis.sourceforge.io) (`apps/desktop/packaging/windows.nsi`).
+- **Behavior:** Per-user install (no admin required) adding the Start menu entry, `wikistow://` scheme, and uninstaller.
+- **Verification:** `windows-packages-check` runs `scripts/windows-check.ts` on GitHub's Windows x64 and Windows 11 Arm runners: silent install, sign-in page, DPAPI secret store, second-launch `wikistow://` handover, clipper helper pipe communication (including responding after app exit), and clean silent uninstall leaving no files, host manifests, or registry keys behind.
+- **Signing:** Unsigned, so SmartScreen prompts until users select **More info -> Run anyway** ([desktop](desktop.md#windows)). Code signing requires an external certificate kept outside this repository like the AUR key.
 
-The installers aren't signed, so SmartScreen warns until people choose **More info → Run anyway** ([desktop](desktop.md#windows)). Signing them needs a code-signing certificate, kept outside this repository like the AUR key.
+<details>
+<summary>Local Windows installer build</summary>
 
-To build them yourself, with `makensis` on your `PATH` (`apt install nsis`, or `nsis` on Arch), after the build in the README:
+With `makensis` on `PATH` (`apt install nsis` or Arch `nsis`), after running the README build:
 
 ```sh
 cd apps/desktop
 scripts/windows-packages.sh "$(node ../../scripts/version.ts)" out/windows-packages
 ```
 
+</details>
+
 ## The Mac app
 
-`apps/desktop/scripts/macos-app.sh` builds `WikiStow.app` for one kind of Mac, on a Mac, and zips it. It takes Electron's own darwin build at the version `apps/desktop/package.json` pins, checked against the checksums in its npm package, renames it WikiStow, puts the tested `app.asar` in its `Resources`, with `install-source` and the icon (`packaging/wikistow-desktop.icns`), and the clipper's helper beside its executable in `MacOS`, and sets its `Info.plist`: its name, `io.github.skint007.wikistow`, the release's version, and the `wikistow` scheme. Changing the bundle breaks Electron's signature, and Apple silicon runs nothing unsigned, so it signs the helper and then the app again ad hoc (`codesign --sign -`), which names nobody. There is no Apple Developer ID or notarization, so Gatekeeper asks the person to allow it ([desktop](desktop.md#the-first-time-it-opens)).
+`apps/desktop/scripts/macos-app.sh` builds and zips `WikiStow.app` natively on macOS for Apple silicon and Intel.
 
-CI's `macos-app` job builds each on a Mac of its own kind, checks the app's and the helper's architecture, and starts the app it built with Playwright and no server (`MAC_APP`, `e2e/packed.spec.ts`): its pages, its menu bar, the Keychain as its secret store, no window buttons of its own, and the helper reaching it on its socket. It runs on every pull request, since nothing else starts the Mac app. The release publishes the two zips it made. Raising Electron raises the Mac app's too.
+- **Pipeline:** Fetches darwin Electron at the pinned `apps/desktop/package.json` version (verified against npm package checksums), renames it to `WikiStow.app`, places tested `app.asar`, `install-source`, and `packaging/wikistow-desktop.icns` in `Resources`, places the clipper helper beside the executable in `MacOS`, and sets `Info.plist` (app name, `io.github.skint007.wikistow`, release version, `wikistow` URL scheme). Because editing breaks Electron's signature and Apple silicon refuses unsigned code, it ad-hoc signs the helper and then the app (`codesign --sign -`).
+- **Signing:** No Apple Developer ID or notarization, so Gatekeeper prompts users to allow it on first launch ([desktop](desktop.md#the-first-time-it-opens)).
+- **Verification:** CI's `macos-app` job runs on every pull request on matching architecture runners, verifies app and helper architectures, and runs Playwright without a server (`MAC_APP`, `e2e/packed.spec.ts`) checking pages, menu bar, Keychain secret store, absence of custom window buttons, and clipper helper socket communication. Releases publish the two resulting zips; raising Electron updates the Mac app automatically.
 
 ## The Homebrew cask
 
-The tap `skint007/homebrew-wikistow` holds the cask, so `brew install --cask skint007/wikistow/wikistow` installs the app. Its source is `apps/desktop/packaging/homebrew/wikistow.rb`; change it through a pull request. Homebrew's own cask repository takes no app that Gatekeeper refuses, so the cask can't go there unsigned.
+The tap `skint007/homebrew-wikistow` hosts the cask (`brew install --cask skint007/wikistow/wikistow`). Source lives at `apps/desktop/packaging/homebrew/wikistow.rb` (update via PR). Homebrew's core cask repository rejects unsigned apps that Gatekeeper blocks.
 
-`.github/workflows/homebrew.yml` publishes it, once the release's files are up: it fills in the version and the two zips' checksums from the release's `SHA256SUMS`, checks Ruby parses it, and pushes it to the tap's `Casks/wikistow.rb` with the tap's deploy key, as `github-actions[bot]`. A push that would change nothing is skipped. Without the key it warns and publishes nothing, so a release never fails for it. To publish again, such as after a fix to the cask or once the tap exists, merge the fix, then run **Actions → Homebrew → Run workflow** on `main` with the release's version.
+- **Publishing (`.github/workflows/homebrew.yml`):** Runs after release assets upload; populates version and both macOS zip checksums from `SHA256SUMS`, validates Ruby syntax, and pushes `Casks/wikistow.rb` as `github-actions[bot]` via the tap deploy key (skips no-op pushes). Missing key causes a warning and clean skip.
+- **Manual republish:** Merge fixes, then run **Actions -> Homebrew -> Run workflow** on `main` with the release version.
 
 ## winget
 
-The [Windows Package Manager](https://learn.microsoft.com/windows/package-manager/) installs the app as `WikiStow.WikiStow`: `winget install WikiStow.WikiStow`, then `winget upgrade` with the rest. Its catalog is the `microsoft/winget-pkgs` repository, which takes each version as a pull request. The manifests' source is `apps/desktop/packaging/winget`: the version, the two installers and the English description, as the [1.28 schema](https://github.com/microsoft/winget-pkgs/tree/master/doc/manifest/schema/1.28.0) has them. Change them through a pull request. winget takes stable releases alone: a beta installs over the stable app, in its folder and under its Settings → Apps entry, so a beta package would fight it.
+[Windows Package Manager](https://learn.microsoft.com/windows/package-manager/) installs the app as `WikiStow.WikiStow` (`winget install WikiStow.WikiStow` / `winget upgrade`) from `microsoft/winget-pkgs`. Manifest sources live in `apps/desktop/packaging/winget` ([1.28 schema](https://github.com/microsoft/winget-pkgs/tree/master/doc/manifest/schema/1.28.0); update via PR). Stable releases only: betas install into the same directory and **Settings -> Apps** entry, so a beta package would conflict with stable.
 
-`.github/workflows/winget.yml` sends it, once the release's files are up. It fills in the version, the release's day and the two installers' checksums from its `SHA256SUMS`, drops the files' comments, which point into this repository, and checks each parses. It then makes a branch on the token owner's fork of `winget-pkgs` through the API, making the fork if it's missing, and opens the pull request, "New package: …" the first time and "New version: …" after. A version `winget-pkgs` already has, or one with a pull request open, is left alone. Without the token it warns and sends nothing, so a release never fails for it. To send a release again, such as once the token is set, run **Actions → winget → Run workflow** on `main` with the release's version.
-
-The pull request then waits on `winget-pkgs`' own checks: they download both installers, install and uninstall them silently on Windows, scan them with Microsoft Defender and other antivirus programs, and a moderator approves it. That takes from hours to days, and the update notice doesn't wait for it, so for a while after a release `winget upgrade` doesn't see it yet. Each run's log has the pull request's link. The first one needs the maintainer to sign Microsoft's Contributor License Agreement, by answering the bot's comment on it. The installers aren't signed, so a new release has no SmartScreen reputation yet and may wait longer for a moderator.
-
-The installer always installs into `%LOCALAPPDATA%\Programs\WikiStow Desktop` and ignores `/D`, which `winget install --location` passes, since each install deletes every top-level file of its folder. `windows-packages-check` checks that.
+- **Publishing (`.github/workflows/winget.yml`):** Runs after release assets upload; injects version, release date, and installer checksums from `SHA256SUMS`, strips internal repo comments, validates parsing, creates a branch on the token owner's fork of `winget-pkgs` (creating the fork if missing), and opens a PR (`"New package: ..."` initially, `"New version: ..."` thereafter). Skips versions already merged or with an open PR. Missing token warns and skips cleanly.
+- **Manual republish:** Run **Actions -> winget -> Run workflow** on `main` with the release version.
+- **Review timing & install path:** `winget-pkgs` CI silently installs/uninstalls both installers, scans with Microsoft Defender and other AV engines, and awaits moderator approval (hours to days; update notices do not wait for it; PR URL appears in workflow logs). The first PR requires signing Microsoft's CLA via bot comment; unsigned installers lack SmartScreen reputation and may wait longer. The installer always targets `%LOCALAPPDATA%\Programs\WikiStow Desktop` and ignores `/D` (`winget install --location`) because installs wipe top-level files in the folder (verified by `windows-packages-check`).
 
 ## The AUR packages
 
-Two packages follow each stable release: `wikistow-desktop-bin` installs the desktop archive, and `wikistow-cli-bin` the CLI's Linux binary for its architecture, x86_64 or aarch64, with `LICENSE`. Their packaging sources are `aur/wikistow-desktop-bin/PKGBUILD` and `aur/wikistow-cli-bin/PKGBUILD`. Change them through a pull request like any other file. Their versions and checksums are only where publishing starts; it replaces them.
+| Channel | Packages | Follows |
+| --- | --- | --- |
+| Stable | `wikistow-desktop-bin`, `wikistow-cli-bin` | Stable releases from `main` (rejects betas) |
+| Beta | `wikistow-desktop-beta-bin`, `wikistow-cli-beta-bin` | Every release from `main` ([Beta and stable](#beta-and-stable)) |
 
-Their beta twins, `wikistow-desktop-beta-bin` and `wikistow-cli-beta-bin`, follow every release from `main` ([beta and stable](#beta-and-stable)). They have no sources of their own: publishing takes the same PKGBUILDs and renames the package, adds "(beta channel)" to its description, and sets `_channel=beta`. The desktop package writes `_channel` to its folder's `channel`, so the app offers betas. With `_channel=beta` it installs under the beta's names instead of the stable app's, so the two sit side by side; the app knows it is the beta from running in `/usr/lib/wikistow-desktop-beta` (`apps/desktop/src/install.ts`). Release archives have the beta's files from 0.23.0-beta.2 on, so publishing an older release to the beta channel again fails. The stable channel's job refuses a beta version.
-
-`.github/workflows/aur.yml` publishes both, once the release's files are up, in a job for each. Each job sets its PKGBUILD's version, `pkgrel` and checksums from the release's `SHA256SUMS`, builds the package as a user who isn't root, checking what it downloads against them, and generates `.SRCINFO`. The runner is x86_64, so the build downloads only the x86_64 binary; the aarch64 checksum comes from `SHA256SUMS` alone. Then it pushes only those two files to `ssh://aur@aur.archlinux.org/<package>.git`, as `AUR_USERNAME` with `AUR_EMAIL`. A push that would change nothing is skipped. The AUR creates a package on its first push. One package failing doesn't stop the other.
-
-To publish again without a new release, such as after a packaging fix, merge the fix, then run **Actions → AUR → Run workflow** on `main` with the release's version, the package (or both), the channel and the next `pkgrel`, such as `2`. Each package counts its own `pkgrel`, and the next release starts both again at 1.
+- **Sources:** `aur/wikistow-desktop-bin/PKGBUILD` (desktop tarball) and `aur/wikistow-cli-bin/PKGBUILD` (Linux CLI binary for x86_64/aarch64 plus `LICENSE`). Edit via PR; publishing replaces versions and checksums.
+- **Beta generation:** Beta packages have no separate PKGBUILDs. Publishing renames the package, appends `"(beta channel)"` to its description, and sets `_channel=beta`. The desktop package writes `_channel` to its `channel` file (enabling beta update notices) and installs under beta names so stable and beta coexist (`/usr/lib/wikistow-desktop-beta`, detected by `apps/desktop/src/install.ts`). Release archives include beta files from `0.23.0-beta.2` onward; republishing older versions to beta fails.
+- **Publishing (`.github/workflows/aur.yml`):** Runs parallel jobs per package (one failure does not block the other). Updates version, `pkgrel`, and checksums from `SHA256SUMS`, builds as non-root to verify downloads (x86_64 runner downloads only x86_64; aarch64 checksum comes from `SHA256SUMS`), generates `.SRCINFO`, and pushes only `PKGBUILD` and `.SRCINFO` to `ssh://aur@aur.archlinux.org/<package>.git` as `AUR_USERNAME` / `AUR_EMAIL`. Skips no-op pushes; first push creates the AUR package.
+- **Manual republish (packaging fix):** Merge the fix, then run **Actions -> AUR -> Run workflow** on `main` with version, package (or both), channel, and incremented `pkgrel` (e.g., `2`). Each package tracks `pkgrel` independently; the next release resets both to `1`.
 
 ## The apt and dnf repositories
 
-GitHub Pages serves the desktop app's apt and dnf repositories at `https://skint007.github.io/wikistow`, so Debian, Ubuntu and Fedora update it with their other packages ([desktop](desktop.md#from-the-repository)). They hold the newest stable release only: apt and dnf need no other to upgrade. Betas aren't in them.
+GitHub Pages serves the apt and dnf repositories at `https://skint007.github.io/wikistow` ([desktop](desktop.md#from-the-repository)). They host the newest stable release only (no betas).
 
-`scripts/package-repos.sh` builds the site from a release's `.deb` and `.rpm`:
+`scripts/package-repos.sh` generates the site from a release's `.deb` and `.rpm`:
 
-| Path | What it is |
+| Path | Contents |
 | --- | --- |
-| `wikistow.asc` | The signing key's public half, fingerprint `3059DE560FA2DC27146F5940D3580799A10871D8` |
-| `wikistow.sources`, `wikistow.repo` | What people put in `/etc/apt/sources.list.d` and `/etc/yum.repos.d`. The app looks for these names |
-| `apt/` | One suite, `stable`, with one component, `main`, for `amd64`. `dists/stable/InRelease` and `Release.gpg` sign its `Release`, which names the index's checksum, which names the `.deb`'s. The `.deb` is the release's, byte for byte |
-| `rpm/` | The `.rpm`, signed with the key, and its `repodata`, with `repomd.xml.asc` signing `repomd.xml`. Signing changes the `.rpm`, so it doesn't match the release's checksum, only its contents |
+| `wikistow.asc` | Public signing key, fingerprint `3059DE560FA2DC27146F5940D3580799A10871D8` |
+| `wikistow.sources`, `wikistow.repo` | Repo definitions for `/etc/apt/sources.list.d` and `/etc/yum.repos.d` (app checks these filenames) |
+| `apt/` | Suite `stable`, component `main`, arch `amd64`. `dists/stable/InRelease` and `Release.gpg` sign `Release` -> index -> byte-identical `.deb` |
+| `rpm/` | Signed `.rpm` (signing changes checksum vs GitHub Release; contents unchanged) and `repodata` with `repomd.xml.asc` signing `repomd.xml` |
 
-`.github/workflows/packages.yml` publishes it, once the release's files are up:
+**Workflow (`.github/workflows/packages.yml`):**
+1. **`build` (`packages` environment):** Downloads `.deb` and `.rpm`, checks `SHA256SUMS`, imports `PACKAGES_SIGNING_KEY`, verifies it matches the workflow's expected fingerprint, and builds/signs the site.
+2. **`check`:** Configures the repo on every supported distro using the generated files and public key, installs via `apt` or `dnf`, and verifies version and `.rpm` signature.
+3. **`deploy`:** Publishes to GitHub Pages (only `main` and release tags).
 
-1. `build`, in the `packages` environment, downloads the release's `.deb` and `.rpm`, checks them against its `SHA256SUMS`, imports `PACKAGES_SIGNING_KEY`, refuses any other key than the one the workflow names, and builds and signs the site.
-2. `check` adds the repository on each supported distribution from the site's own files, with the key it publishes, installs the app with apt or dnf, and checks the version and the `.rpm`'s signature.
-3. `deploy` publishes the site to GitHub Pages, replacing what was there. Only `main` and the release tags publish.
+To republish after a script fix, merge the fix and run **Actions -> Package repositories -> Run workflow** on `main` with a stable version.
 
-To publish again, such as after a fix to the script, merge the fix, then run **Actions → Package repositories → Run workflow** on `main` with the release's version, which must be stable.
+<details>
+<summary>Local repo build and signing key expiry / rotation</summary>
 
-To build the site yourself, in Debian 13 with `apt-utils`, `createrepo-c`, `rpm` and `gnupg`, and a key in gpg's keyring, from a folder holding one `.deb` and one `.rpm`:
+**Local build (Debian 13 with `apt-utils`, `createrepo-c`, `rpm`, `gnupg`, and a GPG key in keyring):**
 
 ```sh
 SIGNING_KEY=<fingerprint> scripts/package-repos.sh <packages> <site> file://<site>
 ```
 
-Then point a container's `/etc/apt/sources.list.d/wikistow.sources` or `/etc/yum.repos.d/wikistow.repo` at it, as `check` does.
+Point a container's `/etc/apt/sources.list.d/wikistow.sources` or `/etc/yum.repos.d/wikistow.repo` at `<site>` as `check` does.
 
-### The signing key
+**The signing key:**
+- RSA 4096 without passphrase, stored only in the `packages` environment. Expires 5 years after creation (current key: `2031-11-07`), after which `apt` and `dnf` reject the repositories.
+- **Extending expiry:** GitHub secrets cannot be read back, so this requires an offline backup of the private key:
+  ```sh
+  gpg --quick-set-expire 3059DE560FA2DC27146F5940D3580799A10871D8 5y
+  ```
+  Re-upload the updated key to `packages` (fingerprint stays identical), republish the newest release, and tell users to re-fetch `wikistow.asc` (since `apt` and `dnf` cache their copy). Without a backup, rotate the key instead.
+- **Rotating the key (e.g., on leak):**
+  1. Generate a new key, upload it to `packages`, and update `SIGNING_KEY` in the workflow plus the fingerprint in docs.
+  2. Republish the newest release via **Package repositories**.
+  3. Instruct users to re-fetch `wikistow.asc`, and on Fedora remove the old key with `rpmkeys --delete`.
 
-The key is RSA 4096, without a passphrase, kept only in the `packages` environment. Every install trusts it, so a new key means every install changes its key by hand.
-
-It expires five years after it's made, the current one on 2031-11-07, after which apt and dnf refuse the repositories. GitHub never shows a secret again, so extending it needs a copy of the private key kept elsewhere: `gpg --quick-set-expire 3059DE560FA2DC27146F5940D3580799A10871D8 5y`, then put it back in the environment. Its fingerprint stays the same. Without a copy, change the key as below. Either way, publish the newest release again and tell people to fetch `wikistow.asc` again, since apt and dnf keep the copy they have.
-
-To change the key, such as if it leaks:
-
-1. Make a new key, put it in the environment, and change `SIGNING_KEY` in the workflow and the fingerprint in the docs.
-2. Publish the newest release again with the workflow.
-3. Tell people to fetch `wikistow.asc` again, and on Fedora remove the old key with `rpmkeys --delete`.
+</details>
 
 ## The server image
 
-Run a release's version tag, or pin its digest, and change it on purpose to upgrade ([operations](operations.md#choose-an-image)). The image's labels name its version and source commit:
+Run a release version tag or pin its digest, and upgrade deliberately ([operations](operations.md#choose-an-image)). Inspect the version and commit labels of any image:
 
 ```sh
 docker image inspect ghcr.io/skint007/wikistow:0.3.0 \
@@ -411,39 +488,56 @@ docker image inspect ghcr.io/skint007/wikistow:0.3.0 \
 
 ## Repository settings
 
-The workflows use the token GitHub gives each run, the AUR key, the tap's key, the winget token, the packages' signing key and the stores' keys. Set up the public repository once, as an administrator:
+One-time administrator configuration for the public repository:
 
-1. **Settings → Actions → General.** Keep the default workflow permissions at **Read repository contents and packages permissions**. The workflows ask for more only in the jobs that publish. Require approval before fork pull requests from outside contributors run workflows.
-2. **Settings → Rules → Rulesets**, for `main`: require a pull request, require the status check **CI passed** from GitHub Actions, and block force pushes and deletion.
-3. A tag ruleset for `v*`: restrict creation, updates and deletion to the maintainers in its bypass list. Anyone who can push such a tag can publish a release.
-4. After the first push to `main` publishes the image, open the `wikistow` package from the repository's **Packages** and, under **Package settings**, change its visibility to **Public**. A new package is private until then. Its source label links it to this repository, so the repository's workflows keep write access.
-5. **Settings → Environments → `aur`**: limit deployments to the `v*` tags and `main`, so pull requests and other branches never see what it holds. Give it:
+1. **Settings -> Actions -> General:** Keep default workflow permissions at **Read repository contents and packages permissions** (publish jobs elevate explicitly). Require approval before outside-contributor fork PRs run workflows.
+2. **Settings -> Rules -> Rulesets (`main`):** Require pull requests, require status check **CI passed** from GitHub Actions, and block force pushes and deletion.
+3. **Tag ruleset (`v*`):** Restrict creation, updates, and deletion to maintainers in the bypass list (pushing a `v*` tag publishes a release).
+4. **GHCR package visibility:** After the first `main` push publishes `wikistow`, open **Packages -> `wikistow` -> Package settings** and change visibility to **Public** (new packages start private; the source label preserves workflow write access).
+5. **Settings -> Pages:** Set source to **GitHub Actions**.
+6. **Repository variable (`Settings -> Secrets and variables -> Actions -> Variables`):** Set `CLIPPER_FIREFOX_ID` to `web-clipper@wikistow.skint007.github.io`.
 
-   | Name | Kind | Value |
-   | --- | --- | --- |
-   | `AUR_SSH_PRIVATE_KEY` | Secret | A private key without a passphrase whose public half is on the maintainer's AUR account. Any key there can push to every package the account maintains |
-   | `AUR_KNOWN_HOSTS` | Variable | `ssh-keyscan aur.archlinux.org`, checked against the fingerprints on the AUR's home page |
-   | `AUR_USERNAME`, `AUR_EMAIL` | Variables | The name and email the AUR commits carry |
+### Environments, secrets, and variables
 
-   Upload the key from the computer that holds it, so it never shows on screen: `gh secret set AUR_SSH_PRIVATE_KEY --env aur < <key file>`.
-6. The tap: a public repository `skint007/homebrew-wikistow`, with a `Casks` folder. Make a key for it with `ssh-keygen -t ed25519 -N '' -f homebrew-tap`, and add `homebrew-tap.pub` under the tap's **Settings → Deploy keys**, with **Allow write access**. That key can push only to the tap. Then **Settings → Environments → `homebrew`** here, limited to the `v*` tags and `main`, with the private half as the secret `HOMEBREW_TAP_KEY`: `gh secret set HOMEBREW_TAP_KEY --env homebrew < homebrew-tap`. Delete both files after.
+| Environment | Allowed refs | Secrets & Variables | Notes |
+| --- | --- | --- | --- |
+| `aur` | `v*`, `main` | `AUR_SSH_PRIVATE_KEY` (Secret)<br>`AUR_KNOWN_HOSTS`, `AUR_USERNAME`, `AUR_EMAIL` (Variables) | Passphrase-less key registered on maintainer's AUR account (pushes to any package on account). `AUR_KNOWN_HOSTS` from `ssh-keyscan aur.archlinux.org` verified against AUR home page fingerprints. Upload via `gh secret set AUR_SSH_PRIVATE_KEY --env aur < <key file>` |
+| `homebrew` | `v*`, `main` | `HOMEBREW_TAP_KEY` (Secret) | Deploy key with write access on public repo `skint007/homebrew-wikistow` (with `Casks` folder); pushes only to the tap |
+| `winget` | `v*`, `main` | `WINGET_TOKEN` (Secret) | Classic PAT with only `public_repo` (PRs to `winget-pkgs`) and `workflow` (syncing fork when upstream workflows change). Writes to all maintainer public repos: set expiry, store nowhere else, upload via `gh secret set WINGET_TOKEN --env winget`. Workflow creates fork on first run |
+| `github-pages` | `v*`, `main` | *(none)* | Created when Pages uses GitHub Actions; `v*` tag rule enables release `deploy` job |
+| `packages` | `v*`, `main` | `PACKAGES_SIGNING_KEY` (Secret) | ASCII-armored passphrase-less RSA 4096 private key (5y expiry) |
+| `stores` | `v*` only | `CHROME_WORKLOAD_IDENTITY_PROVIDER`, `CHROME_SERVICE_ACCOUNT`, `CHROME_PUBLISHER_ID`, `CHROME_ITEM_ID` (Variables)<br>`AMO_API_KEY`, `AMO_API_SECRET` (Secrets) | Configure after first manual store upload ([To the stores](#to-the-stores)). Release creates an empty environment if missing |
 
-7. **Settings → Environments → `winget`**, limited to the `v*` tags and `main`, with the secret `WINGET_TOKEN`: a classic personal access token of the maintainer's GitHub account with only the `public_repo` and `workflow` scopes: pull requests to `winget-pkgs` from a fork need the first, and syncing the fork once `winget-pkgs` changes its own workflows needs the second. It can write to every public repository the account owns, workflows included, so keep it nowhere else, give it an expiry, and set a new one before it runs out: `gh secret set WINGET_TOKEN --env winget`, which asks for it without showing it. The workflow makes the account's fork of `winget-pkgs` the first time.
-8. **Settings → Pages**: the source **GitHub Actions**. Then **Settings → Environments → `github-pages`**, which that makes, limited to `main` and the `v*` tags. Its tag rule is what lets a release's `deploy` job publish.
-9. **Settings → Environments → `packages`**, limited to the `v*` tags and `main`, with the signing key as the secret `PACKAGES_SIGNING_KEY`: an ASCII-armored private key without a passphrase. Make it in a scratch keyring, so it's kept nowhere else, and upload it without showing it:
+<details>
+<summary>Key generation commands (Homebrew tap key & apt/dnf signing key)</summary>
 
-   ```sh
-   export GNUPGHOME=$(mktemp -d)
-   gpg --batch --passphrase '' --quick-gen-key 'WikiStow packages' rsa4096 sign 5y
-   gpg --armor --export-secret-keys | gh secret set PACKAGES_SIGNING_KEY --env packages
-   rm -rf "$GNUPGHOME"
-   ```
-10. **Settings → Environments → `stores`**, limited to the `v*` tags, with the Chrome Web Store's and Mozilla Add-ons' keys, once the extension's first version is in each store ([to the stores](#to-the-stores)). A release makes the environment, empty, if it's missing.
+**Homebrew tap deploy key (`skint007/homebrew-wikistow`):**
 
-## Moving from the private repository
+```sh
+ssh-keygen -t ed25519 -N '' -f homebrew-tap
+# Add homebrew-tap.pub under tap Settings -> Deploy keys with "Allow write access"
+gh secret set HOMEBREW_TAP_KEY --env homebrew < homebrew-tap
+rm homebrew-tap homebrew-tap.pub
+```
 
-The public repository started from fresh history, with only `main`. Create `release/` branches and `v*` tags here, from that history. Don't import branches or tags from the private repository.
+**Packages signing key (scratch keyring, never persisted on disk):**
 
-- Remove the public repository from Woodpecker, or delete its webhook. Its pull requests must not run on runners that can reach private networks or credentials.
-- Private deployments that pulled images from a private registry can pull `ghcr.io/skint007/wikistow` tags instead. Keep their configuration, hostnames and credentials in your private deployment configuration, not here.
-- Arch packages built from the old `release` branch are named `wikistow-desktop`. Installing `wikistow-desktop-bin` replaces them. The `release` branch is no longer used.
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-gen-key 'WikiStow packages' rsa4096 sign 5y
+gpg --armor --export-secret-keys | gh secret set PACKAGES_SIGNING_KEY --env packages
+rm -rf "$GNUPGHOME"
+```
+
+</details>
+
+<details>
+<summary>Moving from the private repository</summary>
+
+The public repository started from fresh history (`main` only). Create `release/` branches and `v*` tags here; do not import branches or tags from the private repository.
+
+- Remove the public repository from Woodpecker or delete its webhook so pull requests never run on runners with access to private networks or credentials.
+- Private deployments that pulled from a private registry can pull `ghcr.io/skint007/wikistow` tags instead. Keep deployment configuration, hostnames, and credentials in private deployment config, not in this repository.
+- Arch packages built from the old `release` branch were named `wikistow-desktop`; installing `wikistow-desktop-bin` replaces them. The `release` branch is no longer used.
+
+</details>
