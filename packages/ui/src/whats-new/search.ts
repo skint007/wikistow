@@ -5,11 +5,7 @@ import type { Release } from './changelog';
  * Text as searches compare it: lowercased, with curly quotes straight, as
  * people type them and the changelog doesn't. Each character stays one.
  */
-const fold = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"');
+const fold = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
 /**
  * The words of what was typed, lowercased, in order, without backticks, as

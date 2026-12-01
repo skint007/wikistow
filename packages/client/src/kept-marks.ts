@@ -200,15 +200,17 @@ export class KeptMarks implements KeyVersionMarks {
     const kept = late.get(who);
     if (kept) {
       const answers = kept.restoredAt === contents.restoredAt ? kept.marks : ownChanges(kept.marks);
-      void marks.#change(
-        { ...marks.#contents, marks: tidied(merge(marks.#contents.marks, answers)) },
-        { strict: true },
-      ).then(
-        () => {
-          if (late.get(who) === kept) late.delete(who);
-        },
-        () => {},
-      );
+      void marks
+        .#change(
+          { ...marks.#contents, marks: tidied(merge(marks.#contents.marks, answers)) },
+          { strict: true },
+        )
+        .then(
+          () => {
+            if (late.get(who) === kept) late.delete(who);
+          },
+          () => {},
+        );
     }
     return marks;
   }
