@@ -384,23 +384,23 @@ App plugins mount UI in regions listed in `REGIONS` ([src/host.ts](src/host.ts))
 - **Add regions:** `host.ui.register(region, { id, ... })` mounts beside app content (ordered by Settings list order, then registration order).
 - **Replace regions:** `host.ui.replace(region, { id, view })` lets one plugin replace the app's part (see [Replacing a region](#replacing-a-region)).
 
-| Region | Policy | `register` shape | Placement & props | On a phone |
+| Region | Policy | Registers | Where | On a phone |
 | --- | --- | --- | --- | --- |
-| `rail` | Replace | `{ id, title, icon?, opens }` | Rail item opening `app.view` named `opens`; replaced, whole rail getting `{}` | Navigation drawer |
-| `space.sidebar` | Replace | - | Space page tree under space name and New page; `{ spaceId, tree }` (`host.pages.tree`) | Navigation drawer |
-| `app.view` | Add | `{ id, title, view }` | Standalone plugin page in main area; `openPage(page)` | Same |
-| `space.home` | Replace | - | Empty space view ("Pick a page"); `{ spaceId }` | Same |
-| `folder.view` | Replace | - | Folder page; `{ folder, entries }` (`host.pages.list`) | Same |
-| `page.reader` | Replace | - | Published page text under title and properties; `{ page, markdown }` | Same |
-| `search.results` | Replace | - | Word search results under search box (not `>` commands); `{ query, results }` | Same |
-| `page.toolbar` | Add | `{ id, view }` | Page toolbar before Plugins menu; `{ page }` | Same (keep to a button) |
-| `editor.toolbar` | Add | `{ id, view }` | Editor format toolbar in draft view (own bar over source editor); `{ page }` with `page.editor` set | Same (keep to a button) |
-| `page.header` | Add | `{ id, view }` | Above page text, under banner; `{ page }` | Same |
-| `page.footer` | Add | `{ id, view }` | Below page text; `{ page }` | Same |
-| `page.aside` | Add | `{ id, view }` | Beside text under contents when page card >= 960px wide; `{ page }` | Below page |
-| `page.panel` | Add | `{ id, title, view }` | Sheet opened from Plugins menu; `{ page }` | Same |
-| `settings.section` | Add | `{ id, title, view }` | Plugin settings dialog in **Settings -> Installed** after declared fields; `{ settings }` (`host.settings`, missing on older apps) | Same |
-| `app.titlebar` | Add | `{ id, view }` | Desktop titlebar before menu (1-2 small accessible buttons); no props | Not in browsers |
+| `rail` | Replace | `{ id, title, icon?, opens }` | A rail item opening the plugin's `app.view` named `opens`; replaced, the whole rail, its view getting `{}` | In the navigation drawer |
+| `space.sidebar` | Replace | — | A space's page tree, under its name and New page; its view gets `{ spaceId, tree }`, what `host.pages.tree` gives | In the navigation drawer |
+| `app.view` | Add | `{ id, title, view }` | A page of its own in the main area; its view gets `openPage(page)` | The same |
+| `space.home` | Replace | — | What a space shows with no page open (Pick a page); its view gets `{ spaceId }` | The same |
+| `folder.view` | Replace | — | A folder's page; its view gets `{ folder, entries }`, what `host.pages.list` gives | The same |
+| `page.reader` | Replace | — | The text of a page as read, under its title and properties; its view gets `{ page, markdown }` | The same |
+| `search.results` | Replace | — | The search dialog's results, under its box, for a word search (not `>`'s commands); its view gets `{ query, results }`, the app's own results | The same |
+| `page.toolbar` | Add | `{ id, view }` | The page's toolbar, before the Plugins menu | The same; keep it to a button |
+| `editor.toolbar` | Add | `{ id, view }` | The editor's format toolbar, in the draft view (a bar of its own over the source editor); its view's `page.editor` is set | The same; keep it to a button |
+| `page.header` | Add | `{ id, view }` | Above the page's text, under the banner | The same |
+| `page.footer` | Add | `{ id, view }` | Below the page's text | The same |
+| `page.aside` | Add | `{ id, view }` | Beside the text, under its contents, where the page card is 960px wide or more | Below the page |
+| `page.panel` | Add | `{ id, title, view }` | A sheet opened from the Plugins menu | The same |
+| `settings.section` | Add | `{ id, title, view }` | In the plugin's settings dialog, opened by **Settings** in its pane in Settings → Installed, after the fields its manifest declares; its view gets `{ settings }`, what `host.settings` gives | The same |
+| `app.titlebar` | Add | `{ id, view }` | The desktop app's titlebar, before its menu: a small button or two, which the view names for screen readers | Not in the browser, which has no titlebar of its own |
 
 - Every view can use `host.app` (e.g. a titlebar button opening an `app.view`). Rail items, plugin pages, and titlebar buttons show only while the vault is open.
 - Clicking a titlebar button never drags the window; window dragging and native controls never depend on a plugin (see `examples/plugins/reading-room`).
@@ -409,29 +409,29 @@ App plugins mount UI in regions listed in `REGIONS` ([src/host.ts](src/host.ts))
 
 Defined in `DATA_REGIONS` ([src/host.ts](src/host.ts)). Plugin CSS can hide or rearrange regions via `[data-region="..."]`. If CSS hides navigation, `Ctrl+Shift+Alt+P` restarts without plugins.
 
-| `data-region` | Element marked |
+| `data-region` | What it marks |
 | --- | --- |
-| `app` | Whole window |
-| `titlebar` | Desktop titlebar |
-| `rail` | Navigation rail |
-| `topbar` | Phone top bar |
-| `main` | Area beside the rail |
-| `sidebar` | Space page tree |
-| `folder` | Folder page |
-| `page` | Page card |
-| `page.cover` | Page banner |
-| `page.toolbar` | Page toolbar |
-| `page.body` | Page text and aside |
-| `page.content` | Page column (header, title, text, footer) |
-| `page.header` | Plugin views above text (present only when filled) |
-| `page.footer` | Plugin views below text (present only when filled) |
-| `page.aside` | Contents and plugin views beside text (present only when filled) |
-| `editor.toolbar` | Plugin buttons in editor format toolbar (present only when filled) |
-| `app.view` | Plugin page |
+| `app` | The whole window |
+| `titlebar` | The desktop app's titlebar |
+| `rail` | The rail |
+| `topbar` | The phone's top bar |
+| `main` | Beside the rail |
+| `sidebar` | A space's page tree |
+| `folder` | A folder's page |
+| `page` | The page card |
+| `page.cover` | Its banner |
+| `page.toolbar` | Its toolbar |
+| `page.body` | The text and its aside |
+| `page.content` | The page's column: header, title, text, footer |
+| `page.header` | Plugins' views above the text, only while a plugin fills it |
+| `page.footer` | Plugins' views below the text, only while a plugin fills it |
+| `page.aside` | The contents and plugins' views beside the text, only while a plugin fills it |
+| `editor.toolbar` | Plugins' buttons in the editor's format toolbar, only while a plugin fills it |
+| `app.view` | A plugin's page |
 | `settings` | Settings |
-| `workshop` | Plugin workshop |
+| `workshop` | The plugin workshop |
 | `whats-new` | What's new |
-| `safe-mode` | Safe mode banner |
+| `safe-mode` | The safe mode banner |
 
 ### Replacing a region
 
