@@ -16,6 +16,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - Each stable release sends the Windows installers to winget as `WikiStow.WikiStow`: `.github/workflows/winget.yml` fills in the manifests in `apps/desktop/packaging/winget` and opens the pull request on `microsoft/winget-pkgs` from a fork, with the `winget` environment's token. Without it, it warns and sends nothing. The installer now ignores `/D`, which `winget install --location` passes, since each install deletes every top-level file of its folder. (#807)
 
+#### Development
+
+- Vite+ 1.5.1, from 1.3.0, which fixes advisories GHSA-5qr3-w62x-jmwx and GHSA-p79r-mf8q-r78h about the package manager `vp` downloads and the registry version it reads. The plugin SDK's `vite-plus` peer now asks for 1.5.1 too, so the lockfile no longer keeps 1.3.0 for `oxlint` and `oxfmt`. (#811, #815)
+
 ## 0.35.0 - 2026-11-30
 
 ### Highlights
