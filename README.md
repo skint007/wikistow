@@ -1,46 +1,97 @@
 # WikiStow
 
-WikiStow is a self-hosted encrypted wiki for people and their agents. It has a browser app, a desktop app for Linux, Windows and macOS, and a command-line client. Pages support Markdown, attachments, sharing, drafts, and published versions.
+Self-hosted, end-to-end encrypted wiki for people and their agents. Pages support Markdown, attachments, sharing, drafts, live editing, and published versions.
 
-The clients encrypt page content before sending it to the server. Accounts, permissions, and some operational metadata remain on the server. The optional AI assistant sends the content a person chooses to their configured provider through the server. A page someone gives a public link has its published version stored readable on the server while the link is on, so anyone with the link can read it. See the [protocol](wikistow/protocol.md) and [operations guide](docs/operations.md) for the details and limits.
+Available as a **browser app**, **desktop app** (Linux, Windows, macOS), **command-line client** for agents, and **browser web clipper**.
 
-## Install the desktop app
+- [Security model](#security-model)
+- [Install](#install)
+- [Deploy](#deploy)
+- [Local development](#local-development)
+- [Check, test, and build](#check-test-and-build)
+- [Documentation](#documentation)
 
-On Linux the desktop app runs on x86_64. On Arch Linux, install `wikistow-desktop-bin` from the AUR. On Debian 13, Ubuntu 24.04 and 26.04, and Fedora 43 and 44, add WikiStow's apt or dnf repository and install `wikistow-desktop`, so `apt upgrade` and `dnf upgrade` update it ([desktop](docs/desktop.md#from-the-repository)), or install the `.deb` or `.rpm` from the [latest release](https://github.com/skint007/wikistow/releases/latest).
+## Security model
 
-On Windows 10 and 11 on x64, or Windows 11 on Arm, install it with `winget install WikiStow.WikiStow`, or run `wikistow-desktop-<version>-x64-setup.exe` or `…-arm64-setup.exe` from the [latest release](https://github.com/skint007/wikistow/releases/latest). It isn't signed yet, so Windows says **Windows protected your PC** at first: choose **More info**, then **Run anyway**. Update with `winget upgrade`, or run each new release's installer.
+Clients encrypt page content before sending it to the server. A few things remain readable to the server:
 
-On a Mac (macOS 13 or newer, Apple silicon or Intel), install it with Homebrew, `brew install --cask skint007/wikistow/wikistow`, or download the zip for your Mac from the latest release. The app isn't signed by an Apple developer, so the first time it opens, allow it under **System Settings → Privacy & Security → Open Anyway**.
+- **Metadata:** accounts, permissions, and operational metadata.
+- **Public links:** while a public link is enabled on a page, its published version is stored readable on the server so anyone with the link can view it.
+- **Optional AI assistant:** off by default; when enabled, content a user chooses to send passes through the server to the configured provider.
 
-[docs/desktop.md](docs/desktop.md) covers installing, updating and removing it.
+See the [protocol](wikistow/protocol.md) and [operations guide](docs/operations.md) for full details and limits.
 
-## Install the command-line client
+## Install
 
-The `wikistow` command is how an agent reads and writes the pages shared with it, once enrolled with `wikistow agent enroll`. Run `wikistow --help` for the rest. `wikistow skill` prints a skill that teaches an agent to use it, to save wherever its harness reads skills.
+### Desktop app
 
-It's one file, with nothing else to install. On Linux (x86_64 or arm64, with glibc) and macOS:
+| Platform | Recommended install | Notes |
+| --- | --- | --- |
+| **Arch Linux** (x86_64) | `yay -S wikistow-desktop-bin` | AUR package ([details](docs/desktop.md#arch-linux)) |
+| **Debian / Ubuntu** (x86_64) | Add apt repo, then `sudo apt install wikistow-desktop` | Debian 13, Ubuntu 24.04 & 26.04 ([repo setup](docs/desktop.md#from-the-repository)) |
+| **Fedora** (x86_64) | Add dnf repo, then `sudo dnf install wikistow-desktop` | Fedora 43 & 44 ([repo setup](docs/desktop.md#from-the-repository)) |
+| **Windows** (x64 / Arm) | `winget install WikiStow.WikiStow` | Unsigned: click **More info -> Run anyway** ([details](docs/desktop.md#windows)) |
+| **macOS** (13+, Apple silicon / Intel) | `brew install --cask skint007/wikistow/wikistow` | Unsigned: allow in **Privacy & Security -> Open Anyway** ([details](docs/desktop.md#macos)) |
+
+Direct downloads (`.deb`, `.rpm`, Windows installers, macOS zips, and `SHA256SUMS`) are on the [latest release](https://github.com/skint007/wikistow/releases/latest). See [docs/desktop.md](docs/desktop.md) for updating, uninstalling, and beta channels.
+
+### Command-line client (for agents)
+
+The `wikistow` CLI lets an agent read and write pages shared with it after `wikistow agent enroll`. Run `wikistow skill` to print a skill for your agent harness, or follow **Setup guide** on the in-app **Agents** page.
+
+**Linux (x86_64 / arm64, glibc) & macOS:**
 
 ```sh
 curl -fsSL https://github.com/skint007/wikistow/releases/latest/download/install.sh | sh
 ```
 
-That puts `wikistow` in `~/.local/bin`, and adds that folder to `PATH` in your shell's startup file if it isn't there. Run it again to update. On Arch Linux, you can install `wikistow-cli-bin` from the AUR instead. Its beta, `wikistow-cli-beta-bin`, installs beside it as `wikistow-beta`, with its own enrollment in `~/.config/wikistow-beta`. Either installs beside the desktop app, whose command is `wikistow-desktop`.
-
-On Windows, in PowerShell:
+**Windows (PowerShell):**
 
 ```powershell
 irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex
 ```
 
-That installs it in `%LOCALAPPDATA%\Programs\wikistow` and adds that folder to your `PATH`. On Windows the CLI keeps its files in `%APPDATA%\wikistow`.
+Run the script again to update.
 
-You can also download your system's binary from the [latest release](https://github.com/skint007/wikistow/releases/latest) and check it against `SHA256SUMS`. On a Mac, a binary downloaded in a browser won't run until you run `xattr -d com.apple.quarantine` on it; the install script doesn't need that. Systems without glibc, such as Alpine, can run `node wikistow.mjs` from the release's `wikistow-cli-<version>.tar.gz` on Node.js 26 or newer.
+<details>
+<summary>Other CLI install options (AUR, manual binaries, Alpine / non-glibc)</summary>
 
-The setup guide in WikiStow (**Setup guide** on the Agents page) walks through installing the CLI with these scripts, enrolling it, and handing it to an AI tool, on Linux, macOS and Windows, with your server's address in the enroll command.
+- **Install paths:** Linux/macOS installs to `~/.local/bin` and updates your shell startup file; Windows installs to `%LOCALAPPDATA%\Programs\wikistow` (config in `%APPDATA%\wikistow`). Installs beside the desktop app (`wikistow-desktop`).
+- **Arch Linux (AUR):** `wikistow-cli-bin` (stable) or `wikistow-cli-beta-bin` (installs alongside as `wikistow-beta`, config in `~/.config/wikistow-beta`).
+- **Manual download:** grab a binary and `SHA256SUMS` from the [latest release](https://github.com/skint007/wikistow/releases/latest). On macOS, browser downloads need `xattr -d com.apple.quarantine <binary>` (the install script avoids this).
+- **Alpine / non-glibc:** download `wikistow-cli-<version>.tar.gz` and run `node wikistow.mjs` on Node.js 26+.
 
-## Run locally
+</details>
 
-Install Node.js 26 or newer, pnpm 10.34.5, and Docker Compose.
+### Browser web clipper
+
+Save web pages directly to the desktop app as drafts: [Chrome Web Store](https://chromewebstore.google.com/detail/wikistow-web-clipper/gldgjbchfcmlbbmjbgmamconolliokpj) (Chrome, Edge, Brave) or [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/wikistow-clipper/) (Firefox). See [clipping from your browser](docs/desktop.md#clipping-from-your-browser).
+
+## Deploy
+
+Pull a tagged server image from GitHub Container Registry:
+
+```sh
+docker pull ghcr.io/skint007/wikistow:<version>
+```
+
+Or build locally after running the build commands below:
+
+```sh
+docker build -f docker/Dockerfile -t wikistow:local .
+```
+
+**Production checklist:**
+
+1. Configure environment variables from [.env.example](.env.example) (keep real env files outside this repo).
+2. Provide PostgreSQL and persistent attachment storage (the root `compose.yaml` is for local development only).
+3. Start the server and open its URL immediately to claim the first administrator account on **Set up WikiStow** before sharing the address ([details](docs/operations.md#first-administrator)).
+
+See [docs/operations.md](docs/operations.md) for image tags, restart policies, HTTP/2, mail, AI setup, backups, and restore drills.
+
+## Local development
+
+**Prerequisites:** Node.js 26+, pnpm 10.34.5, and Docker Compose.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -48,31 +99,36 @@ docker compose up -d
 cp .env.example .env
 ```
 
-Set `BETTER_AUTH_SECRET` in `.env` to a fresh value from `openssl rand -base64 48`. The other defaults connect to the local Postgres and Mailpit services. These credentials are for local development only.
+Set `BETTER_AUTH_SECRET` in `.env` using `openssl rand -base64 48` (the remaining defaults use the local Postgres and Mailpit containers).
 
-Start the server and web app in separate terminals:
+Start the server and web app in two terminals:
 
 ```sh
+# Terminal 1: server (runs DB migrations on startup)
 pnpm --filter @wikistow/server-app dev
-```
 
-```sh
+# Terminal 2: web app
 pnpm --filter @wikistow/web dev
 ```
 
-Open `http://localhost:5173`. The server applies database migrations when it starts. Mailpit shows verification emails at `http://127.0.0.1:8025`.
+- **App:** `http://localhost:5173` (on a fresh database, **Set up WikiStow** creates the first admin immediately without email verification)
+- **Mailpit:** `http://127.0.0.1:8025` (captures local verification and invite emails)
 
-On a fresh database the app opens **Set up WikiStow**. The account you create there is the administrator. It signs in at once, without a verification email. Invite other people from the admin page.
-
-## Check and build
+## Check, test, and build
 
 ```sh
+# Lint, typecheck, and repo checks
 pnpm check
 node scripts/version.ts
 node scripts/changelog.ts
+
+# Tests
 pnpm exec vp test --project client --project unit
 pnpm exec vp test --project integration
 pnpm exec vp test --project client-browser --project ui-browser
+pnpm --filter @wikistow/web e2e
+
+# Build bundles
 pnpm exec vp -C apps/server pack
 pnpm exec vp -C apps/cli pack
 pnpm exec vp -C apps/web build
@@ -80,41 +136,32 @@ pnpm exec vp -C apps/desktop pack
 node apps/desktop/scripts/asar.ts
 ```
 
-The web build fetches the search model (ADR 0016) from Hugging Face the first time, about 35 MB at the revision `packages/ui/src/meaning/model.ts` pins, checks its SHA-256, and makes its Brotli copies, which takes about a minute. It keeps both in `node_modules/.cache/wikistow-meaning`, or in `WIKISTOW_MODEL_CACHE`, so later builds need no connection.
+<details>
+<summary>Test prerequisites, search model cache, and CI notes</summary>
 
-Integration tests use the local Postgres service. The backup and restore tests also need Postgres 17's `pg_dump`, `pg_restore`, and `psql`. Browser tests need Playwright's Chromium, installed with `pnpm --filter @wikistow/web exec playwright install chromium`.
+- **Integration tests:** require the local Postgres container. Backup and restore tests also need Postgres 17 `pg_dump`, `pg_restore`, and `psql`.
+- **Browser & E2E tests:** install Playwright Chromium once with `pnpm --filter @wikistow/web exec playwright install chromium`. E2E runs two projects: `chromium` (standard flows) and `live` (`e2e/live-*.spec.ts`, which starts a second HTTPS server using `openssl`). Pass `--project chromium` to skip `live` and `openssl` (except in UI and watch mode).
+- **Desktop checks:** see [docs/desktop.md](docs/desktop.md#while-you-work-on-it).
+- **Web build search model:** the first build downloads ~35 MB from Hugging Face (pinned in `packages/ui/src/meaning/model.ts`, ADR 0016), verifies its SHA-256, and caches Brotli copies in `node_modules/.cache/wikistow-meaning` (or `WIKISTOW_MODEL_CACHE`) for offline rebuilds.
+- **CI & releases:** GitHub Actions runs checks on every PR and push to `main`. Pushes to `main` publish a server image; release tags publish versioned images plus desktop and CLI releases. PRs that change shipped behavior add an entry to [`CHANGELOG.md`](CHANGELOG.md) ([guide](docs/releasing.md#the-changelog)).
 
-Run the web workflow checks with `pnpm --filter @wikistow/web e2e`. They run as two Playwright projects. `chromium` runs most of them against a server on a fresh database. `live`, the live editing tests (`e2e/live-*.spec.ts`), also needs a second server and database, over HTTPS with a certificate made by `openssl`. `--project chromium` leaves that second server out, so `openssl` isn't needed, except in UI and watch mode, where any project can be chosen later. Desktop setup and checks are in [docs/desktop.md](docs/desktop.md).
+</details>
 
-GitHub Actions runs these checks on every pull request and every push to `main`. Pull-request jobs only read the repository and publish nothing. Each push to `main` publishes a server image, and each release tag publishes the image under its version, and the desktop app and the CLI as a GitHub Release. [Releasing](docs/releasing.md) describes versions, releases and the repository settings they need. A pull request that changes what ships adds a line to [`CHANGELOG.md`](CHANGELOG.md), as [Releasing](docs/releasing.md#the-changelog) describes.
+## Documentation
 
-## Deploy and operate
+| Guide | Covers |
+| --- | --- |
+| [Desktop app](docs/desktop.md) | Installing, updating, removing, browser clipping, desktop dev |
+| [Operations](docs/operations.md) | Image tags, first admin, HTTP/2, mail, AI provider, backup & restore |
+| [Releasing](docs/releasing.md) | Versioning, betas, changelog rules, CI publishing, repo settings |
+| [Protocol](wikistow/protocol.md) | Encryption design, security boundaries, and protocol details |
+| [Product specification](wikistow.md) | Full product behavior and design notes |
+| [Plugin SDK](packages/plugin-sdk/README.md) | Building WikiStow plugins |
+| [Web clipper](apps/clipper/README.md) | Building and testing the browser extension |
+| [Restore verification](deploy/test-instance/README.md) | Testing restores against a test instance |
 
-Releases publish the server image as `ghcr.io/skint007/wikistow:<version>`:
-
-```sh
-docker pull ghcr.io/skint007/wikistow:0.2.0
-```
-
-To build it yourself, build the bundles above, then the runtime image:
-
-```sh
-docker build -f docker/Dockerfile -t wikistow:local .
-```
-
-The root Compose file runs development services only. For a server, configure the environment described in [.env.example](.env.example), provide Postgres and persistent attachment storage, and follow [docs/operations.md](docs/operations.md). Keep real environment files and deployment configuration outside this repository.
-
-To set up the first administrator, start the server, open its address, and create the account on the **Set up WikiStow** page. Until then anyone who can reach the server can claim it, so do this before you share the address ([details](docs/operations.md#first-administrator)).
-
-- [Desktop app and its packages](docs/desktop.md)
-- [Images, first administrator, backup, restore, and AI configuration](docs/operations.md)
-- [Versions and releases](docs/releasing.md)
-- [Restore verification against a test instance](deploy/test-instance/README.md)
-- [Desktop plugin SDK](packages/plugin-sdk/README.md)
-- [Product specification](wikistow.md)
-
-Issue numbers in the design notes refer to development before the public repository was created.
+*Note: issue numbers in early design notes refer to development before the public repository was created.*
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
