@@ -1,62 +1,116 @@
 # Operations
 
-How to run a WikiStow server so it stays up, set up its first administrator and mail, connect an AI provider, choose whether people may replace their keys, back up the installation, restore it, and prove the restore works.
+Production setup, configuration, backups, and disaster recovery for a WikiStow server.
 
-## Choose an image
+- [Deployment](#deployment): [image tags](#choose-an-image), [restart policy](#run-the-server-under-a-restart-policy), [first administrator](#first-administrator), [idle connections](#idle-connections), [HTTP/2](#serve-over-http2)
+- [Configuration](#configuration): [mail](#set-up-mail), [AI provider](#connect-an-ai-provider), [replacing keys](#replacing-keys), [plugin catalog](#the-plugin-catalog)
+- [Backups](#backups): [what to back up](#what-to-back-up), [backup order](#database-first-then-files), [taking a backup](#taking-a-backup), [schedule and retention](#schedule-and-retention)
+- [Recovery](#recovery): [restoring](#restoring), [what a restore undoes](#what-a-restore-undoes), [checking a restore](#checking-a-restore), [restore drill](#the-restore-drill)
 
-Releases publish the server image as `ghcr.io/skint007/wikistow:<version>`, such as `0.2.0`. Run a version tag, or pin its digest, and change it on purpose to upgrade. Take a backup first: the server migrates the database when it starts. `<major>.<minor>` tags, such as `0.2`, move to that line's newest release, and `latest` moves to the newest stable release from `main`. `beta` moves to the newest release from `main`, a beta or a stable release, for a test server that tries betas first ([releasing](releasing.md#beta-and-stable)). `sha-<commit>` tags are builds of `main` commits for testing, not releases, and `main` moves to the newest of them. Every image's labels name its version and source commit ([releasing](releasing.md)).
+## Deployment
 
-## Run the server under a restart policy
+### Choose an image
 
-Always run the server under a restart policy, such as Compose's `restart: unless-stopped` or systemd's `Restart=always`. The server stops, with status 1, whenever it can't be sure no restore is under way: when it starts while a restore runs, and whenever it loses its lock on the database, which any Postgres restart or failover causes (see [Restoring](#restoring)). It never waits for Postgres to come back. Only a restart policy starts it again, once Postgres is up and no restore runs. Without one, every Postgres restart leaves WikiStow down until you start it by hand.
+Server images are published to `ghcr.io/skint007/wikistow:<tag>`. Run a pinned `<version>` tag or digest and change it intentionally to upgrade. Back up first: the server migrates the database on startup.
 
-## First administrator
+| Tag | Tracks | Use for |
+| --- | --- | --- |
+| `<version>` (e.g. `0.2.0`) | Pinned release | Production (recommended) |
+| `<major>.<minor>` (e.g. `0.2`) | Newest release on that minor line | Tracking a minor release line |
+| `latest` | Newest stable release from `main` | Tracking stable releases |
+| `beta` | Newest release from `main` (beta or stable) | Test servers trying betas ([releasing](releasing.md#beta-and-stable)) |
+| `sha-<commit>` | Build of a `main` commit (not a release) | Testing a specific commit |
+| `main` | Newest `sha-<commit>` build | Tracking `main` commits |
 
-A new server has no accounts. Start it and open its address in a browser: it shows **Set up WikiStow**. The account you create there is the administrator. It signs in at once, without a verification email, so this works before mail is set up. After that the page is gone, and its route refuses. Registration stays closed until an administrator opens it, and everyone else joins by invitation and confirms their email.
+Every image's labels record its version and source commit ([releasing](releasing.md)).
 
-Until that account exists, anyone who can reach the server can claim it. Create it right after the server first starts, before you tell anyone the address. If someone else gets there first, stop the server, drop and recreate its database, and start again. A fresh install has nothing to lose.
+### Run the server under a restart policy
 
-## Idle connections
+Always run the server under a restart policy, such as Compose `restart: unless-stopped` or systemd `Restart=always`.
 
-The server closes a connection that sends and takes nothing for 60 seconds, such as a client that stopped reading a large file. A reverse proxy in front of it needs a read timeout well over 15 seconds, about the longest an AI reply goes without sending anything. Proxy defaults, such as nginx's 60 seconds, are.
+The server exits with status `1` whenever it cannot be sure no restore is running:
+- Starting while a restore holds the database lock.
+- Losing its database lock, which any Postgres restart or failover causes (see [Restoring](#restoring)).
 
-Making a share, a move, ending a share and adding an owner may each send up to 64 MiB, which must arrive within 60 seconds, and the answer comes back over the same quiet connection. When one sends more than 32 MiB or takes more than 30 seconds in the server, the server logs `bulk-request-large` with the route, the body's size in bytes (`bodyBytes`), the time taken (`transactionMs`) and the space's ID. A library that keeps logging it is getting near the limit of one request.
+The server never waits for Postgres to return. Without a restart policy, every Postgres restart leaves WikiStow down until you start it manually.
 
-## Serve over HTTP/2
+### First administrator
 
-Browsers edit a page live with others (ADR 0015) only when the app's requests reach the server over HTTP/2 or later: each tab with a draft open holds three streams, and over HTTP/1.1 a browser allows six connections per server, so two windows would leave none for saves. Over HTTP/1.1 the app edits as before, one person at a time. Serve HTTP/2 at the TLS proxy in front of the server; with nginx, `http2 on;` in the `server` block. The desktop app isn't limited this way.
+A fresh server has no accounts. Anyone who can reach it can claim the administrator account until it exists, so complete setup right after first start, before sharing the address:
 
-## Set up mail
+1. Start the server and open its URL in a browser to see **Set up WikiStow**.
+2. Create the administrator account. It signs in immediately without email verification, so this works before mail is set up.
 
-WikiStow sends mail for invitations, email confirmations, password resets and email changes. Set it up in **Administration → Settings → Mail**: the SMTP server and port, the security (STARTTLS, TLS or none), a username and password if the server wants them, and the From address, such as `WikiStow <wiki@example.com>`. **Send test email** sends a message to your own address with what the form holds, saved or not, and says why if it fails. A save applies at once, without a restart. The password is write-only and stored encrypted ([What to back up](#what-to-back-up)).
+Afterward, the setup page is removed and its route refuses requests. Registration stays closed until an administrator opens it; everyone else joins by invitation and confirms their email.
 
-You can set it in the server's environment instead. A variable set there wins over the admin page, which then shows that part as set in the environment:
+If someone else claims the setup page first, stop the server, drop and recreate the database, and start again. A fresh install has nothing to lose.
+
+### Idle connections
+
+| Limit | Threshold | Behavior |
+| --- | --- | --- |
+| Idle connection close | 60 seconds | Closes connections that send and receive nothing (e.g. a stalled large file download). |
+| Reverse proxy read timeout | Well over 15 seconds | Roughly the longest an AI reply stays silent; defaults such as nginx's 60 seconds work. |
+| Bulk request body | 64 MiB within 60 seconds | Applies to making a share, moving, ending a share, and adding an owner; the response returns over the same quiet connection. |
+| `bulk-request-large` log | > 32 MiB or > 30 seconds | Logs route, `bodyBytes`, `transactionMs`, and space ID. Repeated entries mean a library is nearing the single-request limit. |
+
+### Serve over HTTP/2
+
+Browser live collaborative editing (ADR 0015) requires requests to reach the server over HTTP/2 or later:
+- Each browser tab with an open draft holds 3 streams. Over HTTP/1.1, browsers allow 6 connections per server, so two windows leave no connections for saves.
+- Over HTTP/1.1, the browser app falls back to single-user editing (one person at a time).
+- The desktop app does not have this limitation.
+
+Enable HTTP/2 at the TLS proxy in front of the server. In nginx, add `http2 on;` to the `server` block:
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    # ...
+}
+```
+
+## Configuration
+
+### Set up mail
+
+WikiStow sends email for invitations, email confirmations, password resets, and email changes.
+
+Configure SMTP in **Administration -> Settings -> Mail**: SMTP server and port, security (`STARTTLS`, `TLS`, or none), optional username and password, and From address (e.g. `WikiStow <wiki@example.com>`).
+- **Send test email** sends to your address using the current form values (saved or not) and reports why if it fails.
+- Saving applies immediately without a restart. The password is write-only and stored encrypted ([What to back up](#what-to-back-up)).
+
+You can configure mail via environment variables instead. Set variables override the admin page, which marks them as set in the environment:
 
 | Variable | Meaning |
 | --- | --- |
-| `SMTP_URL` | The whole connection, such as `smtp://user:pass@relay.example:587` (STARTTLS when the server offers it) or `smtps://user:pass@relay.example:465` (TLS). |
+| `SMTP_URL` | Full connection string, e.g. `smtp://user:pass@relay.example:587` (STARTTLS when offered) or `smtps://user:pass@relay.example:465` (TLS). |
 | `SMTP_FROM` | The From address. |
 
-The server starts without mail, and the first administrator can be created without it. Until it's set up, whatever would send mail says so instead: creating an account, which confirms its address by mail, a password reset, an email change, and an invitation to an address. You can still share invitations with **Copy link**, though the person can only create their account once mail works.
+The server starts without mail, and the first administrator can be created without it. Until mail is configured, actions that send mail (creating an account and confirming its address, password resets, email changes, and email invitations) report that mail is unavailable. Invitations can still be shared with **Copy link**, though invitees cannot create accounts until mail works.
 
-## Connect an AI provider
+### Connect an AI provider
 
-The AI assistant is off until you connect one provider. People's apps send their conversations to your server, which adds the key and forwards them to the provider. The key never leaves the server. Turning AI on means the content people choose to send passes through your server to that provider, and the app tells them so.
+The AI assistant is off until API style, base URL, and model are configured (in the admin UI or environment). Client apps send conversations to your server, which adds the API key and forwards requests to the provider; the key never leaves the server. Content users choose to send passes through your server to that provider, and the app tells them so.
 
-Connect it in **Administration → Settings → AI assistant**: the API style, the base URL, the key, the model, the longest reply and how many requests a minute each person may make. Once the style and base URL are filled in, the model field lists the provider's models when you click into it, fetched by your server with the key, so it never reaches the browser. Type to search the list, or type any model's name, listed or not. **Refresh** fetches the list again. **Check connection** sends the provider a request of a few tokens with what the form holds, saved or not, and says whether the key and model work. A save applies at once, without a restart. The key is write-only and stored encrypted ([What to back up](#what-to-back-up)).
+Configure in **Administration -> Settings -> AI assistant** (API style, base URL, key, model, longest reply, and requests per minute per user):
+- Once style and base URL are filled in, clicking the model field fetches the provider's model list via your server (keeping the key off the browser). Search the list, type any model name directly, or click **Refresh**.
+- **Check connection** sends a few-token request using the current form values (saved or not) to verify the key and model. Anyone can also check the active server configuration at **Settings -> AI assistant -> Check connection**.
+- Saving applies immediately without a restart. The key is write-only and stored encrypted ([What to back up](#what-to-back-up)).
 
-You can set any of it in the server's environment instead. A variable set there wins over its field on the admin page, which then shows that field as set in the environment:
+Environment variables override their matching admin page fields (which then display as set in the environment):
 
 | Variable | Meaning |
 | --- | --- |
-| `AI_API_STYLE` | `openai` for the OpenAI-compatible Chat Completions API, or `anthropic` for the Anthropic Messages API. |
-| `AI_BASE_URL` | The provider's base URL, as its SDK takes it: the server adds `/chat/completions` (OpenAI style) or `/v1/messages` (Anthropic style). |
-| `AI_API_KEY` | The provider's key. Optional, for local servers that take none. |
-| `AI_MODEL` | The model every request uses. |
-| `AI_MAX_OUTPUT_TOKENS` | The longest reply, in tokens. Default 4096. Clients can't ask for more. |
-| `AI_REQUESTS_PER_MINUTE` | AI requests a minute for one account. Each tool step is a request. Default 30. |
+| `AI_API_STYLE` | `openai` (OpenAI-compatible Chat Completions API) or `anthropic` (Anthropic Messages API). |
+| `AI_BASE_URL` | Provider base URL as its SDK expects; server appends `/chat/completions` (`openai`) or `/v1/messages` (`anthropic`). |
+| `AI_API_KEY` | Provider key. Optional for local servers that take none. |
+| `AI_MODEL` | Model used for every request. Must support tool calls. |
+| `AI_MAX_OUTPUT_TOKENS` | Longest reply in tokens (default `4096`; clients cannot request more). |
+| `AI_REQUESTS_PER_MINUTE` | Requests per minute per account (each tool step counts as a request; default `30`). |
 
-AI is on once the style, base URL and model are set, each in the environment or on the admin page. Some examples:
+Provider examples:
 
 | Provider | `AI_API_STYLE` | `AI_BASE_URL` |
 | --- | --- | --- |
@@ -66,97 +120,141 @@ AI is on once the style, base URL and model are set, each in the environment or 
 | Ollama | `openai` | `http://127.0.0.1:11434/v1` |
 | LM Studio | `openai` | `http://127.0.0.1:1234/v1` |
 
-The model must support tool calls. For the OpenAI style the server limits replies with `max_completion_tokens`, which some local servers ignore.
+<details>
+<summary>AI privacy, limits, and runtime behavior</summary>
 
-Anyone can also check the connection under **Settings → AI assistant → Check connection**, with the settings the server uses.
+- **No stored prompts or replies:** the server never stores prompts or replies. Failed provider requests log one `ai-provider-failed` entry containing only the failure code and HTTP status. Conversations live in the user's app and are cleared when they close it, lock their vault, or sign out.
+- **Limits:** 1 MiB request body limit; 10-minute provider request timeout. For `openai` style, the server limits replies with `max_completion_tokens`, which some local servers ignore.
+- **Keepalive and cancellation:** while a provider is quiet (such as a reasoning model), the server sends a blank line every 15 seconds to keep the reply open. Stopping a reply cancels the upstream provider request.
 
-The server keeps no prompt or reply. It doesn't store them, and its log has one `ai-provider-failed` line for each failed provider request, with only the failure's code and HTTP status. A conversation lives in the person's app and is gone when they close it, lock their vault or sign out. Each request has a 1 MiB body limit, and a provider request that runs over 10 minutes is cut off. While the provider is quiet, as a reasoning model can be for minutes before it answers, the server sends a blank line every 15 seconds to keep the reply open. When a person stops a reply, the server cancels the provider's request too.
+</details>
 
-## Replacing keys
+### Replacing keys
 
-People can replace their identity keys in **Settings → Vault and keys → Replace my keys**, as when theirs may have leaked ([protocol section 4.6](../wikistow/protocol.md#46-identity-key-rotation)). It is on by default. To turn it off, set `IDENTITY_ROTATION=off` in the server's environment and restart. The server then refuses new rotations, and the app offers **Replace my keys** to nobody. People who already replaced theirs keep their new keys, the people they share with keep following them, and their Settings still shows what is left to move to the new keys and offers to copy a space they own alone.
-
-| Variable | Meaning |
-| --- | --- |
-| `IDENTITY_ROTATION` | `on` (the default) or `off`. |
-
-## The plugin catalog
-
-The server follows the public plugin catalog ([skint007/wikistow-plugins](https://github.com/skint007/wikistow-plugins), [protocol section 19](../wikistow/protocol.md#19-the-plugin-catalog)) every hour, starting when it starts. Each run reads the catalog's `catalog.json`, checks every version's signature against its author's key, and refuses the whole catalog if one fails. Only one run follows at a time, however many servers share the database; servers that share one must share `BLOB_DIR` too, as for every library plugin's files. It downloads each version the server lacks from its author's GitHub release, at most 50 a run, in a new order each run, checks that its files hash to what the author signed, and adds it to the plugin library, where members see it under its author's name and install it as any library plugin. Nothing runs until a person approves it.
-
-- Every plugin ID the catalog names is reserved: no member can upload one. An ID the server's own library already had before the catalog listed it stays the member's, and the catalog's plugin of that ID isn't followed here; the log counts it as a conflict.
-- A version is removed only when the catalog pulls it, never because the catalog stops listing it.
-- An administrator can remove a catalog plugin or version from Settings → Catalog: open the plugin, then **Remove from this server**, or **Remove version** under its versions. It stays removed here: following the catalog doesn't bring it back.
-
-Each run logs `plugin-catalog` with `busy` 1 when another run was following, or what it `imported`, `pulled`, which versions `failed` their download or check (tried again next run), are `waiting` for a later run, and the `conflicts`; a catalog that can't be read logs `plugin-catalog-failed`.
+Users can replace their identity keys at **Settings -> Vault and keys -> Replace my keys**, such as after a suspected leak ([protocol section 4.6](../wikistow/protocol.md#46-identity-key-rotation)).
 
 | Variable | Meaning |
 | --- | --- |
-| `PLUGIN_CATALOG` | The `catalog.json` to follow, at an https address: `https://skint007.github.io/wikistow-plugins/catalog.json` by default. `off` follows none. |
+| `IDENTITY_ROTATION` | `on` (default) or `off`. Restart the server after changing. |
 
-Turning it off stops following; the catalog plugins already in the library stay, with their IDs reserved, and an administrator can remove them.
+When set to `off`, the server refuses new rotations and hides **Replace my keys**. Users who already replaced their keys keep them, share recipients keep following them, and Settings still shows what remains to move to the new keys and offers to copy a solo-owned space.
 
-## What to back up
+### The plugin catalog
 
-Three things, taken together by `scripts/backup.sh`:
+The server polls the public plugin catalog ([skint007/wikistow-plugins](https://github.com/skint007/wikistow-plugins), [protocol section 19](../wikistow/protocol.md#19-the-plugin-catalog)) at startup and every hour.
 
-- The PostgreSQL database at `DATABASE_URL`. It holds accounts and their avatars, encrypted pages, everyone's wrapped keys, the plugin library's records, people's plugin drafts and the installation ID. It also holds public links and their copies, the one place the server keeps pages readable ([ADR 0005](adr/0005-public-links.md)), but `backup.sh` leaves their rows out of the dump. A restored server has every public link off, and anyone who wants one back turns it on again, which gives it a new address.
-- The attachment files in `BLOB_DIR/objects`. `BLOB_DIR` is `/data/blobs` in the image. These are encrypted bytes only.
-- The plugin library's files in `BLOB_DIR/plugins`, one folder per uploaded version, named by its hash. These are plain text, as the server serves them to members.
+| Variable | Meaning |
+| --- | --- |
+| `PLUGIN_CATALOG` | HTTPS URL of `catalog.json` (default `https://skint007.github.io/wikistow-plugins/catalog.json`), or `off` to follow none. |
 
-Keep one more thing yourself, because the backup doesn't hold it: the server's `BETTER_AUTH_SECRET`. Better Auth encrypts what it stores with it, such as two-factor keys, so a restored server needs the same value. The secrets saved on the admin page, the SMTP password and the AI key, are encrypted with a key derived from it too. A server with another `BETTER_AUTH_SECRET` treats them as unset, and the admin page asks for them again. Keep it with your other secrets.
+Setting `PLUGIN_CATALOG=off` stops polling. Catalog plugins already in the library remain with their IDs reserved and can be removed by an administrator.
 
-Treat every backup as private. Page content is encrypted, and public copies are left out, but the dump also holds email addresses, password hashes and sessions. The scripts write backups readable only by the user who ran them. Encrypt any copy you send off the machine.
+- **Verification and import:** each run reads `catalog.json`, checks every version's signature against its author's key (refusing the entire catalog if any fails), and downloads up to 50 missing versions per run in a new order from authors' GitHub releases. File hashes are verified against signed values before adding to the library under the author's name. Nothing runs until a user approves it.
+- **Multi-server setup:** only one run syncs at a time across servers sharing a database. Servers sharing a database must also share `BLOB_DIR`, as for all library plugin files.
+- **ID reservations and conflicts:** every catalog plugin ID is reserved so members cannot upload one. An ID already in the server's library before the catalog listed it remains the member's, is not followed from the catalog, and is logged as a conflict.
+- **Removal:** a version is removed automatically only when the catalog pulls it, never merely because the catalog stops listing it. An administrator can remove a catalog plugin or version under **Settings -> Catalog** -> open plugin -> **Remove from this server** or **Remove version**; it stays removed on subsequent runs.
+- **Logs:** each run logs `plugin-catalog` with `busy` (`1` if another run was active), or counts for `imported`, `pulled`, `failed` (retried next run), `waiting` (deferred to a later run), and `conflicts`. An unreadable catalog logs `plugin-catalog-failed`.
 
-## Database first, then files
+## Backups
 
-`backup.sh` dumps the database, then copies the files. The order matters. The server writes an attachment's file, or a plugin version's files, just before the database row that lists them. Taken in this order, a file saved during the backup is at worst an extra file, and the server deletes it after a restore. The other order could miss the file for a page saved a moment later, and that page would come back with a broken attachment.
+### What to back up
 
-The order can't cover deletions. Deleting a page or a plugin removes its files at once, so one deleted while the files were being copied would come back without them. So the script then checks that every file the dump lists made it into the copy, and fails if not. For a plugin version it checks the folder's `wikistow-plugin.json`. Run it again. The same check catches a `BLOB_DIR` that points at the wrong place.
+`scripts/backup.sh` captures three components together. Keep `BETTER_AUTH_SECRET` separately:
 
-If the same files stay missing run after run, they're gone from `BLOB_DIR` itself, through disk damage or someone deleting them. The error names them, as `objects/<name>` for an attachment and `plugins/<hash>` for a plugin version. Copy them back from an older backup's `blobs.tar` (`tar -xf blobs.tar objects/<first two characters>/<name>`, or `tar -xf blobs.tar plugins/<hash>`, into `BLOB_DIR`, owned by the server's user), and backups work again. If no backup has them, those attachments or plugin versions are lost, and downloading them already fails. Let backups run again by deleting their rows in `psql`, with `delete from blobs where hash in ('<name>', ...);` or `delete from plugin_versions where hash in ('<hash>', ...);`.
+| Component | Location | In `backup.sh` | Notes |
+| --- | --- | --- | --- |
+| PostgreSQL database | `DATABASE_URL` | Yes (`database.dump`) | Accounts, avatars, encrypted pages, wrapped keys, plugin library records, plugin drafts, installation ID. Excludes public links and their readable copies ([ADR 0005](adr/0005-public-links.md)); a restored server has all public links off (re-enabling gives a new address). |
+| Attachments | `BLOB_DIR/objects` (`/data/blobs/objects` in image) | Yes (`blobs.tar`) | Encrypted bytes only. |
+| Plugin library files | `BLOB_DIR/plugins` | Yes (`blobs.tar`) | Plain-text files served to members, one hash-named folder per uploaded version. |
+| Auth secret | `BETTER_AUTH_SECRET` | **No** (keep separately) | Better Auth encrypts stored data (e.g. 2FA keys) with it, and admin UI secrets (SMTP password, AI key) use a key derived from it. A server with a different value treats admin UI secrets as unset and asks for them again. |
 
-The copy leaves out `BLOB_DIR/staging` and `BLOB_DIR/plugin-staging`, which only hold uploads in progress.
+Treat every backup as private: page content is encrypted and public copies are omitted, but the dump contains email addresses, password hashes, and sessions. The scripts write files readable only by the invoking user; encrypt any copy sent off-machine.
 
-## Taking a backup
+### Database first, then files
 
-The app image has no Postgres tools. Run the scripts from a one-off container of the same Postgres image as your database, so `pg_dump` always matches the server's version. Put the settings in a file only root can read. Give the password as `PGPASSWORD`, not in the URL, so it stays out of your shell history and the process list:
+`backup.sh` dumps the database first, then copies files, skipping `BLOB_DIR/staging` and `BLOB_DIR/plugin-staging` (in-progress uploads).
 
-```sh
-# /etc/wikistow/backup.env
-DATABASE_URL=postgres://wikistow@db:5432/wikistow
-PGPASSWORD=<password>
-BLOB_DIR=/data/blobs
-```
+Order matters: the server writes attachment or plugin files just before inserting the referencing database row. Dumping the database first means concurrent writes at worst leave an extra file that the server deletes after a restore. Copying files first could miss a file for a page saved moments later, leaving a broken attachment.
 
-```sh
-docker run --rm --network <wikistow network> --env-file /etc/wikistow/backup.env \
-  -v <wikistow data volume>:/data:ro \
-  -v /srv/backups/wikistow:/backups \
-  -v /path/to/wikistow/scripts:/scripts:ro \
-  postgres:17-alpine sh /scripts/backup.sh /backups
-```
+Deletions remove files immediately, so a deletion during the file copy can leave a database row without its file. `backup.sh` verifies every file referenced in the dump exists in the copy (checking `wikistow-plugin.json` for plugin versions) and fails if not, which also catches a wrong `BLOB_DIR`. Re-run the backup if a concurrent deletion caused the failure.
 
-The server keeps running. The script writes `/backups/wikistow-<UTC time>/`, holding `database.dump`, `blobs.tar` and their checksums in `SHA256SUMS`, and prints its path. Copy all three off the machine. It builds the backup as `.wikistow-<time>.partial` and renames it once it's complete. A failed backup removes its partial copy. One that was killed may leave it behind. Delete those.
+<details>
+<summary>Recovering from persistently missing files</summary>
 
-Outside Docker, run `scripts/backup.sh` with the same settings in its environment. It needs `pg_dump` and `pg_restore` at the database's major version, `tar` and `sha256sum`.
+If the same files stay missing run after run, they are gone from `BLOB_DIR` (disk damage or manual deletion). The error names them as `objects/<name>` (attachment) or `plugins/<hash>` (plugin version).
 
-## Schedule and retention
+1. **Copy them back from an older backup's `blobs.tar`** into `BLOB_DIR` (owned by the server's user):
+   ```sh
+   tar -xf blobs.tar objects/<first two characters>/<name>
+   # or
+   tar -xf blobs.tar plugins/<hash>
+   ```
+2. **If no backup has them** (downloads already fail), unblock backups by deleting their rows in `psql`:
+   ```sql
+   delete from blobs where hash in ('<name>', ...);
+   -- or
+   delete from plugin_versions where hash in ('<hash>', ...);
+   ```
 
-Back up daily and keep the last 14 days of backups, both here and off the machine. Make sure a failed run reaches you. Prune only after a backup succeeds, so failing backups never prune away the last good ones. In the container above, run this instead of the bare `backup.sh`:
+</details>
+
+### Taking a backup
+
+The app image has no Postgres tools. Run `scripts/backup.sh` from a one-off container of the same Postgres image as your database so `pg_dump` matches the server's version. The WikiStow server stays running.
+
+1. Create a root-only env file using `PGPASSWORD` (not in `DATABASE_URL`, keeping it out of shell history and the process list):
+
+   ```sh
+   # /etc/wikistow/backup.env
+   DATABASE_URL=postgres://wikistow@db:5432/wikistow
+   PGPASSWORD=<password>
+   BLOB_DIR=/data/blobs
+   ```
+
+2. Run the backup container:
+
+   ```sh
+   docker run --rm --network <wikistow network> --env-file /etc/wikistow/backup.env \
+     -v <wikistow data volume>:/data:ro \
+     -v /srv/backups/wikistow:/backups \
+     -v /path/to/wikistow/scripts:/scripts:ro \
+     postgres:17-alpine sh /scripts/backup.sh /backups
+   ```
+
+3. Copy the output directory `/backups/wikistow-<UTC time>/` (printed by the script) off-machine. It holds `database.dump`, `blobs.tar`, and `SHA256SUMS`.
+
+`backup.sh` builds in `.wikistow-<time>.partial` and renames it once complete. Failed runs remove their partial directory; killed runs may leave `.partial` directories behind (delete them manually).
+
+Outside Docker, run `scripts/backup.sh` with the same environment variables. It needs `pg_dump` and `pg_restore` at the database's major version, `tar`, and `sha256sum`.
+
+### Schedule and retention
+
+Back up daily, keep the last 14 days locally and off-machine, and ensure failures alert you.
+
+Prune only after a backup succeeds so failing runs never remove the last good backups. In the container above, run this instead of bare `backup.sh`:
 
 ```sh
 sh -c 'sh /scripts/backup.sh /backups &&
   find /backups -mindepth 1 -maxdepth 1 -name "wikistow-*" -mtime +13 -exec rm -rf {} +'
 ```
 
-Prune the off-machine copies the same way. Deleting an account doesn't reach into backups. Its data stays in every backup taken before the deletion until that backup is pruned, so for 14 days under this policy.
+Prune off-machine copies the same way. Deleting an account does not remove it from existing backups; its data stays in earlier backups until they are pruned (14 days under this policy).
 
-## Restoring
+## Recovery
 
-1. Stop the WikiStow server. Leave Postgres running. On a new host, don't start the server before you restore. Start only Postgres, so the restore goes into its empty database. Set up the data volume without starting the server with `docker run --rm -v <wikistow data volume>:/data <wikistow image> true`. Outside Docker, create `BLOB_DIR` yourself, owned by the user the server runs as.
-2. Run `restore.sh` with `--server-stopped` and the backup's directory. It refuses to run without the flag, while the server runs, or while anything else is connected to the database.
+### Restoring
 
+Always restore the original database rather than copying content into a fresh installation: a new installation gets a new installation ID, every signature and ciphertext is bound to the old ID, and apps refuse a server whose ID changed.
+
+Restoring over an existing database works when it was last migrated by the same WikiStow version as the backup. If a newer version has migrated it since, drop and recreate the database first, then restore into the empty database.
+
+1. **Stop the WikiStow server** and leave Postgres running.
+   - On a new host, start only Postgres (do not start WikiStow first) so the database stays empty. Initialize the data volume without starting the server:
+     ```sh
+     docker run --rm -v <wikistow data volume>:/data <wikistow image> true
+     ```
+   - Outside Docker, create `BLOB_DIR` yourself, owned by the server's user.
+2. **Run `restore.sh`** with `--server-stopped` and the backup directory (refuses without the flag, while the server runs, or while anything else is connected to the database):
    ```sh
    docker run --rm --network <wikistow network> --env-file /etc/wikistow/backup.env \
      -v <wikistow data volume>:/data \
@@ -164,46 +262,74 @@ Prune the off-machine copies the same way. Deleting an account doesn't reach int
      -v /path/to/wikistow/scripts:/scripts:ro \
      postgres:17-alpine sh /scripts/restore.sh --server-stopped /backups/wikistow-<time>
    ```
+   Outside Docker, `restore.sh` needs `psql` and `pg_restore` at the database's major version.
+3. **Start the server** with the same `BETTER_AUTH_SECRET` as before. It applies any migrations newer than the backup before serving.
 
-3. Start the server with the same `BETTER_AUTH_SECRET` as before. It applies any migrations newer than the backup before it serves.
+<details>
+<summary>How restore.sh works and failure recovery</summary>
 
-The script refuses if `BLOB_DIR` doesn't exist, or if the backup's files don't match `SHA256SUMS`, as when a copy was cut short. Outside Docker, it needs `psql` and `pg_restore` at the database's major version. It unpacks the files beside the live ones first, so a bad archive stops it before anything changes. Then it restores the database in one transaction. If that fails, the database stays as it was. Last, it swaps in the restored `objects/` and `plugins/`. A backup from before the plugin library has no `plugins/`, and restores an empty one. Run as root, it gives the files to whoever owns `BLOB_DIR`. If it fails at any step, fix the cause and run it again before you start the server. Running it again is safe. Stopped with Ctrl-C or SIGTERM, it stops `pg_restore`, whose transaction then rolls back, and removes what it unpacked. Once the database is restored, anything that stops it before the files are swapped in ends with "The database is restored, but the files aren't." Keep the server stopped and run it again.
+- **Pre-checks:** refuses if `BLOB_DIR` does not exist or if files do not match `SHA256SUMS` (such as a cut-short copy).
+- **Safe order:** unpacks files beside the live ones first (a bad archive aborts before any changes), restores the database in one transaction (failure leaves the database untouched), then swaps in `objects/` and `plugins/`. A backup from before the plugin library restores an empty `plugins/`. Run as root, it gives files to whoever owns `BLOB_DIR`.
+- **Interruptions and retries:** safe to re-run after fixing any failure (keep the server stopped). On Ctrl-C or `SIGTERM`, it stops `pg_restore` (rolling back the transaction) and removes unpacked files. If interrupted after the database restore finishes but before files are swapped in, it ends with `"The database is restored, but the files aren't."` Keep the server stopped and run it again.
 
-A lock keeps the server and a restore apart. For as long as it runs, the server holds a Postgres advisory lock (key `8604526663720791927`, "wikistow" in ASCII) on a connection of its own. Its pooled connections are replaced once they reach their maximum lifetime; this one never is, whatever the environment or `DATABASE_URL` says of timeouts. It shows in `pg_stat_activity` as `wikistow-lock`. The server applies pending migrations in that same session before it serves, so a restore can't come between the two. `migrate.mjs` holds the lock too while it runs. They all share it, so a second server isn't refused by it. Migrations also take a second advisory lock (key `8604526663619405682`, "wikimigr") while they apply, so a server and `migrate.mjs` started together take turns and apply each migration once; a restore leaves it alone. The script takes the database lock alone, once it has checked `SHA256SUMS` and unpacked the files, and keeps it until it ends. So:
+</details>
 
-- While a server runs, even an idle one, the script refuses with "The WikiStow server, its migrations or another restore is using the database. Stop the server, then restore." Two restores can't run at once either.
-- A server started once the script holds the lock exits with status 1 before it touches the database. It logs `database-locked` with "A restore is using the database. Start WikiStow again once it finishes." `migrate.mjs` refuses the same way. Under a restart policy the container tries again until the restore ends, then starts normally. Without one, start it yourself once the script ends. A server started earlier, while the script checks and unpacks the backup, takes the lock first, and the script refuses as above.
-- The script also refuses while other sessions are connected, with "N other connection(s) to the database are open". This catches clients that take no lock, such as `psql` or a server from before WikiStow took one. If it counts connections you can't place, look them up in `pg_stat_activity`.
-- If the script's own lock session ends while it restores, as when Postgres restarts, a server may have started on the restored database. So before it swaps in the files, the script checks that it still holds the lock. If not, it stops with "The database is restored, but the files aren't: the restore lost its lock on the database". Stop any server, then run the restore again.
+<details>
+<summary>Database advisory lock and concurrency details</summary>
 
-If the server loses its lock's connection, as when Postgres restarts, it logs `database-lock-lost` and exits with status 1, since a restore may have started meanwhile. Its restart policy brings it back, taking the lock first. An `idle_session_timeout` set for WikiStow's database or role would close either lock session while it sits idle, the server's or the script's, so both turn it off for themselves.
+A Postgres advisory lock keeps the server, migrations, and restores apart:
 
-Always restore the original database. Never set up a fresh installation and copy content into it. A new installation gets a new installation ID, every signature and ciphertext is bound to the old one, and the apps refuse a server whose ID changed.
+- **Server lock (`wikistow-lock`):** while running, the server holds a shared advisory lock (key `8604526663720791927`, `"wikistow"` in ASCII) on its own non-pooled connection, which is never recycled for maximum lifetime regardless of environment or `DATABASE_URL` timeouts. It appears in `pg_stat_activity` as `wikistow-lock`. Pending migrations run in that same session before serving, and `migrate.mjs` holds it too. Because it is shared, multiple servers can run together.
+- **Migration lock:** migrations also take a second advisory lock (key `8604526663619405682`, `"wikimigr"`) so a server and `migrate.mjs` started together take turns applying each migration once; `restore.sh` leaves it alone.
+- **Idle timeout protection:** both the server and `restore.sh` disable `idle_session_timeout` on their lock sessions so a database or role timeout cannot close them.
+- **Exclusive restore lock:** `restore.sh` takes the `wikistow` lock exclusively after verifying `SHA256SUMS` and unpacking, and holds it until exit:
+  - **Server, migrations, or another restore active:** refuses with `"The WikiStow server, its migrations or another restore is using the database. Stop the server, then restore."` Two restores cannot run at once.
+  - **Server or `migrate.mjs` started mid-restore:** exits with status `1` before touching the database, logging `database-locked` (`"A restore is using the database. Start WikiStow again once it finishes."`). Under a restart policy, the container retries until the restore ends; otherwise start it manually. If a server starts while `restore.sh` is still verifying and unpacking, the server takes the lock first and `restore.sh` refuses.
+  - **Other open connections:** refuses with `"N other connection(s) to the database are open"` to catch non-locking clients such as `psql` or older WikiStow versions. Look them up in `pg_stat_activity`.
+  - **Lost lock during restore (e.g. Postgres restart):** `restore.sh` checks that it still holds the lock before swapping files. If not, it stops with `"The database is restored, but the files aren't: the restore lost its lock on the database"`. Stop any server, then run the restore again.
+  - **Server loses its lock (e.g. Postgres restart):** logs `database-lock-lost` and exits with status `1`, since a restore may have started meanwhile. Its restart policy brings it back.
 
-Restoring over the server's existing database works when it was last migrated by the same WikiStow version as the backup. If a newer version has migrated it since, drop and recreate the database first, then restore into the empty one.
+</details>
 
-## What a restore undoes
+### What a restore undoes
 
-A restore puts everything back as it was at the backup, including changes made on purpose since. Sessions and agent credentials you revoked work again. Passwords people changed go back to the old ones. People removed from a share get back what they could read then. Deleted accounts return, and agents enrolled since are gone. Every public link is off, whenever it was turned on. Redo those changes afterward.
+A restore puts everything back as it was when the backup was taken, including intentional changes made since:
+- Revoked sessions and agent credentials work again.
+- Changed passwords revert to the old ones.
+- People removed from a share regain what they could read then.
+- Deleted accounts return, and agents enrolled since are gone.
+- Every public link is off, whenever it was turned on.
 
-The apps and the CLI remember the newest records they have seen, so they can catch a server that serves older ones. A restore of an older backup looks the same, so `restore.sh` records the restore, and when the backup was taken, and the server reports it in `/api/installation` as `restore`. A client that sees a restore it hasn't seen before takes what the server serves now as its new starting point instead of refusing, and says so:
+Redo intentional changes afterward.
 
-- The CLI prints "This server was restored from a backup taken on 2026-10-15 09:30 UTC. Changes made after that are gone." on standard error, once, and carries on. Agents enrolled before the backup was taken don't need to enroll again. One enrolled since is gone from the restored server: move its configuration directory (`~/.config/wikistow`, or `%APPDATA%\wikistow` on Windows) aside and enroll it again.
-- The browser and the desktop app show the same notice, in local time, to each device that used the server before the restore, until it's dismissed. A device meeting the server for the first time says nothing.
-- A browser tab left open through the restore may report a rollback error. Reloading it fixes that.
+**Client rollback notices:** clients track the newest records they have seen to catch a server serving older data. `restore.sh` records the restore and backup time (from the directory name `wikistow-<UTC time>`; keep that name when copying backups, or the notice can give only the restore day), and the server reports it as `restore` in `/api/installation`. Clients seeing an unseen restore take the server's current state as their new starting point instead of refusing:
 
-The backup's time comes from its directory's name, `wikistow-<UTC time>`, as `backup.sh` names it. Keep that name when you copy a backup, or the notice can give only the day it was restored.
+- **CLI:** prints `"This server was restored from a backup taken on 2026-10-15 09:30 UTC. Changes made after that are gone."` on stderr once and continues. Agents enrolled before the backup do not need to re-enroll; for one enrolled since, move its config directory (`~/.config/wikistow` or `%APPDATA%\wikistow` on Windows) aside and enroll it again.
+- **Browser and desktop apps:** show the same notice in local time to each device that used the server before the restore, until dismissed. Devices meeting the server for the first time show nothing.
+- **Open browser tabs:** a tab left open through the restore may report a rollback error; reload it to clear the error.
 
-## Checking a restore
+### Checking a restore
 
-- `https://<your host>/api/installation` shows the same `installationId` as before. Write yours down now so you can compare. Its `restore` shows when you restored, and when the backup was taken.
-- You can sign in with your password.
-- You can unlock your vault with your passphrase.
-- You can open a page with an attachment, and the attachment.
-- Someone you share with can open a shared page.
+- [ ] `https://<your host>/api/installation` shows the same `installationId` as before (write yours down now to compare) and `restore` shows when you restored and when the backup was taken.
+- [ ] Sign in with your password.
+- [ ] Unlock your vault with your passphrase.
+- [ ] Open a page with an attachment, and open the attachment.
+- [ ] Confirm someone you share with can open a shared page.
 
-## The restore drill
+### The restore drill
 
-Run it every few months, and after any change to how you deploy. Restore the latest backup into a scratch database and an empty blob directory on a test instance, never the live one. Start a server on them with the same `BETTER_AUTH_SECRET`, and do the checks above. The test instance holds real accounts and sessions, so keep it off the internet, point its `SMTP_URL` somewhere that sends nothing (it wins over the mail settings the backup brings back), and delete it when you're done.
+Run a restore drill every few months and after any change to how you deploy:
 
-CI runs an automated drill on every change, in `apps/server/test/m4-restore.integration.test.ts`. It backs up a running installation and writes more. Then it restores onto another installation and starts the server on it. It checks that the installation ID is unchanged, that the restore and the backup's time are reported, that people sign in and decrypt their pages and attachments with their own keys, and that the plugin library's files are served again. Last, it restores over the original installation and checks that nothing written after the backup came back. Beside it, `apps/server/test/restore-lock.integration.test.ts` starts the real server to check the lock: the script refuses while an idle server holds it, a server or migrations started mid-restore refuse to start, a restore stopped mid-restore cleans up and lets go, and one whose `pg_restore` fails leaves the database as it was. Locally both need `pg_dump`, `pg_restore` and `psql` 17 on your `PATH`, from `postgresql-client-17` on Debian and Ubuntu.
+1. Restore the latest backup into a scratch database and an empty blob directory on a test instance (never the live server).
+2. Because the test instance holds real accounts and sessions, keep it off the internet and point `SMTP_URL` somewhere that sends nothing (it overrides the mail settings restored from the backup).
+3. Start the server with the same `BETTER_AUTH_SECRET`, complete [Checking a restore](#checking-a-restore), and delete the test instance when done.
+
+<details>
+<summary>Automated CI restore and lock tests</summary>
+
+CI runs two automated drills on every change. Locally, both need `pg_dump`, `pg_restore`, and `psql` 17 on your `PATH` (from `postgresql-client-17` on Debian and Ubuntu):
+
+- `apps/server/test/m4-restore.integration.test.ts`: backs up a running installation, writes more data, restores onto another installation, and checks unchanged `installationId`, `restore` and backup time reporting, sign-in and decryption of pages and attachments with user keys, and plugin library file serving. Finally restores over the original installation and checks that post-backup writes did not return.
+- `apps/server/test/restore-lock.integration.test.ts`: starts the real server to test the advisory lock: script refuses an idle server, server or migrations started mid-restore refuse to start, an interrupted restore cleans up and releases the lock, and a failed `pg_restore` leaves the database untouched.
+
+</details>

@@ -1,196 +1,467 @@
 # @wikistow/plugin-sdk
 
-What a WikiStow plugin is written against. The design and its reasons are in [ADR 0001](../../docs/adr/0001-desktop-plugin-runtime.md); the plugin library and browser plugins in [ADR 0002](../../docs/adr/0002-plugin-library-and-browser-plugins.md); `wikistow.md` §Plugins says what a person sees. Plugins run in the desktop app, installed from a folder or from the server's plugin library, and in the browser and on phones, installed from the library.
+SDK and host contract for WikiStow plugins. Plugins run in the desktop app (from a local folder or the server's plugin library) and in desktop and phone browsers (from the plugin library).
+
+Design background: [ADR 0001](../../docs/adr/0001-desktop-plugin-runtime.md) (desktop runtime), [ADR 0002](../../docs/adr/0002-plugin-library-and-browser-plugins.md) (plugin library and browser plugins), and the Plugins section of [wikistow.md](../../wikistow.md).
+
+- [A plugin folder](#a-plugin-folder)
+- [The host](#the-host)
+- [Claiming a fence language](#claiming-a-fence-language)
+- [Settings](#settings)
+- [Themes](#themes)
+- [Regions](#regions)
 
 ## A plugin folder
 
 ```text
-wikistow-plugin.json   the manifest
+wikistow-plugin.json   manifest
 src/ui.tsx             app code (optional): default-exports definePlugin(...)
 src/script.ts          script code (optional): calls defineScript(...)
-public/                styles, theme stylesheets, fonts, images, copied as they are
+public/                styles, theme stylesheets, fonts, images (copied as-is)
 ```
 
-`wikistow-plugin build [folder]` writes `dist/`: the manifest, `ui.js` and `script.js` each bundled into one self-contained ES module (unminified, for whoever approves it), and `public/`'s files. Install `dist/` in the desktop app's Settings → Build and test (**Install a plugin from a folder**), or load it for development, there or in a computer's browser (**Load a development folder**), and press **Reload** after each build, beside it under **Loaded in this tab** or in its pane in Settings → Installed. In Chrome and Edge, **Reload** reads the folder again; Firefox and Safari ask you to choose it again each time. In a browser it runs in that tab only, until you close or reload the tab. To use it in the browser or on other computers, upload `dist/` to the library from Settings → This server in a computer's browser, or install it in the desktop app and use **Share to library…** in its pane in Settings → Installed. Uploading installs it for you on all your devices, Shared with everyone on the server or Only me; file and folder names must use only letters, digits, `_`, `.` and `-`. The plugin workshop, in the browser, on a phone or in the desktop app, builds the same layout itself from a plugin draft the assistant writes, adding the draft's files under `source/`, and **Publish** there uploads it to the library and installs it for you. To work on a project of your own with the assistant, choose its folder with **Upload project folder…** on the workshop page, on a computer: the draft takes `wikistow-plugin.json` and everything under `src/` and `public/`, and leaves out the rest. A draft holds text files, and under `public/` fonts and images (`.woff2 .woff .ttf .otf .png .jpg .jpeg .webp .gif`), within 200 files, 256 KB a text file, 1 MB a font or image, and 4 MB in all. The assistant writes only text: add a font or image to an open draft with **Add file…** in the workshop. The workshop resolves only the project's own files, this SDK and React, so other packages a project imports won't build there. There are six examples in `examples/plugins`: `page-tools` (a panel, commands, a script, a block, and inline code drawn by its app code and declared by its script), `calculator` (a script plugin's block), `reading-room` (a layout: a rail item, a plugin page, a page aside and CSS), `vault-tables` (an imported vault's ```` ```dataview ```` blocks, drawn from `host.pages.query`), `note-refactor` (a script's commands that split and merge notes, with `relink` and `trash`) and `dusk-theme`, a theme that needs no build, just a manifest and a stylesheet installed as they are.
+### Trust levels
 
-The manifest (`src/manifest.ts` has the schema):
+A plugin's trust level comes from what it ships:
 
-| Field | |
+| Level | Contains | Runtime environment |
+| --- | --- | --- |
+| **Theme** | Styles only | No code execution and no page access. |
+| **Script** | `script` | Web Worker inside a sandboxed frame with an opaque origin; no DOM, no network, and no app storage. |
+| **App** | `ui` | Runs in the app's page with the app's own trust. |
+
+### Building, testing, and sharing
+
+```sh
+wikistow-plugin build [folder]
+```
+
+Builds `dist/` containing the manifest, `ui.js` and `script.js` each bundled into one self-contained unminified ES module (left readable for approvers), and `public/` copied as-is.
+
+- **Install locally (desktop):** **Settings -> Build and test -> Install a plugin from a folder** (`dist/`).
+- **Development loop (desktop or computer browser):** choose **Load a development folder**, then press **Reload** after each build (under **Loaded in this tab** or in its pane under **Settings -> Installed**). Chrome and Edge re-read the folder automatically; Firefox and Safari prompt to pick it again each time. In a browser, it runs in that tab only until closed or reloaded.
+- **Upload to the library:** upload `dist/` from **Settings -> This server** in a computer's browser, or install on desktop and use **Share to library...** in **Settings -> Installed**. Choose **Shared with everyone on the server** or **Only me**; uploading installs it on all your devices. File and folder names may use only letters, digits, `_`, `.`, and `-`.
+
+<details>
+<summary>Plugin workshop (in-app builds, project import, and limits)</summary>
+
+- Available in the browser, on a phone, and in the desktop app. Builds the same layout from an assistant-authored draft (adding draft files under `source/`); **Publish** uploads to the library and installs for you.
+- **Import a local project:** on a computer, click **Upload project folder...** on the workshop page. Imports `wikistow-plugin.json` and everything under `src/` and `public/`, omitting other files.
+- **Draft limits:** text files, plus fonts and images under `public/` (`.woff2`, `.woff`, `.ttf`, `.otf`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`). Limits: max 200 files, 256 KB per text file, 1 MB per font or image, and 4 MB total.
+- **Fonts and images:** the assistant writes text only; add fonts or images to an open draft with **Add file...** in the workshop.
+- **Imports:** the workshop resolves only the project's own files, `@wikistow/plugin-sdk`, and React; other packages will not build there.
+
+</details>
+
+### Manifest (`wikistow-plugin.json`)
+
+Schema: [src/manifest.ts](src/manifest.ts).
+
+| Field | Format | Purpose |
+| --- | --- | --- |
+| `id` | `[a-z][a-z0-9-]{1,39}` | Plugin ID; namespaces page data (`plugin.<id>`), commands, and blocks. |
+| `name`, `version`, `description` | Strings | Shown in the approval dialog. Every new build asks for approval again. |
+| `api` | `1` | Host interface version. |
+| `ui`, `script` | File paths | Built JS entries, if any. |
+| `styles` | String array | Stylesheets loaded while enabled. |
+| `themes` | Array | `{ id, name, base: 'light' \| 'dark', stylesheet }` for the theme picker. See [Themes](#themes). |
+| `access` | `'none' \| 'read' \| 'write'` | Maximum page access the user may grant. |
+| `blocks` | String array | Claimed fenced block types, written `plugin:<id>/<block>`. |
+| `fences` | Record (app only) | Bare fence languages mapped to `blocks` types (e.g. `{ "dataview": "query" }`). Language: `[a-z][a-z0-9_+-]{0,33}` (max 34 chars); max 10 entries; cannot claim `wikistow-query`, `mermaid`, or `math`. See [Claiming a fence language](#claiming-a-fence-language). |
+| `inline` | String array | Claimed inline code types, written `` `plugin:<id>/<type> <text>` `` (drawn by app code or declared by script). |
+| `replaces` | String array (app only) | Replaceable regions (e.g. `["space.home"]`), named in the approval dialog. Unknown regions are never drawn. See [Replacing a region](#replacing-a-region). |
+| `settings` | Array | Declared settings rendered in **Settings -> Installed**. See [Settings](#settings). |
+| `platforms` | Object | `{ desktop, browser, phone }`, each `'full' \| 'partial' \| 'none'`, plus optional `note` (max 200 chars explaining `partial`). |
+
+> **Version gating:** omit `fences`, `inline`, `replaces`, `settings`, and `platforms` when unused. Older apps reject manifests containing fields they do not know, and the library lists such versions only to apps that support them.
+
+<details>
+<summary>Details on `platforms` tags and checks</summary>
+
+- `browser` means a computer browser; `phone` means wherever the phone layout renders (under 900px wide, so tablets match whichever layout they get).
+- The library and approval dialog show tags such as **Desktop app only** or **Phone partial** (or **Devices not stated** when omitted), and the library can filter to plugins that work on the current device. Installing on a `none` device warns but still installs.
+- Because `app.titlebar` exists only in the desktop app, a `ui` drawing there warns at upload and on each workshop build when `platforms` says `full` for `browser` or `phone`, or `none` for `desktop`.
+
+</details>
+
+### Examples
+
+Six examples live in [`examples/plugins`](../../examples/plugins):
+
+| Example | Demonstrates |
 | --- | --- |
-| `id` | `[a-z][a-z0-9-]{1,39}`. Names its page data (`plugin.<id>`), commands and blocks. |
-| `name`, `version`, `description` | Shown when it is approved. Every new build asks for approval again. |
-| `api` | `1`, the host interface version. |
-| `ui`, `script` | The built files, if any. |
-| `styles` | Stylesheets loaded while it is enabled. |
-| `themes` | `{ id, name, base: 'light' \| 'dark', stylesheet }`, for the theme picker. See [Themes](#themes). |
-| `access` | `none`, `read` or `write`: the most page access the person may give it. |
-| `blocks` | Fenced block types it claims, written `plugin:<id>/<block>` (#260). |
-| `fences` | Bare fence languages it draws as one of its `blocks` (app plugins), each with that block's type, such as `{ "dataview": "query" }`, so an imported vault's ```` ```dataview ```` blocks are drawn as its `query` block. A language is a lowercase letter, then lowercase letters, digits, `_`, `+` and `-`, 34 at most; `wikistow-query`, `mermaid` and `math` are the app's own. At most 10. See [Claiming a fence language](#claiming-a-fence-language). Leave it out if it claims none, for the same reason as `inline`. |
-| `inline` | Inline code types it claims, written `` `plugin:<id>/<type> <text>` ``, drawn by its app code or declared by its script. Leave it out if it claims none: an app older than it refuses a manifest that has it, and the library lists such a version only to apps that read it. |
-| `replaces` | The regions it draws in place of the app's own part (app plugins), such as `["space.home"]`, which the approval dialog names. See [Replacing a region](#replacing-a-region). Leave it out if it replaces none, for the same reason as `inline`. A region this app doesn't know is never drawn. |
-| `settings` | Settings the app draws for it in its pane in Settings → Installed, for app code or a script to read. See [Settings](#settings). Leave it out if it declares none, for the same reason as `inline`. |
-| `platforms` | Which devices it works on: `{ "desktop", "browser", "phone" }`, each `full`, `partial` or `none`, and an optional `note` of at most 200 characters saying what `partial` leaves out. `browser` is a browser on a computer. A phone is wherever the app shows its phone layout, under 900 pixels wide, so a tablet counts as whichever layout it gets. The library and the approval dialog show it as tags, such as **Desktop app only** or **Phone partial**, and the library can list only the plugins that work on the device in use. Installing on a device it says it doesn't work on warns, and still installs. Left out, it makes no claim, shown as **Devices not stated**. The app checks what it can: `app.titlebar` shows only in the desktop app, so a `ui` that draws there warns, at upload and on each workshop build, when `platforms` says `full` for the browser or the phone, or `none` for the desktop app. Older apps refuse a manifest that has it, as with `inline`, and the library lists such a version only to apps that read it. |
-
-Its trust level comes from what it holds: **theme** (styles only), **script** (`script`, in a worker with no network or DOM, inside a sandboxed frame with an opaque origin, so it has none of the app's storage) or **app** (`ui`, in the app's page with the app's own trust).
+| `page-tools` | Panel, commands, script, block, and inline code (app `rating` stars reading text or the `rating` property, plus script `done` toggle and `status` menu). |
+| `calculator` | Script form blocks (`recipe` binding Servings to `servings`; `stay` using date, choice, toggle, and slider). |
+| `reading-room` | Layout plugin: rail item, plugin page, page aside, titlebar button, CSS, and declared settings (column width and reading speed) linked from its page. |
+| `vault-tables` | Drawing imported vault ```` ```dataview ```` fences using `host.pages.query`. |
+| `note-refactor` | Script commands splitting and merging notes with `relink` and `trash`. |
+| `dusk-theme` | Theme needing no build (manifest and stylesheet installed as-is). |
 
 ## The host
 
-Both entries get a `Host` (`src/host.ts`); app code gets an `AppHost`, which adds `ui` and blocks it draws, and a script a `ScriptHost`, which adds blocks the app draws as forms.
+Both entries receive `Host` ([src/host.ts](src/host.ts)). App code gets `AppHost` (adding `app`, `ui`, and view-based `blocks` and `inline`); scripts get `ScriptHost` (adding form-based `blocks` and field-based `inline`).
 
-- `host.pages`: `read`, `list`, `tree`, `search`, `index`, `query`, `create`, `createFolder`, `saveDraft`, `saveDrafts`, `move`, `trash`, `relink`. Plain data in and out. Each call is checked against the page access the person gave the plugin, then runs the app's own operation. `saveDraft` names the revision it read as `base`; a newer one fails with `conflict`, never merged. A page's `data` is its `plugin.<id>` namespace, encrypted with the page and published with it. `list` gives a folder's folders and pages in the order the sidebar lists them: the folder's own order, or by name, folders first. `tree(spaceId)` gives every folder and page of a space the plugin can read in one call, each a `list` entry with its `parentId` (null at the top, or a folder outside its access, which isn't listed), in the sidebar's order with every folder open, each folder followed by what is in it: the app's own tree, so it holds what was made on this device and not sent yet, and offline what the device keeps. It is empty where the plugin can read nothing, and missing in an app older than it, so reach it as `host.pages.tree?.` in app code. A script's `tree` is always there, and an app older than it stops the script that calls it.
-  - `index(spaceId)` gives every page of a space the plugin can read with its properties, by title, from the person's search index, the one query tables read: answered without reading any page again, so it holds no text. Each row is `{ page, title, folderId, path, tags, properties, revision, draft, updated }`: `path` is the names of the folders it is in, outermost first, as far up as the plugin can read (null for a name that can't be opened); `tags` the values of its `tags` property and Obsidian's older `tag`, as `from: '#tag'` finds them, without `#`, each once; `properties` as a block on the page gets them (`BlockProps.properties`); `revision` the version indexed, which is what `read` gives, the draft for an editor, else the publication; `draft` as in `search`; and `updated` when that version was saved, as an ISO 8601 time in UTC. `updated` is when the server took the version, by the server's word, which the version's author didn't sign, so sort and show it but don't trust it. For a version saved on this device it is this device's clock once the server took it, which may later give way to the server's own time for it, and a change still waiting on the device keeps the time of the version it was made on, which `revision` names. It is null when the app doesn't know yet, and missing in an app older than it. It is what a plugin can show for Dataview's `file.mtime`. Pages the plugin can't read aren't in it, and nor are their folders' names. The first call may wait while the index is built.
-  - `query({ spaceId, from?, where?, sort?, limit? })` lists what a `wikistow-query` block of those lines would, among the pages `index` gives, as `{ rows, total }`: `rows` up to `limit` (1 to 500, 100 if left out), and `total`, how many it found in all. Each part is what the block's line holds after its name, on one line: `from: 'Recipes/Soups'` (a folder, found among those the plugin can read, and the folders under it) or `'#soup'`, `where: 'tried = true, servings >= 2'`, `sort: 'cook_time desc'`. `saved` in `where` and `sort` is when each version was saved: a row's `updated` is what it compares and sorts by, as a date. Dataview's `file.mtime` is another name for it there: `sort: 'file.mtime desc'` lists the pages saved last first, those whose time isn't known last, and `where: 'saved > 2026-01-01'` those saved after that day. `=` and `!=` take a date to the precision it is written with, so `where: 'saved = 2026-11-13'` lists those saved that day (UTC, as a date without a zone always is), and `'saved = 2026-11-13T09:30Z'` those saved in that minute. `<` and `>=` compare with the start of that day or minute, and `<=` and `>` with its end, so `'saved <= 2026-11-13'` lists those saved by the end of that day, and `'saved > 2026-11-13'` those saved from the next day on. A time in another zone takes its offset, as `'saved = 2026-11-13 20:30 +11:00'`, which is how a query table's cell shows one. `saved` stands for the time, not a property named `saved`; `updated` in a query is a property like any other, as in a page's front matter. An app older than it refuses `file.mtime`, and reads `saved` as a property. A query that doesn't read or can't run fails with `invalid`, its message what the block would say. Both are missing in an app older than them, so reach them as `host.pages.index?.` and `host.pages.query?.` in app code; a script's are always there, and an app older than them stops the script that calls one. `vault-tables` draws Dataview blocks with `query`.
-  - `saveDrafts(changes)` saves many drafts, each `{ page, base, title?, markdown?, data? }` as `saveDraft` takes it, as one of the plugin's 30 writes a minute (#404), up to 500 (`BATCH_LIMIT`). Every page must be within its `write` access, or nothing is saved (`not-granted`). It saves them one at a time, about one a second, so that with the person's own autosave they keep under the server's limit for the route, and waits out the server if it is busy: 200 pages take a little over three minutes. A page that fails, as with `conflict`, doesn't stop the rest. It gives each page's result, in order: `{ page, ok: true, version }` or `{ page, ok: false, code, message }`. For more than 500, call it again: each call is one write.
-  - `trash(pages)` moves pages to the trash once the person agrees (#404): the app asks once, listing every page and naming the plugin, and it gives true once they are in the trash, false if the person said no. Only pages within its `write` access (`not-granted`), up to 500, in spaces the person owns, as only owners delete (`forbidden`, before anything is asked). They are in the trash as if the person had deleted them in the app: a notice offers Undo, and their owners restore them from Trash for 30 days. It counts as one write. Folders, publishing and anything else that changes who can read stay out of the interface.
-  - `relink(moves)` points the links to a page, or to one of its headings, at another page (#404), as after a split moved a heading's section into a page of its own, or a merge moved a page into another. Each move is `{ from: { page, heading? }, to: { page, heading? } }`, all in one space, up to 100 (`RELINK_LIMIT`). With `from.heading`, the links to that heading (matched as the reader matches one, so case and punctuation aside) go to `to.page`, at `to.heading` if given. Without it, every link to `from.page` goes there: one to a heading keeps it, and one to the page itself goes to `to.heading` if given. It finds the pages linking there in the person's search index, `from.page` too for its `[[#heading]]` links, and changes only a body's `[[…]]` links, each keeping its own text (`|text`); embeds, property values and references are left alone. A link names `to.page` by its title, or with as many of its folders as tell it apart (`invalid` if none do, or the title can't be written in a link). Each page it changes is saved as `saveDrafts` saves it, the whole call one write, and its result listed; a page linking there that the plugin can read but not change is listed as `not-granted` and left as it is, one it can't open is listed with why, and pages it can't read aren't named, their links staying as they are, so give it access to every page that may link there. Links to a page that is renamed or moved need nothing: they follow its ID already. Run it before `trash`, while the pages it moves links from are still there to resolve.
-  - All three are missing in an app older than them, so reach them as `host.pages.saveDrafts?.` and the rest in app code; a script's are always there, and an app older than them stops the script that calls one. While one of them waits, on the person or on its pace, a script's command or event isn't timed.
-- `host.commands.register({ id, title, run({ page }) })`: listed in the page toolbar's Plugins menu, and in the command palette (Ctrl+Shift+P, or `>` in search) under the plugin's name, while a page is shown. The person can give each a keyboard shortcut in the plugin's pane in Settings → Installed (#404), which runs it on the page shown and shows in the palette; a plugin can't choose one. A shortcut is held with Ctrl (⌘ on a Mac), or is a function key, so it never takes a key that types; the app refuses keys it, its editors, the desktop app's window or a browser already use, and another running command's (keys kept for a command not running there are named, and pressing them again takes them), and keeps them on that device, as keys free in the desktop app may be a browser's. Keep a command's `id` once people use it: its shortcut goes by it. A plugin with settings also gets a **_Plugin_ settings…** row there, from anywhere. `page` is the page shown, which needs no access: `page.read()`, and in the draft view `page.edit(change)`, which changes the draft through the editor as the person's own edit, and `page.editor`, which works where the person's cursor is (in split, the side they were in last): `selection()` gives what is selected as Markdown (`''` at a cursor), and `insert(markdown)` puts Markdown in place of the selection, or at the cursor, as the person's own edit, which can be undone and saves as typing does. The source editor inserts the text, so start a block with a blank line there. The visual editor reads it into the page as a paste does, except that anything but a single paragraph goes in as whole blocks, splitting the text at the cursor, so a block put after some text stays a block; one paragraph joins the text around it. Line breaks are LF both ways. `insert` counts as a write, as `edit` does. `page.editor` is null outside the draft view, and null or missing in an app older than it. A button in the `editor.toolbar` region is the usual way in: insert a table, a snippet or one of the plugin's own blocks.
-- `host.settings`: the person's settings for the plugin, the same on each of their devices: `get()`, `set(settings)`, `update(patch)` and `on('changed', handler)`. See [Settings](#settings). Missing in an app older than it, so reach it as `host.settings?.` in app code. A script's is always there, and an app older than it stops the script that uses it.
-- `host.events.on('page.shown' | 'draft.saved' | 'index.changed', handler)`: one run at a time per event and page, the latest waiting replacing the rest. `page.shown` comes as a page opens, wherever it is opened from, and again when the version shown changes. A plugin isn't told of its own saves, including the save its `page.read()` in the draft view makes of what is typed first, so a view that reads again on `draft.saved` doesn't keep the editor saving. `index.changed` gives `{ spaceIds }`, the spaces where a page the plugin can read changed in the search index, as it takes in a change made on this device or told by the server, and the spaces where the person changed the plugin's page access; ask `index` or `query` again there, as a query table redraws. Several waiting are told as one, naming every space. While a plugin listens for it, the app keeps the index up to date, as it does while a query table shows. An app older than it refuses it: app code gets `unsupported`, and a script is stopped.
-- `host.app` (app only): where the person is, and the way elsewhere, for `activate` and every view. Missing in an app older than it, so reach it as `host.app?.`.
-  - `location.get()` gives where the person is: `{ kind: 'space', spaceId }` (a space with no page open), `{ kind: 'folder', spaceId, folderId }`, `{ kind: 'page', spaceId, pageId, version? }` (`version`, `draft` or `published`, is missing while the page opens), `{ kind: 'plugin', pluginId, viewId }` (an `app.view`) or `{ kind: 'other', spaceId? }` (anywhere else, with the space for a space's members or groups). `location.subscribe(listener)` calls `listener` with each new location: it is `host.events.on('location.changed', listener)`, which an app older than it refuses, so subscribe instead. Several changes made while the listener runs reach it as the latest.
-  - `navigate(to)` goes there as a link would, to `{ kind: 'space', spaceId }`, `{ kind: 'folder', spaceId, folderId }`, `{ kind: 'page', spaceId, pageId, version? }` (without `version`, the one the app opens), `{ kind: 'plugin', viewId }`, one of the plugin's own `app.view`s, or `{ kind: 'settings' }`, the plugin's own pane in Settings → Installed with its settings open. It needs no page access, as the person's own links don't; what is there shows as the app shows it, and it fails with `invalid` for an ID that isn't one. An app older than `settings` fails it with `invalid` too, so catch that and hide the button.
-  - `spaces.list()` gives the spaces the person can open where the plugin has any page access, as `{ spaceId, name, icon }`: the name is null where it can't be read, and `icon` is the space's emoji or null (the app may show an image or a symbol instead).
-  - `renderMarkdown(element, markdown, { page })` draws Markdown into `element` with the app's reader, as a page's text is drawn: wikilinks, blocks (other plugins' too), math, diagrams and the rest, and frontmatter as the page's properties. Links resolve among `page`'s space, and its files show. A `PageVersion` (what `read()` gives) names the version whose files it shows; a bare `{ spaceId, pageId }`, the version shown of that page, else its latest publication, else its draft. Tasks stay as written, and nothing offers to make a missing page. Where the plugin can't read `page`, a note says so instead. It returns what undoes it: return that from a view. The app's styles reach it only outside a shadow root.
-  - In the workshop's preview, the location is the sample page shown, `navigate` opens a sample page, one of the plugin's own pages or its settings there and fails with `unsupported` for anywhere else, `spaces.list()` gives the samples' one space (`workshop-samples`) where the manifest asks for page access, and `renderMarkdown` draws as a sample's reader does, without files or links.
-  - Scripts get no `host.app`, and keep `page.shown`.
-- `host.ui.register(region, contribution)` (app only): interface in one of the app's places. See [Regions](#regions).
-- `host.ui.replace(region, { id, view })` (app only): a view in place of the app's own part of a region the manifest's `replaces` names. Missing in an app older than it, so reach it as `host.ui.replace?.`. See [Replacing a region](#replacing-a-region).
-- `host.blocks.register({ type, view })` (app only): draws a ```` ```plugin:<id>/<type> ```` fence the manifest's `blocks` claims, and each bare language its `fences` gives the type, in the reader and the visual editor. The view gets `{ source, page, setSource, properties, setProperty }`: the fence's text; and in the visual editor `setSource(text)`, which makes `text` the block's text as the person's edit (the view isn't drawn again for it), or null in the reader, where what a reader enters stays in the view. `properties` are the page's, as it shows them: each top-level frontmatter key as written, with its value (text, a number, `true` or `false`, `null` for an empty one, or a list of them; anything else as its source text), `{}` without frontmatter and null for frontmatter that doesn't read as properties. `setProperty(key, value)` sets one of them, changing only that value's characters: the key as written, else the first whose name matches it as `` `=key` `` does, else a new key, and each `` `=key` `` on the page follows it. In the visual editor it is the person's own edit to the draft. In the reader it is there only for an editor who can publish the page, on its latest publication, while the draft has no changes: it shows at once and is published with the page's other changes made while reading (ticked tasks among them) once they pause for a few seconds, or as the person leaves the page, as one version; one that no longer applies by then is left out, and the page says so. Elsewhere it is null. It throws a `PluginError` (`invalid`) for a key that isn't a property name (a letter or digit, then letters, digits, spaces, `_` and `-`), a value a property can't hold, or, in the editor, a value that can't be changed in place, such as one on several lines. Call it as a value is committed (blur or Enter), not on each key. An app plugin's block view is drawn again whenever the page's properties change, other than through its own `setProperty`, as a view may read any of them and has no way to take new props in place; keep what a person is typing in such a view somewhere that survives being drawn again, or commit it before moving on. A script's form is drawn by the app, which updates it in place instead, so its fields keep their text and focus as properties change. An app older than these two leaves them out (`undefined`): read that as properties unknown and nothing settable. A script's field with `property` needs an app that knows it; one without it is sent as before, so older apps still take the plugin. Keep everything else a block needs in its text: without the plugin, it is shown and exported as written.
-- `host.inline.register({ type, view })` (app only): draws inline code `` `plugin:<id>/<type> <text>` `` whose type the manifest's `inline` claims, in the reader and the visual editor, as a block draws a fence. The view gets `{ text, page, setText, properties, setProperty }`: the span's text after its type (a line break in it reads as a space), and in the visual editor `setText(text)`, which makes `text` the span's text as the person's edit (the view isn't drawn again for it), or null in the reader, where a span changes the page's properties only. `properties` and `setProperty` are a block's, under the same rules: the person's own edit in the visual editor, and in the reader only for an editor who can publish, while the draft has no changes, published with the page's other changes made while reading as one version. The view is drawn again when the properties change, other than through its own `setProperty`. An app older than them leaves them out (`undefined`). The page's text never changes for being claimed: the visual editor keeps the span exactly as written, and without the plugin (on another device, in the CLI, on a public page, in an export or search) it is the inline code it is. Keep what a span means in its text. `inlineSpan(pluginId, type, text)` gives a span's Markdown, with enough backticks for any in its text, and `claimedInline(code)` reads one. In the visual editor a span reads as the plugin's only once the page is read, as it opens or when Markdown is pasted, so typed by hand it stays code until then. `page-tools`'s `rating` span shows stars: of its text, or with no text of the page's `rating` property, which its stars set.
-- `host.inline.register({ type, field })` (scripts only): a span the app draws as one field in the line of text, bound to a page property, so a toggle or a menu inside a sentence needs no app code. `field` is one of a script block's fields (below), and its type must be in the manifest's `inline`. The span's text names the property: `` `plugin:<id>/done reviewed` `` is bound to `reviewed`. A span with no text, `` `plugin:<id>/done` ``, is bound to the field's own `property`. Text that isn't a property name, or no text where the field names no property, shows the span as invalid. The field shows the property's value, else its `default`, and sets the property as a block's bound field does: once a value typed in is committed (a toggle or choice as it's picked, a slider as it's let go), only when it differs from the page's, and under `setProperty`'s rules, in the editor and while reading. Where the page can't change, a value entered stays in the field. A list shows its items, read-only. The control is named by the field's `label` for screen readers, or by the property the span's text names. The span's text never changes for it. An app older than this refuses the script with a message that names no span (`type: Invalid discriminator value`); this app says a kind of message it doesn't know may need a newer WikiStow. `page-tools`'s script declares a `done` toggle and a `status` menu.
-- `host.blocks.register({ type, fields, outputs })` (scripts only): a block the app draws as a form, for a fence the manifest's `blocks` claims. `fields` maps each field's ID to one of: `{ type: 'number', label, default?, min?, max?, slider?, step?, property? }`, a number typed in, or with `slider: true` a slider from `min` to `max` (both needed) moving by `step` (1 if not given, no more than `max` − `min`, and only for a slider), a value between its steps showing as invalid, and a `default` having to be one of them; `{ type: 'text', label, default?, property? }`; `{ type: 'boolean', label, default?, property? }`, a toggle, written `true` or `false` and off without a value; `{ type: 'choice', label, options: [{ value, label }], default?, property? }`, one of 1 to 50 options picked from a menu, each value its own, on one line and unspaced, the default one of them; or `{ type: 'date', label, default?, property? }`, a day picked with the browser's date input and written `YYYY-MM-DD`, as date properties are (a value with a time, such as `2026-11-18T09:30`, keeps its time when the day changes, and its value is the day). An app older than these kinds and `slider` refuses a script whose block uses one, naming the field (a number field without `slider: true` still reaches it); `outputs` maps each output's ID to `{ label, calculate(values, { page }) }`, returning a finite number or text, or a promise of one. `values` holds every field, typed by its declaration (a number, text, a boolean for a toggle, the chosen option's value, a date's day as `YYYY-MM-DD`), and the other outputs: reading a field that is missing or invalid, or an output that failed, fails this output with a message saying what it needs, and outputs reading each other in a loop say so. The fence's text holds a `<id>: <value>` line per field; a missing line takes the field's `default`, and the form rewrites only the line of a field changed in the visual editor (in the reader, values stay in the form). A field with `property` (a property name, as `setProperty` takes it) is tied to that page property instead: it shows the page's value where the page has one (else its line or `default`), and sets the property, never its line, once a valid value typed into it is committed, on blur or Enter (a toggle or choice as it's picked, a slider as it's let go): as a number for a number field, `true` or `false` for a toggle, the option's value as text for a choice, and a date's text for a date. Only a field typed in is set, and only to a value the page hasn't, so a visit never changes the page, even for a default shown where the page has no value. A field bound to a list shows its items, read-only, with a note to change it in the page's properties. A text field keeps the type of the value it replaces when its text reads as one: a number stays a number (`rating: 4` becomes `5`, not `'5'`), and `true` or `false` a boolean; a value the page has empty, or a key it hasn't yet, is typed as the page's Properties type it; anything else is text. Emptied, a text field leaves the value empty. Where the page can't change, a value entered stays in the form. `calculator`'s `recipe` block ties its Servings field to `servings`, and its `stay` block uses a date, a choice, a toggle and a slider. Outputs are never stored. IDs are `[A-Za-z][A-Za-z0-9_]*`, shared by fields and outputs, and name the fence's lines, so keep them once pages use them. A block can also be drawn entirely by an app plugin's `view` (above), as `page-tools` does.
-- `host.signal`: aborted when the plugin unloads, the vault locks or the person signs out. Every `register` returns a disposer, and everything registered goes on unload anyway.
+```ts
+// View signature: (element, props) => cleanup
+import { reactView } from '@wikistow/plugin-sdk/react';
 
-A view is `(element, props) => cleanup`: draw into the element the host gives. `reactView(Component)` from `@wikistow/plugin-sdk/react` mounts a React root with the plugin's own React; style with the app's CSS variables (`var(--primary)` and the rest in `packages/ui/src/styles/theme.css`). Errors are `PluginError` with a `code` (`not-granted`, `conflict`, `timeout`, …); `instanceof PluginError` works on errors from the app's copy of the SDK too.
+export default definePlugin((host) => {
+  return host.ui.register('page.footer', {
+    id: 'my-footer',
+    view: reactView(({ page }) => <div>...</div>),
+  });
+});
+```
 
-A script's command or event handler gets 10 seconds, as does its `defineScript` activation, and a block's calculation 1 second (one calculation runs at a time); past that its worker is ended and started again, and three failures in five minutes stop it until it is turned back on or the vault is unlocked again. It starts from a `data:` address, so it may be 1 MB at most, and inherits the sandbox frame's policy, which allows no requests (only `data:` workers), so `fetch`, `import()` and `importScripts` fail inside it. `host.pluginId` comes from the worker's name, so build with this SDK or newer: a script built before the frame reads it empty.
+- **Views and styling:** a view is `(element, props) => cleanup`, drawing into the host-provided `element`. `reactView(Component)` from `@wikistow/plugin-sdk/react` mounts a React root with the plugin's own React. Style with app CSS variables (`var(--primary)` and others in [`packages/ui/src/styles/theme.css`](../../packages/ui/src/styles/theme.css)).
+- **Lifecycle (`host.signal`):** aborted on plugin unload, vault lock, or sign-out. Every `register` returns a disposer, and all registrations clean up automatically on unload.
+- **Errors:** failures throw `PluginError` with a `code` (`not-granted`, `conflict`, `timeout`, `invalid`, `too-large`, `forbidden`, `unsupported`, etc.). `instanceof PluginError` works across app and plugin copies of the SDK.
+
+### Pages (`host.pages`)
+
+All calls pass plain data, enforce granted page access, and run the app's own operation. A page's `data` is its `plugin.<id>` namespace, encrypted and published with the page.
+
+| Method | Access | Summary |
+| --- | --- | --- |
+| `read`, `search` | Read | Read a page version or search readable pages. |
+| `list` | Read | Folder's folders and pages in sidebar order (custom folder order, or by name, folders first). |
+| `tree(spaceId)` | Read | All readable folders and pages in a space in one call as `list` entries plus `parentId` (`null` at top level or when parent is outside access, which is omitted). Sidebar order with all folders expanded; includes unsent local edits and offline data; empty if no read access. Optional on older apps (`host.pages.tree?.`). |
+| `index(spaceId)` | Read | Every readable page in a space with properties (no body text), sorted by title, from the local search index. Optional on older apps (`host.pages.index?.`). |
+| `query(opts)` | Read | Runs `{ spaceId, from?, where?, sort?, limit? }` over `index` rows like a `wikistow-query` block (`limit` 1-500, default 100). Optional on older apps (`host.pages.query?.`). |
+| `create`, `createFolder`, `move` | Write | Create pages/folders or move items. |
+| `saveDraft` | Write | Saves one draft; requires `base` revision and fails with `conflict` if a newer revision exists (never merged). |
+| `saveDrafts(changes)` | Write | Batch-saves up to 500 drafts (`BATCH_LIMIT`) at ~1/s as 1 of the plugin's 30 writes/minute. Optional on older apps (`host.pages.saveDrafts?.`). |
+| `trash(pages)` | Write + owner | Moves up to 500 pages to Trash after one user confirmation; 1 write. Optional on older apps (`host.pages.trash?.`). |
+| `relink(moves)` | Write | Rewrites body `[[...]]` wikilinks for up to 100 moves (`RELINK_LIMIT`) in one space; 1 write. Optional on older apps (`host.pages.relink?.`). |
+
+> **Script compatibility:** on `ScriptHost`, `tree`, `index`, `query`, `saveDrafts`, `trash`, and `relink` are always present on the object, but calling one on an older app stops the script. In app code, guard with optional chaining (`host.pages.tree?.`).
+
+<details>
+<summary>Details: `index(spaceId)` rows and `query(...)` syntax and date rules</summary>
+
+**`index(spaceId)`**
+
+- Answered from the search index without re-reading pages (first call may wait while the index builds). Unreadable pages and their folder names are excluded.
+- Row shape: `{ page, title, folderId, path, tags, properties, revision, draft, updated }`:
+  - `path`: folder names outermost first, as far up as readable (`null` if unreadable).
+  - `tags`: deduplicated values from `tags` and Obsidian's older `tag`, without `#` (matching `from: '#tag'`).
+  - `properties`: same shape as `BlockProps.properties`.
+  - `revision`: indexed version (what `read` returns: draft for editors, else publication).
+  - `draft`: same as in `search`.
+  - `updated`: ISO 8601 UTC timestamp when the server accepted `revision` (`null` if unknown; missing on older apps). Server-reported and unsigned by the author, so use for sorting/display (e.g. Dataview `file.mtime`), not trust decisions. Locally saved versions use the device clock once accepted by the server (and may later yield to server time); unsent local edits keep their base `revision`'s time.
+
+**`query({ spaceId, from?, where?, sort?, limit? })`**
+
+- Returns `{ rows, total }` (`rows` capped at `limit`, `total` is total matches).
+- `from`, `where`, and `sort` take single-line `wikistow-query` clauses after the keyword, e.g. `from: 'Recipes/Soups'` (readable folder and subfolders) or `'#soup'`, `where: 'tried = true, servings >= 2'`, `sort: 'cook_time desc'`. Invalid or unrunnable queries fail with `invalid` (same message as a query block).
+- **`saved` and `file.mtime`:** compare and sort by `updated` as a date (`sort: 'file.mtime desc'` puts newest first, unknown times last).
+  - `=` and `!=` match to written precision: `saved = 2026-11-13` matches that UTC day; `saved = 2026-11-13T09:30Z` matches that minute.
+  - `<` and `>=` compare against the start of that day/minute; `<=` and `>` against its end (`saved <= 2026-11-13` through end of day; `saved > 2026-11-13` from the next day on).
+  - Zoneless dates are UTC; offsets work as in query table cells (`saved = 2026-11-13 20:30 +11:00`).
+  - `saved` always means save time, not a frontmatter property named `saved`; `updated` in a query is a normal frontmatter property. Older apps reject `file.mtime` and read `saved` as a property.
+
+</details>
+
+<details>
+<summary>Details: `saveDrafts`, `trash`, and `relink` behavior</summary>
+
+- **Script timeout pause:** a script's command or event timer is paused while `saveDrafts`, `trash`, or `relink` waits on the user or rate pacing.
+- **`saveDrafts(changes)`:** each item is `{ page, base, title?, markdown?, data? }`. Every page must be within `write` access or nothing is saved (`not-granted`). Saves sequentially at ~1/second (staying under route limits alongside autosave) and waits out server busy responses (~200 pages takes just over 3 minutes). One failure (e.g. `conflict`) does not stop remaining pages. Returns ordered results: `{ page, ok: true, version }` or `{ page, ok: false, code, message }`. Call again for > 500 pages (each call = 1 write).
+- **`trash(pages)`:** prompts once listing every page and naming the plugin; returns `true` if trashed, `false` if declined. Requires `write` access (`not-granted`) and space ownership (`forbidden`, checked before prompting). Shows the standard Undo notice; owners can restore from Trash for 30 days. Folders, publishing, and permission changes are excluded from the plugin API.
+- **`relink(moves)`:** each move is `{ from: { page, heading? }, to: { page, heading? } }`, all in one space.
+  - With `from.heading`: redirects links to that heading (reader-style matching, ignoring case and punctuation) to `to.page` (at `to.heading` if given).
+  - Without `from.heading`: redirects all links to `from.page`; heading links keep their heading, and page links get `to.heading` if given.
+  - Finds linking pages in the search index (including `from.page` for `[[#heading]]` links). Changes only body `[[...]]` links, preserving `|text`; embeds, property values, and references are untouched.
+  - Names `to.page` by title or minimal disambiguating folder path (`invalid` if ambiguous or unwriteable in a link).
+  - Saves changed pages like `saveDrafts` and returns per-page results. Read-only pages report `not-granted` and stay unchanged; unopenable pages report why; unreadable pages are omitted and stay unchanged (grant access to all pages that may link there).
+  - Renaming or moving a page needs no `relink` (links follow page ID). Run `relink` before `trash` while source pages still resolve.
+
+</details>
+
+### Commands (`host.commands`)
+
+`host.commands.register({ id, title, run({ page }) })` adds a command to the page toolbar's **Plugins** menu and the command palette (`Ctrl+Shift+P`, or `>` in search) under the plugin's name while a page is open. Keep `id` stable once shipped, because user shortcuts bind to it. Plugins with settings also get **_<Plugin>_ settings...** in the Plugins menu and command palette from anywhere.
+
+The `page` handle needs no `access` grant (it represents the open page):
+
+- `page.read()`: reads the open page.
+- `page.edit(change)`: in draft view, edits the draft through the editor as the user's edit (counts as a write).
+- `page.editor`: in draft view (`null` outside draft view; `null`/missing on older apps), acts at the user's cursor (in split view, the last focused side):
+  - `selection()`: returns selected Markdown (`''` at caret), LF line breaks.
+  - `insert(markdown)`: replaces selection or inserts at cursor as an undoable user edit that saves like typing (LF line breaks; counts as a write). Source editor inserts raw text (prepend a blank line for blocks); visual editor parses like paste, except multi-block/non-paragraph content inserts as whole blocks splitting text at the cursor while a single paragraph joins surrounding text. Commonly triggered from `editor.toolbar`.
+
+<details>
+<summary>User keyboard shortcuts</summary>
+
+Users assign command shortcuts in **Settings -> Installed** (plugins cannot set defaults). Shortcuts run on the open page and appear in the palette:
+
+- Must use `Ctrl` (`Cmd` on macOS) or a function key (never plain typing keys).
+- The app rejects keys reserved by the app, editors, desktop window, browser, or another running command. Keys saved for a non-running command are named and can be reclaimed by pressing them again.
+- Stored per device, since available keys differ between desktop and browsers.
+
+</details>
+
+### Settings (`host.settings`)
+
+Synced per account across devices: `get()`, `set(settings)`, `update(patch)`, and `on('changed', handler)`. See [Settings](#settings). Missing on older apps (`host.settings?.` in app code; calling from a script on an older app stops the script).
+
+### Events (`host.events`)
+
+`host.events.on('page.shown' | 'draft.saved' | 'index.changed', handler)` runs one invocation at a time per event and page, with the latest waiting event replacing earlier queued ones.
+
+- `page.shown`: fires when a page opens (from anywhere) and when its displayed version changes.
+- `draft.saved`: excludes the plugin's own saves (including the flush `page.read()` triggers in draft view for typed text), avoiding save loops.
+- `index.changed`: passes `{ spaceIds }` for spaces where a readable page changed in the search index (local or server) or where the plugin's page access changed; queued updates coalesce into one call. Listening keeps the search index live (like an open query table). Older apps reject it (`unsupported` in app code; stops a script).
+
+### App navigation and rendering (`host.app`, app only)
+
+Available in `activate` and all views; missing on older apps (`host.app?.`). Scripts do not get `host.app` (use `page.shown`).
+
+| Member | Behavior |
+| --- | --- |
+| `location.get()` | `{ kind: 'space', spaceId }`, `{ kind: 'folder', spaceId, folderId }`, `{ kind: 'page', spaceId, pageId, version? }` (`'draft' \| 'published'`, omitted while opening), `{ kind: 'plugin', pluginId, viewId }` (an `app.view`), or `{ kind: 'other', spaceId? }` (`spaceId` set for members/groups). |
+| `location.subscribe(listener)` | Calls `listener` on each location change, coalescing rapid updates to the latest. Prefer over `host.events.on('location.changed', listener)`, which older apps reject. |
+| `navigate(to)` | Navigates like a link to `space`, `folder`, `page` (omitting `version` uses app default), `{ kind: 'plugin', viewId }` (own `app.view`), or `{ kind: 'settings' }` (own pane in **Settings -> Installed** with settings open). Needs no page access; fails with `invalid` for bad IDs (older apps without `settings` also fail with `invalid`, so catch and hide the button). |
+| `spaces.list()` | Accessible spaces where the plugin has any page access: `{ spaceId, name, icon }` (`name` is `null` if unreadable; `icon` is the space's emoji or `null`, since the app may show an image or symbol). |
+| `renderMarkdown(element, markdown, { page })` | Draws Markdown into `element` with the app's reader (wikilinks, blocks including other plugins', math, diagrams, frontmatter as properties). Resolves links in `page`'s space and shows attachments (`PageVersion` from `read()` uses that version's files; `{ spaceId, pageId }` uses shown version, else latest publication, else draft). Tasks stay read-only; missing-page links do not offer creation; unreadable `page` shows a note instead. Returns a cleanup function (return it from a view). App styles apply only outside a shadow root. |
+
+**Workshop preview:** `location` is the sample page shown; `navigate` opens a sample page, the plugin's own page, or its settings (`unsupported` elsewhere); `spaces.list()` returns the samples' one space (`workshop-samples`) if the manifest requests page access; `renderMarkdown` renders without files or links.
+
+### Blocks (`host.blocks`) and inline code (`host.inline`)
+
+#### App plugins: custom views
+
+- `host.blocks.register({ type, view })`: draws ```` ```plugin:<id>/<type> ```` fences (from `blocks`) and bare languages mapped to `type` in `fences`, in reader and visual editor. Props: `{ source, page, setSource, properties, setProperty }`.
+- `host.inline.register({ type, view })`: draws `` `plugin:<id>/<type> <text>` `` spans (from `inline`) in reader and visual editor. Props: `{ text, page, setText, properties, setProperty }` (line breaks in `text` read as spaces).
+- Helpers: `inlineSpan(pluginId, type, text)` formats a span with enough backticks for any inside `text`; `claimedInline(code)` parses one.
+- In the visual editor, `setSource(text)` / `setText(text)` updates the Markdown as the user's edit without re-drawing the view; in the reader, it is `null` (reader changes stay local or change page properties only).
+- Visual editor inline spans are recognized when a page opens or Markdown is pasted (typed by hand, a span stays code until then).
+- Keep state in the Markdown text: page text never changes for being claimed, and without the plugin (other devices, CLI, public pages, exports, search) it remains raw code.
+
+#### Script plugins: forms and inline fields
+
+- `host.blocks.register({ type, fields, outputs })`: renders a form for a ```` ```plugin:<id>/<type> ```` fence. Field and output IDs share one namespace (`[A-Za-z][A-Za-z0-9_]*`) and name `<id>: <value>` lines in the fence text, so keep them stable.
+- `host.inline.register({ type, field })`: draws one property-bound inline field (`type` must be in manifest `inline`). Span text names the property (`` `plugin:<id>/done reviewed` `` -> `reviewed`); empty text falls back to `field.property`. Invalid property names or missing both show as invalid. Accessible name uses `field.label` or the span's property name; span text never changes.
+
+| Field `type` | Options | Format & validation |
+| --- | --- | --- |
+| `number` | `label, default?, min?, max?, slider?, step?, property?` | Typed number, or slider with `slider: true` (requires `min` and `max`; `step` defaults to `1`, must be `<= max - min`, valid only with `slider: true`; off-step values show invalid and `default` must match a step). |
+| `text` | `label, default?, property?` | Free text. |
+| `boolean` | `label, default?, property?` | Toggle (`true` or `false`; off when unset). |
+| `choice` | `label, options: [{ value, label }], default?, property?` | Menu of 1 to 50 options; each `value` unique, single-line, unspaced; `default` must match an option. |
+| `date` | `label, default?, property?` | Browser date input (`YYYY-MM-DD`). Values with a time (e.g. `2026-11-18T09:30`) keep their time when the day changes while exposing the day as value. |
+
+- **`outputs`:** maps each ID to `{ label, calculate(values, { page }) }` returning a finite number or string (or Promise). Never stored. `values` holds typed field values (number, string, boolean, choice value, `YYYY-MM-DD`) and other outputs. Reading a missing/invalid field or failed output fails with what it needs; cycles report a loop.
+- **Unbound fields:** read `<id>: <value>` lines (falling back to `default`) and rewrite only changed lines in the visual editor (reader values stay in the form).
+
+<details>
+<summary>Details: `properties`, `setProperty`, script property binding, and older apps</summary>
+
+- **`properties`:** top-level frontmatter keys as written -> string, number, `true`/`false`, `null` (empty), a list of those, or raw source text for anything else; `{}` without frontmatter; `null` if unparseable; `undefined` on older apps.
+- **`setProperty(key, value)`:** edits only that value's characters (exact key match -> first match like `` `=key` `` -> new key) and updates all `` `=key` `` on the page.
+  - Visual editor: edits draft as user's edit.
+  - Reader: available only for editors who can publish, on the latest publication, while the draft has no changes. Updates immediately and publishes with other reader edits (such as ticked tasks) after a few seconds pause or on leaving the page, as one version (stale edits are dropped with a notice). Elsewhere `null` (`undefined` on older apps).
+  - Throws `PluginError` (`invalid`) for invalid property names (letter or digit, then letters, digits, spaces, `_`, `-`), invalid values, or in-editor values that cannot be changed in place (such as multi-line values). Call on commit (blur or Enter), not every keystroke.
+- **Re-drawing:** app block/inline views re-draw whenever page properties change outside their own `setProperty` (preserve typed input or commit before moving on). Script forms update in place, keeping text and focus.
+- **Script `property` binding (blocks and inline):** shows page property value if present (else fence line or `default`), and commits to the property (never the fence line) on blur/Enter (immediate for toggle/choice; on release for slider), only when user-edited and different from the page's value (visiting never mutates the page).
+  - Types written: `number` -> number, `boolean` -> boolean, `choice` -> string, `date` -> string. `text` preserves the replaced type when parseable (`rating: 4` -> `5`, `true`/`false` -> boolean); empty/new keys use Properties panel typing; everything else is text; clearing leaves the value empty.
+  - List properties show items read-only (with a note to edit in the page's properties). Where the page cannot change, entered values stay in the form/field.
+- **Older apps:** script blocks using `slider` or `boolean`/`choice`/`date` are rejected on older apps (naming the field); plain `number` without `slider: true` works. Script fields with `property` require an app that knows it (blocks without `property` still work). Script inline fields are rejected on older apps with `type: Invalid discriminator value` (newer apps note an unknown message kind may need a newer WikiStow).
+
+</details>
+
+### UI registration (`host.ui`, app only)
+
+- `host.ui.register(region, contribution)`: adds UI to a region. See [Regions](#regions).
+- `host.ui.replace(region, { id, view })`: replaces a **Replace** region named in manifest `replaces`. Missing on older apps (`host.ui.replace?.`). See [Replacing a region](#replacing-a-region).
+
+<details>
+<summary>Script worker timeouts, size limits, and sandbox policy</summary>
+
+- **Timeouts:** 10 seconds for `defineScript` activation, command handlers, and event handlers (paused while `saveDrafts`, `trash`, or `relink` waits); 1 second per block calculation (one runs at a time).
+- **Recovery:** timing out restarts the worker; 3 failures in 5 minutes stop the script until re-enabled or the vault unlocks again.
+- **Bundle size & CSP:** starts from a `data:` URL (max 1 MB) and inherits the sandbox frame's CSP allowing no requests (only `data:` workers), so `fetch`, `import()`, and `importScripts` fail.
+- **`host.pluginId`:** read from the worker's name; build with this SDK or newer (older builds read it empty).
+
+</details>
 
 ## Claiming a fence language
 
-An app plugin can draw fences that don't name it, such as an imported Obsidian vault's ```` ```dataview ```` blocks (#401). Its manifest's `fences` gives each such language one of its `blocks`: `"fences": { "dataview": "query" }` draws a `dataview` fence with the view its app code registers for `query` (`host.blocks.register({ type: 'query', view })`), as a `plugin:<id>/query` fence is. The view gets the fence's text as `source`, and isn't told which way the fence named it.
+An app plugin can draw bare fence languages that do not name the plugin (such as an imported Obsidian vault's ```` ```dataview ```` blocks) by mapping each language in manifest `fences` to one of its `blocks`:
 
-- **App plugins only.** Such a fence holds whatever its author wrote, on any page the person opens, whatever page access the plugin has, so a manifest with `fences` needs `ui`, and a script's form is never drawn for one: a sandboxed script isn't handed other people's blocks. The approval dialog says the plugin draws those blocks on every page the person opens.
+```json
+{ "blocks": ["query"], "fences": { "dataview": "query" } }
+```
 
-- **Only where it runs.** Without the plugin (on another device, in the CLI, on a public page, in an export or search) the fence is the code it is. The page's text never changes for being claimed.
-- **One plugin a language.** Where two running plugins claim a language, the first installed that draws the block draws it (folder installs before library plugins on the desktop). Each plugin's pane in Settings → Installed lists the languages it claims under **Takes over**, with the plugin drawing each, **Show as code**, and **Use _plugin_** for each other plugin claiming it; the choice is kept as a replaced region's is. Where two enabled plugins claim one, a notice above the Installed list says which draws it. The approval dialog names the languages a plugin claims.
-- **What it can't claim.** The app's own languages, `wikistow-query`, `mermaid` and `math`. A language matches as written, so ```` ```Dataview ```` isn't `dataview`.
-- The library lists a version with `fences` only to apps that read it, as for `inline`.
+A ```` ```dataview ```` block then runs the view registered for `query` (`host.blocks.register({ type: 'query', view })`), receiving the fence text as `source` without being told which syntax invoked it.
+
+- **App plugins only:** requires `ui`. Script forms never draw bare fences, so sandboxed scripts are not handed arbitrary page blocks. The approval dialog warns that the plugin draws those blocks on every opened page regardless of page access.
+- **Non-destructive:** page text never changes. Without the plugin (other devices, CLI, public pages, exports, search), the fence stays plain code.
+- **One plugin per language:** where multiple enabled plugins claim a language, the first installed drawing plugin wins (desktop folder installs before library plugins). Each plugin's pane in **Settings -> Installed** lists claimed languages under **Takes over** with the active plugin, **Show as code**, and **Use _plugin_** for competitors (stored like replaced-region choices). A notice above the Installed list flags conflicts, and the approval dialog names claimed languages.
+- **Restrictions:** cannot claim `wikistow-query`, `mermaid`, or `math`. Matching is exact and case-sensitive (```` ```Dataview ```` != `dataview`).
+- **Library filtering:** versions with `fences` are listed only to apps that support it (like `inline`).
 
 ## Settings
 
-A plugin keeps the person's choices for it (a width, a default folder, an on/off) as its **settings**: one JSON object per plugin and account, at most 16 KB (`SETTINGS_LIMIT`). They are kept with the person's plugin approvals, encrypted in their account's record, so they follow the person to every device and the server can't read them; a folder or development install on the desktop keeps them on that computer, per account, as it keeps its page access, and a development folder in a browser keeps them in that tab only, until it closes or reloads. The last write wins, with no history.
+Each plugin gets one JSON object per account, up to 16 KB (`SETTINGS_LIMIT`), stored encrypted with the user's plugin approvals (synced across devices; unreadable to the server).
 
-- `get()` gives them, each declared field (below) holding its `default` while it has no value, or while its value no longer fits the field.
-- `set(settings)` replaces them, and `update(patch)` sets the top-level keys `patch` names, keeping the rest, and gives `get()`'s answer after. A value that isn't JSON, or doesn't fit its declared field, fails with `invalid`, and past 16 KB with `too-large`. They count toward the plugin's 30 writes a minute.
-- `on('changed', handler)` calls `handler` with `get()`'s answer whenever they change, by the plugin itself or in Settings → Installed. Another device's changes reach it at the next unlock, as it starts again and reads them.
-- Updating the plugin keeps them, Remove deletes them, and safe mode leaves them as they are. In the workshop's preview they are kept in memory, from version to version, so trying one doesn't change the person's own.
+- **Dev storage:** desktop folder/dev installs keep settings on that computer per account (like page access); browser dev folders keep them in that tab only until closed or reloaded.
+- **Conflict & lifecycle:** last write wins, no history. Preserved on update, deleted on Remove, untouched in safe mode. Workshop previews store settings in memory across builds without touching user settings.
 
-A manifest can declare settings the app draws itself, in the dialog that **Settings** opens in the plugin's pane in Settings → Installed, before any `settings.section`. Each is saved as it changes, so the dialog has no Save button. Then a script has settings without drawing a view, and their values are checked. A theme has no code to read them, so declaring settings in one does nothing yet. Each is `{ key, label, description?, type, default? }`, `key` being `[A-Za-z][A-Za-z0-9_]*`, unique, and `default` a value the field takes:
+### Settings API (`host.settings`)
 
-| `type` | Drawn as | Value |
+- `get()`: returns current settings, filling each declared field's `default` when missing or invalid against its schema.
+- `set(settings)`: replaces all settings.
+- `update(patch)`: merges top-level keys from `patch`, keeping the rest, and returns `get()`.
+- `on('changed', handler)`: calls `handler` with `get()` whenever changed by the plugin or in **Settings -> Installed**. Other devices' changes arrive at next unlock when the plugin restarts.
+- **Errors & limits:** non-JSON or schema mismatch fails with `invalid`; > 16 KB fails with `too-large`. Writes count toward the plugin's 30 writes/minute limit.
+
+### Declared manifest settings
+
+Manifest `settings` are rendered and validated by the app in the plugin's **Settings** dialog (**Settings -> Installed**) before any `settings.section`, saving on change (no Save button). Scripts can use them without UI code; themes have no code to read them yet.
+
+Each entry is `{ key, label, description?, type, default? }`, with a unique `key` matching `[A-Za-z][A-Za-z0-9_]*` and a valid `default`:
+
+| `type` | Control & save trigger | Valid value |
 | --- | --- | --- |
-| `text` | A text box, saved on Enter or leaving it | Text, at most 1,000 characters for `default` |
-| `number` | A number box, saved on Enter or leaving it, with `min?` and `max?` | A finite number within them |
-| `boolean` | A switch, saved at once | `true` or `false` |
-| `choice` | A menu of `options: [{ value, label }]`, saved at once | One option's `value` |
+| `text` | Text box (Enter or blur) | Text (`default` max 1,000 chars) |
+| `number` | Number box with `min?`, `max?` (Enter or blur) | Finite number within bounds |
+| `boolean` | Switch (immediate) | `true` or `false` |
+| `choice` | Menu of `options: [{ value, label }]` (immediate) | One option's `value` |
 
-A section of the plugin's own (`settings.section`) gets `{ settings }`, the same object as `host.settings`, for anything a declared field can't hold. For every enabled plugin with settings, declared or a section, the page toolbar's Plugins menu, and the command palette anywhere, have ***Plugin* settings…**, which opens them as `navigate({ kind: 'settings' })` does. `reading-room` declares its column's width and the reading speed, and links to its settings from its page.
+Register `settings.section` (receives `{ settings }`, identical to `host.settings`) for complex settings. Any enabled plugin with declared settings or a `settings.section` gets **_<Plugin>_ settings...** in the page toolbar Plugins menu and command palette anywhere (same as `navigate({ kind: 'settings' })`).
 
 ## Themes
 
-A manifest's `themes` (`{ id, name, base: 'light' | 'dark', stylesheet }`) join Settings → Appearance, under the built-in palettes, while the plugin is enabled. There a person can **Preview** one (shown until they stop or leave Settings), use it, or go back to the account's palette with **Use … here** or any built-in choice. Turning the plugin off shows the palette again, and turning it back on brings the theme back.
+Manifest `themes` (`{ id, name, base: 'light' | 'dark', stylesheet }`) appear in **Settings -> Appearance** under the built-in palettes while the plugin is enabled.
 
-How they rank: a preview over a chosen plugin theme, over the account's built-in choice. A plugin theme is kept on this computer, or in this browser, only. The account's choice stays what every other device shows. A theme is light or dark by its `base`: it is drawn over Light or Midnight slate, which supply any token it leaves out and the app's dark styles, and it doesn't follow the system's light or dark setting.
+- **Controls:** **Preview** (until stopped or leaving Settings), apply, or revert with **Use ... here** or any built-in palette. Disabling the plugin reverts to the palette; re-enabling restores the theme.
+- **Precedence:** preview > chosen plugin theme > account's built-in palette.
+- **Scope & base:** plugin theme selection stays on this computer or browser (other devices keep the account's built-in choice). `base: 'light' | 'dark'` layers over Light or Midnight slate (supplying omitted tokens and dark styles) and does not follow OS light/dark settings.
+- **CSP & assets:** styles only (no code, no page access). CSP restricts styles, fonts, and images to the app's own origin; put fonts and images in `public/`.
 
-The stylesheet is loaded after the app's styles, only while the theme is shown. It sets the app's tokens on `:root, [data-theme]`, listed below and as `ThemeToken` (`src/theme.ts`). Their built-in values are in `packages/ui/src/styles/theme.css`. A token a theme leaves out keeps its base palette's value, and the page's alerts and code colours follow the palette's own colours until a theme sets them. Beyond tokens, it can style the app's places through their `data-region` attributes and a page's text through `.page-body`, the same in the reader and the visual editor. Mermaid diagrams are drawn in the theme's `--primary-soft`, `--primary`, `--card`, `--background`, `--muted`, `--foreground`, `--muted-foreground`, `--note`, `--note-foreground` and `--border`, in the system's fonts.
+```css
+/* Loaded after app styles, only while the theme is shown */
+:root,
+[data-theme] {
+  --background: #14161b;
+  --foreground: #e6e8ee;
+  --primary: #8b7cf6;
+}
+```
 
-A theme is styles only: it runs no code and gets no page access. It can't load anything from another host, since the app's Content Security Policy allows styles, fonts and images from its own origin only. Fonts and images go in the plugin folder.
+Set tokens on `:root, [data-theme]` (`ThemeToken` in [src/theme.ts](src/theme.ts); defaults in [`packages/ui/src/styles/theme.css`](../../packages/ui/src/styles/theme.css)). Omitted tokens keep their base palette's values, and alerts and code colors follow the palette until set. Themes can also target `data-region` hooks and `.page-body` (shared by reader and visual editor).
+
+Mermaid diagrams use `--primary-soft`, `--primary`, `--card`, `--background`, `--muted`, `--foreground`, `--muted-foreground`, `--note`, `--note-foreground`, and `--border`, with system fonts.
 
 ### Tokens
 
 | Tokens | What they style |
 | --- | --- |
-| `--background`, `--foreground`, `--card`, `--card-foreground`, `--popover`, `--popover-foreground`, `--border`, `--input`, `--ring` | The app's surfaces, their text, borders and the focus ring |
-| `--muted`, `--muted-foreground`, `--subtle-foreground`, `--secondary`, `--secondary-foreground`, `--accent`, `--accent-foreground` | Quiet fills and text, and the hover fill and its text |
-| `--primary`, `--primary-2`, `--primary-foreground`, `--primary-soft`, `--primary-ink` | The brand colour, its gradient start, text on it, its soft fill and text on that |
-| `--strong`, `--strong-foreground`, `--destructive`, `--destructive-foreground`, `--destructive-badge-foreground` | Dark buttons and avatars, and destructive buttons and badges |
+| `--background`, `--foreground`, `--card`, `--card-foreground`, `--popover`, `--popover-foreground`, `--border`, `--input`, `--ring` | Surfaces, text, borders, and focus ring |
+| `--muted`, `--muted-foreground`, `--subtle-foreground`, `--secondary`, `--secondary-foreground`, `--accent`, `--accent-foreground` | Quiet fills/text and hover fill/text |
+| `--primary`, `--primary-2`, `--primary-foreground`, `--primary-soft`, `--primary-ink` | Brand color, gradient start, text on primary, soft fill, and text on soft fill |
+| `--strong`, `--strong-foreground`, `--destructive`, `--destructive-foreground`, `--destructive-badge-foreground` | Dark buttons/avatars and destructive buttons/badges |
 | `--status-published`, `--status-published-foreground`, `--status-draft`, `--status-draft-foreground`, `--draft-dot`, `--update-dot` | Status pills and dots |
-| `--diff-added`, `--diff-added-foreground`, `--diff-removed`, `--diff-removed-foreground` | Text added and taken out, where a merge shows what changed |
-| `--note`, `--note-foreground`, `--table`, `--table-head`, `--tree-guide` | Notes, tables and the sidebar's tree lines |
-| `--glass`, `--glass-foreground`, `--cover` | The banner's toolbar and the palette's own banner |
+| `--diff-added`, `--diff-added-foreground`, `--diff-removed`, `--diff-removed-foreground` | Merge diff additions and removals |
+| `--note`, `--note-foreground`, `--table`, `--table-head`, `--tree-guide` | Notes, tables, and sidebar tree lines |
+| `--glass`, `--glass-foreground`, `--cover` | Banner toolbar and palette's own banner |
 | `--folder-green`, `--folder-orange`, `--folder-blue`, `--folder-pink`, `--folder-purple` | Folder tints |
-| `--card-shadow`, `--badge-shadow`, `--slider-shadow`, `--shade`, `--shade-strong`, `--backdrop` | Shadows (`box-shadow` values), the shade over a bright fill when hovered and pressed, and the colour behind a dialog |
-| `--alert-note`, `--alert-tip`, `--alert-important`, `--alert-warning`, `--alert-caution` | A page's alerts: each type's label and edge |
+| `--card-shadow`, `--badge-shadow`, `--slider-shadow`, `--shade`, `--shade-strong`, `--backdrop` | Shadows (`box-shadow`), hover/pressed shades over bright fills, and dialog backdrop |
+| `--alert-note`, `--alert-tip`, `--alert-important`, `--alert-warning`, `--alert-caution` | Page alert labels and edges |
 | `--code-comment`, `--code-keyword`, `--code-string`, `--code-number`, `--code-title`, `--code-deletion` | Highlighted code |
-| `--highlight`, `--highlight-red`, `--highlight-orange`, `--highlight-yellow`, `--highlight-green`, `--highlight-blue`, `--highlight-purple` | A page's highlights (`==text==`, `<mark>`), plain and in each of the theme's colours (`<mark data-color="red">`), behind text in `--foreground` |
-| `--text-red`, `--text-orange`, `--text-yellow`, `--text-green`, `--text-blue`, `--text-purple` | A page's text in each of the theme's colours (`<span data-color="red">`), on the card and on its own highlight |
-| `--banner-sunrise`, `--banner-ocean`, `--banner-meadow`, `--banner-lavender`, `--banner-dusk`, `--banner-stone` | The banner presets, the same in every palette |
-| `--font-sans`, `--font-mono` | Type |
+| `--highlight`, `--highlight-red`, `--highlight-orange`, `--highlight-yellow`, `--highlight-green`, `--highlight-blue`, `--highlight-purple` | Page highlights (`==text==`, `<mark>`, `<mark data-color="red">`) behind `--foreground` text |
+| `--text-red`, `--text-orange`, `--text-yellow`, `--text-green`, `--text-blue`, `--text-purple` | Colored text (`<span data-color="red">`) on card and matching highlight |
+| `--banner-sunrise`, `--banner-ocean`, `--banner-meadow`, `--banner-lavender`, `--banner-dusk`, `--banner-stone` | Banner presets (same across palettes) |
+| `--font-sans`, `--font-mono` | Typography |
 | `--radius-card`, `--radius-tile`, `--radius-control`, `--radius-row`, `--radius-folder` | Corner radii |
-| `--spacing`, `--sidebar-width` | The unit every gap and padding is a multiple of, and the space's sidebar on a wide screen |
+| `--spacing`, `--sidebar-width` | Spacing unit and wide-screen sidebar width |
 
 ## Regions
 
-App plugins put interface in these places. In a region whose policy is **Add**, `host.ui.register(region, { id, … })` puts it beside the app's own content: several plugins in one place show in the order Settings lists them, then in the order each registered. A region whose policy is **Replace** can be drawn by one plugin in place of the app's own part, with `host.ui.replace` (below). Each view gets an element to draw into. A plugin's CSS can hide or rearrange the app's content through `data-region`. A region this app doesn't have fails with `unsupported`. `REGIONS` in `src/host.ts` lists them, as this table does.
+App plugins mount UI in regions listed in `REGIONS` ([src/host.ts](src/host.ts)). Unknown regions fail with `unsupported`.
 
-| Region | Policy | Registers | Where | On a phone |
+- **Add regions:** `host.ui.register(region, { id, ... })` mounts beside app content (ordered by Settings list order, then registration order).
+- **Replace regions:** `host.ui.replace(region, { id, view })` lets one plugin replace the app's part (see [Replacing a region](#replacing-a-region)).
+
+| Region | Policy | `register` shape | Placement & props | On a phone |
 | --- | --- | --- | --- | --- |
-| `rail` | Replace | `{ id, title, icon?, opens }` | A rail item opening the plugin's `app.view` named `opens`; replaced, the whole rail, its view getting `{}` | In the navigation drawer |
-| `space.sidebar` | Replace | — | A space's page tree, under its name and New page; its view gets `{ spaceId, tree }`, what `host.pages.tree` gives | In the navigation drawer |
-| `app.view` | Add | `{ id, title, view }` | A page of its own in the main area; its view gets `openPage(page)` | The same |
-| `space.home` | Replace | — | What a space shows with no page open (Pick a page); its view gets `{ spaceId }` | The same |
-| `folder.view` | Replace | — | A folder's page; its view gets `{ folder, entries }`, what `host.pages.list` gives | The same |
-| `page.reader` | Replace | — | The text of a page as read, under its title and properties; its view gets `{ page, markdown }` | The same |
-| `search.results` | Replace | — | The search dialog's results, under its box, for a word search (not `>`'s commands); its view gets `{ query, results }`, the app's own results | The same |
-| `page.toolbar` | Add | `{ id, view }` | The page's toolbar, before the Plugins menu | The same; keep it to a button |
-| `editor.toolbar` | Add | `{ id, view }` | The editor's format toolbar, in the draft view (a bar of its own over the source editor); its view's `page.editor` is set | The same; keep it to a button |
-| `page.header` | Add | `{ id, view }` | Above the page's text, under the banner | The same |
-| `page.footer` | Add | `{ id, view }` | Below the page's text | The same |
-| `page.aside` | Add | `{ id, view }` | Beside the text, under its contents, where the page card is 960px wide or more | Below the page |
-| `page.panel` | Add | `{ id, title, view }` | A sheet opened from the Plugins menu | The same |
-| `settings.section` | Add | `{ id, title, view }` | In the plugin's settings dialog, opened by **Settings** in its pane in Settings → Installed, after the fields its manifest declares; its view gets `{ settings }`, what `host.settings` gives | The same |
-| `app.titlebar` | Add | `{ id, view }` | The desktop app's titlebar, before its menu: a small button or two, which the view names for screen readers | Not in the browser, which has no titlebar of its own |
+| `rail` | Replace | `{ id, title, icon?, opens }` | Rail item opening `app.view` named `opens`; replaced, whole rail getting `{}` | Navigation drawer |
+| `space.sidebar` | Replace | - | Space page tree under space name and New page; `{ spaceId, tree }` (`host.pages.tree`) | Navigation drawer |
+| `app.view` | Add | `{ id, title, view }` | Standalone plugin page in main area; `openPage(page)` | Same |
+| `space.home` | Replace | - | Empty space view ("Pick a page"); `{ spaceId }` | Same |
+| `folder.view` | Replace | - | Folder page; `{ folder, entries }` (`host.pages.list`) | Same |
+| `page.reader` | Replace | - | Published page text under title and properties; `{ page, markdown }` | Same |
+| `search.results` | Replace | - | Word search results under search box (not `>` commands); `{ query, results }` | Same |
+| `page.toolbar` | Add | `{ id, view }` | Page toolbar before Plugins menu; `{ page }` | Same (keep to a button) |
+| `editor.toolbar` | Add | `{ id, view }` | Editor format toolbar in draft view (own bar over source editor); `{ page }` with `page.editor` set | Same (keep to a button) |
+| `page.header` | Add | `{ id, view }` | Above page text, under banner; `{ page }` | Same |
+| `page.footer` | Add | `{ id, view }` | Below page text; `{ page }` | Same |
+| `page.aside` | Add | `{ id, view }` | Beside text under contents when page card >= 960px wide; `{ page }` | Below page |
+| `page.panel` | Add | `{ id, title, view }` | Sheet opened from Plugins menu; `{ page }` | Same |
+| `settings.section` | Add | `{ id, title, view }` | Plugin settings dialog in **Settings -> Installed** after declared fields; `{ settings }` (`host.settings`, missing on older apps) | Same |
+| `app.titlebar` | Add | `{ id, view }` | Desktop titlebar before menu (1-2 small accessible buttons); no props | Not in browsers |
 
-The page places' views get `{ page }`, the same handle a command gets, and `editor.toolbar`'s are drawn only in the draft view; settings sections get `{ settings }`, the plugin's `host.settings` (missing in an app older than it), titlebar buttons get nothing, and every view can use `host.app`, so a titlebar button can open the plugin's own page. Rail items, plugin pages and titlebar buttons show only while the vault is open, as app code runs only then. Pressing a titlebar button never moves the window, and moving the window or its own buttons never depend on a plugin. `examples/plugins/reading-room` has one.
+- Every view can use `host.app` (e.g. a titlebar button opening an `app.view`). Rail items, plugin pages, and titlebar buttons show only while the vault is open.
+- Clicking a titlebar button never drags the window; window dragging and native controls never depend on a plugin (see `examples/plugins/reading-room`).
 
-The `data-region` hooks, for CSS (`DATA_REGIONS` in `src/host.ts`):
+### CSS hooks (`data-region`)
 
-| `data-region` | What it marks |
+Defined in `DATA_REGIONS` ([src/host.ts](src/host.ts)). Plugin CSS can hide or rearrange regions via `[data-region="..."]`. If CSS hides navigation, `Ctrl+Shift+Alt+P` restarts without plugins.
+
+| `data-region` | Element marked |
 | --- | --- |
-| `app` | The whole window |
-| `titlebar` | The desktop app's titlebar |
-| `rail` | The rail |
-| `topbar` | The phone's top bar |
-| `main` | Beside the rail |
-| `sidebar` | A space's page tree |
-| `folder` | A folder's page |
-| `page` | The page card |
-| `page.cover` | Its banner |
-| `page.toolbar` | Its toolbar |
-| `page.body` | The text and its aside |
-| `page.content` | The page's column: header, title, text, footer |
-| `page.header` | Plugins' views above the text, only while a plugin fills it |
-| `page.footer` | Plugins' views below the text, only while a plugin fills it |
-| `page.aside` | The contents and plugins' views beside the text, only while a plugin fills it |
-| `editor.toolbar` | Plugins' buttons in the editor's format toolbar, only while a plugin fills it |
-| `app.view` | A plugin's page |
+| `app` | Whole window |
+| `titlebar` | Desktop titlebar |
+| `rail` | Navigation rail |
+| `topbar` | Phone top bar |
+| `main` | Area beside the rail |
+| `sidebar` | Space page tree |
+| `folder` | Folder page |
+| `page` | Page card |
+| `page.cover` | Page banner |
+| `page.toolbar` | Page toolbar |
+| `page.body` | Page text and aside |
+| `page.content` | Page column (header, title, text, footer) |
+| `page.header` | Plugin views above text (present only when filled) |
+| `page.footer` | Plugin views below text (present only when filled) |
+| `page.aside` | Contents and plugin views beside text (present only when filled) |
+| `editor.toolbar` | Plugin buttons in editor format toolbar (present only when filled) |
+| `app.view` | Plugin page |
 | `settings` | Settings |
-| `workshop` | The plugin workshop |
+| `workshop` | Plugin workshop |
 | `whats-new` | What's new |
-| `safe-mode` | The safe mode banner |
-
-If a plugin hides the way back, Ctrl+Shift+Alt+P restarts the app without plugins.
+| `safe-mode` | Safe mode banner |
 
 ### Replacing a region
 
-`host.ui.replace(region, { id, view })` draws `view` in place of the app's own part of a **Replace** region, for a region the manifest's `replaces` names (`invalid` otherwise). Registering it again replaces the view before; the disposer gives the region back. The view gets the props the table names, and `host.app` as every view does. Its element fills the region, where the app's own part would be: draw a card of your own (`var(--card)`, `var(--radius-card)`, `var(--card-shadow)`) if you want one.
+`host.ui.replace(region, { id, view })` draws `view` in place of the app's part of a **Replace** region named in manifest `replaces` (`invalid` otherwise). Re-registering replaces the previous view; the disposer restores the app's view. The element fills the region; draw your own card (`var(--card)`, `var(--radius-card)`, `var(--card-shadow)`) if needed.
 
-- **Page access.** A view draws only where the plugin has page access: `space.home` in a space where it has any, `folder.view` in a folder it can read, its `entries` what `host.pages.list` gives there, `space.sidebar` in a space it can read all of (not only some folders there, so nothing the person could find there goes missing), its `tree` what `host.pages.tree` gives, `page.reader` on a page it can read, and `search.results` where it can read every result it would be given, so none goes missing: with access to only some of the person's pages, a search finding others shows the app's own list. Elsewhere the app's own part shows. The rail needs none: `host.app.spaces.list()` gives the spaces it may show. `folder.view` and `space.sidebar` are drawn again when what they show changes, `page.reader` for another page or version, or when its text changes as it is read; `space.home` only for another space, and the rail never.
-- **Search results.** `search.results` replaces the list under the search box, once something is typed to look for. The box and the line under it stay the app's, and so does `>`, which lists commands: those are never replaced. Its view gets `{ query, results }`, what was typed and the app's own results for it, best first, at most 50, each `{ spaceId, pageId, title, draft }` as `host.pages.search` gives them. It is drawn again as they change, the view before staying until then. To rank your own, `host.pages.search(query)` searches the same pages, though more slowly, as it builds an index of its own each time. Open a result with `host.app.navigate({ kind: 'page', spaceId, pageId, version: draft ? 'draft' : undefined })`, which closes the dialog. Up, down and Enter in the box move through the app's own list only, so make your results links or buttons, which Tab reaches. Draw something for no results too, such as "No pages match": an empty element is a failed view.
-- **The page's text.** `page.reader` replaces the published version's text only: the page's card, banner, title, toolbar and properties stay the app's, and so does the draft view, which is the editor. Its view gets `{ page, markdown }`: the page handle, as the page's other places get it, and the text shown after the frontmatter, with what was changed while reading it (such as a ticked task). `host.app.renderMarkdown(element, markdown, { page: page.page })` draws it as the app would, so a view can draw it with something of its own around it.
-- **The sidebar and the rail.** Both are replaced at every size, in the phone's navigation drawer too, which closes as the plugin navigates. A tap in the drawer's rail that opens a space with `host.app.navigate` keeps it open on that space's sidebar instead, as the app's own rail does, so a page there can be picked; the app goes by where the person last tapped or pressed a key, counting a move within a second of a press in the rail, so open the space from that press's handler, not from a later timer or a script. `space.sidebar` is the page tree and its filter, in the sidebar's card: the space's name and menu (members, sharing, export) and New page above it, and an agent's activity below it, stay the app's. Draw links with `host.app.navigate`, and what is current with `host.app.location`.
-- **Failing.** A view that throws, or returns having drawn nothing in its element (or in an open shadow root it attached there), gives the region back to the app's own part, with a note naming the plugin and **Disable** above it, and Settings → Installed says so in a notice above its list and in the plugin's pane. Draw something at once, such as a box filled in later: an empty element is a failed view.
-- **Choosing.** If two enabled plugins replace a region, the first installed draws it: folder installs on the desktop, then library plugins, each in the order installed (Settings lists plugins by name, which doesn't change which draws). Each plugin's pane in Settings → Installed says, under **Takes over**, which plugin draws each region it replaces, with **Use the app's own**, and a button to use each other plugin replacing it. A notice above the Installed list names the one drawing a region two plugins replace. That choice is kept as the plugin's on/off is: per account for a library plugin, on this computer for a folder install.
-- **The way back.** Safe mode puts every region back to the app's own part, as it runs no plugins. A plugin drawing the rail hides everything on it: the spaces, Search, Shared, Trash, Agents, Settings, the account menu (What's new, Lock vault, Sign out, an update) and the offline note, so draw what your rail needs of them with `host.app`. The way back to Settings is then safe mode: Ctrl+Shift+Alt+P, `?safe-mode` in a browser's address, or **Open without plugins** on the unlock page. Its banner links to Settings → Installed.
+| Region | Required page access | Re-draws when |
+| --- | --- | --- |
+| `rail` | None (`host.app.spaces.list()` lists accessible spaces) | Never automatically |
+| `space.home` | Any access in that space | Active space changes |
+| `folder.view` | Read access to that folder | `entries` change |
+| `space.sidebar` | Read access to the **entire** space (not partial folders) | `tree` changes |
+| `page.reader` | Read access to that page | Page/version changes or text changes while reading |
+| `search.results` | Read access to **every** returned result | Results change (prior view stays until ready) |
 
+Outside granted access, the app's built-in view shows so unreadable items never silently disappear.
+
+<details>
+<summary>Region-specific behavior: `search.results`, `page.reader`, `space.sidebar`, and `rail`</summary>
+
+- **`search.results`:** replaces only the list once a query is typed; the search box, helper line, and `>` command list stay the app's. Props: `{ query, results }` (app's results, best first, max 50, each `{ spaceId, pageId, title, draft }`). You can re-rank with `host.pages.search(query)`, though it builds its own index per call and is slower. Open a result with `host.app.navigate({ kind: 'page', spaceId, pageId, version: draft ? 'draft' : undefined })` (closes the dialog). Arrow keys and Enter drive only the app's list, so render results as Tab-reachable links or buttons. Render an empty state (e.g. "No pages match"), since an empty element is treated as a failed view.
+- **`page.reader`:** replaces published body text only; the card, banner, title, toolbar, properties, and draft editor stay the app's. Props: `{ page, markdown }` (body after frontmatter, including live reader edits like ticked tasks). Use `host.app.renderMarkdown(element, markdown, { page: page.page })` to render the standard output and wrap it.
+- **`space.sidebar` and `rail`:** replaced at every size, including the phone navigation drawer (which closes on navigation). In the phone drawer's rail, calling `host.app.navigate` to a space within 1 second of a tap or keypress inside the rail keeps the drawer open on that space's sidebar; call it directly from the press handler, not a later timer or script. `space.sidebar` replaces only the page tree and filter inside the sidebar card; space name, space menu (members, sharing, export), New page above, and agent activity below stay the app's. Use `host.app.navigate` for links and `host.app.location` for active state.
+
+</details>
+
+<details>
+<summary>Failures, competing plugins, and safe-mode recovery</summary>
+
+- **Failure fallback:** throwing or returning with nothing drawn in the element (or in an open shadow root attached to it) restores the app's view with a note naming the plugin and **Disable**, plus notices in **Settings -> Installed** (top banner and plugin pane). Draw initial DOM synchronously (e.g. a placeholder box) before async work.
+- **Competing plugins:** if two enabled plugins replace a region, the first installed draws it (desktop folder installs before library plugins, in install order; alphabetical Settings ordering does not change priority). Each plugin's pane in **Settings -> Installed** shows **Takes over** with the active plugin, **Use the app's own**, and buttons for competing plugins; a top banner flags conflicts. The choice persists like enabled state (per account for library plugins, on this computer for folder installs).
+- **Safe mode & replacing `rail`:** replacing `rail` hides spaces, Search, Shared, Trash, Agents, Settings, the account menu (What's new, Lock vault, Sign out, updates), and the offline note, so recreate what your layout needs with `host.app`. Safe mode runs no plugins and restores all built-in regions: enter via `Ctrl+Shift+Alt+P`, `?safe-mode` in a browser URL, or **Open without plugins** on the unlock page (its banner links to **Settings -> Installed**).
+
+</details>
