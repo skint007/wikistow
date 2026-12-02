@@ -74,6 +74,7 @@ import {
   treeQuery,
 } from '../../../../../../data/queries';
 import { contentChanged } from '../../../../../../data/content-changed';
+import { useOpenPageFollows } from '../../../../../../data/tree-changes';
 import { useNotKept } from '../../../../../../data/connection';
 import { keepEveryPage, pageOpened } from '../../../../../../data/keeper';
 import { keptStore } from '../../../../../../data/kept-store';
@@ -110,7 +111,6 @@ import {
   applyChanges,
   madeIn,
   onlyTicked,
-  originOf,
   pageFlushing,
   readingRights,
   ShownBodies,
@@ -197,6 +197,8 @@ function PageView() {
       requested: search,
     });
   const draftOpening = shown?.found && shown.view === 'draft' ? `${pageId}:${opening}` : null;
+  // Loaded again as others change the page, which then shows what they did (#820).
+  useOpenPageFollows(ctx, spaceId, pageId, info, { editing: draftOpening !== null });
   const [draftOpened, setDraftOpened] = useState<string | null>(null);
   useEffect(() => {
     if (draftOpening === null) {
@@ -314,16 +316,17 @@ function PageView() {
       </PageCard>
     );
 
-  // The draft view stays mounted while its own saves move the draft head;
-  // a publication is shown per revision, but one that changes made while
-  // reading published goes on in the view they were made in
-  // (`originOf`), where the person is reading, scrolled and focused.
+  // The draft view stays mounted while its own saves move the draft head,
+  // and the latest publication's view while newer ones replace it, made by
+  // ticks here or by anyone (#820), so reading goes on where it was,
+  // scrolled and focused, with menus and comments open. An older version
+  // is shown per revision.
   const key =
     model.view === 'draft'
       ? `${pageId}:draft:${opening}`
       : model.older
         ? `${pageId}:rev:${model.revision}`
-        : `${pageId}:latest:${originOf(pageId, model.revision)}`;
+        : `${pageId}:latest`;
   return (
     <>
       <PageBody

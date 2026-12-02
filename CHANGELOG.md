@@ -10,7 +10,15 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - On Windows, install the desktop app with `winget install WikiStow.WikiStow`, and update it with `winget upgrade`.
 
+#### Fixes
+
+- A page someone else changes, such as a shopping list they tick, now shows the change within a few seconds for everyone who has it open, without leaving the page. You stay where you were reading, and what you ticked yourself stays ticked. With the draft open, you're told someone else saved a newer version.
+
 ### Changes
+
+#### App
+
+- The open page loads its info again when its space's tree lists it with other heads or permissions, or no longer lists it, and the latest publication's view stays mounted as newer versions replace it, made here or by anyone. The draft view follows the heads only, so a page moved to the trash or access taken away doesn't close an editor with unsaved text. (#820)
 
 #### Releases and packaging
 

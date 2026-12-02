@@ -28,7 +28,6 @@ import {
   inTurn,
   leftOut,
   leftOutcome,
-  notePublished,
   readingNotices,
   ReadingQueue,
   showing,
@@ -188,8 +187,6 @@ export function useReadingQueue(
         });
         published = written.revisionId;
         ownPublished.set(publishedHead, written.revisionId);
-        // Before the page loads again, so the view reading it stays (`originOf`).
-        notePublished(pageId, written.revisionId, publishedHead);
         return written.revisionId;
       },
       publicLink: async () =>
