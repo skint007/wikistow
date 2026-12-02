@@ -225,6 +225,34 @@ describe('the place being read', () => {
     expect(shopMilk.getBoundingClientRect().top).toBeLessThan(at + 40);
   });
 
+  for (const [change, newer] of [
+    ['added', [...paragraphs(1, 40), 'New.', ...paragraphs(41, 20)]],
+    ['taken away', [...paragraphs(1, 39), ...paragraphs(41, 20)]],
+  ] as const)
+    it(`stays on what was read when a block just above it is ${change}`, async () => {
+      const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 41.');
+      newer.forEach((text, at) => {
+        const paragraph = body.children[at];
+        if (!paragraph)
+          body.insertAdjacentHTML('beforeend', `<p style="margin: 0; height: 40px">${text}</p>`);
+        else if (paragraph.textContent !== text) paragraph.firstChild!.nodeValue = text;
+      });
+      for (const extra of [...body.children].slice(newer.length)) extra.remove();
+      await frame();
+      expect(atTop(scroller, body)).toBe('Paragraph 41.');
+    });
+
+  it('puts back a block that kept its node but moved in the page, where the browser doesn’t', async () => {
+    const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 41.');
+    scroller.style.overflowAnchor = 'none';
+    body.children[2]!.insertAdjacentHTML(
+      'afterend',
+      '<h3 style="margin: 0; height: 80px">New</h3>',
+    );
+    await frame();
+    expect(atTop(scroller, body)).toBe('Paragraph 41.');
+  });
+
   it('leaves a jump to a heading where it went, though links in the body are drawn afresh', async () => {
     const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 11.');
     (body.children[44] as HTMLElement).scrollIntoView();

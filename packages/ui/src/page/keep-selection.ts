@@ -91,10 +91,10 @@ export function useSelectionKept(root: Element | null) {
  * table's row rather than the list or table, with the text of the blocks
  * around it. Once the body changes so that the block holds other text, it
  * scrolls so the block with that text among mostly the same blocks around
- * it, the one needing the least scroll, is that far again. A change that
- * leaves the block as it was, as links drawn afresh with a jump to a
- * heading, or a list above it growing in nodes of its own, leaves the
- * scroll alone. At the very top, nothing is kept: what is added there shows.
+ * it, the one needing the least scroll, is that far again. Where the
+ * block still holds its text, it is put back only if it moved in the page:
+ * a jump to a heading, which draws links afresh, scrolls without moving
+ * it. At the very top, nothing is kept: what is added there shows.
  */
 export function keepPlace(root: Element, card: Element): () => void {
   let place: {
@@ -103,6 +103,7 @@ export function keepPlace(root: Element, card: Element): () => void {
     index: number;
     around: (string | null)[];
     from: number;
+    at: number;
   } | null = null;
   // The blocks a place is kept by: the body's own, and the items and rows
   // in them, as a long list or table is one block, which a newer version
@@ -129,42 +130,57 @@ export function keepPlace(root: Element, card: Element): () => void {
     const list = blocks();
     if (block) {
       const index = list.indexOf(block);
+      const from = block.getBoundingClientRect().top - top;
       place = {
         block,
         text: block.textContent ?? '',
         index,
         around: aroundOf(list, index),
-        from: block.getBoundingClientRect().top - top,
+        from,
+        at: from + scroller.scrollTop,
       };
     }
   };
   const restore = () => {
-    // Still there with its text, as when React kept its node: the browser
-    // keeps it in place, if anything moved, and so it is left.
-    if (place && !(place.block.isConnected && place.block.textContent === place.text)) {
-      const list = blocks();
+    if (place) {
       const scroller = scrolling();
       const top = topOf(scroller);
-      // The same text among the same blocks around it, most of them: not the
-      // same words in another section, as a heading or a task two share.
-      let best: { score: number; shift: number } | null = null;
-      list.forEach((block, index) => {
-        if (!place || block.textContent !== place.text) return;
-        const around = aroundOf(list, index);
-        const score = around.filter(
-          (text, at) => text !== null && text === place?.around[at],
-        ).length;
-        const shift = block.getBoundingClientRect().top - top - place.from;
-        if (
-          score * 3 >= place.around.filter((text) => text !== null).length * 2 &&
-          (!best ||
-            score > best.score ||
-            (score === best.score && Math.abs(shift) < Math.abs(best.shift)))
-        )
-          best = { score, shift };
-      });
-      const found = best as { score: number; shift: number } | null;
-      if (found && Math.abs(found.shift) >= 1) scroller.scrollTop += found.shift;
+      let shift = 0;
+      if (place.block.isConnected && place.block.textContent === place.text) {
+        // Still there with its text, as when React kept its node: put back
+        // only if it moved in the page, not as the page scrolled, as a jump
+        // to a heading scrolls it, and not if the browser's own scroll
+        // anchoring already has, which Safari's doesn't do.
+        const from = place.block.getBoundingClientRect().top - top;
+        if (Math.abs(from + scroller.scrollTop - place.at) >= 1) shift = from - place.from;
+      } else {
+        // The same text among mostly the same blocks around it, give or take
+        // one added or taken away beside it: not the same words in another
+        // section, as a heading or a task two share. The one needing the
+        // least scroll, of those most alike.
+        const list = blocks();
+        const wanted = place.around.filter((text): text is string => text !== null);
+        let best: { score: number; shift: number } | null = null;
+        list.forEach((block, index) => {
+          if (!place || block.textContent !== place.text) return;
+          const near = nearOf(list, index);
+          const score = wanted.filter((text) => {
+            const at = near.indexOf(text);
+            if (at >= 0) near.splice(at, 1);
+            return at >= 0;
+          }).length;
+          const by = block.getBoundingClientRect().top - top - place.from;
+          if (
+            score * 3 >= wanted.length * 2 &&
+            (!best ||
+              score > best.score ||
+              (score === best.score && Math.abs(by) < Math.abs(best.shift)))
+          )
+            best = { score, shift: by };
+        });
+        shift = (best as { shift: number } | null)?.shift ?? 0;
+      }
+      if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
     }
     note();
   };
@@ -198,12 +214,35 @@ export function keepPlace(root: Element, card: Element): () => void {
 /** How many blocks either side of the one kept are noted, to tell it from another of the same text. */
 const AROUND_BLOCKS = 3;
 
-/** The text of the blocks either side of `list[index]`, nearest first, null past either end. */
+/** The start of the text of the blocks either side of `list[index]`, null past either end. */
 function aroundOf(list: readonly Element[], index: number): (string | null)[] {
   const around: (string | null)[] = [];
-  for (let step = 1; step <= AROUND_BLOCKS; step++)
-    around.push(list[index - step]?.textContent ?? null, list[index + step]?.textContent ?? null);
+  for (let step = 1; step <= AROUND_BLOCKS; step++) {
+    const before = list[index - step];
+    const after = list[index + step];
+    around.push(before ? textStart(before) : null, after ? textStart(after) : null);
+  }
   return around;
+}
+
+/** The start of the text of the blocks near `list[index]`, one further each side than `aroundOf`. */
+function nearOf(list: readonly Element[], index: number): string[] {
+  const near: string[] = [];
+  for (let step = 1; step <= AROUND_BLOCKS + 1; step++)
+    for (const block of [list[index - step], list[index + step]])
+      if (block) near.push(textStart(block));
+  return near;
+}
+
+/** How much of a block's text tells it from others, read without reading a whole table's. */
+const TEXT_START = 200;
+
+function textStart(element: Element): string {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let text = '';
+  for (let node = walker.nextNode(); node && text.length < TEXT_START; node = walker.nextNode())
+    text += node.nodeValue ?? '';
+  return text.slice(0, TEXT_START);
 }
 
 /**
