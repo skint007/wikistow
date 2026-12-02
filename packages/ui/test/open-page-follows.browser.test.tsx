@@ -1,4 +1,5 @@
 import type { ClientContext, PageId, SpaceId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -48,13 +49,14 @@ async function open({
 }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let now = info;
-  let failing = false;
+  let failing: Error | null = null;
+  let role = 'editor';
   // A load waits while held, as one still running does.
   let gate: Promise<void> | null = null;
   const load = vi.fn(async () => {
-    const answer = { permissionVersion: now.permissionVersion, heads: now };
+    const answer = { permissionVersion: now.permissionVersion, heads: now, role };
     await gate;
-    if (failing) throw new Error('The server failed');
+    if (failing) throw failing;
     return answer;
   });
   server.load = load;
@@ -105,8 +107,11 @@ async function open({
       await settle();
     },
     settle,
-    fail: (fails: boolean) => {
-      failing = fails;
+    fail: (error: Error | null) => {
+      failing = error;
+    },
+    becomes: (as: string) => {
+      role = as;
     },
     shown: () => client.getQueryData(pageQuery(ctx, pageId).queryKey),
     error: () => client.getQueryState(pageQuery(ctx, pageId).queryKey)?.error ?? null,
@@ -149,16 +154,34 @@ describe('the open page', () => {
     expect(page.loads()).toBe(1);
     await page.change(V2);
     expect(page.loads()).toBe(2);
-    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V2 });
+    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
   });
 
   it('in the draft view, keeps what it shows when a load fails', async () => {
     const page = await open({ following: 'draft', info: V1, listed: V1 });
-    page.fail(true);
+    page.fail(new Error('The server failed'));
     await page.change(V2);
     expect(page.loads()).toBeGreaterThan(1);
-    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V1 });
+    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V1, role: 'editor' });
     expect(page.error()).toBeNull();
+  });
+
+  it('in the draft view, keeps what it shows over a load that would end editing', async () => {
+    const page = await open({ following: 'draft', info: V1, listed: V1 });
+    page.becomes('reader');
+    await page.change({ ...V1, draftHead: null, draftChanges: false });
+    expect(page.loads()).toBeGreaterThan(1);
+    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V1, role: 'editor' });
+  });
+
+  it('while read, shows a failed load only where the page is gone', async () => {
+    const page = await open({ info: V1, listed: V1 });
+    page.fail(new Error('The server failed'));
+    await page.change(V2);
+    expect(page.error()).toBeNull();
+    page.fail(new ApiError(404, 'not-found', 'Not found'));
+    await page.change(null);
+    expect(page.error()).toBeInstanceOf(ApiError);
   });
 
   it('doesn’t follow where it was told not to, as a draft opened for want of a publication', async () => {

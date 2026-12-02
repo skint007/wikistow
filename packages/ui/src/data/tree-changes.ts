@@ -1,4 +1,5 @@
 import { watchTreeChanges, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { PLAIN } from '../vault/store';
@@ -102,19 +103,22 @@ export type Following = 'reading' | 'draft' | null;
  * The open page `pageId` follows its space's tree, which loads again as
  * the space changes (`useTreeChanges`): where the tree lists it with other
  * heads or permissions than its info (`info`) has, or no longer lists it,
- * what opening it says is loaded again (#820). The reading view then shows
- * the newer version where the person is reading, and a page they can no
- * longer open says so, as opening it now would. A flush of the person's
- * own ticks settles first, as it loads the page again itself, and between
- * its save and its publish the page would show unpublished changes.
+ * or the space is no longer theirs to list, what opening it says is loaded
+ * again (#820). The reading view then shows the newer version where the
+ * person is reading, and a page they can no longer open says so, as
+ * opening it now would. A load that fails otherwise, as a server error,
+ * shows nothing, so the page isn't swapped for an error that a retry would
+ * take back. A flush of the person's own ticks settles first, as it loads
+ * the page again itself, and between its save and its publish the page
+ * would show unpublished changes.
  *
  * The draft view (`draft`) follows the heads only, so it hears that someone
- * else saved, and its loads that fail show nothing: an editor replaced by
- * an error, a page moved to the trash or access taken away would take what
- * is typed with it. A draft opened only as the page has no publication
- * yet doesn't follow (null), as the page's first publication would turn it
- * to the reading view. Offline the tree is what's kept, which says nothing
- * new of the page.
+ * else saved, and keeps only what still lets the person edit: an editor
+ * replaced by an error or the reading view, as a page moved to the trash
+ * or access taken away would make it, would take what is typed with it.
+ * A draft opened only as the page has no publication yet doesn't follow
+ * (null), as the page's first publication would turn it to the reading
+ * view. Offline the tree is what's kept, which says nothing new of the page.
  */
 export function useOpenPageFollows(
   ctx: ClientContext,
@@ -125,9 +129,9 @@ export function useOpenPageFollows(
 ) {
   const queryClient = useQueryClient();
   const offline = useOffline();
-  const { data: tree } = useQuery(treeQuery(ctx, spaceId));
+  const tree = useQuery(treeQuery(ctx, spaceId));
   const editing = following === 'draft';
-  const listedAs = tree ? listing(tree.pages, pageId, editing) : null;
+  const listedAs = listing(tree, pageId, editing);
   const shownAs = info ? said(info, editing) : null;
   const behind =
     following !== null && !offline && listedAs !== null && shownAs !== null && listedAs !== shownAs;
@@ -136,24 +140,32 @@ export function useOpenPageFollows(
     let live = true;
     const { queryKey } = pageQuery(ctx, pageId);
     const stillBehind = () => {
-      const now = queryClient.getQueryData(treeQuery(ctx, spaceId).queryKey);
+      const now = queryClient.getQueryState(treeQuery(ctx, spaceId).queryKey);
       const loaded = queryClient.getQueryData(queryKey);
       if (!live || !now || !loaded) return false;
-      const listed = listing(now.pages, pageId, editing);
+      const listed = listing(now, pageId, editing);
       return listed !== null && listed !== said(loaded, editing);
     };
-    const load = editing
-      ? async () => {
-          // Kept only if nothing loaded it meanwhile, which may be newer.
-          const before = queryClient.getQueryState(queryKey)?.dataUpdatedAt;
-          const loaded = await loadPageInfo(ctx, pageId).catch(() => null);
-          if (loaded && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before)
-            queryClient.setQueryData(queryKey, loaded);
-        }
-      : // A load already running is waited for, as one this person's own save started is.
-        () => queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    const load = async () => {
+      // Kept only if nothing loaded it meanwhile, which may be newer.
+      const before = queryClient.getQueryState(queryKey)?.dataUpdatedAt;
+      let loaded: Awaited<ReturnType<typeof loadPageInfo>>;
+      try {
+        loaded = await loadPageInfo(ctx, pageId);
+      } catch (error) {
+        // Gone, or no longer theirs: the page says so, as opening it would.
+        if (!editing && gone(error)) await queryClient.invalidateQueries({ queryKey });
+        return;
+      }
+      if (editing && loaded.role === 'reader') return;
+      if (live && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before)
+        queryClient.setQueryData(queryKey, loaded);
+    };
     void (async () => {
       if (!editing) await pageFlushing(pageId)?.catch(() => {});
+      // A load already running, as one this person's own save starts, may be all it takes.
+      if (queryClient.isFetching({ queryKey }) > 0)
+        await queryClient.refetchQueries({ queryKey }, { cancelRefetch: false });
       if (!stillBehind()) return;
       await load();
       // It may have started before the change: then once more.
@@ -165,13 +177,29 @@ export function useOpenPageFollows(
   }, [behind, listedAs, shownAs, queryClient, ctx, spaceId, pageId, editing]);
 }
 
-/** What the tree says of the page, as `said` puts it; null where the draft view doesn't follow it. */
+/** A refusal that says the page or space isn't there for this person. */
+const gone = (error: unknown) =>
+  error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
+
+/**
+ * What the tree says of the page, as `said` puts it: `unlisted` where it
+ * doesn't list it, or the space is no longer this person's to list (whose
+ * tree keeps what it had); null while it's unknown, and where the draft
+ * view doesn't follow it.
+ */
 function listing(
-  pages: readonly ({ id: string } & Followed['heads'] & { permissionVersion: number })[],
+  tree: {
+    data?:
+      | { pages: readonly ({ id: string } & Followed['heads'] & { permissionVersion: number })[] }
+      | undefined;
+    error: unknown;
+  },
   pageId: PageId,
   editing: boolean,
 ): string | null {
-  const listed = pages.find((entry) => entry.id === pageId);
+  if (gone(tree.error)) return editing ? null : 'unlisted';
+  if (!tree.data) return null;
+  const listed = tree.data.pages.find((entry) => entry.id === pageId);
   if (listed) return said({ permissionVersion: listed.permissionVersion, heads: listed }, editing);
   return editing ? null : 'unlisted';
 }

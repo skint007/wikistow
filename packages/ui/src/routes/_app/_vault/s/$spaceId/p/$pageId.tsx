@@ -96,6 +96,7 @@ import { Markdown } from '../../../../../../page/markdown';
 import { DeletePageDialog } from '../../../../../../page/delete-dialog';
 import { MoveDialog } from '../../../../../../page/move-dialog';
 import { readWikilinks } from '../../../../../../page/page-reader';
+import { useSelectionKept } from '../../../../../../page/keep-selection';
 import {
   PublicLinkDialog,
   PublishWithLinkDialog,
@@ -755,6 +756,8 @@ function PageBody({
   usePassages(passages, model.view === 'published' ? shownBody : card, {
     underlined: model.view === 'published',
   });
+  // What's selected stays so as newer versions are drawn in place (#820).
+  useSelectionKept(model.view === 'published' ? shownBody : null);
   // Readers comment while the page is published; in the draft view, its
   // editors, once no change of the page waits on this device, as the draft
   // a quote names must hold its text.

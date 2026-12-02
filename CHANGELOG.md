@@ -18,7 +18,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- The open page loads its info again when its space's tree lists it with other heads or permissions, or no longer lists it, and the latest publication's view stays mounted as newer versions replace it, made here or by anyone. It waits for a flush of the person's own ticks to settle first. The draft view follows the heads only, and a load there that fails shows nothing, so a page moved to the trash, access taken away or a server error doesn't close an editor with unsaved text; a draft opened only because the page has no publication yet doesn't follow, as its first publication would turn it to the reading view. Comments and ticks made while a newer version opens name the version on screen. (#820)
+- The open page loads its info again when its space's tree lists it with other heads or permissions, or no longer lists it, after a flush of the person's own ticks settles (`useOpenPageFollows`). A load that fails shows nothing unless the page is gone or no longer theirs, which says so as opening it would. The latest publication's view stays mounted as newer versions replace it, with what's selected kept, and comments and ticks name the version on screen while a newer one opens. The draft view follows the heads only, keeping a load only while the person can still edit, so access taken away, a page moved to the trash or a server error doesn't close an editor with unsaved text; a draft opened only because the page has no publication yet doesn't follow, as its first publication would turn it to the reading view. (#820)
 
 #### Releases and packaging
 

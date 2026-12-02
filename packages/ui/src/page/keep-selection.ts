@@ -1,0 +1,63 @@
+import { findQuote, type QuoteText } from '@wikistow/client';
+import { useEffect } from 'react';
+import { offsetsOf, rangeOf, readOwnText, selectedIn } from '../comments/passages';
+
+/** How much of the text around a selection is kept to find it again by. */
+const AROUND = 64;
+
+/**
+ * Keep what is selected in the reader's body (`root`) selected as a newer
+ * version is drawn in place (#820). React Markdown keys blocks by their
+ * place, so a block added above the selection reuses its nodes for other
+ * text, and the browser drops or moves the selection. What is selected is
+ * noted as the page's own text (`readOwnText`), with the text around it,
+ * and once the body changes it is selected again where the page still has
+ * it, unless the person pressed since, which may be what ended it.
+ */
+export function keepSelection(root: Element): () => void {
+  let kept: QuoteText | null = null;
+  const selected = (): { quote: QuoteText } | null => {
+    const range = selectedIn(root);
+    if (!range) return null;
+    const own = readOwnText(root);
+    const at = offsetsOf(own, range);
+    if (!at || at.to <= at.from) return null;
+    return {
+      quote: {
+        exact: own.text.slice(at.from, at.to),
+        prefix: own.text.slice(Math.max(0, at.from - AROUND), at.from),
+        suffix: own.text.slice(at.to, at.to + AROUND),
+      },
+    };
+  };
+  const note = () => {
+    kept = selected()?.quote ?? null;
+  };
+  const forget = () => {
+    kept = null;
+  };
+  const changed = () => {
+    if (!kept || selected()?.quote.exact === kept.exact) return;
+    const own = readOwnText(root);
+    const match = findQuote(own.text, kept);
+    const range = match && rangeOf(own, match.from, match.to);
+    if (!range) return;
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+  const observer = new MutationObserver(changed);
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  document.addEventListener('selectionchange', note);
+  document.addEventListener('pointerdown', forget, true);
+  return () => {
+    observer.disconnect();
+    document.removeEventListener('selectionchange', note);
+    document.removeEventListener('pointerdown', forget, true);
+  };
+}
+
+/** `keepSelection` in `root` while it shows, none while it's null. */
+export function useSelectionKept(root: Element | null) {
+  useEffect(() => (root ? keepSelection(root) : undefined), [root]);
+}
