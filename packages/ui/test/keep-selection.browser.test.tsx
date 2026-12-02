@@ -174,6 +174,57 @@ describe('the place being read', () => {
     expect(scroller.scrollTop).toBe(before);
   });
 
+  it('stays on what was read when blocks are added above it and taken away below', async () => {
+    const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 41.');
+    const newer = [...paragraphs(1, 5).map((text) => `New ${text}`), ...paragraphs(1, 55)];
+    newer.forEach((text, at) => {
+      if (body.children[at]!.textContent !== text) body.children[at]!.firstChild!.nodeValue = text;
+    });
+    await frame();
+    expect(atTop(scroller, body)).toBe('Paragraph 41.');
+  });
+
+  it('stays where it is when its heading is renamed and blocks are added at the end', async () => {
+    const texts = [...paragraphs(1, 30), 'Notes', 'One.', 'Two.', 'Notes', ...paragraphs(31, 30)];
+    const { scroller, body } = await card(texts, 'Notes');
+    const before = scroller.scrollTop;
+    body.children[30]!.firstChild!.nodeValue = 'Renamed';
+    body.insertAdjacentHTML(
+      'beforeend',
+      '<p style="margin: 0; height: 40px">End.</p><p style="margin: 0; height: 40px">More.</p>',
+    );
+    await frame();
+    expect(scroller.scrollTop).toBe(before);
+  });
+
+  it('stays on the item read when a list above it grows, though it shares the item’s text', async () => {
+    const scroller = document.createElement('div');
+    scroller.style.cssText = 'height: 200px; overflow-y: auto';
+    const root = document.createElement('div');
+    const li = (text: string) => `<li style="height: 40px">${text}</li>`;
+    const filler = paragraphs(1, 20).map(
+      (text) => `<p style="margin: 0; height: 40px">${text}</p>`,
+    );
+    root.innerHTML = `<div class="page-body"><h2>Market</h2><ul>${li('Apples')}${li('Milk')}</ul>${filler.join('')}<h2>Shop</h2><ul>${li('Bread')}${li('Milk')}${li('Eggs')}</ul>${filler.join('')}</div>`;
+    scroller.append(root);
+    document.body.append(scroller);
+    const shopMilk = root.querySelectorAll('ul')[1]!.children[1] as HTMLElement;
+    scroller.scrollTop = shopMilk.offsetTop - scroller.offsetTop + 10;
+    await frame();
+    stops.push(keepPlace(root, scroller));
+    await frame();
+    const market = root.querySelector('ul')!;
+    ['Pears', 'Plums', 'Apples', 'Milk'].forEach((text, at) => {
+      const item = market.children[at];
+      if (!item) market.insertAdjacentHTML('beforeend', li(text));
+      else if (item.textContent !== text) item.firstChild!.nodeValue = text;
+    });
+    await frame();
+    const at = scroller.getBoundingClientRect().top;
+    expect(shopMilk.getBoundingClientRect().bottom).toBeGreaterThan(at);
+    expect(shopMilk.getBoundingClientRect().top).toBeLessThan(at + 40);
+  });
+
   it('leaves a jump to a heading where it went, though links in the body are drawn afresh', async () => {
     const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 11.');
     (body.children[44] as HTMLElement).scrollIntoView();

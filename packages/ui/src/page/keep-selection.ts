@@ -88,14 +88,22 @@ export function useSelectionKept(root: Element | null) {
  * with text is noted, by its text, its place among the blocks and how far
  * it is from the top of what scrolls: the page's card, or on a narrow
  * window, where the card doesn't scroll, the window; a list's item or a
- * table's row rather than the list or table. Once the body changes
- * so that other text is in that block's place, it scrolls so the same text,
- * nearest where it was, is that far again. A change that leaves the block
- * as it was, as links drawn afresh with a jump to a heading, leaves the
+ * table's row rather than the list or table, with the text of the blocks
+ * around it. Once the body changes so that the block holds other text, it
+ * scrolls so the block with that text among mostly the same blocks around
+ * it, the one needing the least scroll, is that far again. A change that
+ * leaves the block as it was, as links drawn afresh with a jump to a
+ * heading, or a list above it growing in nodes of its own, leaves the
  * scroll alone. At the very top, nothing is kept: what is added there shows.
  */
 export function keepPlace(root: Element, card: Element): () => void {
-  let place: { text: string; index: number; count: number; from: number } | null = null;
+  let place: {
+    block: Element;
+    text: string;
+    index: number;
+    around: (string | null)[];
+    from: number;
+  } | null = null;
   // The blocks a place is kept by: the body's own, and the items and rows
   // in them, as a long list or table is one block, which a newer version
   // changes when it adds an item anywhere in it.
@@ -119,33 +127,44 @@ export function keepPlace(root: Element, card: Element): () => void {
       : undefined;
     block = inner ?? block;
     const list = blocks();
-    if (block)
+    if (block) {
+      const index = list.indexOf(block);
       place = {
+        block,
         text: block.textContent ?? '',
-        index: list.indexOf(block),
-        count: list.length,
+        index,
+        around: aroundOf(list, index),
         from: block.getBoundingClientRect().top - top,
       };
+    }
   };
   const restore = () => {
-    const list = blocks();
-    // Only as far as blocks were added or taken away: a block reused for
-    // other text, with as many blocks as before, was changed, and the same
-    // text further off, as a heading two sections share, is another.
-    const reach = place ? Math.abs(list.length - place.count) : 0;
-    if (place && reach > 0 && list[place.index]?.textContent !== place.text) {
-      let found = -1;
-      for (let index = place.index - reach; index <= place.index + reach; index++) {
-        if (list[index]?.textContent !== place.text) continue;
-        if (found < 0 || Math.abs(index - place.index) < Math.abs(found - place.index))
-          found = index;
-      }
-      const block = list[found];
-      if (block) {
-        const scroller = scrolling();
-        const shift = block.getBoundingClientRect().top - topOf(scroller) - place.from;
-        if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
-      }
+    // Still there with its text, as when React kept its node: the browser
+    // keeps it in place, if anything moved, and so it is left.
+    if (place && !(place.block.isConnected && place.block.textContent === place.text)) {
+      const list = blocks();
+      const scroller = scrolling();
+      const top = topOf(scroller);
+      // The same text among the same blocks around it, most of them: not the
+      // same words in another section, as a heading or a task two share.
+      let best: { score: number; shift: number } | null = null;
+      list.forEach((block, index) => {
+        if (!place || block.textContent !== place.text) return;
+        const around = aroundOf(list, index);
+        const score = around.filter(
+          (text, at) => text !== null && text === place?.around[at],
+        ).length;
+        const shift = block.getBoundingClientRect().top - top - place.from;
+        if (
+          score * 3 >= place.around.filter((text) => text !== null).length * 2 &&
+          (!best ||
+            score > best.score ||
+            (score === best.score && Math.abs(shift) < Math.abs(best.shift)))
+        )
+          best = { score, shift };
+      });
+      const found = best as { score: number; shift: number } | null;
+      if (found && Math.abs(found.shift) >= 1) scroller.scrollTop += found.shift;
     }
     note();
   };
@@ -174,6 +193,17 @@ export function keepPlace(root: Element, card: Element): () => void {
     card.removeEventListener('scroll', scrolled);
     window.removeEventListener('scroll', scrolled);
   };
+}
+
+/** How many blocks either side of the one kept are noted, to tell it from another of the same text. */
+const AROUND_BLOCKS = 3;
+
+/** The text of the blocks either side of `list[index]`, nearest first, null past either end. */
+function aroundOf(list: readonly Element[], index: number): (string | null)[] {
+  const around: (string | null)[] = [];
+  for (let step = 1; step <= AROUND_BLOCKS; step++)
+    around.push(list[index - step]?.textContent ?? null, list[index + step]?.textContent ?? null);
+  return around;
 }
 
 /**
