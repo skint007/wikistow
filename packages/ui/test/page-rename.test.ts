@@ -230,6 +230,13 @@ describe('what a rename may publish', () => {
     expect(onlyTitleDiffers(draft, { ...live, title: 'Stews' })).toBe(true);
   });
 
+  it('passes one whose writer gave its keys in another order, as a live session’s document does', () => {
+    const { format, title, markdown, attachments, extensions } = draft;
+    const reordered = { format, title: 'Stews', markdown, attachments, extensions };
+    expect(Object.keys(reordered)).not.toEqual(Object.keys(draft));
+    expect(onlyTitleDiffers(draft, reordered)).toBe(true);
+  });
+
   it('refuses one with other text, or another file', () => {
     expect(onlyTitleDiffers(draft, { ...draft, title: 'Stews', markdown: 'Leeks.' })).toBe(false);
     const file = { id: 'a1', name: 'leek.png' } as unknown as (typeof draft.attachments)[number];

@@ -195,21 +195,27 @@ async function rename(
   const onDevice = () =>
     inTurn(page.pageId, () => renameOnDevice(ctx, queryClient, page, title, known));
   if (!connection.get().online) return onDevice();
-  // A change of the page waiting here since the menu opened goes first, never under this.
   const queue = ctx.keptContent?.queue;
-  if (queue && (await queue.waiting(page.pageId)).length > 0) throw new Error(SENDS_FIRST);
   let wrote = false;
   let renamed: Renamed;
   try {
-    renamed = await inTurn(page.pageId, () =>
-      renamePage(
+    renamed = await inTurn(page.pageId, async () => {
+      // A change of the page waiting here since the menu opened goes first, never under this.
+      if (queue && (await queue.waiting(page.pageId)).length > 0) throw new Error(SENDS_FIRST);
+      return renamePage(
         onlineOperations(ctx, queryClient, page, () => (wrote = true)),
         title,
-      ),
-    );
+      );
+    });
   } catch (error) {
-    if (!noAnswer(error) || wrote) throw error;
-    return onDevice();
+    if (noAnswer(error) && !wrote) return onDevice();
+    // Refused as someone kept saving: nothing of it landed (`renamePage`).
+    if (!wrote || (error instanceof ApiError && error.code === 'stale-head')) throw error;
+    // Its save may have landed: the page loads again, and the person hears where the title is.
+    await contentChanged(queryClient, ctx, page);
+    throw new Error(
+      `The new title may be in the draft, but it wasn’t published. ${errorMessage(error)}`,
+    );
   }
   if (renamed.outcome !== 'unchanged') await contentChanged(queryClient, ctx, page);
   return renamed;

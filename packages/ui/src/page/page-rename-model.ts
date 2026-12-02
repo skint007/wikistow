@@ -176,9 +176,22 @@ export function onlyTitleDiffers(before: PagePayload, after: PagePayload): boole
   const plain = (payload: PagePayload) => {
     const kept = withoutLinkTable(withoutLiveState(withoutChange(payload)));
     const attachments = [...kept.attachments].sort((a, b) => (a.id < b.id ? -1 : 1));
-    return JSON.stringify({ ...kept, title: '', attachments });
+    return inKeyOrder({ ...kept, title: '', attachments });
   };
   return plain(before) === plain(after);
+}
+
+/**
+ * `value` as JSON with every object's keys sorted: a payload keeps the order
+ * its writer gave them, which a live session's document and a save outside
+ * one give differently.
+ */
+function inKeyOrder(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
 }
 
 /**
