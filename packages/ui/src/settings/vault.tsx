@@ -1,5 +1,6 @@
 import { changeVaultPassphrase, type ClientContext, type UnlockedVault } from '@wikistow/client';
-import { ApiError, noAnswer } from '@wikistow/client/api';
+import { ApiError, outcomeUnknown, type ApiClient } from '@wikistow/client/api';
+import { vaultRoutes } from '@wikistow/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { submitData } from '@/components/form/submit';
 import { FormMessage } from '@/components/layout/auth-card';
@@ -139,9 +140,18 @@ function PassphraseForm() {
   async function send(form: FormData, unlocked: UnlockedVault, ctx: ClientContext) {
     const passphrase = await readPassphrase(form);
     if ('error' in passphrase) throw new Refused(passphrase.error);
+    // Whether the change itself went out, rather than only the read before it.
+    let sent = false;
+    const tracked: ApiClient = {
+      ...api,
+      call: ((route, input) => {
+        if ((route as unknown) === vaultRoutes.replaceVault) sent = true;
+        return api.call(route, input as never);
+      }) as ApiClient['call'],
+    };
     const changed = await withReauth(() =>
       changeVaultPassphrase({
-        api,
+        api: tracked,
         crypto: workerVaultCrypto,
         vault: unlocked,
         passphrase: passphrase.value,
@@ -149,7 +159,10 @@ function PassphraseForm() {
     ).catch(async (caught: unknown) => {
       // The server may have changed it and lost only its answer: a copy
       // remembered here would no longer open, so it goes as after a change.
-      if (!noAnswer(caught)) throw caught;
+      // Offline, an unlock takes the wrapper kept here, which is the old one,
+      // so locking to find out could lock the person out: sending it again
+      // once back online is safe, whichever way it went.
+      if (!sent || !outcomeUnknown(caught)) throw caught;
       const forgot =
         !desktop &&
         remembered &&
@@ -158,7 +171,7 @@ function PassphraseForm() {
           () => false,
         ));
       throw new Refused(
-        `The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Lock your vault and unlock it: if the new one opens it, it changed.${forgot ? ' This browser no longer remembers your unlock.' : ''}`,
+        `The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Keep your vault open, and once you’re back online, change it again.${forgot ? ' This browser no longer remembers your unlock.' : ''}`,
       );
     });
     // From here the passphrase is changed, whatever this device manages next.

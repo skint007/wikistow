@@ -124,7 +124,7 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
   return (
     <AuthCard
       title="Choose a new passphrase"
-      description="Not your account password: it’s asked for to make sure the two differ. Your recovery key still works too."
+      description="Not your account password: it’s asked for to make sure the two differ. Your recovery key still works too. Saving it signs you out on your other devices."
     >
       <form onSubmit={submitData(submit)} className="grid gap-4">
         <PassphraseFields />
