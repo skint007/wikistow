@@ -132,9 +132,17 @@ class TableView implements NodeView {
 
   #node: Node;
 
-  constructor(node: Node, view: EditorView, decorations: readonly Decoration[]) {
+  readonly #getPos: () => number | undefined;
+
+  constructor(
+    node: Node,
+    view: EditorView,
+    getPos: () => number | undefined,
+    decorations: readonly Decoration[],
+  ) {
     this.#node = node;
     this.#view = view;
+    this.#getPos = getPos;
     this.dom.className = 'table-block';
     this.#bar.contentEditable = 'false';
     this.#bar.className = 'table-bar-place';
@@ -159,7 +167,9 @@ class TableView implements NodeView {
     this.dom.classList.toggle('current-table', current);
     if (!current && !this.#root) return;
     this.#root ??= createRoot(this.#bar);
-    this.#root.render(<TableBar view={this.#view} table={this.#node} onHold={this.#hold} />);
+    this.#root.render(
+      <TableBar view={this.#view} table={this.#node} at={this.#getPos} onHold={this.#hold} />,
+    );
   }
 
   update(node: Node, decorations: readonly Decoration[]) {
@@ -185,7 +195,7 @@ class TableView implements NodeView {
 
 export const tableView = $view(
   tableSchema.node,
-  () => (node, view, _getPos, decorations) => new TableView(node, view, decorations),
+  () => (node, view, getPos, decorations) => new TableView(node, view, getPos, decorations),
 );
 
 /** The plugin block a code block is drawn as: a running plugin claims it, in an editor someone sees. */

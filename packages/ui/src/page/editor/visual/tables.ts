@@ -10,7 +10,6 @@ import {
 import {
   addColumn,
   CellSelection,
-  fixTables,
   goToNextCell,
   selectedRect,
   TableMap,
@@ -322,11 +321,30 @@ export const tabOnFromLastCell: Command = (state, dispatch) => {
 };
 
 /**
- * The tables of `state` made whole, if any isn't: a header-only table, as
- * Markdown allows, is read with a row of no cells under its header, which
- * no change here applies to until it has its cells (`fixTables`).
+ * The table the selection is in made whole, if it isn't: a header-only
+ * table, as Markdown allows, is read with a row of no cells under its
+ * header, which no change here applies to until its rows all have a cell
+ * for each column. Only this table: another nobody touched stays as written.
  */
-export const wholeTables = (state: EditorState): Transaction | undefined => fixTables(state);
+export function wholeTable(state: EditorState): Transaction | undefined {
+  const pos = tableAround(state);
+  const table = pos === null ? null : state.doc.nodeAt(pos);
+  const { table_header: header, table_cell: cell } = state.schema.nodes;
+  if (pos === null || !table || !header || !cell) return undefined;
+  let width = 0;
+  table.forEach((row) => (width = Math.max(width, row.childCount)));
+  const tr = state.tr;
+  table.forEach((row, offset, index) => {
+    if (row.childCount >= width) return;
+    const cells = Array.from({ length: width - row.childCount }, (_, i) =>
+      (index === 0 ? header : cell).createAndFill({
+        alignment: alignmentOf(table.firstChild?.maybeChild(row.childCount + i)),
+      }),
+    ).filter((made) => made !== null);
+    tr.insert(tr.mapping.map(pos + 1 + offset + row.nodeSize - 1), cells);
+  });
+  return tr.docChanged ? tr : undefined;
+}
 
 /** The key that moves from a table's text to its bar, as TinyMCE's contextual toolbars have it. */
 export const TABLE_BAR_KEY = 'Mod-F9';
@@ -341,8 +359,8 @@ export const CURRENT_TABLE = 'currentTable';
  */
 export const TABLE_BAR_HELD = 'table-bar-held';
 
-// The table the selection is in, the innermost, as its position.
-function tableAround(state: EditorState): number | null {
+/** The table the selection is in, the innermost, as its position. */
+export function tableAround(state: EditorState): number | null {
   const { $head } = state.selection;
   for (let depth = $head.depth; depth > 0; depth--)
     if ($head.node(depth).type.name === 'table') return $head.before(depth);
@@ -366,10 +384,12 @@ export const tableKeys = $prose(
           return DecorationSet.create(state.doc, [mark]);
         },
         handleKeyDown: keydownHandler({
-          // In a table made whole first, as a header-only one isn't.
+          // Or, where that finds no cell, in the table made whole, as a
+          // header-only one isn't.
           Tab: (state, dispatch, view) => {
-            const fix = inTable(state) ? fixTables(state) : undefined;
-            if (!fix || !view) return tabOnFromLastCell(state, dispatch);
+            if (tabOnFromLastCell(state, dispatch) || goToNextCell(1)(state, dispatch)) return true;
+            const fix = inTable(state) ? wholeTable(state) : undefined;
+            if (!fix || !view) return false;
             view.dispatch(fix);
             if (!tabOnFromLastCell(view.state, view.dispatch))
               goToNextCell(1)(view.state, view.dispatch);

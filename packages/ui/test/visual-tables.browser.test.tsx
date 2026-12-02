@@ -383,6 +383,38 @@ describe('a table with no rows under its header', () => {
   });
 });
 
+describe('one table’s bar and keys', () => {
+  it('never act on another table the selection moved to', async () => {
+    const m = await mount('| H |\n| - |\n| Keep |\n| Gone |\n\n| S |\n| - |\n| Safe |\n');
+    caretAt(m, 'Gone', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.keyboard('{Control>}{F9}{/Control}{End}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Delete table');
+    // Someone else deletes Gone's row, and the selection lands in the other table.
+    const view = viewOf(m.dom);
+    act(() => {
+      const $text = view.state.doc.resolve(find(view.state.doc, 'Gone'));
+      const depth = $text.depth - 2;
+      const from = $text.before(depth);
+      const tr = view.state.tr.delete(from, from + $text.node(depth).nodeSize);
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, find(tr.doc, 'S') + 1)));
+    });
+    await userEvent.keyboard('{Enter}');
+    expect(view.state.doc.textContent).toBe('HKeepSSafe');
+  });
+
+  it('leave a header-only table nobody touched as it was written', async () => {
+    const m = await mount('| A | B |\n| - | - |\n| a | b |\n\n|X| Y|\n|-|-|\n');
+    caretAt(m, 'A', 1);
+    await userEvent.keyboard('{Tab}z');
+    await expect.poll(() => m.changes.at(-1)).toMatch(/\n\n\|X\| Y\|\n\|-\|-\|\n$/);
+    // Tab selected B's text, which z took the place of.
+    expect(m.changes.at(-1)).toMatch(/^\| A \| z \|\n/);
+  });
+});
+
 describe('a menu of the bar', () => {
   it('closes as the table changes under it, doing nothing to the row the cursor moved to', async () => {
     const m = await mount('| H |\n| - |\n| Alpha |\n| Beta |\n| Gamma |\n');

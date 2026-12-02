@@ -34,8 +34,9 @@ import {
   alignColumns,
   changeTable,
   TABLE_BAR_KEY,
+  tableAround,
   tablePlace,
-  wholeTables,
+  wholeTable,
   type Alignment,
   type TableChange,
 } from './tables';
@@ -85,11 +86,14 @@ const valueOf = (alignment: Alignment | undefined) =>
 export function TableBar({
   view,
   table,
+  at,
   onHold,
 }: {
   view: EditorView;
   /** The table as it is now: a menu open as it changes closes, what it offered having changed. */
   table: ProseNode;
+  /** Where the table is now, in the editor's document. */
+  at: () => number | undefined;
   /** Keep the bar shown while the focus is in it or a menu of it is open, or stop. */
   onHold: (by: 'focus' | 'menu', held: boolean) => void;
 }) {
@@ -104,21 +108,29 @@ export function TableBar({
   // The table a menu opened on, which its items change only as it was.
   const openedOn = useRef<ProseNode | null>(null);
 
-  // Its tables made whole first (`wholeTables`), then `command`.
+  // This bar's table as the editor has it now, if the selection is in it:
+  // someone else's change, as in a live session, may have moved it out.
+  const own = () => {
+    const pos = at();
+    return pos !== undefined && tableAround(view.state) === pos ? view.state.doc.nodeAt(pos) : null;
+  };
+  // This table made whole first (`wholeTable`), then `command`, only while
+  // the selection is in it.
   const run = (command: Command) => {
-    const fix = wholeTables(view.state);
-    if (fix) view.dispatch(fix);
-    command(view.state, view.dispatch, view);
+    if (own()) {
+      const fix = wholeTable(view.state);
+      if (fix) view.dispatch(fix);
+      command(view.state, view.dispatch, view);
+    }
     view.focus();
   };
-  // A menu's item, only on the table it opened on: someone else's change to
-  // it meanwhile, as in a live session, may have moved the cursor.
+  // A menu's item, only on the table as it opened on.
   const choose = (command: Command) => () => {
-    if (openedOn.current === table) run(command);
+    if (openedOn.current && own() === openedOn.current) run(command);
   };
   const opened = (menu: string) => (next: boolean) => {
     if (next) {
-      const fix = wholeTables(view.state);
+      const fix = wholeTable(view.state);
       const state = fix ? view.state.apply(fix) : view.state;
       const all = [...ROW, ...COLUMN].filter((item) => item !== null);
       setApplies(
@@ -126,7 +138,7 @@ export function TableBar({
       );
       setAlignment(tablePlace(state)?.alignment);
     }
-    openedOn.current = next ? table : null;
+    openedOn.current = next ? own() : null;
     setOpen(next ? menu : null);
     onHold('menu', next);
   };
