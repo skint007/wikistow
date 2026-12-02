@@ -80,7 +80,7 @@ it('shows one field at a time and stays a credential field', async () => {
   expect(field('passphrase').type).toBe('password');
 });
 
-it('keeps the focus in the field when clicked, and is reached by Tab after it', async () => {
+it('keeps the focus in the field when clicked, and Tab goes on to the next field', async () => {
   await mount(<TwoFields onSent={() => {}} />);
   await act(() => userEvent.click(field('passphrase')));
   await act(() => userEvent.keyboard('secret words'));
@@ -89,16 +89,24 @@ it('keeps the focus in the field when clicked, and is reached by Tab after it', 
   await act(() => userEvent.keyboard(' more'));
   expect(field('passphrase').value).toBe('secret words more');
 
-  // From the keyboard: the field, its button, then the next field.
-  await act(() => userEvent.tab());
-  expect(document.activeElement).toBe(eye('passphrase'));
-  await act(() => userEvent.keyboard(' '));
-  expect(field('passphrase').type).toBe('password');
-  await act(() => userEvent.keyboard('{Enter}'));
-  // Enter on the button toggles; it never sends the form.
-  expect(field('passphrase').type).toBe('text');
+  // From the keyboard: Tab goes straight on, so a passphrase typed again
+  // lands in the repeat field and no space presses the eye.
   await act(() => userEvent.tab());
   expect(document.activeElement).toBe(field('repeat'));
+  await act(() => userEvent.keyboard('secret words more'));
+  expect(field('repeat').value).toBe('secret words more');
+  expect(field('repeat').type).toBe('password');
+
+  // Alt+F8 in the field shows and hides it, the caret where it was.
+  expect(field('repeat').getAttribute('aria-keyshortcuts')).toBe('Alt+F8');
+  await act(() => userEvent.keyboard('{Alt>}{F8}{/Alt}'));
+  expect(field('repeat').type).toBe('text');
+  expect(eye('repeat').getAttribute('aria-pressed')).toBe('true');
+  await act(() => userEvent.keyboard('!'));
+  expect(field('repeat').value).toBe('secret words more!');
+  await act(() => userEvent.keyboard('{Alt>}{F8}{/Alt}'));
+  expect(field('repeat').type).toBe('password');
+  expect(eye('repeat').tabIndex).toBe(-1);
 });
 
 it('sends with Enter in the field, and hides again when sent', async () => {

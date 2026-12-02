@@ -1,6 +1,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import * as React from 'react';
 import { Input } from '@/components/ui/input';
+import { shortcutLabel } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
 /**
@@ -19,12 +20,19 @@ import { cn } from '@/lib/utils';
  *
  * The button's name stays "Show password" and `aria-pressed` says whether it
  * is shown, as a toggle button should; the hint says what a click will do.
- * Clicking it leaves the focus in the field, so typing carries on.
+ * Clicking it leaves the focus in the field, so typing carries on. It is out
+ * of the Tab order, so Tab goes from one field to the next as it always did,
+ * and a passphrase typed again after a Tab can't press it with its spaces:
+ * from the keyboard, Alt+F8 in the field shows and hides it, as it does
+ * Edge's own eye, and screen readers hear of it (`aria-keyshortcuts`).
  *
  * The box is drawn around the field and the button, and the button sits
  * outside the field itself, so a password manager's icon, which goes at the
  * field's end, lands beside the eye rather than over it.
  */
+/** Edge's key for its own eye on password fields. */
+const SHORTCUT = 'Alt+F8';
+
 function PasswordInput({
   className,
   what = 'password',
@@ -59,8 +67,7 @@ function PasswordInput({
     const hide = () => setShown(false);
     const pressed = (event: Event) => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
-      if (!button || button === eye.current || button.dataset['slot'] === 'password-reveal')
-        return;
+      if (!button || button === eye.current || button.dataset['slot'] === 'password-reveal') return;
       hide();
     };
     scope.addEventListener('submit', hide);
@@ -72,6 +79,12 @@ function PasswordInput({
       scope.removeEventListener('click', pressed);
     };
   }, []);
+
+  const toggle = () => {
+    const element = input.current;
+    if (element) selection.current = [element.selectionStart, element.selectionEnd];
+    setShown((was) => !was);
+  };
 
   const setRefs = React.useCallback(
     (element: HTMLInputElement | null) => {
@@ -103,6 +116,13 @@ function PasswordInput({
         spellCheck={false}
         autoCapitalize="none"
         autoCorrect="off"
+        aria-keyshortcuts={SHORTCUT}
+        onKeyDown={(event) => {
+          props.onKeyDown?.(event);
+          if (event.defaultPrevented || !event.altKey || event.key !== 'F8') return;
+          event.preventDefault();
+          toggle();
+        }}
         // The box is the wrapper's. Edge draws its own eye on password fields;
         // this one replaces it.
         className={cn(
@@ -113,21 +133,20 @@ function PasswordInput({
       <button
         ref={eye}
         type="button"
+        tabIndex={-1}
         data-slot="password-reveal"
         aria-label={name}
         aria-pressed={shown}
         aria-controls={id}
         data-hint={shown ? `Hide ${what}` : name}
+        data-hint-keys={shortcutLabel('Alt-F8')}
+        aria-keyshortcuts={SHORTCUT}
         disabled={props.disabled}
         // A click leaves the focus, and the caret, in the field.
         onMouseDown={(event) => {
           if (document.activeElement === input.current) event.preventDefault();
         }}
-        onClick={() => {
-          const element = input.current;
-          if (element) selection.current = [element.selectionStart, element.selectionEnd];
-          setShown((was) => !was);
-        }}
+        onClick={toggle}
         className="grid w-9 shrink-0 place-items-center rounded-e-md text-muted-foreground outline-offset-[-2px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
       >
         {shown ? (

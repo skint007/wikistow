@@ -37,15 +37,19 @@ test('the sign-in password shows on request, and Enter still signs in', async ({
   await other.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
   await other.close();
 
-  // The keyboard: Tab from the field reaches its button, then the next control.
+  // The keyboard: Tab goes from the field to the next control, and Alt+F8
+  // in the field shows it.
   await page.goto('/sign-in');
-  await page.getByLabel('Password', { exact: true }).focus();
+  const field = page.getByLabel('Password', { exact: true });
+  await field.focus();
+  await page.keyboard.press('Alt+F8');
+  await expect(field).toHaveAttribute('type', 'text');
+  await expect(page.getByRole('button', { name: 'Show password' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Show password' })).toBeFocused();
-  await page.keyboard.press('Space');
-  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Show password' })).not.toBeFocused();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
   await signIn(page, admin.email);
 });
 
