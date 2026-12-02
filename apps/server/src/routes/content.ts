@@ -284,9 +284,14 @@ export function mountContentRoutes(
   routes.account(
     vaultRoutes.replaceVault,
     async ({ body }, { principal }) =>
-      replaceVaultPassphrase(db, { accountId: principal.accountId, minKdf, ...body }).catch(
-        toApiError,
-      ),
+      replaceVaultPassphrase(db, {
+        accountId: principal.accountId,
+        sessionId: principal.sessionId,
+        minKdf,
+        ...body,
+      })
+        .then(({ version }) => ({ version }))
+        .catch(toApiError),
     { recentAuth: true, rateLimit: WRITE_LIMIT },
   );
 

@@ -1,13 +1,23 @@
-import { useState } from 'react';
+import { changeVaultPassphrase, type ClientContext, type UnlockedVault } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import { useEffect, useRef, useState } from 'react';
+import { submitData } from '@/components/form/submit';
 import { FormMessage } from '@/components/layout/auth-card';
+import { Button } from '@/components/ui/button';
 import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
+import { api } from '../api';
+import { useReauth } from '../auth/reauth';
+import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
+import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
-import { rememberOpenVault } from '../vault/open';
+import { vaultMessage } from '../vault/messages';
+import { keepChangedWrapper, rememberOpenVault } from '../vault/open';
 import { useVault } from '../vault/store';
 import { forgetInBrowser, useRememberedInBrowser } from '../vault/tab-unlock';
-import { SettingRow } from './rows';
+import { workerVaultCrypto } from '../vault/worker-crypto';
+import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
 import { settingOf } from './sections';
 
 const IDLE_OPTIONS = [
@@ -81,3 +91,120 @@ export function RememberUnlock() {
     </SettingRow>
   );
 }
+
+/** A change being sent, kept outside the form, so closing and opening it again joins the same one. */
+let sending: Promise<string> | null = null;
+
+/**
+ * A new vault passphrase (#817): the same vault key, keys and recovery key,
+ * wrapped under the new passphrase (`changeVaultPassphrase`). It needs a
+ * recent sign-in, and the server signs out every other device. This browser
+ * stops remembering the unlock, so a later visit asks for the new one.
+ */
+export function ChangePassphrase() {
+  return (
+    <FormRow id="change-passphrase" state="Your keys and recovery key stay the same" label="Change">
+      <PassphraseForm />
+    </FormRow>
+  );
+}
+
+function PassphraseForm() {
+  const vault = useVault();
+  const withReauth = useReauth();
+  const remembered = useRememberedInBrowser();
+  const [done, setDone] = useKeptInSettings<string | null>('change-passphrase', null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(sending !== null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  async function send(form: FormData, unlocked: UnlockedVault, ctx: ClientContext) {
+    const passphrase = await readPassphrase(form);
+    if ('error' in passphrase) throw new Refused(passphrase.error);
+    const changed = await withReauth(() =>
+      changeVaultPassphrase({
+        api,
+        crypto: workerVaultCrypto,
+        vault: unlocked,
+        passphrase: passphrase.value,
+      }),
+    );
+    // A session opened offline compares the vault's version once the server
+    // answers: this change is this device's own.
+    if (ctx.unconfirmed) ctx.unconfirmed.vaultVersion = changed.version;
+    // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
+    await keepChangedWrapper(changed);
+    const forgot = !desktop && remembered;
+    // A browser remembering the unlock asks for the new passphrase next visit.
+    if (!desktop) await forgetInBrowser();
+    return forgot
+      ? 'Your passphrase is changed, and your other devices are signed out. This browser no longer remembers your unlock: turn Remember unlock on again if you want it.'
+      : 'Your passphrase is changed, and your other devices are signed out.';
+  }
+
+  async function submit(form: FormData) {
+    if (vault.status !== 'unlocked' || sending) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    const run = send(form, vault.vault, vault.ctx);
+    sending = run;
+    try {
+      setDone(await run);
+      // Nothing typed stays in the page once it's sent.
+      formRef.current?.reset();
+    } catch (caught) {
+      setError(
+        caught instanceof Refused
+          ? caught.message
+          : caught instanceof ApiError && caught.code === 'stale-vault-version'
+            ? 'Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again.'
+            : vaultMessage(caught),
+      );
+    } finally {
+      if (sending === run) sending = null;
+      setBusy(false);
+    }
+  }
+
+  // Joined after the form was closed and opened again mid-send.
+  useEffect(() => {
+    const run = sending;
+    if (!run) return;
+    let live = true;
+    void run.then(
+      (message) => live && (setDone(message), setBusy(false)),
+      () => live && setBusy(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [setDone]);
+
+  if (vault.status !== 'unlocked') {
+    return (
+      <p className="text-sm">
+        Unlock your vault first. If you lost your passphrase, use your recovery key.
+      </p>
+    );
+  }
+  return (
+    <form ref={formRef} onSubmit={submitData(submit)} className="grid max-w-sm gap-4">
+      <Explanation of="change-passphrase" />
+      <p className="text-sm text-muted-foreground">
+        This signs you out on your other devices.
+        {!desktop && remembered && ' This browser stops remembering your unlock.'} A device that is
+        offline still opens with your old passphrase until it is back online.
+      </p>
+      <PassphraseFields />
+      {error && <FormMessage>{error}</FormMessage>}
+      {done && <FormMessage tone="notice">{done}</FormMessage>}
+      <Button type="submit" disabled={busy} className="justify-self-start">
+        {busy ? 'Changing…' : 'Change passphrase'}
+      </Button>
+    </form>
+  );
+}
+
+/** A check of what was typed that failed, said as it is. */
+class Refused extends Error {}

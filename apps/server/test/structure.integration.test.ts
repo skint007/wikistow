@@ -32,9 +32,9 @@ import type { z } from 'zod';
 import { schema, setAvatar } from '@wikistow/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { resetPassword, signedInPerson } from './support/accounts.ts';
+import { PASSWORD, resetPassword, signedInPerson } from './support/accounts.ts';
 import { PASSPHRASE, personWithVault, rejection } from './support/content.ts';
-import { createTestApp, scratchApps, type TestApp } from './support/harness.ts';
+import { Browser, createTestApp, scratchApps, type TestApp } from './support/harness.ts';
 import { shareFolder } from './support/sharing.ts';
 
 let t: TestApp;
@@ -133,6 +133,66 @@ describe('the vault', () => {
       alice.vault.identity.public,
     );
     expect(await rejection(unlock(PASSPHRASE))).toBe('decrypt-failed');
+  });
+
+  it('signs out every other session when its passphrase changes, and keeps this one', async () => {
+    const alice = await personWithVault(t);
+    const other = new Browser(t.app);
+    const signedIn = await other.request('/api/auth/sign-in/email', {
+      method: 'POST',
+      json: { email: alice.email, password: PASSWORD },
+    });
+    expect(signedIn.status).toBe(200);
+    const elsewhere = createApiClient({ fetch: other.fetch });
+    await elsewhere.call(accountRoutes.me);
+    const [before] = await t.db
+      .select({ endedAt: schema.users.sessionsEndedAt })
+      .from(schema.users)
+      .where(eq(schema.users.id, alice.id));
+
+    await changeVaultPassphrase({
+      api: alice.api,
+      crypto: inlineVaultCrypto,
+      vault: alice.vault,
+      passphrase: 'a new passphrase for one device',
+      kdf: FAST_KDF,
+    });
+    expect(await rejection(elsewhere.call(accountRoutes.me))).toBe('unauthenticated');
+    await alice.api.call(accountRoutes.me);
+    const rows = await t.db
+      .select({ id: schema.sessions.id })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, alice.id));
+    expect(rows).toHaveLength(1);
+    // Marked, so a desktop sign-in approved before it is refused.
+    const [after] = await t.db
+      .select({ endedAt: schema.users.sessionsEndedAt })
+      .from(schema.users)
+      .where(eq(schema.users.id, alice.id));
+    expect(after?.endedAt).toBeInstanceOf(Date);
+    expect(after?.endedAt?.getTime()).toBeGreaterThan(before?.endedAt?.getTime() ?? 0);
+  });
+
+  it('signs out no session when the change is refused', async () => {
+    const alice = await personWithVault(t);
+    const other = new Browser(t.app);
+    await other.request('/api/auth/sign-in/email', {
+      method: 'POST',
+      json: { email: alice.email, password: PASSWORD },
+    });
+    const elsewhere = createApiClient({ fetch: other.fetch });
+    const served = await alice.api.call(vaultRoutes.getVault);
+    expect(
+      await rejection(
+        alice.api.call(vaultRoutes.replaceVault, {
+          body: {
+            wrapper: VaultWrapperV1.parse(served.wrapper),
+            expectedVersion: served.version + 1,
+          },
+        }),
+      ),
+    ).toBe('stale-vault-version');
+    await elsewhere.call(accountRoutes.me);
   });
 
   it('is untouched by a password reset', async () => {

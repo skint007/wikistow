@@ -786,6 +786,8 @@ Rules (`payload.ts`, `metadata.ts`):
 
 The account password plays no part. A password reset can't unlock the vault.
 
+**Changing the passphrase** (`changeVaultPassphrase`, `PUT /api/vault`) wraps the same vault key under a new passphrase and replaces only the passphrase wrapper, naming the version it read; the keyring and the recovery wrapper can't change, and a moved version is `stale-vault-version`. The route needs a recent sign-in. In the same transaction the server ends every other session of the account, as a password change does: it marks the account (`sessionsEndedAt`, by the clock as it lands, so a desktop sign-in approved before it is refused) and deletes its other sessions, taking the account's row before the vault's, as a rotation does (section 4.6). Agents keep their credentials, as they hold no passphrase wrap. Recovery sets its new passphrase through the same route, so it signs the other devices out too. A device that is offline then still opens with the old passphrase until it is back online (A13). *Built* (#817): Settings → Vault and keys → **Passphrase**.
+
 ### 5.7 Records v2
 
 v1 records don't sign the content key, so an author can make one ciphertext open to different content for different readers (section 3.1). v2 records close that by adding one signed field.

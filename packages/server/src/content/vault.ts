@@ -1,9 +1,9 @@
 import { VaultWrapper, type PublicIdentity } from '@wikistow/contracts';
 import { DEFAULT_KDF, isAgentId, KdfParams } from '@wikistow/client';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { isUniqueViolation } from '../db/errors.ts';
-import { identities, vaultWrappers } from '../db/schema/index.ts';
+import { identities, sessions, users, vaultWrappers } from '../db/schema/index.ts';
 import { ContentError } from './errors.ts';
 import { currentIdentity } from './identities.ts';
 
@@ -120,18 +120,32 @@ const sameSealed = (
  * recovery wrapper must arrive byte-for-byte unchanged, so a stolen session
  * can change the passphrase but can never destroy the keys or the recovery
  * path. `expectedVersion` stops two devices overwriting each other.
+ *
+ * Every other session of the account ends with it, as a password change's
+ * do (#817): the account's row is marked first, so a desktop sign-in
+ * approved before now is refused (`desktopApprovalStands`). Rows are taken
+ * in a rotation's order, the account's before the vault's.
  */
 export async function replaceVaultPassphrase(
   db: Database,
   {
     accountId,
+    sessionId,
     wrapper,
     expectedVersion,
     minKdf,
-  }: { accountId: string; wrapper: VaultWrapper; expectedVersion: number; minKdf: KdfParams },
-): Promise<{ version: number }> {
+  }: {
+    accountId: string;
+    /** The session that stays signed in. */
+    sessionId: string;
+    wrapper: VaultWrapper;
+    expectedVersion: number;
+    minKdf: KdfParams;
+  },
+): Promise<{ version: number; sessionsEnded: number }> {
   checkKdf(wrapper.passphrase.kdf, minKdf);
   return db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, accountId)).for('update');
     const [row] = await tx
       .select()
       .from(vaultWrappers)
@@ -151,6 +165,16 @@ export async function replaceVaultPassphrase(
       .update(vaultWrappers)
       .set({ wrapper, version: sql`${vaultWrappers.version} + 1`, updatedAt: sql`now()` })
       .where(eq(vaultWrappers.accountId, accountId));
-    return { version: row.version + 1 };
+    // The clock now, not at the start of this transaction, which may have
+    // waited on the locks above while a desktop sign-in was approved.
+    await tx
+      .update(users)
+      .set({ sessionsEndedAt: sql`clock_timestamp()` })
+      .where(eq(users.id, accountId));
+    const ended = await tx
+      .delete(sessions)
+      .where(and(eq(sessions.userId, accountId), ne(sessions.id, sessionId)))
+      .returning({ id: sessions.id });
+    return { version: row.version + 1, sessionsEnded: ended.length };
   });
 }

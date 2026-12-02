@@ -431,7 +431,7 @@ Each section has an address: `/settings/account`, `/settings/sign-in`, `/setting
 | --- | --- |
 | Account | Name, Avatar, Email |
 | Sign-in | Password, Two-factor sign-in, Passkeys, Desktop apps |
-| Vault and keys | Lock when idle, Remember unlock (in the browser), Replace my keys (unless the server turns it off for someone who never replaced theirs), People who replaced their keys (when there are any) |
+| Vault and keys | Lock when idle, Remember unlock (in the browser), Passphrase, Replace my keys (unless the server turns it off for someone who never replaced theirs), People who replaced their keys (when there are any) |
 | Appearance | Palette, and Plugin themes when an enabled plugin has any |
 | Pages | Ask before moving, Show properties, and in the desktop app [Browser clipping](#web-clipper) |
 | Offline and search | Keep for offline, Search by meaning |
@@ -573,6 +573,10 @@ The first row in Settings → Vault and keys, under "On this browser" ("On this 
 ## Remember unlock
 
 In the browser, the unlock page has a **Remember on this browser** switch under the passphrase, off each time, as the desktop app's **Remember on this computer** is, with "Unlocks on later visits, until you lock it or sign out. Anyone who can use this browser profile can read your vault." under it. The switch says what the next visit does: off forgets an unlock remembered before. Once the vault opens, failing to remember it (the server away a moment) still goes on, and Settings shows it off. Settings → Vault and keys has a **Remember unlock** row after Lock when idle, under "On this browser", with "Skips the passphrase on later visits. Anyone using this browser profile can read your vault." as its state, the fuller "Opens your vault on later visits without the passphrase, until you lock it or sign out. Anyone who can use this browser profile can read it." behind its info button, and a switch to turn it on or off at once. Turning it on needs the vault open: while it's locked the switch can only turn it off, and with nothing remembered it is off and disabled, and the state adds "Unlock your vault to turn it on." The desktop app has no such row.
+
+## Vault passphrase
+
+Settings → Vault and keys has a **Passphrase** row, "Your keys and recovery key stay the same", whose **Change** button (named "Change passphrase") opens its form in place (#817). The form says what the row is for, then that it signs the person out on their other devices, that this browser stops remembering the unlock when it does, and that a device that is offline still opens with the old passphrase until it is back online. Then the vault setup's fields: the new passphrase, its repeat, and the account password, with the same checks (at least 12 characters, the two the same, not the account password, which the server checks). **Change passphrase** asks for a recent sign-in when the server wants one, as Replace my keys does, never for the current passphrase. Once changed, it says so, and that the other devices are signed out; if this browser remembered the unlock, it now doesn't, and the message says so, with how to turn it on again. A vault changed meanwhile on another device changes nothing: "Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again." Closed and opened again while it is sending, the form waits for the same send. While the vault is locked, the form says to unlock it first.
 
 ## Replace my keys
 

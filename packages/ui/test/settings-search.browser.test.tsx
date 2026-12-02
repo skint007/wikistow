@@ -193,11 +193,12 @@ it('lists what it finds in place of the sections, and says how many', async () =
   expect(listed()).toEqual([
     'Password / Sign-in',
     'Passkeys / Sign-in',
+    'Passphrase / Vault and keys',
     'Remember unlock / Vault and keys',
     'Replace my keys / Vault and keys',
   ]);
   expect(sectionLinks()).toBe(0);
-  expect(status().textContent).toBe('4 results');
+  expect(status().textContent).toBe('5 results');
   // The box says which list is its own, and which result the keys are on: the first.
   expect(box().getAttribute('aria-expanded')).toBe('true');
   const list = document.getElementById(box().getAttribute('aria-controls')!)!;
@@ -205,6 +206,7 @@ it('lists what it finds in place of the sections, and says how many', async () =
   expect(active()).toBe(options()[0]);
   expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual([
     'true',
+    'false',
     'false',
     'false',
     'false',
@@ -234,7 +236,7 @@ it('brings the sections back when the box is cleared, by Escape or its button', 
   await draw();
   await type('pass');
   expect(sectionLinks()).toBe(0);
-  await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
   expect(active()?.textContent).toContain('Remember unlock');
   await userEvent.keyboard('{Escape}');
   expect(box().value).toBe('');
@@ -294,7 +296,7 @@ it('moves through the results with the arrow keys, and opens one with Enter: its
   await type('pass');
   await userEvent.keyboard('{ArrowUp}');
   expect(active()?.textContent).toContain('Password');
-  await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
   expect(active()?.textContent).toContain('Remember unlock');
   expect(active()?.getAttribute('aria-selected')).toBe('true');
   // The focus never leaves the box, and it stops at the last one.

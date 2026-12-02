@@ -194,7 +194,7 @@ An administrator can suspend an account without keys. Suspension doesn't remove 
 
 ### Recovery
 
-Show the recovery key once during setup and require the user to confirm they saved it. Recovery combines authenticated account recovery with possession of that secret, then establishes a new vault passphrase. A valid unlocked device can also rewrap the vault key for a new passphrase.
+Show the recovery key once during setup and require the user to confirm they saved it. Recovery combines authenticated account recovery with possession of that secret, then establishes a new vault passphrase. A valid unlocked device can also rewrap the vault key for a new passphrase: Settings → Vault and keys → **Passphrase** (#817), after a recent sign-in, which keeps the keys and the recovery key, signs out the person's other devices as a password change does, and turns off a remembered unlock in that browser.
 
 If a person loses the passphrase, recovery key, and every unlocked authorized device, their personal encrypted content is unrecoverable. Owners of shared content can share their folders with a replacement identity, but cannot reconstruct unrelated personal keys.
 
