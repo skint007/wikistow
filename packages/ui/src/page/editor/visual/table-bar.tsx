@@ -108,8 +108,13 @@ export function TableBar({
   // The shape of the table a menu opened on, which its items act on only
   // while it's the same (`shape`).
   const openedOn = useRef<string | null>(null);
-  // And of the table as the focus came into the bar, from the text.
+  // The header row of the table as the focus came into the bar, from the text.
   const focusedOn = useRef<string | null>(null);
+  // This table's header row, which tells it from another put in its place.
+  const header = () => {
+    const table = own();
+    return table ? JSON.stringify(table.firstChild?.toJSON()) : null;
+  };
 
   // This bar's table as the editor has it now, if the selection is in it:
   // someone else's change, as in a live session, may have moved it out.
@@ -118,7 +123,7 @@ export function TableBar({
     return pos !== undefined && tableAround(view.state) === pos ? view.state.doc.nodeAt(pos) : null;
   };
   // What a menu's items act on: this table's rows and columns, and the
-  // cells the selection spans, with their text and marks. Text typed in other cells,
+  // cells the selection spans, with their text and marks, a link's address too. Text typed in other cells,
   // as by someone else in a live session, leaves it the same; a row or
   // column added, moved or taken out doesn't, nor anything typed in those.
   const shape = () => {
@@ -130,7 +135,7 @@ export function TableBar({
     const text = (rect: { top: number; bottom: number; left: number; right: number }) =>
       map
         .cellsInRect(rect)
-        .map((at) => table.nodeAt(at)?.toString())
+        .map((at) => JSON.stringify(table.nodeAt(at)?.toJSON()))
         .join('\u0000');
     const rows = text({ top, bottom, left: 0, right: map.width });
     const columns = text({ top: 0, bottom: map.height, left, right });
@@ -253,7 +258,7 @@ export function TableBar({
       data-open={open === null ? undefined : ''}
       onKeyDown={onKeyDown}
       onFocus={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) focusedOn.current = shape();
+        if (!event.currentTarget.contains(event.relatedTarget)) focusedOn.current = header();
         onHold('focus', true);
       }}
       onBlur={(event) => {
@@ -301,7 +306,7 @@ export function TableBar({
         // By keys, only on the table as the bar took the focus: someone
         // else's change meanwhile may have put another in its place.
         onClick={() => {
-          if (focusedOn.current === null || shape() === focusedOn.current)
+          if (focusedOn.current === null || header() === focusedOn.current)
             run(changeTable('deleteTable'));
           else backToText();
         }}

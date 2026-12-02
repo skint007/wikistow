@@ -80,6 +80,7 @@ export const plainParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
 });
 
 const LISTS = new Set(['bullet_list', 'ordered_list']);
+const PARTS_OF_TABLE = new Set(['paragraph', 'table']);
 
 // Whether `list`, written right after a paragraph's line, would be read as
 // part of it: one starting with an empty item, or numbered from other than
@@ -96,8 +97,8 @@ const joinsParagraph = (list: Node) => {
  * that paragraph as a space (`&#x20;`): an item that starts blank can't go
  * on past a blank line. And one is loose, a blank line between each block,
  * when without one a block would join the one before: anything after a
- * list in it, as the list's last item's, a paragraph after a table, as
- * its rows, or a list a paragraph would take.
+ * list in it, as the list's last item's, a paragraph or table after a
+ * table, as its rows, or a list a paragraph would take.
  */
 export const fullListItem = extendListItemSchemaForTask.extendSchema((prev) => (ctx) => {
   const schema = prev(ctx);
@@ -116,8 +117,8 @@ export const fullListItem = extendListItemSchemaForTask.extendSchema((prev) => (
         item.forEach((child, _, i) => {
           const before = i > 0 ? item.child(i - 1) : null;
           joins ||= !!before && LISTS.has(before.type.name);
-          // A table takes a paragraph's lines under it as its rows.
-          joins ||= before?.type.name === 'table' && child.type.name === 'paragraph';
+          // A table takes a paragraph's lines, or another table's, under it as its rows.
+          joins ||= before?.type.name === 'table' && PARTS_OF_TABLE.has(child.type.name);
           joins ||=
             before?.type.name === 'paragraph' &&
             LISTS.has(child.type.name) &&

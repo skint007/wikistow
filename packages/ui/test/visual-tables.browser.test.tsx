@@ -336,6 +336,7 @@ describe('Insert table, anywhere it goes', () => {
       '1. first\n2. second\n',
       '# A heading\n\nText.\n',
       '> Quoted text.\n',
+      '- x\n  | A |\n  | - |\n  | 1 |\n- y\n',
     ];
     const refused: string[] = [];
     let inserted = 0;
@@ -558,6 +559,37 @@ describe('the bar, as another table takes its table’s place', () => {
     });
     await userEvent.keyboard('{Enter}');
     expect(view.state.doc.textContent).toBe('CDsecondcorrected');
+  });
+
+  it('closes a menu as columns alike but for a link’s address swap', async () => {
+    const m = await mount('| [Guide](/a) | [Guide](/b) |\n| --- | --- |\n| Start | Start |\n');
+    const view = viewOf(m.dom);
+    act(() => {
+      view.focus();
+      const at = find(view.state.doc, 'Start');
+      const second = view.state.doc.resolve(at).end() + 3;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, second + 1)));
+    });
+    expect(view.state.selection.$head.index(-2)).toBe(1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Column actions"]')!);
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Delete column',
+      );
+    await pollActing(item).toBeDefined();
+    // Someone else swaps the two columns' cells, row by row.
+    act(() => {
+      const tr = view.state.tr;
+      view.state.doc.firstChild!.forEach((row, offset) => {
+        const from = tr.mapping.map(1 + offset + 1);
+        tr.replaceWith(from, from + row.content.size, [row.child(1), row.child(0)]);
+      });
+      view.dispatch(tr);
+    });
+    await pollActing(item).toBeUndefined();
   });
 
   it('closes a menu as rows alike in text but not in marks swap', async () => {
