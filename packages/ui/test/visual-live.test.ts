@@ -84,6 +84,49 @@ describe('its own edits', () => {
     expect(own(before, after)).toBe(after);
   });
 
+  it('puts a new line in at a line’s start, as a table’s new row', () => {
+    const before = '| Item | Qty |\n| - | - |\n| Soup | 1 |\n';
+    const after = '| Item | Qty |\n| - | - |\n|  |  |\n| Soup | 1 |\n';
+    expect(ownChanges(before, after)).toEqual([{ from: 25, remove: 0, insert: '|  |  |\n' }]);
+    // So someone else's typing before Soup stays with Soup.
+    const body = '| Item | Qty |\n| - | - |\n| Hot Soup | 1 |\n';
+    const carried = Mapping.between(before, body).carry(ownChanges(before, after));
+    expect(applyTo(body, carried)).toBe('| Item | Qty |\n| - | - |\n|  |  |\n| Hot Soup | 1 |\n');
+  });
+
+  it('leaves a line broken where it’s typed, as a paste starting with a line break', () => {
+    const before = '```text\nabc def\n```\n';
+    const after = '```text\nabc\nabc def\n```\n';
+    const body = '```text\na!bc def\n```\n';
+    const carried = Mapping.between(before, body).carry(ownChanges(before, after));
+    expect(applyTo(body, carried)).toBe('```text\na!bc\nabc def\n```\n');
+  });
+
+  it('leaves a paste of lines where the diff puts it, outside tables', () => {
+    const before = 'foo bar\n';
+    const after = 'foobaz\n\nfoo bar\n';
+    const body = 'fXoo bar\n';
+    const carried = Mapping.between(before, body).carry(ownChanges(before, after));
+    expect(applyTo(body, carried)).toBe('fXoobaz\n\nfoo bar\n');
+  });
+
+  it('keeps its changes in order, moving none of them before another', () => {
+    for (const [before, after] of [
+      [
+        '- Time list two tea.\n- Time one.\n',
+        '- Time list two tea.\n- Tea a milk a.\n- Time one.\n',
+      ],
+      ['```text\nabc\n```\n', '```text\naab\nabc\n```\n'],
+    ] as const) {
+      const changes = ownChanges(before, after);
+      changes.forEach((change, i) => {
+        const last = changes[i - 1];
+        if (last) expect(change.from).toBeGreaterThanOrEqual(last.from + last.remove);
+      });
+      expect(own(before, after)).toBe(after);
+    }
+  });
+
   it('keeps a CRLF page’s line breaks as they are', () => {
     const before = 'One.\r\n\r\nTwo.\r\n';
     const after = 'One.\r\n\r\nTwo, three.\r\n';

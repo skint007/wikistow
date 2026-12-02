@@ -8,6 +8,9 @@ import * as Y from 'yjs';
 import type { LiveSource, RemoteCaret } from '../src/page/editor/source/live.ts';
 import { resolveIn } from '../src/page/editor/live-cursor.ts';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
+import { transformer } from '../src/page/editor/visual/config.ts';
+import { withLf } from '../src/page/editor/visual/fidelity.ts';
+import { alignColumns, changeTable } from '../src/page/editor/visual/tables.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
 import { viewOf } from './editor-view.ts';
@@ -46,12 +49,15 @@ type Session = {
   sent: { cursor: { anchor: Uint8Array; head: Uint8Array } | null; editor: string | undefined }[];
   /** Whether the session still takes the person's changes. */
   active: boolean;
+  /** Someone else's update, from their own editor (`linked`). */
+  hear: (sender: string, update: Uint8Array) => void;
 };
 
-function session(initial: string): Session {
+function session(initial: string, from?: Y.Doc): Session {
   const doc = new Y.Doc();
   const text = doc.getText('body');
-  text.insert(0, initial);
+  if (from) Y.applyUpdate(doc, Y.encodeStateAsUpdate(from));
+  else text.insert(0, initial);
   const remote = new Y.Doc();
   Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc));
   const before = new Set<(sender: string) => void>();
@@ -65,6 +71,10 @@ function session(initial: string): Session {
     setCarets: (carets) => {
       s.carets = carets;
       for (const listener of listeners) listener();
+    },
+    hear: (sender, update) => {
+      for (const listener of before) listener(sender);
+      Y.applyUpdate(doc, update, 'remote');
     },
     theirs: (sender, change) => {
       Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(remote)));
@@ -312,6 +322,111 @@ describe('others’ changes', () => {
     s.theirs('sam', (text) => text.insert(0, 'New. '));
     m.rebind(null);
     expect(m.behind).toEqual(['New. One.\n\nTwo.\n']);
+  });
+});
+
+/**
+ * Two people's sessions on `initial`, each one's changes going to the
+ * other in order, a moment later, as the server passes them on.
+ */
+function linked(initial: string): [Session, Session] {
+  const a = session(initial);
+  const b = session('', a.doc);
+  const send = (to: Session, sender: string) => (update: Uint8Array, origin: unknown) => {
+    if (origin === LOCAL) setTimeout(() => to.hear(sender, update), 0);
+  };
+  a.doc.on('update', send(b, 'ana'));
+  b.doc.on('update', send(a, 'sam'));
+  return [a, b];
+}
+
+describe('tables', () => {
+  const TABLE =
+    'Garden.\n\n| Plant | When | Bed |\n| ----- | ---- | --- |\n| Beans | May  | 1   |\n| Peas  | June | 2   |\n\nAfter.\n';
+
+  async function both(initial: string) {
+    const [a, b] = linked(initial);
+    const ma = await mount(a);
+    const mb = await mount(b);
+    return { a, b, ma, mb, va: viewOf(ma.dom), vb: viewOf(mb.dom) };
+  }
+
+  function caret(m: Mounted, text: string, offset = 1) {
+    const view = viewOf(m.dom);
+    act(() => {
+      const at = find(view.state.doc, text) + offset;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    });
+  }
+
+  // Both sessions and both editors the same, still a table holding every word in `words`.
+  async function agreed(t: Awaited<ReturnType<typeof both>>, words: readonly string[]) {
+    await expect.poll(() => t.b.text.toJSON() === t.a.text.toJSON()).toBe(true);
+    // Each editor has its own schema, so they're compared as JSON.
+    const shown = (doc: Node) => JSON.stringify(doc.toJSON());
+    await expect.poll(() => shown(t.vb.state.doc) === shown(t.va.state.doc)).toBe(true);
+    // And what each shows is the text they share.
+    const t2 = await transformer();
+    await expect.poll(() => shown(t2.parse(withLf(t.a.text.toJSON())))).toBe(shown(t.va.state.doc));
+    const table = t.va.state.doc.child(1);
+    expect(table.type.name).toBe('table');
+    for (const word of words) expect(table.textContent).toContain(word);
+    expect(t.ma.cantShow).toEqual([]);
+    expect(t.mb.cantShow).toEqual([]);
+  }
+
+  it('take a row one person adds while another types in a cell, in both editors', async () => {
+    const t = await both(TABLE);
+    act(() => t.va.focus());
+    caret(t.ma, 'Beans');
+    // Ana adds a row under Beans as Sam types in its other cell, neither
+    // having heard the other yet.
+    act(() => void changeTable('rowBelow')(t.va.state, t.va.dispatch));
+    type(t.mb, 'May', ' and July', 3);
+    act(() => void changeTable('rowAbove')(t.va.state, t.va.dispatch));
+    type(t.mb, 'Plant', 's', 5);
+    await agreed(t, ['Plants', 'May and July', 'Beans', 'Peas', 'June']);
+    // One row above Beans and one under it, each where Ana put it.
+    const rows = t.va.state.doc.child(1);
+    expect(rows.childCount).toBe(5);
+    expect([1, 2, 3, 4].map((i) => rows.child(i).textContent)).toEqual([
+      '',
+      'BeansMay and July1',
+      '',
+      'PeasJune2',
+    ]);
+    // Ana's cursor is still in Beans.
+    expect(t.va.state.selection.$head.parent.textContent).toBe('Beans');
+  });
+
+  it('take each change to a table one person makes while another types in a cell', async () => {
+    const all = ['Plant', 'When', 'Bed', 'Beans', 'May', '1', 'Pease', 'June', '2'];
+    // A row or column moved as someone types in it can take their typing
+    // into its neighbour, as the text merges; nothing typed is lost.
+    for (const [change, kept] of [
+      [alignColumns('right'), all],
+      [changeTable('columnRight'), all],
+      [changeTable('columnLeftward'), all],
+      [changeTable('rowBelow'), all],
+      [changeTable('deleteColumn'), ['Plant', 'Bed', 'Beans', '1', 'Pease', '2']],
+      [changeTable('deleteRow'), ['Plant', 'When', 'Bed', 'Pease', 'June', '2']],
+    ] as const) {
+      const t = await both(TABLE);
+      caret(t.ma, 'May');
+      act(() => void change(t.va.state, t.va.dispatch));
+      type(t.mb, 'Peas', 'e', 4);
+      await agreed(t, kept);
+    }
+  });
+
+  it('take rows both add at once', async () => {
+    const t = await both(TABLE);
+    caret(t.ma, 'May');
+    caret(t.mb, 'June');
+    act(() => void changeTable('rowBelow')(t.va.state, t.va.dispatch));
+    act(() => void changeTable('rowBelow')(t.vb.state, t.vb.dispatch));
+    await agreed(t, ['Beans', 'Peas']);
+    expect(t.va.state.doc.child(1).childCount).toBe(5);
   });
 });
 

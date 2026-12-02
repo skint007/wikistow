@@ -2,7 +2,7 @@ import { DIAGRAM_LANGUAGE, QUERY_LANGUAGE, type AttachmentRef } from '@wikistow/
 import { CODE_LANGUAGES, type AlertType } from '@wikistow/client/reader';
 import { Fragment, type Node } from '@milkdown/kit/prose/model';
 import { NodeSelection, Plugin, Selection, TextSelection } from '@milkdown/kit/prose/state';
-import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
+import type { Decoration, EditorView, NodeView } from '@milkdown/kit/prose/view';
 import {
   blockquoteSchema,
   codeBlockSchema,
@@ -11,7 +11,7 @@ import {
 } from '@milkdown/kit/preset/commonmark';
 import { tableSchema } from '@milkdown/kit/preset/gfm';
 import { $prose, $view } from '@milkdown/kit/utils';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 import { Picker, type PickerOption } from '@/components/ui/picker';
 import { cn } from '@/lib/utils';
 import { QUOTE_KINDS } from '../../alert-title';
@@ -23,6 +23,8 @@ import { drawBlock, type BlockDrawing } from '../../../plugins/block-drawing';
 import { blockProperties } from '../../../plugins/block-properties';
 import type { PluginBlock } from '../../../plugins/runtime';
 import { attachmentById, type VisualHost } from './host';
+import { TableBar } from './table-bar';
+import { CURRENT_TABLE, TABLE_BAR_HELD } from './tables';
 import type { QueryResults } from './query-results';
 
 /** A note in place of an image that isn't shown, as the reader writes it. */
@@ -115,20 +117,86 @@ export const imageView = (host: VisualHost) =>
 
 /**
  * A table in a box that scrolls sideways, so a wide one isn't squeezed
- * into the editor's width (see `.tableWrapper` in app.css).
+ * into the editor's width (see `.tableWrapper` in app.css), under its bar
+ * (`TableBar`), outside the editable text, shown while the selection is in
+ * it (`tableKeys` marks it) and the editor or the bar has the focus.
  */
 class TableView implements NodeView {
-  dom = document.createElement('div');
-  contentDOM: HTMLElement;
+  readonly dom = document.createElement('div');
+  readonly contentDOM: HTMLElement;
+  readonly #bar = document.createElement('div');
+  readonly #view: EditorView;
+  #root: Root | null = null;
+  // What keeps the bar shown though the editor hasn't the focus: the focus in it, or its menu open.
+  readonly #held = { focus: false, menu: false };
 
-  constructor() {
-    this.dom.className = 'tableWrapper';
-    const table = this.dom.appendChild(document.createElement('table'));
+  #node: Node;
+
+  readonly #getPos: () => number | undefined;
+
+  constructor(
+    node: Node,
+    view: EditorView,
+    getPos: () => number | undefined,
+    decorations: readonly Decoration[],
+  ) {
+    this.#node = node;
+    this.#view = view;
+    this.#getPos = getPos;
+    this.dom.className = 'table-block';
+    this.#bar.contentEditable = 'false';
+    this.#bar.className = 'table-bar-place';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'tableWrapper';
+    const table = wrapper.appendChild(document.createElement('table'));
     this.contentDOM = table.appendChild(document.createElement('tbody'));
+    this.dom.append(this.#bar, wrapper);
+    this.#mark(decorations);
+  }
+
+  readonly #hold = (by: 'focus' | 'menu', held: boolean) => {
+    this.#held[by] = held;
+    this.dom.classList.toggle(TABLE_BAR_HELD, this.#held.focus || this.#held.menu);
+  };
+
+  // Draw the bar once the table is marked current, and keep it drawn after
+  // (hidden), so a menu open in it isn't lost as the selection moves; drawn
+  // again as the table changes, which closes a menu open on it.
+  #mark(decorations: readonly Decoration[]) {
+    const current = decorations.some((decoration) => decoration.spec[CURRENT_TABLE] === true);
+    this.dom.classList.toggle('current-table', current);
+    if (!current && !this.#root) return;
+    this.#root ??= createRoot(this.#bar);
+    this.#root.render(
+      <TableBar view={this.#view} table={this.#node} at={this.#getPos} onHold={this.#hold} />,
+    );
+  }
+
+  update(node: Node, decorations: readonly Decoration[]) {
+    if (node.type.name !== 'table') return false;
+    this.#node = node;
+    this.#mark(decorations);
+    return true;
+  }
+
+  stopEvent = (event: Event) =>
+    event.target instanceof globalThis.Node && this.#bar.contains(event.target);
+
+  ignoreMutation = (mutation: MutationRecord | { type: 'selection'; target: globalThis.Node }) =>
+    this.#bar.contains(mutation.target) ||
+    (mutation.type === 'attributes' && mutation.target === this.dom);
+
+  // Not while React may be rendering, as the editor can update then.
+  destroy() {
+    const root = this.#root;
+    if (root) queueMicrotask(() => root.unmount());
   }
 }
 
-export const tableView = $view(tableSchema.node, () => () => new TableView());
+export const tableView = $view(
+  tableSchema.node,
+  () => (node, view, getPos, decorations) => new TableView(node, view, getPos, decorations),
+);
 
 /** The plugin block a code block is drawn as: a running plugin claims it, in an editor someone sees. */
 const drawnAs = (node: Node, host: VisualHost): PluginBlock | undefined =>

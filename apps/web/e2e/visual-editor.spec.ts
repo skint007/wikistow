@@ -10,7 +10,7 @@ import {
   saveStatus,
   waitForSave,
 } from './vault';
-import { caretAtEndOf, reloadPage, showIn, toggle, visual } from './editor';
+import { caretAtEndOf, reloadPage, showIn, toggle, typeAtEnd, visual } from './editor';
 
 /** Every request a page makes to a host other than the app's own. */
 function thirdParty(page: Page): string[] {
@@ -155,5 +155,107 @@ test('split mode edits the source and the visual editor side by side, as one dra
     await expect(visual(page)).toContainText('Water daily. Twice.');
     await expectSource(page, page1);
     await expect(saveStatus(page)).toHaveText('All changes saved');
+  });
+});
+
+// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
+const shot = async (page: Page, name: string) => {
+  const dir = process.env['E2E_SHOTS'];
+  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
+};
+
+test('tables are made and reshaped in the visual editor, by pointer and by keys', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  test.setTimeout(240_000);
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await newPage(page, 'Planting');
+  await fillSource(page, 'What goes where.');
+  await waitForSave(page);
+  await showIn(page, 'Visual');
+  const bar = visual(page).getByRole('toolbar', { name: 'Table' });
+
+  await test.step('Insert table asks for a size on a grid, and Tab fills it, adding a row at the end', async () => {
+    await typeAtEnd(page, '');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Insert table' }).click();
+    const grid = page.getByRole('grid', { name: 'Table size' });
+    await expect(grid.getByRole('gridcell', { name: '3 by 2' })).toBeFocused();
+    await grid.getByRole('gridcell', { name: '3 by 1' }).hover();
+    await expect(page.getByText('3 × 1, and a header row')).toBeVisible();
+    await shot(page, 'insert-table');
+    await grid.getByRole('gridcell', { name: '3 by 1' }).click();
+    await expect(visual(page).locator('table')).toHaveCount(1);
+    await page.keyboard.type('Plant');
+    for (const text of ['When', 'Bed', 'Beans', 'May', '1', 'Peas', 'June', '2'])
+      await page.keyboard.press('Tab').then(() => page.keyboard.type(text));
+    // The header, the row asked for, and the row Tab added.
+    await expect(visual(page).locator('tr')).toHaveCount(3);
+  });
+
+  await test.step('the bar over the table moves a row and aligns a column', async () => {
+    await expect(bar).toBeVisible();
+    await shot(page, 'bar');
+    await caretAtEndOf(visual(page).getByText('Peas', { exact: true }));
+    await bar.getByRole('button', { name: 'Row actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Insert row above' })).toBeEnabled();
+    await shot(page, 'row-menu');
+    await page.getByRole('menuitem', { name: 'Move row up' }).click();
+    await expect(visual(page).locator('tr').nth(1)).toContainText('Peas');
+    await caretAtEndOf(visual(page).getByText('June', { exact: true }));
+    await bar.getByRole('button', { name: 'Align column' }).click();
+    await page.getByRole('menuitemradio', { name: 'Centre' }).click();
+    await expect(visual(page).locator('td.text-center')).toHaveCount(2);
+  });
+
+  await test.step('by keys: Ctrl+F9 reaches the bar, and a column goes in', async () => {
+    await caretAtEndOf(visual(page).getByText('Bed', { exact: true }));
+    await page.keyboard.press('Control+F9');
+    await expect(bar.getByRole('button', { name: 'Row actions' })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Insert column right' }).click();
+    // The cursor stays where it was; the new column is the next cell.
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Notes');
+    await waitForSave(page);
+    await showIn(page, 'Source');
+    await expectSource(
+      page,
+      [
+        'What goes where.',
+        '',
+        '| Plant | When | Bed | Notes |',
+        '| ----- | :--: | --- | ----- |',
+        '| Peas  | June | 2   |       |',
+        '| Beans |  May | 1   |       |',
+      ].join('\n'),
+    );
+  });
+
+  await test.step('in a dark palette, and on a phone', async () => {
+    const at = page.url();
+    await page.goto('/settings/appearance');
+    await page.getByRole('button', { name: 'Midnight slate' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
+    await page.goto(at);
+    await showIn(page, 'Visual');
+    await caretAtEndOf(visual(page).getByText('Beans', { exact: true }));
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: 'Column actions' }).click();
+    await shot(page, 'column-menu-dark');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await caretAtEndOf(visual(page).getByText('Beans', { exact: true }));
+    await expect(bar).toBeVisible();
+    await expect(bar).toBeInViewport();
+    await shot(page, 'bar-phone');
+    // No table goes in a table.
+    await expect(page.getByRole('button', { name: 'Insert table' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 });

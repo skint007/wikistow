@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Paperclip,
   SquareCode,
+  Table,
   TextQuote,
   type LucideIcon,
 } from 'lucide-react';
@@ -77,6 +78,7 @@ import { TOO_LONG_TO_QUOTE } from '../../../comments/passages';
 import { colorAt, setColor, type ColorShown } from './highlight-marks';
 import { quoteIn, textSelected } from './passages';
 import type { Upload } from './plugins';
+import { insertTable, MOST_COLUMNS, MOST_ROWS, tableInsertable } from './tables';
 
 let bars = 0;
 
@@ -106,6 +108,8 @@ type Status = {
   link: { active: boolean; applies: boolean };
   /** Whether an attachment can go in at the selection. */
   attachment: boolean;
+  /** Whether a table can go in at the selection. */
+  table: boolean;
   /** What the selection quotes for a comment: text, too much of it, or none. */
   passage: 'text' | 'too-long' | 'none';
 };
@@ -143,6 +147,7 @@ function statusOf(state: EditorState, passage: Status['passage']): Status {
     colors,
     link,
     attachment: attachable(state),
+    table: tableInsertable(state),
     passage,
   };
 }
@@ -393,7 +398,7 @@ const BUTTONS: { name: FormatName; label: string; icon: LucideIcon }[][] = [
 ];
 
 // A control's look: compact, muted until hovered, filled while it applies.
-const CONTROL =
+export const CONTROL =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-row text-muted-foreground outline-none hover:tint active:tint-strong hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-none aria-disabled:hover:text-muted-foreground aria-disabled:active:bg-none aria-pressed:bg-primary-soft aria-pressed:text-primary-ink';
 
 // Each control is its own memoized component: the status changes with
@@ -925,12 +930,147 @@ const AttachmentControl = memo(function AttachmentControl({
 });
 
 /**
+ * **Insert table**: a grid picker of its size, up to `MOST_COLUMNS` by
+ * `MOST_ROWS`, under a header row it always has. Pointing at a cell, or
+ * moving to it with the arrow keys, shows that size; a click, Enter or
+ * Space puts the table in at the cursor. One tab stop in the picker.
+ */
+const TableControl = memo(function TableControl({
+  watch,
+  applies,
+  ...focus
+}: Roving & { watch: FormatWatch; applies: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [size, setSize] = useState({ columns: 3, rows: 2 });
+  const backToText = useBackToText(watch);
+  const grid = useRef<HTMLDivElement>(null);
+  const onOpenChange = (next: boolean) => {
+    if (next && !applies) return;
+    watch.hold(next ? watch.selection() : null);
+    setOpen(next);
+  };
+  const choose = (columns: number, rows: number) => {
+    onOpenChange(false);
+    watch.run(insertTable(columns, rows));
+  };
+  const moveTo = (columns: number, rows: number) => {
+    const next = {
+      columns: Math.min(Math.max(columns, 1), MOST_COLUMNS),
+      rows: Math.min(Math.max(rows, 1), MOST_ROWS),
+    };
+    setSize(next);
+    grid.current?.querySelector<HTMLElement>(`[data-size="${next.columns}x${next.rows}"]`)?.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const { columns, rows } = size;
+    const to = {
+      ArrowRight: [columns + 1, rows],
+      ArrowLeft: [columns - 1, rows],
+      ArrowDown: [columns, rows + 1],
+      ArrowUp: [columns, rows - 1],
+      Home: [1, rows],
+      End: [MOST_COLUMNS, rows],
+    }[event.key];
+    // The size shown, which pointing may have changed from the cell focused.
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      return choose(columns, rows);
+    }
+    if (!to) return;
+    event.preventDefault();
+    moveTo(to[0] ?? 1, to[1] ?? 1);
+  };
+  const described = `${size.columns} × ${size.rows}, and a header row`;
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          {...roving('table', focus)}
+          aria-label="Insert table"
+          data-hint="Insert table"
+          aria-disabled={!applies}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => !applies && event.preventDefault()}
+          className={cn(CONTROL, 'w-8')}
+        >
+          <Table className="size-4" strokeWidth={1.75} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-auto p-3"
+        aria-label="Insert table"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          moveTo(size.columns, size.rows);
+        }}
+        {...backToText}
+      >
+        <div
+          ref={grid}
+          role="grid"
+          aria-label="Table size"
+          aria-description="Each table has a header row too"
+          onKeyDown={onKeyDown}
+          // MOST_COLUMNS of them.
+          className="grid grid-cols-[repeat(8,1.5rem)] gap-0.5"
+        >
+          {/* The header row each table has, as the size chosen shows it. */}
+          <div role="row" aria-hidden className="contents">
+            {Array.from({ length: MOST_COLUMNS }, (_, i) => (
+              <span
+                key={i}
+                className={cn(
+                  'h-3 rounded-[3px] border border-border',
+                  i < size.columns && 'border-primary bg-primary',
+                )}
+              />
+            ))}
+          </div>
+          {Array.from({ length: MOST_ROWS }, (_, row) => (
+            <div key={row} role="row" className="contents">
+              {Array.from({ length: MOST_COLUMNS }, (_, column) => {
+                const [columns, rows] = [column + 1, row + 1];
+                const chosen = columns <= size.columns && rows <= size.rows;
+                const here = columns === size.columns && rows === size.rows;
+                return (
+                  <button
+                    key={column}
+                    type="button"
+                    role="gridcell"
+                    data-size={`${columns}x${rows}`}
+                    aria-label={`${columns} by ${rows}`}
+                    aria-selected={here}
+                    tabIndex={here ? 0 : -1}
+                    onPointerEnter={() => setSize({ columns, rows })}
+                    onFocus={() => setSize({ columns, rows })}
+                    onClick={() => choose(columns, rows)}
+                    className={cn(
+                      'size-6 rounded-[3px] border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      chosen && 'border-primary bg-primary-soft',
+                    )}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <p aria-hidden className="mt-2 text-center text-sm text-muted-foreground">
+          {described}
+        </p>
+      </PopoverContent>
+    </Popover>
+  );
+});
+
+/**
  * Formatting for the visual editor: a heading menu, then bold, italic,
  * inline code, highlight (with a menu of the theme's colours for it and
  * for text), quote (with a menu of its kinds: an ordinary quote or one
  * of GitHub's alerts), code block and lists, each pressed while the
- * selection has it and taking it off then, a link and an attachment
- * picker (`attachments`, the page's). One stop in the tab order:
+ * selection has it and taking it off then, a link, an attachment
+ * picker (`attachments`, the page's) and Insert table. One stop in the tab order:
  * arrow keys, Home and End move along it, Escape goes back to the text.
  * **Comment** follows, where the page takes comments on passages
  * (`onComment`). Plugins' buttons (`plugins`) come last, each a tab stop
@@ -1067,6 +1207,12 @@ export function FormatToolbar({
         attachments={attachments}
         applies={status?.attachment ?? false}
         tabbable={current === 'attachment'}
+        onFocus={setCurrent}
+      />
+      <TableControl
+        watch={watch}
+        applies={status?.table ?? false}
+        tabbable={current === 'table'}
         onFocus={setCurrent}
       />
       {onComment && (
