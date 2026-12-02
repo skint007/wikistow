@@ -37,12 +37,12 @@ test('the sign-in password shows on request, and Enter still signs in', async ({
   await other.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
   await other.close();
 
-  // The keyboard: Tab goes from the field to the next control, and Alt+F8
-  // in the field shows it.
+  // The keyboard: Tab goes from the field to the next control, and
+  // Ctrl+Shift+Space in the field shows it.
   await page.goto('/sign-in');
   const field = page.getByLabel('Password', { exact: true });
   await field.focus();
-  await page.keyboard.press('Alt+F8');
+  await page.keyboard.press('Control+Shift+Space');
   await expect(field).toHaveAttribute('type', 'text');
   await expect(page.getByRole('button', { name: 'Show password' })).toHaveAttribute(
     'aria-pressed',

@@ -1,7 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react';
 import * as React from 'react';
 import { Input } from '@/components/ui/input';
-import { shortcutLabel } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
 /**
@@ -23,15 +22,24 @@ import { cn } from '@/lib/utils';
  * Clicking it leaves the focus in the field, so typing carries on. It is out
  * of the Tab order, so Tab goes from one field to the next as it always did,
  * and a passphrase typed again after a Tab can't press it with its spaces:
- * from the keyboard, Alt+F8 in the field shows and hides it, as it does
- * Edge's own eye, and screen readers hear of it (`aria-keyshortcuts`).
+ * from the keyboard, Ctrl+Shift+Space in the field shows and hides it, and
+ * screen readers hear of it (`aria-keyshortcuts`). Alt+F8, Edge's key for its
+ * own eye, does too where the window manager leaves it to the page (GNOME and
+ * KDE resize the window with it).
  *
  * The box is drawn around the field and the button, and the button sits
  * outside the field itself, so a password manager's icon, which goes at the
  * field's end, lands beside the eye rather than over it.
  */
-/** Edge's key for its own eye on password fields. */
-const SHORTCUT = 'Alt+F8';
+/** The keys that show and hide the text, as `aria-keyshortcuts` names them. */
+const SHORTCUTS = 'Control+Shift+Space Alt+F8';
+
+/** Ctrl+Shift+Space, which no browser or desktop takes; or Alt+F8, as Edge's own eye. */
+const isToggleKey = (event: React.KeyboardEvent) =>
+  (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'Space') ||
+  (event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'F8');
+
+const KEY_LABEL = 'Ctrl+Shift+Space';
 
 function PasswordInput({
   className,
@@ -119,10 +127,10 @@ function PasswordInput({
         spellCheck={false}
         autoCapitalize="none"
         autoCorrect="off"
-        aria-keyshortcuts={SHORTCUT}
+        aria-keyshortcuts={SHORTCUTS}
         onKeyDown={(event) => {
           props.onKeyDown?.(event);
-          if (event.defaultPrevented || !event.altKey || event.key !== 'F8') return;
+          if (event.defaultPrevented || !isToggleKey(event)) return;
           event.preventDefault();
           toggle();
         }}
@@ -142,12 +150,15 @@ function PasswordInput({
         aria-pressed={shown}
         aria-controls={id}
         data-hint={shown ? `Hide ${what}` : name}
-        data-hint-keys={shortcutLabel('Alt-F8')}
-        aria-keyshortcuts={SHORTCUT}
+        data-hint-keys={KEY_LABEL}
+        aria-keyshortcuts={SHORTCUTS}
         disabled={props.disabled}
-        // A click leaves the focus, and the caret, in the field.
+        // A click puts the focus in this field, or leaves it there with the
+        // caret, never on the button: Enter then still sends the form.
         onMouseDown={(event) => {
-          if (document.activeElement === input.current) event.preventDefault();
+          if (event.button !== 0) return;
+          event.preventDefault();
+          if (document.activeElement !== input.current) input.current?.focus();
         }}
         onClick={toggle}
         className="grid w-9 shrink-0 place-items-center rounded-e-md text-muted-foreground outline-offset-[-2px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"

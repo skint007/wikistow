@@ -97,15 +97,24 @@ it('keeps the focus in the field when clicked, and Tab goes on to the next field
   expect(field('repeat').value).toBe('secret words more');
   expect(field('repeat').type).toBe('password');
 
-  // Alt+F8 in the field shows and hides it, the caret where it was.
-  expect(field('repeat').getAttribute('aria-keyshortcuts')).toBe('Alt+F8');
-  await act(() => userEvent.keyboard('{Alt>}{F8}{/Alt}'));
+  // Ctrl+Shift+Space in the field shows and hides it, the caret where it was.
+  expect(field('repeat').getAttribute('aria-keyshortcuts')).toBe('Control+Shift+Space Alt+F8');
+  await act(() => userEvent.keyboard('{Control>}{Shift>}{Space}{/Shift}{/Control}'));
   expect(field('repeat').type).toBe('text');
   expect(eye('repeat').getAttribute('aria-pressed')).toBe('true');
   await act(() => userEvent.keyboard('!'));
   expect(field('repeat').value).toBe('secret words more!');
+  // Alt+F8 too, as Edge's own eye, where the desktop leaves it to the page.
   await act(() => userEvent.keyboard('{Alt>}{F8}{/Alt}'));
   expect(field('repeat').type).toBe('password');
+  // A space alone types a space.
+  await act(() => userEvent.keyboard(' '));
+  expect(field('repeat').value).toBe('secret words more! ');
+  expect(field('repeat').type).toBe('password');
+
+  // A click on another field's eye moves the focus there, not onto the button.
+  await act(() => userEvent.click(eye('passphrase')));
+  expect(document.activeElement).toBe(field('passphrase'));
   expect(eye('repeat').tabIndex).toBe(-1);
 });
 
