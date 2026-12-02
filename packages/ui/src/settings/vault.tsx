@@ -149,14 +149,16 @@ function PassphraseForm() {
         return api.call(route, input as never);
       }) as ApiClient['call'],
     };
-    const changed = await withReauth(() =>
-      changeVaultPassphrase({
+    const changed = await withReauth(() => {
+      // Each try on its own: a first one refused for a recent sign-in sent nothing that stuck.
+      sent = false;
+      return changeVaultPassphrase({
         api: tracked,
         crypto: workerVaultCrypto,
         vault: unlocked,
         passphrase: passphrase.value,
-      }),
-    ).catch(async (caught: unknown) => {
+      });
+    }).catch(async (caught: unknown) => {
       // The server may have changed it and lost only its answer: a copy
       // remembered here would no longer open, so it goes as after a change.
       // Offline, an unlock takes the wrapper kept here, which is the old one,
