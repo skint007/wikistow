@@ -222,8 +222,8 @@ test('a page someone else ticks follows for others who have it open', async ({
   test.setTimeout(300_000);
   const adminPage = await adminTab(freshPage, admin.email);
   const partner = await freshPage();
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email } = await memberWithVault(partner, adminPage, 'Pat Partner');
+  await memberWithVault(owner, adminPage, 'Nina Neighbour');
+  const { email } = await memberWithVault(partner, adminPage, 'Wes Watcher');
   await newFolder(owner, 'Lists');
   const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n');
   await publishedPageIn(
