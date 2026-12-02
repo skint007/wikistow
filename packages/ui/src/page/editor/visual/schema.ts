@@ -96,8 +96,8 @@ const joinsParagraph = (list: Node) => {
  * that paragraph as a space (`&#x20;`): an item that starts blank can't go
  * on past a blank line. And one is loose, a blank line between each block,
  * when without one a block would join the one before: anything after a
- * list in it, as the list's last item's, anything after a table, as its
- * rows, or a list a paragraph would take.
+ * list in it, as the list's last item's, a paragraph after a table, as
+ * its rows, or a list a paragraph would take.
  */
 export const fullListItem = extendListItemSchemaForTask.extendSchema((prev) => (ctx) => {
   const schema = prev(ctx);
@@ -116,8 +116,8 @@ export const fullListItem = extendListItemSchemaForTask.extendSchema((prev) => (
         item.forEach((child, _, i) => {
           const before = i > 0 ? item.child(i - 1) : null;
           joins ||= !!before && LISTS.has(before.type.name);
-          // A table takes the lines under it as its rows.
-          joins ||= before?.type.name === 'table';
+          // A table takes a paragraph's lines under it as its rows.
+          joins ||= before?.type.name === 'table' && child.type.name === 'paragraph';
           joins ||=
             before?.type.name === 'paragraph' &&
             LISTS.has(child.type.name) &&

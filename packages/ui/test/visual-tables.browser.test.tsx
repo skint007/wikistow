@@ -1,5 +1,6 @@
 import type { Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection, type Command } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
@@ -535,6 +536,59 @@ describe('a menu of the bar, on rows alike', () => {
   });
 });
 
+describe('the bar, as another table takes its table’s place', () => {
+  it('deletes nothing by keys, and a menu on rows marked apart closes as they swap', async () => {
+    const m = await mount(
+      '| A | B |\n| - | - |\n| first | row |\n\n| C | D |\n| - | - |\n| second | data |\n',
+    );
+    caretAt(m, 'A', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.keyboard('{Control>}{F9}{/Control}{End}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Delete table');
+    // Someone else deletes the first table and changes the second, in one change.
+    const view = viewOf(m.dom);
+    act(() => {
+      const first = view.state.doc.firstChild!;
+      const tr = view.state.tr.delete(0, first.nodeSize);
+      const at = find(tr.doc, 'data');
+      tr.insertText('corrected', at, at + 4);
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, find(tr.doc, 'C') + 1)));
+    });
+    await userEvent.keyboard('{Enter}');
+    expect(view.state.doc.textContent).toBe('CDsecondcorrected');
+  });
+
+  it('closes a menu as rows alike in text but not in marks swap', async () => {
+    const m = await mount(
+      '| Label | Value |\n| - | - |\n| Same | **Write** |\n| Same | *Write* |\n',
+    );
+    caretAt(m, 'Same', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Delete row',
+      );
+    await pollActing(item).toBeDefined();
+    const view = viewOf(m.dom);
+    act(() => {
+      const table = view.state.doc.firstChild!;
+      const [first, second] = [table.child(1), table.child(2)];
+      const from = 1 + table.child(0).nodeSize;
+      const tr = view.state.tr.replaceWith(from, from + first.nodeSize + second.nodeSize, [
+        second,
+        first,
+      ]);
+      view.dispatch(tr);
+    });
+    await pollActing(item).toBeUndefined();
+  });
+});
+
 describe('keys', () => {
   it('Tab and Shift+Tab move between cells, Tab in the last adds a row', async () => {
     const m = await mount('| A | B |\n| - | - |\n| 1 | 2 |\n');
@@ -543,7 +597,14 @@ describe('keys', () => {
     expect(viewOf(m.dom).state.selection.$head.parent.textContent).toBe('B');
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
     expect(viewOf(m.dom).state.selection.$head.parent.textContent).toBe('A');
-    caretAt(m, '2', 1);
+    // The last cell selected whole, as a triple click selects it, counts too.
+    const view = viewOf(m.dom);
+    act(() => {
+      view.focus();
+      const at = view.state.doc.resolve(find(view.state.doc, '2'));
+      const cell = view.state.doc.resolve(at.before(at.depth - 1));
+      view.dispatch(view.state.tr.setSelection(new CellSelection(cell)));
+    });
     await userEvent.keyboard('{Tab}');
     await userEvent.keyboard('new');
     await expect
@@ -615,5 +676,13 @@ describe('a table the editor didn’t change', () => {
     caretAt(m, 'Notes.', 5);
     await userEvent.keyboard('!');
     await expect.poll(() => m.changes.at(-1)).toBe(page.replace('Notes.', 'Notes!.'));
+  });
+
+  it('keeps a tight list item tight, a list under its table', async () => {
+    const page = '- x\n  | a |\n  | - |\n  | b |\n  - nested\n- y\n\nEnd.\n';
+    const m = await mount(page);
+    caretAt(m, 'nested', 6);
+    await userEvent.keyboard('Z');
+    await expect.poll(() => m.changes.at(-1)).toBe(page.replace('nested', 'nestedZ'));
   });
 });

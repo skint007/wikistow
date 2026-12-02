@@ -108,6 +108,8 @@ export function TableBar({
   // The shape of the table a menu opened on, which its items act on only
   // while it's the same (`shape`).
   const openedOn = useRef<string | null>(null);
+  // And of the table as the focus came into the bar, from the text.
+  const focusedOn = useRef<string | null>(null);
 
   // This bar's table as the editor has it now, if the selection is in it:
   // someone else's change, as in a live session, may have moved it out.
@@ -116,7 +118,7 @@ export function TableBar({
     return pos !== undefined && tableAround(view.state) === pos ? view.state.doc.nodeAt(pos) : null;
   };
   // What a menu's items act on: this table's rows and columns, and the
-  // cells the selection spans, with their text. Text typed in other cells,
+  // cells the selection spans, with their text and marks. Text typed in other cells,
   // as by someone else in a live session, leaves it the same; a row or
   // column added, moved or taken out doesn't, nor anything typed in those.
   const shape = () => {
@@ -128,7 +130,7 @@ export function TableBar({
     const text = (rect: { top: number; bottom: number; left: number; right: number }) =>
       map
         .cellsInRect(rect)
-        .map((at) => table.nodeAt(at)?.textContent)
+        .map((at) => table.nodeAt(at)?.toString())
         .join('\u0000');
     const rows = text({ top, bottom, left: 0, right: map.width });
     const columns = text({ top: 0, bottom: map.height, left, right });
@@ -250,9 +252,14 @@ export function TableBar({
       aria-keyshortcuts={ariaShortcut(TABLE_BAR_KEY)}
       data-open={open === null ? undefined : ''}
       onKeyDown={onKeyDown}
-      onFocus={() => onHold('focus', true)}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) focusedOn.current = shape();
+        onHold('focus', true);
+      }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) onHold('focus', false);
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        focusedOn.current = null;
+        onHold('focus', false);
       }}
       // The editor keeps the focus and its selection, for a click.
       onMouseDown={(event) => {
@@ -291,7 +298,13 @@ export function TableBar({
         {...roving('delete')}
         aria-label="Delete table"
         data-hint="Delete table"
-        onClick={() => run(changeTable('deleteTable'))}
+        // By keys, only on the table as the bar took the focus: someone
+        // else's change meanwhile may have put another in its place.
+        onClick={() => {
+          if (focusedOn.current === null || shape() === focusedOn.current)
+            run(changeTable('deleteTable'));
+          else backToText();
+        }}
         className={cn(CONTROL, 'w-8 hover:text-destructive')}
       >
         <Trash2 className="size-4" strokeWidth={1.75} />

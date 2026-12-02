@@ -304,15 +304,18 @@ export function insertTable(columns: number, rows: number): Command {
 }
 
 /**
- * Tab in a table's last cell adds a row under it and goes to its first
- * cell; elsewhere in a table, Tab and Shift+Tab are the table plugin's.
+ * Tab in a table's last cell, or with it selected whole, adds a row under
+ * it and goes to its first cell; elsewhere in a table, Tab and Shift+Tab
+ * are the table plugin's.
  */
 export const tabOnFromLastCell: Command = (state, dispatch) => {
-  if (state.selection instanceof CellSelection) return false;
   const place = tablePlace(state);
   if (!place) return false;
   const { rect, rows, columns } = place;
   if (rect.bottom !== rows || rect.right !== columns) return false;
+  // The last cell selected whole counts, not cells selected across it.
+  const cells = state.selection instanceof CellSelection;
+  if (cells && (rect.bottom - rect.top > 1 || rect.right - rect.left > 1)) return false;
   const tr = addBodyRow(state, rect, rows);
   if (!tr) return false;
   if (dispatch) {
