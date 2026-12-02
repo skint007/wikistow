@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { keepSelection } from '../src/page/keep-selection.ts';
+import { keepPlace, keepSelection } from '../src/page/keep-selection.ts';
 
 // What's selected in the reader stays selected as a newer version is drawn
 // in place (#820), where React Markdown reuses a block's nodes for others.
@@ -85,5 +85,62 @@ describe('the reader’s selection', () => {
     getSelection()?.removeAllRanges();
     await drawn(root, ['New.', 'First.', 'Second.', 'Third.']);
     expect(selection()).toBe('');
+  });
+});
+
+describe('the place being read', () => {
+  const frame = () =>
+    new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20)));
+  const paragraphs = (from: number, count: number) =>
+    Array.from({ length: count }, (_, at) => `Paragraph ${from + at}.`);
+
+  /** A card 200px tall scrolling a body of `texts`, kept, scrolled to `paragraph`. */
+  async function card(texts: string[], paragraph: string) {
+    const scroller = document.createElement('div');
+    scroller.style.cssText = 'height: 200px; overflow-y: auto; overflow-anchor: auto';
+    const root = document.createElement('div');
+    root.innerHTML = `<div class="page-body">${texts.map((text) => `<p style="margin: 0; height: 40px">${text}</p>`).join('')}</div>`;
+    scroller.append(root);
+    document.body.append(scroller);
+    const body = root.firstElementChild!;
+    const at = [...body.children].find((p) => p.textContent === paragraph) as HTMLElement;
+    scroller.scrollTop = at.offsetTop - scroller.offsetTop + 10;
+    await frame();
+    stops.push(keepPlace(root, scroller));
+    await frame();
+    return { scroller, body, top: () => at.getBoundingClientRect().top };
+  }
+
+  /** The text at the card's top: the paragraph whose box holds it. */
+  const atTop = (scroller: Element, body: Element) => {
+    const top = scroller.getBoundingClientRect().top;
+    return [...body.children].find((p) => p.getBoundingClientRect().bottom > top)?.textContent;
+  };
+
+  it('stays on what was read when blocks are added above it, their nodes reused by place', async () => {
+    const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 41.');
+    expect(atTop(scroller, body)).toBe('Paragraph 41.');
+    const newer = [...paragraphs(1, 5).map((text) => `New ${text}`), ...paragraphs(1, 60)];
+    newer.forEach((text, at) => {
+      const paragraph = body.children[at];
+      if (!paragraph)
+        body.insertAdjacentHTML('beforeend', `<p style="margin: 0; height: 40px">${text}</p>`);
+      else if (paragraph.textContent !== text) paragraph.firstChild!.nodeValue = text;
+    });
+    await frame();
+    expect(atTop(scroller, body)).toBe('Paragraph 41.');
+  });
+
+  it('shows what is added at the very top', async () => {
+    const { scroller, body } = await card(paragraphs(1, 20), 'Paragraph 1.');
+    scroller.scrollTop = 0;
+    await frame();
+    body.firstElementChild!.insertAdjacentHTML(
+      'beforebegin',
+      '<p style="margin: 0; height: 40px">New.</p>',
+    );
+    await frame();
+    expect(scroller.scrollTop).toBe(0);
+    expect(atTop(scroller, body)).toBe('New.');
   });
 });

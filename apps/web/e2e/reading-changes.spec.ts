@@ -303,11 +303,32 @@ test('a page someone else ticks follows for others who have it open', async ({
     await partner.keyboard.press('Escape');
   });
 
+  await test.step('paragraphs published above where they read leave them on what they read', async () => {
+    const lastOne = box(partner, 'last one');
+    await lastOne.scrollIntoViewIfNeeded();
+    const place = () =>
+      lastOne.evaluate(
+        (element) =>
+          element.getBoundingClientRect().top -
+          element.closest('article')!.getBoundingClientRect().top,
+      );
+    const before = await place();
+    await owner.getByRole('button', { name: 'Edit' }).click();
+    await expectSource(owner, /^- \[x\] milk\n/);
+    await owner.locator('#page-source').press('ControlOrMeta+Home');
+    await owner.keyboard.type('First new paragraph.\n\nSecond new paragraph.\n\n');
+    await waitForSave(owner);
+    await owner.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(owner.getByText('Published v6')).toBeVisible();
+    await expect(partner.getByText('Second new paragraph.')).toBeAttached({ timeout: 15_000 });
+    await expect.poll(async () => Math.abs((await place()) - before)).toBeLessThan(40);
+  });
+
   await test.step('with the draft open, they hear someone else saved', async () => {
     await owner.getByRole('button', { name: 'Edit' }).click();
-    await expectSource(owner, /^- \[x\] milk\n- \[x\] bread\n/);
+    await expectSource(owner, /- \[x\] milk\n- \[x\] bread\n/);
     await box(partner, 'eggs').check();
-    await expect(partner.getByText('Published v6')).toBeVisible({ timeout: 30_000 });
+    await expect(partner.getByText('Published v7')).toBeVisible({ timeout: 30_000 });
     await expect(owner.getByText('Someone else saved a newer version of this draft.')).toBeVisible({
       timeout: 15_000,
     });

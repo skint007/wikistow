@@ -79,3 +79,80 @@ export function keepSelection(root: Element): () => void {
 export function useSelectionKept(root: Element | null) {
   useEffect(() => (root ? keepSelection(root) : undefined), [root]);
 }
+
+/**
+ * Keep the place being read in the reader's body (`root`), in the card that
+ * scrolls it (`scroller`), as a newer version is drawn in place (#820).
+ * Blocks added above the place leave the card's scroll where it was, but as
+ * React Markdown reuses blocks by their place, other text takes the place
+ * of what was read. The first block in view with text is noted, by its text
+ * and how far it is from the card's top, and once the body changes, the
+ * card scrolls so the same block, nearest where it was, is that far again.
+ * At the very top, nothing is kept: what is added there shows.
+ */
+export function keepPlace(root: Element, scroller: Element): () => void {
+  let place: { text: string; index: number; from: number } | null = null;
+  const blocks = () => [...(root.querySelector('.page-body')?.children ?? [])];
+  const top = () => scroller.getBoundingClientRect().top;
+  const note = () => {
+    place = null;
+    if (scroller.scrollTop <= 0) return;
+    const at = top();
+    const list = blocks();
+    const index = list.findIndex(
+      (block) => block.getBoundingClientRect().bottom > at && block.textContent,
+    );
+    const block = list[index];
+    if (block)
+      place = {
+        text: block.textContent ?? '',
+        index,
+        from: block.getBoundingClientRect().top - at,
+      };
+  };
+  const restore = () => {
+    if (place) {
+      const list = blocks();
+      let found = -1;
+      list.forEach((block, index) => {
+        if (block.textContent !== place?.text) return;
+        if (found < 0 || Math.abs(index - place.index) < Math.abs(found - place.index))
+          found = index;
+      });
+      const block = list[found];
+      if (block) {
+        const shift = block.getBoundingClientRect().top - top() - place.from;
+        if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
+      }
+    }
+    note();
+  };
+  // After layout, and the browser's own scroll anchoring, once a frame: a
+  // change to the body is put right before the place is noted again.
+  let frame: number | null = null;
+  let changed = false;
+  const soon = (change: boolean) => () => {
+    changed ||= change;
+    frame ??= requestAnimationFrame(() => {
+      frame = null;
+      const then = changed ? restore : note;
+      changed = false;
+      then();
+    });
+  };
+  const observer = new MutationObserver(soon(true));
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  const scrolled = soon(false);
+  scroller.addEventListener('scroll', scrolled, { passive: true });
+  note();
+  return () => {
+    observer.disconnect();
+    if (frame !== null) cancelAnimationFrame(frame);
+    scroller.removeEventListener('scroll', scrolled);
+  };
+}
+
+/** `keepPlace` in `root`, scrolled by `scroller`, while both show. */
+export function usePlaceKept(root: Element | null, scroller: Element | null) {
+  useEffect(() => (root && scroller ? keepPlace(root, scroller) : undefined), [root, scroller]);
+}

@@ -96,7 +96,7 @@ import { Markdown } from '../../../../../../page/markdown';
 import { DeletePageDialog } from '../../../../../../page/delete-dialog';
 import { MoveDialog } from '../../../../../../page/move-dialog';
 import { readWikilinks } from '../../../../../../page/page-reader';
-import { useSelectionKept } from '../../../../../../page/keep-selection';
+import { usePlaceKept, useSelectionKept } from '../../../../../../page/keep-selection';
 import {
   PublicLinkDialog,
   PublishWithLinkDialog,
@@ -764,6 +764,8 @@ function PageBody({
     model.view === 'published' && shownRevision !== revisionId ? shownRevision : publishedHead,
     ownSince,
   );
+  // And who could read it then: unpublishing for another audience is refused.
+  const unpublishingWith = useKeptWhileOpen(unpublishing, info.permissionVersion);
   // The comments panel shows this page and view, checked against the version on screen.
   const commentsPage = {
     spaceId: page.spaceId,
@@ -797,8 +799,10 @@ function PageBody({
   usePassages(passages, model.view === 'published' ? shownBody : card, {
     underlined: model.view === 'published',
   });
-  // What's selected stays so as newer versions are drawn in place (#820).
+  // What's selected stays so as newer versions are drawn in place, and so
+  // does the place being read (#820).
   useSelectionKept(model.view === 'published' ? shownBody : null);
+  usePlaceKept(model.view === 'published' ? shownBody : null, card);
   // Readers comment while the page is published; in the draft view, its
   // editors, once no change of the page waits on this device, as the draft
   // a quote names must hold its text.
@@ -1644,7 +1648,7 @@ function PageBody({
           title={title}
           publishedHead={unpublishingOf ?? publishedHead}
           copy={info.heads.draftHead === null}
-          permissionVersion={info.permissionVersion}
+          permissionVersion={unpublishingWith}
           open={unpublishing}
           onOpenChange={setUnpublishing}
           onDone={() => go('draft')}

@@ -176,6 +176,8 @@ export function useOpenPageFollows(
         return true;
       }
       if (editing && loaded.role === 'reader') return true;
+      // A flush of the person's own ticks begun meanwhile loads it itself, once settled.
+      if (!editing && pageFlushing(pageId)) return true;
       if (live && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before)
         queryClient.setQueryData(queryKey, loaded);
       return true;
@@ -183,6 +185,10 @@ export function useOpenPageFollows(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const pause = (ms: number) => new Promise((resolve) => (timer = setTimeout(resolve, ms)));
     void (async () => {
+      // Its draft saved but not yet published, as a tick from reading
+      // elsewhere does in two steps: the publish, if it comes, comes first,
+      // so the boxes aren't disabled between them.
+      if (!editing && draftOnly(listedAs, shownAs)) await pause(DRAFT_SETTLES_MS);
       if (!editing) await pageFlushing(pageId)?.catch(() => {});
       // A load already running, as one this person's own save starts, may be all it takes.
       if (queryClient.isFetching({ queryKey }) > 0)
@@ -240,6 +246,16 @@ const said = ({ permissionVersion, heads }: Followed, editing: boolean) =>
       ? [heads.draftHead, heads.publishedHead, heads.draftChanges]
       : [permissionVersion, heads.publishedHead, heads.draftChanges],
   );
+
+/** How long the reading view waits on a draft that has changes now, before showing so. */
+const DRAFT_SETTLES_MS = 3000;
+
+/** Whether the reading view's `listed` and `shown` differ only in whether the draft has changes. */
+function draftOnly(listed: string | null, shown: string | null) {
+  if (listed === null || shown === null || listed === 'unlisted') return false;
+  const [a, b] = [JSON.parse(listed) as unknown[], JSON.parse(shown) as unknown[]];
+  return a[0] === b[0] && a[1] === b[1] && a[2] !== b[2];
+}
 
 /** How long a load that failed waits before it is tried again, at first and at most. */
 const RETRY_MS = 5000;
