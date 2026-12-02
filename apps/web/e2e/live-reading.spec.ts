@@ -17,8 +17,8 @@ test('a tick made while reading reaches the draft open in a live session', async
   test.setTimeout(300_000);
   const adminPage = await adminTab(freshPage, admin.email);
   const partner = await freshPage();
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email } = await memberWithVault(partner, adminPage, 'Pat Partner');
+  await memberWithVault(owner, adminPage, 'Lena Lister');
+  const { email } = await memberWithVault(partner, adminPage, 'Theo Ticker');
   await newFolder(owner, 'Lists');
   await publishedPageIn(owner, 'Lists', 'Shopping', '- [ ] milk\n- [ ] bread\n');
   await shareFolder(owner, 'Lists', email, 'publisher');
