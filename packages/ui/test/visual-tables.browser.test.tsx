@@ -274,6 +274,23 @@ describe('Insert table', () => {
     expect(run(m, insertTable(2, 2))).toBe(false);
   });
 
+  it('goes nowhere over a selection with either end in a table', async () => {
+    const m = await mount('Before\n\n| A | B |\n| - | - |\n| 1 | 2 |\n');
+    const view = viewOf(m.dom);
+    const inside = find(view.state.doc, '1') + 1;
+    for (const [anchor, head] of [
+      [inside, 1],
+      [1, inside],
+    ] as const) {
+      act(() => {
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)),
+        );
+      });
+      expect(tableInsertable(view.state)).toBe(false);
+    }
+  });
+
   it('asks for the size with a grid, by pointer or keys', async () => {
     const m = await mount('Text.\n');
     caretAt(m, 'Text.', 5);
@@ -387,6 +404,30 @@ describe('a table with no rows under its header', () => {
   });
 });
 
+describe('a table with a short row', () => {
+  it('takes a row from Insert row below, the short row filled too', async () => {
+    const m = await mount('| A | B |\n| - | - |\n| c |\n\nAfter.\n');
+    caretAt(m, 'c', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
+    await pollActing(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Insert row below',
+      ),
+    ).toBeDefined();
+    await userEvent.click(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Insert row below',
+      )!,
+    );
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('| A | B |\n| - | - |\n| c |   |\n|   |   |\n\nAfter.\n');
+  });
+});
+
 describe('one table’s bar and keys', () => {
   it('never act on another table the selection moved to', async () => {
     const m = await mount('| H |\n| - |\n| Keep |\n| Gone |\n\n| S |\n| - |\n| Safe |\n');
@@ -421,7 +462,7 @@ describe('one table’s bar and keys', () => {
 
 describe('a menu of the bar', () => {
   it('closes as the table changes under it, doing nothing to the row the cursor moved to', async () => {
-    const m = await mount('| H |\n| - |\n| Alpha |\n| Beta |\n| Gamma |\n');
+    const m = await mount('| H | I |\n| - | - |\n| Alpha | a |\n| Beta | b |\n| Gamma | c |\n');
     caretAt(m, 'Alpha', 1);
     await pollActing(() =>
       m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
@@ -433,19 +474,64 @@ describe('a menu of the bar', () => {
       );
     await pollActing(() => item('Delete row')).toBeDefined();
     const view = viewOf(m.dom);
-    // Someone else typing in another cell leaves it open.
-    act(() => void view.dispatch(view.state.tr.insertText('!', find(view.state.doc, 'Gamma') + 5)));
+    // Someone else typing in another row and column leaves it open.
+    act(() => {
+      view.dispatch(view.state.tr.insertText('!', find(view.state.doc, 'c') + 1));
+    });
     await act(async () => {});
     expect(item('Delete row')).toBeDefined();
-    // Someone else deletes Alpha's row, the cursor going to Beta's.
+    // Someone else moves Alpha's row under Beta's, the cursor going to Beta's.
     act(() => {
       const $text = view.state.doc.resolve(find(view.state.doc, 'Alpha'));
+      const depth = $text.depth - 2;
+      const from = $text.before(depth);
+      const row = $text.node(depth);
+      const tr = view.state.tr.delete(from, from + row.nodeSize);
+      view.dispatch(tr.insert(from + tr.doc.resolve(from).nodeAfter!.nodeSize, row));
+    });
+    await pollActing(() => item('Delete row')).toBeUndefined();
+    expect(view.state.doc.textContent).toBe('HIBetabAlphaaGammac!');
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
+    await pollActing(() => item('Delete row')).toBeDefined();
+    // Someone else deletes the cursor's row, the cursor going to the next.
+    expect(view.state.selection.$head.parent.textContent).toBe('Beta');
+    act(() => {
+      const $text = view.state.selection.$head;
       const depth = $text.depth - 2;
       const from = $text.before(depth);
       view.dispatch(view.state.tr.delete(from, from + $text.node(depth).nodeSize));
     });
     await pollActing(() => item('Delete row')).toBeUndefined();
-    expect(view.state.doc.textContent).toBe('HBetaGamma!');
+    expect(view.state.doc.textContent).toBe('HIAlphaaGammac!');
+  });
+});
+
+describe('a menu of the bar, on rows alike', () => {
+  it('closes as the row it would act on changes, though the cell selected reads the same', async () => {
+    const m = await mount('| H | Name |\n| - | - |\n| Same | Alpha |\n| Same | Beta |\n');
+    caretAt(m, 'Same', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Delete row',
+      );
+    await pollActing(item).toBeDefined();
+    // Someone else moves Beta's row above Alpha's: the cursor's row index stays.
+    const view = viewOf(m.dom);
+    act(() => {
+      const $text = view.state.doc.resolve(find(view.state.doc, 'Beta'));
+      const depth = $text.depth - 2;
+      const from = $text.before(depth);
+      const row = $text.node(depth);
+      const above = from - (view.state.doc.resolve(from).nodeBefore?.nodeSize ?? 0);
+      const tr = view.state.tr.delete(from, from + row.nodeSize);
+      view.dispatch(tr.insert(above, row));
+    });
+    await pollActing(item).toBeUndefined();
+    expect(view.state.doc.textContent).toBe('HNameSameBetaSameAlpha');
   });
 });
 

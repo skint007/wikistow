@@ -262,7 +262,9 @@ export function tableInsertable(state: EditorState): boolean {
   const { selection } = state;
   const { $from } = selection;
   // Not over a block selected whole, such as an image or a rule.
+  // Nor with either end in a table, whichever way the selection runs.
   if (!type || !(selection instanceof TextSelection) || inTable(state)) return false;
+  if (inCell(selection.$from) || inCell(selection.$to)) return false;
   if ($from.parent.type.spec.code) return false;
   for (let depth = $from.depth; depth >= 0; depth--)
     if ($from.node(depth).canReplaceWith($from.index(depth), $from.indexAfter(depth), type))

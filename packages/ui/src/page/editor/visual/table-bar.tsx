@@ -115,28 +115,45 @@ export function TableBar({
     const pos = at();
     return pos !== undefined && tableAround(view.state) === pos ? view.state.doc.nodeAt(pos) : null;
   };
-  // What a menu's items act on: this table's rows and columns, and those the
-  // selection spans. Text typed in its cells, as by someone else in a live
-  // session, leaves it the same; a row or column added, moved away or taken
-  // out doesn't.
+  // What a menu's items act on: this table's rows and columns, and the
+  // cells the selection spans, with their text. Text typed in other cells,
+  // as by someone else in a live session, leaves it the same; a row or
+  // column added, moved or taken out doesn't, nor anything typed in those.
   const shape = () => {
     const table = own();
     if (!table) return null;
     const place = tablePlace(view.state);
     if (!place) return `${table.childCount} rows, not whole`;
-    const { top, bottom, left, right } = place.rect;
-    return `${place.rows}×${place.columns} ${top}-${bottom} ${left}-${right}`;
+    const { map, top, bottom, left, right } = place.rect;
+    const text = (rect: { top: number; bottom: number; left: number; right: number }) =>
+      map
+        .cellsInRect(rect)
+        .map((at) => table.nodeAt(at)?.textContent)
+        .join('\u0000');
+    const rows = text({ top, bottom, left: 0, right: map.width });
+    const columns = text({ top: 0, bottom: map.height, left, right });
+    return [`${place.rows}×${place.columns} ${top}-${bottom} ${left}-${right}`, rows, columns].join(
+      '\u0001',
+    );
+  };
+  // Back to the text, the cursor brought into view.
+  const backToText = () => {
+    view.focus();
+    view.dispatch(view.state.tr.scrollIntoView());
   };
   // This table made whole first (`wholeTable`), then `command`, only while
   // the selection is in it. A row added below a header-only table's header
   // is the row making it whole gives it.
   const run = (command: Command, change?: TableChange) => {
-    if (own()) {
+    const table = own();
+    if (table) {
+      let headerOnly = true;
+      table.forEach((row, _, i) => (headerOnly &&= i === 0 || row.childCount === 0));
       const fix = wholeTable(view.state);
       if (fix) view.dispatch(fix);
-      if (!fix || change !== 'rowBelow') command(view.state, view.dispatch, view);
+      if (!(fix && headerOnly && change === 'rowBelow')) command(view.state, view.dispatch, view);
     }
-    view.focus();
+    backToText();
   };
   // A menu's item, only on the table as it opened on.
   const choose = (command: Command, change?: TableChange) => () => {
@@ -165,11 +182,11 @@ export function TableBar({
     }
     // As the table changes; `shape` reads the editor as it is now.
   }, [table, onHold]);
-  const backToText = {
+  const menuBackToText = {
     onInteractOutside: () => void (outside.current = true),
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault();
-      if (!outside.current) view.focus();
+      if (!outside.current) backToText();
       outside.current = false;
     },
   };
@@ -183,7 +200,7 @@ export function TableBar({
     if (!bar.current?.contains(event.target as Node)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      return view.focus();
+      return backToText();
     }
     const controls = [...bar.current.querySelectorAll<HTMLElement>('[data-control]')];
     const at = controls.indexOf(event.target as HTMLElement);
@@ -205,7 +222,7 @@ export function TableBar({
         {label}
         <ChevronDown className="size-3.5" strokeWidth={1.75} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" {...backToText}>
+      <DropdownMenuContent align="start" {...menuBackToText}>
         {items.map((item, i) =>
           item ? (
             <DropdownMenuItem
@@ -254,7 +271,7 @@ export function TableBar({
           Align
           <ChevronDown className="size-3.5" strokeWidth={1.75} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" {...backToText}>
+        <DropdownMenuContent align="start" {...menuBackToText}>
           <DropdownMenuRadioGroup aria-label="Column alignment" value={valueOf(alignment)}>
             {ALIGNMENTS.map((option) => (
               <DropdownMenuRadioItem
