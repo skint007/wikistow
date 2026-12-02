@@ -75,6 +75,7 @@ import {
   type LookChoice,
 } from './folder-look';
 import { FolderRenameDialog } from './folder-rename';
+import { PageRenameDialog } from './page-rename';
 import { SpaceHeader } from './space-header';
 import { TemplateDialog } from './template-dialog';
 import {
@@ -259,8 +260,9 @@ export function PageRowIcon({
 type Creating = { kind: 'page' | 'folder'; parentId: FolderId | null } | null;
 
 /**
- * A page's Publish to another space, Share public link, Unpublish or Delete
- * chosen in its row's menu, with the page's info loaded then. Kept while its dialog closes.
+ * A page's Rename, Publish to another space, Share public link, Unpublish or
+ * Delete chosen in its row's menu, with the page's info loaded then. Kept
+ * while its dialog closes.
  */
 type PageDialog = {
   action: Exclude<PageAction, 'move' | 'copy'>;
@@ -1173,9 +1175,9 @@ function CreateDialog({
 }
 
 /**
- * Publish to another space, Share public link, Unpublish or Delete for a
- * page from its row's menu: the dialogs its own page's menu opens, with the info loaded when
- * the row's menu opened.
+ * Rename, Publish to another space, Share public link, Unpublish or Delete
+ * for a page from its row's menu: the dialogs its own page's menu opens,
+ * with the info loaded when the row's menu opened.
  */
 function PageRowDialog({
   spaceId,
@@ -1197,6 +1199,17 @@ function PageRowDialog({
   const { publishedHead } = info.heads;
   // The open page publishes the version on screen, as from its own menu.
   const version = shownVersion(info, here ? search : {});
+  if (action === 'rename') {
+    return (
+      <PageRenameDialog
+        page={page}
+        title={title}
+        info={info}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    );
+  }
   if (action === 'publish') {
     return (
       version && (

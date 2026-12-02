@@ -120,15 +120,30 @@ export function shownVersion(
 }
 
 /** What a page's menu does besides Open, given the page's info. */
-export type PageAction = 'move' | 'copy' | 'publish' | 'public-link' | 'unpublish' | 'delete';
+export type PageAction =
+  | 'rename'
+  | 'move'
+  | 'copy'
+  | 'publish'
+  | 'public-link'
+  | 'unpublish'
+  | 'delete';
 
 /**
- * A page's actions after Open, by the rules of its own page's menu: Move,
- * Copy and Publish for editors, Publish only with publish rights, Share public
- * link and Unpublish with those and a publication, Delete for those who
- * may delete (`mayDelete`).
+ * Whether the person may rename the page from its menu (#816): an editor
+ * who can publish, as a rename publishes, of a page with a draft of its
+ * own, not a copy published from another page.
  */
-function pageActions(
+export const mayRename = (info: Pick<PageInfo, 'role' | 'canPublish' | 'heads'>): boolean =>
+  info.role !== 'reader' && info.canPublish && info.heads.draftHead !== null;
+
+/**
+ * A page's actions after Open, by the rules of its own page's menu: Rename
+ * for those who may (`mayRename`); Move, Copy and Publish for editors,
+ * Publish only with publish rights, Share public link and Unpublish with
+ * those and a publication, Delete for those who may delete (`mayDelete`).
+ */
+export function pageActions(
   info: PageInfo,
   deleter: boolean,
   ordering: Ordering | null,
@@ -138,6 +153,7 @@ function pageActions(
   const when = (allowed: boolean, which: PageAction) =>
     allowed ? () => onAction(which, info) : undefined;
   return [
+    action('Rename…', 'rename-page', when(mayRename(info), 'rename')),
     ...orderingActions(ordering),
     action('Move to…', 'move', when(canEdit, 'move')),
     action('Copy to…', 'copy', when(canEdit, 'copy')),

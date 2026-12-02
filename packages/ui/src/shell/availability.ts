@@ -60,6 +60,8 @@ export type ActionKind =
   | 'chat-edit'
   /** A folder's name, emoji, colour or icon changed. */
   | 'rename'
+  /** A page renamed from its menu, which saves its draft and may publish it (#816). */
+  | 'rename-page'
   /** A folder's image changed, which the folder's metadata holds, and so its tree. */
   | 'picture'
   /** A page or folder put in the trash. */
@@ -113,6 +115,9 @@ const RULES: Record<ActionKind, { offline: boolean; holds: 'never' | 'made' | 'c
   // Wait on this device, after the changes before them (#330). The writer
   // folds them into an item made offline, or drops it.
   rename: { offline: true, holds: 'never' },
+  // Offline it waits on this device as a draft and its publish, as a tick
+  // does (#695), never into a change of the page already waiting here.
+  'rename-page': { offline: true, holds: 'changed' },
   delete: { offline: true, holds: 'never' },
   picture: { offline: false, holds: 'changed' },
   server: { offline: false, holds: 'made' },
