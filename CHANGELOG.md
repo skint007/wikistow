@@ -16,6 +16,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### Fixes
 
 - A page someone else changes, such as a shopping list they tick, now shows the change within a few seconds for everyone who has it open, without leaving the page. You stay where you were reading, and what you ticked yourself stays ticked. With the draft open, you're told someone else saved a newer version.
+- Make and reshape tables in the visual editor. **Insert table** in the toolbar asks for a size on a grid. While the cursor is in a table, a bar over it adds, moves and deletes rows and columns, aligns a column left, centre or right, and deletes the table. Tab moves to the next cell, and Tab in the last cell adds a row.
 
 ### Changes
 
@@ -33,6 +34,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### Server
 
 - `PUT /api/vault`, a passphrase change, ends the account's other sessions in the same transaction, as a password change does, and marks the account so a desktop sign-in approved before it is refused. Recovery's new passphrase goes through it too. (#817)
+- The visual editor makes and reshapes tables (#818). **Insert table**, after the attachment control, opens a grid of up to 8 columns by 8 rows; pointing at a cell or moving with the arrow keys shows the size, and a click, Enter or Space puts the table in at the cursor, with a header row above those rows and the cursor in its first cell. It isn't offered in a table, in code or over a block selected whole. While the cursor is in a table and the editor has the focus, a small bar over the table (`role="toolbar"`, "Table") has a **Row** menu (insert above or below, move up or down, delete), a **Column** menu (insert left or right, move left or right, delete), **Align** (left, centre, right or none, for every column the selection is in) and **Delete table**. What can't apply is greyed out: nothing goes above, in place of or away from the header row, and the last row under it and the last column stay. Ctrl+F9 (Cmd+F9 on a Mac) in a table moves to its bar, Escape goes back, and each change puts the focus back in the text. Tab and Shift+Tab move between cells, and Tab in the last cell adds a row and goes to it. Each change is written as a GFM pipe table the write-time guard takes, and a table nobody changed is written as it was. In a live session, one person's change to a table and another's typing in it both go in; two people changing the same table's rows or columns at once can mix its Markdown, as two people editing one line of the source can.
 
 #### Releases and packaging
 

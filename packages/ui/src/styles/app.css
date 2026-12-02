@@ -484,6 +484,21 @@
   .page-body .tableWrapper :is(td, th) {
     @apply min-w-24;
   }
+  /* The bar over the table the cursor is in (`TableBar`), while the editor or the bar has the
+     focus, in room kept over each table, so it covers no text and nothing moves as it shows. */
+  .page-body .table-block {
+    @apply relative mt-11;
+  }
+  .page-body .table-bar-place {
+    @apply absolute bottom-full left-0 z-10 mb-1 hidden;
+  }
+  .page-body:focus .current-table > .table-bar-place,
+  .page-body .table-bar-held > .table-bar-place {
+    @apply block;
+  }
+  .page-body .table-bar {
+    @apply flex items-center gap-0.5 rounded-control border border-border bg-popover p-0.5 text-popover-foreground shadow-sm;
+  }
   .page-body .math-editable {
     @apply cursor-pointer;
   }

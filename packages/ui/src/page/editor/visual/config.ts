@@ -35,6 +35,7 @@ import { readAlone } from './read-alone';
 import { meaningOf } from './reader-fidelity';
 import { schemaChanges } from './schema';
 import { readingSpans } from './sources';
+import { tableKeys } from './tables';
 import {
   codeBlockView,
   imageView,
@@ -673,6 +674,8 @@ export function visualPlugins(host: VisualHost, nodes: readonly SyntaxNode[]): M
   return [
     // Before the table plugin's own Arrow Down.
     leaveLastBlock,
+    // Before its own Tab.
+    tableKeys,
     // Before Backspace and Delete join text into a plugin's block.
     pluginBlockUnits(host),
     // Highlights and colours (`markdownSyntaxes`), ahead of bold and the

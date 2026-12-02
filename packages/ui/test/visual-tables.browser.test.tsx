@@ -1,0 +1,386 @@
+import type { Node } from '@milkdown/kit/prose/model';
+import { EditorState, TextSelection, type Command } from '@milkdown/kit/prose/state';
+import { act, createRef, StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { userEvent } from 'vite-plus/test/browser/context';
+import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
+import { loadSyntaxNodes, transformer } from '../src/page/editor/visual/config.ts';
+import { fidelityOf, withLf, writesAsShown } from '../src/page/editor/visual/fidelity.ts';
+import {
+  alignColumns,
+  changeTable,
+  insertTable,
+  tableInsertable,
+  type TableChange,
+} from '../src/page/editor/visual/tables.ts';
+import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
+import '@milkdown/kit/prose/view/style/prosemirror.css';
+import '../src/styles/app.css';
+import { viewOf } from './editor-view.ts';
+import { pollActing } from './acting.ts';
+
+// Tables in the visual editor (#818): Insert table, the bar over the table
+// the cursor is in, Tab between cells, each change written as a GFM pipe
+// table the write-time guard takes, and a table left alone written as it was.
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const links: LinkAssist = {
+  pages: [],
+  targets: () => null,
+  selfId: 'self',
+  table: new Map(),
+  headings: async () => [],
+  ownHeadings: async () => [],
+  create: () => {},
+  pick: () => {},
+  choose: () => {},
+};
+
+type Mounted = { dom: HTMLElement; container: HTMLElement; changes: string[]; unmount: () => void };
+
+const mounted: Mounted[] = [];
+afterEach(() => {
+  for (const m of mounted.splice(0)) m.unmount();
+});
+
+async function mount(initial: string): Promise<Mounted> {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const ref = createRef<EditorSurfaceHandle>();
+  const changes: string[] = [];
+  await loadSyntaxNodes();
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <VisualSurface
+          ref={ref}
+          initial={initial}
+          onChange={(markdown) => changes.push(markdown)}
+          links={links}
+          attachments={{ list: [], url: async () => null }}
+          onFiles={() => {}}
+        />
+      </StrictMode>,
+    ),
+  );
+  await pollActing(() => container.querySelectorAll('.ProseMirror').length, {
+    timeout: 10_000,
+  }).toBe(1);
+  const dom = container.querySelector<HTMLElement>('#page-visual');
+  if (!ref.current || !dom) throw new Error('The editor did not mount');
+  let gone = false;
+  const m: Mounted = {
+    dom,
+    container,
+    changes,
+    unmount: () => {
+      if (gone) return;
+      gone = true;
+      act(() => root.unmount());
+      container.remove();
+    },
+  };
+  mounted.push(m);
+  return m;
+}
+
+// The first text node with `text` in it, and where `text` is in it.
+function find(doc: Node, text: string): number {
+  let at = -1;
+  doc.descendants((node, pos) => {
+    const i = node.isText ? (node.text ?? '').indexOf(text) : -1;
+    if (at < 0 && i >= 0) at = pos + i;
+  });
+  if (at < 0) throw new Error(`No text ${text}`);
+  return at;
+}
+
+/** Focus the editor with the cursor just before `text`. */
+function caretAt(m: Mounted, text: string, offset = 0) {
+  const view = viewOf(m.dom);
+  act(() => {
+    view.focus();
+    const at = find(view.state.doc, text) + offset;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+  });
+}
+
+const run = (m: Mounted, command: Command) => {
+  const view = viewOf(m.dom);
+  let ran = false;
+  act(() => void (ran = command(view.state, view.dispatch, view)));
+  return ran;
+};
+
+const TABLE = '| A | B |\n| - | :-: |\n| 1 | 2 |\n| 3 | 4 |\n';
+
+describe('changes to a table', () => {
+  it('are each written as a GFM pipe table the write-time guard takes', async () => {
+    const t = await transformer();
+    const { plugins } = viewOf((await mount('')).dom).state;
+    const pages = [
+      TABLE,
+      'Before.\n\n| Left | Center | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n\nAfter.\n',
+      '| A | B |\n| --- | --- |\n| a | b |\n',
+      '| Link | `code` |\n| --- | --- |\n| [[Page\\|Alias]] | **bold** |\n| x | y |\n',
+      '* item\n\n  | A |\n  | - |\n  | 1 |\n',
+    ];
+    const changes: [string, Command][] = [
+      ...(
+        [
+          'rowAbove',
+          'rowBelow',
+          'columnLeft',
+          'columnRight',
+          'deleteRow',
+          'deleteColumn',
+          'rowUp',
+          'rowDown',
+          'columnLeftward',
+          'columnRightward',
+          'deleteTable',
+        ] as TableChange[]
+      ).map((change): [string, Command] => [change, changeTable(change)]),
+      ...(['left', 'center', 'right', null] as const).map((a): [string, Command] => [
+        `align ${a}`,
+        alignColumns(a),
+      ]),
+    ];
+    const refused: string[] = [];
+    let applied = 0;
+    for (const page of pages) {
+      expect(fidelityOf(page, t).visual).toBe(true);
+      const doc = t.parse(withLf(page));
+      // A cursor in each cell.
+      const cells: number[] = [];
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'table_cell' || node.type.name === 'table_header')
+          cells.push(pos + 2);
+        return !node.isTextblock;
+      });
+      for (const at of cells)
+        for (const [name, command] of changes) {
+          const state = EditorState.create({
+            doc,
+            plugins,
+            selection: TextSelection.create(doc, at),
+          });
+          command(state, (tr) => {
+            applied++;
+            const next = state.apply(tr).doc;
+            const written = t.serialize(next);
+            if (!writesAsShown(next, written, t.parse) || !fidelityOf(written, t).visual)
+              refused.push(`${name} at ${at} in ${JSON.stringify(page)}: ${written}`);
+          });
+        }
+    }
+    expect(refused).toEqual([]);
+    expect(applied).toBeGreaterThan(200);
+  });
+
+  it('add, move and delete rows, the header and a row under it always kept', async () => {
+    const m = await mount(TABLE);
+    caretAt(m, '1');
+    expect(run(m, changeTable('rowAbove'))).toBe(true);
+    expect(run(m, changeTable('rowDown'))).toBe(true);
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('| A |  B  |\n| - | :-: |\n|   |     |\n| 3 |  4  |\n| 1 |  2  |\n');
+    // The new row's cells take their columns' alignment.
+    const view = viewOf(m.dom);
+    expect(view.state.doc.firstChild?.child(1).child(1).attrs['alignment']).toBe('center');
+    // The cursor stayed in its cell, which moved down.
+    expect(view.state.selection.$head.parent.textContent).toBe('1');
+    caretAt(m, 'A');
+    // Not above, nor away, nor in place of the header.
+    expect(run(m, changeTable('rowAbove'))).toBe(false);
+    expect(run(m, changeTable('rowUp'))).toBe(false);
+    expect(run(m, changeTable('rowDown'))).toBe(false);
+    expect(run(m, changeTable('deleteRow'))).toBe(false);
+    caretAt(m, '3');
+    expect(run(m, changeTable('rowUp'))).toBe(true);
+    expect(run(m, changeTable('rowUp'))).toBe(false);
+    expect(run(m, changeTable('deleteRow'))).toBe(true);
+    expect(run(m, changeTable('deleteRow'))).toBe(true);
+    // The last row under the header stays.
+    expect(run(m, changeTable('deleteRow'))).toBe(false);
+    await expect.poll(() => m.changes.at(-1)).toBe('| A |  B  |\n| - | :-: |\n| 1 |  2  |\n');
+  });
+
+  it('add, move, align and delete columns', async () => {
+    const m = await mount(TABLE);
+    caretAt(m, '2');
+    expect(run(m, changeTable('columnRight'))).toBe(true);
+    expect(run(m, changeTable('columnLeftward'))).toBe(true);
+    expect(run(m, changeTable('columnLeftward'))).toBe(false);
+    expect(run(m, alignColumns('right'))).toBe(true);
+    // The column moved keeps its own alignment, the header's.
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('|  B | A |   |\n| -: | - | - |\n|  2 | 1 |   |\n|  4 | 3 |   |\n');
+    expect(run(m, changeTable('deleteColumn'))).toBe(true);
+    expect(run(m, changeTable('deleteColumn'))).toBe(true);
+    // The last column stays.
+    expect(run(m, changeTable('deleteColumn'))).toBe(false);
+    await expect.poll(() => m.changes.at(-1)).toBe('|   |\n| - |\n|   |\n|   |\n');
+  });
+
+  it('delete the table, and none goes where it can’t', async () => {
+    const m = await mount(`Before.\n\n${TABLE}\nAfter.\n`);
+    caretAt(m, 'Before.');
+    expect(run(m, changeTable('deleteTable'))).toBe(false);
+    caretAt(m, '4');
+    expect(run(m, changeTable('deleteTable'))).toBe(true);
+    await expect.poll(() => m.changes.at(-1)).toBe('Before.\n\nAfter.\n');
+    expect(viewOf(m.dom).state.selection.$head.parent.textContent).toBe('After.');
+  });
+});
+
+describe('Insert table', () => {
+  it('puts a table with a header row in place of an empty paragraph, the cursor in it', async () => {
+    const m = await mount('Before.\n\n');
+    const view = viewOf(m.dom);
+    act(() => {
+      view.focus();
+      const tr = view.state.tr.insert(
+        view.state.doc.content.size,
+        view.state.schema.nodes['paragraph']!.create(),
+      );
+      view.dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)));
+    });
+    expect(run(m, insertTable(3, 2))).toBe(true);
+    await userEvent.keyboard('Name');
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('Before.\n\n| Name |   |   |\n| ---- | - | - |\n|      |   |   |\n|      |   |   |\n');
+    // Not in a table.
+    expect(tableInsertable(viewOf(m.dom).state)).toBe(false);
+  });
+
+  it('splits the paragraph the cursor is in, and goes nowhere in code', async () => {
+    const m = await mount('Some text.\n\n```\ncode\n```\n');
+    caretAt(m, ' text');
+    expect(run(m, insertTable(1, 1))).toBe(true);
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe(
+        // The space it split at kept, as a character reference.
+        'Some\n\n|   |\n| - |\n|   |\n\n&#x20;text.\n\n```\ncode\n```\n',
+      );
+    caretAt(m, 'code');
+    expect(run(m, insertTable(2, 2))).toBe(false);
+  });
+
+  it('asks for the size with a grid, by pointer or keys', async () => {
+    const m = await mount('Text.\n');
+    caretAt(m, 'Text.', 5);
+    const button = m.container.querySelector<HTMLElement>('[aria-label="Insert table"]')!;
+    await userEvent.click(button);
+    await pollActing(() =>
+      document.querySelector<HTMLElement>('[role="grid"][aria-label="Table size"]'),
+    ).not.toBeNull();
+    // It opens on 3 by 2; the keys move it.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('3 by 2');
+    await userEvent.keyboard('{ArrowRight}{ArrowDown}{ArrowDown}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('4 by 4');
+    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => m.changes.at(-1)).toMatch(/^Text\.\n\n(\| +){4}\|\n/);
+    expect(
+      m.changes
+        .at(-1)
+        ?.split('\n')
+        .filter((line) => line.startsWith('|')),
+    ).toHaveLength(6);
+    // The cursor is in the new table's first cell.
+    expect(document.activeElement).toBe(m.dom);
+    expect(viewOf(m.dom).state.selection.$head.parent.type.name).toBe('paragraph');
+    expect(viewOf(m.dom).state.selection.$head.node(-1).type.name).toBe('table_header');
+  });
+});
+
+describe('keys', () => {
+  it('Tab and Shift+Tab move between cells, Tab in the last adds a row', async () => {
+    const m = await mount('| A | B |\n| - | - |\n| 1 | 2 |\n');
+    caretAt(m, 'A', 1);
+    await userEvent.keyboard('{Tab}');
+    expect(viewOf(m.dom).state.selection.$head.parent.textContent).toBe('B');
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(viewOf(m.dom).state.selection.$head.parent.textContent).toBe('A');
+    caretAt(m, '2', 1);
+    await userEvent.keyboard('{Tab}');
+    await userEvent.keyboard('new');
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('| A   | B |\n| --- | - |\n| 1   | 2 |\n| new |   |\n');
+  });
+});
+
+describe('the bar', () => {
+  it('shows over the table the cursor is in, while the editor has the focus', async () => {
+    const m = await mount(`Before.\n\n${TABLE}\nAfter.\n`);
+    const bar = () =>
+      m.container.querySelector<HTMLElement>('[role="toolbar"][aria-label="Table"]');
+    caretAt(m, 'Before.');
+    expect(bar()).toBeNull();
+    caretAt(m, '3');
+    await pollActing(() => bar()).not.toBeNull();
+    expect(getComputedStyle(bar()!.parentElement!).display).not.toBe('none');
+    caretAt(m, 'After.');
+    expect(getComputedStyle(bar()!.parentElement!).display).toBe('none');
+  });
+
+  it('is reached by keys, its menus say what applies, and changes go back to the text', async () => {
+    const m = await mount(TABLE);
+    caretAt(m, 'A');
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.keyboard('{Control>}{F9}{/Control}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Row actions');
+    await userEvent.keyboard('{Enter}');
+    const item = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === name,
+      );
+    await pollActing(() => item('Insert row below')).toBeDefined();
+    // In the header row.
+    expect(item('Insert row above')?.dataset['disabled']).toBe('');
+    expect(item('Delete row')?.dataset['disabled']).toBe('');
+    expect(item('Insert row below')?.dataset['disabled']).toBeUndefined();
+    await userEvent.click(item('Insert row below')!);
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('| A |  B  |\n| - | :-: |\n|   |     |\n| 1 |  2  |\n| 3 |  4  |\n');
+    await pollActing(() => document.activeElement).toBe(m.dom);
+    // Escape from the bar goes back to the text too.
+    await userEvent.keyboard('{Control>}{F9}{/Control}');
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Align column');
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(m.dom);
+    // By pointer, the bar stays while its menu is open.
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Column actions"]')!);
+    await pollActing(() => item('Insert column right')).toBeDefined();
+    await userEvent.click(item('Insert column right')!);
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe(
+        '| A |   |  B  |\n| - | - | :-: |\n|   |   |     |\n| 1 |   |  2  |\n| 3 |   |  4  |\n',
+      );
+    await pollActing(() => document.activeElement).toBe(m.dom);
+  });
+});
+
+describe('a table the editor didn’t change', () => {
+  it('is written back as it was', async () => {
+    const page = 'Notes.\n\n|Left|  Right |\n|:--|--:|\n|a|   b|\n';
+    const m = await mount(page);
+    caretAt(m, 'Notes.', 5);
+    await userEvent.keyboard('!');
+    await expect.poll(() => m.changes.at(-1)).toBe(page.replace('Notes.', 'Notes!.'));
+  });
+});
