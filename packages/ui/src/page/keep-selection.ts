@@ -81,38 +81,63 @@ export function useSelectionKept(root: Element | null) {
 }
 
 /**
- * Keep the place being read in the reader's body (`root`), in the card that
- * scrolls it (`scroller`), as a newer version is drawn in place (#820).
- * Blocks added above the place leave the card's scroll where it was, but as
- * React Markdown reuses blocks by their place, other text takes the place
- * of what was read. The first block in view with text is noted, by its text
- * and how far it is from the card's top, and once the body changes, the
- * card scrolls so the same block, nearest where it was, is that far again.
- * At the very top, nothing is kept: what is added there shows.
+ * Keep the place being read in the reader's body (`root`) as a newer
+ * version is drawn in place (#820). Blocks added above the place leave the
+ * scroll where it was, but as React Markdown reuses blocks by their place,
+ * other text takes the place of what was read. The first block in view
+ * with text is noted, by its text, its place among the blocks and how far
+ * it is from the top of what scrolls: the page's card, or on a narrow
+ * window, where the card doesn't scroll, the window; a list's item or a
+ * table's row rather than the list or table. Once the body changes
+ * so that other text is in that block's place, it scrolls so the same text,
+ * nearest where it was, is that far again. A change that leaves the block
+ * as it was, as links drawn afresh with a jump to a heading, leaves the
+ * scroll alone. At the very top, nothing is kept: what is added there shows.
  */
-export function keepPlace(root: Element, scroller: Element): () => void {
+export function keepPlace(root: Element, card: Element): () => void {
   let place: { text: string; index: number; from: number } | null = null;
-  const blocks = () => [...(root.querySelector('.page-body')?.children ?? [])];
-  const top = () => scroller.getBoundingClientRect().top;
+  // The blocks a place is kept by: the body's own, and the items and rows
+  // in them, as a long list or table is one block, which a newer version
+  // changes when it adds an item anywhere in it.
+  const blocks = () => [...root.querySelectorAll('.page-body > *, .page-body li, .page-body tr')];
+  const page = () => document.scrollingElement ?? document.documentElement;
+  const scrolling = () => (card.scrollHeight > card.clientHeight ? card : page());
+  const topOf = (scroller: Element) =>
+    scroller === page() ? 0 : scroller.getBoundingClientRect().top;
   const note = () => {
     place = null;
+    const scroller = scrolling();
     if (scroller.scrollTop <= 0) return;
-    const at = top();
+    const top = topOf(scroller);
     const list = blocks();
-    const index = list.findIndex(
-      (block) => block.getBoundingClientRect().bottom > at && block.textContent,
-    );
+    const shown = (block: Element) => block.getBoundingClientRect().bottom > top;
+    let index = list.findIndex((block) => shown(block) && block.textContent);
+    // The innermost such block in view: an item of the list in view, not the list.
+    for (let deeper = index >= 0; deeper;) {
+      deeper = false;
+      for (
+        let inner = index + 1;
+        inner < list.length && list[index]!.contains(list[inner]!);
+        inner++
+      ) {
+        if (shown(list[inner]!) && list[inner]!.textContent) {
+          index = inner;
+          deeper = true;
+          break;
+        }
+      }
+    }
     const block = list[index];
     if (block)
       place = {
         text: block.textContent ?? '',
         index,
-        from: block.getBoundingClientRect().top - at,
+        from: block.getBoundingClientRect().top - top,
       };
   };
   const restore = () => {
-    if (place) {
-      const list = blocks();
+    const list = blocks();
+    if (place && list[place.index]?.textContent !== place.text) {
       let found = -1;
       list.forEach((block, index) => {
         if (block.textContent !== place?.text) return;
@@ -121,7 +146,8 @@ export function keepPlace(root: Element, scroller: Element): () => void {
       });
       const block = list[found];
       if (block) {
-        const shift = block.getBoundingClientRect().top - top() - place.from;
+        const scroller = scrolling();
+        const shift = block.getBoundingClientRect().top - topOf(scroller) - place.from;
         if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
       }
     }
@@ -143,16 +169,18 @@ export function keepPlace(root: Element, scroller: Element): () => void {
   const observer = new MutationObserver(soon(true));
   observer.observe(root, { childList: true, subtree: true, characterData: true });
   const scrolled = soon(false);
-  scroller.addEventListener('scroll', scrolled, { passive: true });
+  card.addEventListener('scroll', scrolled, { passive: true });
+  window.addEventListener('scroll', scrolled, { passive: true });
   note();
   return () => {
     observer.disconnect();
     if (frame !== null) cancelAnimationFrame(frame);
-    scroller.removeEventListener('scroll', scrolled);
+    card.removeEventListener('scroll', scrolled);
+    window.removeEventListener('scroll', scrolled);
   };
 }
 
-/** `keepPlace` in `root`, scrolled by `scroller`, while both show. */
-export function usePlaceKept(root: Element | null, scroller: Element | null) {
-  useEffect(() => (root && scroller ? keepPlace(root, scroller) : undefined), [root, scroller]);
+/** `keepPlace` in `root`, in the page's `card`, while both show. */
+export function usePlaceKept(root: Element | null, card: Element | null) {
+  useEffect(() => (root && card ? keepPlace(root, card) : undefined), [root, card]);
 }

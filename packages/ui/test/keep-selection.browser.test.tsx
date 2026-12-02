@@ -131,6 +131,69 @@ describe('the place being read', () => {
     expect(atTop(scroller, body)).toBe('Paragraph 41.');
   });
 
+  it('stays on the item read in a long list when items are added above it in that list', async () => {
+    const scroller = document.createElement('div');
+    scroller.style.cssText = 'height: 200px; overflow-y: auto';
+    const root = document.createElement('div');
+    const items = paragraphs(1, 60);
+    root.innerHTML = `<div class="page-body"><ul>${items.map((text) => `<li style="height: 40px">${text}</li>`).join('')}</ul></div>`;
+    scroller.append(root);
+    document.body.append(scroller);
+    const list = root.querySelector('ul')!;
+    scroller.scrollTop = (list.children[40] as HTMLElement).offsetTop - scroller.offsetTop + 10;
+    await frame();
+    stops.push(keepPlace(root, scroller));
+    await frame();
+    const top = () => {
+      const at = scroller.getBoundingClientRect().top;
+      return [...list.children].find((li) => li.getBoundingClientRect().bottom > at)?.textContent;
+    };
+    expect(top()).toBe('Paragraph 41.');
+    const newer = [...paragraphs(1, 5).map((text) => `New ${text}`), ...items];
+    newer.forEach((text, at) => {
+      const item = list.children[at];
+      if (!item) list.insertAdjacentHTML('beforeend', `<li style="height: 40px">${text}</li>`);
+      else if (item.textContent !== text) item.firstChild!.nodeValue = text;
+    });
+    await frame();
+    expect(top()).toBe('Paragraph 41.');
+  });
+
+  it('leaves a jump to a heading where it went, though links in the body are drawn afresh', async () => {
+    const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 11.');
+    (body.children[44] as HTMLElement).scrollIntoView();
+    body.children[2]!.replaceChildren(document.createTextNode('Paragraph 3.'));
+    await frame();
+    expect(atTop(scroller, body)).toBe('Paragraph 45.');
+  });
+
+  it('keeps it in the window where the card doesn’t scroll, as on a phone', async () => {
+    const root = document.createElement('div');
+    const texts = paragraphs(1, 80);
+    root.innerHTML = `<div class="page-body">${texts.map((text) => `<p style="margin: 0; height: 40px">${text}</p>`).join('')}</div>`;
+    const cardElement = document.createElement('article');
+    cardElement.append(root);
+    document.body.append(cardElement);
+    const body = root.firstElementChild!;
+    (body.children[40] as HTMLElement).scrollIntoView();
+    await frame();
+    stops.push(keepPlace(root, cardElement));
+    await frame();
+    const top = () =>
+      [...body.children].find((p) => p.getBoundingClientRect().bottom > 0)?.textContent;
+    expect(top()).toBe('Paragraph 41.');
+    const newer = [...paragraphs(1, 3).map((text) => `New ${text}`), ...texts];
+    newer.forEach((text, at) => {
+      const paragraph = body.children[at];
+      if (!paragraph)
+        body.insertAdjacentHTML('beforeend', `<p style="margin: 0; height: 40px">${text}</p>`);
+      else if (paragraph.textContent !== text) paragraph.firstChild!.nodeValue = text;
+    });
+    await frame();
+    expect(top()).toBe('Paragraph 41.');
+    window.scrollTo(0, 0);
+  });
+
   it('shows what is added at the very top', async () => {
     const { scroller, body } = await card(paragraphs(1, 20), 'Paragraph 1.');
     scroller.scrollTop = 0;

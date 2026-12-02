@@ -8,6 +8,7 @@ import { contentChanged } from './content-changed';
 import { keepChanged } from './keeper';
 import { pageFlushing } from '../page/reading-changes-model';
 import {
+  historyQuery,
   loadPageInfo,
   pageQuery,
   publicLinksQuery,
@@ -178,8 +179,15 @@ export function useOpenPageFollows(
       if (editing && loaded.role === 'reader') return true;
       // A flush of the person's own ticks begun meanwhile loads it itself, once settled.
       if (!editing && pageFlushing(pageId)) return true;
-      if (live && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before)
+      if (live && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before) {
+        const was = queryClient.getQueryData(queryKey)?.heads.publishedHead;
         queryClient.setQueryData(queryKey, loaded);
+        // History, if open, lists the publication shown now.
+        if (loaded.heads.publishedHead !== was)
+          void queryClient.invalidateQueries({
+            queryKey: historyQuery(ctx, { spaceId, pageId }).queryKey,
+          });
+      }
       return true;
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -247,8 +255,12 @@ const said = ({ permissionVersion, heads }: Followed, editing: boolean) =>
       : [permissionVersion, heads.publishedHead, heads.draftChanges],
   );
 
-/** How long the reading view waits on a draft that has changes now, before showing so. */
-const DRAFT_SETTLES_MS = 3000;
+/**
+ * How long the reading view waits on a draft that has changes now, before
+ * showing so: a tick from reading elsewhere is published within it, and a
+ * tick here meanwhile goes into the draft, as its flush finds the heads.
+ */
+const DRAFT_SETTLES_MS = 15_000;
 
 /** Whether the reading view's `listed` and `shown` differ only in whether the draft has changes. */
 function draftOnly(listed: string | null, shown: string | null) {
