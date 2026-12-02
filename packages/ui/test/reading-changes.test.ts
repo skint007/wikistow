@@ -9,8 +9,6 @@ import {
   inTurn,
   leftOutcome,
   madeIn,
-  notePublished,
-  originOf,
   pageFlushing,
   PUBLIC_LINK_HINT,
   readingNotices,
@@ -587,22 +585,6 @@ describe('a page’s queue', () => {
     expect(readingNotices(q.reading.get())).toEqual(['Couldn’t save your change: offline']);
     q.reading.forget();
     expect(readingNotices(q.reading.get())).toEqual([]);
-  });
-
-  it('knows the publication each flush of a page replaced, back to the one first read', () => {
-    // One by the queue left behind, one by the queue the person came back to.
-    notePublished('page-o', 'p2', 'p1');
-    notePublished('page-o', 'p3', 'p2');
-    notePublished('page-o', 'p9', null);
-    expect(['p3', 'p2', 'p1', 'p4', 'p9'].map((r) => originOf('page-o', r))).toEqual([
-      'p1',
-      'p1',
-      'p1',
-      'p4',
-      'p9',
-    ]);
-    // Another page's publications are its own.
-    expect(originOf('page-other', 'p3')).toBe('p3');
   });
 });
 

@@ -13,10 +13,15 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - Password and passphrase fields have an eye button that shows what you typed, so a long passphrase can be checked before you send it. Ctrl+Shift+Space in the field does the same. It hides again when the form is sent.
 - Rename a page with **Rename…** in its menu, in the sidebar or on the page, as you rename a folder. It publishes the page so readers see the new title, unless its draft has changes nobody has published, it isn’t published yet, or it has a public link: then the new title goes into the draft, and the dialog says so first. Links to the page keep leading to it, and it works offline too.
 
+#### Fixes
+
+- A page someone else changes, such as a shopping list they tick, now shows the change within a few seconds for everyone who has it open, without leaving the page. You stay where you were reading, and what you ticked yourself stays ticked. With the draft open, you're told someone else saved a newer version.
+
 ### Changes
 
 #### App
 
+- The open page loads its info again when its space's tree lists it with other heads or permissions, or no longer lists it, after a flush of the person's own ticks settles (`useOpenPageFollows`). A load that fails shows nothing unless the page is gone or no longer theirs, which says so as opening it would, and is tried again after a pause. The latest publication's view stays mounted as newer versions replace it, with what's selected and the place being read kept (`page/keep-selection.ts`), comments and ticks name the version on screen while a newer one opens, Publish to another space and Unpublish act on the version on screen when they opened, or one the person's own ticks published from it. A newer version that fails to open leaves the one before showing, and is tried again, as is a tree that fails to load. The draft view follows the heads only, keeping a load only while the person can still edit, so access taken away, a page moved to the trash or a server error doesn't close an editor with unsaved text; a draft opened only because the page has no publication yet doesn't follow, as its first publication would turn it to the reading view. (#820)
 - Settings → Vault and keys → Passphrase changes the vault passphrase after a recent sign-in, with the same checks as vault setup. It keeps the keys and the recovery key, turns off a remembered unlock in this browser, and says so. A vault changed meanwhile on another device gets a clear message and changes nothing. (#817)
 - Every password and passphrase field, from sign-in and vault unlock to Replace my keys and the admin page's secrets, has a button at its end to show and hide the text. Each field starts hidden, shows on its own, and keeps its `autocomplete` while shown. (#819)
 - **Rename…** in a page’s sidebar menu and its **Page actions** menu, for editors who can publish it: a draft with the new title alone, published where nothing else would go out with it. In the draft view it changes the title in the editor, the live session’s too; offline it waits on the device as a draft and its publish. (#816)

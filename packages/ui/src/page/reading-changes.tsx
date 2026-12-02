@@ -28,7 +28,6 @@ import {
   inTurn,
   leftOut,
   leftOutcome,
-  notePublished,
   readingNotices,
   ReadingQueue,
   showing,
@@ -58,8 +57,8 @@ export type ReadingChangesHere = {
   shownBefore: (body: string) => boolean;
 };
 
-/** Why a change made before another tab or window changed the page is left out (#700). */
-const CHANGED_ELSEWHERE = 'The page was changed in another tab or window meanwhile.';
+/** Why a change made before another tab, window or person changed the page is left out (#700, #820). */
+const CHANGED_ELSEWHERE = 'The page was changed elsewhere meanwhile.';
 
 /** Null for the queue's refusal (`stale-head`) of a save of what was read before another tab changed the page. */
 function refusedHere(error: unknown): null {
@@ -99,6 +98,14 @@ function reaches<T>(own: Map<T | null, T | null>, from: T | null, to: T | null) 
   }
   return false;
 }
+
+/**
+ * Whether `to` is `from`, or a publication this tab's own flushes of
+ * `pageId` made from it, one after another: what a dialog opened on `from`
+ * may act on, as the person's own ticks moved the page on (#820).
+ */
+export const publishedHere = (pageId: string, from: string | null, to: string | null) =>
+  reaches(ownMoves(ownPublications, pageId), from, to);
 
 // The page text kept to find its tasks goes as the vault locks, or opens for another session.
 let keptFor: ClientContext | null = null;
@@ -188,8 +195,6 @@ export function useReadingQueue(
         });
         published = written.revisionId;
         ownPublished.set(publishedHead, written.revisionId);
-        // Before the page loads again, so the view reading it stays (`originOf`).
-        notePublished(pageId, written.revisionId, publishedHead);
         return written.revisionId;
       },
       publicLink: async () =>

@@ -208,6 +208,142 @@ test('ticking tasks while reading publishes them together, only for those who ma
   });
 });
 
+/**
+ * A page someone else changes (#820): others reading it see the new version
+ * within seconds, staying where they were with a menu still open, and their
+ * own tick still being sent goes on top of it; someone with the draft open
+ * hears that someone else saved it.
+ */
+test('a page someone else ticks follows for others who have it open', async ({
+  page: owner,
+  freshPage,
+  admin,
+}) => {
+  test.setTimeout(300_000);
+  const adminPage = await adminTab(freshPage, admin.email);
+  const partner = await freshPage();
+  await memberWithVault(owner, adminPage, 'Nina Neighbour');
+  const { email } = await memberWithVault(partner, adminPage, 'Wes Watcher');
+  await newFolder(owner, 'Lists');
+  const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n');
+  await publishedPageIn(
+    owner,
+    'Lists',
+    'Shared list',
+    `${LIST}\n${paragraphs}\n\n- [ ] last one\n`,
+  );
+  await shareFolder(owner, 'Lists', email, 'publisher');
+  await owner.keyboard.press('Escape');
+  await openShared(partner, 'Lists', 'Shared list');
+  const card = partner.locator('article[data-region="page"]');
+
+  await test.step('a tick by one shows for the other, who stays where they were', async () => {
+    await box(partner, 'last one').scrollIntoViewIfNeeded();
+    const scrolled = await card.evaluate((element) => element.scrollTop);
+    expect(scrolled).toBeGreaterThan(500);
+    await box(partner, 'last one').focus();
+    // Some text selected, as for a comment on it.
+    const selected = () => partner.evaluate(() => getSelection()?.toString() ?? '');
+    await partner.getByText('Paragraph 59.').evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+    });
+    expect(await selected()).toBe('Paragraph 59.');
+    await box(owner, 'milk').check();
+    await expect(owner.getByText('Published v2')).toBeVisible({ timeout: 30_000 });
+    await expect(box(partner, 'milk')).toBeChecked({ timeout: 15_000 });
+    await expect(partner.getByText('Published v2')).toBeVisible();
+    await expect(box(partner, 'last one')).toBeFocused();
+    expect(await selected()).toBe('Paragraph 59.');
+    const now = await card.evaluate((element) => element.scrollTop);
+    expect(Math.abs(now - scrolled)).toBeLessThan(40);
+  });
+
+  await test.step('a tick of their own still being sent stays, and goes on top', async () => {
+    // Their save waits until the other person has published.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const drafts = /\/api\/pages\/[^/]+\/drafts$/;
+    await partner.route(drafts, async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.fallback();
+    });
+    await box(partner, 'last one').check();
+    await expect(
+      partner.getByRole('status').filter({ hasText: 'Publishing your changes' }),
+    ).toBeVisible();
+    await box(owner, 'bread').check();
+    await expect(owner.getByText('Published v3')).toBeVisible({ timeout: 30_000 });
+    await partner.waitForTimeout(3000);
+    await expect(box(partner, 'last one')).toBeChecked();
+    release();
+    await partner.unroute(drafts);
+    await expect(partner.getByText('Your changes are published.')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(partner.getByText('Published v4')).toBeVisible();
+    for (const name of ['milk', 'bread', 'last one']) {
+      await expect(box(partner, name)).toBeChecked();
+      await expect(box(owner, name)).toBeChecked({ timeout: 15_000 });
+    }
+    await expect(owner.getByText('Published v4')).toBeVisible();
+  });
+
+  await test.step('a menu open meanwhile stays open', async () => {
+    await partner.getByRole('button', { name: 'Page actions' }).click();
+    const menu = partner.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await box(owner, 'jam').uncheck();
+    await expect(owner.getByText('Published v5')).toBeVisible({ timeout: 30_000 });
+    await expect(box(partner, 'jam')).not.toBeChecked({ timeout: 15_000 });
+    await expect(partner.getByText('Published v5')).toBeVisible();
+    await expect(menu).toBeVisible();
+    await partner.keyboard.press('Escape');
+  });
+
+  await test.step('paragraphs published above where they read leave them on what they read', async () => {
+    const lastOne = box(partner, 'last one');
+    await lastOne.scrollIntoViewIfNeeded();
+    const place = () =>
+      lastOne.evaluate(
+        (element) =>
+          element.getBoundingClientRect().top -
+          element.closest('article')!.getBoundingClientRect().top,
+      );
+    const before = await place();
+    await owner.getByRole('button', { name: 'Edit' }).click();
+    await expectSource(owner, /^- \[x\] milk\n/);
+    await owner.locator('#page-source').press('ControlOrMeta+Home');
+    await owner.keyboard.type('First new paragraph.\n\nSecond new paragraph.\n\n');
+    await waitForSave(owner);
+    await owner.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(owner.getByText('Published v6')).toBeVisible();
+    await expect(partner.getByText('Second new paragraph.')).toBeAttached({ timeout: 15_000 });
+    await expect.poll(async () => Math.abs((await place()) - before)).toBeLessThan(40);
+  });
+
+  await test.step('with the draft open, they hear someone else saved', async () => {
+    await owner.getByRole('button', { name: 'Edit' }).click();
+    await expectSource(owner, /- \[x\] milk\n- \[x\] bread\n/);
+    await box(partner, 'eggs').check();
+    await expect(partner.getByText('Published v7')).toBeVisible({ timeout: 30_000 });
+    await expect(owner.getByText('Someone else saved a newer version of this draft.')).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+
+  await test.step('moved to the trash, it says so, as opening it would', async () => {
+    await owner.getByRole('button', { name: 'Page actions' }).click();
+    await owner.getByRole('menuitem', { name: 'Delete page' }).click();
+    await owner.getByRole('dialog').getByRole('button', { name: 'Move to trash' }).click();
+    await expect(
+      partner.getByText('This page doesn’t exist, or it hasn’t been shared with you.'),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+});
+
 const CALCULATOR = fileURLToPath(new URL('../../../examples/plugins/calculator', import.meta.url));
 
 // A plugin ID belongs to the account that first uploads it, and the run

@@ -74,6 +74,7 @@ import {
   treeQuery,
 } from '../../../../../../data/queries';
 import { contentChanged } from '../../../../../../data/content-changed';
+import { useOpenPageFollows } from '../../../../../../data/tree-changes';
 import { useNotKept } from '../../../../../../data/connection';
 import { keepEveryPage, pageOpened } from '../../../../../../data/keeper';
 import { keptStore } from '../../../../../../data/kept-store';
@@ -95,6 +96,7 @@ import { Markdown } from '../../../../../../page/markdown';
 import { DeletePageDialog } from '../../../../../../page/delete-dialog';
 import { MoveDialog } from '../../../../../../page/move-dialog';
 import { readWikilinks } from '../../../../../../page/page-reader';
+import { usePlaceKept, useSelectionKept } from '../../../../../../page/keep-selection';
 import {
   PublicLinkDialog,
   PublishWithLinkDialog,
@@ -104,13 +106,13 @@ import { PublishDialog } from '../../../../../../page/publish-dialog';
 import {
   ReadingChanges,
   ReadingNotices,
+  publishedHere,
   useReadingQueue,
 } from '../../../../../../page/reading-changes';
 import {
   applyChanges,
   madeIn,
   onlyTicked,
-  originOf,
   pageFlushing,
   readingRights,
   ShownBodies,
@@ -200,6 +202,15 @@ function PageView() {
       requested: search,
     });
   const draftOpening = shown?.found && shown.view === 'draft' ? `${pageId}:${opening}` : null;
+  // Loaded again as others change the page, which then shows what they did
+  // (#820); not a draft opened only as the page isn't published yet.
+  useOpenPageFollows(
+    ctx,
+    spaceId,
+    pageId,
+    info,
+    draftOpening === null ? 'reading' : search.view === 'draft' ? 'draft' : null,
+  );
   const [draftOpened, setDraftOpened] = useState<string | null>(null);
   useEffect(() => {
     if (draftOpening === null) {
@@ -317,16 +328,17 @@ function PageView() {
       </PageCard>
     );
 
-  // The draft view stays mounted while its own saves move the draft head;
-  // a publication is shown per revision, but one that changes made while
-  // reading published goes on in the view they were made in
-  // (`originOf`), where the person is reading, scrolled and focused.
+  // The draft view stays mounted while its own saves move the draft head,
+  // and the latest publication's view while newer ones replace it, made by
+  // ticks here or by anyone (#820), so reading goes on where it was,
+  // scrolled and focused, with menus and comments open. A version the
+  // address names, or an older one, is shown per revision.
   const key =
     model.view === 'draft'
       ? `${pageId}:draft:${opening}`
-      : model.older
+      : model.older || search.rev !== undefined
         ? `${pageId}:rev:${model.revision}`
-        : `${pageId}:latest:${originOf(pageId, model.revision)}`;
+        : `${pageId}:latest`;
   return (
     <>
       <PageBody
@@ -406,13 +418,49 @@ function PageBody({
   // The page's change waiting on this device, if any (ADR 0009, decision 7).
   const { data: entries, isSuccess: queueRead } = useQuery(queueQuery(ctx));
   const change = pageChange(entries, page.pageId);
-  const { data: revision, error } = useQuery({
+  const {
+    data: loadedRevision,
+    error: revisionError,
+    errorUpdateCount,
+    isPlaceholderData,
+    refetch: openAgain,
+  } = useQuery({
     ...revisionQuery(ctx, page, model.view, revisionId),
     // Opened before the page loads again, it shows at once; else the one before stays meanwhile.
     placeholderData: keepPreviousData,
     // A page made offline has no version on the server until it is made.
     enabled: queueRead && !change?.newPage,
   });
+  // The publication whose text is on screen, which comments and changes
+  // made while reading name: the one before, while a newer one opens, or
+  // if it fails to, when it's tried again after a pause (#820).
+  const [onScreen, setOnScreen] = useState<{
+    revisionId: RevisionId;
+    revision: NonNullable<typeof loadedRevision>;
+  } | null>(null);
+  if (loadedRevision && !isPlaceholderData && onScreen?.revisionId !== revisionId)
+    setOnScreen({ revisionId, revision: loadedRevision });
+  const newerFailed =
+    model.view === 'published' &&
+    revisionError !== null &&
+    onScreen !== null &&
+    onScreen.revisionId !== revisionId;
+  const revision = newerFailed ? onScreen.revision : loadedRevision;
+  const error = newerFailed ? null : revisionError;
+  // Failures counted from this run of them, as the query counts them all.
+  const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
+  if (!newerFailed && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
+  const failures = errorUpdateCount - failedBefore;
+  useEffect(() => {
+    if (!newerFailed) return;
+    const timer = setTimeout(
+      () => void openAgain(),
+      Math.min(5000 * 2 ** Math.max(0, failures - 1), 60_000),
+    );
+    return () => clearTimeout(timer);
+  }, [newerFailed, failures, openAgain]);
+  const shownRevision =
+    model.view === 'published' ? (onScreen?.revisionId ?? revisionId) : revisionId;
   // Kept for offline from its first opening here, with Pages I open (ADR
   // 0009); a page made offline once it is made (`useOfflineChanges`).
   const revisionShown = revision !== undefined;
@@ -719,13 +767,28 @@ function PageBody({
         : null;
   const canEdit = info.role !== 'reader';
   const { publishedHead } = info.heads;
+  // A dialog acts on the version that was on screen when it opened, as a
+  // newer one may arrive meanwhile (#820).
+  // Its own ticks' publications are taken, as the person saw them made.
+  const ownSince = (kept: RevisionId | null, now: RevisionId | null) =>
+    publishedHere(page.pageId, kept, now);
+  const publishingOf = useKeptWhileOpen(publishing, shownRevision, ownSince);
+  // Unpublish names the publication on screen as it opened, refused if
+  // someone else's came since.
+  const unpublishingOf = useKeptWhileOpen(
+    unpublishing,
+    model.view === 'published' && shownRevision !== revisionId ? shownRevision : publishedHead,
+    ownSince,
+  );
+  // And who could read it then: unpublishing for another audience is refused.
+  const unpublishingWith = useKeptWhileOpen(unpublishing, info.permissionVersion);
   // The comments panel shows this page and view, checked against the version on screen.
   const commentsPage = {
     spaceId: page.spaceId,
     pageId: page.pageId,
     view: model.view,
     region: (model.view === 'draft' ? draftFrom?.region : revision?.region) ?? null,
-    version: { revisionId, audience: model.view },
+    version: { revisionId: shownRevision, audience: model.view },
     editor: canEdit,
     published: publishedHead !== null,
   };
@@ -752,6 +815,10 @@ function PageBody({
   usePassages(passages, model.view === 'published' ? shownBody : card, {
     underlined: model.view === 'published',
   });
+  // What's selected stays so as newer versions are drawn in place, and so
+  // does the place being read (#820).
+  useSelectionKept(model.view === 'published' ? shownBody : null);
+  usePlaceKept(model.view === 'published' ? shownBody : null, card);
   // Readers comment while the page is published; in the draft view, its
   // editors, once no change of the page waits on this device, as the draft
   // a quote names must hold its text.
@@ -760,7 +827,7 @@ function PageBody({
   const commentOn = async (quote: QuoteText) => {
     const key = unsentKey(commentsPage, 'new');
     if (model.view === 'published') {
-      commentsStore.comment(key, { revisionId, ...quote });
+      commentsStore.comment(key, { revisionId: shownRevision, ...quote });
       return;
     }
     // The draft is saved first, so the version the quote names holds its text.
@@ -810,7 +877,7 @@ function PageBody({
           change: (made: ReadingChange) =>
             reading.add(madeIn(made, shownMarkdown, readMarkdown), {
               version: change?.version ?? null,
-              publishedOn: revisionId,
+              publishedOn: shownRevision,
             }),
         }
       : null;
@@ -823,7 +890,7 @@ function PageBody({
     reading,
     rights,
     change?.version,
-    revisionId,
+    shownRevision,
   ]);
   // A copy names its source only inside its payload: a label, never a link,
   // and named only once this app has checked it against the source.
@@ -887,7 +954,7 @@ function PageBody({
   }, [lostRights, queryClient, ctx, page.pageId]);
 
   const { data: sourceTitle } = useQuery({
-    queryKey: [PLAIN, 'publication-source', revisionId],
+    queryKey: [PLAIN, 'publication-source', shownRevision],
     queryFn: () =>
       provenance && payload
         ? publicationOperations.sourceTitle(ctx, { provenance, copy: payload })
@@ -1486,7 +1553,9 @@ function PageBody({
                   bodyIn={(own, body) => (
                     <Replaceable
                       name="page.reader"
-                      inputs={{ page, revision: revisionId, markdown: body }}
+                      // A newer version keeps the view drawn until it is drawn for that one.
+                      keep
+                      inputs={{ page, revision: shownRevision, markdown: body }}
                     >
                       {own}
                     </Replaceable>
@@ -1513,7 +1582,7 @@ function PageBody({
           page,
           // A copy of another page has no draft to change until it is detached.
           editor: canEdit && info.heads.draftHead !== null,
-          published: model.view === 'published' ? revisionId : null,
+          published: model.view === 'published' ? shownRevision : null,
           draft:
             model.view === 'draft'
               ? {
@@ -1554,7 +1623,7 @@ function PageBody({
       <PublishDialog
         page={page}
         title={title}
-        version={{ revisionId, audience: model.view }}
+        version={{ revisionId: publishingOf, audience: model.view }}
         open={publishing}
         onOpenChange={setPublishing}
       />
@@ -1613,9 +1682,9 @@ function PageBody({
         <UnpublishDialog
           page={page}
           title={title}
-          publishedHead={publishedHead}
+          publishedHead={unpublishingOf ?? publishedHead}
           copy={info.heads.draftHead === null}
-          permissionVersion={info.permissionVersion}
+          permissionVersion={unpublishingWith}
           open={unpublishing}
           onOpenChange={setUnpublishing}
           onDone={() => go('draft')}
@@ -1690,6 +1759,22 @@ function Pills({
       {children}
     </div>
   );
+}
+
+/**
+ * `value` as it was when `open` turned true, until it turns false again,
+ * or a newer value that `takes` from the one kept.
+ */
+function useKeptWhileOpen<T>(
+  open: boolean,
+  value: T,
+  takes: (kept: T, now: T) => boolean = () => false,
+): T {
+  const [kept, setKept] = useState<{ value: T } | null>(null);
+  if (open && (kept === null || (kept.value !== value && takes(kept.value, value))))
+    setKept({ value });
+  if (!open && kept !== null) setKept(null);
+  return open && kept ? kept.value : value;
 }
 
 /** The page's title as the sidebar lists it, or `shown` while the tree doesn't list it. */
