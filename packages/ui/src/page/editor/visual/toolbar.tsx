@@ -971,6 +971,11 @@ const TableControl = memo(function TableControl({
       Home: [1, rows],
       End: [MOST_COLUMNS, rows],
     }[event.key];
+    // The size shown, which pointing may have changed from the cell focused.
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      return choose(columns, rows);
+    }
     if (!to) return;
     event.preventDefault();
     moveTo(to[0] ?? 1, to[1] ?? 1);

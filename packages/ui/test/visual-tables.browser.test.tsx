@@ -287,14 +287,17 @@ describe('Insert table', () => {
     await userEvent.keyboard('{ArrowRight}{ArrowDown}{ArrowDown}');
     expect(document.activeElement?.getAttribute('aria-label')).toBe('4 by 4');
     expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+    // Pointing at a size, Enter puts that size in, not the cell focused.
+    await userEvent.hover(document.querySelector<HTMLElement>('[data-size="5x5"]')!);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('4 by 4');
     await userEvent.keyboard('{Enter}');
-    await expect.poll(() => m.changes.at(-1)).toMatch(/^Text\.\n\n(\| +){4}\|\n/);
+    await expect.poll(() => m.changes.at(-1)).toMatch(/^Text\.\n\n(\| +){5}\|\n/);
     expect(
       m.changes
         .at(-1)
         ?.split('\n')
         .filter((line) => line.startsWith('|')),
-    ).toHaveLength(6);
+    ).toHaveLength(7);
     // The cursor is in the new table's first cell.
     expect(document.activeElement).toBe(m.dom);
     expect(viewOf(m.dom).state.selection.$head.parent.type.name).toBe('paragraph');
@@ -375,7 +378,8 @@ describe('a table with no rows under its header', () => {
     await userEvent.click(item!);
     await expect
       .poll(() => other.changes.at(-1))
-      .toBe('| A | B |\n| - | - |\n|   |   |\n|   |   |\n\nAfter.\n');
+      // One row: the one making it whole gave it.
+      .toBe('| A | B |\n| - | - |\n|   |   |\n\nAfter.\n');
     await userEvent.click(
       other.container.querySelector<HTMLElement>('[aria-label="Delete table"]')!,
     );
@@ -428,8 +432,12 @@ describe('a menu of the bar', () => {
         (element) => element.textContent === name,
       );
     await pollActing(() => item('Delete row')).toBeDefined();
-    // Someone else deletes Alpha's row, the cursor going to Beta's.
     const view = viewOf(m.dom);
+    // Someone else typing in another cell leaves it open.
+    act(() => void view.dispatch(view.state.tr.insertText('!', find(view.state.doc, 'Gamma') + 5)));
+    await act(async () => {});
+    expect(item('Delete row')).toBeDefined();
+    // Someone else deletes Alpha's row, the cursor going to Beta's.
     act(() => {
       const $text = view.state.doc.resolve(find(view.state.doc, 'Alpha'));
       const depth = $text.depth - 2;
@@ -437,7 +445,7 @@ describe('a menu of the bar', () => {
       view.dispatch(view.state.tr.delete(from, from + $text.node(depth).nodeSize));
     });
     await pollActing(() => item('Delete row')).toBeUndefined();
-    expect(view.state.doc.textContent).toBe('HBetaGamma');
+    expect(view.state.doc.textContent).toBe('HBetaGamma!');
   });
 });
 

@@ -105,8 +105,9 @@ export function TableBar({
   const [alignment, setAlignment] = useState<Alignment | undefined>(undefined);
   // Whether a menu closed by a click outside it, which took the focus there.
   const outside = useRef(false);
-  // The table a menu opened on, which its items change only as it was.
-  const openedOn = useRef<ProseNode | null>(null);
+  // The shape of the table a menu opened on, which its items act on only
+  // while it's the same (`shape`).
+  const openedOn = useRef<string | null>(null);
 
   // This bar's table as the editor has it now, if the selection is in it:
   // someone else's change, as in a live session, may have moved it out.
@@ -114,19 +115,32 @@ export function TableBar({
     const pos = at();
     return pos !== undefined && tableAround(view.state) === pos ? view.state.doc.nodeAt(pos) : null;
   };
+  // What a menu's items act on: this table's rows and columns, and those the
+  // selection spans. Text typed in its cells, as by someone else in a live
+  // session, leaves it the same; a row or column added, moved away or taken
+  // out doesn't.
+  const shape = () => {
+    const table = own();
+    if (!table) return null;
+    const place = tablePlace(view.state);
+    if (!place) return `${table.childCount} rows, not whole`;
+    const { top, bottom, left, right } = place.rect;
+    return `${place.rows}×${place.columns} ${top}-${bottom} ${left}-${right}`;
+  };
   // This table made whole first (`wholeTable`), then `command`, only while
-  // the selection is in it.
-  const run = (command: Command) => {
+  // the selection is in it. A row added below a header-only table's header
+  // is the row making it whole gives it.
+  const run = (command: Command, change?: TableChange) => {
     if (own()) {
       const fix = wholeTable(view.state);
       if (fix) view.dispatch(fix);
-      command(view.state, view.dispatch, view);
+      if (!fix || change !== 'rowBelow') command(view.state, view.dispatch, view);
     }
     view.focus();
   };
   // A menu's item, only on the table as it opened on.
-  const choose = (command: Command) => () => {
-    if (openedOn.current && own() === openedOn.current) run(command);
+  const choose = (command: Command, change?: TableChange) => () => {
+    if (openedOn.current !== null && shape() === openedOn.current) run(command, change);
   };
   const opened = (menu: string) => (next: boolean) => {
     if (next) {
@@ -138,17 +152,18 @@ export function TableBar({
       );
       setAlignment(tablePlace(state)?.alignment);
     }
-    openedOn.current = next ? own() : null;
+    openedOn.current = next ? shape() : null;
     setOpen(next ? menu : null);
     onHold('menu', next);
   };
-  // The table changed under an open menu: it closes.
+  // The table changed under an open menu, so what it offered: it closes.
   useEffect(() => {
-    if (openedOn.current && openedOn.current !== table) {
+    if (openedOn.current !== null && shape() !== openedOn.current) {
       openedOn.current = null;
       setOpen(null);
       onHold('menu', false);
     }
+    // As the table changes; `shape` reads the editor as it is now.
   }, [table, onHold]);
   const backToText = {
     onInteractOutside: () => void (outside.current = true),
@@ -197,7 +212,7 @@ export function TableBar({
               key={item.change}
               disabled={!applies.has(item.change)}
               variant={item.change.startsWith('delete') ? 'destructive' : 'default'}
-              onSelect={choose(changeTable(item.change))}
+              onSelect={choose(changeTable(item.change), item.change)}
             >
               <item.icon strokeWidth={1.75} />
               {item.label}
