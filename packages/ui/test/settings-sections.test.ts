@@ -56,6 +56,7 @@ describe('the sections of Settings', () => {
     expect(names('vault')).toEqual([
       'Lock when idle',
       'Remember unlock',
+      'Passphrase',
       'Replace my keys',
       'People who replaced their keys',
     ]);

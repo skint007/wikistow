@@ -288,7 +288,7 @@ The desktop app relies on your OS credential store to keep sign-in sessions acro
 | `trust-marks` | Encrypted (unlocked vault key only) | Newest contacts record and key versions seen, so the app warns after relaunch if the server serves older ones and opens your vault offline from that record. Deleted on sign-out or re-sign-in. |
 | `queue` | Encrypted (same as `kept`) | Offline draft edits, new pages/folders, and attachments (one file per item/attachment). Kept with or without a keyring; closing the app while queued is safe. Synced when the server answers; conflicts/deletions are listed with actions. Signing out prompts before deleting; sign-in page warns before another account deletes them. |
 
-When the server stops answering, the app displays **Offline** and keeps reading `kept`. You can also start offline using your remembered unlock or passphrase. If you changed your passphrase on another device since this one last unlocked online, enter the old passphrase; once the server answers, the app locks and asks for the new one. Signing out offline offers **Sign out on this computer**.
+When the server stops answering, the app displays **Offline** and keeps reading `kept`. You can also start offline using your remembered unlock or passphrase. If you changed your passphrase on another device since this one last unlocked online, enter the old passphrase. A passphrase change signs out your other devices, so once the server answers, sign in again and unlock with the new one. Signing out offline offers **Sign out on this computer**.
 
 <details>
 <summary>Linux keyring flags and legacy KWallet entries</summary>

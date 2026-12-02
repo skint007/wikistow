@@ -23,11 +23,13 @@ describe('searching Settings', () => {
     expect(found('pass')).toEqual([
       'Password / Sign-in',
       'Passkeys / Sign-in',
+      'Passphrase / Vault and keys',
       'Remember unlock / Vault and keys',
       'Replace my keys / Vault and keys',
     ]);
-    // Only the explanations say "passphrase".
+    // The others' explanations say "passphrase".
     expect(found('passphrase')).toEqual([
+      'Passphrase / Vault and keys',
       'Password / Sign-in',
       'Remember unlock / Vault and keys',
       'Replace my keys / Vault and keys',
@@ -79,7 +81,10 @@ describe('searching Settings', () => {
   });
 
   it('finds the other sections too, under the heading the sidebar lists them by', () => {
-    expect(found('vault and keys')).toEqual(['Vault and keys / You']);
+    expect(found('vault and keys')).toEqual([
+      'Vault and keys / You',
+      'Passphrase / Vault and keys',
+    ]);
     expect(found('appearance')).toEqual(['Appearance / This app']);
     // Security is two sections now.
     expect(found('security')).toEqual([
@@ -96,6 +101,7 @@ describe('searching Settings', () => {
     expect(found('pass', browser)).toEqual([
       'Password / Sign-in',
       'Passkeys / Sign-in',
+      'Passphrase / Vault and keys',
       'Remember unlock / Vault and keys',
     ]);
     const desktop = shownWithout('remember-unlock');
@@ -116,6 +122,7 @@ describe('searching Settings', () => {
       'Replace my keys / Vault and keys',
       'People who replaced their keys / Vault and keys',
       'Passkeys / Sign-in',
+      'Passphrase / Vault and keys',
     ]);
   });
 
@@ -127,7 +134,10 @@ describe('searching Settings', () => {
     // Not "Typing" or "Dropping".
     expect(found('pin')).toEqual([]);
     expect(found('mail')).toEqual(['Email / Account']);
-    expect(found('unlock')).toEqual(['Remember unlock / Vault and keys']);
+    expect(found('unlock')).toEqual([
+      'Remember unlock / Vault and keys',
+      'Passphrase / Vault and keys',
+    ]);
   });
 
   it('finds every setting and every section first by its own name', () => {
