@@ -592,6 +592,45 @@ describe('the bar, as another table takes its table’s place', () => {
     await pollActing(item).toBeUndefined();
   });
 
+  it('acts on nothing as a table alike takes the place of its table', async () => {
+    const twins =
+      '| Item | Qty |\n| - | - |\n| Lunch | 1 |\n\n| Item | Qty |\n| - | - |\n| Lunch | 2 |\n';
+    const deleteFirst = (view: ReturnType<typeof viewOf>) =>
+      act(() => {
+        const first = view.state.doc.firstChild!;
+        const tr = view.state.tr.delete(0, first.nodeSize);
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 3)));
+      });
+    // Delete table, by keys.
+    const m = await mount(twins);
+    caretAt(m, 'Item', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.keyboard('{Control>}{F9}{/Control}{End}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Delete table');
+    deleteFirst(viewOf(m.dom));
+    await userEvent.keyboard('{Enter}');
+    expect(viewOf(m.dom).state.doc.textContent).toBe('ItemQtyLunch2');
+    // A menu's item.
+    const other = await mount(twins);
+    caretAt(other, 'Item', 1);
+    await pollActing(() =>
+      other.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(
+      other.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!,
+    );
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Insert row below',
+      );
+    await pollActing(item).toBeDefined();
+    deleteFirst(viewOf(other.dom));
+    await pollActing(item).toBeUndefined();
+    expect(viewOf(other.dom).state.doc.firstChild?.childCount).toBe(2);
+  });
+
   it('closes a menu as rows alike in text but not in marks swap', async () => {
     const m = await mount(
       '| Label | Value |\n| - | - |\n| Same | **Write** |\n| Same | *Write* |\n',

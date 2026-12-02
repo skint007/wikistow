@@ -64,6 +64,33 @@ function smallest(before: string, after: string, at: number): TextChange | null 
  * failing that, one span.
  */
 export function ownChanges(before: string, after: string): TextChange[] {
+  return changesOf(before, after).map((change) => fromLineStart(before, change));
+}
+
+/**
+ * `change`, if it only puts in whole lines but starts partway through one,
+ * as a diff puts a table's new row after the `| ` the next row starts
+ * with, moved to that line's start: the same text, but someone else's
+ * typing at the start of the next line stays there, not in the new line.
+ */
+function fromLineStart(before: string, change: TextChange): TextChange {
+  const { from, remove, insert } = change;
+  if (remove !== 0 || !insert.includes('\n')) return change;
+  let back = 0;
+  while (
+    back < insert.length &&
+    from - back > 0 &&
+    before[from - back - 1] !== '\n' &&
+    before[from - back - 1] === insert[insert.length - back - 1]
+  )
+    back++;
+  const at = from - back;
+  if (back === 0 || (at > 0 && before[at - 1] !== '\n') || splits(before, at)) return change;
+  const moved = before.slice(at, from) + insert.slice(0, insert.length - back);
+  return moved.endsWith('\n') ? { from: at, remove: 0, insert: moved } : change;
+}
+
+function changesOf(before: string, after: string): TextChange[] {
   if (before === after) return [];
   let { start, endA, endB } = edges(before, after);
   // Whole lines, which the line diff, if it comes to that, lines up.

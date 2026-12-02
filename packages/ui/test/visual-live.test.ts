@@ -84,6 +84,16 @@ describe('its own edits', () => {
     expect(own(before, after)).toBe(after);
   });
 
+  it('puts a new line in at a line’s start, as a table’s new row', () => {
+    const before = '| Item | Qty |\n| - | - |\n| Soup | 1 |\n';
+    const after = '| Item | Qty |\n| - | - |\n|  |  |\n| Soup | 1 |\n';
+    expect(ownChanges(before, after)).toEqual([{ from: 25, remove: 0, insert: '|  |  |\n' }]);
+    // So someone else's typing before Soup stays with Soup.
+    const body = '| Item | Qty |\n| - | - |\n| Hot Soup | 1 |\n';
+    const carried = Mapping.between(before, body).carry(ownChanges(before, after));
+    expect(applyTo(body, carried)).toBe('| Item | Qty |\n| - | - |\n|  |  |\n| Hot Soup | 1 |\n');
+  });
+
   it('keeps a CRLF page’s line breaks as they are', () => {
     const before = 'One.\r\n\r\nTwo.\r\n';
     const after = 'One.\r\n\r\nTwo, three.\r\n';
