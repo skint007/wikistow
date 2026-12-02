@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   AccountId,
   aeadEncrypt,
+  changeVaultPassphrase,
+  newId,
+  type ApiClient,
+  type VaultCrypto,
+  type VaultWrapper,
   canonical,
   changePassphrase,
   createApiClient,
@@ -335,5 +340,47 @@ describe('format 2 vaults (section 4.6)', () => {
         createRotatedVault({ accountId, identity: third, retired, passphrase, kdf: FAST_KDF }),
       ).toThrow(code('malformed'));
     }
+  });
+});
+
+describe('changing the passphrase', () => {
+  it('wraps the vault key as it was when asked, though a lock zeroes it meanwhile', async () => {
+    const accountId = newId(AccountId);
+    const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
+    const made = createVault({
+      accountId,
+      identity,
+      passphrase: 'the first passphrase',
+      kdf: FAST_KDF,
+    });
+    let stored = { wrapper: made.wrapper as VaultWrapper, version: 1 };
+    const api = {
+      call: async (route: { method: string }, input?: { body?: { wrapper: VaultWrapper } }) => {
+        if (route.method === 'GET') return stored;
+        stored = { wrapper: input!.body!.wrapper, version: stored.version + 1 };
+        return { version: stored.version };
+      },
+    } as unknown as ApiClient;
+    // A worker that starts slowly: the vault locks before it reads its input.
+    const slow: VaultCrypto = {
+      ...inlineVaultCrypto,
+      changePassphrase: async (input) => {
+        made.vault.vaultKey.fill(0);
+        await Promise.resolve();
+        return inlineVaultCrypto.changePassphrase(input);
+      },
+    };
+    await changeVaultPassphrase({
+      api,
+      crypto: slow,
+      vault: made.vault,
+      passphrase: 'the second passphrase',
+      kdf: FAST_KDF,
+    });
+    const opened = unlockVault({
+      wrapper: stored.wrapper,
+      secret: { kind: 'passphrase', passphrase: 'the second passphrase' },
+    });
+    expect(opened.identity.public).toEqual(identity.public);
   });
 });

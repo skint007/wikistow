@@ -92,8 +92,14 @@ export function RememberUnlock() {
   );
 }
 
-/** A change being sent, kept outside the form, so closing and opening it again joins the same one. */
-let sending: Promise<string> | null = null;
+/**
+ * A change being sent, kept outside the form, so closing and opening it
+ * again joins the same one rather than sending another. What came of it is
+ * kept with Settings (`useKeptInSettings`), so the form opened again says it.
+ */
+let sending: Promise<void> | null = null;
+
+type Outcome = { tone: 'error' | 'notice'; text: string };
 
 /**
  * A new vault passphrase (#817): the same vault key, keys and recovery key,
@@ -109,12 +115,24 @@ export function ChangePassphrase() {
   );
 }
 
+const CHANGED = 'Your passphrase is changed, and your other devices are signed out.';
+
+/** What a failed change says. Nothing changed in any of these. */
+function failure(caught: unknown): string {
+  if (caught instanceof Refused) return caught.message;
+  if (caught instanceof ApiError && caught.code === 'stale-vault-version')
+    return 'Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again.';
+  // As a change made on another device does to this one.
+  if (caught instanceof ApiError && caught.status === 401)
+    return 'You were signed out, so your passphrase didn’t change here. If you changed it on another device, sign in again and unlock with that one.';
+  return vaultMessage(caught);
+}
+
 function PassphraseForm() {
   const vault = useVault();
   const withReauth = useReauth();
   const remembered = useRememberedInBrowser();
-  const [done, setDone] = useKeptInSettings<string | null>('change-passphrase', null);
-  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useKeptInSettings<Outcome | null>('change-passphrase', null);
   const [busy, setBusy] = useState(sending !== null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -129,42 +147,44 @@ function PassphraseForm() {
         passphrase: passphrase.value,
       }),
     );
+    // From here the passphrase is changed, whatever this device manages next.
     // A session opened offline compares the vault's version once the server
     // answers: this change is this device's own.
     if (ctx.unconfirmed) ctx.unconfirmed.vaultVersion = changed.version;
-    // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
-    await keepChangedWrapper(changed);
-    const forgot = !desktop && remembered;
+    // Unlocking offline takes the new passphrase from now on (ADR 0009,
+    // decision 5); failing that, the next check with the server keeps it.
+    await keepChangedWrapper(changed).catch(() => {});
+    if (desktop) return CHANGED;
     // A browser remembering the unlock asks for the new passphrase next visit.
-    if (!desktop) await forgetInBrowser();
+    // Its copy names the old version, so it would no longer open anyway.
+    const forgot =
+      remembered &&
+      (await forgetInBrowser().then(
+        () => true,
+        () => false,
+      ));
     return forgot
-      ? 'Your passphrase is changed, and your other devices are signed out. This browser no longer remembers your unlock: turn Remember unlock on again if you want it.'
-      : 'Your passphrase is changed, and your other devices are signed out.';
+      ? `${CHANGED} This browser no longer remembers your unlock: turn Remember unlock on again if you want it.`
+      : CHANGED;
   }
 
   async function submit(form: FormData) {
     if (vault.status !== 'unlocked' || sending) return;
     setBusy(true);
-    setError(null);
-    setDone(null);
-    const run = send(form, vault.vault, vault.ctx);
+    setOutcome(null);
+    const run = send(form, vault.vault, vault.ctx).then(
+      (text) => {
+        setOutcome({ tone: 'notice', text });
+        // Nothing typed stays in the page once it's sent.
+        formRef.current?.reset();
+      },
+      (caught: unknown) => setOutcome({ tone: 'error', text: failure(caught) }),
+    );
     sending = run;
-    try {
-      setDone(await run);
-      // Nothing typed stays in the page once it's sent.
-      formRef.current?.reset();
-    } catch (caught) {
-      setError(
-        caught instanceof Refused
-          ? caught.message
-          : caught instanceof ApiError && caught.code === 'stale-vault-version'
-            ? 'Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again.'
-            : vaultMessage(caught),
-      );
-    } finally {
+    void run.finally(() => {
       if (sending === run) sending = null;
       setBusy(false);
-    }
+    });
   }
 
   // Joined after the form was closed and opened again mid-send.
@@ -172,14 +192,11 @@ function PassphraseForm() {
     const run = sending;
     if (!run) return;
     let live = true;
-    void run.then(
-      (message) => live && (setDone(message), setBusy(false)),
-      () => live && setBusy(false),
-    );
+    void run.finally(() => live && setBusy(false));
     return () => {
       live = false;
     };
-  }, [setDone]);
+  }, []);
 
   if (vault.status !== 'unlocked') {
     return (
@@ -196,9 +213,8 @@ function PassphraseForm() {
         {!desktop && remembered && ' This browser stops remembering your unlock.'} A device that is
         offline still opens with your old passphrase until it is back online.
       </p>
-      <PassphraseFields />
-      {error && <FormMessage>{error}</FormMessage>}
-      {done && <FormMessage tone="notice">{done}</FormMessage>}
+      <PassphraseFields idPrefix="change-" />
+      {outcome && <FormMessage tone={outcome.tone}>{outcome.text}</FormMessage>}
       <Button type="submit" disabled={busy} className="justify-self-start">
         {busy ? 'Changing…' : 'Change passphrase'}
       </Button>

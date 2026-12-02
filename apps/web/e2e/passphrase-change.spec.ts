@@ -137,3 +137,24 @@ test('a vault changed on another device meanwhile changes nothing, and says so',
   await lockAndUnlock(page, PASSPHRASE);
   await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
 });
+
+test('a passphrase changed on another device meanwhile signs this one out, and it says so', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const other = await sameAccountElsewhere(freshPage, email, '/');
+  await openForm(page);
+  await choosePassphrase(page, 'a passphrase typed on this device');
+
+  await openForm(other);
+  await choosePassphrase(other, NEW_PASSPHRASE);
+  await other.getByRole('button', { name: 'Change passphrase', exact: true }).click();
+  await expect(other.getByText('Your passphrase is changed')).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Change passphrase', exact: true }).click();
+  await expect(
+    page.getByText('You were signed out, so your passphrase didn’t change here.'),
+  ).toBeVisible({ timeout: 30_000 });
+});

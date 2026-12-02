@@ -38,13 +38,14 @@ const fieldText = (form: FormData, name: string) => {
 
 /**
  * The passphrase, its repeat, and the account password, compared with it on
- * this device and checked with the server. Shared with recovery.
+ * this device and checked with the server. Shared with recovery, Replace my
+ * keys and Settings' passphrase change; `idPrefix` keeps two in one page apart.
  */
-export function PassphraseFields() {
+export function PassphraseFields({ idPrefix = '' }: { idPrefix?: string }) {
   return (
     <>
       <Field
-        id="passphrase"
+        id={`${idPrefix}passphrase`}
         name="passphrase"
         label="Vault passphrase"
         type="password"
@@ -54,7 +55,7 @@ export function PassphraseFields() {
         autoFocus
       />
       <Field
-        id="passphrase-repeat"
+        id={`${idPrefix}passphrase-repeat`}
         name="passphrase-repeat"
         label="Repeat passphrase"
         type="password"
@@ -62,7 +63,7 @@ export function PassphraseFields() {
         required
       />
       <Field
-        id="account-password"
+        id={`${idPrefix}account-password`}
         name="account-password"
         label="Account password"
         type="password"
