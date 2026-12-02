@@ -200,3 +200,26 @@ it('keeps the eye outside the field, where a password manager puts its icon', as
   const button = eye('pw').getBoundingClientRect();
   expect(button.left).toBeGreaterThanOrEqual(box.right - 0.5);
 });
+
+it('stays shown when the browser refuses to send the form', async () => {
+  const sent: FormData[] = [];
+  await mount(
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        sent.push(new FormData(event.currentTarget));
+      }}
+    >
+      <PasswordInput id="first" aria-label="Vault passphrase" what="passphrase" />
+      <PasswordInput id="again" aria-label="Repeat passphrase" what="passphrase" required />
+      <button type="submit">Create vault</button>
+    </form>,
+  );
+  await act(() => userEvent.click(eye('first')));
+  const create = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Create vault',
+  )!;
+  await act(() => userEvent.click(create));
+  expect(sent).toHaveLength(0);
+  expect(field('first').type).toBe('text');
+});

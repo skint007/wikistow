@@ -68,6 +68,9 @@ function PasswordInput({
     const pressed = (event: Event) => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
       if (!button || button === eye.current || button.dataset['slot'] === 'password-reveal') return;
+      // A submit button sends the form, or doesn't when what is typed is
+      // refused: that is `submit`'s to say.
+      if (button.type === 'submit' && button.form) return;
       hide();
     };
     scope.addEventListener('submit', hide);
