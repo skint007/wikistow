@@ -43,14 +43,23 @@ describe('the reader’s selection', () => {
     expect(selection()).toBe('Second.');
     await drawn(root, ['New.', 'First.', 'Second.', 'Third.']);
     expect(selection()).toBe('Second.');
-    expect(getSelection()?.getRangeAt(0).startContainer.parentElement).toBe(root.children[2]);
+    expect(root.children[2]!.contains(getSelection()!.getRangeAt(0).startContainer)).toBe(true);
   });
 
   it('stays on its own one of two alike, found by the text around it', async () => {
     const root = await body(['Site A', 'Ready', 'End.'], 1);
     await drawn(root, ['Site B', 'Ready', 'Site A', 'Ready', 'End.']);
     expect(selection()).toBe('Ready');
-    expect(getSelection()?.getRangeAt(0).startContainer.parentElement).toBe(root.children[3]);
+    expect(root.children[3]!.contains(getSelection()!.getRangeAt(0).startContainer)).toBe(true);
+  });
+
+  it('stays on the second of two copies alike all around when something else changes', async () => {
+    const long = 'a'.repeat(80);
+    const page = ['Intro', long, 'Ready', long, long, 'Ready', long, 'Footnote 1'];
+    const root = await body(page, 5);
+    await drawn(root, [...page.slice(0, -1), 'Footnote 2']);
+    expect(selection()).toBe('Ready');
+    expect(root.children[5]!.contains(getSelection()!.getRangeAt(0).startContainer)).toBe(true);
   });
 
   it('goes where its text went', async () => {

@@ -24,13 +24,14 @@ export function keepSelection(root: Element): () => void {
     const at = offsetsOf(own, range);
     return at && at.to > at.from ? { own, ...at } : null;
   };
+  const quoted = ({ own, from, to }: NonNullable<ReturnType<typeof selected>>): QuoteText => ({
+    exact: own.text.slice(from, to),
+    prefix: own.text.slice(Math.max(0, from - AROUND), from),
+    suffix: own.text.slice(to, to + AROUND),
+  });
   const note = () => {
     const now = selected();
-    kept = now && {
-      exact: now.own.text.slice(now.from, now.to),
-      prefix: now.own.text.slice(Math.max(0, now.from - AROUND), now.from),
-      suffix: now.own.text.slice(now.to, now.to + AROUND),
-    };
+    kept = now && quoted(now);
   };
   // Noted once a frame, as the selection changes many times while dragged:
   // a change drawn before then finds it as last noted.
@@ -47,6 +48,10 @@ export function keepSelection(root: Element): () => void {
   const changed = () => {
     if (!kept) return;
     const now = selected();
+    // Still on the same text, with the same around it: as it was, though another alike may come first.
+    const still = now && quoted(now);
+    if (still?.exact === kept.exact && still.prefix === kept.prefix && still.suffix === kept.suffix)
+      return;
     const own = now?.own ?? readOwnText(root);
     const match = findQuote(own.text, kept);
     if (!match || (now && now.from === match.from && now.to === match.to)) return;

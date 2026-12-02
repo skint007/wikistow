@@ -415,9 +415,11 @@ function PageBody({
   const { data: entries, isSuccess: queueRead } = useQuery(queueQuery(ctx));
   const change = pageChange(entries, page.pageId);
   const {
-    data: revision,
-    error,
+    data: loadedRevision,
+    error: revisionError,
+    errorUpdateCount,
     isPlaceholderData,
+    refetch: openAgain,
   } = useQuery({
     ...revisionQuery(ctx, page, model.view, revisionId),
     // Opened before the page loads again, it shows at once; else the one before stays meanwhile.
@@ -425,11 +427,32 @@ function PageBody({
     // A page made offline has no version on the server until it is made.
     enabled: queueRead && !change?.newPage,
   });
-  // The version whose text is on screen, which comments and changes made
-  // while reading name: the one before, while a newer one opens (#820).
-  const [onScreen, setOnScreen] = useState(revisionId);
-  if (revision && !isPlaceholderData && onScreen !== revisionId) setOnScreen(revisionId);
-  const shownRevision = model.view === 'published' ? onScreen : revisionId;
+  // The publication whose text is on screen, which comments and changes
+  // made while reading name: the one before, while a newer one opens, or
+  // if it fails to, when it's tried again after a pause (#820).
+  const [onScreen, setOnScreen] = useState<{
+    revisionId: RevisionId;
+    revision: NonNullable<typeof loadedRevision>;
+  } | null>(null);
+  if (loadedRevision && !isPlaceholderData && onScreen?.revisionId !== revisionId)
+    setOnScreen({ revisionId, revision: loadedRevision });
+  const newerFailed =
+    model.view === 'published' &&
+    revisionError !== null &&
+    onScreen !== null &&
+    onScreen.revisionId !== revisionId;
+  const revision = newerFailed ? onScreen.revision : loadedRevision;
+  const error = newerFailed ? null : revisionError;
+  useEffect(() => {
+    if (!newerFailed) return;
+    const timer = setTimeout(
+      () => void openAgain(),
+      Math.min(5000 * 2 ** Math.max(0, errorUpdateCount - 1), 60_000),
+    );
+    return () => clearTimeout(timer);
+  }, [newerFailed, errorUpdateCount, openAgain]);
+  const shownRevision =
+    model.view === 'published' ? (onScreen?.revisionId ?? revisionId) : revisionId;
   // Kept for offline from its first opening here, with Pages I open (ADR
   // 0009); a page made offline once it is made (`useOfflineChanges`).
   const revisionShown = revision !== undefined;
@@ -723,12 +746,13 @@ function PageBody({
         : null;
   const canEdit = info.role !== 'reader';
   const { publishedHead } = info.heads;
-  // What a dialog acts on stays as it was when it opened, as a newer
-  // version may arrive meanwhile (#820): it publishes elsewhere, or
-  // unpublishes, what the person saw, and a page moved on is refused.
+  // Publish to another space copies the version that was on screen when it
+  // opened, as a newer one may arrive meanwhile (#820).
   const publishingOf = useKeptWhileOpen(publishing, shownRevision);
-  const unpublishingOf = useKeptWhileOpen(unpublishing, publishedHead);
-  const unpublishingWith = useKeptWhileOpen(unpublishing, info.permissionVersion);
+  // Unpublish names the publication on screen, refused if a newer one came
+  // since, until that one shows too.
+  const unpublishingOf =
+    model.view === 'published' && shownRevision !== revisionId ? shownRevision : publishedHead;
   // The comments panel shows this page and view, checked against the version on screen.
   const commentsPage = {
     spaceId: page.spaceId,
@@ -1607,7 +1631,7 @@ function PageBody({
           title={title}
           publishedHead={unpublishingOf ?? publishedHead}
           copy={info.heads.draftHead === null}
-          permissionVersion={unpublishingWith}
+          permissionVersion={info.permissionVersion}
           open={unpublishing}
           onOpenChange={setUnpublishing}
           onDone={() => go('draft')}

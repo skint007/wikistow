@@ -135,6 +135,18 @@ export function useOpenPageFollows(
   const shownAs = info ? said(info, editing) : null;
   const behind =
     following !== null && !offline && listedAs !== null && shownAs !== null && listedAs !== shownAs;
+  // A tree that failed to load, as on a server error, may hide a newer
+  // version: it is loaded again after a pause, longer each time.
+  const treeFailed = following !== null && !offline && tree.error !== null && !gone(tree.error);
+  const { errorUpdateCount, refetch: listAgain } = tree;
+  useEffect(() => {
+    if (!treeFailed) return;
+    const timer = setTimeout(
+      () => void listAgain({ cancelRefetch: false }),
+      Math.min(RETRY_MS * 2 ** Math.max(0, errorUpdateCount - 1), MAX_RETRY_MS),
+    );
+    return () => clearTimeout(timer);
+  }, [treeFailed, errorUpdateCount, listAgain]);
   useEffect(() => {
     if (!behind) return;
     let live = true;
