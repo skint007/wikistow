@@ -48,10 +48,12 @@ export function keepSelection(root: Element): () => void {
   const changed = () => {
     if (!kept) return;
     const now = selected();
-    // Still on the same text, with the same around it: as it was, though another alike may come first.
+    // Still on the same text, after the same text, as when the text after
+    // it changed: left as it is, though another alike may come first. With
+    // the text before it changed, as a block added above reuses its nodes
+    // for the block that took its place, it's found again.
     const still = now && quoted(now);
-    if (still?.exact === kept.exact && still.prefix === kept.prefix && still.suffix === kept.suffix)
-      return;
+    if (still?.exact === kept.exact && still.prefix === kept.prefix) return;
     const own = now?.own ?? readOwnText(root);
     const match = findQuote(own.text, kept);
     if (!match || (now && now.from === match.from && now.to === match.to)) return;

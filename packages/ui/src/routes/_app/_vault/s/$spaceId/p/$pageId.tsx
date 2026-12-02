@@ -106,6 +106,7 @@ import { PublishDialog } from '../../../../../../page/publish-dialog';
 import {
   ReadingChanges,
   ReadingNotices,
+  publishedHere,
   useReadingQueue,
 } from '../../../../../../page/reading-changes';
 import {
@@ -443,14 +444,18 @@ function PageBody({
     onScreen.revisionId !== revisionId;
   const revision = newerFailed ? onScreen.revision : loadedRevision;
   const error = newerFailed ? null : revisionError;
+  // Failures counted from this run of them, as the query counts them all.
+  const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
+  if (!newerFailed && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
+  const failures = errorUpdateCount - failedBefore;
   useEffect(() => {
     if (!newerFailed) return;
     const timer = setTimeout(
       () => void openAgain(),
-      Math.min(5000 * 2 ** Math.max(0, errorUpdateCount - 1), 60_000),
+      Math.min(5000 * 2 ** Math.max(0, failures - 1), 60_000),
     );
     return () => clearTimeout(timer);
-  }, [newerFailed, errorUpdateCount, openAgain]);
+  }, [newerFailed, failures, openAgain]);
   const shownRevision =
     model.view === 'published' ? (onScreen?.revisionId ?? revisionId) : revisionId;
   // Kept for offline from its first opening here, with Pages I open (ADR
@@ -746,13 +751,19 @@ function PageBody({
         : null;
   const canEdit = info.role !== 'reader';
   const { publishedHead } = info.heads;
-  // Publish to another space copies the version that was on screen when it
-  // opened, as a newer one may arrive meanwhile (#820).
-  const publishingOf = useKeptWhileOpen(publishing, shownRevision);
-  // Unpublish names the publication on screen, refused if a newer one came
-  // since, until that one shows too.
-  const unpublishingOf =
-    model.view === 'published' && shownRevision !== revisionId ? shownRevision : publishedHead;
+  // A dialog acts on the version that was on screen when it opened, as a
+  // newer one may arrive meanwhile (#820).
+  // Its own ticks' publications are taken, as the person saw them made.
+  const ownSince = (kept: RevisionId | null, now: RevisionId | null) =>
+    publishedHere(page.pageId, kept, now);
+  const publishingOf = useKeptWhileOpen(publishing, shownRevision, ownSince);
+  // Unpublish names the publication on screen as it opened, refused if
+  // someone else's came since.
+  const unpublishingOf = useKeptWhileOpen(
+    unpublishing,
+    model.view === 'published' && shownRevision !== revisionId ? shownRevision : publishedHead,
+    ownSince,
+  );
   // The comments panel shows this page and view, checked against the version on screen.
   const commentsPage = {
     spaceId: page.spaceId,
@@ -923,7 +934,7 @@ function PageBody({
   }, [lostRights, queryClient, ctx, page.pageId]);
 
   const { data: sourceTitle } = useQuery({
-    queryKey: [PLAIN, 'publication-source', revisionId],
+    queryKey: [PLAIN, 'publication-source', shownRevision],
     queryFn: () =>
       provenance && payload
         ? publicationOperations.sourceTitle(ctx, { provenance, copy: payload })
@@ -1509,6 +1520,8 @@ function PageBody({
                   bodyIn={(own, body) => (
                     <Replaceable
                       name="page.reader"
+                      // A newer version keeps the view drawn until it is drawn for that one.
+                      keep
                       inputs={{ page, revision: shownRevision, markdown: body }}
                     >
                       {own}
@@ -1708,10 +1721,18 @@ function Pills({
   );
 }
 
-/** `value` as it was when `open` turned true, until it turns false again. */
-function useKeptWhileOpen<T>(open: boolean, value: T): T {
+/**
+ * `value` as it was when `open` turned true, until it turns false again,
+ * or a newer value that `takes` from the one kept.
+ */
+function useKeptWhileOpen<T>(
+  open: boolean,
+  value: T,
+  takes: (kept: T, now: T) => boolean = () => false,
+): T {
   const [kept, setKept] = useState<{ value: T } | null>(null);
-  if (open && kept === null) setKept({ value });
+  if (open && (kept === null || (kept.value !== value && takes(kept.value, value))))
+    setKept({ value });
   if (!open && kept !== null) setKept(null);
   return open && kept ? kept.value : value;
 }

@@ -31,8 +31,10 @@ const selection = () => getSelection()?.toString() ?? '';
 async function drawn(root: Element, paragraphs: string[]) {
   paragraphs.forEach((text, at) => {
     const paragraph = root.children[at];
-    if (paragraph) paragraph.firstChild!.nodeValue = text;
-    else root.insertAdjacentHTML('beforeend', `<p>${text}</p>`);
+    // As React does, only where the text differs.
+    if (paragraph) {
+      if (paragraph.textContent !== text) paragraph.firstChild!.nodeValue = text;
+    } else root.insertAdjacentHTML('beforeend', `<p>${text}</p>`);
   });
   await settled();
 }
@@ -60,6 +62,15 @@ describe('the reader’s selection', () => {
     await drawn(root, [...page.slice(0, -1), 'Footnote 2']);
     expect(selection()).toBe('Ready');
     expect(root.children[5]!.contains(getSelection()!.getRangeAt(0).startContainer)).toBe(true);
+  });
+
+  it('stays where it is when the text beside it changes', async () => {
+    const long = 'a'.repeat(80);
+    const page = ['Site', long, 'Ready', long, 'Site', long, 'Ready', long];
+    const root = await body(page, 6);
+    await drawn(root, [...page.slice(0, -1), 'Changed beside it.']);
+    expect(selection()).toBe('Ready');
+    expect(root.children[6]!.contains(getSelection()!.getRangeAt(0).startContainer)).toBe(true);
   });
 
   it('goes where its text went', async () => {

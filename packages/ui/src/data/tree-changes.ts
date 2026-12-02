@@ -1,7 +1,7 @@
 import { watchTreeChanges, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PLAIN } from '../vault/store';
 import { useOffline } from './connection';
 import { contentChanged } from './content-changed';
@@ -139,14 +139,18 @@ export function useOpenPageFollows(
   // version: it is loaded again after a pause, longer each time.
   const treeFailed = following !== null && !offline && tree.error !== null && !gone(tree.error);
   const { errorUpdateCount, refetch: listAgain } = tree;
+  // Failures counted from this run of them, as the query counts them all.
+  const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
+  if (!treeFailed && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
+  const failures = errorUpdateCount - failedBefore;
   useEffect(() => {
     if (!treeFailed) return;
     const timer = setTimeout(
       () => void listAgain({ cancelRefetch: false }),
-      Math.min(RETRY_MS * 2 ** Math.max(0, errorUpdateCount - 1), MAX_RETRY_MS),
+      Math.min(RETRY_MS * 2 ** Math.max(0, failures - 1), MAX_RETRY_MS),
     );
     return () => clearTimeout(timer);
-  }, [treeFailed, errorUpdateCount, listAgain]);
+  }, [treeFailed, failures, listAgain]);
   useEffect(() => {
     if (!behind) return;
     let live = true;

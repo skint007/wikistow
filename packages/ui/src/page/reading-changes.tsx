@@ -99,6 +99,14 @@ function reaches<T>(own: Map<T | null, T | null>, from: T | null, to: T | null) 
   return false;
 }
 
+/**
+ * Whether `to` is `from`, or a publication this tab's own flushes of
+ * `pageId` made from it, one after another: what a dialog opened on `from`
+ * may act on, as the person's own ticks moved the page on (#820).
+ */
+export const publishedHere = (pageId: string, from: string | null, to: string | null) =>
+  reaches(ownMoves(ownPublications, pageId), from, to);
+
 // The page text kept to find its tasks goes as the vault locks, or opens for another session.
 let keptFor: ClientContext | null = null;
 vaultStore.subscribe(() => {
