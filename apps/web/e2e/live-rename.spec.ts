@@ -15,8 +15,8 @@ test('a rename in a live session reaches everyone in it, and publishes once alon
   test.setTimeout(300_000);
   const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Eddie Editor');
+  await memberWithVault(owner, adminPage, 'Rhea Renamer');
+  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Ezra Ellis');
 
   await test.step('both open the draft, together in its session', async () => {
     await newSpace(owner, 'Family');
@@ -29,7 +29,7 @@ test('a rename in a live session reaches everyone in it, and publishes once alon
     await openShared(editor, 'Garden', 'Planting plan');
     await editor.getByRole('button', { name: 'Edit' }).click();
     await expectSource(editor, 'Beans in May.');
-    await expect(owner.getByRole('img', { name: 'Eddie Editor is editing' })).toBeVisible();
+    await expect(owner.getByRole('img', { name: 'Ezra Ellis is editing' })).toBeVisible();
   });
 
   await test.step('renamed with someone else there, both see it, and it stays in the draft', async () => {
@@ -51,7 +51,7 @@ test('a rename in a live session reaches everyone in it, and publishes once alon
 
   await test.step('alone in the session, a rename publishes', async () => {
     await editor.getByRole('link', { name: 'Trash' }).click();
-    await expect(owner.getByRole('img', { name: 'Eddie Editor is editing' })).toBeHidden({
+    await expect(owner.getByRole('img', { name: 'Ezra Ellis is editing' })).toBeHidden({
       timeout: 30_000,
     });
     // What the last rename left in the draft goes out first, as the draft is then the publication.
