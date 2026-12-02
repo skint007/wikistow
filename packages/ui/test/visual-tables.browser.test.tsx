@@ -302,6 +302,113 @@ describe('Insert table', () => {
   });
 });
 
+describe('Insert table, anywhere it goes', () => {
+  it('leaves a page the write-time guard takes, in lists, tasks, quotes and headings', async () => {
+    const t = await transformer();
+    const { plugins } = viewOf((await mount('')).dom).state;
+    const pages = [
+      '- one\n- two\n- three\n',
+      '- [ ] task one\n- [ ] task two\n',
+      'Text before.\n\n- one\n- two\n',
+      '- one\n\n- two\n',
+      '> - a\n>   b\n',
+      '1. first\n2. second\n',
+      '# A heading\n\nText.\n',
+      '> Quoted text.\n',
+    ];
+    const refused: string[] = [];
+    let inserted = 0;
+    for (const page of pages) {
+      const doc = t.parse(withLf(page));
+      // The start, middle and end of each text block.
+      const places: number[] = [];
+      doc.descendants((node, pos) => {
+        if (!node.isTextblock) return true;
+        const size = node.content.size;
+        places.push(pos + 1, pos + 1 + Math.floor(size / 2), pos + 1 + size);
+        return false;
+      });
+      for (const at of places) {
+        const state = EditorState.create({
+          doc,
+          plugins,
+          selection: TextSelection.create(doc, at),
+        });
+        insertTable(2, 1)(state, (tr) => {
+          inserted++;
+          const next = state.apply(tr).doc;
+          const written = t.serialize(next);
+          if (!writesAsShown(next, written, t.parse) || !fidelityOf(written, t).visual)
+            refused.push(`at ${at} in ${JSON.stringify(page)}: ${JSON.stringify(written)}`);
+        });
+      }
+    }
+    expect(refused).toEqual([]);
+    expect(inserted).toBeGreaterThan(40);
+  });
+});
+
+describe('a table with no rows under its header', () => {
+  it('takes rows from Tab and the bar, and is deleted', async () => {
+    const m = await mount('| A | B |\n| - | - |\n\nAfter.\n');
+    caretAt(m, 'B', 1);
+    await userEvent.keyboard('{Tab}');
+    await userEvent.keyboard('x');
+    await expect.poll(() => m.changes.at(-1)).toBe('| A | B |\n| - | - |\n| x |   |\n\nAfter.\n');
+    const other = await mount('| A | B |\n| - | - |\n\nAfter.\n');
+    caretAt(other, 'A', 1);
+    await pollActing(() =>
+      other.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(
+      other.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!,
+    );
+    await pollActing(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === 'Insert row below',
+      ),
+    ).toBeDefined();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (element) => element.textContent === 'Insert row below',
+    );
+    expect(item?.dataset['disabled']).toBeUndefined();
+    await userEvent.click(item!);
+    await expect
+      .poll(() => other.changes.at(-1))
+      .toBe('| A | B |\n| - | - |\n|   |   |\n|   |   |\n\nAfter.\n');
+    await userEvent.click(
+      other.container.querySelector<HTMLElement>('[aria-label="Delete table"]')!,
+    );
+    await expect.poll(() => other.changes.at(-1)).toBe('After.\n');
+  });
+});
+
+describe('a menu of the bar', () => {
+  it('closes as the table changes under it, doing nothing to the row the cursor moved to', async () => {
+    const m = await mount('| H |\n| - |\n| Alpha |\n| Beta |\n| Gamma |\n');
+    caretAt(m, 'Alpha', 1);
+    await pollActing(() =>
+      m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
+    ).not.toBeNull();
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
+    const item = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === name,
+      );
+    await pollActing(() => item('Delete row')).toBeDefined();
+    // Someone else deletes Alpha's row, the cursor going to Beta's.
+    const view = viewOf(m.dom);
+    act(() => {
+      const $text = view.state.doc.resolve(find(view.state.doc, 'Alpha'));
+      const depth = $text.depth - 2;
+      const from = $text.before(depth);
+      view.dispatch(view.state.tr.delete(from, from + $text.node(depth).nodeSize));
+    });
+    await pollActing(() => item('Delete row')).toBeUndefined();
+    expect(view.state.doc.textContent).toBe('HBetaGamma');
+  });
+});
+
 describe('keys', () => {
   it('Tab and Shift+Tab move between cells, Tab in the last adds a row', async () => {
     const m = await mount('| A | B |\n| - | - |\n| 1 | 2 |\n');

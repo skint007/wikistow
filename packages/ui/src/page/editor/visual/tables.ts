@@ -10,6 +10,8 @@ import {
 import {
   addColumn,
   CellSelection,
+  fixTables,
+  goToNextCell,
   selectedRect,
   TableMap,
   type TableRect,
@@ -319,6 +321,13 @@ export const tabOnFromLastCell: Command = (state, dispatch) => {
   return true;
 };
 
+/**
+ * The tables of `state` made whole, if any isn't: a header-only table, as
+ * Markdown allows, is read with a row of no cells under its header, which
+ * no change here applies to until it has its cells (`fixTables`).
+ */
+export const wholeTables = (state: EditorState): Transaction | undefined => fixTables(state);
+
 /** The key that moves from a table's text to its bar, as TinyMCE's contextual toolbars have it. */
 export const TABLE_BAR_KEY = 'Mod-F9';
 
@@ -357,7 +366,15 @@ export const tableKeys = $prose(
           return DecorationSet.create(state.doc, [mark]);
         },
         handleKeyDown: keydownHandler({
-          Tab: tabOnFromLastCell,
+          // In a table made whole first, as a header-only one isn't.
+          Tab: (state, dispatch, view) => {
+            const fix = inTable(state) ? fixTables(state) : undefined;
+            if (!fix || !view) return tabOnFromLastCell(state, dispatch);
+            view.dispatch(fix);
+            if (!tabOnFromLastCell(view.state, view.dispatch))
+              goToNextCell(1)(view.state, view.dispatch);
+            return true;
+          },
           [TABLE_BAR_KEY]: (state, _dispatch, view) => {
             const pos = tableAround(state);
             const dom = pos === null ? null : view?.nodeDOM(pos);

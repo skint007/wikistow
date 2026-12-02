@@ -1,3 +1,4 @@
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { Command } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import {
@@ -17,7 +18,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +35,7 @@ import {
   changeTable,
   TABLE_BAR_KEY,
   tablePlace,
+  wholeTables,
   type Alignment,
   type TableChange,
 } from './tables';
@@ -82,9 +84,12 @@ const valueOf = (alignment: Alignment | undefined) =>
  */
 export function TableBar({
   view,
+  table,
   onHold,
 }: {
   view: EditorView;
+  /** The table as it is now: a menu open as it changes closes, what it offered having changed. */
+  table: ProseNode;
   /** Keep the bar shown while the focus is in it or a menu of it is open, or stop. */
   onHold: (by: 'focus' | 'menu', held: boolean) => void;
 }) {
@@ -96,24 +101,43 @@ export function TableBar({
   const [alignment, setAlignment] = useState<Alignment | undefined>(undefined);
   // Whether a menu closed by a click outside it, which took the focus there.
   const outside = useRef(false);
+  // The table a menu opened on, which its items change only as it was.
+  const openedOn = useRef<ProseNode | null>(null);
 
+  // Its tables made whole first (`wholeTables`), then `command`.
   const run = (command: Command) => {
+    const fix = wholeTables(view.state);
+    if (fix) view.dispatch(fix);
     command(view.state, view.dispatch, view);
     view.focus();
   };
+  // A menu's item, only on the table it opened on: someone else's change to
+  // it meanwhile, as in a live session, may have moved the cursor.
+  const choose = (command: Command) => () => {
+    if (openedOn.current === table) run(command);
+  };
   const opened = (menu: string) => (next: boolean) => {
     if (next) {
+      const fix = wholeTables(view.state);
+      const state = fix ? view.state.apply(fix) : view.state;
       const all = [...ROW, ...COLUMN].filter((item) => item !== null);
       setApplies(
-        new Set(
-          all.filter((item) => changeTable(item.change)(view.state)).map((item) => item.change),
-        ),
+        new Set(all.filter((item) => changeTable(item.change)(state)).map((item) => item.change)),
       );
-      setAlignment(tablePlace(view.state)?.alignment);
+      setAlignment(tablePlace(state)?.alignment);
     }
+    openedOn.current = next ? table : null;
     setOpen(next ? menu : null);
     onHold('menu', next);
   };
+  // The table changed under an open menu: it closes.
+  useEffect(() => {
+    if (openedOn.current && openedOn.current !== table) {
+      openedOn.current = null;
+      setOpen(null);
+      onHold('menu', false);
+    }
+  }, [table, onHold]);
   const backToText = {
     onInteractOutside: () => void (outside.current = true),
     onCloseAutoFocus: (event: Event) => {
@@ -161,7 +185,7 @@ export function TableBar({
               key={item.change}
               disabled={!applies.has(item.change)}
               variant={item.change.startsWith('delete') ? 'destructive' : 'default'}
-              onSelect={() => run(changeTable(item.change))}
+              onSelect={choose(changeTable(item.change))}
             >
               <item.icon strokeWidth={1.75} />
               {item.label}
@@ -209,7 +233,7 @@ export function TableBar({
               <DropdownMenuRadioItem
                 key={valueOf(option.alignment)}
                 value={valueOf(option.alignment)}
-                onSelect={() => run(alignColumns(option.alignment))}
+                onSelect={choose(alignColumns(option.alignment))}
               >
                 <option.icon strokeWidth={1.75} />
                 {option.label}

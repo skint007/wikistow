@@ -130,7 +130,10 @@ class TableView implements NodeView {
   // What keeps the bar shown though the editor hasn't the focus: the focus in it, or its menu open.
   readonly #held = { focus: false, menu: false };
 
-  constructor(view: EditorView, decorations: readonly Decoration[]) {
+  #node: Node;
+
+  constructor(node: Node, view: EditorView, decorations: readonly Decoration[]) {
+    this.#node = node;
     this.#view = view;
     this.dom.className = 'table-block';
     this.#bar.contentEditable = 'false';
@@ -143,26 +146,25 @@ class TableView implements NodeView {
     this.#mark(decorations);
   }
 
-  // Draw the bar while the table is marked current, and keep it drawn after
-  // (hidden), so a menu open in it isn't lost as the selection moves.
+  readonly #hold = (by: 'focus' | 'menu', held: boolean) => {
+    this.#held[by] = held;
+    this.dom.classList.toggle(TABLE_BAR_HELD, this.#held.focus || this.#held.menu);
+  };
+
+  // Draw the bar once the table is marked current, and keep it drawn after
+  // (hidden), so a menu open in it isn't lost as the selection moves; drawn
+  // again as the table changes, which closes a menu open on it.
   #mark(decorations: readonly Decoration[]) {
     const current = decorations.some((decoration) => decoration.spec[CURRENT_TABLE] === true);
     this.dom.classList.toggle('current-table', current);
-    if (!current || this.#root) return;
-    this.#root = createRoot(this.#bar);
-    this.#root.render(
-      <TableBar
-        view={this.#view}
-        onHold={(by, held) => {
-          this.#held[by] = held;
-          this.dom.classList.toggle(TABLE_BAR_HELD, this.#held.focus || this.#held.menu);
-        }}
-      />,
-    );
+    if (!current && !this.#root) return;
+    this.#root ??= createRoot(this.#bar);
+    this.#root.render(<TableBar view={this.#view} table={this.#node} onHold={this.#hold} />);
   }
 
   update(node: Node, decorations: readonly Decoration[]) {
     if (node.type.name !== 'table') return false;
+    this.#node = node;
     this.#mark(decorations);
     return true;
   }
@@ -183,7 +185,7 @@ class TableView implements NodeView {
 
 export const tableView = $view(
   tableSchema.node,
-  () => (_node, view, _getPos, decorations) => new TableView(view, decorations),
+  () => (node, view, _getPos, decorations) => new TableView(node, view, decorations),
 );
 
 /** The plugin block a code block is drawn as: a running plugin claims it, in an editor someone sees. */
