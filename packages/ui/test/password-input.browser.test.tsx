@@ -154,3 +154,41 @@ it('passes its ref on, and is disabled with its field', async () => {
   expect(held).toBe(field('pw'));
   expect(eye('pw').disabled).toBe(true);
 });
+
+it('hides again when another button sends it, in a form or a `data-sends` group', async () => {
+  await mount(
+    <>
+      <form onSubmit={(event) => event.preventDefault()}>
+        <PasswordInput id="secret" aria-label="Secret" what="secret" />
+        <PasswordInput id="other" aria-label="Other" />
+        <button type="button">Send test email</button>
+      </form>
+      <div data-sends>
+        <PasswordInput id="two-factor" aria-label="Password" autoComplete="current-password" />
+        <button type="button">New backup codes</button>
+      </div>
+    </>,
+  );
+  const button = (name: string) =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === name)!;
+
+  await act(() => userEvent.click(eye('secret')));
+  // Another field's eye leaves it shown.
+  await act(() => userEvent.click(eye('other')));
+  expect(field('secret').type).toBe('text');
+  await act(() => userEvent.click(button('Send test email')));
+  expect(field('secret').type).toBe('password');
+  expect(field('other').type).toBe('password');
+
+  await act(() => userEvent.click(eye('two-factor')));
+  expect(field('two-factor').type).toBe('text');
+  await act(() => userEvent.click(button('New backup codes')));
+  expect(field('two-factor').type).toBe('password');
+});
+
+it('keeps the eye outside the field, where a password manager puts its icon', async () => {
+  await mount(<PasswordInput id="pw" aria-label="Password" autoComplete="current-password" />);
+  const box = field('pw').getBoundingClientRect();
+  const button = eye('pw').getBoundingClientRect();
+  expect(button.left).toBeGreaterThanOrEqual(box.right - 0.5);
+});

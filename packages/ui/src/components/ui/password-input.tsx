@@ -5,9 +5,14 @@ import { cn } from '@/lib/utils';
 
 /**
  * A password or passphrase field with an eye button at its end that shows and
- * hides what is typed (#819). It starts hidden each time it is drawn, and goes
- * back to hidden when its form is sent. Each field has its own button, so a
- * "type it again" field still checks what was typed.
+ * hides what is typed (#819). It starts hidden each time it is drawn. Each
+ * field has its own button, so a "type it again" field still checks what was
+ * typed.
+ *
+ * It hides again once what it holds is sent: when its form is sent or reset,
+ * or when any other button in its form is pressed, such as Send test email.
+ * A field outside a form looks for the closest `data-sends` element instead,
+ * whose buttons send it.
  *
  * Shown, it stays a credential field: the same `autoComplete`, and none of the
  * hints that keep password managers away from plain text fields.
@@ -15,6 +20,10 @@ import { cn } from '@/lib/utils';
  * The button's name stays "Show password" and `aria-pressed` says whether it
  * is shown, as a toggle button should; the hint says what a click will do.
  * Clicking it leaves the focus in the field, so typing carries on.
+ *
+ * The box is drawn around the field and the button, and the button sits
+ * outside the field itself, so a password manager's icon, which goes at the
+ * field's end, lands beside the eye rather than over it.
  */
 function PasswordInput({
   className,
@@ -27,6 +36,7 @@ function PasswordInput({
 }) {
   const [shown, setShown] = React.useState(false);
   const input = React.useRef<HTMLInputElement | null>(null);
+  const eye = React.useRef<HTMLButtonElement | null>(null);
   const generatedId = React.useId();
   const id = props.id ?? generatedId;
   // A change of type puts the caret at the start; it goes back where it was.
@@ -43,14 +53,23 @@ function PasswordInput({
   }, [shown]);
 
   React.useEffect(() => {
-    const form = input.current?.form;
-    if (!form) return;
+    const element = input.current;
+    const scope = element?.form ?? element?.closest<HTMLElement>('[data-sends]');
+    if (!scope) return;
     const hide = () => setShown(false);
-    form.addEventListener('submit', hide);
-    form.addEventListener('reset', hide);
+    const pressed = (event: Event) => {
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      if (!button || button === eye.current || button.dataset['slot'] === 'password-reveal')
+        return;
+      hide();
+    };
+    scope.addEventListener('submit', hide);
+    scope.addEventListener('reset', hide);
+    scope.addEventListener('click', pressed);
     return () => {
-      form.removeEventListener('submit', hide);
-      form.removeEventListener('reset', hide);
+      scope.removeEventListener('submit', hide);
+      scope.removeEventListener('reset', hide);
+      scope.removeEventListener('click', pressed);
     };
   }, []);
 
@@ -65,7 +84,15 @@ function PasswordInput({
 
   const name = `Show ${what}`;
   return (
-    <div data-slot="password-input" className="relative w-full min-w-0">
+    <div
+      data-slot="password-input"
+      className={cn(
+        'flex h-9 w-full min-w-0 items-stretch rounded-md border border-input shadow-xs transition-[color,box-shadow] dark:bg-input/30',
+        'has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50',
+        'has-[input[aria-invalid=true]]:border-destructive has-[input[aria-invalid=true]]:ring-destructive/20 dark:has-[input[aria-invalid=true]]:ring-destructive/40',
+        'has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50',
+      )}
+    >
       <Input
         {...props}
         id={id}
@@ -76,11 +103,17 @@ function PasswordInput({
         spellCheck={false}
         autoCapitalize="none"
         autoCorrect="off"
-        // Edge draws its own eye on password fields; this one replaces it.
-        className={cn('pe-10 [&::-ms-reveal]:hidden', className)}
+        // The box is the wrapper's. Edge draws its own eye on password fields;
+        // this one replaces it.
+        className={cn(
+          'h-full rounded-e-none border-0 bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100 dark:bg-transparent [&::-ms-reveal]:hidden',
+          className,
+        )}
       />
       <button
+        ref={eye}
         type="button"
+        data-slot="password-reveal"
         aria-label={name}
         aria-pressed={shown}
         aria-controls={id}
@@ -95,7 +128,7 @@ function PasswordInput({
           if (element) selection.current = [element.selectionStart, element.selectionEnd];
           setShown((was) => !was);
         }}
-        className="absolute inset-y-0 end-0 grid w-9 place-items-center rounded-e-md text-muted-foreground outline-offset-[-2px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+        className="grid w-9 shrink-0 place-items-center rounded-e-md text-muted-foreground outline-offset-[-2px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
       >
         {shown ? (
           <EyeOff aria-hidden className="size-4" strokeWidth={1.75} />
