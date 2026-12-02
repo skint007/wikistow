@@ -105,6 +105,8 @@ export type DraftEditorHandle = {
   saved(): RevisionId | null;
   /** The draft's Markdown as the editor has it now, saved or not, an edit not yet reported included. */
   markdown(): string;
+  /** The title as the editor shows it now, saved or not. */
+  title(): string;
   /** What is selected where the cursor is, as Markdown, or `''` (a plugin's `selection`). */
   selection(): string;
   /** Put `markdown` in at the cursor as the person's edit (a plugin's `insert`). */
@@ -223,8 +225,10 @@ export function DraftEditor({
     [ctx, page.spaceId, pages],
   );
   const markdown = useRef(snapshot.markdown);
+  const title = useRef(snapshot.title);
   useLayoutEffect(() => {
     markdown.current = snapshot.markdown;
+    title.current = snapshot.title;
   });
   const queryClient = useQueryClient();
   const listed = useMemo(
@@ -269,6 +273,7 @@ export function DraftEditor({
       checkSize: (changes) => session.checkSize(changes),
       saved: () => session.savedRevision(),
       markdown: () => surface.current?.read() ?? markdown.current,
+      title: () => title.current,
       selection: () => surface.current?.selection?.() ?? '',
       insert: (text) => surface.current?.insert?.(text),
       passages: () => surface.current?.passages ?? null,

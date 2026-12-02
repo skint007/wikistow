@@ -418,6 +418,60 @@ describe('moving and renaming', () => {
   }, 90_000);
 });
 
+describe('renaming a page', () => {
+  it('saves a draft with the new title alone, which page publish then shows readers', async () => {
+    const { alice, lib, run } = await bobsAgent();
+    const { page } = lib;
+    const before = await pages.loadPage(alice.ctx, page.pageId);
+
+    const renamed = await run(['page', 'rename', page.pageId, '--title', ' Spring plan ']);
+    expect(renamed.code, renamed.stdout).toBe(0);
+    const { revisionId } = renamed.json();
+    expect(renamed.json()).toEqual({
+      spaceId: lib.spaceId,
+      pageId: page.pageId,
+      title: 'Spring plan',
+      revisionId,
+      renamed: true,
+    });
+    // On top of the draft head: its words kept, and nothing published.
+    const after = await pages.loadPage(alice.ctx, page.pageId);
+    expect(after.heads.draftHead).toBe(revisionId);
+    expect(after.heads.publishedHead).toBe(before.heads.publishedHead);
+    const draft = await pages.openRevisionOf(alice.ctx, page, 'draft', revisionId);
+    expect(draft.opened.kind === 'current' && draft.opened.payload).toMatchObject({
+      title: 'Spring plan',
+      markdown: 'draft words',
+    });
+
+    // The title it has already sends nothing.
+    const again = await run(['page', 'rename', page.pageId, '--title', 'Spring plan']);
+    expect(again.json()).toMatchObject({ renamed: false, revisionId });
+    expect((await pages.loadPage(alice.ctx, page.pageId)).heads.draftHead).toBe(revisionId);
+
+    const published = await run([
+      'page',
+      'publish',
+      page.pageId,
+      '--revision',
+      revisionId,
+      '--base-published',
+      before.heads.publishedHead ?? 'none',
+    ]);
+    expect(published.code, published.stdout).toBe(0);
+    const read = await run(['page', 'read', page.pageId]);
+    expect(read.json()).toMatchObject({ title: 'Spring plan', markdown: 'draft words' });
+
+    for (const title of ['   ', 'x'.repeat(201)]) {
+      const refused = await run(['page', 'rename', page.pageId, '--title', title]);
+      expect(refused.code).toBe(2);
+    }
+    // Outside its share: refused, and nothing changes.
+    const outside = await run(['page', 'rename', lib.beside.pageId, '--title', 'X']);
+    expect(outside.code).not.toBe(0);
+  }, 90_000);
+});
+
 describe('an export', () => {
   const FRONTMATTER = '---\r\ntags: [network]\r\nlink: "[[Plan]]"\r\n---\r\n';
 

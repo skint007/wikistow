@@ -18,6 +18,7 @@ import {
   createPage,
   downloadAttachment,
   draftPage,
+  renamePage,
   listSpaces,
   pageHistory,
   pageLinks,
@@ -113,6 +114,7 @@ const COMMANDS = {
     options: { base: { type: 'string' }, file: { type: 'string' }, title: { type: 'string' } },
     positionals: 1,
   },
+  'page rename': { options: { title: { type: 'string' } }, positionals: 1 },
   'page publish': {
     options: {
       revision: { type: 'string' },
@@ -237,6 +239,15 @@ function folderNameOf(values: Values): string {
   return name;
 }
 
+/** `page rename --title`: trimmed, 1 to 200 characters, as WikiStow's Rename... takes it. */
+function pageTitleOf(values: Values): string {
+  const title = required(values, 'title').trim();
+  if (title === '' || title.length > 200) {
+    throw new CliError('usage', '--title takes a title of 1 to 200 characters');
+  }
+  return title;
+}
+
 /** `--attachments`: all, none, or attachment IDs between commas. */
 function attachmentsOf(value: string): AttachmentPick {
   if (value === 'all' || value === 'none') return value;
@@ -353,6 +364,7 @@ function parse(argv: readonly string[]) {
     'folder rename',
     'page create',
     'page draft',
+    'page rename',
     'page publish',
     'page attach',
     'page copy',
@@ -648,6 +660,13 @@ async function dispatch(io: Io, out: Printer, command: Parsed, deps: Deps) {
           file: required(values, 'file'),
           title: optional(values, 'title'),
         },
+        deps,
+      );
+    case 'page rename':
+      return renamePage(
+        io,
+        out,
+        { ...content, pageId: id(PageId, first, 'page'), title: pageTitleOf(values) },
         deps,
       );
     case 'page publish': {

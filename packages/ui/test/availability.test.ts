@@ -35,6 +35,8 @@ const TABLE: Record<ActionKind, [string, string, string, string, string, string]
   tick: /*                    */ [OK, HELD, HELD, OK, HELD, HELD],
   'chat-edit': /*             */ [OK, CHAT_SENDS_FIRST, CHAT_SENDS_FIRST, NEEDS, NEEDS, NEEDS],
   rename: /*                  */ [OK, OK, OK, OK, OK, OK],
+  // A page's, offline a draft and its publish, as a tick (#816).
+  'rename-page': /*           */ [OK, HELD, HELD, OK, HELD, HELD],
   picture: /*                 */ [OK, HELD, HELD, NEEDS, NEEDS, NEEDS],
   delete: /*                  */ [OK, OK, OK, OK, OK, OK],
   server: /*                  */ [OK, OK, HELD, NEEDS, NEEDS, NEEDS],

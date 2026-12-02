@@ -1,0 +1,225 @@
+import type { PageId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  draftOnly,
+  editorRename,
+  renamedNote,
+  renamePage,
+  RENAME_TRIES,
+  renamingInEditor,
+  titleOf,
+  type RenameHeads,
+  type RenameOperations,
+} from '../src/page/page-rename-model.ts';
+
+const stale = () => new ApiError(409, 'stale-head', 'The draft moved on');
+
+/**
+ * A page on a fake server: its heads and drafts by revision, and what each
+ * operation was asked. `before` runs ahead of each operation, as someone
+ * else's change meanwhile.
+ */
+function fakePage(
+  start: { title: string; heads: RenameHeads; linked?: boolean },
+  before: Partial<Record<keyof RenameOperations, () => void>> = {},
+) {
+  let next = 1;
+  const drafts = new Map<string, string>([[start.heads.draftHead ?? '', start.title]]);
+  const page = {
+    heads: { ...start.heads },
+    linked: start.linked ?? false,
+    saved: [] as { basedOn: string; title: string }[],
+    published: [] as { draftHead: string; publishedHead: string | null }[],
+    drafts,
+    /** Someone saves the draft with `title`. */
+    save(title: string) {
+      const revision = `d${next++}`;
+      drafts.set(revision, title);
+      page.heads = { ...page.heads, draftHead: revision, draftChanges: true };
+    },
+  };
+  const operations: RenameOperations = {
+    heads: async () => {
+      before.heads?.();
+      return { ...page.heads };
+    },
+    openDraft: async (revision) => {
+      before.openDraft?.();
+      const title = drafts.get(revision);
+      if (title === undefined) throw new Error('No such draft');
+      return title;
+    },
+    saveDraft: async (basedOn, title) => {
+      before.saveDraft?.();
+      if (basedOn !== page.heads.draftHead) throw stale();
+      page.saved.push({ basedOn, title });
+      const revision = `d${next++}`;
+      drafts.set(revision, title);
+      page.heads = { ...page.heads, draftHead: revision, draftChanges: true };
+      return revision;
+    },
+    publish: async (expected) => {
+      before.publish?.();
+      if (
+        expected.draftHead !== page.heads.draftHead ||
+        expected.publishedHead !== page.heads.publishedHead
+      ) {
+        throw stale();
+      }
+      page.published.push(expected);
+      page.heads = { ...page.heads, publishedHead: `p${next++}`, draftChanges: false };
+    },
+    publicLink: async () => {
+      before.publicLink?.();
+      return page.linked;
+    },
+  };
+  return { page, operations };
+}
+
+const PUBLISHED: RenameHeads = { draftHead: 'd0', publishedHead: 'p0', draftChanges: false };
+
+describe('whether a rename publishes', () => {
+  it('publishes only a page whose draft is its publication, with no public link', () => {
+    expect(draftOnly(PUBLISHED, false)).toBeNull();
+    // Offline, links not known are checked as its publish is sent.
+    expect(draftOnly(PUBLISHED, null)).toBeNull();
+    expect(draftOnly(PUBLISHED, true)).toBe('public-link');
+    expect(draftOnly({ ...PUBLISHED, draftChanges: true }, false)).toBe('draft-changes');
+    expect(draftOnly({ ...PUBLISHED, publishedHead: null, draftChanges: true }, false)).toBe(
+      'unpublished',
+    );
+  });
+
+  it('takes a title of 1 to 200 characters, trimmed', () => {
+    expect(titleOf('  Recipes  ')).toBe('Recipes');
+    expect(titleOf('   ')).toBeNull();
+    expect(titleOf('x'.repeat(200))).toBe('x'.repeat(200));
+    expect(titleOf('x'.repeat(201))).toBeNull();
+  });
+});
+
+describe('renaming a page online', () => {
+  it('saves the new title on the draft head and publishes that draft', async () => {
+    const { page, operations } = fakePage({ title: 'Soup', heads: PUBLISHED });
+    expect(await renamePage(operations, 'Stews')).toEqual({ outcome: 'published' });
+    expect(page.saved).toEqual([{ basedOn: 'd0', title: 'Stews' }]);
+    expect(page.published).toEqual([{ draftHead: 'd1', publishedHead: 'p0' }]);
+  });
+
+  it('never publishes a draft with unpublished changes: the title goes into it alone', async () => {
+    const { page, operations } = fakePage({
+      title: 'Soup',
+      heads: { ...PUBLISHED, draftChanges: true },
+    });
+    expect(await renamePage(operations, 'Stews')).toEqual({
+      outcome: 'in-draft',
+      why: 'draft-changes',
+    });
+    expect(page.saved).toHaveLength(1);
+    expect(page.published).toEqual([]);
+  });
+
+  it('never publishes a page nobody published', async () => {
+    const { page, operations } = fakePage({
+      title: 'Soup',
+      heads: { draftHead: 'd0', publishedHead: null, draftChanges: true },
+    });
+    expect(await renamePage(operations, 'Stews')).toEqual({
+      outcome: 'in-draft',
+      why: 'unpublished',
+    });
+    expect(page.published).toEqual([]);
+  });
+
+  it('leaves it in the draft where a public link was made meanwhile', async () => {
+    const { page, operations } = fakePage({ title: 'Soup', heads: PUBLISHED, linked: true });
+    expect(await renamePage(operations, 'Stews')).toEqual({
+      outcome: 'in-draft',
+      why: 'public-link',
+    });
+    expect(page.published).toEqual([]);
+  });
+
+  it('starts again on the new head when someone saved meanwhile, then leaves it in the draft', async () => {
+    let once = true;
+    const { page, operations } = fakePage(
+      { title: 'Soup', heads: PUBLISHED },
+      {
+        saveDraft: () => {
+          if (!once) return;
+          once = false;
+          page.save('Soup');
+        },
+      },
+    );
+    // Their save is a change nobody published: it isn't published with the title.
+    expect(await renamePage(operations, 'Stews')).toEqual({
+      outcome: 'in-draft',
+      why: 'draft-changes',
+    });
+    expect(page.saved).toEqual([{ basedOn: 'd1', title: 'Stews' }]);
+    expect(page.published).toEqual([]);
+  });
+
+  it('leaves it in the draft when someone saves between its save and its publish', async () => {
+    const { page, operations } = fakePage(
+      { title: 'Soup', heads: PUBLISHED },
+      { publish: () => page.save('Soup, with their edit') },
+    );
+    expect(await renamePage(operations, 'Stews')).toEqual({
+      outcome: 'in-draft',
+      why: 'changed-meanwhile',
+    });
+    expect(page.published).toEqual([]);
+  });
+
+  it('gives up after a few tries while someone keeps saving', async () => {
+    const { page, operations } = fakePage(
+      { title: 'Soup', heads: PUBLISHED },
+      { saveDraft: () => page.save('Soup') },
+    );
+    await expect(renamePage(operations, 'Stews')).rejects.toMatchObject({ code: 'stale-head' });
+    expect(page.saved).toEqual([]);
+    expect(page.drafts.size).toBe(1 + RENAME_TRIES);
+  });
+
+  it('sends nothing when the draft has that title already', async () => {
+    const { page, operations } = fakePage({ title: 'Stews', heads: PUBLISHED });
+    expect(await renamePage(operations, 'Stews')).toEqual({ outcome: 'unchanged' });
+    expect(page.saved).toEqual([]);
+  });
+
+  it('says so where it did otherwise than the dialog said', () => {
+    expect(renamedNote({ outcome: 'published' }, null)).toBeNull();
+    expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-changes')).toBeNull();
+    expect(renamedNote({ outcome: 'in-draft', why: 'changed-meanwhile' }, null)).toMatch(
+      /changed the page meanwhile/,
+    );
+    expect(renamedNote({ outcome: 'in-draft', why: 'public-link' }, null)).toMatch(/public link/);
+    expect(renamedNote({ outcome: 'waiting', why: null }, null)).toBeNull();
+    expect(renamedNote({ outcome: 'waiting', why: 'own-changes' }, null)).toMatch(
+      /Your draft has changes/,
+    );
+    expect(renamedNote({ outcome: 'in-draft', why: 'others-editing' }, null)).toMatch(
+      /Others are editing/,
+    );
+  });
+});
+
+describe('a draft view renaming in its editor', () => {
+  it('takes renames of its page until it goes, and never another view’s', async () => {
+    const pageId = 'page-1' as PageId;
+    const first = async () => ({ outcome: 'published' as const });
+    const second = async () => ({ outcome: 'unchanged' as const });
+    const stopFirst = renamingInEditor(pageId, first);
+    expect(editorRename(pageId)).toBe(first);
+    const stopSecond = renamingInEditor(pageId, second);
+    // The first going, after the second came, leaves the second.
+    stopFirst();
+    expect(editorRename(pageId)).toBe(second);
+    stopSecond();
+    expect(editorRename(pageId)).toBeNull();
+  });
+});

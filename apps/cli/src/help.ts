@@ -103,6 +103,7 @@ Commands:
   page read PAGE_ID [--draft] [--revision REVISION_ID]
   page create --folder FOLDER_ID --title TITLE --file PATH|- [--space SPACE_ID]
   page draft PAGE_ID --base REVISION_ID --file PATH|- [--title TITLE]
+  page rename PAGE_ID --title TITLE
   page attach PAGE_ID --file PATH|- [--name NAME] [--media-type TYPE] [--base REVISION_ID]
   page publish PAGE_ID --revision REVISION_ID --base-published PUBLISHED_ID|none
                   [--permission-version N]
@@ -641,6 +642,20 @@ heads. Prints the new draft head.
 ${FILE}
 
 ${LINKS}
+
+${RETRYING}`,
+  'page rename': `Usage: ${PROGRAM} page rename PAGE_ID --title TITLE
+
+Give a page this agent may edit a new title, as Rename... does in
+WikiStow: a new draft on top of the draft head, with the title changed and
+the Markdown, attachments and everything else as they are. Links to the
+page keep following it. TITLE is trimmed, and must be 1 to 200 characters.
+Prints the new draft head. One command sends one change, so this doesn't
+publish: readers see the new title once page publish publishes the draft,
+with --revision the revisionId printed here. The title the draft has
+already changes nothing, and "renamed" is false. If someone saves the page
+while the rename is sent, nothing is overwritten: exit 3. With --json:
+  {"spaceId":"...","pageId":"...","title":"...","revisionId":"...","renamed":true}
 
 ${RETRYING}`,
   'page attach': `Usage: ${PROGRAM} page attach PAGE_ID --file PATH|- [--name NAME] [--media-type TYPE] [--base REVISION_ID]

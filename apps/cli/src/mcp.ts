@@ -97,6 +97,15 @@ const TOOLS: readonly Tool[] = [
     },
   },
   {
+    command: 'page rename',
+    args: ['page-id'],
+    input: {
+      'page-id': ID('PAGE_ID'),
+      title: z.string().describe('--title TITLE'),
+      'idempotency-key': KEY,
+    },
+  },
+  {
     command: 'page attach',
     args: ['page-id'],
     input: {
