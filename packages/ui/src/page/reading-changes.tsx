@@ -57,8 +57,8 @@ export type ReadingChangesHere = {
   shownBefore: (body: string) => boolean;
 };
 
-/** Why a change made before another tab or window changed the page is left out (#700). */
-const CHANGED_ELSEWHERE = 'The page was changed in another tab or window meanwhile.';
+/** Why a change made before another tab, window or person changed the page is left out (#700, #820). */
+const CHANGED_ELSEWHERE = 'The page was changed elsewhere meanwhile.';
 
 /** Null for the queue's refusal (`stale-head`) of a save of what was read before another tab changed the page. */
 function refusedHere(error: unknown): null {

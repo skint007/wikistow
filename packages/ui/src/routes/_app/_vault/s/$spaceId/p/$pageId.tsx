@@ -197,8 +197,15 @@ function PageView() {
       requested: search,
     });
   const draftOpening = shown?.found && shown.view === 'draft' ? `${pageId}:${opening}` : null;
-  // Loaded again as others change the page, which then shows what they did (#820).
-  useOpenPageFollows(ctx, spaceId, pageId, info, { editing: draftOpening !== null });
+  // Loaded again as others change the page, which then shows what they did
+  // (#820); not a draft opened only as the page isn't published yet.
+  useOpenPageFollows(
+    ctx,
+    spaceId,
+    pageId,
+    info,
+    draftOpening === null ? 'reading' : search.view === 'draft' ? 'draft' : null,
+  );
   const [draftOpened, setDraftOpened] = useState<string | null>(null);
   useEffect(() => {
     if (draftOpening === null) {
@@ -319,12 +326,12 @@ function PageView() {
   // The draft view stays mounted while its own saves move the draft head,
   // and the latest publication's view while newer ones replace it, made by
   // ticks here or by anyone (#820), so reading goes on where it was,
-  // scrolled and focused, with menus and comments open. An older version
-  // is shown per revision.
+  // scrolled and focused, with menus and comments open. A version the
+  // address names, or an older one, is shown per revision.
   const key =
     model.view === 'draft'
       ? `${pageId}:draft:${opening}`
-      : model.older
+      : model.older || search.rev !== undefined
         ? `${pageId}:rev:${model.revision}`
         : `${pageId}:latest`;
   return (
@@ -406,13 +413,22 @@ function PageBody({
   // The page's change waiting on this device, if any (ADR 0009, decision 7).
   const { data: entries, isSuccess: queueRead } = useQuery(queueQuery(ctx));
   const change = pageChange(entries, page.pageId);
-  const { data: revision, error } = useQuery({
+  const {
+    data: revision,
+    error,
+    isPlaceholderData,
+  } = useQuery({
     ...revisionQuery(ctx, page, model.view, revisionId),
     // Opened before the page loads again, it shows at once; else the one before stays meanwhile.
     placeholderData: keepPreviousData,
     // A page made offline has no version on the server until it is made.
     enabled: queueRead && !change?.newPage,
   });
+  // The version whose text is on screen, which comments and changes made
+  // while reading name: the one before, while a newer one opens (#820).
+  const [onScreen, setOnScreen] = useState(revisionId);
+  if (revision && !isPlaceholderData && onScreen !== revisionId) setOnScreen(revisionId);
+  const shownRevision = model.view === 'published' ? onScreen : revisionId;
   // Kept for offline from its first opening here, with Pages I open (ADR
   // 0009); a page made offline once it is made (`useOfflineChanges`).
   const revisionShown = revision !== undefined;
@@ -712,7 +728,7 @@ function PageBody({
     pageId: page.pageId,
     view: model.view,
     region: (model.view === 'draft' ? draftFrom?.region : revision?.region) ?? null,
-    version: { revisionId, audience: model.view },
+    version: { revisionId: shownRevision, audience: model.view },
     editor: canEdit,
     published: publishedHead !== null,
   };
@@ -747,7 +763,7 @@ function PageBody({
   const commentOn = async (quote: QuoteText) => {
     const key = unsentKey(commentsPage, 'new');
     if (model.view === 'published') {
-      commentsStore.comment(key, { revisionId, ...quote });
+      commentsStore.comment(key, { revisionId: shownRevision, ...quote });
       return;
     }
     // The draft is saved first, so the version the quote names holds its text.
@@ -797,7 +813,7 @@ function PageBody({
           change: (made: ReadingChange) =>
             reading.add(madeIn(made, shownMarkdown, readMarkdown), {
               version: change?.version ?? null,
-              publishedOn: revisionId,
+              publishedOn: shownRevision,
             }),
         }
       : null;
@@ -810,7 +826,7 @@ function PageBody({
     reading,
     rights,
     change?.version,
-    revisionId,
+    shownRevision,
   ]);
   // A copy names its source only inside its payload: a label, never a link,
   // and named only once this app has checked it against the source.
@@ -1460,7 +1476,7 @@ function PageBody({
                   bodyIn={(own, body) => (
                     <Replaceable
                       name="page.reader"
-                      inputs={{ page, revision: revisionId, markdown: body }}
+                      inputs={{ page, revision: shownRevision, markdown: body }}
                     >
                       {own}
                     </Replaceable>

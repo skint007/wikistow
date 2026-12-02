@@ -5,7 +5,9 @@ import { PLAIN } from '../vault/store';
 import { useOffline } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged } from './keeper';
+import { pageFlushing } from '../page/reading-changes-model';
 import {
+  loadPageInfo,
   pageQuery,
   publicLinksQuery,
   searchIndexChanged,
@@ -91,48 +93,75 @@ type Followed = {
 };
 
 /**
+ * How the open page follows its tree: as `reading` its publication, as
+ * `draft` the draft its address asks for, or not at all (null).
+ */
+export type Following = 'reading' | 'draft' | null;
+
+/**
  * The open page `pageId` follows its space's tree, which loads again as
  * the space changes (`useTreeChanges`): where the tree lists it with other
  * heads or permissions than its info (`info`) has, or no longer lists it,
  * what opening it says is loaded again (#820). The reading view then shows
  * the newer version where the person is reading, and a page they can no
- * longer open says so, as opening it now would.
+ * longer open says so, as opening it now would. A flush of the person's
+ * own ticks settles first, as it loads the page again itself, and between
+ * its save and its publish the page would show unpublished changes.
  *
- * The draft view (`editing`) follows the heads only, so it hears that
- * someone else saved: an editor gone, as a page moved to the trash or
- * access taken away would make it, would take what is typed with it.
- * Offline the tree is what's kept, which says nothing new of the page.
+ * The draft view (`draft`) follows the heads only, so it hears that someone
+ * else saved, and its loads that fail show nothing: an editor replaced by
+ * an error, a page moved to the trash or access taken away would take what
+ * is typed with it. A draft opened only as the page has no publication
+ * yet doesn't follow (null), as the page's first publication would turn it
+ * to the reading view. Offline the tree is what's kept, which says nothing
+ * new of the page.
  */
 export function useOpenPageFollows(
   ctx: ClientContext,
   spaceId: SpaceId,
   pageId: PageId,
   info: Followed | undefined,
-  { editing }: { editing: boolean },
+  following: Following,
 ) {
   const queryClient = useQueryClient();
   const offline = useOffline();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
+  const editing = following === 'draft';
   const listedAs = tree ? listing(tree.pages, pageId, editing) : null;
   const shownAs = info ? said(info, editing) : null;
-  const behind = !offline && listedAs !== null && shownAs !== null && listedAs !== shownAs;
+  const behind =
+    following !== null && !offline && listedAs !== null && shownAs !== null && listedAs !== shownAs;
   useEffect(() => {
     if (!behind) return;
+    let live = true;
     const { queryKey } = pageQuery(ctx, pageId);
     const stillBehind = () => {
       const now = queryClient.getQueryData(treeQuery(ctx, spaceId).queryKey);
       const loaded = queryClient.getQueryData(queryKey);
-      if (!now || !loaded) return false;
+      if (!live || !now || !loaded) return false;
       const listed = listing(now.pages, pageId, editing);
       return listed !== null && listed !== said(loaded, editing);
     };
+    const load = editing
+      ? async () => {
+          // Kept only if nothing loaded it meanwhile, which may be newer.
+          const before = queryClient.getQueryState(queryKey)?.dataUpdatedAt;
+          const loaded = await loadPageInfo(ctx, pageId).catch(() => null);
+          if (loaded && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before)
+            queryClient.setQueryData(queryKey, loaded);
+        }
+      : // A load already running is waited for, as one this person's own save started is.
+        () => queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
     void (async () => {
-      // A load already running is waited for, as one this person's own save started is.
-      await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      if (!editing) await pageFlushing(pageId)?.catch(() => {});
+      if (!stillBehind()) return;
+      await load();
       // It may have started before the change: then once more.
-      if (stillBehind())
-        await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      if (stillBehind()) await load();
     })();
+    return () => {
+      live = false;
+    };
   }, [behind, listedAs, shownAs, queryClient, ctx, spaceId, pageId, editing]);
 }
 

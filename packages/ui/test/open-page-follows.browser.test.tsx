@@ -4,13 +4,21 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { pageQuery, treeQuery } from '../src/data/queries.ts';
-import { useOpenPageFollows } from '../src/data/tree-changes.ts';
+import { useOpenPageFollows, type Following } from '../src/data/tree-changes.ts';
+import { inTurn } from '../src/page/reading-changes-model.ts';
 
 // The open page follows its space's tree (#820): what opening it says is
 // loaded again where the tree lists it otherwise, so the reading view
 // shows a newer version and the draft view hears of someone else's save.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+// The draft view's loads, which go around the page's query, ask the test's server too.
+const server = vi.hoisted(() => ({ load: null as null | (() => Promise<unknown>) }));
+vi.mock('../src/data/queries.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/data/queries.ts')>()),
+  loadPageInfo: () => server.load!(),
+}));
 
 const ctx = {} as ClientContext;
 const spaceId = 's-home' as SpaceId;
@@ -25,27 +33,31 @@ afterEach(() => {
 });
 
 /**
- * The page open, `editing` its draft or not, with its info as `load` says
- * it (counted in `loads`) and its space's tree listing `listed` (or not).
+ * The page open, `following` as given, with its info as `load` says it
+ * (counted in `loads`, failing while `failing` is set) and its space's
+ * tree listing `listed` (or not).
  */
 async function open({
-  editing = false,
+  following = 'reading',
   info,
   listed,
 }: {
-  editing?: boolean;
+  following?: Following;
   info: Entry;
   listed: Entry | null;
 }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  let server = info;
+  let now = info;
+  let failing = false;
   // A load waits while held, as one still running does.
   let gate: Promise<void> | null = null;
   const load = vi.fn(async () => {
-    const answer = { permissionVersion: server.permissionVersion, heads: server };
+    const answer = { permissionVersion: now.permissionVersion, heads: now };
     await gate;
+    if (failing) throw new Error('The server failed');
     return answer;
   });
+  server.load = load;
   const setTree = (entry: Entry | null) =>
     client.setQueryData(treeQuery(ctx, spaceId).queryKey, {
       pages: entry ? [{ id: pageId, parentId: null, ...entry }] : [],
@@ -58,7 +70,7 @@ async function open({
       queryFn: load,
       staleTime: Infinity,
     });
-    useOpenPageFollows(ctx, spaceId, pageId, data, { editing });
+    useOpenPageFollows(ctx, spaceId, pageId, data, following);
     return null;
   }
   const container = document.createElement('div');
@@ -77,7 +89,7 @@ async function open({
     loads: () => load.mock.calls.length,
     /** Start loading the page now, the server as `on`, held until the returned function is called. */
     loading: (on: Entry) => {
-      server = on;
+      now = on;
       let release = () => {};
       gate = new Promise((resolve) => (release = resolve));
       void client.invalidateQueries({ queryKey: pageQuery(ctx, pageId).queryKey });
@@ -88,11 +100,16 @@ async function open({
     },
     /** The server's page changes, and the tree lists it so, as a tree change loads it again. */
     change: async (entry: Entry | null, on = entry) => {
-      if (on) server = on;
+      if (on) now = on;
       await act(async () => setTree(entry));
       await settle();
     },
     settle,
+    fail: (fails: boolean) => {
+      failing = fails;
+    },
+    shown: () => client.getQueryData(pageQuery(ctx, pageId).queryKey),
+    error: () => client.getQueryState(pageQuery(ctx, pageId).queryKey)?.error ?? null,
   };
 }
 
@@ -126,11 +143,39 @@ describe('the open page', () => {
   });
 
   it('in the draft view, follows its heads only', async () => {
-    const page = await open({ editing: true, info: V1, listed: V1 });
+    const page = await open({ following: 'draft', info: V1, listed: V1 });
     await page.change({ ...V1, permissionVersion: 2 });
     await page.change(null);
     expect(page.loads()).toBe(1);
     await page.change(V2);
+    expect(page.loads()).toBe(2);
+    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V2 });
+  });
+
+  it('in the draft view, keeps what it shows when a load fails', async () => {
+    const page = await open({ following: 'draft', info: V1, listed: V1 });
+    page.fail(true);
+    await page.change(V2);
+    expect(page.loads()).toBeGreaterThan(1);
+    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V1 });
+    expect(page.error()).toBeNull();
+  });
+
+  it('doesn’t follow where it was told not to, as a draft opened for want of a publication', async () => {
+    const page = await open({ following: null, info: V1, listed: V1 });
+    await page.change(V2);
+    await page.change(null);
+    expect(page.loads()).toBe(1);
+  });
+
+  it('waits for a flush of the person’s own ticks to settle first', async () => {
+    const page = await open({ info: V1, listed: V1 });
+    let settle = () => {};
+    void inTurn(pageId, () => new Promise<void>((resolve) => (settle = resolve)));
+    await page.change(V2);
+    expect(page.loads()).toBe(1);
+    await act(async () => settle());
+    await page.settle();
     expect(page.loads()).toBe(2);
   });
 

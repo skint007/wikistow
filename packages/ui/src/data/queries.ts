@@ -127,18 +127,21 @@ export const movedQuery = (ctx: ClientContext, old: { spaceId: SpaceId; nodeId: 
 export const pageQuery = (ctx: ClientContext, pageId: PageId) =>
   queryOptions({
     queryKey: [PLAIN, 'page', pageId],
-    queryFn: async () => {
-      const entry = await queueOf(ctx)
-        ?.entry(pageId)
-        .catch(() => null);
-      const made = entry?.kind === 'page' && queueOperations.queuedPageInfo(entry);
-      if (made) return made;
-      return orKept(
-        () => pageOperations.loadPage(ctx, pageId),
-        () => keptOperations.keptPageInfo(ctx, pageId),
-      );
-    },
+    queryFn: () => loadPageInfo(ctx, pageId),
   });
+
+/** What `pageQuery` loads, for a load whose failure the page mustn't show. */
+export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
+  const entry = await queueOf(ctx)
+    ?.entry(pageId)
+    .catch(() => null);
+  const made = entry?.kind === 'page' && queueOperations.queuedPageInfo(entry);
+  if (made) return made;
+  return orKept(
+    () => pageOperations.loadPage(ctx, pageId),
+    () => keptOperations.keptPageInfo(ctx, pageId),
+  );
+}
 
 /**
  * Revision content never changes; write regions must be opened fresh. It is

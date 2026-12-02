@@ -242,17 +242,27 @@ test('a page someone else ticks follows for others who have it open', async ({
     const scrolled = await card.evaluate((element) => element.scrollTop);
     expect(scrolled).toBeGreaterThan(500);
     await box(partner, 'last one').focus();
+    // Some text selected, as for a comment on it.
+    const selected = () => partner.evaluate(() => getSelection()?.toString() ?? '');
+    await partner.getByText('Paragraph 59.').evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+    });
+    expect(await selected()).toBe('Paragraph 59.');
     await box(owner, 'milk').check();
     await expect(owner.getByText('Published v2')).toBeVisible({ timeout: 30_000 });
     await expect(box(partner, 'milk')).toBeChecked({ timeout: 15_000 });
     await expect(partner.getByText('Published v2')).toBeVisible();
     await expect(box(partner, 'last one')).toBeFocused();
+    expect(await selected()).toBe('Paragraph 59.');
     const now = await card.evaluate((element) => element.scrollTop);
     expect(Math.abs(now - scrolled)).toBeLessThan(40);
   });
 
   await test.step('a tick of their own still being sent stays, and goes on top', async () => {
-    // Their save waits until the other person's tick has shown here.
+    // Their save waits until the other person has published.
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     const drafts = /\/api\/pages\/[^/]+\/drafts$/;
@@ -264,17 +274,10 @@ test('a page someone else ticks follows for others who have it open', async ({
     await expect(
       partner.getByRole('status').filter({ hasText: 'Publishing your changes' }),
     ).toBeVisible();
-    // A menu open meanwhile stays open.
-    await partner.getByRole('button', { name: 'Page actions' }).click();
-    const menu = partner.getByRole('menu');
-    await expect(menu).toBeVisible();
     await box(owner, 'bread').check();
     await expect(owner.getByText('Published v3')).toBeVisible({ timeout: 30_000 });
-    await expect(box(partner, 'bread')).toBeChecked({ timeout: 15_000 });
+    await partner.waitForTimeout(3000);
     await expect(box(partner, 'last one')).toBeChecked();
-    await expect(partner.getByText('Published v3')).toBeVisible();
-    await expect(menu).toBeVisible();
-    await partner.keyboard.press('Escape');
     release();
     await partner.unroute(drafts);
     await expect(partner.getByText('Your changes are published.')).toBeVisible({
@@ -288,11 +291,23 @@ test('a page someone else ticks follows for others who have it open', async ({
     await expect(owner.getByText('Published v4')).toBeVisible();
   });
 
+  await test.step('a menu open meanwhile stays open', async () => {
+    await partner.getByRole('button', { name: 'Page actions' }).click();
+    const menu = partner.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await box(owner, 'jam').uncheck();
+    await expect(owner.getByText('Published v5')).toBeVisible({ timeout: 30_000 });
+    await expect(box(partner, 'jam')).not.toBeChecked({ timeout: 15_000 });
+    await expect(partner.getByText('Published v5')).toBeVisible();
+    await expect(menu).toBeVisible();
+    await partner.keyboard.press('Escape');
+  });
+
   await test.step('with the draft open, they hear someone else saved', async () => {
     await owner.getByRole('button', { name: 'Edit' }).click();
     await expectSource(owner, /^- \[x\] milk\n- \[x\] bread\n/);
     await box(partner, 'eggs').check();
-    await expect(partner.getByText('Published v5')).toBeVisible({ timeout: 30_000 });
+    await expect(partner.getByText('Published v6')).toBeVisible({ timeout: 30_000 });
     await expect(owner.getByText('Someone else saved a newer version of this draft.')).toBeVisible({
       timeout: 15_000,
     });
