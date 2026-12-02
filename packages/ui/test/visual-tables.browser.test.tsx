@@ -464,7 +464,9 @@ describe('one table’s bar and keys', () => {
 
 describe('a menu of the bar', () => {
   it('closes as the table changes under it, doing nothing to the row the cursor moved to', async () => {
-    const m = await mount('| H | I |\n| - | - |\n| Alpha | a |\n| Beta | b |\n| Gamma | c |\n');
+    const m = await mount(
+      '| H | I |\n| - | - |\n| Alpha | a |\n| Beta | b |\n| Gamma | c |\n\nAfter.\n',
+    );
     caretAt(m, 'Alpha', 1);
     await pollActing(() =>
       m.container.querySelector('[role="toolbar"][aria-label="Table"]'),
@@ -476,9 +478,16 @@ describe('a menu of the bar', () => {
       );
     await pollActing(() => item('Delete row')).toBeDefined();
     const view = viewOf(m.dom);
-    // Someone else typing in another row and column leaves it open.
+    // Someone else typing anywhere in the table closes it: it acts only on the table as it opened.
     act(() => {
       view.dispatch(view.state.tr.insertText('!', find(view.state.doc, 'c') + 1));
+    });
+    await pollActing(() => item('Delete row')).toBeUndefined();
+    await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
+    await pollActing(() => item('Delete row')).toBeDefined();
+    // While someone else's change to another block leaves it open.
+    act(() => {
+      view.dispatch(view.state.tr.insertText('?', find(view.state.doc, 'After.') + 6));
     });
     await act(async () => {});
     expect(item('Delete row')).toBeDefined();
@@ -492,7 +501,7 @@ describe('a menu of the bar', () => {
       view.dispatch(tr.insert(from + tr.doc.resolve(from).nodeAfter!.nodeSize, row));
     });
     await pollActing(() => item('Delete row')).toBeUndefined();
-    expect(view.state.doc.textContent).toBe('HIBetabAlphaaGammac!');
+    expect(view.state.doc.textContent).toBe('HIBetabAlphaaGammac!After.?');
     await userEvent.click(m.container.querySelector<HTMLElement>('[aria-label="Row actions"]')!);
     await pollActing(() => item('Delete row')).toBeDefined();
     // Someone else deletes the cursor's row, the cursor going to the next.
@@ -504,7 +513,7 @@ describe('a menu of the bar', () => {
       view.dispatch(view.state.tr.delete(from, from + $text.node(depth).nodeSize));
     });
     await pollActing(() => item('Delete row')).toBeUndefined();
-    expect(view.state.doc.textContent).toBe('HIAlphaaGammac!');
+    expect(view.state.doc.textContent).toBe('HIAlphaaGammac!After.?');
   });
 });
 

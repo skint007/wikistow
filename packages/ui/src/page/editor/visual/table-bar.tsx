@@ -35,8 +35,6 @@ import {
   changeTable,
   TABLE_BAR_KEY,
   tableAround,
-  trackedTable,
-  trackTable,
   tablePlace,
   wholeTable,
   type Alignment,
@@ -77,11 +75,6 @@ const ALIGNMENTS: { alignment: Alignment; label: string; icon: LucideIcon }[] = 
 const valueOf = (alignment: Alignment | undefined) =>
   alignment === undefined ? '' : (alignment ?? 'none');
 
-// A node as its content, marks and attributes, but no link's `id`, which
-// each reading of the page gives anew, as a live session's take-in does.
-const keyOf = (node: ProseNode | null | undefined) =>
-  JSON.stringify(node?.toJSON(), (key, value: unknown) => (key === 'id' ? undefined : value));
-
 /**
  * The bar over the table the cursor is in (`TableView`): menus to insert,
  * move and delete rows and columns, one to align the columns the selection
@@ -97,7 +90,7 @@ export function TableBar({
   onHold,
 }: {
   view: EditorView;
-  /** The table as it is now: a menu open as it changes closes, what it offered having changed. */
+  /** The table as it is now: a menu open as it changes closes, as it no longer acts on it. */
   table: ProseNode;
   /** Where the table is now, in the editor's document. */
   at: () => number | undefined;
@@ -112,48 +105,18 @@ export function TableBar({
   const [alignment, setAlignment] = useState<Alignment | undefined>(undefined);
   // Whether a menu closed by a click outside it, which took the focus there.
   const outside = useRef(false);
-  // The shape of the table a menu opened on, which its items act on only
-  // while it's the same (`shape`).
-  const openedOn = useRef<string | null>(null);
-  // Whether the focus came into the bar from the text, by keys.
-  const focused = useRef(false);
-  // What follows this table through others' changes while a menu is open,
-  // or while the focus is in the bar (`trackTable`).
-  const [menuTrack] = useState(() => ({}));
-  const [focusTrack] = useState(() => ({}));
-  // Whether the table `track` followed is still this bar's: not deleted,
-  // with another put where it was, as someone else's change can.
-  const intact = (track: object) => {
-    const pos = trackedTable(view.state, track);
-    return pos !== null && pos !== undefined && pos === at();
-  };
+  // The table a menu opened on, and the one the focus came into the bar
+  // from the text on, by keys: their items act only on that very table,
+  // unchanged. Someone else's change, as in a live session, can delete it
+  // and put another, even one just like it, where it was.
+  const openedOn = useRef<ProseNode | null>(null);
+  const focusedOn = useRef<ProseNode | null>(null);
 
   // This bar's table as the editor has it now, if the selection is in it:
   // someone else's change, as in a live session, may have moved it out.
   const own = () => {
     const pos = at();
     return pos !== undefined && tableAround(view.state) === pos ? view.state.doc.nodeAt(pos) : null;
-  };
-  // What a menu's items act on: this table's rows and columns, and the
-  // cells the selection spans, with their text and marks, a link's address too. Text typed in other cells,
-  // as by someone else in a live session, leaves it the same; a row or
-  // column added, moved or taken out doesn't, nor anything typed in those.
-  const shape = () => {
-    const table = own();
-    if (!table) return null;
-    const place = tablePlace(view.state);
-    if (!place) return `${table.childCount} rows, not whole`;
-    const { map, top, bottom, left, right } = place.rect;
-    const text = (rect: { top: number; bottom: number; left: number; right: number }) =>
-      map
-        .cellsInRect(rect)
-        .map((at) => keyOf(table.nodeAt(at)))
-        .join('\u0000');
-    const rows = text({ top, bottom, left: 0, right: map.width });
-    const columns = text({ top: 0, bottom: map.height, left, right });
-    return [`${place.rows}×${place.columns} ${top}-${bottom} ${left}-${right}`, rows, columns].join(
-      '\u0001',
-    );
   };
   // Back to the text, the cursor brought into view.
   const backToText = () => {
@@ -176,8 +139,7 @@ export function TableBar({
   };
   // A menu's item, only on the table as it opened on.
   const choose = (command: Command, change?: TableChange) => () => {
-    if (openedOn.current !== null && intact(menuTrack) && shape() === openedOn.current)
-      run(command, change);
+    if (openedOn.current && own() === openedOn.current) run(command, change);
   };
   const opened = (menu: string) => (next: boolean) => {
     if (next) {
@@ -189,20 +151,18 @@ export function TableBar({
       );
       setAlignment(tablePlace(state)?.alignment);
     }
-    openedOn.current = next ? shape() : null;
-    trackTable(view, menuTrack, next ? at() : undefined);
+    openedOn.current = next ? own() : null;
     setOpen(next ? menu : null);
     onHold('menu', next);
   };
   // The table changed under an open menu, so what it offered: it closes.
   useEffect(() => {
-    if (openedOn.current !== null && (!intact(menuTrack) || shape() !== openedOn.current)) {
+    if (openedOn.current && own() !== openedOn.current) {
       openedOn.current = null;
-      trackTable(view, menuTrack);
       setOpen(null);
       onHold('menu', false);
     }
-    // As the table changes; `shape` reads the editor as it is now.
+    // As the table changes; `own` reads the editor as it is now.
   }, [table, onHold]);
   const menuBackToText = {
     onInteractOutside: () => void (outside.current = true),
@@ -273,16 +233,12 @@ export function TableBar({
       data-open={open === null ? undefined : ''}
       onKeyDown={onKeyDown}
       onFocus={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          focused.current = true;
-          trackTable(view, focusTrack, at());
-        }
+        if (!event.currentTarget.contains(event.relatedTarget)) focusedOn.current = own();
         onHold('focus', true);
       }}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget)) return;
-        focused.current = false;
-        trackTable(view, focusTrack);
+        focusedOn.current = null;
         onHold('focus', false);
       }}
       // The editor keeps the focus and its selection, for a click.
@@ -325,7 +281,7 @@ export function TableBar({
         // By keys, only on the table the bar took the focus on: someone
         // else's change meanwhile may have put another in its place.
         onClick={() => {
-          if (!focused.current || intact(focusTrack)) run(changeTable('deleteTable'));
+          if (!focusedOn.current || own() === focusedOn.current) run(changeTable('deleteTable'));
           else backToText();
         }}
         className={cn(CONTROL, 'w-8 hover:text-destructive')}

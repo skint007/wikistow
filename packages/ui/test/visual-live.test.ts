@@ -94,6 +94,23 @@ describe('its own edits', () => {
     expect(applyTo(body, carried)).toBe('| Item | Qty |\n| - | - |\n|  |  |\n| Hot Soup | 1 |\n');
   });
 
+  it('keeps its changes in order, moving none of them before another', () => {
+    for (const [before, after] of [
+      [
+        '- Time list two tea.\n- Time one.\n',
+        '- Time list two tea.\n- Tea a milk a.\n- Time one.\n',
+      ],
+      ['```text\nabc\n```\n', '```text\naab\nabc\n```\n'],
+    ] as const) {
+      const changes = ownChanges(before, after);
+      changes.forEach((change, i) => {
+        const last = changes[i - 1];
+        if (last) expect(change.from).toBeGreaterThanOrEqual(last.from + last.remove);
+      });
+      expect(own(before, after)).toBe(after);
+    }
+  });
+
   it('keeps a CRLF page’s line breaks as they are', () => {
     const before = 'One.\r\n\r\nTwo.\r\n';
     const after = 'One.\r\n\r\nTwo, three.\r\n';

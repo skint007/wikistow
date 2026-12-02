@@ -64,7 +64,16 @@ function smallest(before: string, after: string, at: number): TextChange | null 
  * failing that, one span.
  */
 export function ownChanges(before: string, after: string): TextChange[] {
-  return changesOf(before, after).map((change) => fromLineStart(before, change));
+  const changes: TextChange[] = [];
+  for (const change of changesOf(before, after)) {
+    const moved = fromLineStart(before, change);
+    // Only where it stays after the change before it, so they keep their order.
+    const last = changes.at(-1);
+    const end = last ? last.from + last.remove : 0;
+    const ordered = !last || moved.from > end || (moved.from === end && last.remove > 0);
+    changes.push(ordered ? moved : change);
+  }
+  return changes;
 }
 
 /**

@@ -4,7 +4,6 @@ import {
   type Command,
   type EditorState,
   Plugin,
-  PluginKey,
   TextSelection,
   type Transaction,
 } from '@milkdown/kit/prose/state';
@@ -16,7 +15,7 @@ import {
   TableMap,
   type TableRect,
 } from '@milkdown/kit/prose/tables';
-import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 
 // Table editing in the visual editor: each change keeps the table one that
@@ -365,24 +364,6 @@ export const CURRENT_TABLE = 'currentTable';
  */
 export const TABLE_BAR_HELD = 'table-bar-held';
 
-type Track = { token: object; pos?: number };
-const TRACKS = new PluginKey<Map<object, number | null>>('tableTracks');
-
-/**
- * Follow the table at `pos` through each change from now on, for `token`,
- * as a bookmark does, or stop (no `pos`): a bar's control open or focused
- * on it, which someone else's change in a live session may delete while
- * putting another table where it was.
- */
-export function trackTable(view: EditorView, token: object, pos?: number) {
-  if (view.isDestroyed) return;
-  view.dispatch(view.state.tr.setMeta(TRACKS, { token, pos }).setMeta('addToHistory', false));
-}
-
-/** Where the table `token` follows is now: null once it's deleted, undefined if none is followed. */
-export const trackedTable = (state: EditorState, token: object) =>
-  TRACKS.getState(state)?.get(token);
-
 /** The table the selection is in, the innermost, as its position. */
 export function tableAround(state: EditorState): number | null {
   const { $head } = state.selection;
@@ -399,27 +380,6 @@ export function tableAround(state: EditorState): number | null {
 export const tableKeys = $prose(
   () =>
     new Plugin({
-      key: TRACKS,
-      state: {
-        init: () => new Map<object, number | null>(),
-        apply(tr, tracked: Map<object, number | null>) {
-          let next = tracked;
-          if (tr.docChanged && tracked.size > 0) {
-            next = new Map();
-            for (const [token, pos] of tracked) {
-              const mapped = pos === null ? null : tr.mapping.mapResult(pos, 1);
-              next.set(token, !mapped || mapped.deletedAfter ? null : mapped.pos);
-            }
-          }
-          const meta: Track | undefined = tr.getMeta(TRACKS);
-          if (meta) {
-            next = new Map(next);
-            if (meta.pos === undefined) next.delete(meta.token);
-            else next.set(meta.token, meta.pos);
-          }
-          return next;
-        },
-      },
       props: {
         decorations(state) {
           const pos = tableAround(state);
