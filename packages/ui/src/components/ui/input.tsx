@@ -20,9 +20,19 @@ export const notCredential = {
  * real `autoComplete` (`email`, `current-password`, `one-time-code`…), which is
  * how credential fields opt in.
  */
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+function Input({
+  className,
+  type,
+  credential: credentialField,
+  ...props
+}: React.ComponentProps<'input'> & {
+  /** A credential field whatever its type, as a password field is while shown. */
+  credential?: boolean;
+}) {
   const credential =
-    type === 'password' || (props.autoComplete !== undefined && props.autoComplete !== 'off');
+    credentialField ||
+    type === 'password' ||
+    (props.autoComplete !== undefined && props.autoComplete !== 'off');
   return (
     <input
       type={type}

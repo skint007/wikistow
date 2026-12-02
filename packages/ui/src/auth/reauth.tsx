@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { api } from '../api';
 import { errorMessage } from '../errors';
@@ -127,11 +128,10 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
             {step === 'password' ? (
               <div className="grid gap-2">
                 <Label htmlFor="reauth-password">Password</Label>
-                <Input
+                <PasswordInput
                   key="password"
                   id="reauth-password"
                   name="password"
-                  type="password"
                   autoComplete="current-password"
                   required
                   autoFocus

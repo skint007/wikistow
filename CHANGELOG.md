@@ -9,8 +9,13 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### Features
 
 - On Windows, install the desktop app with `winget install WikiStow.WikiStow`, and update it with `winget upgrade`.
+- Password and passphrase fields have an eye button that shows what you typed, so a long passphrase can be checked before you send it. Ctrl+Shift+Space in the field does the same. It hides again when the form is sent.
 
 ### Changes
+
+#### App
+
+- Every password and passphrase field, from sign-in and vault unlock to Replace my keys and the admin page's secrets, has a button at its end to show and hide the text. Each field starts hidden, shows on its own, and keeps its `autocomplete` while shown. (#819)
 
 #### Releases and packaging
 

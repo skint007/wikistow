@@ -197,7 +197,8 @@ function TwoFactorFlow({
     );
 
   return (
-    <div ref={step} className="grid max-w-sm gap-4">
+    // Not a form: each button sends the password (`data-sends` hides it again).
+    <div ref={step} data-sends className="grid max-w-sm gap-4">
       <Explanation of="two-factor" />
       {codes && <BackupCodes codes={codes} />}
       <Field
