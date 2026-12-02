@@ -1,0 +1,156 @@
+import { act, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { userEvent } from 'vite-plus/test/browser/context';
+import { afterEach, expect, it } from 'vite-plus/test';
+import { Field } from '../src/components/form/field.tsx';
+import { PasswordInput } from '../src/components/ui/password-input.tsx';
+
+// Password and passphrase fields show what is typed on request (#819).
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let unmount = () => {};
+afterEach(() => unmount());
+
+async function mount(node: React.ReactNode) {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(node));
+  unmount = () => {
+    act(() => root.unmount());
+    container.remove();
+  };
+}
+
+const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+const eye = (id: string) =>
+  document.querySelector<HTMLButtonElement>(`button[aria-controls="${id}"]`)!;
+
+function TwoFields({ onSent }: { onSent: (form: FormData) => void }) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSent(new FormData(event.currentTarget));
+      }}
+    >
+      <Field
+        id="passphrase"
+        name="passphrase"
+        label="Vault passphrase"
+        type="password"
+        autoComplete="new-password"
+      />
+      <Field
+        id="repeat"
+        name="repeat"
+        label="Repeat passphrase"
+        type="password"
+        autoComplete="new-password"
+      />
+      <Field id="after" name="after" label="After" />
+      <button type="submit">Send</button>
+    </form>
+  );
+}
+
+it('shows one field at a time and stays a credential field', async () => {
+  await mount(<TwoFields onSent={() => {}} />);
+  const button = eye('passphrase');
+  expect(field('passphrase').type).toBe('password');
+  expect(button.getAttribute('aria-label')).toBe('Show passphrase');
+  expect(button.getAttribute('aria-pressed')).toBe('false');
+  expect(button.type).toBe('button');
+
+  await act(() => userEvent.click(button));
+  expect(field('passphrase').type).toBe('text');
+  expect(button.getAttribute('aria-pressed')).toBe('true');
+  // The name stays; the pressed state and the hint say what it does now.
+  expect(button.getAttribute('aria-label')).toBe('Show passphrase');
+  expect(button.dataset.hint).toBe('Hide passphrase');
+  // The repeat field still hides what is typed in it.
+  expect(field('repeat').type).toBe('password');
+  // Password managers see the same field.
+  expect(field('passphrase').autocomplete).toBe('new-password');
+  expect(field('passphrase').hasAttribute('data-1p-ignore')).toBe(false);
+  expect(field('passphrase').hasAttribute('data-lpignore')).toBe(false);
+
+  await act(() => userEvent.click(button));
+  expect(field('passphrase').type).toBe('password');
+});
+
+it('keeps the focus in the field when clicked, and is reached by Tab after it', async () => {
+  await mount(<TwoFields onSent={() => {}} />);
+  await act(() => userEvent.click(field('passphrase')));
+  await act(() => userEvent.keyboard('secret words'));
+  await act(() => userEvent.click(eye('passphrase')));
+  expect(document.activeElement).toBe(field('passphrase'));
+  await act(() => userEvent.keyboard(' more'));
+  expect(field('passphrase').value).toBe('secret words more');
+
+  // From the keyboard: the field, its button, then the next field.
+  await act(() => userEvent.tab());
+  expect(document.activeElement).toBe(eye('passphrase'));
+  await act(() => userEvent.keyboard(' '));
+  expect(field('passphrase').type).toBe('password');
+  await act(() => userEvent.keyboard('{Enter}'));
+  // Enter on the button toggles; it never sends the form.
+  expect(field('passphrase').type).toBe('text');
+  await act(() => userEvent.tab());
+  expect(document.activeElement).toBe(field('repeat'));
+});
+
+it('sends with Enter in the field, and hides again when sent', async () => {
+  const sent: FormData[] = [];
+  await mount(<TwoFields onSent={(form) => sent.push(form)} />);
+  await act(() => userEvent.click(eye('repeat')));
+  await act(() => userEvent.click(field('passphrase')));
+  await act(() => userEvent.keyboard('one two three'));
+  await act(() => userEvent.click(eye('passphrase')));
+  expect(field('passphrase').type).toBe('text');
+  await act(() => userEvent.keyboard('{Enter}'));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.get('passphrase')).toBe('one two three');
+  expect(field('passphrase').type).toBe('password');
+  expect(field('repeat').type).toBe('password');
+  expect(eye('passphrase').getAttribute('aria-pressed')).toBe('false');
+});
+
+it('starts hidden each time it is shown', async () => {
+  function Toggle() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <PasswordInput id="pw" aria-label="Password" autoComplete="current-password" />}
+      </>
+    );
+  }
+  await mount(<Toggle />);
+  await act(() => userEvent.click(eye('pw')));
+  expect(field('pw').type).toBe('text');
+  const toggle = document.querySelector<HTMLButtonElement>('button:not([aria-controls])')!;
+  await act(() => userEvent.click(toggle));
+  await act(() => userEvent.click(toggle));
+  expect(field('pw').type).toBe('password');
+  expect(eye('pw').getAttribute('aria-label')).toBe('Show password');
+});
+
+it('passes its ref on, and is disabled with its field', async () => {
+  let held: HTMLInputElement | null = null;
+  await mount(
+    <PasswordInput
+      id="pw"
+      aria-label="Password"
+      disabled
+      ref={(element: HTMLInputElement | null) => {
+        held = element;
+      }}
+    />,
+  );
+  expect(held).toBe(field('pw'));
+  expect(eye('pw').disabled).toBe(true);
+});

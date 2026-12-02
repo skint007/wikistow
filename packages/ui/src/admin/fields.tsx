@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Input, notCredential } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
 
 /** A saved secret stays unless it's replaced or removed. */
 export type Secret = { kind: 'keep' } | { kind: 'remove' } | { kind: 'enter'; value: string };
@@ -84,9 +85,9 @@ export function SecretField({
       <div className="grid gap-2">
         <Label htmlFor={id}>{label}</Label>
         <div className="flex gap-2">
-          <Input
+          <PasswordInput
             id={id}
-            type="password"
+            what="secret"
             // The server's secret, not the person's: no manager should save it.
             // Browsers ignore "off" on a password but don't fill a saved one
             // into "new-password".

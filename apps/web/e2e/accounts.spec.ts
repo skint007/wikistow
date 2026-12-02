@@ -78,7 +78,7 @@ test('a sign-in with two-factor turned on asks for a code', async ({ freshPage, 
   const other = await freshPage();
   await other.goto('/sign-in');
   await other.getByLabel('Email').fill(email);
-  await other.getByLabel('Password').fill(PASSWORD);
+  await other.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await other.getByRole('button', { name: 'Sign in' }).click();
   await other.getByLabel('Code').fill(totp(secret, Date.now() + 30_000));
   await other.getByRole('button', { name: 'Verify' }).click();
