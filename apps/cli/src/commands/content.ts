@@ -783,6 +783,8 @@ export async function renamePage(
         basedOn: draftHead,
         basedOnRegion: base.region,
         payload: revisePayload(base.opened, { title: args.title }),
+        // Only the title changes: links to pages renamed since are written as they are.
+        renames: false,
       });
       return {
         spaceId: page.spaceId,

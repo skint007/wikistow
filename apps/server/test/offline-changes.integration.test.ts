@@ -999,6 +999,39 @@ describe('moves and publishes made offline', () => {
     });
   });
 
+  it('never move a rename made from its base’s own text onto a change that just landed (#816)', async () => {
+    const { ctx, queue, page, based, head, draft, payload } = await device();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('offline words'),
+      seen: null,
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    const landed = await head();
+    // Renamed from heads loaded before that landed: its text is the base's own.
+    await queue.saveTicked(
+      {
+        page,
+        basedOn: based,
+        region: null,
+        payload: { ...payload('first words'), title: 'Spring plan' },
+        seen: null,
+        asBased: true,
+      },
+      null,
+    );
+    const [entry] = await queue.entries();
+    expect(entry?.kind === 'page' && entry.basedOn).toBe(based);
+    // Sent on its own base, it meets the usual conflict, and the change that landed stays.
+    await queue.send(ctx);
+    const [stopped] = await queue.entries();
+    expect(stopped?.kind === 'page' && stopped.failure?.kind).toBe('conflict');
+    expect(await head()).toBe(landed);
+    expect((await draft()).markdown).toBe('offline words');
+  });
+
   it('send a folder put in order offline in one request, leaving out what moved away', async () => {
     const { ctx, queue, spaceId, page } = await device();
     const second = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Agenda' });

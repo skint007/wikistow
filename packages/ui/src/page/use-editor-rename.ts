@@ -9,6 +9,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, type RefObject } from 'react';
 import { contentChanged } from '../data/content-changed';
+import { errorMessage } from '../errors';
 import { publicLinksQuery } from '../data/queries';
 import type { Waiting } from '../shell/availability';
 import type { DraftEditorHandle } from './draft-editor';
@@ -82,8 +83,11 @@ export function useEditorRename({
     const handle = editor.current;
     if (!handle) throw new Error('The draft isn’t open yet. Try again in a moment.');
     const now = offline ? heads : (await pageOperations.loadPage(ctx, page.pageId)).heads;
+    // Offline, the links last listed: a page known to have one never publishes from here.
     const linked = offline
-      ? null
+      ? (queryClient
+          .getQueryData(publicLinksQuery(ctx, page.spaceId).queryKey)
+          ?.some((link) => link.pageId === page.pageId) ?? null)
       : (
           await queryClient.fetchQuery({ ...publicLinksQuery(ctx, page.spaceId), staleTime: 0 })
         ).some((link) => link.pageId === page.pageId);
@@ -97,8 +101,16 @@ export function useEditorRename({
         : { outcome: 'unchanged' };
     }
     handle.revise(() => ({ title }));
+    // Whatever stops it from here, the title is in the draft already.
+    const unpublished = (error: unknown) =>
+      new Error(`The new title is in the draft, but it wasn’t published. ${errorMessage(error)}`);
     // In a session, what goes out is the document as it is now, taken before anything is awaited.
-    const pressed = why === null && !offline ? handle.pressLive() : null;
+    let pressed: ReturnType<DraftEditorHandle['pressLive']> = null;
+    try {
+      pressed = why === null && !offline ? handle.pressLive() : null;
+    } catch (error) {
+      throw unpublished(error);
+    }
     const before = why === null && saved !== null ? await draftOf(saved) : null;
     if (why !== null || saved === null || before === null) {
       await handle.flush();
@@ -107,6 +119,9 @@ export function useEditorRename({
     }
     const { publishedHead } = now;
     if (publishedHead === null) throw new Error('This page isn’t published.');
+    // A draft holding the title asked for, and nothing else changed: not one typed into since.
+    const publishable = (after: PagePayload) =>
+      after.title === title && onlyTitleDiffers(before, after);
     try {
       if (offline) {
         await handle.flush();
@@ -117,17 +132,25 @@ export function useEditorRename({
           !queue ||
           entry?.kind !== 'page' ||
           entry.basedOn !== saved ||
-          !onlyTitleDiffers(before, revisePayload({ kind: 'current', payload: entry.payload }, {}))
+          !publishable(revisePayload({ kind: 'current', payload: entry.payload }, {}))
         ) {
           return { outcome: 'waiting', why: 'own-changes' };
         }
-        await queue.publish({
-          page,
-          title,
-          draftHead: RevisionId.parse(saved),
-          version: entry.version,
-          publishedOn: RevisionId.parse(publishedHead),
-        });
+        try {
+          await queue.publish({
+            page,
+            title,
+            draftHead: RevisionId.parse(saved),
+            version: entry.version,
+            publishedOn: RevisionId.parse(publishedHead),
+          });
+        } catch (error) {
+          // Typed into, here or in another tab, since: theirs to publish.
+          if (error instanceof ApiError && error.code === 'stale-head') {
+            return { outcome: 'waiting', why: 'own-changes' };
+          }
+          throw error;
+        }
         return { outcome: 'waiting', why: null };
       }
       const publishOver = async (draftHead: RevisionId, check?: (payload: PagePayload) => void) => {
@@ -136,7 +159,7 @@ export function useEditorRename({
         });
         if (draft.opened.kind !== 'current') throw new Error('Update the app to publish this page');
         check?.(draft.opened.payload);
-        if (!onlyTitleDiffers(before, revisePayload(draft.opened, {}))) throw new NotOnlyTitle();
+        if (!publishable(revisePayload(draft.opened, {}))) throw new NotOnlyTitle();
         return pageOperations.publishPage(ctx, page, {
           read: readWikilinks,
           expected: { draftHead, publishedHead: RevisionId.parse(publishedHead) },
@@ -162,7 +185,7 @@ export function useEditorRename({
       if (error instanceof ApiError && error.code === 'stale-head') {
         return { outcome: 'in-draft', why: 'changed-meanwhile' };
       }
-      throw error;
+      throw unpublished(error);
     }
   };
   // The latest render's, as what it goes by changes with each.

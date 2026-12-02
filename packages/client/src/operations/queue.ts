@@ -532,6 +532,13 @@ type DraftSave = {
    * left as it was when absent.
    */
   stopped?: boolean;
+  /**
+   * The payload is `basedOn`'s own, changed (a page renamed from its menu,
+   * #816): never moved onto a change of the page that landed meanwhile, whose
+   * text it doesn't hold. Sent on `basedOn`, a draft saved since meets the
+   * usual conflict.
+   */
+  asBased?: boolean;
 };
 
 /** What `OfflineQueue.publish` queues. */
@@ -770,6 +777,7 @@ export class OfflineQueue {
     linkChoices,
     live,
     stopped,
+    asBased = false,
   }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
     const picks = Object.fromEntries(linkChoices ?? []);
     const before = await this.#page(page.pageId);
@@ -784,8 +792,8 @@ export class OfflineQueue {
       before.basedOn !== basedOn;
     // The change the caller saw landed and went just now: this goes on top
     // of it, if the caller hadn't heard yet and is still on its base.
-    const went = before ? undefined : this.#landedOn.get(page.pageId);
-    this.#landedOn.delete(page.pageId);
+    const went = before || asBased ? undefined : this.#landedOn.get(page.pageId);
+    if (!asBased) this.#landedOn.delete(page.pageId);
     const landed =
       went?.base === basedOn && Date.now() - went.at < LANDING_MS ? went.landed : undefined;
     // The person put theirs on top of the base it stopped on (Merge…, Save mine on top): settled.

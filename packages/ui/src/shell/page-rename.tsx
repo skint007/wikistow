@@ -107,7 +107,6 @@ function RenameForm({
     const typed = form.get('title');
     const next = typeof typed === 'string' ? titleOf(typed) : null;
     if (next === null) return;
-    if (next === title) return onDone();
     setBusy(true);
     setError(null);
     try {
@@ -249,6 +248,8 @@ function onlineOperations(
         basedOnRegion: draft.region,
         payload: { ...draft.payload, title },
         read: readWikilinks,
+        // Only the title changes: links to pages renamed since are written as they are.
+        renames: false,
       });
       return written.revisionId;
     },
@@ -300,7 +301,14 @@ async function renameOnDevice(
   const why = draftOnly(heads, linked);
   const { publishedHead } = heads;
   await queue.saveTicked(
-    { page, basedOn: head, region: draft.region, payload: { ...based, title }, seen: null },
+    {
+      page,
+      basedOn: head,
+      region: draft.region,
+      payload: { ...based, title },
+      seen: null,
+      asBased: true,
+    },
     why === null && publishedHead
       ? { page, title, draftHead: head, publishedOn: RevisionId.parse(publishedHead) }
       : null,
