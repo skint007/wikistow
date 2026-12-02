@@ -159,6 +159,21 @@ describe('the place being read', () => {
     expect(top()).toBe('Paragraph 41.');
   });
 
+  it('stays where it is when a block’s text changes, though the same text is further down', async () => {
+    const texts = [
+      ...paragraphs(1, 30),
+      'Notes',
+      ...paragraphs(31, 30),
+      'Notes',
+      ...paragraphs(61, 10),
+    ];
+    const { scroller, body } = await card(texts, 'Notes');
+    const before = scroller.scrollTop;
+    body.children[30]!.firstChild!.nodeValue = 'Renamed';
+    await frame();
+    expect(scroller.scrollTop).toBe(before);
+  });
+
   it('leaves a jump to a heading where it went, though links in the body are drawn afresh', async () => {
     const { scroller, body } = await card(paragraphs(1, 60), 'Paragraph 11.');
     (body.children[44] as HTMLElement).scrollIntoView();

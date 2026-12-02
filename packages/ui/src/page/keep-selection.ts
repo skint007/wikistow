@@ -95,7 +95,7 @@ export function useSelectionKept(root: Element | null) {
  * scroll alone. At the very top, nothing is kept: what is added there shows.
  */
 export function keepPlace(root: Element, card: Element): () => void {
-  let place: { text: string; index: number; from: number } | null = null;
+  let place: { text: string; index: number; count: number; from: number } | null = null;
   // The blocks a place is kept by: the body's own, and the items and rows
   // in them, as a long list or table is one block, which a newer version
   // changes when it adds an item anywhere in it.
@@ -109,41 +109,37 @@ export function keepPlace(root: Element, card: Element): () => void {
     const scroller = scrolling();
     if (scroller.scrollTop <= 0) return;
     const top = topOf(scroller);
+    const bottom = top + (scroller === page() ? window.innerHeight : scroller.clientHeight);
+    // The body's block in view, then its item or row in view, each found by
+    // halves, as a page may hold a table of thousands of rows.
+    const body = root.querySelector('.page-body');
+    let block = body ? firstWithText([...body.children], top, bottom) : undefined;
+    const inner = block
+      ? firstWithText([...block.querySelectorAll('li, tr')], top, bottom)
+      : undefined;
+    block = inner ?? block;
     const list = blocks();
-    const shown = (block: Element) => block.getBoundingClientRect().bottom > top;
-    let index = list.findIndex((block) => shown(block) && block.textContent);
-    // The innermost such block in view: an item of the list in view, not the list.
-    for (let deeper = index >= 0; deeper;) {
-      deeper = false;
-      for (
-        let inner = index + 1;
-        inner < list.length && list[index]!.contains(list[inner]!);
-        inner++
-      ) {
-        if (shown(list[inner]!) && list[inner]!.textContent) {
-          index = inner;
-          deeper = true;
-          break;
-        }
-      }
-    }
-    const block = list[index];
     if (block)
       place = {
         text: block.textContent ?? '',
-        index,
+        index: list.indexOf(block),
+        count: list.length,
         from: block.getBoundingClientRect().top - top,
       };
   };
   const restore = () => {
     const list = blocks();
-    if (place && list[place.index]?.textContent !== place.text) {
+    // Only as far as blocks were added or taken away: a block reused for
+    // other text, with as many blocks as before, was changed, and the same
+    // text further off, as a heading two sections share, is another.
+    const reach = place ? Math.abs(list.length - place.count) : 0;
+    if (place && reach > 0 && list[place.index]?.textContent !== place.text) {
       let found = -1;
-      list.forEach((block, index) => {
-        if (block.textContent !== place?.text) return;
+      for (let index = place.index - reach; index <= place.index + reach; index++) {
+        if (list[index]?.textContent !== place.text) continue;
         if (found < 0 || Math.abs(index - place.index) < Math.abs(found - place.index))
           found = index;
-      });
+      }
       const block = list[found];
       if (block) {
         const scroller = scrolling();
@@ -178,6 +174,33 @@ export function keepPlace(root: Element, card: Element): () => void {
     card.removeEventListener('scroll', scrolled);
     window.removeEventListener('scroll', scrolled);
   };
+}
+
+/**
+ * The first of `list`, in order down the page, in view between `top` and
+ * `bottom` and with text; none where the first after `top` starts below it.
+ */
+function firstWithText(list: readonly Element[], top: number, bottom: number): Element | undefined {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (list[middle]!.getBoundingClientRect().bottom > top) high = middle;
+    else low = middle + 1;
+  }
+  for (const element of list.slice(low)) {
+    if (element.getBoundingClientRect().top >= bottom) return undefined;
+    if (hasText(element)) return element;
+  }
+  return undefined;
+}
+
+/** Whether `element` holds any text but spaces, found without reading all of it. */
+function hasText(element: Element): boolean {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (node.nodeValue?.trim()) return true;
+  return false;
 }
 
 /** `keepPlace` in `root`, in the page's `card`, while both show. */

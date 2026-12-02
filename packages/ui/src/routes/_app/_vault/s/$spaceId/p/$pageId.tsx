@@ -1553,7 +1553,7 @@ function PageBody({
           page,
           // A copy of another page has no draft to change until it is detached.
           editor: canEdit && info.heads.draftHead !== null,
-          published: model.view === 'published' ? revisionId : null,
+          published: model.view === 'published' ? shownRevision : null,
           draft:
             model.view === 'draft'
               ? {
