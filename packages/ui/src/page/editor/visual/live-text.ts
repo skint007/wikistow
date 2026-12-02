@@ -84,7 +84,8 @@ export function ownChanges(before: string, after: string): TextChange[] {
  */
 function fromLineStart(before: string, change: TextChange): TextChange {
   const { from, remove, insert } = change;
-  if (remove !== 0 || !insert.includes('\n')) return change;
+  // A line broken where it's typed, as a paste starting with one, stays as typed.
+  if (remove !== 0 || !insert.includes('\n') || insert.startsWith('\n')) return change;
   let back = 0;
   while (
     back < insert.length &&

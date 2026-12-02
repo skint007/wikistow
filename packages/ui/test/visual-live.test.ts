@@ -94,6 +94,14 @@ describe('its own edits', () => {
     expect(applyTo(body, carried)).toBe('| Item | Qty |\n| - | - |\n|  |  |\n| Hot Soup | 1 |\n');
   });
 
+  it('leaves a line broken where it’s typed, as a paste starting with a line break', () => {
+    const before = '```text\nabc def\n```\n';
+    const after = '```text\nabc\nabc def\n```\n';
+    const body = '```text\na!bc def\n```\n';
+    const carried = Mapping.between(before, body).carry(ownChanges(before, after));
+    expect(applyTo(body, carried)).toBe('```text\na!bc\nabc def\n```\n');
+  });
+
   it('keeps its changes in order, moving none of them before another', () => {
     for (const [before, after] of [
       [
