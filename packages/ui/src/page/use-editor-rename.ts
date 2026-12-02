@@ -103,7 +103,7 @@ export function useEditorRename({
     handle.revise(() => ({ title }));
     // Whatever stops it from here, the title is in the draft already.
     const unpublished = (error: unknown) =>
-      new Error(`The new title is in the draft, but it wasn’t published. ${errorMessage(error)}`);
+      new Error(`The new title is in the draft, and may not be published. ${errorMessage(error)}`);
     // In a session, what goes out is the document as it is now, taken before anything is awaited.
     let pressed: ReturnType<DraftEditorHandle['pressLive']> = null;
     try {

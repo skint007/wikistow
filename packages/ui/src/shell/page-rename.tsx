@@ -214,7 +214,7 @@ async function rename(
     // Its save may have landed: the page loads again, and the person hears where the title is.
     await contentChanged(queryClient, ctx, page);
     throw new Error(
-      `The new title may be in the draft, but it wasn’t published. ${errorMessage(error)}`,
+      `The new title may be in the draft, and may not be published. Open the page to see. ${errorMessage(error)}`,
     );
   }
   if (renamed.outcome !== 'unchanged') await contentChanged(queryClient, ctx, page);
