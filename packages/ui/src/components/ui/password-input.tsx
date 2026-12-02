@@ -132,6 +132,8 @@ function PasswordInput({
           props.onKeyDown?.(event);
           if (event.defaultPrevented || !isToggleKey(event)) return;
           event.preventDefault();
+          // Held down, it toggles once, not on every repeat.
+          if (event.repeat) return;
           toggle();
         }}
         // The box is the wrapper's. Edge draws its own eye on password fields;
