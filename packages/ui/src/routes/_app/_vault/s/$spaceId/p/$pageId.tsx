@@ -723,6 +723,12 @@ function PageBody({
         : null;
   const canEdit = info.role !== 'reader';
   const { publishedHead } = info.heads;
+  // What a dialog acts on stays as it was when it opened, as a newer
+  // version may arrive meanwhile (#820): it publishes elsewhere, or
+  // unpublishes, what the person saw, and a page moved on is refused.
+  const publishingOf = useKeptWhileOpen(publishing, shownRevision);
+  const unpublishingOf = useKeptWhileOpen(unpublishing, publishedHead);
+  const unpublishingWith = useKeptWhileOpen(unpublishing, info.permissionVersion);
   // The comments panel shows this page and view, checked against the version on screen.
   const commentsPage = {
     spaceId: page.spaceId,
@@ -1540,7 +1546,7 @@ function PageBody({
       <PublishDialog
         page={page}
         title={title}
-        version={{ revisionId, audience: model.view }}
+        version={{ revisionId: publishingOf, audience: model.view }}
         open={publishing}
         onOpenChange={setPublishing}
       />
@@ -1599,9 +1605,9 @@ function PageBody({
         <UnpublishDialog
           page={page}
           title={title}
-          publishedHead={publishedHead}
+          publishedHead={unpublishingOf ?? publishedHead}
           copy={info.heads.draftHead === null}
-          permissionVersion={info.permissionVersion}
+          permissionVersion={unpublishingWith}
           open={unpublishing}
           onOpenChange={setUnpublishing}
           onDone={() => go('draft')}
@@ -1676,6 +1682,14 @@ function Pills({
       {children}
     </div>
   );
+}
+
+/** `value` as it was when `open` turned true, until it turns false again. */
+function useKeptWhileOpen<T>(open: boolean, value: T): T {
+  const [kept, setKept] = useState<{ value: T } | null>(null);
+  if (open && kept === null) setKept({ value });
+  if (!open && kept !== null) setKept(null);
+  return open && kept ? kept.value : value;
 }
 
 function Missing({ message }: { message: string }) {

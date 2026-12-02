@@ -16,31 +16,41 @@ const AROUND = 64;
  */
 export function keepSelection(root: Element): () => void {
   let kept: QuoteText | null = null;
-  const selected = (): { quote: QuoteText } | null => {
+  // Where the selection is in the page's own text, and the text.
+  const selected = () => {
     const range = selectedIn(root);
     if (!range) return null;
     const own = readOwnText(root);
     const at = offsetsOf(own, range);
-    if (!at || at.to <= at.from) return null;
-    return {
-      quote: {
-        exact: own.text.slice(at.from, at.to),
-        prefix: own.text.slice(Math.max(0, at.from - AROUND), at.from),
-        suffix: own.text.slice(at.to, at.to + AROUND),
-      },
-    };
+    return at && at.to > at.from ? { own, ...at } : null;
   };
   const note = () => {
-    kept = selected()?.quote ?? null;
+    const now = selected();
+    kept = now && {
+      exact: now.own.text.slice(now.from, now.to),
+      prefix: now.own.text.slice(Math.max(0, now.from - AROUND), now.from),
+      suffix: now.own.text.slice(now.to, now.to + AROUND),
+    };
+  };
+  // Noted once a frame, as the selection changes many times while dragged:
+  // a change drawn before then finds it as last noted.
+  let frame: number | null = null;
+  const noteSoon = () => {
+    frame ??= requestAnimationFrame(() => {
+      frame = null;
+      note();
+    });
   };
   const forget = () => {
     kept = null;
   };
   const changed = () => {
-    if (!kept || selected()?.quote.exact === kept.exact) return;
-    const own = readOwnText(root);
+    if (!kept) return;
+    const now = selected();
+    const own = now?.own ?? readOwnText(root);
     const match = findQuote(own.text, kept);
-    const range = match && rangeOf(own, match.from, match.to);
+    if (!match || (now && now.from === match.from && now.to === match.to)) return;
+    const range = rangeOf(own, match.from, match.to);
     if (!range) return;
     const selection = getSelection();
     selection?.removeAllRanges();
@@ -48,11 +58,12 @@ export function keepSelection(root: Element): () => void {
   };
   const observer = new MutationObserver(changed);
   observer.observe(root, { childList: true, subtree: true, characterData: true });
-  document.addEventListener('selectionchange', note);
+  document.addEventListener('selectionchange', noteSoon);
   document.addEventListener('pointerdown', forget, true);
   return () => {
     observer.disconnect();
-    document.removeEventListener('selectionchange', note);
+    if (frame !== null) cancelAnimationFrame(frame);
+    document.removeEventListener('selectionchange', noteSoon);
     document.removeEventListener('pointerdown', forget, true);
   };
 }

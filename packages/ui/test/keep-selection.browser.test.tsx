@@ -24,7 +24,7 @@ async function body(paragraphs: string[], selected: number) {
   return root;
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 const selection = () => getSelection()?.toString() ?? '';
 
 /** Each paragraph's text set again, in place, as React reuses them by place, and one more added. */
@@ -44,6 +44,13 @@ describe('the reader’s selection', () => {
     await drawn(root, ['New.', 'First.', 'Second.', 'Third.']);
     expect(selection()).toBe('Second.');
     expect(getSelection()?.getRangeAt(0).startContainer.parentElement).toBe(root.children[2]);
+  });
+
+  it('stays on its own one of two alike, found by the text around it', async () => {
+    const root = await body(['Site A', 'Ready', 'End.'], 1);
+    await drawn(root, ['Site B', 'Ready', 'Site A', 'Ready', 'End.']);
+    expect(selection()).toBe('Ready');
+    expect(getSelection()?.getRangeAt(0).startContainer.parentElement).toBe(root.children[3]);
   });
 
   it('goes where its text went', async () => {

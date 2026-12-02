@@ -146,7 +146,8 @@ export function useOpenPageFollows(
       const listed = listing(now, pageId, editing);
       return listed !== null && listed !== said(loaded, editing);
     };
-    const load = async () => {
+    // Whether it loaded, kept or not, or failed, to be tried again.
+    const load = async (): Promise<boolean> => {
       // Kept only if nothing loaded it meanwhile, which may be newer.
       const before = queryClient.getQueryState(queryKey)?.dataUpdatedAt;
       let loaded: Awaited<ReturnType<typeof loadPageInfo>>;
@@ -154,25 +155,33 @@ export function useOpenPageFollows(
         loaded = await loadPageInfo(ctx, pageId);
       } catch (error) {
         // Gone, or no longer theirs: the page says so, as opening it would.
-        if (!editing && gone(error)) await queryClient.invalidateQueries({ queryKey });
-        return;
+        if (!gone(error)) return false;
+        if (live && !editing) await queryClient.invalidateQueries({ queryKey });
+        return true;
       }
-      if (editing && loaded.role === 'reader') return;
+      if (editing && loaded.role === 'reader') return true;
       if (live && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before)
         queryClient.setQueryData(queryKey, loaded);
+      return true;
     };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pause = (ms: number) => new Promise((resolve) => (timer = setTimeout(resolve, ms)));
     void (async () => {
       if (!editing) await pageFlushing(pageId)?.catch(() => {});
       // A load already running, as one this person's own save starts, may be all it takes.
       if (queryClient.isFetching({ queryKey }) > 0)
         await queryClient.refetchQueries({ queryKey }, { cancelRefetch: false });
-      if (!stillBehind()) return;
-      await load();
-      // It may have started before the change: then once more.
-      if (stillBehind()) await load();
+      // Twice at most, as the first may have started before the change; one
+      // that fails, as a server error, is tried again after a pause, longer
+      // each time.
+      for (let loads = 0, failed = 0; loads < 2 && stillBehind();) {
+        if (await load()) loads++;
+        else await pause(Math.min(RETRY_MS * 2 ** failed++, MAX_RETRY_MS));
+      }
     })();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [behind, listedAs, shownAs, queryClient, ctx, spaceId, pageId, editing]);
 }
@@ -204,13 +213,21 @@ function listing(
   return editing ? null : 'unlisted';
 }
 
+/**
+ * What of the page the view follows: the draft view its heads, and the
+ * reading view its publication, permissions and whether its draft has
+ * changes, which decides who may tick, not each save of the draft.
+ */
 const said = ({ permissionVersion, heads }: Followed, editing: boolean) =>
-  JSON.stringify([
-    editing ? null : permissionVersion,
-    heads.draftHead,
-    heads.publishedHead,
-    heads.draftChanges,
-  ]);
+  JSON.stringify(
+    editing
+      ? [heads.draftHead, heads.publishedHead, heads.draftChanges]
+      : [permissionVersion, heads.publishedHead, heads.draftChanges],
+  );
+
+/** How long a load that failed waits before it is tried again, at first and at most. */
+const RETRY_MS = 5000;
+const MAX_RETRY_MS = 60_000;
 
 function onVisibility(changed: () => void) {
   document.addEventListener('visibilitychange', changed);

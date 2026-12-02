@@ -174,6 +174,17 @@ describe('the open page', () => {
     expect(page.shown()).toEqual({ permissionVersion: 1, heads: V1, role: 'editor' });
   });
 
+  it('tries a failed load again after a pause, until it loads', async () => {
+    const page = await open({ info: V1, listed: V1 });
+    page.fail(new Error('The server failed'));
+    await page.change(V2);
+    expect(page.loads()).toBe(2);
+    page.fail(null);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 5300)));
+    expect(page.loads()).toBe(3);
+    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
+  }, 10_000);
+
   it('while read, shows a failed load only where the page is gone', async () => {
     const page = await open({ info: V1, listed: V1 });
     page.fail(new Error('The server failed'));
