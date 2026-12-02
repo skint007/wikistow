@@ -13,7 +13,7 @@ import { SettingsCard, SettingsPage } from './rows';
 import type { SectionId, Setting, SettingId } from './sections';
 import { useShownSettings } from './shown';
 import { ChangePassword, DesktopApps, Passkeys, TwoFactor } from './sign-in';
-import { IdleLock, RememberUnlock } from './vault';
+import { ChangePassphrase, IdleLock, RememberUnlock } from './vault';
 
 /** What draws each setting's row. */
 const ROWS: Record<SettingId, ComponentType> = {
@@ -26,6 +26,7 @@ const ROWS: Record<SettingId, ComponentType> = {
   'desktop-apps': DesktopApps,
   'lock-when-idle': IdleLock,
   'remember-unlock': RememberUnlock,
+  'change-passphrase': ChangePassphrase,
   'replace-keys': ReplaceKeys,
   'replaced-keys': ReplacedKeysRow,
   palette: PaletteRow,

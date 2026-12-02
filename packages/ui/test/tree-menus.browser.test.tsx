@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { availability, type Waiting } from '../src/shell/availability.ts';
-import { FolderMenu, folderActions } from '../src/shell/tree-menus.tsx';
+import { FolderMenu, folderActions, pageActions, type PageInfo } from '../src/shell/tree-menus.tsx';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -74,4 +74,26 @@ it('offers every action online for a folder the server has', async () => {
   expect(item('Rename…').hasAttribute('aria-disabled')).toBe(false);
   act(() => item('Rename…').click());
   expect(ran).toEqual(['rename']);
+});
+
+it('offers Rename… for a page to editors who can publish it, as a rename publishes', () => {
+  const info = (role: 'reader' | 'editor', canPublish: boolean, draftHead: string | null) =>
+    ({
+      role,
+      canPublish,
+      heads: { draftHead, publishedHead: 'p1', draftChanges: false },
+    }) as unknown as PageInfo;
+  const chosen: string[] = [];
+  const labels = (page: PageInfo) =>
+    pageActions(page, false, null, (action) => chosen.push(action)).map(({ label }) => label);
+  const renames = pageActions(info('editor', true, 'd1'), false, null, (action) =>
+    chosen.push(action),
+  ).find(({ label }) => label === 'Rename…');
+  expect(renames?.kind).toBe('rename-page');
+  renames?.onSelect();
+  expect(chosen).toEqual(['rename']);
+  expect(labels(info('editor', false, 'd1'))).not.toContain('Rename…');
+  expect(labels(info('reader', true, 'd1'))).not.toContain('Rename…');
+  // A copy published from another page has no draft of its own to rename.
+  expect(labels(info('editor', true, null))).not.toContain('Rename…');
 });

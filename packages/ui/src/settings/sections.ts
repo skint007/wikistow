@@ -150,6 +150,13 @@ export const SETTINGS_SECTIONS = [
         here: true,
       },
       {
+        id: 'change-passphrase',
+        name: 'Passphrase',
+        explanation:
+          'Choose a new passphrase to unlock your vault with. Your keys and your recovery key stay the same.',
+        words: 'password change',
+      },
+      {
         id: 'replace-keys',
         name: 'Replace my keys',
         explanation:

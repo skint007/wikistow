@@ -61,8 +61,10 @@ its own change.
 ## Move within a space, copy between spaces
 
 \`page move\` and \`folder move\` move a page or folder to another folder of
-its space, and \`folder rename\` renames a folder. Move and rename only
-when the person asks you to, or the move is part of what they asked.
+its space, \`folder rename\` renames a folder, and \`page rename\` saves a
+draft with a page's new title, which \`page publish\` then shows readers.
+Move and rename only when the person asks you to, or the move is part of
+what they asked.
 \`page copy\` and \`folder copy\` copy a page or folder, with what is in it,
 into another folder or space, and leave the original as it is. Copy only
 what the person asked you to: where this agent may publish, pages

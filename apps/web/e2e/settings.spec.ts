@@ -23,7 +23,7 @@ const SECTIONS = [
   {
     link: 'Vault and keys',
     path: '/settings/vault',
-    rows: ['Lock when idle', 'Remember unlock', 'Replace my keys'],
+    rows: ['Lock when idle', 'Remember unlock', 'Passphrase', 'Replace my keys'],
   },
   { link: 'Appearance', path: '/settings/appearance', rows: ['Palette'] },
   { link: 'Pages', path: '/settings/pages', rows: ['Ask before moving', 'Show properties'] },
@@ -401,17 +401,19 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await expect(results).toHaveText([
       'PasswordSign-in',
       'PasskeysSign-in',
+      'PassphraseVault and keys',
       'Remember unlockVault and keys',
       'Replace my keysVault and keys',
     ]);
     await expect(nav.getByRole('link')).toHaveCount(0);
     // A screen reader hears how many, and which one the keys are on.
-    await expect(nav.getByRole('status')).toHaveText('4 results');
+    await expect(nav.getByRole('status')).toHaveText('5 results');
     await expect(results.first()).toHaveAttribute('aria-selected', 'true');
     await shot(page, 'search');
-    // Only the explanations say "passphrase".
+    // The others' explanations say "passphrase".
     await box.fill('passphrase');
     await expect(results).toHaveText([
+      'PassphraseVault and keys',
       'PasswordSign-in',
       'Remember unlockVault and keys',
       'Replace my keysVault and keys',
@@ -425,7 +427,8 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await box.fill('pass');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
-    await expect(results.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(results.nth(3)).toHaveAttribute('aria-selected', 'true');
     await expect(box).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/settings\/vault$/);
@@ -503,7 +506,7 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     const firstLink = (await nav.getByRole('link').first().boundingBox())!.y;
     expect(boxTop).toBeLessThan(firstLink);
     await box.fill('pass');
-    await expect(results).toHaveCount(4);
+    await expect(results).toHaveCount(5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
@@ -531,11 +534,12 @@ test('the sidebar’s search finds a setting and shows its row', async ({
     await page.getByRole('button', { name: 'Midnight slate' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
     await box.fill('key');
-    // What a name says comes first: the section and its setting, then Passkeys' "security key".
+    // What a name says comes first: the section and its setting, then Passkeys' "security key" and Passphrase's "keys".
     await expect(results).toHaveText([
       'Vault and keysYou',
       'Replace my keysVault and keys',
       'PasskeysSign-in',
+      'PassphraseVault and keys',
     ]);
     await page.keyboard.press('ArrowDown');
     await expect(results.nth(1)).toHaveAttribute('aria-selected', 'true');

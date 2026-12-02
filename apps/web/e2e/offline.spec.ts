@@ -393,6 +393,63 @@ test('a page moved and published offline goes once back online', async ({
 });
 
 /**
+ * A page renamed offline from its sidebar menu (#816): it waits on this
+ * device as a draft with the new title and its publish, the row marked.
+ * Back online, both reach the server, and readers see the new title.
+ */
+test('a page renamed offline waits on this device and publishes once back online', async ({
+  page,
+  context,
+  freshPage,
+  admin,
+}) => {
+  test.setTimeout(180_000);
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await newPage(page, 'Bread');
+  await fillSource(page, 'Flour and rye.');
+  await waitForSave(page);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Published v1')).toBeVisible();
+  await watchKeeping(page);
+  await page.reload();
+  await expect(page.getByText('Flour and rye.')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-keeping', 'done', { timeout: 30_000 });
+  await page.evaluate(() => navigator.serviceWorker.ready);
+
+  await context.setOffline(true);
+  const tree = page.getByRole('tree');
+  // The app finds it is offline on its next request.
+  await tree.getByRole('treeitem', { name: /^Bread/ }).click();
+  const offline = page.getByRole('status').filter({ hasText: 'Offline' });
+  await expect(offline).toBeVisible();
+
+  await test.step('rename it from the sidebar', async () => {
+    await tree.getByRole('treeitem', { name: /^Bread/ }).hover();
+    await page.getByRole('button', { name: 'Actions for Bread' }).click();
+    await page.getByRole('menuitem', { name: 'Rename…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Rename “Bread”' });
+    await expect(dialog).toContainText('Renaming publishes the page');
+    await expect(dialog).toContainText('saved on this device and sent when you’re back online');
+    await dialog.getByLabel('Title').fill('Rye bread');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(tree.getByRole('treeitem', { name: /^Rye bread/ })).toContainText(
+      'Saved on this device, not sent yet',
+    );
+  });
+
+  await context.setOffline(false);
+  await expect(offline).toBeHidden({ timeout: 15_000 });
+  const renamed = tree.getByRole('treeitem', { name: /^Rye bread/ });
+  await expect(renamed).not.toContainText('Saved on this device', { timeout: 30_000 });
+  // Loaded afresh, as readers see it.
+  await page.goto(new URL(page.url()).pathname);
+  await expect(page.getByRole('heading', { level: 1, name: 'Rye bread' })).toBeVisible();
+  await expect(page.getByText(/Published v2$/)).toBeVisible();
+  await expect(page.getByText('Flour and rye.')).toBeVisible();
+});
+
+/**
  * Tasks ticked while reading offline (#695): they show at once, wait on
  * this device as the page's offline draft with its publish, kept through a
  * reload, and the draft opens with them. Back online, they go up as one

@@ -745,6 +745,72 @@ export async function draftPage(
 }
 
 /**
+ * `page rename`: a new title for a page this agent may edit, saved as a new
+ * draft on top of the draft head with its Markdown, attachments and
+ * everything else as they are, as Rename... in WikiStow saves it (#816).
+ * One command sends one change, so it doesn't publish: `page publish`
+ * does that next. The title it has already sends nothing, unless a
+ * retry's first run is to be sent again.
+ */
+export async function renamePage(
+  io: Io,
+  out: Printer,
+  args: ContentArgs & { pageId: PageId; title: string },
+  deps: Deps,
+) {
+  const input = inputHash('page rename', [args.pageId, args.title]);
+  const done = await withAgent(
+    io,
+    out,
+    args,
+    deps,
+    async (agent) => {
+      const { ctx } = agent;
+      const { info, page } = await pageRef(ctx, args.pageId);
+      const { draftHead } = info.heads;
+      if (draftHead === null) {
+        throw new CliError('not-found', 'There is no draft this agent can edit', {
+          detail: headsOf(info.heads),
+        });
+      }
+      const base = await openBase(agent, page, info.heads, draftHead);
+      const same = current(base).title === args.title;
+      if (same && !agent.journal.replaying) {
+        return { spaceId: page.spaceId, revisionId: draftHead, renamed: false };
+      }
+      await pages.saveDraft(ctx, {
+        page,
+        basedOn: draftHead,
+        basedOnRegion: base.region,
+        payload: revisePayload(base.opened, { title: args.title }),
+        // Only the title changes: links to pages renamed since are written as they are.
+        renames: false,
+      });
+      return {
+        spaceId: page.spaceId,
+        revisionId: answered(agent).revisionId as RevisionId,
+        renamed: true,
+      };
+    },
+    input,
+  );
+  const result = {
+    spaceId: done.spaceId,
+    pageId: args.pageId,
+    title: args.title,
+    revisionId: done.revisionId,
+    renamed: done.renamed,
+  };
+  out.result(result, () =>
+    out.line(
+      done.renamed
+        ? `Saved draft ${done.revisionId} of page ${args.pageId} with the new title; publish it with page publish to show readers`
+        : `The page ${args.pageId} has that title already; nothing changed`,
+    ),
+  );
+}
+
+/**
  * `page publish --revision --base-published`: publish exactly that draft
  * over exactly that publication. With `--permission-version`, only to the
  * readers the agent saw: the server refuses if who can read it changed.

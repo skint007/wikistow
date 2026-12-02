@@ -141,6 +141,9 @@ import {
   type ActionKind,
 } from '../../../../../../shell/availability';
 import { useArrivedMoved, useOldAddress } from '../../../../../../shell/old-address';
+import { PageRenameDialog } from '../../../../../../shell/page-rename';
+import { mayRename } from '../../../../../../shell/tree-menus';
+import { useEditorRename } from '../../../../../../page/use-editor-rename';
 import {
   pageChange,
   pageWriter,
@@ -477,6 +480,8 @@ function PageBody({
   const [panel, setPanel] = useState<OpenPanel>(null);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState<'move' | 'copy' | null>(null);
+  // The title Rename… opened with, while its dialog is open (#816).
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [unpublishing, setUnpublishing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [detaching, setDetaching] = useState(false);
@@ -656,6 +661,17 @@ function PageBody({
     await contentChanged(queryClient, ctx, page);
     return written;
   };
+  // A rename from a menu goes into the editor while the draft view shows it (#816).
+  useEditorRename({
+    ctx,
+    page,
+    editing: model.view === 'draft' && info.role !== 'reader',
+    editor,
+    heads: info.heads,
+    offline: availability.offline,
+    waiting,
+    editingToo: editingToo !== null,
+  });
   // A page opened without ?view=draft turns to its publication as soon as
   // it refetches; if the person moved on meanwhile (Edit, another page),
   // don't drag them back.
@@ -1205,6 +1221,19 @@ function PageBody({
                       </DropdownMenuItem>
                     </>
                   )}
+                  {mayRename(info) && (
+                    <DropdownMenuItem
+                      {...here.select('rename-page', () =>
+                        setRenaming(
+                          // The title now, as the editor or the sidebar shows it, never an older version's.
+                          (model.view === 'draft' && editor.current?.title()) ||
+                            listedTitle(tree, page.pageId, title),
+                        ),
+                      )}
+                    >
+                      Rename…
+                    </DropdownMenuItem>
+                  )}
                   {canEdit && (
                     <DropdownMenuItem {...here.select('move', () => setMoving('move'))}>
                       Move to…
@@ -1584,6 +1613,13 @@ function PageBody({
         moving={moving && { id: page.pageId, kind: 'page', name: title, action: moving }}
         onOpenChange={(open) => !open && setMoving(null)}
       />
+      <PageRenameDialog
+        page={page}
+        title={renaming ?? title}
+        info={info}
+        open={renaming !== null}
+        onOpenChange={(open) => !open && setRenaming(null)}
+      />
       <PublishDialog
         page={page}
         title={title}
@@ -1739,6 +1775,16 @@ function useKeptWhileOpen<T>(
     setKept({ value });
   if (!open && kept !== null) setKept(null);
   return open && kept ? kept.value : value;
+}
+
+/** The page's title as the sidebar lists it, or `shown` while the tree doesn't list it. */
+function listedTitle(
+  tree: { pages: readonly { id: string; title: string | null }[] } | undefined,
+  pageId: string,
+  shown: string,
+): string {
+  const listed = tree?.pages.find((p) => p.id === pageId);
+  return listed ? pageTitle(listed.title) : shown;
 }
 
 function Missing({ message }: { message: string }) {

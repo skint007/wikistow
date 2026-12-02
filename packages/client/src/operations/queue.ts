@@ -235,9 +235,10 @@ const QueuedPublishJson = z.strictObject({
   draft: z.strictObject({ version: z.number().int(), payload: Payload }).nullable(),
   sending: z.strictObject({ revisionId: RevisionId }).nullable(),
   /**
-   * For what was ticked while reading (#695): the publication it was ticked
-   * on, which it publishes over only if it is still the page's, so it never
-   * publishes a page unpublished, or published by someone, meanwhile.
+   * For what was ticked while reading (#695), or a page renamed from its
+   * menu (#816): the publication it was made on, which it publishes over
+   * only if it is still the page's, so it never publishes a page
+   * unpublished, or published by someone, meanwhile.
    */
   publishedOn: RevisionId.exactOptional(),
   /** What it ticked, for history to say as it does online (ADR 0008, #700). */
@@ -531,6 +532,13 @@ type DraftSave = {
    * left as it was when absent.
    */
   stopped?: boolean;
+  /**
+   * The payload is `basedOn`'s own, changed (a page renamed from its menu,
+   * #816): never moved onto a change of the page that landed meanwhile, whose
+   * text it doesn't hold. Sent on `basedOn`, a draft saved since meets the
+   * usual conflict.
+   */
+  asBased?: boolean;
 };
 
 /** What `OfflineQueue.publish` queues. */
@@ -718,10 +726,11 @@ export class OfflineQueue {
   }
 
   /**
-   * What was ticked while reading, saved as the page's draft on this device
-   * as `saveDraft` saves it, and with `publish`, its publish queued as
-   * `publish` queues it, both at once (#700), so another tab can't type
-   * between them and leave the ticks saved but never published.
+   * What was ticked while reading, or a page renamed from its menu (#816),
+   * saved as the page's draft on this device as `saveDraft` saves it, and
+   * with `publish`, its publish queued as `publish` queues it, both at once
+   * (#700), so another tab can't type between them and leave the change
+   * saved but never published.
    */
   async saveTicked(
     save: DraftSave,
@@ -768,6 +777,7 @@ export class OfflineQueue {
     linkChoices,
     live,
     stopped,
+    asBased = false,
   }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
     const picks = Object.fromEntries(linkChoices ?? []);
     const before = await this.#page(page.pageId);
@@ -782,8 +792,8 @@ export class OfflineQueue {
       before.basedOn !== basedOn;
     // The change the caller saw landed and went just now: this goes on top
     // of it, if the caller hadn't heard yet and is still on its base.
-    const went = before ? undefined : this.#landedOn.get(page.pageId);
-    this.#landedOn.delete(page.pageId);
+    const went = before || asBased ? undefined : this.#landedOn.get(page.pageId);
+    if (!asBased) this.#landedOn.delete(page.pageId);
     const landed =
       went?.base === basedOn && Date.now() - went.at < LANDING_MS ? went.landed : undefined;
     // The person put theirs on top of the base it stopped on (Merge…, Save mine on top): settled.
@@ -2234,7 +2244,7 @@ const PUBLISH_CHANGED: QueueFailure = {
 const TICKED_ON_CHANGED: QueueFailure = {
   kind: 'refused',
   message:
-    'It was published or unpublished meanwhile, so what you ticked went into the draft only. Look it over, then publish it from there.',
+    'It was published or unpublished meanwhile, so your change went into the draft only. Look it over, then publish it from there.',
 };
 const LINKED: QueueFailure = {
   kind: 'refused',

@@ -181,23 +181,33 @@ export async function changeVaultPassphrase({
   passphrase: string;
   kdf?: KdfParams;
 }): Promise<{ wrapper: VaultWrapper; version: number }> {
-  const { wrapper, version } = await api.call(vaultRoutes.getVault);
-  // Only over the vault this one is: after keys were replaced meanwhile, a
-  // passphrase wrap of this vault's key beside the new keyring would open
-  // nothing (section 4.6). The vault key opens it at once, with no Argon2id.
-  if (!sameVault(wrapper, vault)) {
-    throw new ApiError(409, 'stale-vault-version', 'Your vault changed on another device');
+  // The vault key as it is now, before anything waits: a lock meanwhile
+  // zeroes the open vault's, and a wrap of zeroes would replace the
+  // passphrase with one that opens nothing. A worker reads its input only
+  // once it has started.
+  const vaultKey = vault.vaultKey.slice();
+  const held = { ...vault, vaultKey };
+  try {
+    const { wrapper, version } = await api.call(vaultRoutes.getVault);
+    // Only over the vault this one is: after keys were replaced meanwhile, a
+    // passphrase wrap of this vault's key beside the new keyring would open
+    // nothing (section 4.6). The vault key opens it at once, with no Argon2id.
+    if (!sameVault(wrapper, held)) {
+      throw new ApiError(409, 'stale-vault-version', 'Your vault changed on another device');
+    }
+    const next = await crypto.changePassphrase({
+      vault: held,
+      wrapper,
+      passphrase,
+      ...(kdf ? { kdf } : {}),
+    });
+    const replaced = await api.call(vaultRoutes.replaceVault, {
+      body: { wrapper: next, expectedVersion: version },
+    });
+    return { wrapper: next, version: replaced.version };
+  } finally {
+    vaultKey.fill(0);
   }
-  const next = await crypto.changePassphrase({
-    vault,
-    wrapper,
-    passphrase,
-    ...(kdf ? { kdf } : {}),
-  });
-  const replaced = await api.call(vaultRoutes.replaceVault, {
-    body: { wrapper: next, expectedVersion: version },
-  });
-  return { wrapper: next, version: replaced.version };
 }
 
 // Whether `wrapper` holds the same vault as `vault`: its keyring opens under

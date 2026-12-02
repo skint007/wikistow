@@ -29,6 +29,7 @@ export const getVault = {
 /**
  * Replace the passphrase wrapper after a passphrase change or recovery. Needs
  * a recent sign-in; the format, keyring and recovery wrapper can't change.
+ * Every other session of the account ends with it, as after a password change.
  */
 export const replaceVault = {
   method: 'PUT',
