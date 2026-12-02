@@ -290,12 +290,17 @@ export function insertTable(columns: number, rows: number): Command {
     if (dispatch) {
       const tr = state.tr.replaceSelectionWith(made);
       // The table just put in, which the selection is now just after, or in its last cell.
+      // By the node itself, as one just like it may sit beside it.
       let start: number | null = null;
-      tr.doc.nodesBetween(0, tr.selection.from, (node, pos) => {
+      let alike: number | null = null;
+      tr.doc.descendants((node, pos) => {
+        if (start !== null) return false;
         if (node.type !== table) return !node.isTextblock;
-        if (node === made || node.eq(made)) start = pos;
+        if (node === made) start = pos;
+        else if (node.eq(made) && pos < tr.selection.from) alike = pos;
         return false;
       });
+      start ??= alike;
       if (start !== null) tr.setSelection(TextSelection.near(tr.doc.resolve(start + 3)));
       dispatch(tr.scrollIntoView());
     }

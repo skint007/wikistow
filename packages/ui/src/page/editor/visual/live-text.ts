@@ -77,11 +77,14 @@ export function ownChanges(before: string, after: string): TextChange[] {
 }
 
 /**
- * `change`, if it only puts in whole lines but starts partway through one,
- * as a diff puts a table's new row after the `| ` the next row starts
+ * `change`, if it only puts in a table's whole rows but starts partway
+ * through one, as a diff puts a new row after the `| ` the next row starts
  * with, moved to that line's start: the same text, but someone else's
  * typing at the start of the next line stays there, not in the new line.
  */
+// A line of a GFM table, as the visual editor writes one.
+const isTableRow = (line: string) => /^[ \t]*\|.*\|[ \t]*\r?$/.test(line);
+
 function fromLineStart(before: string, change: TextChange): TextChange {
   const { from, remove, insert } = change;
   // A line broken where it's typed, as a paste starting with one, stays as typed.
@@ -97,7 +100,9 @@ function fromLineStart(before: string, change: TextChange): TextChange {
   const at = from - back;
   if (back === 0 || (at > 0 && before[at - 1] !== '\n') || splits(before, at)) return change;
   const moved = before.slice(at, from) + insert.slice(0, insert.length - back);
-  return moved.endsWith('\n') ? { from: at, remove: 0, insert: moved } : change;
+  // Only a table's rows: elsewhere, as for a paste, the diff's place is as good.
+  const rows = moved.endsWith('\n') && moved.split('\n').slice(0, -1).every(isTableRow);
+  return rows ? { from: at, remove: 0, insert: moved } : change;
 }
 
 function changesOf(before: string, after: string): TextChange[] {

@@ -102,6 +102,14 @@ describe('its own edits', () => {
     expect(applyTo(body, carried)).toBe('```text\na!bc\nabc def\n```\n');
   });
 
+  it('leaves a paste of lines where the diff puts it, outside tables', () => {
+    const before = 'foo bar\n';
+    const after = 'foobaz\n\nfoo bar\n';
+    const body = 'fXoo bar\n';
+    const carried = Mapping.between(before, body).carry(ownChanges(before, after));
+    expect(applyTo(body, carried)).toBe('fXoobaz\n\nfoo bar\n');
+  });
+
   it('keeps its changes in order, moving none of them before another', () => {
     for (const [before, after] of [
       [

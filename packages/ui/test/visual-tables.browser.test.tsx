@@ -261,6 +261,16 @@ describe('Insert table', () => {
     expect(tableInsertable(viewOf(m.dom).state)).toBe(false);
   });
 
+  it('puts the cursor in the new table, not one just like it under it', async () => {
+    const m = await mount('Before.\n\n|   |\n| - |\n|   |\n');
+    caretAt(m, 'Before.', 7);
+    expect(run(m, insertTable(1, 1))).toBe(true);
+    await userEvent.keyboard('Name');
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('Before.\n\n| Name |\n| ---- |\n|      |\n\n|   |\n| - |\n|   |\n');
+  });
+
   it('splits the paragraph the cursor is in, and goes nowhere in code', async () => {
     const m = await mount('Some text.\n\n```\ncode\n```\n');
     caretAt(m, ' text');
