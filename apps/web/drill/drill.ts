@@ -189,7 +189,7 @@ export async function mailedLink(to: string, subject: RegExp, since: Date): Prom
 export async function signInAs(page: Page, person: Person): Promise<{ withCode: boolean }> {
   await page.goto('/sign-in');
   await page.getByLabel('Email').fill(person.email);
-  await page.getByLabel('Password').fill(person.password);
+  await page.getByLabel('Password', { exact: true }).fill(person.password);
   const code = page.getByLabel('Code', { exact: true });
   const tooMany = page.getByRole('alert').filter({ hasText: 'Too many attempts' });
   const submit = async () => {

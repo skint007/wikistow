@@ -9,6 +9,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### Features
 
 - On Windows, install the desktop app with `winget install WikiStow.WikiStow`, and update it with `winget upgrade`.
+- Password and passphrase fields have an eye button that shows what you typed, so a long passphrase can be checked before you send it. Ctrl+Shift+Space in the field does the same. It hides again when the form is sent.
 
 #### Fixes
 
@@ -19,6 +20,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### App
 
 - The open page loads its info again when its space's tree lists it with other heads or permissions, or no longer lists it, after a flush of the person's own ticks settles (`useOpenPageFollows`). A load that fails shows nothing unless the page is gone or no longer theirs, which says so as opening it would, and is tried again after a pause. The latest publication's view stays mounted as newer versions replace it, with what's selected kept, comments and ticks name the version on screen while a newer one opens, Publish to another space copies the version it opened on, and Unpublish names the one on screen. A newer version that fails to open leaves the one before showing, and is tried again, as is a tree that fails to load. The draft view follows the heads only, keeping a load only while the person can still edit, so access taken away, a page moved to the trash or a server error doesn't close an editor with unsaved text; a draft opened only because the page has no publication yet doesn't follow, as its first publication would turn it to the reading view. (#820)
+- Every password and passphrase field, from sign-in and vault unlock to Replace my keys and the admin page's secrets, has a button at its end to show and hide the text. Each field starts hidden, shows on its own, and keeps its `autocomplete` while shown. (#819)
 
 #### Releases and packaging
 
