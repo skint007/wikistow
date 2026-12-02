@@ -4,6 +4,55 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.36.0 - 2026-12-02
+
+### Highlights
+
+#### Features
+
+- On Windows, install the desktop app with `winget install WikiStow.WikiStow`, and update it with `winget upgrade`.
+- Change your vault passphrase in Settings → Vault and keys → Passphrase. Your keys and recovery key stay the same, and your other devices are signed out.
+- Password and passphrase fields have an eye button that shows what you typed, so a long passphrase can be checked before you send it. Ctrl+Shift+Space in the field does the same. It hides again when the form is sent.
+- Rename a page with **Rename…** in its menu, in the sidebar or on the page, as you rename a folder. It publishes the page so readers see the new title, unless its draft has changes nobody has published, it isn’t published yet, or it has a public link: then the new title goes into the draft, and the dialog says so first. Links to the page keep leading to it, and it works offline too.
+- Make and reshape tables in the visual editor. **Insert table** in the toolbar asks for a size on a grid. While the cursor is in a table, a bar over it adds, moves and deletes rows and columns, aligns a column left, centre or right, and deletes the table. Tab moves to the next cell, and Tab in the last cell adds a row.
+
+#### Fixes
+
+- A page someone else changes, such as a shopping list they tick, now shows the change within a few seconds for everyone who has it open, without leaving the page. You stay where you were reading, and what you ticked yourself stays ticked. With the draft open, you're told someone else saved a newer version.
+
+#### Maintenance
+
+- The desktop app runs on Electron 44.12.0.
+
+### Changes
+
+#### App
+
+- The open page loads its info again when its space's tree lists it with other heads or permissions, or no longer lists it, after a flush of the person's own ticks settles (`useOpenPageFollows`). A load that fails shows nothing unless the page is gone or no longer theirs, which says so as opening it would, and is tried again after a pause. The latest publication's view stays mounted as newer versions replace it, with what's selected and the place being read kept (`page/keep-selection.ts`), comments and ticks name the version on screen while a newer one opens, Publish to another space and Unpublish act on the version on screen when they opened, or one the person's own ticks published from it. A newer version that fails to open leaves the one before showing, and is tried again, as is a tree that fails to load. The draft view follows the heads only, keeping a load only while the person can still edit, so access taken away, a page moved to the trash or a server error doesn't close an editor with unsaved text; a draft opened only because the page has no publication yet doesn't follow, as its first publication would turn it to the reading view. (#824)
+- Settings → Vault and keys → Passphrase changes the vault passphrase after a recent sign-in, with the same checks as vault setup. It keeps the keys and the recovery key, turns off a remembered unlock in this browser, and says so. A vault changed meanwhile on another device gets a clear message and changes nothing. (#823)
+- Every password and passphrase field, from sign-in and vault unlock to Replace my keys and the admin page's secrets, has a button at its end to show and hide the text. Each field starts hidden, shows on its own, and keeps its `autocomplete` while shown. (#821)
+- **Rename…** in a page’s sidebar menu and its **Page actions** menu, for editors who can publish it: a draft with the new title alone, published where nothing else would go out with it. In the draft view it changes the title in the editor, the live session’s too; offline it waits on the device as a draft and its publish. (#822)
+- The visual editor makes and reshapes tables. **Insert table**, after the attachment control, opens a grid of up to 8 columns by 8 rows; pointing at a cell or moving with the arrow keys shows the size, and a click, Enter or Space puts the table in at the cursor, with a header row above those rows and the cursor in its first cell. It isn't offered in a table, in code or over a block selected whole. While the cursor is in a table and the editor has the focus, a small bar over the table (`role="toolbar"`, "Table") has a **Row** menu (insert above or below, move up or down, delete), a **Column** menu (insert left or right, move left or right, delete), **Align** (left, centre, right or none, for every column the selection is in) and **Delete table**. What can't apply is greyed out: nothing goes above, in place of or away from the header row, and the last row under it and the last column stay. Ctrl+F9 (Cmd+F9 on a Mac) in a table moves to its bar, Escape goes back, and each change puts the focus back in the text. Tab and Shift+Tab move between cells, and Tab in the last cell adds a row and goes to it. Each change is written as a GFM pipe table the write-time guard takes, and a table nobody changed is written as it was. In a live session, one person's change to a table and another's typing in it both go in, and a bar menu open as someone else changes its table closes, so it never acts on a row or column it wasn't opened on; two people changing the same table's rows or columns at once, or one doing so as another types in it, can mix its Markdown, as two people editing one line of the source can. (#826)
+
+#### CLI
+
+- `page rename PAGE_ID --title TITLE` saves a draft with a page’s new title and nothing else changed, with `--json` and `--idempotency-key`; `page publish` then shows it to readers. (#822)
+
+#### Server
+
+- `PUT /api/vault`, a passphrase change, ends the account's other sessions in the same transaction, as a password change does, and marks the account so a desktop sign-in approved before it is refused. Recovery's new passphrase goes through it too. (#823)
+
+#### Releases and packaging
+
+- Electron 44.12.0, from 44.11.6.
+- Each stable release sends the Windows installers to winget as `WikiStow.WikiStow`: `.github/workflows/winget.yml` fills in the manifests in `apps/desktop/packaging/winget` and opens the pull request on `microsoft/winget-pkgs` from a fork, with the `winget` environment's token. Without it, it warns and sends nothing. The installer now ignores `/D`, which `winget install --location` passes, since each install deletes every top-level file of its folder. (#808)
+
+#### Development
+
+- Vite+ 1.5.1, from 1.3.0, which fixes advisories GHSA-5qr3-w62x-jmwx and GHSA-p79r-mf8q-r78h about the package manager `vp` downloads and the registry version it reads. The plugin SDK's `vite-plus` peer now asks for 1.5.1 too, so the lockfile no longer keeps 1.3.0 for `oxlint` and `oxfmt`. (#811, #815)
+- cross-spawn 7.1.2 and node-forge 1.4.4 in the lockfile, for Dependabot alerts 102 and 103. Both come only from development tools: the MCP client the CLI's tests use, and `web-ext`. (#827)
+- The README and the guides it links (desktop, operations, releasing, the clipper's, the plugin SDK's and the test instance's) are rewritten to be easier to scan. (#810, #814)
+
 ## 0.36.0-beta.1 - 2026-12-02
 
 ### Highlights
