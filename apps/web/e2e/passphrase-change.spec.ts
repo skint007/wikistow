@@ -158,3 +158,34 @@ test('a passphrase changed on another device meanwhile signs this one out, and i
     page.getByText('You were signed out, so your passphrase didn’t change here.'),
   ).toBeVisible({ timeout: 30_000 });
 });
+
+test('with no answer to the change, it says it can’t tell, and stops remembering the unlock', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await page.goto('/settings/vault');
+  const remember = page.getByRole('switch', { name: 'Remember unlock' });
+  await remember.click();
+  await expect(remember).toBeChecked();
+  // The change lands, but its answer never comes back.
+  await page.route('**/api/vault', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await route.fetch();
+    await route.abort('failed');
+  });
+  await openForm(page);
+  await choosePassphrase(page, NEW_PASSPHRASE);
+  await page.getByRole('button', { name: 'Change passphrase', exact: true }).click();
+  await expect(
+    page.getByText(
+      'The server didn’t answer, so WikiStow can’t tell whether your passphrase changed.',
+    ),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('This browser no longer remembers your unlock.')).toBeVisible();
+  await expect(remember).not.toBeChecked();
+  await page.unroute('**/api/vault');
+  await lockAndUnlock(page, NEW_PASSPHRASE);
+  await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
+});

@@ -1,5 +1,5 @@
 import { changeVaultPassphrase, type ClientContext, type UnlockedVault } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
+import { ApiError, noAnswer } from '@wikistow/client/api';
 import { useEffect, useRef, useState } from 'react';
 import { submitData } from '@/components/form/submit';
 import { FormMessage } from '@/components/layout/auth-card';
@@ -146,7 +146,21 @@ function PassphraseForm() {
         vault: unlocked,
         passphrase: passphrase.value,
       }),
-    );
+    ).catch(async (caught: unknown) => {
+      // The server may have changed it and lost only its answer: a copy
+      // remembered here would no longer open, so it goes as after a change.
+      if (!noAnswer(caught)) throw caught;
+      const forgot =
+        !desktop &&
+        remembered &&
+        (await forgetInBrowser().then(
+          () => true,
+          () => false,
+        ));
+      throw new Refused(
+        `The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Lock your vault and unlock it: if the new one opens it, it changed.${forgot ? ' This browser no longer remembers your unlock.' : ''}`,
+      );
+    });
     // From here the passphrase is changed, whatever this device manages next.
     // A session opened offline compares the vault's version once the server
     // answers: this change is this device's own.
