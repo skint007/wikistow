@@ -97,7 +97,8 @@ function RenameForm({
   const offline = useOffline();
   const { data: links } = useQuery(publicLinksQuery(ctx, page.spaceId));
   const linked = links ? links.some((link) => link.pageId === page.pageId) : null;
-  const said = draftOnly(heads, linked);
+  // As far as the editor of the page's draft view in this tab knows too, if one is open.
+  const said = draftOnly(heads, linked) ?? editorRename(page.pageId)?.plan() ?? null;
   const [error, setError] = useState<string | null>(null);
   const [told, setTold] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -190,8 +191,14 @@ async function rename(
   known: { heads: RenameHeads; linked: boolean | null },
 ): Promise<Renamed> {
   const inEditor = editorRename(page.pageId);
-  if (inEditor) return inEditor(title);
-  if (!connection.get().online) return renameOnDevice(ctx, queryClient, page, title, known);
+  if (inEditor) return inEditor.rename(title);
+  // In turn with the page's changes made while reading, which may go to this device too.
+  const onDevice = () =>
+    inTurn(page.pageId, () => renameOnDevice(ctx, queryClient, page, title, known));
+  if (!connection.get().online) return onDevice();
+  // A change of the page waiting here since the menu opened goes first, never under this.
+  const queue = ctx.keptContent?.queue;
+  if (queue && (await queue.waiting(page.pageId)).length > 0) throw new Error(SENDS_FIRST);
   let wrote = false;
   let renamed: Renamed;
   try {
@@ -203,7 +210,7 @@ async function rename(
     );
   } catch (error) {
     if (!noAnswer(error) || wrote) throw error;
-    return renameOnDevice(ctx, queryClient, page, title, known);
+    return onDevice();
   }
   if (renamed.outcome !== 'unchanged') await contentChanged(queryClient, ctx, page);
   return renamed;
@@ -285,7 +292,11 @@ async function renameOnDevice(
   const head = RevisionId.parse(heads.draftHead);
   const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
   const based = revisePayload(draft.opened, {});
-  if (based.title === title) return { outcome: 'unchanged' };
+  if (based.title === title) {
+    return heads.draftChanges
+      ? { outcome: 'in-draft', why: 'title-unpublished' }
+      : { outcome: 'unchanged' };
+  }
   const why = draftOnly(heads, linked);
   const { publishedHead } = heads;
   await queue.saveTicked(

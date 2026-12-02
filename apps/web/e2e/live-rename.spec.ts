@@ -36,11 +36,11 @@ test('a rename in a live session reaches everyone in it, and publishes once alon
     await owner.getByRole('button', { name: 'Page actions' }).click();
     await owner.getByRole('menuitem', { name: 'Rename…' }).click();
     const dialog = owner.getByRole('dialog', { name: 'Rename “Planting plan”' });
+    // Said before Save, as the editor knows who else is there.
+    await expect(dialog).toContainText('Others are editing this page with you');
     await dialog.getByLabel('Title').fill('Garden plan');
     await dialog.getByRole('button', { name: 'Save' }).click();
-    const told = owner.getByRole('dialog', { name: 'Page renamed' });
-    await expect(told.getByRole('status')).toContainText('Others are editing this page with you');
-    await told.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
     await expect(owner.locator('#page-title')).toHaveValue('Garden plan');
     await expect(editor.locator('#page-title')).toHaveValue('Garden plan');
     await expect(saveStatus(owner)).toHaveText('All changes saved', { timeout: 30_000 });

@@ -1,9 +1,10 @@
-import type { PageId } from '@wikistow/client';
+import { newPayload, type PageId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   draftOnly,
   editorRename,
+  onlyTitleDiffers,
   renamedNote,
   renamePage,
   RENAME_TRIES,
@@ -191,8 +192,21 @@ describe('renaming a page online', () => {
     expect(page.saved).toEqual([]);
   });
 
+  it('says the title isn’t published where a draft has it but the publication may not', async () => {
+    // As a rename whose publish got no answer leaves the page: its save landed.
+    const { page, operations } = fakePage({
+      title: 'Stews',
+      heads: { ...PUBLISHED, draftChanges: true },
+    });
+    const renamed = await renamePage(operations, 'Stews');
+    expect(renamed).toEqual({ outcome: 'in-draft', why: 'title-unpublished' });
+    expect(page.saved).toEqual([]);
+    expect(renamedNote(renamed, null)).toMatch(/isn’t published/);
+  });
+
   it('says so where it did otherwise than the dialog said', () => {
     expect(renamedNote({ outcome: 'published' }, null)).toBeNull();
+    expect(renamedNote({ outcome: 'published' }, 'draft-changes')).toMatch(/published the page/);
     expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-changes')).toBeNull();
     expect(renamedNote({ outcome: 'in-draft', why: 'changed-meanwhile' }, null)).toMatch(
       /changed the page meanwhile/,
@@ -208,11 +222,29 @@ describe('renaming a page online', () => {
   });
 });
 
+describe('what a rename may publish', () => {
+  const draft = newPayload({ title: 'Soup', markdown: 'Leeks and potatoes.' });
+  it('passes a draft that differs only by its title, or what is kept beside the text', () => {
+    expect(onlyTitleDiffers(draft, { ...draft, title: 'Stews' })).toBe(true);
+    const live = { ...draft, extensions: { 'wikistow.live': { revision: 'r1' } } };
+    expect(onlyTitleDiffers(draft, { ...live, title: 'Stews' })).toBe(true);
+  });
+
+  it('refuses one with other text, or another file', () => {
+    expect(onlyTitleDiffers(draft, { ...draft, title: 'Stews', markdown: 'Leeks.' })).toBe(false);
+    const file = { id: 'a1', name: 'leek.png' } as unknown as (typeof draft.attachments)[number];
+    expect(onlyTitleDiffers(draft, { ...draft, title: 'Stews', attachments: [file] })).toBe(false);
+    expect(onlyTitleDiffers(draft, { ...draft, extensions: { 'example.plugin': { v: 1 } } })).toBe(
+      false,
+    );
+  });
+});
+
 describe('a draft view renaming in its editor', () => {
   it('takes renames of its page until it goes, and never another view’s', async () => {
     const pageId = 'page-1' as PageId;
-    const first = async () => ({ outcome: 'published' as const });
-    const second = async () => ({ outcome: 'unchanged' as const });
+    const first = { rename: async () => ({ outcome: 'published' as const }), plan: () => null };
+    const second = { rename: async () => ({ outcome: 'unchanged' as const }), plan: () => null };
     const stopFirst = renamingInEditor(pageId, first);
     expect(editorRename(pageId)).toBe(first);
     const stopSecond = renamingInEditor(pageId, second);

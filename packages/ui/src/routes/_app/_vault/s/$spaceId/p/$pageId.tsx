@@ -623,7 +623,6 @@ function PageBody({
     offline: availability.offline,
     waiting,
     editingToo: editingToo !== null,
-    publishLive: publishDraft,
   });
   // A page opened without ?view=draft turns to its publication as soon as
   // it refetches; if the person moved on meanwhile (Edit, another page),

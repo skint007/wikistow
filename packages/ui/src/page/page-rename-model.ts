@@ -1,4 +1,10 @@
-import type { PageId } from '@wikistow/client';
+import {
+  withoutChange,
+  withoutLinkTable,
+  withoutLiveState,
+  type PageId,
+  type PagePayload,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import type { PageHeads } from './view-model';
 
@@ -29,9 +35,20 @@ export function draftOnly(heads: RenameHeads, publicLink: boolean | null): Draft
   return null;
 }
 
+/**
+ * Why a rename in the draft view's editor goes into the draft only, beyond
+ * `DraftOnly`: the person's own changes, unsaved or waiting on this device,
+ * or others in the page's live session, whose changes a publish would take.
+ */
+export type InEditor = 'own-changes' | 'others-editing';
+
 /** What the rename dialog says will happen, before Save. */
-export function renameNote(why: DraftOnly | null): string {
+export function renameNote(why: DraftOnly | InEditor | null): string {
   switch (why) {
+    case 'own-changes':
+      return 'Your draft has changes nobody has published yet, so the new title goes into the draft. Publish the draft to show it to readers.';
+    case 'others-editing':
+      return 'Others are editing this page with you, so the new title goes into the draft: publishing now would publish their changes too.';
     case null:
       return 'Renaming publishes the page, so its readers see the new title.';
     case 'draft-changes':
@@ -64,20 +81,17 @@ export type RenameOperations = {
 };
 
 /**
- * Why a rename in the draft view's editor went into the draft only, beyond
- * `DraftOnly`: the person's own changes, unsaved or waiting on this device,
- * or others in the page's live session, whose changes a publish would take.
- */
-export type InEditor = 'own-changes' | 'others-editing';
-
-/**
  * How a rename went: `published`, saved `in-draft` only (`why` says
  * why), or `unchanged`, the draft titled so already. On this device
  * (`waiting`), its publish waits with it, unless it is in the draft only.
  */
 export type Renamed =
   | { outcome: 'published' | 'unchanged' }
-  | { outcome: 'in-draft'; why: DraftOnly | InEditor | 'changed-meanwhile' }
+  | {
+      outcome: 'in-draft';
+      /** `title-unpublished`: the draft had that title already, but not the publication. */
+      why: DraftOnly | InEditor | 'changed-meanwhile' | 'title-unpublished';
+    }
   | { outcome: 'waiting'; why: DraftOnly | InEditor | null };
 
 /** How many times a rename starts again when someone saved the draft meanwhile. */
@@ -98,7 +112,12 @@ export async function renamePage(operations: RenameOperations, title: string): P
   for (let tries = 1; ; tries++) {
     const heads = await operations.heads();
     if (heads.draftHead === null) throw new Error('This page has no draft to rename.');
-    if ((await operations.openDraft(heads.draftHead)) === title) return { outcome: 'unchanged' };
+    // Titled so already, as a rename whose publish failed leaves it, isn't known to be published.
+    if ((await operations.openDraft(heads.draftHead)) === title) {
+      return heads.draftChanges
+        ? { outcome: 'in-draft', why: 'title-unpublished' }
+        : { outcome: 'unchanged' };
+    }
     let saved: string;
     try {
       saved = await operations.saveDraft(heads.draftHead, title);
@@ -121,11 +140,18 @@ export async function renamePage(operations: RenameOperations, title: string): P
 }
 
 /** What a rename that didn't do what the dialog said says instead, or null. */
-export function renamedNote(renamed: Renamed, said: DraftOnly | null): string | null {
+export function renamedNote(renamed: Renamed, said: DraftOnly | InEditor | null): string | null {
+  if (renamed.outcome === 'published') {
+    return said === null
+      ? null
+      : 'Nothing else in the draft was waiting to be published by then, so the rename published the page.';
+  }
   if (renamed.outcome !== 'in-draft' && renamed.outcome !== 'waiting') return null;
   const { why } = renamed;
   if (why === null || why === said) return null;
   switch (why) {
+    case 'title-unpublished':
+      return 'The draft has this title already, but it isn’t published. Publish the draft to show it to readers.';
     case 'own-changes':
       return 'Your draft has changes nobody has published yet, so the new title went into the draft only. Publish the draft to show it to readers.';
     case 'others-editing':
@@ -141,12 +167,32 @@ export function renamedNote(renamed: Renamed, said: DraftOnly | null): string | 
 }
 
 /**
+ * Whether `after` holds what `before` held but for its title: what the
+ * person and the app keep beside the text (`wikistow.live`,
+ * `wikistow.change`, the link table) aside, and files as a set. A rename
+ * publishes only a draft that passes, so nothing else goes out with it.
+ */
+export function onlyTitleDiffers(before: PagePayload, after: PagePayload): boolean {
+  const plain = (payload: PagePayload) => {
+    const kept = withoutLinkTable(withoutLiveState(withoutChange(payload)));
+    const attachments = [...kept.attachments].sort((a, b) => (a.id < b.id ? -1 : 1));
+    return JSON.stringify({ ...kept, title: '', attachments });
+  };
+  return plain(before) === plain(after);
+}
+
+/**
  * Renaming a page whose draft is open in the draft view of this tab: the
  * view renames it in its editor, as its title field would, so the editor
  * never meets the rename as someone else's save, and a live session takes
- * it as this person's change (the session's `title` text).
+ * it as this person's change (the session's `title` text). `plan` says
+ * beforehand why it would go into the draft only, as far as the editor
+ * knows, for the dialog to say.
  */
-export type EditorRename = (title: string) => Promise<Renamed>;
+export type EditorRename = {
+  rename: (title: string) => Promise<Renamed>;
+  plan: () => InEditor | null;
+};
 
 const inEditors = new Map<PageId, EditorRename>();
 
