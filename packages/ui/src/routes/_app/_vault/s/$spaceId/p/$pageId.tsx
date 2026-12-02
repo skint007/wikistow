@@ -1158,7 +1158,9 @@ function PageBody({
                     <DropdownMenuItem
                       {...here.select('rename-page', () =>
                         setRenaming(
-                          model.view === 'draft' ? editor.current?.title() || title : title,
+                          // The title now, as the editor or the sidebar shows it, never an older version's.
+                          (model.view === 'draft' && editor.current?.title()) ||
+                            listedTitle(tree, page.pageId, title),
                         ),
                       )}
                     >
@@ -1688,6 +1690,16 @@ function Pills({
       {children}
     </div>
   );
+}
+
+/** The page's title as the sidebar lists it, or `shown` while the tree doesn't list it. */
+function listedTitle(
+  tree: { pages: readonly { id: string; title: string | null }[] } | undefined,
+  pageId: string,
+  shown: string,
+): string {
+  const listed = tree?.pages.find((p) => p.id === pageId);
+  return listed ? pageTitle(listed.title) : shown;
 }
 
 function Missing({ message }: { message: string }) {
