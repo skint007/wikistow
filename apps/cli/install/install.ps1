@@ -49,14 +49,13 @@
     $staged = "$dir\.wikistow-$id.new.exe"
     Move-Item "$tmp\$name" $staged
     # Windows won't replace a program while it runs, such as an MCP server,
-    # but lets it be renamed: the running copy moves aside, and goes once it
-    # has stopped, here or at the CLI's next update (apps/cli/src/update.ts).
+    # but lets it be renamed: the old copy moves aside, and goes at once, or
+    # once it has stopped, here or at the CLI's next update (update.ts).
     Get-ChildItem -Force $dir -Filter '.wikistow-*.old.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
     try {
-      try {
-        Move-Item -Force $staged "$dir\wikistow.exe"
-      } catch {
-        if (-not (Test-Path "$dir\wikistow.exe")) { throw }
+      # Never Move-Item -Force over it: that deletes it first, and a move
+      # that then fails would leave none.
+      if (Test-Path "$dir\wikistow.exe") {
         $aside = ".wikistow-$id.old.exe"
         Rename-Item "$dir\wikistow.exe" $aside
         try {
@@ -66,6 +65,8 @@
           throw
         }
         Remove-Item -Force "$dir\$aside" -ErrorAction SilentlyContinue
+      } else {
+        Move-Item $staged "$dir\wikistow.exe"
       }
     } finally {
       Remove-Item -Force $staged -ErrorAction SilentlyContinue

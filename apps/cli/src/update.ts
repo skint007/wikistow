@@ -15,6 +15,7 @@ import { channelOf, newer, newestFor } from '@wikistow/contracts/versions';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   closeSync,
   lstatSync,
   openSync,
@@ -24,7 +25,7 @@ import {
   rmSync,
   statSync,
   utimesSync,
-  writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -190,7 +191,8 @@ async function download(
   url: string,
   ms: number,
   max: number,
-): Promise<Uint8Array> {
+  take: (chunk: Uint8Array) => void,
+): Promise<void> {
   let response: Response;
   try {
     response = await deps.fetch(url, {
@@ -203,7 +205,6 @@ async function download(
   if (!response.ok || !response.body) {
     throw new CliError('failed', `Downloading ${url} answered ${response.status}`);
   }
-  const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = response.body.getReader();
   try {
@@ -215,19 +216,12 @@ async function download(
         await reader.cancel();
         throw new CliError('failed', `${url} is over ${max} bytes`);
       }
-      chunks.push(value);
+      take(value);
     }
   } catch (cause) {
     if (cause instanceof CliError) throw cause;
     throw new CliError('failed', `Couldn't download ${url}`, { cause });
   }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.length;
-  }
-  return all;
 }
 
 /** The newest release on this copy's channel, as `0.4.0`, or null if GitHub lists none. */
@@ -331,19 +325,32 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
       return { updated: false, version: deps.installed, newest: version };
     }
     const release = `${DOWNLOAD}v${version}/`;
-    const sums = await download(deps, `${release}SHA256SUMS`, LIST_MS, MAX_SUMS_BYTES);
-    const want = checksumOf(new TextDecoder().decode(sums), name);
+    let sums = '';
+    const text = new TextDecoder();
+    await download(deps, `${release}SHA256SUMS`, LIST_MS, MAX_SUMS_BYTES, (chunk) => {
+      sums += text.decode(chunk, { stream: true });
+    });
+    const want = checksumOf(sums + text.decode(), name);
     if (!want)
       throw new CliError('failed', `The ${version} release's SHA256SUMS has no line for ${name}`);
-    const binary = await download(deps, `${release}${name}`, BINARY_MS, MAX_BINARY_BYTES);
-    const got = createHash('sha256').update(binary).digest('hex');
-    if (got !== want) {
+    // Written as it arrives, so the update never holds the whole binary in memory.
+    const hash = createHash('sha256');
+    const fd = openSync(next, 'wx', 0o755);
+    try {
+      await download(deps, `${release}${name}`, BINARY_MS, MAX_BINARY_BYTES, (chunk) => {
+        hash.update(chunk);
+        for (let at = 0; at < chunk.length;) at += writeSync(fd, chunk, at);
+      });
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(next, 0o755);
+    if (hash.digest('hex') !== want) {
       throw new CliError(
         'failed',
         `${name} from ${version} doesn't match its checksum in SHA256SUMS`,
       );
     }
-    writeFileSync(next, binary, { mode: 0o755, flag: 'wx' });
     let said: string;
     try {
       said = (await deps.versionOf(next)).trim();

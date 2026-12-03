@@ -184,7 +184,7 @@ describe('selfUpdate', () => {
       `https://github.com/skint007/wikistow/releases/download/v0.37.0/${NAME}`,
     ]);
     expect(d.ran).toHaveLength(1);
-    expect(d.ran[0]).toMatch(/\/\.wikistow-[0-9a-f]{16}\.new$/);
+    expect(d.ran[0]).toMatch(/[\\/]\.wikistow-[0-9a-f]{16}\.new$/);
     expect(leftovers(dir)).toEqual([]);
   });
 
@@ -329,7 +329,7 @@ describe('selfUpdate', () => {
     writeFileSync(aside, 'older binary');
     const d = deps(binary, fetch, { platform: 'win32' });
     expect((await selfUpdate(d)).updated).toBe(true);
-    expect(d.ran[0]).toMatch(/\/\.wikistow-[0-9a-f]{16}\.new\.exe$/);
+    expect(d.ran[0]).toMatch(/[\\/]\.wikistow-[0-9a-f]{16}\.new\.exe$/);
     expect(readFileSync(binary, 'utf8')).toBe('new binary');
     expect(leftovers(dir)).toEqual([]);
   });
