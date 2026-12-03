@@ -6,6 +6,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ### Changes
 
+#### CLI
+
+- The CLI updates itself when `install.sh` or `install.ps1` installed it. About once a day a command starts an update in the background: it takes the newest release on its channel, checks it against `SHA256SUMS` and runs it before putting it in place, and the command neither waits for it nor prints anything about it. `wikistow update` updates at once. Copies from the AUR or run on Node.js don't update themselves. Set `WIKISTOW_NO_AUTO_UPDATE` to turn it off; it never runs in CI. On Windows, `install.ps1` and the updates now replace a `wikistow.exe` that is running, such as an MCP server. (#833)
+
 #### Releases and packaging
 
 - The project has a landing page at `https://skint007.github.io/wikistow/`, from `landing/`, published on GitHub Pages beside the apt and dnf repositories. A change to the page on `main` publishes without a release: `packages.yml`, given no version, keeps the repositories as served (`scripts/published-repos.sh`), signs nothing, and adds the page (`scripts/landing-page.sh`). Every run now stops unless its version is still the newest stable release, so a run for an older release no longer puts it back on the site. (#832)

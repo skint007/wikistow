@@ -9,12 +9,17 @@ import type { CommandName } from './cli.ts';
 import { WINDOWS } from './files.ts';
 import { PROGRAM } from './program.ts';
 import { SYSTEM_STORE } from './secret-store.ts';
+import { MARKER, OFF } from './update.ts';
 
 export const VERSION = packageJson.version;
 
 /** The CLI's directory (`configDir`), as a person would type it. */
 const DIR = WINDOWS ? `%APPDATA%\\${PROGRAM}` : `~/.config/${PROGRAM}`;
 const SEP = WINDOWS ? '\\' : '/';
+/** The file that turns updates on, where the install scripts put it. */
+const UPDATES = WINDOWS
+  ? `%LOCALAPPDATA%\\Programs\\wikistow\\${MARKER}`
+  : `~/.local/bin/${MARKER}`;
 
 /** `--secret-tool` names another secret-tool, so it is only for the Secret Service. */
 const SECRET_TOOL = SYSTEM_STORE === 'secret-service' ? ' [--secret-tool PATH]' : '';
@@ -125,6 +130,8 @@ For a plugin's author, and the plugin catalog (no enrolling needed):
   plugin sign PLUGIN_ID HASH      sign a version again, after a new key
   plugin catalog DIR [--base DIR [--download]] [--out FILE]
                                   check the catalog, as its CI does
+
+  update                          update now, if install.sh or install.ps1 installed it
 
 The usual loop, with --json:
   spaces list                         space IDs, and the folder IDs shared with this agent
@@ -416,9 +423,7 @@ ${PROGRAM} on its PATH: then give its full path, as
 ${WINDOWS ? `(Get-Command ${PROGRAM}).Source` : `command -v ${PROGRAM}`} prints it.
 
 It runs as long as the client does, so the client keeps the version it
-started with: restart the client after updating the CLI.${
-    WINDOWS ? ` Close it before\nupdating: Windows can't replace a program while it runs.` : ''
-  }
+started with: restart the client after updating the CLI.
 `,
   skill: `Usage: ${PROGRAM} skill
 
@@ -944,5 +949,31 @@ With --json:
    "version":"...","hash":"...","url":"..."}],"failures":[],"out":"..."}
 A failure's error holds "problems", every one found, or the result with its
 "failures".
+`,
+  update: `Usage: ${PROGRAM} update
+
+Update this copy to the newest release, if install.sh or install.ps1
+installed it. They leave a file beside it:
+  ${UPDATES}
+and while that file is there the CLI also updates itself about once a day:
+a command starts an update in the background, which neither slows it nor
+changes what it prints. Copies installed another way, such as from the AUR,
+update the way they were installed, and this refuses (exit 2).
+
+It asks GitHub for the releases, with no token and nothing about you or your
+wiki, and takes the newest stable release, or the newest of any kind if this
+copy is a beta. It checks the download against the release's SHA256SUMS, runs
+it once, and only then puts it in place of this one, all at once, so a copy
+that's running, such as an MCP server, carries on with the version it
+started with.
+
+To stop the daily updates, set ${OFF} to anything where your
+agents run, or delete that file: install.sh and install.ps1 leave it out
+when ${OFF} is set while they run. This command still updates
+on request. The daily updates never run in CI (when CI is set).
+
+With --json: {"updated":true,"from":"...","to":"..."}, or
+{"updated":false,"version":"...","newest":"..."}, newest being null if GitHub
+lists no release for this copy's channel.
 `,
 } as const satisfies Record<CommandName, string>;

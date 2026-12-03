@@ -348,7 +348,16 @@ Each release ships standalone `wikistow` binaries requiring no runtime dependenc
 **Install scripts:**
 - **Linux / macOS:** `curl -fsSL https://github.com/skint007/wikistow/releases/latest/download/install.sh | sh`. Detects OS/arch, checks `SHA256SUMS`, installs to `~/.local/bin`, updates shell startup file (`.zshrc`, `.bashrc`, `.bash_profile` on macOS, fish's `config.fish`, or `.profile`), and cleanly refuses musl systems such as Alpine.
 - **Windows:** `irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex`. Verifies `SHA256SUMS`, installs to `%LOCALAPPDATA%\Programs\wikistow`, and updates the user's stored `PATH` while preserving existing `%VARIABLES%`.
-- Re-running either script updates the CLI. Set `WIKISTOW_RELEASE_URL` (e.g., `https://github.com/skint007/wikistow/releases/download/v0.13.0` or a local directory URL) to install a specific release or test locally.
+- Re-running either script updates the CLI at once; the CLI also [updates itself](#the-clis-own-updates). Set `WIKISTOW_RELEASE_URL` (e.g., `https://github.com/skint007/wikistow/releases/download/v0.13.0` or a local directory URL) to install a specific release or test locally.
+
+### The CLI's own updates
+
+A copy the install scripts put in place updates itself (`apps/cli/src/update.ts`, #833). The scripts leave `.wikistow-updates` beside the binary, and only a binary named `wikistow` (`wikistow.exe`) with that file beside it, owned by the user running it, updates itself. The AUR packages, `wikistow.mjs` on Node.js and dev builds have no marker, so they never try. A copy installed another way refuses `wikistow update` (exit 2).
+
+- **When:** A command (not help, `--version` or `update`) whose marker is a day old sets the marker's time to now and starts `wikistow update` as a detached background process, with its output discarded. The command never waits for it. `WIKISTOW_NO_AUTO_UPDATE` (any value) or `CI` stops that; `wikistow update` still runs on request. With `WIKISTOW_NO_AUTO_UPDATE` set, the install scripts remove the marker instead of writing it.
+- **What:** It asks `api.github.com` for the releases, with no token and nothing about the person, and takes the newest stable release, or on a beta the newest of any kind (`@wikistow/contracts/versions`, as the desktop's notice does). It never goes back. It downloads `v<version>/SHA256SUMS` and this system's binary, checks the hash, writes the binary to `.wikistow.new` beside the old one, runs it with `--version`, and renames it into place only if it says `wikistow <version>`. A failure changes nothing.
+- **Running copies:** On Linux and macOS the rename replaces a running copy at once; it carries on with its old file. Windows won't replace a running `.exe` but lets it be renamed, so the update (and `install.ps1`) moves it aside as `.wikistow-<random>.old.exe` and removes it then or at the next update. A lock file, `.wikistow-update.lock`, keeps two updates from running together; one older than 15 minutes is taken as left by an update that died.
+- **What releases must keep:** Every installed copy depends on the `v<version>` tag, GitHub's prerelease flag, the binary names above and `SHA256SUMS` listing them. Renaming an asset, or dropping one, stops every copy on that system from updating. The release's Linux x64 check (below) runs the binary; nothing runs the other four before they reach people.
 
 <details>
 <summary>CLI build details, verification, and local build</summary>

@@ -4,9 +4,12 @@
 #
 # It downloads the Windows binary from the latest release, checks it against
 # the release's SHA256SUMS, and puts it in %LOCALAPPDATA%\Programs\wikistow,
-# adding that to the user's PATH if it's missing. Run it again to update. To
-# install another release, set $env:WIKISTOW_RELEASE_URL to its downloads,
-# such as https://github.com/skint007/wikistow/releases/download/v0.13.0.
+# adding that to the user's PATH if it's missing. It leaves .wikistow-updates
+# beside it, so it updates itself about once a day (`wikistow update --help`);
+# set $env:WIKISTOW_NO_AUTO_UPDATE to anything to leave that out. Run it again
+# to update at once. To install another release, set $env:WIKISTOW_RELEASE_URL
+# to its downloads, such as
+# https://github.com/skint007/wikistow/releases/download/v0.13.0.
 #
 # It runs in the caller's session through iex, so it throws rather than exits.
 
@@ -39,14 +42,37 @@
     }
 
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    # Fails while wikistow.exe is running, which Windows doesn't let anyone replace.
-    Move-Item -Force "$tmp\$name" "$dir\wikistow.exe"
+    # Windows won't replace a program while it runs, such as an MCP server,
+    # but lets it be renamed: the running copy moves aside, and goes once it
+    # has stopped, here or at the CLI's next update (apps/cli/src/update.ts).
+    Get-ChildItem -Force $dir -Filter '.wikistow-*.old.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
+    $aside = $null
+    if (Test-Path "$dir\wikistow.exe") {
+      $aside = '.wikistow-' + [Guid]::NewGuid().ToString('N').Substring(0, 16) + '.old.exe'
+      Rename-Item "$dir\wikistow.exe" $aside
+    }
+    try {
+      Move-Item "$tmp\$name" "$dir\wikistow.exe"
+    } catch {
+      if ($aside) { Rename-Item "$dir\$aside" 'wikistow.exe' }
+      throw
+    }
+    if ($aside) { Remove-Item -Force "$dir\$aside" -ErrorAction SilentlyContinue }
   } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   }
   $version = & "$dir\wikistow.exe" --version
   if ($LASTEXITCODE -ne 0) { throw "wikistow install: $dir\wikistow.exe didn't run." }
   Write-Host "Installed $version in $dir"
+  # Beside the binary, it turns on the CLI's own updates (apps/cli/src/update.ts).
+  $marker = Join-Path $dir '.wikistow-updates'
+  if ($env:WIKISTOW_NO_AUTO_UPDATE) {
+    Remove-Item -Force $marker -ErrorAction SilentlyContinue
+    Write-Host "It won't update itself: run this again, or wikistow update, to update."
+  } else {
+    New-Item -ItemType File -Force -Path $marker | Out-Null
+    Write-Host 'It updates itself about once a day. To stop that, see wikistow update --help.'
+  }
 
   # The user's PATH as stored, so entries such as %USERPROFILE%\... stay as
   # they are. .NET's SetEnvironmentVariable would save them expanded.

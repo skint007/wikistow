@@ -1,6 +1,6 @@
 // Whether a newer release of the desktop app is out (#12): the newest stable
 // release, or on the beta channel the newest release, betas included
-// (versions.ts). Main asks GitHub for its releases, with no token and nothing
+// (@wikistow/contracts/versions). Main asks GitHub for its releases, with no token and nothing
 // about the person or their wiki, when the app starts and every few hours. It
 // keeps the last answer, so a launch offline still knows; a failed check
 // changes nothing and shows nothing. The app never installs anything itself.
@@ -10,7 +10,14 @@ import { access, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { packagedFolder } from './install.ts';
-import { channelOf, isPrerelease, newer, newestFor, parse, type Channel } from './versions.ts';
+import {
+  channelOf,
+  isPrerelease,
+  newer,
+  newestFor,
+  parse,
+  type Channel,
+} from '@wikistow/contracts/versions';
 
 /** The newest releases by date, enough to hold the newest of each channel. */
 const RELEASES = 'https://api.github.com/repos/skint007/wikistow/releases?per_page=30';
