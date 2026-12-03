@@ -44,7 +44,7 @@ Meta keeps a generated test only if it passes five runs out of five and covers s
 
 A flaky test fails and then passes on the same code.
 
-- **CI retries once, and flaky is not green.** The Playwright configs set `retries: process.env.CI ? 1 : 0` and trace the retry (`trace: 'on-first-retry'`); a local run doesn't retry. A test that passes only on retry doesn't fail the run. CI's `flaky` job lists it in the run's summary, and on `main` files an issue for it, or comments on its open one (`scripts/flaky.ts`). The issue has the `flaky` and `area: tests` labels and the next release's milestone. A pull request's run only lists it.
+- **CI retries once, and flaky is not green.** The Playwright configs set `retries: process.env.CI ? 1 : 0` and trace the retry (`trace: 'on-first-retry'`); a local run doesn't retry. A test that passes only on retry doesn't fail the run. CI's `flaky` job lists it in the run's summary. On `main`, the `flaky-issues` job files an issue for it, or comments on its open one (`scripts/flaky.ts`). The issue has the `flaky` and `area: tests` labels and the next release's milestone. A pull request's run only lists it.
 
 The retry's trace is in the job's `*-results` artifact: `npx playwright show-trace <trace.zip>`.
 
@@ -52,7 +52,7 @@ Retries hide flakes unless something reports them. Shopify's Android team retrie
 
 ## Quarantine
 
-- **A test flaky twice within 14 days is quarantined**: `test.fixme` with a link to its issue. When a second flake lands within 14 days, the flaky job's comment on the issue says so.
+- **A test flaky twice within 14 days is quarantined**: `test.fixme` with a link to its issue. When a second flake lands within 14 days, the comment CI adds to the issue says so.
 
   ```ts
   // Quarantined: flaky, #123.
@@ -71,13 +71,13 @@ Waiting on the wrong thing is the commonest cause: 45% of flaky tests in open-so
 
 ## Burn-in
 
-- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0`, on one server, in the `live` or `chromium` project as the file belongs. Any failure fails the PR. With no changed spec the job does nothing.
+- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0`, on one server, each in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job does nothing.
 
 Run it yourself before you push (build first):
 
 ```sh
 cd apps/web
-E2E_PORT=<port> ./node_modules/.bin/playwright test --project=chromium --repeat-each=5 --retries=0 e2e/<name>.spec.ts
+E2E_PORT=<port> ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 e2e/<name>.spec.ts
 ```
 
 Most flaky tests are flaky from the day they're written: 78% in one study ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf)). Running a new test many times catches them before they join the suite; Shopify's mobile team gates new e2e tests the same way ([Shopify, 2026](https://shopify.engineering/mobile-e2e-testing)).
@@ -85,6 +85,6 @@ Most flaky tests are flaky from the day they're written: 78% in one study ([Luo 
 ## Prune and measure
 
 - **Prune at each stable release.** Look for e2e tests now covered at a lower level, and for helpers copied into specs instead of shared from `fixtures.ts`. Delete or move them. "Beware of the sunk cost fallacy and hit the delete key" ([Vocke, 2018](https://martinfowler.com/articles/practical-test-pyramid.html)).
-- **Measure.** The release's version PR notes each e2e shard's wall-clock time and the number of flaky issues filed since the last release. Making flakiness visible alone cut Spotify's rate from 6% to 4% in two months ([Spotify, 2019](https://engineering.atspotify.com/2019/11/test-flakiness-methods-for-identifying-and-dealing-with-flaky-tests/)).
+- **Measure.** The release's version PR notes each e2e shard's wall-clock time and the number of flakes CI recorded since the last release. Making flakiness visible alone cut Spotify's rate from 6% to 4% in two months ([Spotify, 2019](https://engineering.atspotify.com/2019/11/test-flakiness-methods-for-identifying-and-dealing-with-flaky-tests/)).
 
 [Releasing](releasing.md#cut-a-release) has both as steps of the version PR.

@@ -26,7 +26,8 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
 | `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each |
 | `CI passed` | Gate job requiring every job above. Require this single status check on `main` |
-| `flaky` | Lists tests that passed only on retry in the run's summary; on `main`, files or updates an issue for each ([testing](testing.md#flaky-tests)). Not part of `CI passed` |
+| `flaky` | Lists tests that passed only on retry in the run's summary ([testing](testing.md#flaky-tests)). Not part of `CI passed` |
+| `flaky-issues` | On a push to `main` only, files or updates an issue for each flaky test, one run at a time. Not part of `CI passed` |
 
 Pushes to `main` and release tags run four additional packaging jobs (skipped on PRs for speed; trigger manually on a branch via **Actions -> CI -> Run workflow**):
 
@@ -45,7 +46,7 @@ After a push to `main` passes (including packages), the `image` job publishes `g
 | Job / Workflow | Permissions / Credentials | Blast radius |
 | --- | --- | --- |
 | `image` | Package write + repo write | Only job that writes container images |
-| `flaky` | Repo read + issues write | Files and comments on `flaky` issues, only on a push to `main`; the release workflow grants it issues write for CI's sake and it writes none for a tag |
+| `flaky-issues` | Repo read + issues write | Files and comments on `flaky` issues, only on a push to `main`. The release workflow grants CI issues write so the job's permissions are valid there; for a tag it doesn't run |
 | `github-release` | Repo write | Creates GitHub Releases and uploads assets |
 | `electron-patch.yml` | Repo read + issues write | Opens Electron patch reminder issues only |
 | `aur` (release or manual AUR workflow) | `AUR_SSH_PRIVATE_KEY` | Can push to every AUR package the account maintains |
@@ -125,10 +126,10 @@ Promote immediately after the final beta or cut another beta first; anything mer
    ```
    Then the test steps ([testing](testing.md#prune-and-measure)):
    - **Prune (stable releases):** look for e2e tests now covered at a lower level and helpers copied into specs; delete or move them in their own PR. Any test still quarantined (`test.fixme` linking a `flaky` issue) is deleted or moved to a lower level before the release ships.
-   - **Measure (every release):** note in the version PR's body each e2e shard's wall-clock time on the newest `main` run, and the number of `flaky` issues filed since the previous release:
+   - **Measure (every release):** note in the version PR's body each e2e shard's wall-clock time on the newest `main` run, and the number of flakes CI recorded since the previous release (each `flaky` issue filed, and each time one was flaky again):
      ```sh
      gh run view <run-id> --json jobs -q '.jobs[] | select(.name | startswith("e2e")) | "\(.name) \(.startedAt) \(.completedAt)"'
-     gh issue list --label flaky --state all --search "created:>=<previous release date>" --json number -q length
+     node scripts/flaky.ts --count-since <previous release date>
      ```
 6. Commit, push, and merge once checks pass. A PR modifying only version files and `CHANGELOG.md` may merge once `.claude/version-check.sh` passes (provided CI already passed on `main`). Bumping Electron modifies more and must wait for full CI.
 

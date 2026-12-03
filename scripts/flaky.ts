@@ -2,14 +2,18 @@
 //
 //   node scripts/flaky.ts <report or folder>…          lists them in $GITHUB_STEP_SUMMARY, or prints them
 //   node scripts/flaky.ts --file <report or folder>…   files an issue for each, or comments on its open one
+//   node scripts/flaky.ts --count-since <YYYY-MM-DD>   counts the flakes filed or commented since then
 //
 // The reports are Playwright's JSON reporter's; a folder is searched for
 // `.json` files, and one that doesn't exist holds none. A test's issue is the
 // open `flaky` issue with its title, so a second flake lands on the first's
 // issue. A new issue gets `area: tests` and the release `board add` would
 // give it, and the board's auto-add puts it on the board, so `board check`
-// passes. --file needs `gh` signed in with issues write (CI gives it
-// GITHUB_TOKEN as GH_TOKEN), and runs only for pushes to main.
+// passes. Each issue and comment names the report it came from, so a report
+// read twice, as by a rerun of the job, is recorded once. --file needs `gh`
+// signed in with issues write (CI gives it GITHUB_TOKEN as GH_TOKEN), and
+// runs only for pushes to main.
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -24,10 +28,12 @@ export type Flake = {
   location: string;
   /** The first failed attempt's error, without colour codes, cut short. */
   error: string;
+  /** When its Playwright run started, which tells one report from another; empty if unknown. */
+  report: string;
 };
 
 /** The parts of Playwright's JSON report (`JSONReport` in @playwright/test/reporter) read here. */
-type Report = { config: { rootDir: string }; suites?: Suite[] };
+type Report = { config: { rootDir: string }; suites?: Suite[]; stats?: { startTime?: string } };
 type Suite = { title: string; file: string; specs?: Spec[]; suites?: Suite[] };
 type Spec = { title: string; file: string; line: number; tests: Test[] };
 type Test = { projectName: string; status: string; results: Result[] };
@@ -84,6 +90,7 @@ export function flakes(report: Report): Flake[] {
           error: shortError(
             failed?.error?.message ?? failed?.error?.stack ?? '(no error recorded)',
           ),
+          report: report.stats?.startTime ?? '',
         });
       }
     }
@@ -111,17 +118,31 @@ export function summary(found: Flake[], reports: number): string {
   return `${head}${found.length === 1 ? 'One test' : `${found.length} tests`} failed and then passed on retry. A flaky test doesn't fail the run; on main each gets an issue ([test policy](${DOCS}#flaky-tests)).\n\n${items.join('\n\n')}\n`;
 }
 
+/** A title GitHub takes. One cut short ends in a hash of the whole, so two long titles stay apart. */
 export function issueTitle(flake: Flake): string {
   const title = `Flaky: ${flake.title}`;
-  return title.length > TITLE_LIMIT ? `${title.slice(0, TITLE_LIMIT - 1)}…` : title;
+  if (title.length <= TITLE_LIMIT) return title;
+  const hash = createHash('sha256').update(flake.title).digest('hex').slice(0, 8);
+  return `${title.slice(0, TITLE_LIMIT - hash.length - 2)}… ${hash}`;
 }
+
+/** Hidden in an issue or comment: the report it came from. */
+export const marker = (flake: Flake) =>
+  flake.report ? `<!-- flaky report ${flake.report} -->` : '';
+
+/** Whether an issue or one of its comments already records this flake's report. */
+export const recorded = (flake: Flake, bodies: string[]) =>
+  flake.report !== '' && bodies.some((body) => body.includes(marker(flake)));
 
 export function issueBody(flake: Flake, run: Run): string {
   return [
     `\`${flake.title}\` failed and then passed on retry in [this run](${run.url}), on ${run.commit}. Its first attempt's error:`,
     block(flake),
     `Find the root cause and fix it; a sleep or a longer timeout isn't a fix ([test policy](${DOCS}#fixing-a-flaky-test)). If it is flaky again within ${QUARANTINE_DAYS} days, quarantine it ([quarantine](${DOCS}#quarantine)).`,
-  ].join('\n\n');
+    marker(flake),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** Whether a flake now is a second within the quarantine window of an earlier one. */
@@ -139,7 +160,10 @@ export function commentBody(flake: Flake, run: Run, quarantine: boolean): string
           `That's twice within ${QUARANTINE_DAYS} days: quarantine it with \`test.fixme\` and a link to this issue ([quarantine](${DOCS}#quarantine)).`,
         ]
       : []),
-  ].join('\n\n');
+    marker(flake),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** An issue or comment as GitHub's REST API gives it, trimmed. */
@@ -178,18 +202,50 @@ function ensureLabel() {
   ]);
 }
 
+function commentsOf(issue: number, since?: string): (Dated & { body: string })[] {
+  return lines(
+    gh([
+      'api',
+      '--paginate',
+      `repos/${REPO}/issues/${issue}/comments?per_page=100${since ? `&since=${since}` : ''}`,
+      '--jq',
+      '.[] | {body, created_at}',
+    ]),
+  );
+}
+
+/** How many flakes the `flaky` issues recorded since a day: each filing, and each comment this script added. */
+function countSince(since: string): number {
+  const from = new Date(since);
+  if (Number.isNaN(from.getTime())) throw new Error(`Not a date: ${since}`);
+  const at = from.toISOString();
+  const issues = lines<Dated & { number: number }>(
+    gh([
+      'api',
+      '--paginate',
+      // `since` keeps issues updated since then, which every one with a flake since then is.
+      `repos/${REPO}/issues?labels=${LABEL}&state=all&since=${at}&per_page=100`,
+      '--jq',
+      '.[] | select(.pull_request | not) | {number, created_at}',
+    ]),
+  );
+  return issues
+    .flatMap((issue) => flakeDates(issue, commentsOf(issue.number, at)))
+    .filter((date) => Date.parse(date) >= from.getTime()).length;
+}
+
 function fileIssues(found: Flake[], run: Run, now: Date) {
   if (found.length === 0) return;
   ensureLabel();
   // The REST list, not `gh issue list --label`, which searches, and the
   // search index can miss an issue filed seconds ago.
-  const open = lines<Dated & { number: number; title: string }>(
+  const open = lines<Dated & { number: number; title: string; body: string | null }>(
     gh([
       'api',
       '--paginate',
       `repos/${REPO}/issues?labels=${LABEL}&state=open&per_page=100`,
       '--jq',
-      '.[] | select(.pull_request | not) | {number, title, created_at}',
+      '.[] | select(.pull_request | not) | {number, title, created_at, body}',
     ]),
   );
   let release: string | undefined;
@@ -197,15 +253,11 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
     const title = issueTitle(flake);
     const issue = open.find((i) => i.title === title);
     if (issue) {
-      const comments = lines<Dated & { body: string }>(
-        gh([
-          'api',
-          '--paginate',
-          `repos/${REPO}/issues/${issue.number}/comments?per_page=100`,
-          '--jq',
-          '.[] | {body, created_at}',
-        ]),
-      );
+      const comments = commentsOf(issue.number);
+      if (recorded(flake, [issue.body ?? '', ...comments.map((c) => c.body)])) {
+        process.stdout.write(`#${issue.number}: ${title}: this report is recorded already\n`);
+        continue;
+      }
       const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), now));
       gh(['issue', 'comment', String(issue.number), '--repo', REPO, '--body-file', '-'], body);
       process.stdout.write(`#${issue.number}: ${title}: commented\n`);
@@ -259,8 +311,12 @@ export function allFlakes(reports: Report[]): Flake[] {
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { file: { type: 'boolean' } },
+    options: { file: { type: 'boolean' }, 'count-since': { type: 'string' } },
   });
+  if (values['count-since']) {
+    process.stdout.write(`${countSince(values['count-since'])}\n`);
+    process.exit(0);
+  }
   const files = reportFiles(positionals);
   const found = allFlakes(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as Report));
   if (values.file) {

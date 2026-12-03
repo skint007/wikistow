@@ -347,9 +347,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The web e2e specs a pull request adds or changes, for burn-in below:
-  # file names only, from the merge commit against its first parent, the
-  # base branch. Empty for any other run, or when no spec changed.
+  # The web e2e specs a pull request adds or changes, for burn-in below, from
+  # the merge commit against its first parent, the base branch. Playwright
+  # takes a file argument as a pattern, so each is a literal one, anchored to
+  # its own file. Empty for any other run, or when no spec changed.
   changed-specs:
     runs-on: ubuntu-24.04
     outputs:
@@ -364,16 +365,22 @@ jobs:
         run: |
           specs=""
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            specs=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- 'apps/web/e2e/*.spec.ts' | xargs -r -n1 basename | tr '\n' ' ')
+            changed=$(git -c core.quotePath=false diff --name-only --diff-filter=d HEAD^1 HEAD -- 'apps/web/e2e/*.spec.ts')
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              case "$file" in *[[:space:]]*) echo "::error::Burn-in can't take a file name with spaces: $file"; exit 1 ;; esac
+              specs="$specs e2e/$(basename "$file" | sed 's/[^A-Za-z0-9_-]/\\&/g')\$"
+            done <<< "$changed"
           fi
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
-          echo "Changed web e2e specs: ${specs:-none}"
+          echo "Burn-in patterns: ${specs:-none}"
 
   # Burn-in (docs/testing.md#burn-in): each changed spec five times over, with
   # no retries, on one server, so a test flaky from birth fails here before
   # it joins the suite, and one that can't run twice on a server shows it.
-  # Each spec runs in its own project, live or chromium. With no changed
-  # spec the job does nothing and passes, so `CI passed` can need it.
+  # With no --project, the config runs each spec in its own project, live or
+  # chromium. With no changed spec the job does nothing and passes, so `CI
+  # passed` can need it.
   burn-in:
     needs: [build, changed-specs]
     runs-on: ubuntu-24.04
@@ -395,26 +402,15 @@ jobs:
         with:
           name: build
           path: apps
-      # A file argument is a pattern, so each is anchored to its own file.
-      # The live pattern is the config's (apps/web/playwright.config.ts).
+      # Unquoted, so the shell splits the patterns; no globbing.
       - if: env.SPECS != ''
         working-directory: apps/web
         env:
           TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
           CI: 'true'
         run: |
-          status=0
-          for project in chromium live; do
-            files=""
-            for spec in $SPECS; do
-              case "$spec" in live-*) kind=live ;; *) kind=chromium ;; esac
-              [ "$kind" = "$project" ] && files="$files e2e/$(echo "$spec" | sed 's/[.]/[.]/g')\$"
-            done
-            [ -n "$files" ] || continue
-            echo "Burn-in, $project:$files"
-            ./node_modules/.bin/playwright test --project="$project" --repeat-each=5 --retries=0 $files || status=1
-          done
-          exit $status
+          set -f
+          ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 $SPECS
 
   # The desktop app on the same built pages, under a virtual display, with
   # GNOME Keyring as its secret store. The browser half of each sign-in runs
@@ -671,17 +667,13 @@ jobs:
         run: node apps/desktop/scripts/windows-check.ts installer/wikistow-desktop-*-${{ matrix.arch }}-setup.exe
 
   # The tests that passed only on retry in the Playwright runs above
-  # (docs/testing.md#flaky-tests), listed in the run's summary. On a push to
-  # main each gets an issue, or a comment on its open one, through
-  # scripts/flaky.ts; a pull request's run only lists them. Not in `CI
-  # passed`: a flaky test is reported, not a red build.
+  # (docs/testing.md#flaky-tests), listed in the run's summary by
+  # scripts/flaky.ts. Not in `CI passed`: a flaky test is reported, not a red
+  # build.
   flaky:
     needs: [clipper, e2e, e2e-desktop, macos-app]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -700,8 +692,37 @@ jobs:
           pattern: report-*
           path: reports
       - run: node scripts/flaky.ts reports
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: node scripts/flaky.ts --file reports
+
+  # On a push to main, each flaky test gets an issue, or a comment on its open
+  # one. The only job that writes issues. One run at a time, so two runs that
+  # see the same new flake don't both file it.
+  flaky-issues:
+    needs: flaky
+    if: ${{ !cancelled() && needs.flaky.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: flaky-issues
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            package.json
+            scripts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-*
+          path: reports
+      - run: node scripts/flaky.ts --file reports
         env:
           GH_TOKEN: ${{ github.token }}
 

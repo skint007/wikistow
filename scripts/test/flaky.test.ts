@@ -10,6 +10,7 @@ import {
   issueBody,
   issueTitle,
   quarantineDue,
+  recorded,
   repoDir,
   reportFiles,
   summary,
@@ -25,6 +26,7 @@ const result = (status: string, message?: string) => ({
 });
 const report = (rootDir: string, project = 'chromium') => ({
   config: { rootDir },
+  stats: { startTime: '2026-12-03T10:00:00.000Z' },
   suites: [
     {
       title: 'pages.spec.ts',
@@ -80,6 +82,7 @@ describe('flakes', () => {
         project: 'chromium',
         location: 'apps/web/e2e/pages.spec.ts:4',
         error: 'Error: expect(received\nExpected: 1',
+        report: '2026-12-03T10:00:00.000Z',
       },
     ]);
   });
@@ -104,6 +107,7 @@ describe('summary', () => {
     project: 'live',
     location: 'apps/web/e2e/a.spec.ts:3',
     error: 'Expected <div>',
+    report: '',
   };
 
   test('says when there were none, and when there were no reports', () => {
@@ -121,13 +125,30 @@ describe('summary', () => {
 });
 
 describe('issues', () => {
-  const flake: Flake = { title: 'x › y', project: '', location: 'x:1', error: 'boom' };
+  const flake: Flake = {
+    title: 'x › y',
+    project: '',
+    location: 'x:1',
+    error: 'boom',
+    report: '2026-12-03T10:00:00.000Z',
+  };
 
   test('a title GitHub takes, the same for the same test', () => {
     expect(issueTitle(flake)).toBe('Flaky: x › y');
     const long = issueTitle({ ...flake, title: 'z'.repeat(400) });
     expect(long).toHaveLength(256);
     expect(issueTitle({ ...flake, title: 'z'.repeat(400) })).toBe(long);
+    // Two long titles that differ only past the cut still get titles of their own.
+    expect(issueTitle({ ...flake, title: `${'z'.repeat(400)}a` })).not.toBe(long);
+  });
+
+  test('a report read twice is recorded once', () => {
+    const body = issueBody(flake, run);
+    expect(recorded(flake, [body])).toBe(true);
+    expect(recorded({ ...flake, report: '2026-12-04T10:00:00.000Z' }, [body])).toBe(false);
+    expect(recorded(flake, ['Looking into it.', commentBody(flake, run, false)])).toBe(true);
+    // A report with no start time can't be told apart, so it is never skipped.
+    expect(recorded({ ...flake, report: '' }, [body])).toBe(false);
   });
 
   test('the body links the run and the policy', () => {
