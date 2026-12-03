@@ -61,12 +61,22 @@ const followNotice = (page: Page) => page.getByRole('dialog', { name: /replaced 
  * Say OK to the notice that a contact replaced their keys whenever it is
  * open under something the test does: an app that follows someone shows it
  * at any moment, over the whole page, and only its buttons close it (#841).
- * The click waits for OK to arm (`aria-disabled` until then).
+ * The click waits for OK to arm (`aria-disabled` until then). It waits for
+ * that notice to close, not for none to be open: the next one may open at
+ * once, and the handler then runs again for it.
  */
 async function dismissFollowNotice(page: Page) {
-  await page.addLocatorHandler(followNotice(page), async (notice) => {
-    await notice.getByRole('button', { name: 'OK' }).click();
-  });
+  await page.addLocatorHandler(
+    followNotice(page),
+    async (notice) => {
+      // Each notice is a dialog of its own (keyed by the follow).
+      const shown = await notice.elementHandle();
+      await notice.getByRole('button', { name: 'OK' }).click();
+      await shown?.waitForElementState('hidden');
+      await shown?.dispose();
+    },
+    { noWaitAfter: true },
+  );
 }
 
 /** Leave the notice on `page` to the test, which looks at it or answers it. */

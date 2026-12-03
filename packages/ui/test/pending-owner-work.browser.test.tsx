@@ -24,6 +24,8 @@ const fake = vi.hoisted(() => ({
   /** Owners this app follows at their new key, so they are ones to add again. */
   followed: false,
   follows: [] as unknown[],
+  /** Answers a space's shares, as held. */
+  shares: null as null | Promise<never[]>,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -44,7 +46,11 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       removalPending: () => [],
       transferPending: () => false,
     },
-    sharingOperations: { ...actual.sharingOperations, listShares: async () => [] },
+    sharingOperations: {
+      ...actual.sharingOperations,
+      listShares: (_ctx: unknown, id: string) =>
+        id === 's-other' && fake.shares ? fake.shares : Promise.resolve([]),
+    },
     rotatedShareOperations: {
       ...actual.rotatedShareOperations,
       ownersToAddAgain: () => (fake.followed ? [alice] : []),
@@ -55,6 +61,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
 });
 
 const house = { id: spaceId, kind: 'shared', role: 'owner', metadata: null };
+const other = { ...house, id: 's-other' as SpaceId };
 const ctx = {} as ClientContext;
 
 const unmounts: (() => void)[] = [];
@@ -64,6 +71,7 @@ afterEach(() => {
   fake.spacesLoaded = 0;
   fake.followed = false;
   fake.follows = [];
+  fake.shares = null;
 });
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -94,6 +102,7 @@ describe('the owner work', () => {
     await expect(work).resolves.toEqual({
       spaces: [{ spaceId, name: null, work: ['add-again'], waiting: [], addAgain: [alice] }],
       unchecked: 0,
+      followed: '',
     });
     expect(fake.spacesLoaded).toBe(3);
   });
@@ -111,13 +120,17 @@ describe('the owner work', () => {
     expect(client.getQueryData(spacesQuery(ctx).queryKey)).toBeUndefined();
   });
 
-  it('is worked out again once the app follows an owner to a new key', async () => {
-    const client = newClient();
-    const follow = (seen: boolean) =>
-      ({ from: { identity: { id: 'alice' } }, to: { id: 'alice', keyHash: 'k2' }, seen }) as never;
+  /** Alice followed to their new key, or only that its notice was seen. */
+  const follow = (seen = false) =>
+    ({ from: { identity: { id: 'alice' } }, to: { id: 'alice', keyHash: 'k2' }, seen }) as never;
+  /** The record read again, as every few seconds (`followsQuery`). */
+  const readRecord = (client: QueryClient) =>
+    act(() => client.invalidateQueries({ queryKey: [PLAIN, 'follows'] }));
+
+  /** The note's work, shown as it is worked out, each time counted in `loads`. */
+  async function note(client: QueryClient) {
     const loads = vi.fn();
     function Note() {
-      useWorkAfterFollows(ctx);
       const { data } = useQuery({
         ...pendingOwnerWorkQuery(ctx, client),
         queryFn: async (context) => {
@@ -125,11 +138,13 @@ describe('the owner work', () => {
           return pendingOwnerWorkQuery(ctx, client).queryFn!(context as never);
         },
       });
+      useWorkAfterFollows(ctx, data);
       return <p>{data?.spaces.flatMap((space) => space.work).join() ?? 'working'}</p>;
     }
     const container = document.createElement('div');
     const root = createRoot(container);
-    unmounts.push(() => act(() => root.unmount()));
+    const unmount = () => act(() => root.unmount());
+    unmounts.push(unmount);
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
@@ -137,21 +152,66 @@ describe('the owner work', () => {
         </QueryClientProvider>,
       ),
     );
+    return { container, loads, unmount };
+  }
+
+  it('is worked out again once the app follows an owner to a new key', async () => {
+    const client = newClient();
+    const { container, loads } = await note(client);
     await vi.waitFor(() => expect(container.textContent).toBe(''));
     expect(loads).toHaveBeenCalledTimes(1);
 
-    // A lookup follows Alice after the work was worked out; the record is
-    // read again, as every few seconds.
+    // A lookup follows Alice after the work was worked out.
     fake.followed = true;
-    fake.follows = [follow(false)];
-    await act(() => client.invalidateQueries({ queryKey: [PLAIN, 'follows'] }));
+    fake.follows = [follow()];
+    await readRecord(client);
     await vi.waitFor(() => expect(container.textContent).toBe('add-again'));
     expect(loads).toHaveBeenCalledTimes(2);
 
     // Saying OK to its notice changes nothing here.
     fake.follows = [follow(true)];
-    await act(() => client.invalidateQueries({ queryKey: [PLAIN, 'follows'] }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await readRecord(client);
+    await vi.waitFor(() =>
+      expect(client.getQueryData<{ seen: boolean }[]>([PLAIN, 'follows'])?.[0]?.seen).toBe(true),
+    );
+    await act(async () => {});
     expect(loads).toHaveBeenCalledTimes(2);
+  });
+
+  it('is worked out again when the app follows an owner while it is worked out', async () => {
+    const client = newClient();
+    fake.spaceLoads = [async () => [house, other]];
+    let release = () => {};
+    fake.shares = new Promise((resolve) => (release = () => resolve([])));
+    const { container, loads } = await note(client);
+    await vi.waitFor(() => expect(loads).toHaveBeenCalledTimes(1));
+
+    // Alice's space is worked out, without them; another space still is
+    // when the app follows them.
+    await readRecord(client);
+    fake.followed = true;
+    fake.follows = [follow()];
+    await readRecord(client);
+    fake.shares = null;
+    release();
+
+    await vi.waitFor(() => expect(container.textContent).toBe('add-again'));
+    expect(loads).toHaveBeenCalledTimes(2);
+  });
+
+  it('is worked out again when the app followed an owner while nothing showed it', async () => {
+    const client = newClient();
+    const first = await note(client);
+    await vi.waitFor(() => expect(first.container.textContent).toBe(''));
+    first.unmount();
+
+    // As in Settings, where the note isn't shown.
+    fake.followed = true;
+    fake.follows = [follow()];
+    const again = await note(client);
+
+    await vi.waitFor(() => expect(again.container.textContent).toBe('add-again'));
+    expect(first.loads).toHaveBeenCalledTimes(1);
+    expect(again.loads).toHaveBeenCalledTimes(1);
   });
 });
