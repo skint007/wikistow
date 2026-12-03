@@ -20,6 +20,16 @@ const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const PLAN = 'Plant the beans after the last frost.';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
+/**
+ * `name`, told apart from the same person in earlier repeats of the test
+ * (`--repeat-each`): one server serves them all, and no two accounts on it
+ * share a name.
+ */
+const named = (name: string) => {
+  const repeat = test.info().repeatEachIndex;
+  return repeat === 0 ? name : `${name} ${repeat + 1}`;
+};
+
 const shot = async (page: Page, name: string) => {
   const dir = process.env['E2E_SHOTS'];
   if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
@@ -75,8 +85,9 @@ test('replacing your keys moves the shares of a space you own, and offers to cop
   test.slow();
   const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, 'Rhea Rotator');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Ralph Reader');
+  const readerName = named('Ralph Reader');
+  await memberWithVault(owner, adminPage, named('Rhea Rotator'));
+  const { email: readerEmail } = await memberWithVault(reader, adminPage, readerName);
   await gardenSharedWith(owner, readerEmail, 'reader');
   await openShared(reader, 'Garden', 'Planting plan');
   await expect(reader.getByText(PLAN)).toBeVisible();
@@ -97,7 +108,7 @@ test('replacing your keys moves the shares of a space you own, and offers to cop
     });
     await after.getByRole('button', { name: 'Move them to your new keys' }).click();
     const dialog = owner.getByRole('dialog', { name: 'Finish replacing your keys' });
-    await expect(dialog.getByText('Ralph Reader')).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByText(readerName)).toBeVisible({ timeout: 30_000 });
     await expect(
       dialog.getByText('Waits: only earlier keys of an owner gave them access'),
     ).toBeVisible();
@@ -141,8 +152,9 @@ test('an owner gives a member who replaced their keys the share again with Rotat
   const member = await freshPage();
   // The owner answers the notice that the member replaced their keys.
   await keepFollowNotice(owner);
-  await memberWithVault(owner, adminPage, 'Owen Owner');
-  const { email } = await memberWithVault(member, adminPage, 'Mark Member');
+  const memberName = named('Mark Member');
+  await memberWithVault(owner, adminPage, named('Owen Owner'));
+  const { email } = await memberWithVault(member, adminPage, memberName);
   await gardenSharedWith(owner, email, 'editor');
   await openShared(member, 'Garden', 'Planting plan');
 
@@ -165,7 +177,7 @@ test('an owner gives a member who replaced their keys the share again with Rotat
     await expect(note).toContainText('people wait for their keys', { timeout: 30_000 });
     // The app says once that they replaced their keys: closing the share
     // dialog with Escape isn't seeing it (#771).
-    const notice = owner.getByRole('dialog', { name: 'Mark Member replaced their keys' });
+    const notice = owner.getByRole('dialog', { name: `${memberName} replaced their keys` });
     await notice.getByRole('button', { name: 'OK' }).click({ timeout: 30_000 });
     await expect(notice).toBeHidden();
     await note.getByRole('button', { name: 'Give access' }).click();
@@ -174,9 +186,11 @@ test('an owner gives a member who replaced their keys the share again with Rotat
     await shot(owner, 'waiting-replaced');
     await dialog.getByRole('button', { name: 'Rotate keys and give access' }).click();
     // Asked in plain words (#771), the dialog titled with the question.
-    const rekey = owner.getByRole('dialog', { name: 'Rotate keys and give Mark Member access?' });
+    const rekey = owner.getByRole('dialog', {
+      name: `Rotate keys and give ${memberName} access?`,
+    });
     await expect(rekey).toContainText(
-      'Mark Member replaced their keys and needs to be given access',
+      `${memberName} replaced their keys and needs to be given access`,
     );
     const give = rekey.getByRole('button', { name: 'Give access', exact: true });
     // Enabled once the review is worked out ("Working out who keeps access…" shows first).
@@ -185,7 +199,9 @@ test('an owner gives a member who replaced their keys the share again with Rotat
     await shot(owner, 'rotate-and-give');
     await give.click();
     const after = owner.getByRole('dialog', { name: 'Give access' });
-    await expect(after.getByText('Mark Member has their keys now, at their new key.')).toBeVisible({
+    await expect(
+      after.getByText(`${memberName} has their keys now, at their new key.`),
+    ).toBeVisible({
       timeout: 30_000,
     });
   });
@@ -266,13 +282,15 @@ test('a co-owner adds a rotated owner again', async ({ page: alice, freshPage, a
   test.slow();
   const adminPage = await adminTab(freshPage, admin.email);
   const olive = await freshPage();
+  const aliceName = named('Alice Adder');
+  const oliveName = named('Olive Other');
   const { space } = await coOwnersThenRotate(alice, olive, adminPage, {
-    aliceName: 'Alice Adder',
-    oliveName: 'Olive Other',
+    aliceName,
+    oliveName,
   });
 
   await test.step('Olive adds Alice again', async () => {
-    const dialog = olive.getByRole('dialog', { name: 'Add Alice Adder again as an owner?' });
+    const dialog = olive.getByRole('dialog', { name: `Add ${aliceName} again as an owner?` });
     await expect(dialog.getByTestId('add-again-fingerprint')).toBeVisible();
     await shot(olive, 'add-again');
     await dialog.getByRole('button', { name: 'Add again' }).click();
@@ -286,7 +304,7 @@ test('a co-owner adds a rotated owner again', async ({ page: alice, freshPage, a
       timeout: 30_000,
     });
     await alice.goto(space);
-    const confirm = alice.getByRole('dialog', { name: /Olive Other added you as an owner/ });
+    const confirm = alice.getByRole('dialog', { name: `${oliveName} added you as an owner` });
     await expect(confirm).toBeVisible({ timeout: 30_000 });
     await confirm.getByRole('button', { name: 'Confirm' }).click();
     await expect(confirm).toBeHidden({ timeout: 30_000 });
@@ -308,10 +326,11 @@ test('a co-owner removes a rotated owner instead of adding them again', async ({
   const adminPage = await adminTab(freshPage, admin.email);
   const olive = await freshPage();
   const mia = await freshPage();
-  const { email: miaEmail } = await memberWithVault(mia, adminPage, 'Mia Member');
+  const { email: miaEmail } = await memberWithVault(mia, adminPage, named('Mia Member'));
+  const aliceName = named('Rita Rotated');
   const { space } = await coOwnersThenRotate(alice, olive, adminPage, {
-    aliceName: 'Rita Rotated',
-    oliveName: 'Rory Remover',
+    aliceName,
+    oliveName: named('Rory Remover'),
     beforeRotate: (at) =>
       test.step('Alice shares a folder with Mia, who opens it', async () => {
         await alice.goto(at);
@@ -325,7 +344,7 @@ test('a co-owner removes a rotated owner instead of adding them again', async ({
   });
 
   await test.step('Olive removes Alice as an owner, keeping Mia', async () => {
-    const offer = olive.getByRole('dialog', { name: 'Add Rita Rotated again as an owner?' });
+    const offer = olive.getByRole('dialog', { name: `Add ${aliceName} again as an owner?` });
     await offer.getByRole('button', { name: 'Remove them instead' }).click();
     const dialog = olive.getByRole('dialog', { name: 'Remove an owner' });
     await expect(dialog.getByRole('button', { name: 'Remove owner' })).toBeEnabled({
@@ -348,7 +367,7 @@ test('a co-owner removes a rotated owner instead of adding them again', async ({
 
   await test.step('Alice is no longer an owner there', async () => {
     await olive.goto(`${space}/members`);
-    await expect(olive.getByText('Rita Rotated')).toBeHidden({ timeout: 30_000 });
+    await expect(olive.getByText(aliceName)).toBeHidden({ timeout: 30_000 });
   });
 
   await test.step('Mia opens what Olive publishes there next', async () => {
