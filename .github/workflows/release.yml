@@ -100,8 +100,11 @@ jobs:
     with:
       latest: ${{ needs.verify.outputs.latest == 'true' }}
       beta: ${{ needs.verify.outputs.beta == 'true' }}
+    # A called workflow's jobs can't ask for more than this. CI's flaky job
+    # asks for issues, which it writes only on a push to main, never for a tag.
     permissions:
       contents: read
+      issues: write
       packages: write
 
   # The desktop app as CI built, tested and packaged it: the .deb, the .rpm,

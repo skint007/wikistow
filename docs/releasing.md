@@ -22,9 +22,11 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `clipper` | Mozilla `web-ext lint` on Firefox build, source-zip reproducibility check, and Chromium tests against a fake native host |
 | `smoke` | Server and CLI bundles run outside the workspace, matching container execution |
 | `e2e` | Web app browser tests against built pages across 4 runners (live tests plus 3 shards) |
+| `burn-in` | On a PR, each new or changed web e2e spec 5 times with no retries ([testing](testing.md#burn-in)); passes at once when none changed |
 | `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
 | `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each |
 | `CI passed` | Gate job requiring every job above. Require this single status check on `main` |
+| `flaky` | Lists tests that passed only on retry in the run's summary; on `main`, files or updates an issue for each ([testing](testing.md#flaky-tests)). Not part of `CI passed` |
 
 Pushes to `main` and release tags run four additional packaging jobs (skipped on PRs for speed; trigger manually on a branch via **Actions -> CI -> Run workflow**):
 
@@ -43,6 +45,7 @@ After a push to `main` passes (including packages), the `image` job publishes `g
 | Job / Workflow | Permissions / Credentials | Blast radius |
 | --- | --- | --- |
 | `image` | Package write + repo write | Only job that writes container images |
+| `flaky` | Repo read + issues write | Files and comments on `flaky` issues, only on a push to `main`; the release workflow grants it issues write for CI's sake and it writes none for a tag |
 | `github-release` | Repo write | Creates GitHub Releases and uploads assets |
 | `electron-patch.yml` | Repo read + issues write | Opens Electron patch reminder issues only |
 | `aur` (release or manual AUR workflow) | `AUR_SSH_PRIVATE_KEY` | Can push to every AUR package the account maintains |
@@ -120,6 +123,13 @@ Promote immediately after the final beta or cut another beta first; anything mer
    node scripts/changelog.ts --tags
    node scripts/changelog.ts notes v<version>
    ```
+   Then the test steps ([testing](testing.md#prune-and-measure)):
+   - **Prune (stable releases):** look for e2e tests now covered at a lower level and helpers copied into specs; delete or move them in their own PR. Any test still quarantined (`test.fixme` linking a `flaky` issue) is deleted or moved to a lower level before the release ships.
+   - **Measure (every release):** note in the version PR's body each e2e shard's wall-clock time on the newest `main` run, and the number of `flaky` issues filed since the previous release:
+     ```sh
+     gh run view <run-id> --json jobs -q '.jobs[] | select(.name | startswith("e2e")) | "\(.name) \(.startedAt) \(.completedAt)"'
+     gh issue list --label flaky --state all --search "created:>=<previous release date>" --json number -q length
+     ```
 6. Commit, push, and merge once checks pass. A PR modifying only version files and `CHANGELOG.md` may merge once `.claude/version-check.sh` passes (provided CI already passed on `main`). Bumping Electron modifies more and must wait for full CI.
 
 ### 2. Tag and push

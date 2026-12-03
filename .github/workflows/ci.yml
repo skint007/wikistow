@@ -224,15 +224,26 @@ jobs:
       # built as its README says, gives the Firefox build byte for byte.
       - run: node scripts/check-source.ts
         working-directory: apps/clipper
-      - run: ./node_modules/.bin/playwright test
+      # A JSON report beside the line reporter, for the flaky job.
+      - run: ./node_modules/.bin/playwright test --reporter=line,json
         working-directory: apps/clipper
         env:
           CI: 'true'
-      - if: failure()
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-clipper
+          path: apps/clipper/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+      # Kept for a pass too: a flaky test's retry leaves its trace here.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clipper-results
           path: apps/clipper/test-results
+          if-no-files-found: ignore
           retention-days: 7
 
   # Boot the exact bundles the image ships against a fresh database. They run
@@ -311,19 +322,99 @@ jobs:
         with:
           name: build
           path: apps
-      # Unquoted, so the shell splits the arguments.
-      - run: ./node_modules/.bin/playwright test $E2E_ARGS
+      # Unquoted, so the shell splits the arguments. A JSON report beside
+      # the line reporter, for the flaky job.
+      - run: ./node_modules/.bin/playwright test $E2E_ARGS --reporter=line,json
         working-directory: apps/web
         env:
           E2E_ARGS: ${{ matrix.args }}
           TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
           CI: 'true'
-      - if: failure()
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-e2e-${{ matrix.part }}
+          path: apps/web/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+      # Kept for a pass too: a flaky test's retry leaves its trace here.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-results-${{ matrix.part }}
           path: apps/web/test-results
+          if-no-files-found: ignore
           retention-days: 7
+
+  # The web e2e specs a pull request adds or changes, for burn-in below:
+  # file names only, from the merge commit against its first parent, the
+  # base branch. Empty for any other run, or when no spec changed.
+  changed-specs:
+    runs-on: ubuntu-24.04
+    outputs:
+      specs: ${{ steps.diff.outputs.specs }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        run: |
+          specs=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            specs=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- 'apps/web/e2e/*.spec.ts' | xargs -r -n1 basename | tr '\n' ' ')
+          fi
+          echo "specs=$specs" >> "$GITHUB_OUTPUT"
+          echo "Changed web e2e specs: ${specs:-none}"
+
+  # Burn-in (docs/testing.md#burn-in): each changed spec five times over, with
+  # no retries, on one server, so a test flaky from birth fails here before
+  # it joins the suite, and one that can't run twice on a server shows it.
+  # Each spec runs in its own project, live or chromium. With no changed
+  # spec the job does nothing and passes, so `CI passed` can need it.
+  burn-in:
+    needs: [build, changed-specs]
+    runs-on: ubuntu-24.04
+    container: *browser_image
+    services:
+      postgres: *postgres
+    timeout-minutes: 60
+    env:
+      SPECS: ${{ needs.changed-specs.outputs.specs }}
+    steps:
+      - if: env.SPECS != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.SPECS != ''
+        uses: ./.github/actions/setup
+      - if: env.SPECS != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: apps
+      # A file argument is a pattern, so each is anchored to its own file.
+      # The live pattern is the config's (apps/web/playwright.config.ts).
+      - if: env.SPECS != ''
+        working-directory: apps/web
+        env:
+          TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
+          CI: 'true'
+        run: |
+          status=0
+          for project in chromium live; do
+            files=""
+            for spec in $SPECS; do
+              case "$spec" in live-*) kind=live ;; *) kind=chromium ;; esac
+              [ "$kind" = "$project" ] && files="$files e2e/$(echo "$spec" | sed 's/[.]/[.]/g')\$"
+            done
+            [ -n "$files" ] || continue
+            echo "Burn-in, $project:$files"
+            ./node_modules/.bin/playwright test --project="$project" --repeat-each=5 --retries=0 $files || status=1
+          done
+          exit $status
 
   # The desktop app on the same built pages, under a virtual display, with
   # GNOME Keyring as its secret store. The browser half of each sign-in runs
@@ -346,16 +437,26 @@ jobs:
       - run: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gnome-keyring dbus-x11 >/dev/null
       # The clipper's test starts the helper from the build, whose artifact keeps no modes.
       - run: chmod 755 apps/desktop/out/clip-host/linux-amd64/wikistow-clip-host
-      - run: ./e2e/with-keyring.sh xvfb-run -a -s '-screen 0 1600x1000x24' ./node_modules/.bin/playwright test
+      - run: ./e2e/with-keyring.sh xvfb-run -a -s '-screen 0 1600x1000x24' ./node_modules/.bin/playwright test --reporter=line,json
         working-directory: apps/desktop
         env:
           TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
           CI: 'true'
-      - if: failure()
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-e2e-desktop
+          path: apps/desktop/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+      # Kept for a pass too: a flaky test's retry leaves its trace here.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-desktop-results
           path: apps/desktop/test-results
+          if-no-files-found: ignore
           retention-days: 7
 
   # The .deb and .rpm: the tested app.asar on the Electron the desktop tests
@@ -440,14 +541,24 @@ jobs:
             [ "$(lipo -archs "out/macos/WikiStow.app/Contents/MacOS/$file")" = "$(echo "$ARCH" | sed s/x64/x86_64/)" ]
           done
       - working-directory: apps/desktop
-        run: MAC_APP="$PWD/out/macos/WikiStow.app" ./node_modules/.bin/playwright test
+        run: MAC_APP="$PWD/out/macos/WikiStow.app" ./node_modules/.bin/playwright test --reporter=line,json
         env:
           CI: 'true'
-      - if: failure()
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-macos-${{ matrix.arch }}
+          path: apps/desktop/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+      # Kept for a pass too: a flaky test's retry leaves its trace here.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-results-${{ matrix.arch }}
           path: apps/desktop/test-results
+          if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -559,6 +670,41 @@ jobs:
       - shell: bash
         run: node apps/desktop/scripts/windows-check.ts installer/wikistow-desktop-*-${{ matrix.arch }}-setup.exe
 
+  # The tests that passed only on retry in the Playwright runs above
+  # (docs/testing.md#flaky-tests), listed in the run's summary. On a push to
+  # main each gets an issue, or a comment on its open one, through
+  # scripts/flaky.ts; a pull request's run only lists them. Not in `CI
+  # passed`: a flaky test is reported, not a red build.
+  flaky:
+    needs: [clipper, e2e, e2e-desktop, macos-app]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            package.json
+            scripts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # Each in a folder named for its artifact; a job that wrote none has none.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-*
+          path: reports
+      - run: node scripts/flaky.ts reports
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/flaky.ts --file reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # The one check branch protection needs. A job skipped because another
   # failed would count as passing, so this one runs regardless and looks.
   passed:
@@ -575,6 +721,7 @@ jobs:
         clipper,
         smoke,
         e2e,
+        burn-in,
         e2e-desktop,
         macos-app,
       ]

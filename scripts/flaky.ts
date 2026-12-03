@@ -1,0 +1,282 @@
+// The tests a Playwright run passed only on retry (docs/testing.md#flaky-tests).
+//
+//   node scripts/flaky.ts <report or folder>…          lists them in $GITHUB_STEP_SUMMARY, or prints them
+//   node scripts/flaky.ts --file <report or folder>…   files an issue for each, or comments on its open one
+//
+// The reports are Playwright's JSON reporter's; a folder is searched for
+// `.json` files, and one that doesn't exist holds none. A test's issue is the
+// open `flaky` issue with its title, so a second flake lands on the first's
+// issue. A new issue gets `area: tests` and the release `board add` would
+// give it, and the board's auto-add puts it on the board, so `board check`
+// passes. --file needs `gh` signed in with issues write (CI gives it
+// GITHUB_TOKEN as GH_TOKEN), and runs only for pushes to main.
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { gh, nextRelease, openRelease, REPO } from './board.ts';
+
+/** A test that failed and then passed on retry, in one run. */
+export type Flake = {
+  /** Its file from the repository's root, its describe blocks and its own title, joined by ›. */
+  title: string;
+  project: string;
+  /** Its file and line, from the repository's root. */
+  location: string;
+  /** The first failed attempt's error, without colour codes, cut short. */
+  error: string;
+};
+
+/** The parts of Playwright's JSON report (`JSONReport` in @playwright/test/reporter) read here. */
+type Report = { config: { rootDir: string }; suites?: Suite[] };
+type Suite = { title: string; file: string; specs?: Spec[]; suites?: Suite[] };
+type Spec = { title: string; file: string; line: number; tests: Test[] };
+type Test = { projectName: string; status: string; results: Result[] };
+type Result = { status?: string; error?: { message?: string; stack?: string } };
+
+/** A run in CI, for the links in issues. */
+export type Run = { url: string; commit: string };
+
+export const LABEL = 'flaky';
+export const AREA = 'area: tests';
+/** Two flakes within this many days quarantine a test (docs/testing.md#quarantine). */
+export const QUARANTINE_DAYS = 14;
+/** GitHub refuses titles over 256 characters. */
+const TITLE_LIMIT = 256;
+/** What each comment this script adds starts with, so the next run can date earlier flakes. */
+const AGAIN = 'Flaky again';
+const DOCS = `https://github.com/${REPO}/blob/main/docs/testing.md`;
+
+/**
+ * Where a report's test folder sits in the repository: `apps/web/e2e` for
+ * `/__w/wikistow/wikistow/apps/web/e2e`. Every Playwright config is under
+ * apps/, and each CI job checks the repository out somewhere else.
+ */
+export function repoDir(rootDir: string): string {
+  const path = rootDir.replaceAll('\\', '/').replace(/\/$/, '');
+  const at = path.lastIndexOf('/apps/');
+  return at < 0 ? path.slice(path.lastIndexOf('/') + 1) : path.slice(at + 1);
+}
+
+const ANSI = new RegExp(String.raw`\u001b\[[0-9;]*m`, 'g');
+
+/** The first lines of an error, without colour codes. */
+export function shortError(text: string, lines = 15, chars = 2000): string {
+  const kept = text.replace(ANSI, '').trimEnd().split('\n').slice(0, lines).join('\n');
+  return kept.length > chars ? `${kept.slice(0, chars)}…` : kept;
+}
+
+/** The tests a report says were flaky, each once, as it lists them. */
+export function flakes(report: Report): Flake[] {
+  const dir = repoDir(report.config.rootDir);
+  const found = new Map<string, Flake>();
+  const walk = (suite: Suite, titles: string[]) => {
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests) {
+        if (test.status !== 'flaky') continue;
+        const file = `${dir}/${spec.file}`;
+        const title = [file, ...titles, spec.title].join(' › ');
+        if (found.has(title)) continue;
+        const failed = test.results.find((r) => r.status !== 'passed' && r.status !== 'skipped');
+        found.set(title, {
+          title,
+          project: test.projectName,
+          location: `${file}:${spec.line}`,
+          error: shortError(
+            failed?.error?.message ?? failed?.error?.stack ?? '(no error recorded)',
+          ),
+        });
+      }
+    }
+    for (const child of suite.suites ?? []) walk(child, [...titles, child.title]);
+  };
+  // The top suites are files, titled with their path; describe blocks are below them.
+  for (const file of report.suites ?? []) walk(file, []);
+  return [...found.values()];
+}
+
+const escape = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+const block = (flake: Flake) =>
+  `<pre>${escape(flake.error)}</pre>\n\n${flake.project ? `Project \`${flake.project}\`, at` : 'At'} \`${flake.location}\`.`;
+
+/** The job summary: every flaky test, or a line saying there were none. */
+export function summary(found: Flake[], reports: number): string {
+  const head = '### Flaky tests\n\n';
+  if (reports === 0) return `${head}No Playwright reports were found.\n`;
+  if (found.length === 0) return `${head}None in ${reports} Playwright reports.\n`;
+  const items = found.map(
+    (f) => `<details><summary>${escape(f.title)}</summary>\n\n${block(f)}\n\n</details>`,
+  );
+  return `${head}${found.length === 1 ? 'One test' : `${found.length} tests`} failed and then passed on retry. A flaky test doesn't fail the run; on main each gets an issue ([test policy](${DOCS}#flaky-tests)).\n\n${items.join('\n\n')}\n`;
+}
+
+export function issueTitle(flake: Flake): string {
+  const title = `Flaky: ${flake.title}`;
+  return title.length > TITLE_LIMIT ? `${title.slice(0, TITLE_LIMIT - 1)}…` : title;
+}
+
+export function issueBody(flake: Flake, run: Run): string {
+  return [
+    `\`${flake.title}\` failed and then passed on retry in [this run](${run.url}), on ${run.commit}. Its first attempt's error:`,
+    block(flake),
+    `Find the root cause and fix it; a sleep or a longer timeout isn't a fix ([test policy](${DOCS}#fixing-a-flaky-test)). If it is flaky again within ${QUARANTINE_DAYS} days, quarantine it ([quarantine](${DOCS}#quarantine)).`,
+  ].join('\n\n');
+}
+
+/** Whether a flake now is a second within the quarantine window of an earlier one. */
+export function quarantineDue(earlier: string[], now: Date): boolean {
+  const window = QUARANTINE_DAYS * 86_400_000;
+  return earlier.some((at) => now.getTime() - Date.parse(at) <= window);
+}
+
+export function commentBody(flake: Flake, run: Run, quarantine: boolean): string {
+  return [
+    `${AGAIN} in [this run](${run.url}), on ${run.commit}. Its first attempt's error:`,
+    block(flake),
+    ...(quarantine
+      ? [
+          `That's twice within ${QUARANTINE_DAYS} days: quarantine it with \`test.fixme\` and a link to this issue ([quarantine](${DOCS}#quarantine)).`,
+        ]
+      : []),
+  ].join('\n\n');
+}
+
+/** An issue or comment as GitHub's REST API gives it, trimmed. */
+type Dated = { created_at: string };
+
+/** When an issue's flakes happened: its filing, and each comment this script added. */
+export function flakeDates(issue: Dated, comments: (Dated & { body: string })[]): string[] {
+  return [
+    issue.created_at,
+    ...comments.filter((c) => c.body.startsWith(AGAIN)).map((c) => c.created_at),
+  ];
+}
+
+/** Each line `gh api --paginate --jq` printed, parsed. */
+const lines = <T>(text: string): T[] =>
+  text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as T);
+
+function ensureLabel() {
+  const labels: { name: string }[] = JSON.parse(
+    gh(['label', 'list', '--repo', REPO, '--search', LABEL, '--limit', '100', '--json', 'name']),
+  );
+  if (labels.some((l) => l.name === LABEL)) return;
+  gh([
+    'label',
+    'create',
+    LABEL,
+    '--repo',
+    REPO,
+    '--color',
+    'fbca04',
+    '--description',
+    'A test that passed only on retry (docs/testing.md)',
+  ]);
+}
+
+function fileIssues(found: Flake[], run: Run, now: Date) {
+  if (found.length === 0) return;
+  ensureLabel();
+  // The REST list, not `gh issue list --label`, which searches, and the
+  // search index can miss an issue filed seconds ago.
+  const open = lines<Dated & { number: number; title: string }>(
+    gh([
+      'api',
+      '--paginate',
+      `repos/${REPO}/issues?labels=${LABEL}&state=open&per_page=100`,
+      '--jq',
+      '.[] | select(.pull_request | not) | {number, title, created_at}',
+    ]),
+  );
+  let release: string | undefined;
+  for (const flake of found) {
+    const title = issueTitle(flake);
+    const issue = open.find((i) => i.title === title);
+    if (issue) {
+      const comments = lines<Dated & { body: string }>(
+        gh([
+          'api',
+          '--paginate',
+          `repos/${REPO}/issues/${issue.number}/comments?per_page=100`,
+          '--jq',
+          '.[] | {body, created_at}',
+        ]),
+      );
+      const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), now));
+      gh(['issue', 'comment', String(issue.number), '--repo', REPO, '--body-file', '-'], body);
+      process.stdout.write(`#${issue.number}: ${title}: commented\n`);
+      continue;
+    }
+    // `board add`'s choice: the minor after the newest tag, its milestone made when missing.
+    release ??= openRelease(nextRelease());
+    const url = gh(
+      [
+        'issue',
+        'create',
+        '--repo',
+        REPO,
+        '--title',
+        title,
+        '--body-file',
+        '-',
+        '--label',
+        LABEL,
+        '--label',
+        AREA,
+        '--milestone',
+        release,
+      ],
+      issueBody(flake, run),
+    ).trim();
+    process.stdout.write(`${url}: ${title}: filed in ${release}\n`);
+  }
+}
+
+/** Every report among the paths: files as given, folders searched. */
+export function reportFiles(paths: string[]): string[] {
+  return paths.flatMap((path) => {
+    if (!existsSync(path)) return [];
+    if (!statSync(path).isDirectory()) return [path];
+    return readdirSync(path, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.json'))
+      .sort()
+      .map((name) => join(path, name));
+  });
+}
+
+/** Every flaky test in the reports, each once. */
+export function allFlakes(reports: Report[]): Flake[] {
+  const seen = new Map<string, Flake>();
+  for (const flake of reports.flatMap(flakes))
+    if (!seen.has(flake.title)) seen.set(flake.title, flake);
+  return [...seen.values()];
+}
+
+if (import.meta.main) {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { file: { type: 'boolean' } },
+  });
+  const files = reportFiles(positionals);
+  const found = allFlakes(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as Report));
+  if (values.file) {
+    const env = process.env;
+    fileIssues(
+      found,
+      {
+        url: `${env['GITHUB_SERVER_URL'] ?? 'https://github.com'}/${REPO}/actions/runs/${env['GITHUB_RUN_ID'] ?? '?'}`,
+        commit: env['GITHUB_SHA'] ?? '(unknown commit)',
+      },
+      new Date(),
+    );
+  } else {
+    const text = summary(found, files.length);
+    const out = process.env['GITHUB_STEP_SUMMARY'];
+    if (out) appendFileSync(out, text);
+    else process.stdout.write(text);
+  }
+}

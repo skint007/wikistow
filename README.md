@@ -154,6 +154,7 @@ node apps/desktop/scripts/asar.ts
 | [Desktop app](docs/desktop.md) | Installing, updating, removing, browser clipping, desktop dev |
 | [Operations](docs/operations.md) | Image tags, first admin, HTTP/2, mail, AI provider, backup & restore |
 | [Releasing](docs/releasing.md) | Versioning, betas, changelog rules, CI publishing, repo settings |
+| [Testing](docs/testing.md) | Where a test goes, flaky tests, quarantine, burn-in |
 | [Protocol](wikistow/protocol.md) | Encryption design, security boundaries, and protocol details |
 | [Product specification](wikistow.md) | Full product behavior and design notes |
 | [Plugin SDK](packages/plugin-sdk/README.md) | Building WikiStow plugins |
