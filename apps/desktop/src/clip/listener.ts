@@ -11,17 +11,19 @@ import { chmod, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import {
-  appChallenge,
   Envelope,
+  MAX_MESSAGE_BYTES,
+  Message,
+  type ErrorCode,
+} from '@wikistow/contracts/clip-protocol';
+import {
+  appChallenge,
   frame,
   frameReader,
   HANDSHAKE_MS,
   MAX_HANDSHAKE,
-  MAX_MESSAGE,
-  Message,
   parseJson,
   PROTOCOLS,
-  type ErrorCode,
 } from './protocol.ts';
 
 /** At most this many helpers at once once proven; each popup or clip is one. */
@@ -226,7 +228,7 @@ function serve(
   const ended = new AbortController();
   const timer = setTimeout(() => socket.destroy(), HANDSHAKE_MS);
   timer.unref();
-  const read = frameReader(() => (step === 'open' ? MAX_MESSAGE : MAX_HANDSHAKE));
+  const read = frameReader(() => (step === 'open' ? MAX_MESSAGE_BYTES : MAX_HANDSHAKE));
   const send = (message: unknown) => {
     if (!socket.destroyed) socket.write(frame(message));
   };

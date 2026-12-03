@@ -1,16 +1,15 @@
 // What crosses the web clipper's socket (docs/adr/0017-web-clipper.md,
-// decisions 1 and 4): the browser's framing, the token's challenge with
-// wikistow-clip-host (clip-host/connect.go), and the messages the
-// extension sends through it.
-import { FolderId, PageId, SpaceId } from '@wikistow/contracts';
+// decisions 1 and 4): the browser's framing and the token's challenge
+// with wikistow-clip-host (clip-host/connect.go). The messages the
+// extension sends through it, and their limits, are in
+// @wikistow/contracts/clip-protocol, which the extension shares.
+import { CLIP_PROTOCOL } from '@wikistow/contracts/clip-protocol';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 /** The protocol versions this app takes, lowest and highest. */
-export const PROTOCOLS = { min: 1, max: 1 } as const;
+export const PROTOCOLS = { min: CLIP_PROTOCOL, max: CLIP_PROTOCOL } as const;
 
-/** The most a `clip` may be as JSON; the extension refuses larger before sending. */
-export const MAX_MESSAGE = 48 * 1024 * 1024;
 /** The token's challenge is a few short fields. */
 export const MAX_HANDSHAKE = 1024;
 /** How long a connection has to prove it holds the token. */
@@ -131,90 +130,3 @@ export function parseJson(body: Buffer): unknown {
     return undefined;
   }
 }
-
-const Id = z.string().min(1).max(100);
-
-/** What every message from the extension carries, read first. */
-export const Envelope = z.object({ v: z.number(), id: Id, type: z.string().max(20) });
-
-/** At most this much HTML in a clip, or plain text (ADR 0017, decision 4). */
-export const MAX_CLIP_HTML = 16 * 1024 * 1024;
-/** A tab's address, at most: longer than any browser keeps in its address bar. */
-const MAX_URL = 32 * 1024;
-
-/**
- * Standard base64, padded, checked without a regular expression that
- * backtracks: a screenshot's is tens of megabytes.
- */
-export function isBase64(text: string): boolean {
-  if (text.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(text)) return false;
-  const padding = text.indexOf('=');
-  return padding === -1 || (padding >= text.length - 2 && /^=+$/.test(text.slice(padding)));
-}
-
-/** One of the extension's clips, every field held to its limit (ADR 0017, decisions 4 and 5). */
-const Clip = z
-  .strictObject({
-    v: z.literal(1),
-    id: Id,
-    type: z.literal('clip'),
-    mode: z.enum(['link', 'selection', 'article', 'page', 'screenshot']),
-    url: z.string().min(1).max(MAX_URL),
-    title: z.string().max(500),
-    note: z.string().max(10_000).default(''),
-    tags: z.array(z.string().max(100)).max(20).default([]),
-    html: z.string().max(MAX_CLIP_HTML).default(''),
-    text: z.string().max(MAX_CLIP_HTML).default(''),
-    byline: z.string().max(500).nullable().default(null),
-    siteName: z.string().max(500).nullable().optional(),
-    folder: z.strictObject({ spaceId: SpaceId, folderId: FolderId.nullable() }),
-    /**
-     * A screenshot's image as base64, in `screenshot` mode alone, which has
-     * no HTML. Its bytes are checked as the clip is taken (desk.ts).
-     */
-    screenshot: z.string().max(MAX_MESSAGE).refine(isBase64).default(''),
-  })
-  .refine((clip) => (clip.mode === 'screenshot') === (clip.screenshot !== ''))
-  .refine((clip) => clip.mode !== 'screenshot' || (clip.html === '' && clip.text === ''));
-export type ClipMessage = z.infer<typeof Clip>;
-
-/** The messages this app answers. */
-export const Message = z.discriminatedUnion('type', [
-  z.strictObject({
-    v: z.literal(1),
-    id: Id,
-    type: z.literal('hello'),
-    extension: z.string().max(50).optional(),
-    browser: z.string().max(50).optional(),
-  }),
-  z.strictObject({ v: z.literal(1), id: Id, type: z.literal('open') }),
-  z.strictObject({
-    v: z.literal(1),
-    id: Id,
-    type: z.literal('folders'),
-    query: z.string().max(200),
-  }),
-  Clip,
-  z.strictObject({
-    v: z.literal(1),
-    id: Id,
-    type: z.literal('show'),
-    spaceId: SpaceId,
-    pageId: PageId,
-  }),
-]);
-export type Message = z.infer<typeof Message>;
-
-/** The app's state, as the extension shows it (ADR 0017, decision 7). */
-export type ClipAppState = 'starting' | 'signed-out' | 'locked' | 'ready';
-
-export type ErrorCode =
-  | 'version'
-  | 'invalid'
-  | 'too-large'
-  | 'signed-out'
-  | 'locked'
-  | 'no-folder'
-  | 'not-allowed'
-  | 'busy'
-  | 'failed';

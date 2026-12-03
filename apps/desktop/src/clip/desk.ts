@@ -19,12 +19,19 @@ import {
   type ClipRequest,
   type DesktopClip,
 } from '@wikistow/contracts';
+import {
+  MAX_CLIP_CHARS,
+  MAX_TITLE,
+  type ClipAppState,
+  type ClipMessage,
+  type ErrorCode,
+  type Message,
+} from '@wikistow/contracts/clip-protocol';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AddressKind } from './addresses.ts';
 import { MAX_IMAGE_BYTES, sniffImage, type imageFetcher } from './images.ts';
 import type { ClipConnection } from './listener.ts';
-import type { ClipAppState, ClipMessage, ErrorCode, Message } from './protocol.ts';
 
 /** Clips accepted in a minute, at most (ADR 0017, decision 3). */
 export const CLIPS_PER_MINUTE = 30;
@@ -37,8 +44,6 @@ export const IMAGES_PER_CLIP = 50;
 export const IMAGE_BYTES_PER_CLIP = 100 * 1024 * 1024;
 /** How long a clip's images may take in all, from its first, so a slow site can't hold the one clip. */
 export const IMAGES_MS = 2 * 60_000;
-/** A screenshot's image, at most: what the extension's 32 MiB of base64 holds (ADR 0017, decision 4). */
-export const MAX_SCREENSHOT_BYTES = 24 * 1024 * 1024;
 /** Answers to the extension name at most this many folders, paths cut this short. */
 const RECENT_FOLDERS = 5;
 const MATCHED_FOLDERS = 50;
@@ -166,20 +171,15 @@ export function clipDesk(options: DeskOptions) {
 
   /**
    * A screenshot's image from its base64, told PNG or JPEG by its bytes,
-   * whatever the extension says: the page attaches it as it is.
+   * whatever the extension says: the page attaches it as it is. The
+   * schema held its base64 to `MAX_SCREENSHOT_CHARS`, which decodes to
+   * `MAX_SCREENSHOT_BYTES` at most.
    */
   function screenshotOf(
     message: ClipMessage,
   ): DesktopClip['screenshot'] | { code: ErrorCode; message: string } {
     if (message.mode !== 'screenshot') return null;
-    // Base64 is 4 characters to 3 bytes: refused before it's decoded.
-    if ((message.screenshot.length / 4) * 3 - 2 > MAX_SCREENSHOT_BYTES) {
-      return { code: 'too-large', message: 'This screenshot is too large. Choose a smaller area.' };
-    }
     const bytes = new Uint8Array(Buffer.from(message.screenshot, 'base64'));
-    if (bytes.length > MAX_SCREENSHOT_BYTES) {
-      return { code: 'too-large', message: 'This screenshot is too large. Choose a smaller area.' };
-    }
     const mediaType = sniffImage(bytes);
     if (mediaType !== 'image/png' && mediaType !== 'image/jpeg') {
       return { code: 'invalid', message: 'That screenshot isn’t a PNG or JPEG image.' };
@@ -394,7 +394,7 @@ export function clipDesk(options: DeskOptions) {
         type: 'saved',
         spaceId,
         pageId,
-        title: cut(title, 500),
+        title: cut(title, MAX_TITLE),
         path: cut(path, PATH_CHARS),
         images,
         faithful,
@@ -424,7 +424,7 @@ export function clipDesk(options: DeskOptions) {
      */
     image(clipId: unknown, url: unknown): Promise<ClipImage> {
       const one = typeof clipId === 'string' ? held.get(clipId) : undefined;
-      if (!one || typeof url !== 'string' || url.length > 16 * 1024 * 1024) {
+      if (!one || typeof url !== 'string' || url.length > MAX_CLIP_CHARS) {
         return Promise.resolve({ ok: false, reason: 'refused' });
       }
       const run = one.fetching.then(() => fetchFor(one, url));

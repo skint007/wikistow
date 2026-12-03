@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./clip-limits": "./src/clip-limits.ts",
+    "./clip-protocol": "./src/clip-protocol.ts",
     "./desktop-bridge": "./src/desktop-bridge.ts"
   },
   "dependencies": {

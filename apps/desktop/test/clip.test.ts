@@ -15,7 +15,8 @@ import {
   withExtension,
   type Registry,
 } from '../src/clip/manifests.ts';
-import { frame, FrameTooLarge, frameReader, MAX_MESSAGE, proof } from '../src/clip/protocol.ts';
+import { MAX_MESSAGE_BYTES } from '@wikistow/contracts/clip-protocol';
+import { frame, FrameTooLarge, frameReader, proof } from '../src/clip/protocol.ts';
 
 const unix = process.platform !== 'win32';
 const CALLER = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop/';
@@ -32,7 +33,7 @@ describe('frames', () => {
       frame({ b: 'é'.repeat(1000) }),
       frame({ c: 3 }),
     ]);
-    const read = frameReader(() => MAX_MESSAGE);
+    const read = frameReader(() => MAX_MESSAGE_BYTES);
     const bodies = [];
     for (let at = 0; at < stream.length; at += 7) {
       read.push(stream.subarray(at, at + 7));
@@ -61,7 +62,7 @@ async function helper(socketPath: string) {
     socket.once('connect', resolve);
     socket.once('error', reject);
   });
-  const read = frameReader(() => MAX_MESSAGE);
+  const read = frameReader(() => MAX_MESSAGE_BYTES);
   const bodies: unknown[] = [];
   let waiting: (() => void) | null = null;
   let closed = false;
@@ -246,7 +247,7 @@ describe.runIf(unix)('the clip listener', () => {
     const client = await helper(socket);
     await prove(client, token);
     const header = Buffer.alloc(4);
-    header.writeUInt32LE(MAX_MESSAGE + 1);
+    header.writeUInt32LE(MAX_MESSAGE_BYTES + 1);
     client.raw(header);
     expect(await client.next()).toEqual({ v: 1, type: 'error', code: 'too-large' });
     expect(await client.next()).toBeNull();
