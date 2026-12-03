@@ -1,4 +1,8 @@
-import { readCatalogBundle, verifyCatalogVersion } from '@wikistow/client/plugin-catalog';
+import {
+  readCatalogBundle,
+  verifyCatalogVersion,
+  type CatalogFetch,
+} from '@wikistow/client/plugin-catalog';
 import { pluginHash } from '@wikistow/plugin-sdk/files';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -236,6 +240,58 @@ describe('plugin catalog', () => {
       fetchFiles: async () => new Response('Not Found', { status: 404 }),
     });
     expect(missing.json.error.failures[0].problem).toBe('Downloading it answered 404.');
+  });
+
+  it('downloads as servers do: https redirects followed, never one to http, at most five', async () => {
+    const { cli, bundle, files } = await listed();
+    const dir = await catalogRepo(files);
+    const base = await catalogRepo({ 'README.md': '# Catalog' });
+    const url = 'https://github.com/ada/word-count/releases/download/1.0.0/word-count-1.0.0.json';
+    const moved = (location: string) => new Response(null, { status: 302, headers: { location } });
+    /** Redirects `hops` times from the release, then answers with `last`. */
+    const served = (hops: number, last = 'https://objects.example/b') => {
+      const asked: { url: string; redirect: RequestInit['redirect'] }[] = [];
+      const fetchFiles: CatalogFetch = async (at, init) => {
+        asked.push({ url: at, redirect: init.redirect });
+        const n = asked.length - 1;
+        if (n < hops) return moved(n + 1 === hops ? last : `https://hop.example/${n + 1}`);
+        return new Response(bundle);
+      };
+      return { asked, fetchFiles };
+    };
+    const run = (fetchFiles: CatalogFetch) =>
+      cli(['plugin', 'catalog', dir, '--base', base, '--download'], { fetchFiles });
+
+    // Five https hops, as GitHub sends release files from another host.
+    const five = served(5);
+    expect((await run(five.fetchFiles)).json.failures).toEqual([]);
+    expect(five.asked.map((ask) => ask.url)).toEqual([
+      url,
+      'https://hop.example/1',
+      'https://hop.example/2',
+      'https://hop.example/3',
+      'https://hop.example/4',
+      'https://objects.example/b',
+    ]);
+    // Each hop is its own request, so each can be held to https.
+    expect(new Set(five.asked.map((ask) => ask.redirect))).toEqual(new Set(['manual']));
+
+    const toHttp = served(2, 'http://objects.example/b');
+    const plain = await run(toHttp.fetchFiles);
+    expect(plain.status).toBe(EXIT.failed);
+    expect(plain.json.error.failures).toEqual([
+      expect.objectContaining({ version: '1.0.0', problem: 'It isn’t at an https address.' }),
+    ]);
+    // Refused before it was asked.
+    expect(toHttp.asked.map((ask) => ask.url)).not.toContain('http://objects.example/b');
+
+    const six = served(6);
+    const looping = await run(six.fetchFiles);
+    expect(looping.status).toBe(EXIT.failed);
+    expect(looping.json.error.failures).toEqual([
+      expect.objectContaining({ version: '1.0.0', problem: 'It redirects too many times.' }),
+    ]);
+    expect(six.asked).toHaveLength(6);
   });
 
   it('fails with every problem named, files it won’t read included', async () => {

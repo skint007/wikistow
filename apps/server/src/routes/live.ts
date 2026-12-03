@@ -15,9 +15,9 @@ import {
   humanActor,
   joinLive,
   leaveLive,
+  liveSessionIds,
   liveState,
   postSnapshot,
-  schema,
   sendLive,
   startLive,
   storedAfter,
@@ -27,7 +27,6 @@ import {
   type Relay,
   type ReportUnreadable,
 } from '@wikistow/server';
-import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ApiError } from '../http/errors.ts';
 import type { Log } from '../http/logger.ts';
@@ -341,19 +340,7 @@ export function mountLiveRoutes(
   }
 
   async function stillSignedIn(authSessionId: string) {
-    const { sessions, users } = schema;
-    const [row] = await db
-      .select({ id: sessions.id })
-      .from(sessions)
-      .innerJoin(users, eq(users.id, sessions.userId))
-      .where(
-        and(
-          eq(sessions.id, authSessionId),
-          gt(sessions.expiresAt, new Date()),
-          isNull(users.suspendedAt),
-        ),
-      );
-    return row !== undefined;
+    return (await liveSessionIds(db, [authSessionId])).has(authSessionId);
   }
 
   // Each on its own timer, so many sessions to read again never delay access checks.

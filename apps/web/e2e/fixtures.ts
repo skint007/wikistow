@@ -53,6 +53,37 @@ async function watchViolations(context: BrowserContext, sink: Violation[]) {
   });
 }
 
+// The one-time notice that a contact replaced their keys (follow-notice.tsx),
+// named by its title. Its decline step has another title.
+const followNotice = (page: Page) => page.getByRole('dialog', { name: /replaced their keys$/ });
+
+/**
+ * Say OK to the notice that a contact replaced their keys whenever it is
+ * open under something the test does: an app that follows someone shows it
+ * at any moment, over the whole page, and only its buttons close it (#841).
+ * The click waits for OK to arm (`aria-disabled` until then). It waits for
+ * that notice to close, not for none to be open: the next one may open at
+ * once, and the handler then runs again for it.
+ */
+async function dismissFollowNotice(page: Page) {
+  await page.addLocatorHandler(
+    followNotice(page),
+    async (notice) => {
+      // Each notice is a dialog of its own (keyed by the follow).
+      const shown = await notice.elementHandle();
+      await notice.getByRole('button', { name: 'OK' }).click();
+      await shown?.waitForElementState('hidden');
+      await shown?.dispose();
+    },
+    { noWaitAfter: true },
+  );
+}
+
+/** Leave the notice on `page` to the test, which looks at it or answers it. */
+export async function keepFollowNotice(page: Page) {
+  await page.removeLocatorHandler(followNotice(page));
+}
+
 /**
  * Every test fails on a Content Security Policy violation it didn't expect,
  * in any page it opens, so a component that injects inline styles or
@@ -87,6 +118,12 @@ export const test = base.extend<
   violations: async ({}, use) => {
     await use([]);
   },
+  // Every page dismisses the notice that a contact replaced their keys,
+  // unless the test keeps it (`keepFollowNotice`).
+  page: async ({ page }, use) => {
+    await dismissFollowNotice(page);
+    await use(page);
+  },
   // Another person's browser. Closed after the test, so open connections
   // don't pile up across the run.
   freshPage: async ({ browser, violations }, use) => {
@@ -95,7 +132,9 @@ export const test = base.extend<
       const context = await browser.newContext();
       await watchViolations(context, violations);
       contexts.push(context);
-      return context.newPage();
+      const page = await context.newPage();
+      await dismissFollowNotice(page);
+      return page;
     });
     await Promise.all(contexts.map((context) => context.close()));
   },
