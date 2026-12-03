@@ -14,6 +14,7 @@
     "@playwright/test": "1.63.0",
     "@types/chrome": "0.3.7",
     "@types/node": "^26.0.0",
+    "@wikistow/contracts": "workspace:*",
     "fflate": "0.8.3",
     "web-ext": "10.8.0"
   }
