@@ -9,7 +9,7 @@ import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess, sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { ACCESS_LABELS, accessOf, type Access } from '../sharing/model';
 import { nameOf, shareName } from '../sharing/names';
-import { ErrorLine, useAction } from '../sharing/use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { agentMessage } from './messages';
 import { accessIn, accessUpTo } from './model';

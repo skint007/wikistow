@@ -11,6 +11,7 @@ import { PLAIN, useClient } from '../vault/store';
 import { MergeView } from '../page/merge/merge-view';
 import { theirsOf } from '../page/merge/open-merge';
 import { AgentChat, useChatStore, type Merging } from './chat';
+import { ErrorLine } from '@/components/use-action';
 
 /**
  * Merge… for the chat's approved edits, wherever the chat may be shown:
@@ -93,11 +94,7 @@ export function ChatMerge({
     <Dialog open onOpenChange={(open) => !open && settle(null)}>
       <DialogContent dialogClassName="sm:max-w-3xl" closesOnBackdrop={false}>
         <DialogTitle className="sr-only">Merge {agentName}’s edit</DialogTitle>
-        {tooLarge && (
-          <p role="alert" className="mb-3 text-sm text-destructive">
-            {tooLarge}
-          </p>
-        )}
+        <ErrorLine error={tooLarge} className="mb-3" />
         {theirs ? (
           <MergeView
             merge={opened.merge}

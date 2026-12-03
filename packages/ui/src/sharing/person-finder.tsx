@@ -20,6 +20,7 @@ import { sharingMessage } from './messages';
 import { ACCESS_LABELS, isAccess, type Access } from './model';
 import { NewMark } from './new-mark';
 import { describePerson, type Person } from './people';
+import { ErrorLine } from '@/components/use-action';
 
 /** A person picked from the list or found by exact email, whose key may be sealed to. */
 export type Found = { person: Person & { entry: Lookup }; access: Access };
@@ -302,11 +303,7 @@ export function PersonFinder({
           </ul>
         )
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
     </form>
   );
 }

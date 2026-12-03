@@ -8,6 +8,7 @@ import { ImageUp } from 'lucide-react';
 import { useId } from 'react';
 import { Button, uploadButtonClass } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { ErrorLine } from '@/components/use-action';
 
 // Written out in full so Tailwind finds each class.
 const PRESET_CLASS: Record<BannerPreset, string> = {
@@ -144,11 +145,7 @@ export function BannerPicker({
           }}
         />
       </label>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       {banner.kind === 'image' && (
         <>
           <Slider

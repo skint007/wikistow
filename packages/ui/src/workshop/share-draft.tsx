@@ -1,6 +1,5 @@
 import { pluginDraftRoutes } from '@wikistow/contracts';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/layout/auth-card';
+import { useAction } from '@/components/use-action';
 import { ApiError } from '@wikistow/client/api';
 import { api } from '../api';
 import { errorMessage } from '../errors';
@@ -54,19 +54,12 @@ export function ShareDraft({
   const queryClient = useQueryClient();
   const query = sharesQuery(draft?.id ?? '');
   const { data: people, error: readError } = useQuery({ ...query, enabled: draft !== null });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const change = async (send: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       await send();
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setBusy(false);
-      await queryClient.invalidateQueries({ queryKey: query.queryKey });
-    }
+    });
+    await queryClient.invalidateQueries({ queryKey: query.queryKey });
   };
   const close = () => {
     setError(null);
@@ -82,7 +75,7 @@ export function ShareDraft({
         ? errorMessage(readError)
         : null);
   return (
-    <Dialog open={draft !== null} onOpenChange={(open) => !open && !busy && close()}>
+    <Dialog open={draft !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent dialogClassName="sm:max-w-lg" className="grid gap-4" locked={busy}>
         <DialogHeader>
           <DialogTitle>

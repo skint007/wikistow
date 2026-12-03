@@ -26,7 +26,8 @@ import { spacesQuery } from '../data/queries';
 import { ConfirmCopy } from '../page/confirm-copy';
 import { finishingQuery, FinishRotationDialog, leftToFinish } from '../sharing/finish-rotation';
 import { nameOf } from '../sharing/names';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { sharingMessage } from '../sharing/messages';
 import { PLAIN, useClient } from '../vault/store';
 
 /**
@@ -295,7 +296,7 @@ function CopyAloneDialog({
   const ctx = useClient();
   const queryClient = useQueryClient();
   const [newName, setNewName] = useState(`${name} (copy)`);
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   // Held open while the copy runs, so it is seen through.
   const { locked, hold } = useHoldOpen();
   const make = () =>

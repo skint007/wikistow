@@ -10,7 +10,7 @@ import { fillOrder } from '../shell/tree-order';
 import { PLAIN, useClient } from '../vault/store';
 import { spacesQuery, treeQuery } from '../data/queries';
 import { isStale } from '../sharing/messages';
-import { ErrorLine, useAction } from '../sharing/use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { copyMessage, FinishUnknown, PagesRefused } from './messages';
 import type { Destination } from './move-model';
 import {

@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { contentChanged } from '../../../data/content-changed';
 import { spacesQuery, trashQuery } from '../../../data/queries';
 import { errorMessage } from '../../../errors';
@@ -46,10 +47,10 @@ function restoreMessage(error: unknown, entries: readonly Entry[]) {
 function Trash() {
   const ctx = useClient();
   const queryClient = useQueryClient();
-  const { data: entries, error } = useQuery(trashQuery(ctx));
+  const { data: entries, error: readError } = useQuery(trashQuery(ctx));
   const { data: spaces } = useQuery(spacesQuery(ctx));
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
+  const { busy, error, run } = useAction((caught) => restoreMessage(caught, entries ?? []));
+  const [done, setDone] = useState<string | null>(null);
   // What Delete for good or Empty trash asks about first.
   const [asking, setAsking] = useState<
     { kind: 'item'; entry: Entry } | { kind: 'space'; spaceId: SpaceId | null } | null
@@ -61,27 +62,20 @@ function Trash() {
   };
   const bySpace = Map.groupBy(entries ?? [], (entry) => entry.spaceId);
 
-  async function act(run: () => Promise<string>, spaceIds: readonly SpaceId[]) {
-    setBusy(true);
-    setSaid(null);
-    try {
-      setSaid({ text: await run(), failed: false });
-    } catch (caught) {
-      setSaid({ text: restoreMessage(caught, entries ?? []), failed: true });
-    } finally {
-      setBusy(false);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey }),
-        // A restored share may be one left to move to replaced keys (section 4.6).
-        queryClient.invalidateQueries({ queryKey: [PLAIN, 'rotation-finishing'] }),
-        contentChanged(
-          queryClient,
-          ctx,
-          spaceIds.map((spaceId) => ({ spaceId })),
-        ),
-      ]);
-    }
-  }
+  const act = async (work: () => Promise<string>, spaceIds: readonly SpaceId[]) => {
+    setDone(null);
+    await run(async () => setDone(await work()));
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey }),
+      // A restored share may be one left to move to replaced keys (section 4.6).
+      queryClient.invalidateQueries({ queryKey: [PLAIN, 'rotation-finishing'] }),
+      contentChanged(
+        queryClient,
+        ctx,
+        spaceIds.map((spaceId) => ({ spaceId })),
+      ),
+    ]);
+  };
   const restore = (entry: Entry) =>
     act(async () => {
       await trashOperations.restoreTrash(ctx, entry.trashId);
@@ -119,17 +113,11 @@ function Trash() {
             </Button>
           )}
         </header>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(error)}
-          </p>
-        )}
-        {said && (
-          <p
-            role={said.failed ? 'alert' : 'status'}
-            className={said.failed ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}
-          >
-            {said.text}
+        <ErrorLine error={readError ? errorMessage(readError) : null} />
+        <ErrorLine error={error} />
+        {done && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {done}
           </p>
         )}
         {entries?.length === 0 && (

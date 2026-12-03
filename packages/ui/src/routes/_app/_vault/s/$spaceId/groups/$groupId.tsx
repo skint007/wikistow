@@ -20,6 +20,7 @@ import { useOwnerStanding } from '../../../../../../sharing/owner-standing';
 import { describePerson, peopleQuery, type Person } from '../../../../../../sharing/people';
 import { ShareDialog } from '../../../../../../sharing/share-dialog';
 import { useClient } from '../../../../../../vault/store';
+import { ErrorLine } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/s/$spaceId/groups/$groupId')({
   params: {
@@ -117,11 +118,7 @@ function Group() {
         )
       }
     >
-      {groups.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {sharingMessage(groups.error)}
-        </p>
-      )}
+      <ErrorLine error={groups.error && sharingMessage(groups.error)} />
       {groups.data && !group && !deleted && (
         <p className="text-sm text-muted-foreground">This group isn’t there any more.</p>
       )}

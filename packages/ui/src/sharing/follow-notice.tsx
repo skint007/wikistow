@@ -24,7 +24,8 @@ import { refreshAccess } from '../data/queries';
 import { PLAIN, useVault } from '../vault/store';
 import { describePerson } from './people';
 import { Explanation, FormRow } from '../settings/rows';
-import { ErrorLine, useAction } from './use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
+import { sharingMessage } from './messages';
 
 // The follow someone asked to see again, from where that person appears.
 let asked: IdentityId | null = null;
@@ -113,7 +114,7 @@ function FollowDialog({
   onDone: (seen: FollowedEntry | null) => void;
 }) {
   const queryClient = useQueryClient();
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   const [step, setStep] = useState<'notice' | 'decline'>('notice');
   const [warnings, setWarnings] = useState<followOperations.DeclinedOwnerSpace[] | null>(null);
   // It opens on its own, maybe under a click or a key already on its way:

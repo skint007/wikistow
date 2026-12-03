@@ -13,7 +13,7 @@ import { nameOf, shareName } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
 import { RotateKeysDialog } from '../sharing/rotate-keys-dialog';
 import { AccessSelect } from '../sharing/person-finder';
-import { ErrorLine, useAction } from '../sharing/use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { AgentGroups } from './agent-groups';
 import { ownAgentName } from './agent-name';

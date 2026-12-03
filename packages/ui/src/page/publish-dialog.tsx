@@ -31,7 +31,7 @@ import { useAvailability } from '../shell/availability';
 import { isStale } from '../sharing/messages';
 import { nameOf, type Tree } from '../sharing/names';
 import { describePerson, peopleQuery } from '../sharing/people';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { PLAIN, useClient } from '../vault/store';
 import { READ_BUDGET_MS } from './markdown-worker';
 import { pageReader } from './page-reader';

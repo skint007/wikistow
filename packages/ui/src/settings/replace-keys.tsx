@@ -37,6 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { HoldOpen, useAction } from '@/components/use-action';
 import { useNeedsConnection } from '../shell/availability';
 import { SettingRow } from './rows';
 import { ownedQuery, SpacesAfterRotation, SpacesBeforeRotation } from './rotated-spaces';
@@ -190,6 +191,24 @@ export function ReplaceKeys() {
   );
 }
 
+// Something changed on another device meanwhile, such as an agent enrolled.
+const listChanged = (caught: unknown) => caught instanceof ApiError && caught.code === 'stale-head';
+const agentRevoked = (caught: unknown) =>
+  caught instanceof Error &&
+  'code' in caught &&
+  caught.code === 'malformed' &&
+  caught.message.includes('agent');
+
+function prepareMessage(caught: unknown): string {
+  if (listChanged(caught)) {
+    return 'Something changed on another device, such as an agent enrolled. Check the list, and try again.';
+  }
+  if (agentRevoked(caught)) {
+    return 'An agent you ticked was revoked meanwhile. Check the list, and try again.';
+  }
+  return vaultMessage(caught);
+}
+
 function ReplaceKeysFlow({
   ctx,
   vault,
@@ -232,7 +251,11 @@ function ReplaceKeysFlow({
     <div className="grid gap-6 text-sm">
       {vault.identity.public.keyVersion > 1 && <SpacesAfterRotation ctx={ctx} />}
       {canRotate ? (
-        <Choose ctx={ctx} vault={vault} onPrepared={() => setStep('save')} />
+        // Preparing stays on this device, and closing drops it (`preparing`):
+        // the dialog doesn't wait for it.
+        <HoldOpen value={null}>
+          <Choose ctx={ctx} vault={vault} onPrepared={() => setStep('save')} />
+        </HoldOpen>
       ) : (
         <p className="text-sm text-muted-foreground">
           This server doesn’t let anyone replace their keys now.
@@ -279,85 +302,69 @@ function Choose({
     setKept((was) => new Set([...was].filter((id) => listed.has(id))));
   };
   const [password, setPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useAction(prepareMessage);
 
   async function submit(form: FormData) {
     // Numbered first, so only the latest submit's preparation can be kept.
     const mine = ++preparing;
     // Taken as it starts: a lock during the slow steps below stops it.
     const epoch = vaultStore.epoch();
-    setBusy(true);
-    setError(null);
-    try {
-      const passphrase = await readPassphrase(form);
-      if ('error' in passphrase) return setError(passphrase.error);
-      // A new vault under the old passphrase would open to whoever knows it.
-      const { wrapper } = await api.call(vaultRoutes.getVault);
-      const reused = await workerVaultCrypto
-        .unlock({ wrapper, secret: { kind: 'passphrase', passphrase: passphrase.value } })
-        .then(
-          (opened) => {
-            zeroVault(opened);
-            return true;
-          },
-          (error: unknown) => {
-            // Only a passphrase that doesn't open it is new; any other failure stops here.
-            if (error instanceof Error && 'code' in error && error.code === 'decrypt-failed') {
-              return false;
-            }
-            throw error;
-          },
-        );
-      if (reused) return setError('Choose a passphrase you haven’t used for your vault.');
-      if (vaultStore.epoch() !== epoch) return;
-      const keepable = (agents.data?.keepable ?? []).map((agent) => agent.agentId);
-      const others = (agents.data?.others ?? []).map((agent) => agent.agentId);
-      const prepared = await replaceKeys.prepareRotation(ctx, {
-        vault,
-        crypto: workerVaultCrypto,
-        passphrase: passphrase.value,
-        keep: [...kept],
-        shown: { live: [...keepable, ...others], keepable },
-      });
-      // Locked meanwhile, or another preparation started since, as in a
-      // panel closed and opened again: this one goes.
-      // Nor ever over a rotation being sent, or sent with no answer yet.
-      const sending = pending !== null && (pending.run !== null || pending.sent);
-      if (vaultStore.epoch() !== epoch || mine !== preparing || sending) {
-        zeroVault(prepared.vault);
-        if (sending) {
-          setError(
-            'New keys were already sent. Close this and open it again to see how that went.',
+    await run(async () => {
+      try {
+        const passphrase = await readPassphrase(form);
+        if ('error' in passphrase) return setError(passphrase.error);
+        // A new vault under the old passphrase would open to whoever knows it.
+        const { wrapper } = await api.call(vaultRoutes.getVault);
+        const reused = await workerVaultCrypto
+          .unlock({ wrapper, secret: { kind: 'passphrase', passphrase: passphrase.value } })
+          .then(
+            (opened) => {
+              zeroVault(opened);
+              return true;
+            },
+            (error: unknown) => {
+              // Only a passphrase that doesn't open it is new; any other failure stops here.
+              if (error instanceof Error && 'code' in error && error.code === 'decrypt-failed') {
+                return false;
+              }
+              throw error;
+            },
           );
+        if (reused) return setError('Choose a passphrase you haven’t used for your vault.');
+        if (vaultStore.epoch() !== epoch) return;
+        const keepable = (agents.data?.keepable ?? []).map((agent) => agent.agentId);
+        const others = (agents.data?.others ?? []).map((agent) => agent.agentId);
+        const prepared = await replaceKeys.prepareRotation(ctx, {
+          vault,
+          crypto: workerVaultCrypto,
+          passphrase: passphrase.value,
+          keep: [...kept],
+          shown: { live: [...keepable, ...others], keepable },
+        });
+        // Locked meanwhile, or another preparation started since, as in a
+        // panel closed and opened again: this one goes.
+        // Nor ever over a rotation being sent, or sent with no answer yet.
+        const sending = pending !== null && (pending.run !== null || pending.sent);
+        if (vaultStore.epoch() !== epoch || mine !== preparing || sending) {
+          zeroVault(prepared.vault);
+          if (sending) {
+            setError(
+              'New keys were already sent. Close this and open it again to see how that went.',
+            );
+          }
+          return;
         }
-        return;
+        vaultStore.stage(prepared.vault);
+        pending = { prepared, epoch, password, run: null, sent: false };
+        landedFor = null;
+        finished = null;
+        onPrepared();
+      } catch (caught) {
+        // The list again, to choose from.
+        if (listChanged(caught) || agentRevoked(caught)) void refresh();
+        throw caught;
       }
-      vaultStore.stage(prepared.vault);
-      pending = { prepared, epoch, password, run: null, sent: false };
-      landedFor = null;
-      finished = null;
-      onPrepared();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'stale-head') {
-        void refresh();
-        setError(
-          'Something changed on another device, such as an agent enrolled. Check the list, and try again.',
-        );
-      } else if (
-        caught instanceof Error &&
-        'code' in caught &&
-        caught.code === 'malformed' &&
-        caught.message.includes('agent')
-      ) {
-        void refresh();
-        setError('An agent you ticked was revoked meanwhile. Check the list, and try again.');
-      } else {
-        setError(vaultMessage(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const toggle = (agentId: string, on: boolean) =>
