@@ -11,11 +11,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { api } from '../api';
-import { errorMessage } from '../errors';
 
 type Pending = { resolve: (ok: boolean) => void };
 type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
@@ -45,8 +45,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<'password' | 'code'>('password');
   const [backup, setBackup] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useAction();
 
   const ask = useCallback(
     () =>
@@ -57,7 +56,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         setError(null);
         setOpen(true);
       }),
-    [],
+    [setError],
   );
 
   const finish = (ok: boolean) => {
@@ -80,9 +79,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   );
 
   async function submit(form: FormData) {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       if (step === 'password') {
         const entered = form.get('password');
         if (typeof entered !== 'string') return;
@@ -99,18 +96,14 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         });
         finish(true);
       }
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
     <Context value={withReauth}>
       {children}
       <Dialog open={open} onOpenChange={(next) => !next && finish(false)}>
-        <DialogContent>
+        <DialogContent locked={busy}>
           <form onSubmit={submitData(submit)} className="grid gap-4">
             <DialogHeader>
               <DialogTitle>Confirm it’s you</DialogTitle>
@@ -158,13 +151,9 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
                 </button>
               </div>
             )}
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
+            <ErrorLine error={error} />
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => finish(false)}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => finish(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy}>

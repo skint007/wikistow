@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Name } from '@/components/name';
@@ -99,30 +100,19 @@ function RenameForm({
   const linked = links ? links.some((link) => link.pageId === page.pageId) : null;
   // As far as the editor of the page's draft view in this tab knows too, if one is open.
   const said = draftOnly(heads, linked) ?? editorRename(page.pageId)?.plan() ?? null;
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction(renameMessage);
   const [told, setTold] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   async function save(form: FormData) {
     const typed = form.get('title');
     const next = typeof typed === 'string' ? titleOf(typed) : null;
     if (next === null) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const renamed = await rename(ctx, queryClient, page, next, { heads, linked });
       const note = renamedNote(renamed, said);
       if (note) setTold(note);
       else onDone();
-    } catch (caught) {
-      setError(
-        caught instanceof ApiError && caught.code === 'stale-head'
-          ? 'Someone is changing this page right now, so nothing changed. Save again to rename it.'
-          : errorMessage(caught),
-      );
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   if (told) {
@@ -162,11 +152,7 @@ function RenameForm({
           onFocus={(event) => event.currentTarget.select()}
         />
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
           Save
@@ -175,6 +161,11 @@ function RenameForm({
     </form>
   );
 }
+
+const renameMessage = (caught: unknown) =>
+  caught instanceof ApiError && caught.code === 'stale-head'
+    ? 'Someone is changing this page right now, so nothing changed. Save again to rename it.'
+    : errorMessage(caught);
 
 /**
  * Rename `page` to `title`: in the editor of its draft view, if this tab

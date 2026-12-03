@@ -21,6 +21,7 @@ import { errorMessage } from '../errors';
 import { useClient } from '../vault/store';
 import { openWorkshop } from './drafts';
 import type { WorkshopChat } from './workshop-chat';
+import { ErrorLine } from '@/components/use-action';
 
 /** Where a workshop's conversation goes, for anyone about to send one. */
 export function WorkshopDisclosure({ host }: { host: string }) {
@@ -173,22 +174,14 @@ export function WorkshopConversation({
             Stopped. A build it had started makes no version and previews nothing.
           </p>
         )}
-        {ai.failure && (
-          <p role="alert" className="text-sm text-destructive">
-            {ai.failure.message}
-          </p>
-        )}
+        <ErrorLine error={ai.failure?.message} />
         {keeping.status === 'stale' && (
           <p role="alert" className="text-xs text-destructive">
             This draft’s conversation went on from another device, so what’s new here isn’t kept.
             End the workshop and open the draft again to carry on from there.
           </p>
         )}
-        {keeping.problem && (
-          <p role="alert" className="text-xs text-destructive">
-            {keeping.problem}
-          </p>
-        )}
+        <ErrorLine error={keeping.problem} className="text-xs" />
         <div ref={end} />
       </div>
       <Composer chat={chat} running={ai.status === 'running'} />
@@ -233,11 +226,7 @@ function ClearConversation({
             over on the draft’s files, which stay as they are.
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <ErrorLine error={error} />
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
             Cancel
@@ -335,11 +324,7 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
           </span>
         </button>
       )}
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} className="text-xs" />
       <Working working={running} />
       <div className="flex items-end gap-2">
         {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}

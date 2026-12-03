@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { ErrorLine, useAction } from '@/components/use-action';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -289,11 +290,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
                 Sent without its passage: readers can’t see the version it was chosen in now.
               </p>
             )}
-            {query.error && !gone && (
-              <p role="alert" className="text-sm text-destructive">
-                {commentMessage(query.error)}
-              </p>
-            )}
+            {!gone && <ErrorLine error={query.error && commentMessage(query.error)} />}
             {threads?.length === 0 && (
               <p className="p-1 text-sm text-muted-foreground">No comments yet.</p>
             )}
@@ -488,18 +485,14 @@ function ThreadCard({
   const { page, viewer, passages, onChanged } = shared;
   const quote = quoteOf(thread);
   const [replying, setReplying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, run } = useAction(commentMessage);
   const pill = pillOf(thread, viewer);
   const first = thread.first.state;
-  const resolve = async (resolved: boolean) => {
-    setError(null);
-    try {
+  const resolve = (resolved: boolean) =>
+    run(async () => {
       await commentOperations.resolveThread(ctx, thread.thread, resolved);
       onChanged();
-    } catch (caught) {
-      setError(commentMessage(caught));
-    }
-  };
+    });
   return (
     <article
       id={threadElementId(thread.thread)}
@@ -552,11 +545,7 @@ function ThreadCard({
           ))}
         </div>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       {canReply(thread, viewer) &&
         first.kind === 'opened' &&
         (replying ? (
@@ -618,21 +607,17 @@ function CommentItem({
 } & Shared) {
   const ctx = useClient();
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, run } = useAction(commentMessage);
   const { state } = comment;
   const author = authorOf(comment);
   const signed = shownAuthor(comment);
   const mayEdit = canEdit(comment, viewer);
   const mayDelete = canDelete(comment, viewer);
-  const remove = async () => {
-    setError(null);
-    try {
+  const remove = () =>
+    run(async () => {
       await commentOperations.deleteComment(ctx, comment.commentId);
       onChanged();
-    } catch (caught) {
-      setError(commentMessage(caught));
-    }
-  };
+    });
   return (
     <div className="grid gap-1">
       <div className="flex items-center gap-1.5 text-xs text-subtle-foreground">
@@ -715,11 +700,7 @@ function CommentItem({
       {state.kind === 'unreadable' && (
         <p className="text-sm text-muted-foreground">This comment can’t be opened.</p>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
     </div>
   );
 }
@@ -770,8 +751,7 @@ function CommentBox({
     const frame = requestAnimationFrame(() => box.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [autoFocus]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction(commentMessage);
   const change = (next: string) => {
     setText(next);
     commentsStore.setUnsent(unsent, next === initial ? '' : next);
@@ -785,17 +765,11 @@ function CommentBox({
       );
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       await send(text);
       commentsStore.setUnsent(unsent, '');
       setText('');
-    } catch (caught) {
-      setError(commentMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   return (
     <form
@@ -830,11 +804,7 @@ function CommentBox({
         }}
         className="max-h-60 min-h-9 w-full resize-y rounded-control border border-input bg-background px-3 py-2 text-base outline-ring focus-visible:outline-2 md:text-sm"
       />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <div className="flex justify-end gap-2">
         {onCancel && (
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>

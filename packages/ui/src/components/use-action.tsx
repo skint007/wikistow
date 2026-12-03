@@ -1,21 +1,9 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react';
-import { sharingMessage } from './messages';
+import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { errorMessage } from '../errors';
+import { HoldOpen } from './hold-open';
 
-// Tells the dialog around an action that it is running, so it stays open.
-const Hold = createContext<((held: boolean) => void) | null>(null);
-
-/**
- * Keep a dialog open while an action in it runs, so its outcome is always
- * seen: put `HoldOpen value={hold}` around the content and pass `locked`
- * to `DialogContent`. Every `useAction` inside holds it while it runs.
- */
-export function useHoldOpen() {
-  const [held, setHeld] = useState(0);
-  const hold = useCallback((on: boolean) => setHeld((n) => Math.max(0, n + (on ? 1 : -1))), []);
-  return { locked: held > 0, hold };
-}
-
-export const HoldOpen = Hold;
+export { HoldOpen, useHoldOpen } from './hold-open';
 
 /**
  * Holds a dialog (`hold`) from the first of overlapping runs starting to the
@@ -43,14 +31,14 @@ function runHold(hold: ((held: boolean) => void) | null) {
 }
 
 /**
- * Run an owner action, with its failure as a clear message (`describe`,
- * sharing's words unless given). `run` resolves whether it succeeded.
+ * Run an action, with its failure as a clear message (`describe`,
+ * `errorMessage` unless given). `run` resolves whether it succeeded.
  * `busy` and the hold on the dialog around it last from the first run
  * starting to the last one finishing, or until the component that started
  * them goes (their outcome showing in what replaced it).
  */
-export function useAction(describe: (error: unknown) => string = sharingMessage) {
-  const hold = use(Hold);
+export function useAction(describe: (error: unknown) => string = errorMessage) {
+  const hold = use(HoldOpen);
   const [running, setRunning] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // What the last run threw, for a failure that offers a way past it.
@@ -80,10 +68,10 @@ export function useAction(describe: (error: unknown) => string = sharingMessage)
   return { busy: running > 0, error, failure, setError, run };
 }
 
-/** A failure line under a form. */
-export function ErrorLine({ error }: { error: string | null }) {
+/** A failure line under a form, or nothing without one. */
+export function ErrorLine({ error, className }: { error: ReactNode; className?: string }) {
   return error ? (
-    <p role="alert" className="text-sm text-destructive">
+    <p role="alert" className={cn('text-sm text-destructive', className)}>
       {error}
     </p>
   ) : null;

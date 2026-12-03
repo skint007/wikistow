@@ -63,6 +63,7 @@ import { SpaceIcon } from './space-look';
 import { RowMenu } from './tree-menus';
 import { useVault, vaultStore, type VaultState } from '../vault/store';
 import { takeHeldSearch } from './search-link';
+import { ErrorLine } from '@/components/use-action';
 
 // The running build's version, set by the web app's Vite config.
 declare const __APP_VERSION__: string;
@@ -559,11 +560,7 @@ function NewSpaceDialog({
             <Label htmlFor="space-name">Name</Label>
             <Input id="space-name" name="name" required autoFocus maxLength={200} />
           </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <ErrorLine error={error} />
           <DialogFooter>
             <Button type="submit">Create space</Button>
           </DialogFooter>

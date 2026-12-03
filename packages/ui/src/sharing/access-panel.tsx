@@ -59,7 +59,7 @@ import { NewMark } from './new-mark';
 import { NotInAnyShare, RotationConfirm } from './rotation-confirm';
 import { StopSharing } from './stop-sharing';
 import { useTicks, withTicks } from './ticks';
-import { ErrorLine, useAction } from './use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 
 export type ListedShare = Awaited<ReturnType<typeof sharingOperations.listShares>>[number];
 type ShareRotation = { label: string; planned: sharingOperations.PlannedRotation };
@@ -160,7 +160,7 @@ export function AccessPanel({
   const [done, setDone] = useState<ReactNode>(null);
   // The group change the owner confirmed last, for saying what it did.
   const sent = useRef<GroupChange | null>(null);
-  const { busy, error, setError, run } = useAction();
+  const { busy, error, setError, run } = useAction(sharingMessage);
   const env = { satisfies, ctx };
   const label = shareName(tree, share.rootId);
 

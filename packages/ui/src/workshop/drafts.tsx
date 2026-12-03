@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/layout/auth-card';
+import { useAction } from '@/components/use-action';
 import { ago } from '../agents/model';
 import { chatStore } from '../ai/chat';
 import { api } from '../api';
@@ -136,8 +137,8 @@ export function useNewDraft(): {
   };
 
   const dialog = (
-    <Dialog open={asking !== null} onOpenChange={(open) => !open && !busy && close()}>
-      <DialogContent>
+    <Dialog open={asking !== null} onOpenChange={(open) => !open && close()}>
+      <DialogContent locked={busy}>
         <DialogHeader>
           <DialogTitle>Delete a draft to start this one?</DialogTitle>
           <DialogDescription>
@@ -266,20 +267,23 @@ export function DraftsList({ open }: { open: string | null }) {
   const newDraft = useNewDraft();
   const [deleting, setDeleting] = useState<DraftSummary | null>(null);
   const [sharing, setSharing] = useState<DraftSummary | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   /** Forget what last went wrong, as another action starts. */
   const fresh = () => {
     setError(null);
     newDraft.clear();
   };
   const remove = async (draft: DraftSummary) => {
-    fresh();
-    try {
+    await run(async () => {
+      fresh();
       await api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } });
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
+      // Gone from the list at once, so it can't be opened while the list reloads.
+      queryClient.setQueryData(draftsQuery.queryKey, (was) =>
+        was?.filter((one) => one.id !== draft.id),
+      );
+    });
+    // Closed once it settles, so a confirmation opened while the list reloads stays.
+    setDeleting(null);
     await queryClient.invalidateQueries({ queryKey: draftsQuery.queryKey });
   };
   const shown = newDraft.error ?? error;
@@ -361,8 +365,8 @@ export function DraftsList({ open }: { open: string | null }) {
       )}
       {newDraft.dialog}
       <ShareDraft draft={sharing} onClose={() => setSharing(null)} />
-      <Dialog open={deleting !== null} onOpenChange={(next) => !next && !busy && setDeleting(null)}>
-        <DialogContent>
+      <Dialog open={deleting !== null} onOpenChange={(next) => !next && setDeleting(null)}>
+        <DialogContent locked={busy}>
           <DialogHeader>
             <DialogTitle>Delete this draft?</DialogTitle>
             <DialogDescription>
@@ -379,12 +383,7 @@ export function DraftsList({ open }: { open: string | null }) {
               variant="destructive"
               disabled={busy}
               onClick={() => {
-                if (!deleting) return;
-                setBusy(true);
-                void remove(deleting).finally(() => {
-                  setBusy(false);
-                  setDeleting(null);
-                });
+                if (deleting) void remove(deleting);
               }}
             >
               Delete

@@ -14,7 +14,7 @@ import {
 import { runCommand } from '../commands/command';
 import { exportMarkdown, requirementsHere } from '../commands/ui-commands';
 import { errorMessage } from '../errors';
-import { ErrorLine } from '../sharing/use-action';
+import { ErrorLine } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { exportStatus, summaryStatus } from './export-model';
 

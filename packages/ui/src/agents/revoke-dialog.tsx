@@ -17,7 +17,7 @@ import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess, treeQuery } from '../data/queries';
 import { shareNameById } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { agentMessage } from './messages';
 

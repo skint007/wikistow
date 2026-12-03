@@ -14,6 +14,7 @@ import {
   usePluginShortcuts,
   type CommandKey,
 } from './shortcuts';
+import { ErrorLine } from '@/components/use-action';
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS']);
 
@@ -155,11 +156,7 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
                   </>
                 )}
               </div>
-              {problem?.commandId === command.id && (
-                <p role="alert" className="text-sm text-destructive">
-                  {problem.message}
-                </p>
-              )}
+              <ErrorLine error={problem?.commandId === command.id && problem.message} />
             </li>
           );
         })}

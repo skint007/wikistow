@@ -41,13 +41,13 @@ import { NotInAnyShare, RotationConfirm } from '../../../../../sharing/rotation-
 import { RotateKeysDialog } from '../../../../../sharing/rotate-keys-dialog';
 import { ShareDialog } from '../../../../../sharing/share-dialog';
 import { StopSharingDialog } from '../../../../../sharing/stop-sharing';
-import { HoldOpen, useHoldOpen } from '../../../../../sharing/use-action';
 import {
   askAgain,
   useOwnerRequirements,
   useOwnerStanding,
 } from '../../../../../sharing/owner-standing';
 import { useClient } from '../../../../../vault/store';
+import { ErrorLine, HoldOpen, useHoldOpen } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/s/$spaceId/members')({ component: Members });
 
@@ -146,11 +146,7 @@ function Members() {
             </div>
           </div>
         )}
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {sharingMessage(failed)}
-          </p>
-        )}
+        <ErrorLine error={failed && sharingMessage(failed)} />
         {owner && (
           <OwnerTasks
             spaceId={spaceId}

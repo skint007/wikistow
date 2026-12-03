@@ -27,7 +27,7 @@ import { SAVED_HERE, useAvailability, type MoveAvailability } from '../shell/ava
 import { isStale } from '../sharing/messages';
 import { nameOf } from '../sharing/names';
 import { movesAsOwner, useOwnerStanding } from '../sharing/owner-standing';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
 import { PLAIN, useClient } from '../vault/store';
 import { askBeforeMoves } from './ask-before-moves';
@@ -834,11 +834,7 @@ function MoveHere({
       {crossing && preview.isPending && route === 'server' && (
         <p className="text-sm text-muted-foreground">Checking where it goes…</p>
       )}
-      {unreadable > 0 && (
-        <p role="alert" className="text-sm text-destructive">
-          {unreadableMessage(unreadable)}
-        </p>
-      )}
+      <ErrorLine error={unreadable > 0 && unreadableMessage(unreadable)} />
       {changed && (
         <p role="status" className="text-sm font-bold">
           {CHANGED}

@@ -17,7 +17,7 @@ import { refreshAccess } from '../data/queries';
 import { useClient } from '../vault/store';
 import { sharingMessage } from './messages';
 import { useOwnerRequirements } from './owner-standing';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from './use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 
 /**
  * Add a co-owner again after they replaced their keys (protocol sections
