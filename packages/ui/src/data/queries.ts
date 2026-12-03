@@ -41,7 +41,9 @@ import { keepChanged } from './keeper';
  * (as invalidating the query does while it loads) gives way to the load
  * that replaced it. `fetchQuery` alone fails then: it joins a load already
  * running, and a refetch cancels that load. A query built on another one
- * would then fail because the other was told to load again (#841).
+ * would then fail because the other was told to load again (#841). A load
+ * cancelled with nothing replacing it, as when locking drops the query,
+ * still fails.
  */
 export async function fetchLatest<T, K extends QueryKey>(
   queryClient: QueryClient,
@@ -52,7 +54,10 @@ export async function fetchLatest<T, K extends QueryKey>(
     try {
       return await queryClient.fetchQuery(options);
     } catch (error) {
-      if (!isCancelledError(error) || tries >= 5) throw error;
+      const replaced =
+        queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true })?.state
+          .fetchStatus === 'fetching';
+      if (!isCancelledError(error) || !replaced || tries >= 5) throw error;
     }
   }
 }

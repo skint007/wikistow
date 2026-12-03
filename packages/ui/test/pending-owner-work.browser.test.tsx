@@ -98,6 +98,19 @@ describe('the owner work', () => {
     expect(fake.spacesLoaded).toBe(3);
   });
 
+  it('isn’t worked out once locking drops the space list it joined', async () => {
+    const client = newClient();
+    fake.spaceLoads = [() => new Promise(() => {})];
+    const work = client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
+    await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
+    // As locking the vault does.
+    client.removeQueries({ queryKey: [PLAIN] });
+
+    await expect(work).rejects.toThrow();
+    expect(fake.spacesLoaded).toBe(1);
+    expect(client.getQueryData(spacesQuery(ctx).queryKey)).toBeUndefined();
+  });
+
   it('is worked out again once the app follows an owner to a new key', async () => {
     const client = newClient();
     const follow = (seen: boolean) =>
