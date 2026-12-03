@@ -76,13 +76,14 @@ const run = { url: 'https://github.com/skint007/wikistow/actions/runs/1', commit
 
 describe('flakes', () => {
   test('finds only the test that failed and then passed, by its path from the repository', () => {
-    expect(flakes(report('/__w/wikistow/wikistow/apps/web/e2e'))).toEqual([
+    expect(flakes(report('/__w/wikistow/wikistow/apps/web/e2e'), 'reports/a/report.json')).toEqual([
       {
         title: 'apps/web/e2e/pages.spec.ts › a group › fails on its first attempt',
         project: 'chromium',
         location: 'apps/web/e2e/pages.spec.ts:4',
         error: 'Error: expect(received\nExpected: 1',
-        report: '2026-12-03T10:00:00.000Z',
+        startedAt: '2026-12-03T10:00:00.000Z',
+        report: '2026-12-03T10:00:00.000Z reports/a/report.json',
       },
     ]);
   });
@@ -97,16 +98,17 @@ describe('flakes', () => {
 
   test('keeps a test flaky in two reports as two flakes, and a report given twice as one', () => {
     const root = '/__w/wikistow/wikistow/apps/web/e2e';
-    const other = { ...report(root), stats: { startTime: '2026-12-03T11:00:00.000Z' } };
-    expect(allFlakes([report(root), other]).map((f) => f.report)).toEqual([
-      '2026-12-03T10:00:00.000Z',
-      '2026-12-03T11:00:00.000Z',
+    // Both kinds of Mac can start in the same millisecond; their files differ.
+    const arm = { report: report(root), source: 'reports/report-macos-arm64/report.json' };
+    const x64 = { report: report(root), source: 'reports/report-macos-x64/report.json' };
+    expect(allFlakes([arm, x64]).map((f) => f.report)).toEqual([
+      '2026-12-03T10:00:00.000Z reports/report-macos-arm64/report.json',
+      '2026-12-03T10:00:00.000Z reports/report-macos-x64/report.json',
     ]);
-    expect(allFlakes([report(root), report(root)])).toHaveLength(1);
-    expect(summary(allFlakes([report(root), other]), 2)).toContain(
-      'One test failed and then passed on retry.',
-    );
-    expect(summary(allFlakes([report(root), other]), 2)).toContain('(in 2 reports)');
+    expect(allFlakes([arm, arm])).toHaveLength(1);
+    const text = summary(allFlakes([arm, x64]), 2);
+    expect(text).toContain('One test failed and then passed on retry.');
+    expect(text).toContain('(in 2 reports)');
   });
 });
 
@@ -116,6 +118,7 @@ describe('summary', () => {
     project: 'live',
     location: 'apps/web/e2e/a.spec.ts:3',
     error: 'Expected <div>',
+    startedAt: '',
     report: '',
   };
 
@@ -139,7 +142,8 @@ describe('issues', () => {
     project: '',
     location: 'x:1',
     error: 'boom',
-    report: '2026-12-03T10:00:00.000Z',
+    startedAt: '2026-12-03T10:00:00.000Z',
+    report: '2026-12-03T10:00:00.000Z reports/a/report.json',
   };
 
   test('a title GitHub takes, the same for the same test', () => {
@@ -158,7 +162,9 @@ describe('issues', () => {
   test('a report read twice is recorded once', () => {
     const body = issueBody(flake, run);
     expect(recorded(flake, [body])).toBe(true);
-    expect(recorded({ ...flake, report: '2026-12-04T10:00:00.000Z' }, [body])).toBe(false);
+    expect(
+      recorded({ ...flake, report: '2026-12-03T10:00:00.000Z reports/b/report.json' }, [body]),
+    ).toBe(false);
     expect(recorded(flake, ['Looking into it.', commentBody(flake, run, false)])).toBe(true);
     // A report with no start time can't be told apart, so it is never skipped.
     expect(recorded({ ...flake, report: '' }, [body])).toBe(false);
@@ -175,6 +181,9 @@ describe('issues', () => {
     const now = new Date('2026-12-15T00:00:00Z');
     expect(quarantineDue(['2026-12-02T00:00:00Z'], now)).toBe(true);
     expect(quarantineDue(['2026-11-30T23:59:59Z'], now)).toBe(false);
+    // A rerun can record an older run after a newer one: the gap counts either way.
+    expect(quarantineDue(['2026-12-22T00:00:00Z'], new Date('2026-12-01T00:00:00Z'))).toBe(false);
+    expect(quarantineDue(['2026-12-10T00:00:00Z'], new Date('2026-12-01T00:00:00Z'))).toBe(true);
     expect(commentBody(flake, run, true)).toContain('quarantine it with `test.fixme`');
     expect(commentBody(flake, run, false)).not.toContain('quarantine');
   });

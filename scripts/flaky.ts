@@ -28,7 +28,9 @@ export type Flake = {
   location: string;
   /** The first failed attempt's error, without colour codes, cut short. */
   error: string;
-  /** When its Playwright run started, which tells one report from another; empty if unknown. */
+  /** When its Playwright run started; empty if the report doesn't say. */
+  startedAt: string;
+  /** Which report it came from: its start and its file. Empty when its start is unknown. */
   report: string;
 };
 
@@ -72,7 +74,8 @@ export function shortError(text: string, lines = 15, chars = 2000): string {
 }
 
 /** The tests a report says were flaky, each once, as it lists them. */
-export function flakes(report: Report): Flake[] {
+/** `source` names the report file, which tells two reports that started at once apart. */
+export function flakes(report: Report, source = ''): Flake[] {
   const dir = repoDir(report.config.rootDir);
   const found = new Map<string, Flake>();
   const walk = (suite: Suite, titles: string[]) => {
@@ -90,7 +93,8 @@ export function flakes(report: Report): Flake[] {
           error: shortError(
             failed?.error?.message ?? failed?.error?.stack ?? '(no error recorded)',
           ),
-          report: report.stats?.startTime ?? '',
+          startedAt: report.stats?.startTime ?? '',
+          report: report.stats?.startTime ? `${report.stats.startTime} ${source}`.trim() : '',
         });
       }
     }
@@ -153,7 +157,8 @@ export function issueBody(flake: Flake, run: Run): string {
 /** Whether a flake now is a second within the quarantine window of an earlier one. */
 export function quarantineDue(earlier: string[], now: Date): boolean {
   const window = QUARANTINE_DAYS * 86_400_000;
-  return earlier.some((at) => now.getTime() - Date.parse(at) <= window);
+  // Either side: a rerun can record an older run after a newer one.
+  return earlier.some((at) => Math.abs(now.getTime() - Date.parse(at)) <= window);
 }
 
 export function commentBody(flake: Flake, run: Run, quarantine: boolean): string {
@@ -244,15 +249,25 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
   ensureLabel();
   // The REST list, not `gh issue list --label`, which searches, and the
   // search index can miss an issue filed seconds ago.
-  const open = lines<Dated & { number: number; title: string; body: string | null }>(
+  const all = lines<Dated & { number: number; title: string; body: string | null; state: string }>(
     gh([
       'api',
       '--paginate',
-      `repos/${REPO}/issues?labels=${LABEL}&state=open&per_page=100`,
+      `repos/${REPO}/issues?labels=${LABEL}&state=all&per_page=100`,
       '--jq',
-      '.[] | select(.pull_request | not) | {number, title, created_at, body}',
+      '.[] | select(.pull_request | not) | {number, title, created_at, body, state}',
     ]),
   );
+  const open = all.filter((i) => i.state === 'open');
+  /** Whether a closed issue of this title has the report already, as when a rerun reads it again. */
+  const recordedWhenClosed = (flake: Flake, title: string) =>
+    flake.report !== '' &&
+    all.some(
+      (i) =>
+        i.state !== 'open' &&
+        i.title === title &&
+        recorded(flake, [i.body ?? '', ...commentsOf(i.number).map((c) => c.body)]),
+    );
   let release: string | undefined;
   for (const flake of found) {
     const title = issueTitle(flake);
@@ -264,10 +279,14 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
         continue;
       }
       // Dated by its run, not by this job, which may be a later rerun.
-      const at = flake.report ? new Date(flake.report) : now;
+      const at = flake.startedAt ? new Date(flake.startedAt) : now;
       const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), at));
       gh(['issue', 'comment', String(issue.number), '--repo', REPO, '--body-file', '-'], body);
       process.stdout.write(`#${issue.number}: ${title}: commented\n`);
+      continue;
+    }
+    if (recordedWhenClosed(flake, title)) {
+      process.stdout.write(`${title}: this report is recorded already, on a closed issue\n`);
       continue;
     }
     // `board add`'s choice: the minor after the newest tag, its milestone made when missing.
@@ -294,7 +313,13 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
     ).trim();
     process.stdout.write(`${url}: ${title}: filed in ${release}\n`);
     // The same test flaky in another report of this run comments on it.
-    open.push({ number: Number(url.split('/').pop()), title, created_at: now.toISOString(), body });
+    open.push({
+      number: Number(url.split('/').pop()),
+      title,
+      created_at: now.toISOString(),
+      body,
+      state: 'open',
+    });
   }
 }
 
@@ -315,9 +340,9 @@ export function reportFiles(paths: string[]): string[] {
  * reports, as from both kinds of Mac, are two flakes. A report given twice
  * counts once.
  */
-export function allFlakes(reports: Report[]): Flake[] {
+export function allFlakes(reports: { report: Report; source: string }[]): Flake[] {
   const seen = new Map<string, Flake>();
-  for (const flake of reports.flatMap(flakes)) {
+  for (const flake of reports.flatMap((r) => flakes(r.report, r.source))) {
     const key = `${flake.title}\n${flake.report}`;
     if (!seen.has(key)) seen.set(key, flake);
   }
@@ -334,7 +359,9 @@ if (import.meta.main) {
     process.exit(0);
   }
   const files = reportFiles(positionals);
-  const found = allFlakes(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as Report));
+  const found = allFlakes(
+    files.map((f) => ({ report: JSON.parse(readFileSync(f, 'utf8')) as Report, source: f })),
+  );
   if (values.file) {
     const env = process.env;
     fileIssues(

@@ -129,7 +129,7 @@ Promote immediately after the final beta or cut another beta first; anything mer
    - **Measure (every release):** note in the version PR's body each e2e shard's wall-clock time on the newest `main` run, and the number of flakes CI recorded since the previous release (each `flaky` issue filed, and each time one was flaky again):
      ```sh
      gh run view <run-id> --json jobs -q '.jobs[] | select(.name | startswith("e2e")) | "\(.name) \(.startedAt) \(.completedAt)"'
-     node scripts/flaky.ts --count-since <previous release date>
+     node scripts/flaky.ts --count-since "$(git for-each-ref --format='%(creatordate:iso-strict)' refs/tags/v<previous>)"
      ```
 6. Commit, push, and merge once checks pass. A PR modifying only version files and `CHANGELOG.md` may merge once `.claude/version-check.sh` passes (provided CI already passed on `main`). Bumping Electron modifies more and must wait for full CI.
 
