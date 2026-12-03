@@ -11,10 +11,12 @@ import { chmod, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import {
+  CLIP_PROTOCOL,
   Envelope,
   MAX_MESSAGE_BYTES,
   Message,
   type ErrorCode,
+  type Reply,
 } from '@wikistow/contracts/clip-protocol';
 import {
   appChallenge,
@@ -47,7 +49,7 @@ export type ClipEndpoint = { kind: 'unix'; folder: string; name: string } | { ki
 export type ClipConnection = {
   /** The extension the helper names (its origin, or Firefox's ID). */
   caller: string;
-  reply(message: Record<string, unknown>): void;
+  reply(message: Reply): void;
   /** Aborted once the connection closes. */
   closed: AbortSignal;
 };
@@ -232,8 +234,8 @@ function serve(
   const send = (message: unknown) => {
     if (!socket.destroyed) socket.write(frame(message));
   };
-  const refuse = (code: ErrorCode, id?: string, extra: Record<string, unknown> = {}) => {
-    send({ v: 1, ...(id ? { id } : {}), type: 'error', code, ...extra });
+  const refuse = (code: ErrorCode, id?: string, extra: { min?: number; max?: number } = {}) => {
+    send({ v: CLIP_PROTOCOL, ...(id ? { id } : {}), type: 'error', code, ...extra });
   };
   /** Say why, if anything, then close, giving the answer a moment to go. */
   const drop = (code?: ErrorCode, id?: string) => {
@@ -251,7 +253,7 @@ function serve(
     get caller() {
       return caller;
     },
-    reply: (message) => send({ v: 1, ...message }),
+    reply: (message) => send({ v: CLIP_PROTOCOL, ...message }),
     closed: ended.signal,
   };
 

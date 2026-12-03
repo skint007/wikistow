@@ -129,7 +129,8 @@ export type ErrorCode = z.infer<typeof ErrorCode>;
 
 /**
  * How the app is, as the extension shows it (ADR 0017, decision 7): the
- * helper says `closed` and `starting`, the app the rest.
+ * helper says `closed`, and `starting` while it opens the app; the app
+ * says `starting` until its page loads, then the rest.
  */
 export const AppState = z.enum(['closed', 'starting', 'signed-out', 'locked', 'ready']);
 export type AppState = z.infer<typeof AppState>;
@@ -168,3 +169,6 @@ export type Answer = { v: number; id?: string } & (
   | { type: 'shown' }
   | { type: 'error'; code: ErrorCode; message?: string; min?: number; max?: number }
 );
+
+/** An answer as the app writes it, before the socket adds its version. */
+export type Reply = Answer extends infer A ? (A extends unknown ? Omit<A, 'v'> : never) : never;

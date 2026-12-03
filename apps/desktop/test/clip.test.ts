@@ -15,7 +15,7 @@ import {
   withExtension,
   type Registry,
 } from '../src/clip/manifests.ts';
-import { MAX_MESSAGE_BYTES } from '@wikistow/contracts/clip-protocol';
+import { MAX_MESSAGE_BYTES, type Reply } from '@wikistow/contracts/clip-protocol';
 import { frame, FrameTooLarge, frameReader, proof } from '../src/clip/protocol.ts';
 
 const unix = process.platform !== 'win32';
@@ -112,7 +112,7 @@ async function prove(client: Helper, token: Buffer, caller = CALLER, holdsToken 
 }
 
 async function listening(
-  answer = (message: { id: string }, reply: (m: object) => void) =>
+  answer = (message: { id: string }, reply: (m: Reply) => void) =>
     reply({ id: message.id, type: 'status', app: 'ready' }),
 ) {
   const folder = await newFolder();
@@ -121,8 +121,7 @@ async function listening(
     endpoint: { kind: 'unix', folder: join(folder, 'run'), name: 's.sock' },
     hostFile,
     allowed: (caller) => caller === CALLER,
-    answer: (message, connection) =>
-      answer(message, (m) => connection.reply(m as Record<string, unknown>)),
+    answer: (message, connection) => answer(message, (m) => connection.reply(m)),
   });
   await listener.start();
   stops.push(() => listener.stop());

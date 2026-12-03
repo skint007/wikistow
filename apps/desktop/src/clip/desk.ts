@@ -26,6 +26,7 @@ import {
   type ClipMessage,
   type ErrorCode,
   type Message,
+  type Reply,
 } from '@wikistow/contracts/clip-protocol';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -69,6 +70,9 @@ export type DeskOptions = {
   now?: () => number;
   searchMs?: number;
 };
+
+/** A union's members, each without `K`. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 type Held = {
   clip: DesktopClip;
@@ -325,7 +329,7 @@ export function clipDesk(options: DeskOptions) {
   }
 
   /** End a held clip, telling the extension if it's still there. */
-  function finish(one: Held, answer: Record<string, unknown>) {
+  function finish(one: Held, answer: DistributiveOmit<Reply, 'id'>) {
     held.delete(one.clip.id);
     one.done.abort();
     if (!one.connection.closed.aborted) one.connection.reply({ id: one.messageId, ...answer });
