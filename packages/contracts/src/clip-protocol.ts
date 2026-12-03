@@ -1,7 +1,7 @@
 // The web clipper's messages (docs/adr/0017-web-clipper.md, decisions 4
 // and 5): what the extension sends the desktop app through
-// wikistow-clip-host, and what comes back. Each message has `v`, an `id`
-// its answers repeat, and a `type`. The app checks every message against
+// wikistow-clip-host, and what comes back. Each message from the
+// extension has `v`, an `id` its answers repeat, and a `type`. The app checks every message against
 // these schemas (apps/desktop/src/clip); the extension (apps/clipper)
 // imports only the types and the limits, from `./clip-limits`, so zod
 // stays out of its bundle.

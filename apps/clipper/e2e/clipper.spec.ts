@@ -19,7 +19,14 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOSTS, MAX_NOTE, MAX_QUERY, MAX_TITLE, type HostKey } from '../src/protocol.ts';
+import {
+  HOSTS,
+  MAX_NOTE,
+  MAX_QUERY,
+  MAX_TITLE,
+  type Folder,
+  type HostKey,
+} from '../src/protocol.ts';
 import type { Scenario } from './fake-host.ts';
 import { TEST_ID } from './test-key.ts';
 
@@ -86,7 +93,6 @@ const INNER = `<!doctype html><html><head><title>The comments</title></head>
 <body><p id="said">A comment worth keeping, <a href="/thread">with its thread</a>.</p>
 <button id="reply">Reply</button></body></html>`;
 
-type Folder = { spaceId: string; folderId: string | null; path: string };
 const PERSONAL: Folder = { spaceId: 'space1', folderId: null, path: 'Personal' };
 const RECIPES: Folder = { spaceId: 'space1', folderId: 'folder1', path: 'Personal / Recipes' };
 const SAVED = {
