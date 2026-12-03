@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vite-plus/test';
 import { clipDesk, type PageContents } from '../src/clip/desk.ts';
 import type { FetchImageOptions } from '../src/clip/images.ts';
 import type { ClipConnection } from '../src/clip/listener.ts';
-import { Message, type ClipMessage } from '../src/clip/protocol.ts';
+import {
+  MAX_SCREENSHOT_BYTES,
+  MAX_SCREENSHOT_CHARS,
+  Message,
+  type ClipMessage,
+} from '@wikistow/contracts/clip-protocol';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const mib = 1024 * 1024;
@@ -370,6 +375,11 @@ describe('the clip’s schema', () => {
     expect(parse({ mode: 'screenshot', screenshot: 'iVBORw0' })).toBe(false);
     expect(parse({ mode: 'link', screenshot: 'iVBORw0K' })).toBe(false);
     expect(parse({ mode: 'screenshot', screenshot: 'iVBORw0K', html: '<p>x</p>' })).toBe(false);
+    // One limit on both sides: the base64 that holds 24 MiB of image, and no more.
+    const shot = (bytes: number) => Buffer.alloc(bytes).toString('base64');
+    expect(shot(MAX_SCREENSHOT_BYTES).length).toBe(MAX_SCREENSHOT_CHARS);
+    expect(parse({ mode: 'screenshot', screenshot: shot(MAX_SCREENSHOT_BYTES) })).toBe(true);
+    expect(parse({ mode: 'screenshot', screenshot: shot(MAX_SCREENSHOT_BYTES + 1) })).toBe(false);
     expect(parse({ folder: { spaceId: '../x', folderId: null } })).toBe(false);
     expect(parse({ folder: undefined })).toBe(false);
     expect(parse({ url: '' })).toBe(false);
@@ -432,20 +442,6 @@ describe('a screenshot', () => {
     }
     expect(requests).toEqual([]);
     expect(desk.holding()).toEqual([]);
-  });
-
-  it('refuses one over 24 MiB as too large, before holding it', () => {
-    const { desk, requests } = setup();
-    desk.setPageState({ vault: 'unlocked', offline: false });
-    const big = new Uint8Array(24 * 1024 * 1024 + 1);
-    big.set(PNG);
-    const { open, replies } = connection();
-    const message = clipMessage({ mode: 'screenshot', html: '', screenshot: base64(big) });
-    desk.answer(message, open);
-    expect(replies).toEqual([
-      { id: message.id, type: 'error', code: 'too-large', message: expect.any(String) },
-    ]);
-    expect(requests).toEqual([]);
   });
 });
 

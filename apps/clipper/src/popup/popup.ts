@@ -19,7 +19,7 @@ import {
   type SessionState,
   type View,
 } from '../messages.ts';
-import { parseTags, type Folder } from '../protocol.ts';
+import { MAX_NOTE, MAX_QUERY, MAX_TITLE, parseTags, type Folder } from '../protocol.ts';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -43,6 +43,10 @@ const folderNote = element('folder-note');
 const save = element<HTMLButtonElement>('save');
 const modes = [...form.querySelectorAll<HTMLInputElement>('input[name=mode]')];
 const hosts = [...document.querySelectorAll<HTMLInputElement>('input[name=host]')];
+// The app's limits, so what's typed is never more than it takes.
+titleInput.maxLength = MAX_TITLE;
+noteInput.maxLength = MAX_NOTE;
+search.maxLength = MAX_QUERY;
 
 let nextId = 1;
 /** Calls waiting for their answer, each with what it sent. */

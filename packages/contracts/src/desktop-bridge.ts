@@ -1,5 +1,6 @@
 import type { Settings } from '@wikistow/plugin-sdk';
 import type { Manifest, PageAccess, TrustLevel } from '@wikistow/plugin-sdk/manifest';
+import type { ClipMode } from './clip-protocol.ts';
 // Types only: the preload bundles this file and may load nothing but electron.
 // The package's index exports `PluginScope`.
 import type { PluginScope } from './plugin-installs.ts';
@@ -169,8 +170,8 @@ export type ClippedPage = {
   path: string;
 };
 
-/** What a clip captured (ADR 0017, decision 5). */
-export type ClipMode = 'link' | 'selection' | 'article' | 'page' | 'screenshot';
+/** What a clip captured (ADR 0017, decision 5), as the extension sent it. */
+export type { ClipMode };
 
 /**
  * A clip from the browser extension, as main hands it to the page to save

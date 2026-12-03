@@ -595,7 +595,8 @@ async function send(tabId: number, form: Form, part: Part | null = null, frameId
         captured = NOTHING;
       }
     }
-    const clip: Clip = {
+    // Every field written, though the app's schema has defaults for some.
+    const clip = {
       mode: shot === undefined ? (form.mode as TextMode) : 'screenshot',
       url: tab.url || captured.url,
       title: (form.title.trim() || tab.title || captured.title).slice(0, MAX_TITLE),
@@ -607,7 +608,7 @@ async function send(tabId: number, form: Form, part: Part | null = null, frameId
       siteName: captured.siteName?.slice(0, MAX_NAME) ?? null,
       folder: { spaceId: form.folder.spaceId, folderId: form.folder.folderId },
       ...(shot === undefined ? {} : { screenshot: shot }),
-    };
+    } satisfies Clip;
     if (!clip.url) return fail('capture', 'WikiStow can’t read this tab’s address.');
     if (clip.url.length > MAX_URL)
       return fail('too-long', 'This tab’s address is too long to clip.');

@@ -1,11 +1,39 @@
 // What the extension and the desktop app say to each other through
-// wikistow-clip-host (ADR 0017, decision 4). The app checks every message
-// against its own schemas (apps/desktop/src/clip/protocol.ts); these are
-// the extension's side of them. Each message has `v`, an `id` its answers
-// repeat, and a `type`.
+// wikistow-clip-host (ADR 0017, decision 4). The messages' shapes and
+// limits are @wikistow/contracts' (clip-protocol), which the app checks
+// every message against; the extension takes only their types and the
+// limits, so zod stays out of its bundle. Each message has `v`, an `id`
+// its answers repeat, and a `type`.
+import { CLIP_PROTOCOL, MAX_TAG, MAX_TAGS } from '@wikistow/contracts/clip-limits';
+import type { Request, Status } from '@wikistow/contracts/clip-protocol';
+
+export {
+  MAX_CLIP_CHARS,
+  MAX_MESSAGE_BYTES,
+  MAX_NAME,
+  MAX_NOTE,
+  MAX_QUERY,
+  MAX_SCREENSHOT_CHARS,
+  MAX_TAG,
+  MAX_TAGS,
+  MAX_TITLE,
+  MAX_URL,
+} from '@wikistow/contracts/clip-limits';
+export type {
+  Answer,
+  AppState,
+  Clip,
+  ClipMode,
+  ErrorCode,
+  Folder,
+  Request,
+  Saved,
+  Status,
+  TextMode,
+} from '@wikistow/contracts/clip-protocol';
 
 /** The protocol version this extension speaks. */
-export const PROTOCOL = 1;
+export const PROTOCOL = CLIP_PROTOCOL;
 
 /** The native messaging hosts, stable first: one extension serves both apps. */
 export const HOSTS = {
@@ -13,94 +41,6 @@ export const HOSTS = {
   beta: 'io.github.skint007.wikistow_beta',
 } as const;
 export type HostKey = keyof typeof HOSTS;
-
-/** The most a `clip` may be as JSON, which the app takes; larger is refused here, before sending. */
-export const MAX_MESSAGE_BYTES = 48 * 1024 * 1024;
-/** At most this much HTML, or text, in a clip. */
-export const MAX_CLIP_CHARS = 16 * 1024 * 1024;
-/** A screenshot's base64, at most: 24 MiB of image (ADR 0017, decision 4). */
-export const MAX_SCREENSHOT_CHARS = 32 * 1024 * 1024;
-export const MAX_TITLE = 500;
-/** A byline or a site's name, at most. */
-export const MAX_NAME = 500;
-/** A tab's address, at most. */
-export const MAX_URL = 32 * 1024;
-export const MAX_NOTE = 10_000;
-export const MAX_TAGS = 20;
-export const MAX_TAG = 100;
-export const MAX_QUERY = 200;
-
-export type AppState = 'closed' | 'starting' | 'signed-out' | 'locked' | 'ready';
-
-export type Status = {
-  type: 'status';
-  app: AppState;
-  /** Only from the app itself; the helper says `closed` and `starting` alone. */
-  offline?: boolean;
-  appVersion?: string;
-  protocols?: { min: number; max: number };
-};
-
-/** A folder the app offers: its path is the app's to show, kept only for this session. */
-export type Folder = { spaceId: string; folderId: string | null; path: string };
-
-export type ErrorCode =
-  | 'version'
-  | 'invalid'
-  | 'too-large'
-  | 'signed-out'
-  | 'locked'
-  | 'no-folder'
-  | 'not-allowed'
-  | 'busy'
-  | 'failed';
-
-/** The modes the content script captures as HTML or text. */
-export type TextMode = 'link' | 'selection' | 'article' | 'page';
-export type ClipMode = TextMode | 'screenshot';
-
-export type Saved = {
-  type: 'saved';
-  spaceId: string;
-  pageId: string;
-  title: string;
-  path: string;
-  images: { saved: number; skipped: number };
-  faithful: boolean;
-};
-
-/** Any answer, from the app or the helper. */
-export type Answer = { v: number; id?: string } & (
-  | Status
-  | { type: 'folders'; recent: Folder[]; matches: Folder[] }
-  | { type: 'accepted'; waits: null | 'starting' | 'unlock' }
-  | Saved
-  | { type: 'shown' }
-  | { type: 'error'; code: ErrorCode; message?: string; min?: number; max?: number }
-);
-
-/** What a clip carries, as the app's schema takes it. */
-export type Clip = {
-  mode: ClipMode;
-  url: string;
-  title: string;
-  note: string;
-  tags: string[];
-  html: string;
-  text: string;
-  byline: string | null;
-  siteName: string | null;
-  folder: { spaceId: string; folderId: string | null };
-  /** A screenshot's PNG as base64, in `screenshot` mode alone, which has no HTML or text. */
-  screenshot?: string;
-};
-
-export type Request =
-  | { type: 'hello'; extension: string; browser: string }
-  | { type: 'open' }
-  | { type: 'folders'; query: string }
-  | ({ type: 'clip' } & Clip)
-  | { type: 'show'; spaceId: string; pageId: string };
 
 /** A message to send: the request with its version and a fresh ID. */
 export const envelope = <R extends Request>(request: R) => ({
