@@ -76,7 +76,8 @@ echo "Installed $version in $dir"
 # order mark or UTF-16's zero bytes, which deleting those bytes leaves ASCII.
 kept=
 if [ -f "$dir/.wikistow-updates" ]; then
-  kept=$(tr -d '\000\011\012\015\040\273\277\357\376\377' <"$dir/.wikistow-updates" | tr '[:upper:]' '[:lower:]')
+  # Bytes, not characters: macOS's tr reads UTF-8 characters in a UTF-8 locale.
+  kept=$(LC_ALL=C tr -d '\000\011\012\015\040\273\277\357\376\377' <"$dir/.wikistow-updates" | LC_ALL=C tr '[:upper:]' '[:lower:]')
 fi
 if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ] || [ "$kept" = manual ]; then
   echo manual >"$dir/.wikistow-updates"
