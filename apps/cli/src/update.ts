@@ -119,7 +119,9 @@ export function scriptInstall(
 
 /**
  * Whether `uid` may replace the binary: its owner, so `sudo wikistow ...`
- * never leaves the person's own copy owned by root.
+ * never leaves the person's own copy owned by root. Windows has no Unix
+ * owner (`uid` null): the folder's permissions decide, and whoever can write
+ * there gets only the release, checked.
  */
 function owns(execPath: string, uid: number | null): boolean {
   return uid === null || statSync(execPath).uid === uid;

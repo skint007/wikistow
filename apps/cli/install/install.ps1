@@ -43,23 +43,32 @@
     }
 
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    # Into the install folder first, which may be on another drive than
+    # %TEMP%, so putting it in place below is only renames.
+    $id = [Guid]::NewGuid().ToString('N').Substring(0, 16)
+    $staged = "$dir\.wikistow-$id.new.exe"
+    Move-Item "$tmp\$name" $staged
     # Windows won't replace a program while it runs, such as an MCP server,
     # but lets it be renamed: the running copy moves aside, and goes once it
     # has stopped, here or at the CLI's next update (apps/cli/src/update.ts).
     Get-ChildItem -Force $dir -Filter '.wikistow-*.old.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
     try {
-      Move-Item -Force "$tmp\$name" "$dir\wikistow.exe"
-    } catch {
-      if (-not (Test-Path "$dir\wikistow.exe")) { throw }
-      $aside = '.wikistow-' + [Guid]::NewGuid().ToString('N').Substring(0, 16) + '.old.exe'
-      Rename-Item "$dir\wikistow.exe" $aside
       try {
-        Move-Item "$tmp\$name" "$dir\wikistow.exe"
+        Move-Item -Force $staged "$dir\wikistow.exe"
       } catch {
-        Rename-Item "$dir\$aside" 'wikistow.exe'
-        throw
+        if (-not (Test-Path "$dir\wikistow.exe")) { throw }
+        $aside = ".wikistow-$id.old.exe"
+        Rename-Item "$dir\wikistow.exe" $aside
+        try {
+          Move-Item $staged "$dir\wikistow.exe"
+        } catch {
+          Rename-Item "$dir\$aside" 'wikistow.exe'
+          throw
+        }
+        Remove-Item -Force "$dir\$aside" -ErrorAction SilentlyContinue
       }
-      Remove-Item -Force "$dir\$aside" -ErrorAction SilentlyContinue
+    } finally {
+      Remove-Item -Force $staged -ErrorAction SilentlyContinue
     }
   } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
