@@ -51,7 +51,9 @@
     # Windows won't replace a program while it runs, such as an MCP server,
     # but lets it be renamed: the old copy moves aside, and goes at once, or
     # once it has stopped, here or at the CLI's next update (update.ts).
-    Get-ChildItem -Force -LiteralPath $dir -Filter '.wikistow-*.old.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -Force -LiteralPath $dir -Filter '.wikistow-*.old.exe' |
+      Where-Object { $_.Name -match '^\.wikistow-[0-9a-f]{16}\.old\.exe$' } |
+      Remove-Item -Force -ErrorAction SilentlyContinue
     try {
       # Never Move-Item -Force over it: that deletes it first, and a move
       # that then fails would leave none.

@@ -72,7 +72,7 @@ version=$("$dir/wikistow" --version) || fail "$dir/wikistow didn't run."
 echo "Installed $version in $dir"
 # Beside the binary, it turns on the CLI's own updates (apps/cli/src/update.ts).
 # A `manual` already there stays: emptying the file is how to undo it.
-if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ] || [ "$(cat "$dir/.wikistow-updates" 2>/dev/null)" = manual ]; then
+if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ] || [ "$(tr -d ' \t\r\n' <"$dir/.wikistow-updates" 2>/dev/null | tr '[:upper:]' '[:lower:]')" = manual ]; then
   echo manual >"$dir/.wikistow-updates"
   echo "It updates only when you run wikistow update, or this again."
 else

@@ -131,7 +131,11 @@ function owns(execPath: string, uid: number | null): boolean {
 
 /** Whether the marker says to update only when asked. */
 export function manual(marker: string): boolean {
-  return readFileSync(marker, 'utf8').trim() === 'manual';
+  const bytes = readFileSync(marker);
+  // Windows PowerShell 5.1's > writes UTF-16 with a byte order mark.
+  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+  const text = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(bytes);
+  return text.trim().toLowerCase() === 'manual';
 }
 
 /** Whether the last update a command started was a day ago, or the clock went back past it. */

@@ -364,6 +364,20 @@ describe('selfUpdate', () => {
     expect(leftovers(dir)).toEqual(['.wikistow-00000000000000bb.new']);
   });
 
+  it('reads manual however an editor or PowerShell saved it', async () => {
+    const { dir } = await installed();
+    const marker = join(dir, MARKER);
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('manual\r\n', 'utf16le')]);
+    for (const bytes of [Buffer.from('manual'), Buffer.from('\ufeffManual\r\n'), utf16]) {
+      writeFileSync(marker, bytes);
+      expect(manual(marker)).toBe(true);
+    }
+    for (const bytes of [Buffer.from(''), Buffer.from('auto\n')]) {
+      writeFileSync(marker, bytes);
+      expect(manual(marker)).toBe(false);
+    }
+  });
+
   it('updates on request when the marker says manual', async () => {
     const { dir, binary } = await installed();
     writeFileSync(join(dir, MARKER), 'manual\n');
