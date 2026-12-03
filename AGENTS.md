@@ -13,6 +13,14 @@ The [project board](docs/project-board.md) holds where work stands, including wh
 - After pushing a beta tag, `board ask "Is <version> good?" --release <version> --waiting try`, with the version minus its `-beta.N` as the release. The promotion PR closes it.
 - Run `board check` after each batch and before cutting a release.
 
+## Testing
+
+Read [testing](docs/testing.md) before you add, change or fix a test.
+
+- Write each test at the lowest level that can catch the bug. A bug an e2e test finds gets a lower-level test first, red before the fix.
+- A new test goes red without the change it covers. A skip, deletion or loosened assertion says why in the PR.
+- A flake fix names its root cause and waits for a signal the user would see. A new sleep or longer timeout carries a comment saying why no signal exists.
+
 ## Releasing
 
 Follow `docs/releasing.md`. These rules cover where a release can stall.
