@@ -387,15 +387,14 @@ function NewProperty({
           autoFocus: true,
           'aria-label': 'New property’s name',
           className: 'h-8 bg-background',
+          onEnter: (event) => {
+            event.preventDefault();
+            add(name);
+          },
           onKeyDown: (event) => {
-            if (composing(event)) return;
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              add(name);
-            } else if (event.key === 'Escape') {
-              event.preventDefault();
-              onCancel();
-            }
+            if (event.key !== 'Escape' || composing(event)) return;
+            event.preventDefault();
+            onCancel();
           },
           onBlur: () => {
             if (name.trim() === '') onCancel();

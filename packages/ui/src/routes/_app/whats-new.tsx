@@ -3,7 +3,6 @@ import { ChevronRight, ExternalLink } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Combobox, matchesText, type ComboboxOption } from '@/components/ui/combobox';
-import { composing } from '@/lib/composing';
 import changelog from '../../../../../CHANGELOG.md?raw';
 import { linkHint } from '../../desktop';
 import { parseChangelog, REPOSITORY, type Release } from '../../whats-new/changelog';
@@ -178,10 +177,8 @@ function ReleaseFinder({ onPick }: { onPick: (version: string, words: string[]) 
           autoComplete: 'off',
           // A search, not a choice: coming back, it lists every release again.
           onBlur: () => setText(''),
-          onKeyDown: (event) => {
-            // Not an option reached by the arrows, which the list takes, nor
-            // Enter taking text being composed.
-            if (event.key !== 'Enter' || composing(event)) return;
+          // Not an option reached by the arrows, which the list takes.
+          onEnter: (event) => {
             if (!query) return;
             // The version typed in full, else the first listed, as the list matches.
             const first =

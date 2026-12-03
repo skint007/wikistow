@@ -37,11 +37,13 @@ export default function EmojiGrid({
         autoFocus
         value={query}
         onChange={(event) => setQuery(event.target.value)}
+        onEnter={(event) => {
+          if (!first) return;
+          event.preventDefault();
+          onPick(first.emoji);
+        }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && first) {
-            event.preventDefault();
-            onPick(first.emoji);
-          } else if (event.key === 'ArrowDown') {
+          if (event.key === 'ArrowDown') {
             event.preventDefault();
             firstInGrid(grid)?.focus();
           }

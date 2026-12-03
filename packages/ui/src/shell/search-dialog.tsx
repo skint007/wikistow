@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { notCredential } from '@/components/ui/input';
 import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
+import { isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
 import { usePaletteList } from '../commands/palette-entries';
 import {
@@ -314,7 +315,7 @@ function SearchBody({
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
               list.step(event.key === 'ArrowDown' ? 1 : -1);
-            } else if (event.key === 'Enter' && count > 0) {
+            } else if (isEnter(event) && count > 0) {
               const row = commanding ? commands[active] : rows[active];
               if (!row) return;
               event.preventDefault();

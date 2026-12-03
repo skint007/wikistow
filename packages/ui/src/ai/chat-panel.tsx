@@ -1,7 +1,7 @@
 import { listAppAgents, type AiMessage, type AiSession, type IdentityId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Bot, FileText, Plus, Puzzle, Sparkles, Square, X } from 'lucide-react';
+import { Bot, FileText, Plus, Puzzle, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -24,10 +24,10 @@ import {
   type PageRef,
   type ProposalItem,
 } from './chat';
-import { toolActivity, toolResults } from './chat-model';
+import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { aiStatusQuery } from './session';
-import { Working } from './working';
+import { ChatComposer, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
 
 /**
@@ -354,13 +354,7 @@ function AssistantMessage({
         const result = results.get(call.id);
         return (
           <div key={call.id} className="grid gap-1.5">
-            <p className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
-              <span aria-hidden>{result ? (result.isError ? '✕' : '✓') : '…'}</span>
-              <span className={cn(result?.isError && 'text-destructive')}>
-                {toolActivity(call.name, call.input)}
-                {result?.isError && `: ${result.output}`}
-              </span>
-            </p>
+            <ToolCallLine call={call} result={result} />
             {proposals
               .filter((item) => item.callId === call.id)
               .map((item) => (
@@ -569,60 +563,37 @@ function Composer({
     }
   };
   return (
-    <form
-      className="grid gap-2 border-t p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
-      {page && (
-        <button
-          type="button"
-          aria-pressed={including}
-          onClick={() => setIncluded(including ? null : page.pageId)}
-          className={cn(
-            'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
-            including
-              ? 'border-primary bg-primary/10 font-bold text-primary'
-              : 'text-muted-foreground hover:bg-accent active:tint-strong',
-          )}
-        >
-          <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
-          <span className="truncate">
-            {including ? 'Including' : 'Include'} “<Name>{page.title}</Name>”
-          </span>
-        </button>
-      )}
-      <ErrorLine error={error} className="text-xs" />
-      <Working working={running || starting} />
-      <div className="flex items-end gap-2">
-        {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}
-        <textarea
-          aria-label="Message"
-          value={text}
-          rows={2}
-          disabled={disabled}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void send();
-            }
-          }}
-          placeholder="Ask about your pages, or ask for a change"
-          className="max-h-40 min-h-10 flex-1 resize-none rounded-control border border-input bg-background px-3 py-2 text-base outline-ring focus-visible:outline-2 md:text-sm"
-        />
-        {running ? (
-          <Button type="button" variant="secondary" onClick={() => chat.stop()}>
-            <Square strokeWidth={1.75} /> Stop
-          </Button>
-        ) : (
-          <Button type="submit" disabled={disabled || sending || !text.trim()}>
-            Send
-          </Button>
-        )}
-      </div>
-    </form>
+    <ChatComposer
+      text={text}
+      onText={setText}
+      placeholder="Ask about your pages, or ask for a change"
+      offer={
+        page && (
+          <button
+            type="button"
+            aria-pressed={including}
+            onClick={() => setIncluded(including ? null : page.pageId)}
+            className={cn(
+              'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
+              including
+                ? 'border-primary bg-primary/10 font-bold text-primary'
+                : 'text-muted-foreground hover:bg-accent active:tint-strong',
+            )}
+          >
+            <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">
+              {including ? 'Including' : 'Include'} “<Name>{page.title}</Name>”
+            </span>
+          </button>
+        )
+      }
+      error={error}
+      working={running || starting}
+      running={running}
+      disabled={disabled}
+      canSend={!disabled && !sending && text.trim() !== ''}
+      onSend={() => void send()}
+      onStop={() => chat.stop()}
+    />
   );
 }

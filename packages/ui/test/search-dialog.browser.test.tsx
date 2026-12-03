@@ -180,6 +180,29 @@ it('shows a filter’s matching value in a filtered hit’s snippet', async () =
   expect(marks).toEqual(['winter']);
 });
 
+it('leaves the Enter that ends composing text to the text, and opens the hit on the next', async () => {
+  const router = await mount();
+  await type('tag:bread');
+  await expect.poll(titles).toEqual(['Bread']);
+  // As an input method sends it: Safari's with key code 229 and `isComposing` false.
+  for (const composed of [{ isComposing: true }, { keyCode: 229 }]) {
+    await act(async () => {
+      input().dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...composed,
+        }),
+      );
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(router.state.location.pathname).toBe('/s/home/p/bean-soup');
+  }
+  await press('Enter');
+  await expect.poll(() => router.state.location.pathname).toBe('/s/home/p/bread');
+});
+
 it('opens with a link’s query, and keeps the hit chosen while the index rebuilds', async () => {
   await mount('tag:soup');
   expect(input().value).toBe('tag:soup');

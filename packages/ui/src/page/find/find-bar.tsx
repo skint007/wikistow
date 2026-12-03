@@ -19,6 +19,7 @@ import { usePhoneLayout } from '../../shell/phone-layout';
 import { isApple } from '../../shell/search-model';
 import type { Findable, FindSession } from './findable';
 import { foundText, isFindKey, NOTHING_FOUND, type FindQuery, type Found } from './match';
+import { composing } from '@/lib/composing';
 
 /**
  * Find on page for one page view (#276): what it searches, the page as
@@ -180,15 +181,16 @@ export function FindBar({ find }: { find: PageFind }) {
     const count = session.current?.replaceAll(replacement) ?? 0;
     if (count > 0) setSaid(count === 1 ? 'Replaced 1' : `Replaced ${count}`);
   };
-  const keys = (event: KeyboardEvent, enter: (back: boolean) => void) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      enter(event.shiftKey);
-    }
+  // Not a key that ends an IME's composition, which is the IME's.
+  const escape = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Escape' || composing(event)) return;
+    event.preventDefault();
+    close();
+  };
+  // Shift+Enter goes back.
+  const enter = (step: (back: boolean) => void) => (event: KeyboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    step(event.shiftKey);
   };
 
   if (!open) return null;
@@ -223,7 +225,8 @@ export function FindBar({ find }: { find: PageFind }) {
             setText(event.target.value);
             search({ text: event.target.value, matchCase });
           }}
-          onKeyDown={(event) => keys(event, (back) => session.current?.step(back ? -1 : 1))}
+          onKeyDown={escape}
+          onEnter={enter((back) => session.current?.step(back ? -1 : 1))}
           className="h-8 flex-1"
         />
         <span
@@ -281,7 +284,8 @@ export function FindBar({ find }: { find: PageFind }) {
             placeholder="Replace with"
             value={replacement}
             onChange={(event) => setReplacement(event.target.value)}
-            onKeyDown={(event) => keys(event, () => session.current?.replace(replacement))}
+            onKeyDown={escape}
+            onEnter={enter(() => session.current?.replace(replacement))}
             className="h-8 flex-1"
           />
           <Button

@@ -8,7 +8,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
-import { composing } from '@/lib/composing';
+import { composing, isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
 import { Input } from './input';
 
@@ -124,7 +124,7 @@ export function Combobox({
   /** Whether `option` is listed for `query`, typed text trimmed and lowercased, never empty. */
   match?: (option: ComboboxOption, query: string) => boolean;
   field?: Omit<
-    ComponentProps<'input'>,
+    ComponentProps<typeof Input>,
     'id' | 'value' | 'onChange' | 'onFocus' | 'placeholder' | 'role'
   >;
 }) {
@@ -258,19 +258,22 @@ export function Combobox({
               if (!open) return setOpen(true);
               const step = event.key === 'ArrowDown' ? 1 : -1;
               setActive((at) => Math.min(Math.max(at + step, 0), shown.length - 1));
-            } else if (event.key === 'Enter' && listed) {
-              const option = shown[active];
-              if (option) {
-                event.preventDefault();
-                pick(option);
-              }
             } else if (event.key === 'Escape' && open && options) {
               event.preventDefault();
               setOpen(false);
               // Opened again, it starts with none, so Enter keeps what was typed.
               setActive(-1);
             }
-            if (!event.defaultPrevented) field?.onKeyDown?.(event);
+            // Enter on the option the arrows reached is the list's, before the field's.
+            const picking = isEnter(event) && listed && shown[active] !== undefined;
+            if (!event.defaultPrevented && !picking) field?.onKeyDown?.(event);
+          }}
+          // The option the arrows reached, else the field's own Enter.
+          onEnter={(event) => {
+            const option = listed ? shown[active] : undefined;
+            if (!option) return field?.onEnter?.(event);
+            event.preventDefault();
+            pick(option);
           }}
         />
         {drawn && (

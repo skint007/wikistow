@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
 
 /**
@@ -16,18 +17,38 @@ export const notCredential = {
 } as const;
 
 /**
+ * An `onKeyDown` that runs `onKeyDown`, then `onEnter` for an Enter it
+ * didn't take (`preventDefault`), except the Enter that ends an IME's
+ * composition, which is the IME's (`isEnter`).
+ */
+export function withEnter<E extends HTMLElement>(
+  onKeyDown: React.KeyboardEventHandler<E> | undefined,
+  onEnter: React.KeyboardEventHandler<E> | undefined,
+): React.KeyboardEventHandler<E> | undefined {
+  if (!onEnter) return onKeyDown;
+  return (event) => {
+    onKeyDown?.(event);
+    if (!event.defaultPrevented && isEnter(event)) onEnter(event);
+  };
+}
+
+/**
  * A text field. Password managers stay out unless it is a password or has a
  * real `autoComplete` (`email`, `current-password`, `one-time-code`…), which is
- * how credential fields opt in.
+ * how credential fields opt in. `onEnter` hears Enter, but never the one
+ * that ends an IME's composition; it reads Shift and the like itself.
  */
 function Input({
   className,
   type,
   credential: credentialField,
+  onKeyDown,
+  onEnter,
   ...props
 }: React.ComponentProps<'input'> & {
   /** A credential field whatever its type, as a password field is while shown. */
   credential?: boolean;
+  onEnter?: React.KeyboardEventHandler<HTMLInputElement>;
 }) {
   const credential =
     credentialField ||
@@ -45,6 +66,7 @@ function Input({
       )}
       {...(credential ? {} : notCredential)}
       {...props}
+      onKeyDown={withEnter(onKeyDown, onEnter)}
     />
   );
 }

@@ -267,9 +267,7 @@ function TypedSetting({
         value={text}
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') commit();
-        }}
+        onEnter={commit}
       />
       {wrong && (
         <p role="alert" className="text-destructive">

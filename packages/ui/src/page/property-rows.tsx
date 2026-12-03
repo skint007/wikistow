@@ -1,4 +1,4 @@
-import { composing } from '@/lib/composing';
+import { composing, isEnter } from '@/lib/composing';
 import {
   formatPropertyDate,
   type Property,
@@ -450,11 +450,10 @@ function ListField({
         spellCheck={false}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (composing(event)) return;
-          if (event.key === 'Enter') {
+          if (isEnter(event)) {
             event.preventDefault();
             add();
-          } else if (event.key === 'Escape') {
+          } else if (event.key === 'Escape' && !composing(event)) {
             setText('');
           }
         }}
@@ -496,15 +495,19 @@ function OneLine({
         done.current = false;
         setText(event.target.value);
       }}
-      onKeyDown={(event) => {
-        // Enter that ends an IME's composition is the IME's.
-        if ((event.key !== 'Enter' && event.key !== 'Escape') || composing(event)) return;
+      onEnter={(event) => {
         event.preventDefault();
         // A date half typed reads as nothing: Enter waits for the rest.
-        const half = event.currentTarget.validity.badInput;
-        if (event.key === 'Enter' && half) return;
+        if (event.currentTarget.validity.badInput) return;
         done.current = true;
-        onDone(event.key === 'Enter' ? text : undefined, true);
+        onDone(text, true);
+      }}
+      onKeyDown={(event) => {
+        // A key that ends an IME's composition is the IME's.
+        if (event.key !== 'Escape' || composing(event)) return;
+        event.preventDefault();
+        done.current = true;
+        onDone(undefined, true);
       }}
       onBlur={(event) => {
         // Left half typed, it puts back what was there.
