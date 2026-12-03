@@ -214,12 +214,13 @@ async function download(
       if (done) break;
       size += value.length;
       if (size > max) {
-        await reader.cancel();
         throw new CliError('failed', `${url} is over ${max} bytes`);
       }
       take(value);
     }
   } catch (cause) {
+    // Stopped, or the download would keep the process alive to its end.
+    await reader.cancel().catch(() => {});
     if (cause instanceof CliError) throw cause;
     throw new CliError('failed', `Couldn't download ${url}`, { cause });
   }

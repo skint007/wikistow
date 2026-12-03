@@ -47,29 +47,30 @@
     # %TEMP%, so putting it in place below is only renames.
     $id = [Guid]::NewGuid().ToString('N').Substring(0, 16)
     $staged = "$dir\.wikistow-$id.new.exe"
-    Move-Item "$tmp\$name" $staged
+    Move-Item -LiteralPath "$tmp\$name" $staged
     # Windows won't replace a program while it runs, such as an MCP server,
     # but lets it be renamed: the old copy moves aside, and goes at once, or
     # once it has stopped, here or at the CLI's next update (update.ts).
-    Get-ChildItem -Force $dir -Filter '.wikistow-*.old.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -Force -LiteralPath $dir -Filter '.wikistow-*.old.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
     try {
       # Never Move-Item -Force over it: that deletes it first, and a move
       # that then fails would leave none.
-      if (Test-Path "$dir\wikistow.exe") {
+      # -LiteralPath throughout: a folder such as "Scott [Work]" isn't a wildcard.
+      if (Test-Path -LiteralPath "$dir\wikistow.exe") {
         $aside = ".wikistow-$id.old.exe"
-        Rename-Item "$dir\wikistow.exe" $aside
+        Rename-Item -LiteralPath "$dir\wikistow.exe" $aside
         try {
-          Move-Item $staged "$dir\wikistow.exe"
+          Move-Item -LiteralPath $staged "$dir\wikistow.exe"
         } catch {
-          Rename-Item "$dir\$aside" 'wikistow.exe'
+          Rename-Item -LiteralPath "$dir\$aside" 'wikistow.exe'
           throw
         }
-        Remove-Item -Force "$dir\$aside" -ErrorAction SilentlyContinue
+        Remove-Item -Force -LiteralPath "$dir\$aside" -ErrorAction SilentlyContinue
       } else {
-        Move-Item $staged "$dir\wikistow.exe"
+        Move-Item -LiteralPath $staged "$dir\wikistow.exe"
       }
     } finally {
-      Remove-Item -Force $staged -ErrorAction SilentlyContinue
+      Remove-Item -Force -LiteralPath $staged -ErrorAction SilentlyContinue
     }
   } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
@@ -79,11 +80,13 @@
   Write-Host "Installed $version in $dir"
   # Beside the binary, it turns on the CLI's own updates (apps/cli/src/update.ts).
   $marker = Join-Path $dir '.wikistow-updates'
-  if ($null -ne $env:WIKISTOW_NO_AUTO_UPDATE) {
-    Set-Content -Path $marker -Value 'manual' -Encoding ascii
+  # A `manual` already there stays: emptying the file is how to undo it.
+  $kept = if (Test-Path -LiteralPath $marker) { "$(Get-Content -LiteralPath $marker -Raw)".Trim() } else { '' }
+  if ($null -ne $env:WIKISTOW_NO_AUTO_UPDATE -or $kept -eq 'manual') {
+    Set-Content -LiteralPath $marker -Value 'manual' -Encoding ascii
     Write-Host 'It updates only when you run wikistow update, or this again.'
   } else {
-    Set-Content -Path $marker -Value $null -Encoding ascii
+    Set-Content -LiteralPath $marker -Value $null -Encoding ascii
     Write-Host 'It updates itself about once a day. To stop that, see wikistow update --help.'
   }
 

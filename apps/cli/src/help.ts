@@ -96,6 +96,7 @@ Commands:
   agent secret-store enable|disable${SECRET_TOOL}
   skill                           a skill that teaches an agent this CLI
   mcp                             these commands as an MCP server's tools
+  update                          update now, if an install script installed it
   spaces list
   tree --space SPACE_ID
   search QUERY [--space SPACE_ID]
@@ -130,8 +131,6 @@ For a plugin's author, and the plugin catalog (no enrolling needed):
   plugin sign PLUGIN_ID HASH      sign a version again, after a new key
   plugin catalog DIR [--base DIR [--download]] [--out FILE]
                                   check the catalog, as its CI does
-
-  update                          update now, if install.sh or install.ps1 installed it
 
 The usual loop, with --json:
   spaces list                         space IDs, and the folder IDs shared with this agent
@@ -970,7 +969,8 @@ started with.
 To stop the daily updates, set ${OFF} (to anything, even
 nothing) where your agents run, or write the word manual in that file, as
 install.sh and install.ps1 do when ${OFF} is set while they
-run. This command still updates on request. Deleting the file stops both.
+run, and keep when run again; empty the file to turn them back on. This
+command still updates on request. Deleting the file stops both.
 The daily updates never run in CI (when CI is set). A binary you put in
 place of the scripts' copy, such as your own build, counts as theirs while
 the file is there.
