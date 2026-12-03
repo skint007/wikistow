@@ -1,5 +1,6 @@
 /** What the agents pages offer, from the person's access and record. Pure, so it is table-tested. */
 import { normalizeLookupCode, pinLabel, type ContactsPayloads } from '@wikistow/client';
+import { folderChain, foldersById } from '../lib/folder-paths';
 import type { Access } from '../sharing/model';
 import { shareCovering, shareTarget } from '../sharing/model';
 
@@ -168,15 +169,11 @@ export function placesIn<Id extends string>(
   }: { owner: boolean; spaceName: string | null; spaceOpened: boolean },
 ): { places: Place<Id>[]; unpickable: Unpickable<Id>[] } {
   const named = tree.folders.filter((f): f is Folder<Id> & { name: string } => f.name !== null);
-  const byId = new Map<string, (typeof named)[number]>(named.map((f) => [f.id, f]));
+  const byId = foldersById(named);
+  // Null when a folder on the way up has no name this app opened, or isn't listed.
   const pathOf = (folderId: string): string[] | null => {
-    const path: string[] = [];
-    for (let id: string | null = folderId; id !== null; id = byId.get(id)?.parentId ?? null) {
-      const folder = byId.get(id);
-      if (!folder || path.length > named.length) return null;
-      path.unshift(folder.name);
-    }
-    return path;
+    const chain = folderChain(byId, folderId);
+    return chain[0]?.parentId === null ? chain.map((f) => f.name) : null;
   };
   const places: Place<Id>[] = [];
   const unpickable: Unpickable<Id>[] = [];
@@ -232,22 +229,7 @@ const byPath = (
   a.path.join('\u0000').localeCompare(b.path.join('\u0000')) ||
   (a.folderId ?? '').localeCompare(b.folderId ?? '');
 
-/** The folders above `folderId`, nearest first, from the tree's parent links. */
-export function ancestorsOf<Id extends string>(
-  folders: readonly { id: Id; parentId: string | null }[],
-  folderId: Id | null,
-): Id[] {
-  const byId = new Map<string, { id: Id; parentId: string | null }>(folders.map((f) => [f.id, f]));
-  const above: Id[] = [];
-  let parentId = folderId === null ? null : (byId.get(folderId)?.parentId ?? null);
-  while (parentId !== null && above.length <= folders.length) {
-    const parent = byId.get(parentId);
-    if (!parent) break;
-    above.push(parent.id);
-    parentId = parent.parentId;
-  }
-  return above;
-}
+export { ancestorsOf } from '../lib/folder-paths';
 
 /** What `withPick` needs to know of a pick: where it is, and what is above it. */
 type PickPlace = {

@@ -6,7 +6,7 @@
 //   FAKE_HOST_DIR=… FAKE_HOST_NAME=stable node fake-host.ts
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Answer, AppState, Folder } from '../src/protocol.ts';
+import { PROTOCOL, type Answer, type AppState, type Folder } from '../src/protocol.ts';
 
 /** An answer without the envelope the host adds. */
 type Body = Answer extends infer One
@@ -53,7 +53,7 @@ async function answer(message: { v: number; id: string; type: string; [key: stri
   appendFileSync(join(dir, `${name}.log`), `${JSON.stringify(message)}\n`);
   const scenario = read();
   const app = !opened && scenario.app === 'starting' ? 'closed' : scenario.app;
-  const reply = (body: object) => send({ v: 1, id: message.id, ...body });
+  const reply = (body: object) => send({ v: PROTOCOL, id: message.id, ...body });
   const status = (app: AppState) =>
     reply(
       app === 'closed' || app === 'starting'
@@ -63,7 +63,7 @@ async function answer(message: { v: number; id: string; type: string; [key: stri
             app,
             offline: scenario.offline ?? false,
             appVersion: '0.0.0',
-            protocols: scenario.protocols ?? { min: 1, max: 1 },
+            protocols: scenario.protocols ?? { min: PROTOCOL, max: PROTOCOL },
           },
     );
   switch (message.type) {

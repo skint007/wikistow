@@ -26,6 +26,7 @@ import { endPublication, publishElsewhere } from '../commands/page-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
 import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
+import { folderPath, foldersById } from '../lib/folder-paths';
 import { useAvailability } from '../shell/availability';
 import { isStale } from '../sharing/messages';
 import { nameOf, type Tree } from '../sharing/names';
@@ -140,10 +141,11 @@ function ChooseDestination({
       spaces && shared
         ? publishSpaces(
             {
-              spaces: spaces.map((s) => ({ id: s.id, name: nameOf(s.metadata) })),
+              spaces: spaces.map((s) => ({ id: s.id, name: nameOf(s.metadata), role: s.role })),
               shared: shared.map((item) => ({
                 spaceId: item.share.spaceId,
                 rootName: nameOf(item.root),
+                role: item.role,
               })),
             },
             sourceSpaceId,
@@ -560,17 +562,14 @@ function EndElsewhere({
 }
 
 // The names of the folders down to `parentId`, outermost first.
-function pathIn(tree: Tree | undefined, parentId: string | null): string[] {
-  const path: string[] = [];
-  const folders = new Map(tree?.folders.map((f) => [f.id as string, f]) ?? []);
-  for (let at = parentId; at !== null && path.length <= folders.size;) {
-    const folder = folders.get(at);
-    if (!folder) break;
-    path.unshift(nameOf(folder.metadata) ?? 'Unreadable folder');
-    at = folder.parentId;
-  }
-  return path;
-}
+const pathIn = (tree: Tree | undefined, parentId: string | null): string[] =>
+  folderPath(
+    foldersById(
+      tree?.folders.map((f) => ({ id: f.id, parentId: f.parentId, name: nameOf(f.metadata) })) ??
+        [],
+    ),
+    parentId,
+  );
 
 function Published({
   to,

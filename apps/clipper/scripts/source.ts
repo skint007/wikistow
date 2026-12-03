@@ -5,10 +5,11 @@
 //
 //   node scripts/source.ts
 //
-// It writes dist/wikistow-clipper-<version>-source.zip. Only the clipper
-// and the root's files go in, not the rest of WikiStow: pnpm installs a
-// workspace that has only some of the lockfile's projects, and the build
-// reads nothing else. scripts/check-source.ts builds it and compares.
+// It writes dist/wikistow-clipper-<version>-source.zip. Only the clipper,
+// the packages it builds from and the root's files go in, not the rest of
+// WikiStow: pnpm installs a workspace that has only some of the
+// lockfile's projects, and the build reads nothing else.
+// scripts/check-source.ts builds it and compares.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -29,24 +30,30 @@ const ROOT = [
   'pnpm-workspace.yaml',
   'tsconfig.base.json',
 ];
-/** What the clipper's folder holds that isn't its source. */
+/**
+ * The workspace's projects that go in: the clipper, the contracts its
+ * protocol's limits are in, and the package those depend on, which pnpm
+ * links as they install.
+ */
+const PROJECTS = ['apps/clipper', 'packages/contracts', 'packages/plugin-sdk'];
+/** What a project's folder holds that isn't its source. */
 const SKIP = ['dist', 'node_modules', 'test-results', 'playwright-report'];
 
 /**
- * The clipper's files: those git tracks, so nothing a person has lying
- * in the folder goes in a public upload, or, where there's no git, as in
- * CI's container and its clean checkout, every file but those in SKIP.
+ * A project's files, from the workspace's root: those git tracks, so
+ * nothing a person has lying in the folder goes in a public upload, or,
+ * where there's no git, as in CI's container and its clean checkout,
+ * every file but those in SKIP.
  */
-async function clipperFiles() {
-  const git = spawnSync('git', ['ls-files', '-z', '--', '.'], { cwd: clipper, encoding: 'utf8' });
-  if (git.status === 0 && git.stdout) {
-    // Not one deleted here and not yet committed.
-    return git.stdout
-      .split('\0')
-      .filter((path) => path && existsSync(join(clipper, path)))
-      .sort();
-  }
-  return files(clipper, SKIP);
+async function projectFiles(project: string) {
+  const folder = join(workspace, project);
+  const git = spawnSync('git', ['ls-files', '-z', '--', '.'], { cwd: folder, encoding: 'utf8' });
+  const paths =
+    git.status === 0 && git.stdout
+      ? // Not one deleted here and not yet committed.
+        git.stdout.split('\0').filter((path) => path && existsSync(join(folder, path)))
+      : await files(folder, SKIP);
+  return paths.map((path) => `${project}/${path}`).sort();
 }
 
 /** The commands that build it, from the source's root, which scripts/check-source.ts runs from the README. */
@@ -94,6 +101,7 @@ The add-on's files are then in \`apps/clipper/dist/firefox\`, byte for byte the 
 - \`apps/clipper/src\`: the add-on's TypeScript, its popup and its manifest (\`src/manifest.ts\`).
 - \`apps/clipper/vite.config.ts\`: one bundle per script, unminified.
 - \`apps/clipper/scripts/assemble.ts\`: lays out each browser's build and writes its \`manifest.json\`.
+- \`packages/contracts/src/clip-limits.ts\`: the protocol's version and limits, which the app holds the add-on's messages to (\`clip-protocol.ts\` beside it). \`packages/contracts\` and \`packages/plugin-sdk\` are otherwise only there for the install.
 - \`capture.js\` bundles Mozilla's Readability ${readability} from npm, unchanged (\`THIRD-PARTY-NOTICES.txt\`).
 - \`apps/clipper/README.md\` says more, and \`docs/adr/0017-web-clipper.md\` in the repository says why it asks for each permission.
 `;
@@ -108,7 +116,8 @@ const root = JSON.parse(await readFile(join(workspace, 'package.json'), 'utf8'))
 };
 const pnpm = root.packageManager.replace(/^pnpm@/, '');
 const node = (await readFile(join(workspace, '.node-version'), 'utf8')).trim();
-const paths = [...ROOT, ...(await clipperFiles()).map((path) => `apps/clipper/${path}`)];
+const paths = [...ROOT];
+for (const project of PROJECTS) paths.push(...(await projectFiles(project)));
 const zip = join(clipper, 'dist', `wikistow-clipper-${version}-source.zip`);
 await writeZip(zip, workspace, paths, {
   'README.md': new TextEncoder().encode(
