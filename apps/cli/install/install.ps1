@@ -33,12 +33,12 @@
     Write-Host "Downloading $name from $release"
     Invoke-WebRequest -UseBasicParsing -Uri "$release/SHA256SUMS" -OutFile "$tmp\SHA256SUMS"
     Invoke-WebRequest -UseBasicParsing -Uri "$release/$name" -OutFile "$tmp\$name"
-    $want = Get-Content "$tmp\SHA256SUMS" | ForEach-Object {
+    $want = Get-Content -LiteralPath "$tmp\SHA256SUMS" | ForEach-Object {
       $hash, $file = -split $_
       if ($file -eq $name) { $hash }
     }
     if (-not $want) { throw "wikistow install: SHA256SUMS has no line for $name." }
-    if ((Get-FileHash -Algorithm SHA256 "$tmp\$name").Hash -ne $want) {
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath "$tmp\$name").Hash -ne $want) {
       throw "wikistow install: $name doesn't match its checksum in SHA256SUMS."
     }
 

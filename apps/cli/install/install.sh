@@ -71,8 +71,14 @@ mv -f "$dir/.wikistow.new" "$dir/wikistow"
 version=$("$dir/wikistow" --version) || fail "$dir/wikistow didn't run."
 echo "Installed $version in $dir"
 # Beside the binary, it turns on the CLI's own updates (apps/cli/src/update.ts).
-# A `manual` already there stays: emptying the file is how to undo it.
-if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ] || [ "$(tr -d ' \t\r\n' <"$dir/.wikistow-updates" 2>/dev/null | tr '[:upper:]' '[:lower:]')" = manual ]; then
+# A `manual` already there stays: emptying the file is how to undo it. Read
+# as the CLI reads it: any case, spaces and line ends around it, and a byte
+# order mark or UTF-16's zero bytes, which deleting those bytes leaves ASCII.
+kept=
+if [ -f "$dir/.wikistow-updates" ]; then
+  kept=$(tr -d '\000\011\012\015\040\273\277\357\376\377' <"$dir/.wikistow-updates" | tr '[:upper:]' '[:lower:]')
+fi
+if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ] || [ "$kept" = manual ]; then
   echo manual >"$dir/.wikistow-updates"
   echo "It updates only when you run wikistow update, or this again."
 else
