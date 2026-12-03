@@ -14,19 +14,19 @@ import { mountChangeFeed } from './change-feed.ts';
  * ends every stream, so the server can stop.
  */
 export function mountCommentChangeRoutes(routes: Routes, { db, log }: { db: Database; log: Log }) {
-  return mountChangeFeed<typeof commentRoutes.commentChanges, CommentChange>(
+  return mountChangeFeed(
     routes,
     { db, log },
     {
       route: commentRoutes.commentChanges,
       event: (pageIds) => ({ pageIds }),
       failed: 'comment-changes-failed',
-      key: (change) => `${change.pageId} ${change.audience} ${change.readerHistoryFrom}`,
+      key: (change: CommentChange) =>
+        `${change.pageId} ${change.audience} ${change.readerHistoryFrom}`,
       audience: {
-        async heard(accountId, changes) {
-          const pageIds = [...(await commentChangesSeenBy(db, accountId, changes))];
-          return () => pageIds;
-        },
+        opened: async () => undefined,
+        read: (accountId, changes) => commentChangesSeenBy(db, accountId, changes),
+        heard: (pageIds) => [...pageIds],
       },
     },
   );

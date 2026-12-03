@@ -1,7 +1,7 @@
 // The change feeds (`routes/change-feed.ts`) as the comment changes stream
 // uses them: who hears of a comment, and how a stream ends with its session.
 // The tree changes stream has its own tests (tree-changes.integration.test.ts).
-import { watchCommentChanges, type PageId } from '@wikistow/client';
+import { pageOperations as pages, watchCommentChanges, type PageId } from '@wikistow/client';
 import { commentRoutes } from '@wikistow/contracts';
 import { listenForTreeChanges, schema } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
@@ -54,20 +54,21 @@ async function hearing(person: Person, signal: AbortSignal) {
   return heard;
 }
 
-// One comment changes stream, opened once and never again: what it sent
-// by the time it ended.
+// One comment changes stream, opened once and never again. Resolves once
+// it is open, with what it will have sent by the time it ends.
 async function oneStream(browser: Browser, signal: AbortSignal) {
   const response = await browser.fetch(commentRoutes.commentChanges.path, {
     method: 'GET',
     signal,
   });
   expect(response.status).toBe(200);
-  return response.text().then((text) =>
+  const sent = response.text().then((text) =>
     text
       .split('\n')
       .filter((line) => line !== '')
       .map((line): unknown => JSON.parse(line)),
   );
+  return { sent };
 }
 
 /** A library whose `Shared` folder has a reader and an editor. */
@@ -86,10 +87,26 @@ async function sharedLibrary() {
   return { owner, reader, editor, lib };
 }
 
+// A second published page in the library's `Shared` folder.
+async function secondPage(owner: Person, lib: Awaited<ReturnType<typeof library>>) {
+  const page = {
+    spaceId: lib.spaceId,
+    pageId: await pages.createPage(owner.ctx, {
+      spaceId: lib.spaceId,
+      parentId: lib.shared,
+      title: 'Second',
+      markdown: 'more words',
+    }),
+  };
+  await pages.publishPage(owner.ctx, page);
+  return page.pageId;
+}
+
 it('tells each person of a comment they can read, and nobody else', async () => {
   const { owner, reader, editor, lib } = await sharedLibrary();
   const outsider = await personWithVault(t);
   const elsewhere = await library(outsider);
+  const other = { spaceId: lib.spaceId, pageId: await secondPage(owner, lib) };
   const stop = new AbortController();
   try {
     const [byOwner, byReader, byEditor, byOutsider] = await Promise.all([
@@ -100,21 +117,23 @@ it('tells each person of a comment they can read, and nobody else', async () => 
     ]);
     const { pageId } = lib.page;
 
-    // A comment for editors is heard by the editors, not the reader.
-    await postComment(editor.ctx, lib.page, { audience: 'draft', text: 'Drop the intro?' });
-    await expect.poll(() => byEditor, SOON).toEqual([pageId]);
-    await expect.poll(() => byOwner, SOON).toEqual([pageId]);
+    // A comment for editors is heard by the editors, not the reader. On a
+    // page of its own, so a leak shows as that page.
+    await postComment(editor.ctx, other, { audience: 'draft', text: 'Drop the intro?' });
+    await expect.poll(() => byEditor, SOON).toEqual([other.pageId]);
+    await expect.poll(() => byOwner, SOON).toEqual([other.pageId]);
     // One for readers is heard by all three.
     await postComment(reader.ctx, lib.page, { audience: 'published', text: 'Which oven?' });
     await expect.poll(() => byReader, SOON).toEqual([pageId]);
-    await expect.poll(() => byEditor, SOON).toEqual([pageId, pageId]);
-    await expect.poll(() => byOwner, SOON).toEqual([pageId, pageId]);
+    await expect.poll(() => byEditor, SOON).toEqual([other.pageId, pageId]);
+    await expect.poll(() => byOwner, SOON).toEqual([other.pageId, pageId]);
 
     // Heard in order, so the outsider's own comment comes after anything
     // they could have heard of the others'.
     await postComment(outsider.ctx, elsewhere.page, { audience: 'published', text: 'Mine' });
     await expect.poll(() => byOutsider, SOON).toEqual([elsewhere.page.pageId]);
     expect([...byOwner, ...byReader, ...byEditor]).not.toContain(elsewhere.page.pageId);
+    expect(byReader).toEqual([pageId]);
   } finally {
     stop.abort();
   }
@@ -130,8 +149,10 @@ it('ends a stream whose session ended or was suspended, before it hears anything
   const stop = new AbortController();
   try {
     const byOwner = await hearing(owner, stop.signal);
-    const signedOut = oneStream(other, stop.signal);
-    const suspended = oneStream(reader.browser, stop.signal);
+    const [signedOut, suspended] = await Promise.all([
+      oneStream(other, stop.signal),
+      oneStream(reader.browser, stop.signal),
+    ]);
     expect((await other.request('/api/auth/sign-out', { method: 'POST', json: {} })).status).toBe(
       200,
     );
@@ -144,8 +165,8 @@ it('ends a stream whose session ended or was suspended, before it hears anything
     await postComment(owner.ctx, lib.page, { audience: 'published', text: 'Fan, 170 °C' });
     await expect.poll(() => byOwner, SOON).toEqual([lib.page.pageId]);
     // Both ended as the comment was told, and heard nothing of it.
-    expect(await soonOr(signedOut, 'still open')).toEqual([]);
-    expect(await soonOr(suspended, 'still open')).toEqual([]);
+    expect(await soonOr(signedOut.sent, 'still open')).toEqual([]);
+    expect(await soonOr(suspended.sent, 'still open')).toEqual([]);
   } finally {
     stop.abort();
   }

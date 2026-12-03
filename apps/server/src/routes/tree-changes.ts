@@ -19,14 +19,14 @@ import { mountChangeFeed } from './change-feed.ts';
  * before anyone hears of either still counts.
  */
 export function mountTreeChangeRoutes(routes: Routes, { db, log }: { db: Database; log: Log }) {
-  return mountChangeFeed<typeof structureRoutes.treeChanges, string, Set<string>>(
+  return mountChangeFeed(
     routes,
     { db, log },
     {
       route: structureRoutes.treeChanges,
       event: (spaceIds) => ({ spaceIds }),
       failed: 'tree-changes-failed',
-      key: (spaceId) => spaceId,
+      key: (spaceId: string) => spaceId,
       slowWhenBusy: true,
       audience: {
         opened: (accountId) => treesSeenBy(db, accountId),
@@ -48,16 +48,14 @@ export function mountTreeChangeRoutes(routes: Routes, { db, log }: { db: Databas
           );
         },
         // Each person's streams hear of the spaces they see, or saw.
-        async heard(accountId, spaceIds) {
-          const seen = await treesSeenBy(db, accountId, spaceIds);
-          return (was) => {
-            const told = spaceIds.filter((id) => seen.has(id) || was.has(id));
-            for (const id of spaceIds) {
-              if (seen.has(id)) was.add(id);
-              else was.delete(id);
-            }
-            return told;
-          };
+        read: (accountId, spaceIds) => treesSeenBy(db, accountId, spaceIds),
+        heard(seen, was, spaceIds) {
+          const told = spaceIds.filter((id) => seen.has(id) || was.has(id));
+          for (const id of spaceIds) {
+            if (seen.has(id)) was.add(id);
+            else was.delete(id);
+          }
+          return told;
         },
       },
     },

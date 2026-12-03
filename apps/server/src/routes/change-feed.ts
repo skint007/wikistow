@@ -19,23 +19,30 @@ const BUSY_GATHER_MS = 3000;
 export type FeedStream<S> = { readonly accountId: string; readonly state: S };
 
 /**
- * Who hears of which changes. The feed asks once per person for each
- * gathering, then each of their streams open by then.
+ * Who hears of which changes. For each gathering the feed reads once per
+ * person, then asks `heard` of each of their streams open once that read
+ * is done, at once, before any other gathering's read can land between.
  */
-export type Audience<C, S> = {
-  /** What a stream keeps for the rule, read as it opens, before it hears anything. */
-  opened?: (accountId: string) => Promise<S>;
+export type Audience<C, S, R> = {
   /**
-   * Runs as `change` starts gathering, with the streams open then, so
-   * access the change gave counts before anyone hears of it.
+   * What a stream keeps for the rule, read as it opens, before it hears
+   * anything: `undefined` for a rule that keeps nothing.
+   */
+  opened: (accountId: string) => Promise<S>;
+  /**
+   * Runs as `change` starts gathering, with the open streams: a set that
+   * changes as streams open and end, so streams opened during its reads
+   * are there for it too. Access the change gave then counts before anyone
+   * hears of it.
    */
   gathering?: (change: C, streams: ReadonlySet<FeedStream<S>>) => Promise<void>;
+  /** What the rule reads of `changes` for `accountId`, once per gathering. */
+  read: (accountId: string, changes: C[]) => Promise<R>;
   /**
-   * What each of `accountId`'s streams hears of `changes`: the IDs it is
-   * sent, none for nothing sent. The answer is asked of every stream of
-   * theirs open once the read is done, and may update its state.
+   * The IDs one of that person's streams is sent, given `read`: none for
+   * nothing sent. It may update the stream's state.
    */
-  heard: (accountId: string, changes: C[]) => Promise<(state: S) => readonly string[]>;
+  heard: (read: R, state: S, changes: C[]) => readonly string[];
 };
 
 type Listener<S> = FeedStream<S> & {
@@ -50,22 +57,22 @@ type Listener<S> = FeedStream<S> & {
  * says they hear of. `changed` takes a change as the database names it;
  * soon after, with the others gathered meanwhile, it is told. A stream
  * lasts only as long as its session: one signed out, revoked or suspended
- * since it opened ends as the next gathering is told, before it hears
- * anything. `close` ends every stream, so the server can stop.
+ * before a gathering is told ends then, before it hears of that gathering.
+ * `close` ends every stream, so the server can stop.
  */
-export function mountChangeFeed<R extends StreamRouteDef, C, S = undefined>(
+export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
   routes: Routes,
   { db, log }: { db: Database; log: Log },
   feed: {
-    route: R;
-    event: (ids: string[]) => z.input<R['event']>;
+    route: Route;
+    event: (ids: string[]) => z.input<Route['event']>;
     /** The log event a failed gathering is logged as. */
     failed: string;
     /** Which changes are one: a change gathered again replaces its earlier copy. */
     key: (change: C) => string;
     /** Slow to `BUSY_GATHER_MS` for something told of within that time. */
     slowWhenBusy?: boolean;
-    audience: Audience<C, S>;
+    audience: Audience<C, S, R>;
   },
 ) {
   const { audience } = feed;
@@ -120,10 +127,10 @@ export function mountChangeFeed<R extends StreamRouteDef, C, S = undefined>(
     const told = [...changes.values()];
     await Promise.all(
       [...accounts].map(async (accountId) => {
-        const hears = await audience.heard(accountId, told);
+        const read = await audience.read(accountId, told);
         for (const listener of listeners) {
           if (listener.accountId !== accountId) continue;
-          const ids = hears(listener.state);
+          const ids = audience.heard(read, listener.state, told);
           if (ids.length > 0) listener.hear(ids);
         }
       }),
@@ -138,8 +145,7 @@ export function mountChangeFeed<R extends StreamRouteDef, C, S = undefined>(
     const listener: Listener<S> = {
       accountId: principal.accountId,
       sessionId: principal.sessionId,
-      // A rule that keeps nothing has nothing to read.
-      state: (audience.opened ? await audience.opened(principal.accountId) : undefined) as S,
+      state: await audience.opened(principal.accountId),
       hear(ids) {
         for (const id of ids) heard.add(id);
         wake?.();
