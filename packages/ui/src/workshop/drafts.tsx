@@ -277,6 +277,10 @@ export function DraftsList({ open }: { open: string | null }) {
     await run(async () => {
       fresh();
       await api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } });
+      // Gone from the list at once, so it can't be opened while the list reloads.
+      queryClient.setQueryData(draftsQuery.queryKey, (was) =>
+        was?.filter((one) => one.id !== draft.id),
+      );
     });
     // Closed once it settles, so a confirmation opened while the list reloads stays.
     setDeleting(null);
