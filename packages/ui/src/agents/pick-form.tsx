@@ -12,7 +12,7 @@ import { grantOf, type Access } from '../sharing/model';
 import { nameOf } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
 import { AccessSelect } from '../sharing/person-finder';
-import { ErrorLine } from '../sharing/use-action';
+import { ErrorLine } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { accessUpTo, ancestorsOf, placesIn, type Place } from './model';
 

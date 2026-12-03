@@ -77,6 +77,9 @@ importers:
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.5
+      '@wikistow/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       fflate:
         specifier: 0.8.3
         version: 0.8.3

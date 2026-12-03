@@ -23,7 +23,8 @@ import {
   withExtension,
   type Registry,
 } from './manifests.ts';
-import { PROTOCOLS, type Message } from './protocol.ts';
+import type { Message, Reply } from '@wikistow/contracts/clip-protocol';
+import { PROTOCOLS } from './protocol.ts';
 
 /** How long an `open` keeps telling the extension of each change, at most. */
 const OPEN_WATCH_MS = 10 * 60_000;
@@ -193,7 +194,7 @@ export function desktopClipping(options: ClippingOptions) {
     }
   }
 
-  function status(id: string) {
+  function status(id: string): Reply {
     return {
       id,
       type: 'status',

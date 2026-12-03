@@ -29,6 +29,7 @@ import { PluginFacts, PluginVersions } from './plugin-facts';
 import { Readme, readmeOf } from './readme';
 import { usePlugins } from './runtime';
 import type { LibraryRequest } from './store';
+import { ErrorLine } from '@/components/use-action';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -230,11 +231,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
             {pulled && ` The plugin catalog pulled it: ${pulled}`}
           </Notice>
         )}
-        {mine && installed?.problem && (
-          <p role="alert" className="text-sm text-destructive">
-            {installed.problem}
-          </p>
-        )}
+        <ErrorLine error={mine && installed?.problem} />
         {mine && pulled && (
           <p className="text-sm">The plugin catalog pulled the version you installed: {pulled}</p>
         )}

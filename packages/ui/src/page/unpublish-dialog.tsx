@@ -17,7 +17,7 @@ import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
 import { publishedCopiesQuery, type ListedCopy } from '../data/queries';
 import { PLAIN, useClient } from '../vault/store';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { unpublishMessage } from './messages';
 import { Place, usePlaces } from './published-copies';
 

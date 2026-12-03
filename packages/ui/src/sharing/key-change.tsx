@@ -11,7 +11,8 @@ import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess } from '../data/queries';
 import { useClient } from '../vault/store';
 import type { Person } from './people';
-import { ErrorLine, useAction } from './use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
+import { sharingMessage } from './messages';
 
 /** Whether sharing with `person` waits on the key-change warning. */
 export const needsKeyReview = (person: Person) =>
@@ -39,7 +40,7 @@ export function KeyChangePanel({
 }) {
   const ctx = useClient();
   const queryClient = useQueryClient();
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   const { entry } = person;
   // It replaces what had focus, so it takes focus, and is read out from its heading.
   const heading = useRef<HTMLHeadingElement>(null);

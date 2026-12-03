@@ -17,9 +17,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { queueChoices, queueQuery } from '../data/offline-changes';
 import { queueOf, spaceOrderQuery, treeQuery } from '../data/queries';
-import { errorMessage } from '../errors';
 import { FolderTile, folderLook } from './folder-look';
 
 type Entry = queueOperations.QueueEntry;
@@ -89,7 +89,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { data: entries } = useQuery(queueQuery(ctx));
   const { data: order } = useQuery(spaceOrderQuery(ctx));
-  const [error, setError] = useState<string | null>(null);
+  const { error, run } = useAction();
   const [saving, setSaving] = useState<queueOperations.QueuedPage | null>(null);
   const stopped = entries?.filter((entry) => entry.failure !== null) ?? [];
   const queue = queueChoices(ctx);
@@ -113,14 +113,10 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
     ((entry.kind === 'rename' || entry.kind === 'delete') && entry.failure?.kind === 'gone');
   const copy = (entry: queueOperations.QueuedPage) =>
     navigator.clipboard.writeText(queueOperations.changeText(entry.payload));
-  const act = async (work: () => Promise<unknown>) => {
-    setError(null);
-    try {
+  const act = (work: () => Promise<unknown>) =>
+    run(async () => {
       await work();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    }
-  };
+    });
 
   return (
     <section
@@ -228,11 +224,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
           )}
         </div>
       ))}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       {saving && order?.homeId && (
         <SaveAsNewDialog
           ctx={ctx}
@@ -331,8 +323,7 @@ function SaveAsNewDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const { data: files } = useQuery({
     queryKey: ['offline-change-files', entry.id, entry.version],
     queryFn: () => queueOf(ctx)?.filesHere(ctx, entry) ?? null,
@@ -341,9 +332,7 @@ function SaveAsNewDialog({
   async function save() {
     const queue = queueChoices(ctx);
     if (!queue) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const pageId = await queue.saveAsNewPage(ctx, entry.id, homeId);
       onClose();
       await navigate({
@@ -351,15 +340,11 @@ function SaveAsNewDialog({
         params: { spaceId: homeId, pageId },
         search: { view: 'draft' },
       });
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent locked={busy}>
         <DialogHeader>
           <DialogTitle>Save as a new page in my space</DialogTitle>
           <DialogDescription>
@@ -379,13 +364,9 @@ function SaveAsNewDialog({
             </ul>
           </div>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <ErrorLine error={error} />
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button disabled={busy || !files} onClick={() => void save()}>

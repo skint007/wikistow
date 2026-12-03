@@ -18,7 +18,7 @@ import { useKeyReview } from './key-change';
 import { sharingMessage } from './messages';
 import { shareTarget } from './model';
 import { shareName } from './names';
-import { HoldOpen, useHoldOpen } from './use-action';
+import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
  * The Share dialog for a folder, or the whole space for a null root: share

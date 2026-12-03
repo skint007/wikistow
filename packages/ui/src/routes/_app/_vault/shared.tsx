@@ -10,6 +10,7 @@ import { nameOf } from '../../../sharing/names';
 import { FolderTile, folderLook } from '../../../shell/folder-look';
 import { SpaceIcon } from '../../../shell/space-look';
 import { useClient } from '../../../vault/store';
+import { ErrorLine } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/shared')({ component: SharedWithMe });
 
@@ -30,11 +31,7 @@ function SharedWithMe() {
             Folders and spaces other people shared with you.
           </p>
         </header>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {sharingMessage(error)}
-          </p>
-        )}
+        <ErrorLine error={error && sharingMessage(error)} />
         {items?.length === 0 && (
           <p className="text-sm text-muted-foreground">Nothing has been shared with you yet.</p>
         )}

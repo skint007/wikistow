@@ -24,7 +24,7 @@ import { nameOf, shareNameById } from './names';
 import { RotationConfirm } from './rotation-confirm';
 import type { LabelledPlan } from './rotation-review';
 import { useTicks } from './ticks';
-import { HoldOpen, useHoldOpen } from './use-action';
+import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
  * What is left of moving this person's shares to the keys they replaced

@@ -1,6 +1,7 @@
 import { XIcon } from 'lucide-react';
 import * as React from 'react';
 import { cn } from '@/lib/utils';
+import { HoldOpen, useHoldOpen } from '../hold-open';
 import { PortalContainer } from './portal-container';
 
 /*
@@ -49,7 +50,7 @@ function DialogContent({
   dialogClassName,
   labelledBy,
   describedBy,
-  locked = false,
+  locked: lockedHere = false,
   closesOnBackdrop = true,
   closesOnEscape = true,
   onDismiss,
@@ -63,7 +64,10 @@ function DialogContent({
   /** What names and describes the dialog instead of its title and description, while it shows something else. */
   labelledBy?: string | undefined;
   describedBy?: string | undefined;
-  /** While work in it runs: Escape, the backdrop and the close button don't close it. */
+  /**
+   * While work in it runs: Escape, the backdrop and the close button don't
+   * close it. It also holds itself while any `useAction` in it runs.
+   */
   locked?: boolean;
   /** False when a click outside it, easily made by mistake, shouldn't close it. */
   closesOnBackdrop?: boolean;
@@ -76,6 +80,8 @@ function DialogContent({
   onDismiss?: (() => void) | undefined;
 }) {
   const { open, onOpenChange, titleId, descriptionId } = useDialog();
+  const held = useHoldOpen();
+  const locked = lockedHere || held.locked;
   const [dialog, setDialog] = React.useState<HTMLDialogElement | null>(null);
   // Where the focus was inside it, given back if a browser closes it past
   // a refused Escape and it opens again: opening would focus its first control.
@@ -160,7 +166,7 @@ function DialogContent({
               className,
             )}
           >
-            {children}
+            <HoldOpen value={held.hold}>{children}</HoldOpen>
           </div>
         </PortalContainer>
       )}

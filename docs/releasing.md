@@ -265,7 +265,7 @@ Source lives in `apps/clipper` ([README](../apps/clipper/README.md), [privacy](w
 | --- | --- |
 | `wikistow-clipper-<version>-chrome.zip` | Chrome Web Store upload |
 | `wikistow-clipper-<version>-firefox.zip` | Mozilla Add-ons upload |
-| `wikistow-clipper-<version>-source.zip` | Firefox build source for Mozilla reviewers (clipper, workspace root files, lockfile, build README) |
+| `wikistow-clipper-<version>-source.zip` | Firefox build source for Mozilla reviewers (clipper, the `contracts` and `plugin-sdk` packages it builds with, workspace root files, lockfile, build README) |
 
 - **Source reproducibility:** CI's `clipper` job unpacks `source.zip` into a clean directory, runs its README build commands, and checks that output matches `dist/firefox` byte for byte (`apps/clipper/scripts/check-source.ts`).
 - **Independent versioning:** `apps/clipper/package.json` carries its own numeric version, untouched by `scripts/version.ts`. Stores accept numeric versions only and update independently from the app; bump only when the extension changes, never as a beta.

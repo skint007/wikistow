@@ -23,7 +23,7 @@ node apps/clipper/scripts/check-source.ts  # verifies source zip reproduces dist
 | --- | --- |
 | `chrome/`, `wikistow-clipper-<version>-chrome.zip` | Chrome Web Store build (Chrome, Edge, Brave) |
 | `firefox/`, `wikistow-clipper-<version>-firefox.zip` | Mozilla Add-ons build |
-| `wikistow-clipper-<version>-source.zip` | Firefox review source bundle (this folder, root workspace files, lockfile, and build README) |
+| `wikistow-clipper-<version>-source.zip` | Firefox review source bundle (this folder, `packages/contracts` and `packages/plugin-sdk`, root workspace files, lockfile, and build README) |
 | `chrome-test/` | Test build with fixed ID and `<all_urls>` access (no toolbar click needed in tests/screenshots) |
 | `chrome-keyed/` | Unpacked Chrome Web Store build stamped with the store public key (only when `CLIPPER_CHROME_KEY` is set; never zipped) |
 
