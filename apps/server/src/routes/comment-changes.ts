@@ -24,7 +24,7 @@ export function mountCommentChangeRoutes(routes: Routes, { db, log }: { db: Data
       key: (change: CommentChange) =>
         `${change.pageId} ${change.audience} ${change.readerHistoryFrom}`,
       audience: {
-        opened: async () => undefined,
+        opened: () => undefined,
         read: (accountId, changes) => commentChangesSeenBy(db, accountId, changes),
         heard: (pageIds) => [...pageIds],
       },

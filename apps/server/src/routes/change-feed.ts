@@ -26,14 +26,16 @@ export type FeedStream<S> = { readonly accountId: string; readonly state: S };
 export type Audience<C, S, R> = {
   /**
    * What a stream keeps for the rule, read as it opens, before it hears
-   * anything: `undefined` for a rule that keeps nothing.
+   * anything: `undefined` for a rule that keeps nothing, given at once so
+   * the stream listens from the same tick.
    */
-  opened: (accountId: string) => Promise<S>;
+  opened: (accountId: string) => S | Promise<S>;
   /**
    * Runs as `change` starts gathering, with the open streams: a set that
    * changes as streams open and end, so streams opened during its reads
-   * are there for it too. Access the change gave then counts before anyone
-   * hears of it.
+   * are there for it too. It reads access the change gave, so that counts
+   * once the gathering is told, as long as the read is done by then; the
+   * telling doesn't wait for it.
    */
   gathering?: (change: C, streams: ReadonlySet<FeedStream<S>>) => Promise<void>;
   /** What the rule reads of `changes` for `accountId`, once per gathering. */
@@ -56,8 +58,9 @@ type Listener<S> = FeedStream<S> & {
  * `route` sends each person, as `event` names them, the IDs `audience`
  * says they hear of. `changed` takes a change as the database names it;
  * soon after, with the others gathered meanwhile, it is told. A stream
- * lasts only as long as its session: one signed out, revoked or suspended
- * before a gathering is told ends then, before it hears of that gathering.
+ * lasts only as long as its session: each gathering, as it is told, first
+ * ends the streams whose session was signed out, revoked or suspended by
+ * then, before they hear of it.
  * `close` ends every stream, so the server can stop.
  */
 export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
@@ -142,10 +145,11 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
     const ended = AbortSignal.any([signal, closing.signal, left.signal]);
     let heard = new Set<string>();
     let wake: (() => void) | null = null;
+    const opening = audience.opened(principal.accountId);
     const listener: Listener<S> = {
       accountId: principal.accountId,
       sessionId: principal.sessionId,
-      state: await audience.opened(principal.accountId),
+      state: opening instanceof Promise ? await opening : opening,
       hear(ids) {
         for (const id of ids) heard.add(id);
         wake?.();
