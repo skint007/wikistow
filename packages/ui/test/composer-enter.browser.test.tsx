@@ -25,7 +25,7 @@ async function show(node: React.ReactNode) {
 
 const COMPOSED = [{ isComposing: true }, { keyCode: 229 }];
 const key = (target: Element, init: KeyboardEventInit) =>
-  act(() => {
+  act(async () => {
     target.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
     );

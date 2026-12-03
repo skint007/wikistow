@@ -8,7 +8,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
-import { composing } from '@/lib/composing';
+import { composing, isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
 import { Input } from './input';
 
@@ -264,7 +264,9 @@ export function Combobox({
               // Opened again, it starts with none, so Enter keeps what was typed.
               setActive(-1);
             }
-            if (!event.defaultPrevented) field?.onKeyDown?.(event);
+            // Enter on the option the arrows reached is the list's, before the field's.
+            const picking = isEnter(event) && listed && shown[active] !== undefined;
+            if (!event.defaultPrevented && !picking) field?.onKeyDown?.(event);
           }}
           // The option the arrows reached, else the field's own Enter.
           onEnter={(event) => {
