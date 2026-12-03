@@ -35,10 +35,12 @@ import { cn } from '@/lib/utils';
 import { usePageIndex } from '../data/page-index';
 import { revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
+import { folderPath, foldersById } from '../lib/folder-paths';
 import { ValueField } from '../page/property-rows';
 import { useMovedRows } from '../page/moved-links';
 import { propertyIcon, PropertyValueView, type LinkScope } from '../page/property-value';
 import { shareCovering } from '../sharing/model';
+import { nameOf } from '../sharing/names';
 import { folderLook, FolderTile } from '../shell/folder-look';
 import { usePhoneLayout } from '../shell/phone-layout';
 import { PageRowIcon, pageTitle } from '../shell/sidebar';
@@ -280,16 +282,12 @@ export function FolderView({
 
 /** The space's name, when this person holds the space, then each folder's down to `parentId`. */
 function crumbsOf(tree: Tree, parentId: FolderId | null): string[] {
-  const names: string[] = [];
-  const seen = new Set<string>();
-  for (let id = parentId; id !== null && !seen.has(id);) {
-    seen.add(id);
-    const folder = tree.folders.find((f) => f.id === id);
-    if (!folder) break;
-    const opened = folder.metadata?.opened;
-    names.unshift(opened?.kind === 'current' ? opened.metadata.name : 'Unreadable folder');
-    id = folder.parentId;
-  }
+  const names = folderPath(
+    foldersById(
+      tree.folders.map((f) => ({ id: f.id, parentId: f.parentId, name: nameOf(f.metadata) })),
+    ),
+    parentId,
+  );
   const space = tree.space?.metadata?.opened;
   if (tree.space) names.unshift(space?.kind === 'current' ? space.metadata.name : 'Space');
   return names;
