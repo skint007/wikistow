@@ -1,5 +1,7 @@
 /** Who can do what in a share, and where shares sit in a tree. Pure, so it is table-tested. */
 
+import { idsUp } from '../lib/folder-paths';
+
 /** What the Share dialog offers: a reader, an editor, or an editor who can also publish. */
 export type Access = 'reader' | 'editor' | 'publisher';
 
@@ -67,14 +69,10 @@ export type ShareTarget<S extends ShareRef> =
 
 type Folder = { id: string; parentId: string | null };
 
-/** The folders from `folderId` up to the top, nearest first. Stops on a loop. */
+/** The folders from `folderId` up to the top, nearest first. */
 function ancestry(folders: readonly Folder[], folderId: string | null): string[] {
   const parents = new Map(folders.map((f) => [f.id, f.parentId]));
-  const chain: string[] = [];
-  for (let id = folderId; id !== null && !chain.includes(id); id = parents.get(id) ?? null) {
-    chain.push(id);
-  }
-  return chain;
+  return idsUp((id) => parents.get(id), folderId);
 }
 
 export function shareTarget<S extends ShareRef>(

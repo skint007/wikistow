@@ -1,4 +1,11 @@
 import { foldersUnder } from '@wikistow/client';
+import {
+  folderPlaces,
+  spacesToOffer,
+  type FolderPlace,
+  type OfferedSpace,
+  type SpaceRole,
+} from '../lib/folder-paths';
 import { shareCovering } from '../sharing/model';
 
 /** What choosing where a page or folder goes needs to know of the tree. Pure, so it is table-tested. */
@@ -18,7 +25,7 @@ export type MoveTree<F extends string = string> = {
 };
 
 /** A place a node can move to: a folder, or the top of the space for null, with its names from the top. */
-export type Destination<F extends string = string> = { parentId: F | null; path: string[] };
+export type Destination<F extends string = string> = FolderPlace<F>;
 
 /**
  * Where `node` can move (section 10), in path order: anywhere the caller
@@ -39,7 +46,7 @@ export function moveDestinations<F extends string>(
   const at = (parentId: string | null) => shareCovering(tree, parentId);
   const here = at(node.kind === 'folder' ? node.id : node.parentId);
   const roleAt = (parentId: string | null) => at(parentId)?.role ?? tree.space?.role;
-  return placesWhere(tree, (parentId) => {
+  return folderPlaces(tree, (parentId) => {
     if (parentId === node.parentId || (parentId !== null && under.has(parentId))) return false;
     const role = roleAt(parentId);
     if (role !== 'editor' && role !== 'owner') return false;
@@ -73,49 +80,15 @@ export function copyDestinations<F extends string>(
   tree: MoveTree<F>,
   inside: ReadonlySet<string> = new Set(),
 ): Destination<F>[] {
-  return placesWhere(tree, (parentId) => {
+  return folderPlaces(tree, (parentId) => {
     if (parentId !== null && inside.has(parentId)) return false;
     const role = (shareCovering(tree, parentId) ?? tree.space)?.role;
     return role === 'editor' || role === 'owner';
   });
 }
 
-// The top of the space and every folder whose name this app opened, that
-// `allowed` lets through, with their names from the top, in path order.
-function placesWhere<F extends string>(
-  tree: MoveTree<F>,
-  allowed: (parentId: F | null) => boolean,
-): Destination<F>[] {
-  const names = new Map(tree.folders.map((f) => [f.id, f] as const));
-  const pathOf = (parentId: F | null) => {
-    const path: string[] = [];
-    for (let id = parentId; id !== null && path.length <= tree.folders.length;) {
-      const folder = names.get(id);
-      if (!folder) break;
-      path.unshift(folder.name ?? 'Unreadable folder');
-      id = folder.parentId;
-    }
-    return path;
-  };
-  const candidates: (F | null)[] = [
-    ...(tree.space?.opened ? [null] : []),
-    ...tree.folders.filter((f) => f.name !== null).map((f) => f.id),
-  ];
-  return candidates
-    .filter(allowed)
-    .map((parentId) => ({ parentId, path: pathOf(parentId) }))
-    .sort((a, b) => a.path.join('\u0000').localeCompare(b.path.join('\u0000')));
-}
-
 /** A space a copy or move can go to, by the name the person sees. */
-export type CopySpace<S extends string = string> = {
-  spaceId: S;
-  name: string;
-  /** Held only through a folder shared with the person. */
-  folderOnly: boolean;
-};
-
-type Role = 'reader' | 'editor' | 'owner';
+export type CopySpace<S extends string = string> = OfferedSpace<S>;
 
 /**
  * The spaces to offer a copy or move from `sourceSpaceId`: that space
@@ -124,31 +97,10 @@ type Role = 'reader' | 'editor' | 'owner';
  * pages, by name: those they hold whole by their own names, then those
  * they hold only folders of by the shared folder's name. Each once.
  */
-export function copySpaces<S extends string>(
-  {
-    spaces,
-    shared,
-  }: {
-    spaces: readonly { id: S; name: string | null; role: Role }[];
-    shared: readonly { spaceId: S; rootName: string | null; role: Role }[];
+export const copySpaces = <S extends string>(
+  lists: {
+    spaces: readonly { id: S; name: string | null; role: SpaceRole }[];
+    shared: readonly { spaceId: S; rootName: string | null; role: SpaceRole }[];
   },
   sourceSpaceId: S,
-): CopySpace<S>[] {
-  const out = new Map<S, CopySpace<S>>();
-  for (const space of spaces) {
-    if (space.name === null || (space.role === 'reader' && space.id !== sourceSpaceId)) continue;
-    out.set(space.id, { spaceId: space.id, name: space.name, folderOnly: false });
-  }
-  for (const item of shared) {
-    if (item.rootName === null || out.has(item.spaceId)) continue;
-    if (item.role === 'reader' && item.spaceId !== sourceSpaceId) continue;
-    out.set(item.spaceId, { spaceId: item.spaceId, name: item.rootName, folderOnly: true });
-  }
-  const source = out.get(sourceSpaceId) ?? {
-    spaceId: sourceSpaceId,
-    name: 'This space',
-    folderOnly: false,
-  };
-  out.delete(sourceSpaceId);
-  return [source, ...[...out.values()].sort((a, b) => a.name.localeCompare(b.name))];
-}
+): CopySpace<S>[] => spacesToOffer(lists, sourceSpaceId, 'editor');

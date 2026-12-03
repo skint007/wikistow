@@ -14,6 +14,7 @@ import {
   type PageQueryResult,
   type PageRow,
 } from '@wikistow/plugin-sdk';
+import { folderChain } from '../lib/folder-paths';
 import { blockProperties } from './block-properties';
 
 // What `host.pages.index` and `host.pages.query` give a plugin (#401): the
@@ -86,15 +87,7 @@ export function pageRow(
   folders: ReadonlyMap<string, QueryFolder>,
   parentId: string | null,
 ): PageRow {
-  const path: (string | null)[] = [];
-  const seen = new Set<string>();
-  for (let id = parentId; id !== null && !seen.has(id);) {
-    seen.add(id);
-    const folder = folders.get(id);
-    if (!folder) break;
-    path.unshift(folder.name);
-    id = folder.parentId;
-  }
+  const path = folderChain(folders, parentId).map((folder) => folder.name);
   return {
     page: { spaceId: entry.spaceId, pageId: entry.pageId },
     title: entry.title,
