@@ -10,8 +10,8 @@ import {
   PopoverTrigger,
   type useReturnFocus,
 } from '@/components/ui/popover';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { cn } from '@/lib/utils';
-import { errorMessage } from '../../errors';
 import { badgeClass } from './cover-band';
 import { ICON_ACCEPT, iconImage, type IconFile } from './icon-image';
 import { useSpaceImages, type SpaceImage } from './space-images';
@@ -163,21 +163,13 @@ function Tabs({ initial, ...content }: { initial: Tab } & Record<Tab, ReactNode>
 }
 
 function ImageTab({ image, onDone }: { image: ImageChoice; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
-  async function pick(icon: () => Promise<IconFile>) {
-    setBusy(true);
-    setError(null);
-    try {
+  const pick = (icon: () => Promise<IconFile>) =>
+    run(async () => {
       await image.onPick(icon);
       onDone();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
   if (image.waits) {
     return (
@@ -234,11 +226,7 @@ function ImageTab({ image, onDone }: { image: ImageChoice; onDone: () => void })
           }}
         />
       </label>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <p className="text-xs text-muted-foreground">
         PNG, JPEG, WebP, GIF or SVG. It’s resized to fit.
       </p>

@@ -14,7 +14,7 @@ import { runCommand } from '../commands/command';
 import { detachPage } from '../commands/page-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { detachMessage } from './messages';
 

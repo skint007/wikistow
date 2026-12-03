@@ -43,6 +43,7 @@ import { useClient } from '../vault/store';
 import { Propose } from './proposals';
 import { SAMPLE_SPACE, type Sample } from './samples';
 import { OLD_SERVER, type Workshop } from './workshop';
+import { ErrorLine } from '@/components/use-action';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong.';
@@ -179,11 +180,7 @@ function Status({ workshop }: { workshop: Workshop }) {
           )}
         </p>
       )}
-      {problem && (
-        <p role="alert" className="text-sm text-destructive">
-          {problem}
-        </p>
-      )}
+      <ErrorLine error={problem} />
       {latest && !latest.plugin && !latest.history && (
         <Alert variant="destructive">
           <AlertDescription className="grid gap-1.5">

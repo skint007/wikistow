@@ -36,7 +36,8 @@ import { useOwnerRequirements } from './owner-standing';
 import { describePerson, peopleQuery, type Person } from './people';
 import { PersonFinder } from './person-finder';
 import { RotationConfirm } from './rotation-confirm';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from './use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { sharingMessage } from './messages';
 
 /** What the owner is doing to a group, in its dialog. */
 export type GroupAction =
@@ -432,7 +433,7 @@ function AddAgent({
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const { data: state } = useQuery(groupsQuery(ctx, spaceId));
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   const me = ctx.identity.public.id;
   const { shared } = ctx.contacts.book.payloads;
   // This person's own agents only while their record lists them live, as confirming needs.
@@ -535,7 +536,7 @@ function RenameGroup({
   onCancel: () => void;
   rename: (name: string) => Promise<void>;
 }) {
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   return (
     <form
       onSubmit={submitData(async (form) => {
@@ -606,7 +607,7 @@ export function NewGroupDialog({
 }
 
 function NewGroupForm({ create }: { create: (name: string) => Promise<void> }) {
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   return (
     <form
       onSubmit={submitData(async (form) => {

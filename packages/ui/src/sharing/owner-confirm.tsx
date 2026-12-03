@@ -21,7 +21,7 @@ import { sharingMessage } from './messages';
 import { describePerson, peopleQuery } from './people';
 import { putOffConfirming, usePutOff } from './owner-standing';
 import { NewMark } from './new-mark';
-import { ErrorLine, useAction } from './use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 
 /**
  * A new owner's first look at a space (protocol section 6.5): "<label>
@@ -46,7 +46,7 @@ export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
     enabled: !!adder,
   });
   const later = usePutOff(ctx, spaceId);
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   const close = () => putOffConfirming(ctx, spaceId);
   // The space shows no owner controls until this check works out. With no
   // answer from the server it isn't asked: offline, owner actions wait

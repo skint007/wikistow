@@ -93,6 +93,7 @@ import {
 import { useAvailability } from './availability';
 import { copying, NODE_DRAG_TYPE, nodeDrag } from './node-drag';
 import { canStep, childrenOf, orderOfTree, useReorder } from './tree-order';
+import { ErrorLine } from '@/components/use-action';
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
@@ -1160,11 +1161,7 @@ function CreateDialog({
           {kind === 'folder' && (
             <FolderLookFields spaceId={spaceId} look={look} kept={null} onChange={setLook} />
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <ErrorLine error={error} />
           <DialogFooter>
             <Button type="submit">{kind === 'folder' ? 'Create folder' : 'Create page'}</Button>
           </DialogFooter>

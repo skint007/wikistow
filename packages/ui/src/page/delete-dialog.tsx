@@ -18,10 +18,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { contentChanged } from '../data/content-changed';
 import { pageChange, pageWriter, queueQuery } from '../data/offline-changes';
 import { trashQuery, treeQuery } from '../data/queries';
-import { errorMessage } from '../errors';
 import { useOffline } from '../data/connection';
 import { useClient } from '../vault/store';
 import { noteTrashed } from './trash-notice';
@@ -158,13 +158,10 @@ export function DeleteButton({
 }) {
   const ctx = useClient();
   const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   async function remove() {
     if (!nodeId) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const deleted = await pageWriter(ctx).deleteNode({
         spaceId,
         nodeId,
@@ -180,19 +177,11 @@ export function DeleteButton({
         noteTrashed({ ctx, queryClient, spaceId, nodeId, name });
       }
       onDone();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return (
     <>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
           Move to trash

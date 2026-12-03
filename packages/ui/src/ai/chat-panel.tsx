@@ -28,6 +28,7 @@ import { toolActivity, toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { aiStatusQuery } from './session';
 import { Working } from './working';
+import { ErrorLine } from '@/components/use-action';
 
 /**
  * The page chat (wikistow.md, AI assistant): a conversation with one of
@@ -294,11 +295,7 @@ function Messages({
               : 'Nothing was changed.'}
           </p>
         )}
-        {ai.failure && (
-          <p role="alert" className="text-sm text-destructive">
-            {ai.failure.message}
-          </p>
-        )}
+        <ErrorLine error={ai.failure?.message} />
         <div ref={end} />
       </div>
       <Composer
@@ -459,11 +456,7 @@ function ProposalCard({
         </p>
       )}
       <ProposalDetail proposal={proposal} />
-      {message && (
-        <p role="alert" className="text-xs text-destructive">
-          {message}
-        </p>
-      )}
+      <ErrorLine error={message} className="text-xs" />
       {state === 'pending' && (
         <div className="flex gap-2">
           <Button
@@ -601,11 +594,7 @@ function Composer({
           </span>
         </button>
       )}
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} className="text-xs" />
       <Working working={running || starting} />
       <div className="flex items-end gap-2">
         {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}

@@ -1,7 +1,5 @@
 import type { FolderId, SpaceId } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { submitData } from '@/components/form/submit';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Name } from '@/components/name';
@@ -19,9 +18,9 @@ import { useOffline } from '../data/connection';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { treeQuery } from '../data/queries';
-import { errorMessage } from '../errors';
 import { useClient } from '../vault/store';
 import { SAVED_HERE } from './availability';
+import { CantChange, useTreeChange } from './tree-change';
 
 /** The folder menu's Rename…: changes a folder's name for everyone who can see it. */
 export function FolderRenameDialog({
@@ -66,19 +65,20 @@ function RenameForm({
   const loaded = tree?.folders.find((f) => f.id === folderId)?.metadata;
   const opened = loaded?.opened.kind === 'current' ? loaded.opened.metadata : null;
   const offline = useOffline();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useTreeChange({
+    // The title shows what the other change made it; what was typed stays.
+    stale: 'Someone changed this folder meanwhile, so nothing changed. Save again to rename it.',
+    reload: () => queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey }),
+  });
 
   if (!loaded || !opened) {
     return (
-      <DialogHeader>
-        <DialogTitle>Rename folder</DialogTitle>
-        <DialogDescription>
-          {loaded?.opened.kind === 'newer-format'
-            ? 'This folder was saved by a newer version of WikiStow. Update the app to change it.'
-            : 'This app can’t read this folder, so it can’t rename it.'}
-        </DialogDescription>
-      </DialogHeader>
+      <CantChange
+        title="Rename folder"
+        what="folder"
+        kind={loaded?.opened.kind}
+        unreadable="This app can’t read this folder, so it can’t rename it."
+      />
     );
   }
 
@@ -86,9 +86,7 @@ function RenameForm({
     const name = form.get('name');
     if (!loaded || typeof name !== 'string' || !name.trim()) return;
     if (name.trim() === opened?.name) return onDone();
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       // Only the name: the emoji, colour, image and anything else stay as they are.
       const saved = await pageWriter(ctx).renameFolder({
         spaceId,
@@ -99,19 +97,7 @@ function RenameForm({
       // Search shows each page's folders. One waiting on this device shows from the queue.
       if (saved === 'saved') await contentChanged(queryClient, ctx, { spaceId });
       onDone();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'stale-head') {
-        // The title shows what the other change made it; what was typed stays.
-        await queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey });
-        setError(
-          'Someone changed this folder meanwhile, so nothing changed. Save again to rename it.',
-        );
-      } else {
-        setError(errorMessage(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -137,11 +123,7 @@ function RenameForm({
           onFocus={(event) => event.currentTarget.select()}
         />
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
           Save

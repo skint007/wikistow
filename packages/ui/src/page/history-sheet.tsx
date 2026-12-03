@@ -17,6 +17,7 @@ import { historyQuery, pageQuery, versionChangesQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { useAvailability } from '../shell/availability';
 import { readWikilinks } from './page-reader';
+import { ErrorLine } from '@/components/use-action';
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -161,11 +162,7 @@ export function HistorySheet({
               ' Restoring one makes it the draft; nothing changes for readers until it is published again.'}
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <ErrorLine error={error} />
         {unpublished && versions && versions.length > 0 && (
           <p className="text-sm font-bold">
             The page is unpublished, so readers see none of these. If you publish it again, they see

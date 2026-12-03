@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/layout/auth-card';
+import { useAction } from '@/components/use-action';
 import { ago } from '../agents/model';
 import { LineDiff, Text } from '../ai/line-diff';
 import { api } from '../api';
@@ -61,25 +62,18 @@ export function Propose({ workshop }: { workshop: Workshop }) {
   const query = draftProposalQuery(workshop.draftId);
   const { data } = useQuery({ ...query, enabled: copy !== null && workshop.sharedBy === null });
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   if (!copy || workshop.sharedBy !== null || phase !== 'ready' || !data?.to) return null;
   const to = data.to.name;
   const propose = async () => {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       await api.call(pluginProposalRoutes.proposeDraft, {
         params: { draftId: workshop.draftId },
         body: {},
       });
       setAsking(false);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setBusy(false);
-      await queryClient.invalidateQueries({ queryKey: query.queryKey });
-    }
+    });
+    await queryClient.invalidateQueries({ queryKey: query.queryKey });
   };
   return (
     <section aria-label="Propose" className="grid gap-2">
@@ -110,8 +104,8 @@ export function Propose({ workshop }: { workshop: Workshop }) {
           )}
         </Button>
       </div>
-      <Dialog open={asking} onOpenChange={(open) => !open && !busy && setAsking(false)}>
-        <DialogContent>
+      <Dialog open={asking} onOpenChange={(open) => !open && setAsking(false)}>
+        <DialogContent locked={busy}>
           <DialogHeader>
             <DialogTitle>
               Propose to <Name>{to}</Name>?
@@ -199,8 +193,7 @@ function Review({ proposal, onClose }: { proposal: ProposalSummary | null; onClo
       }),
     enabled: proposal !== null,
   });
-  const [declining, setDeclining] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: declining, error, setError, run } = useAction();
   const busy = declining || newDraft.busy;
   const close = () => {
     setError(null);
@@ -209,19 +202,13 @@ function Review({ proposal, onClose }: { proposal: ProposalSummary | null; onClo
   };
   const decline = async () => {
     if (!proposal) return;
-    setDeclining(true);
-    setError(null);
-    try {
+    await run(async () => {
       await api.call(pluginProposalRoutes.declineProposal, {
         params: { proposalId: proposal.id },
       });
       close();
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setDeclining(false);
-      await queryClient.invalidateQueries({ queryKey: PROPOSALS_KEY, exact: true });
-    }
+    });
+    await queryClient.invalidateQueries({ queryKey: PROPOSALS_KEY, exact: true });
   };
   const open = async () => {
     if (!proposal) return;
@@ -231,7 +218,7 @@ function Review({ proposal, onClose }: { proposal: ProposalSummary | null; onClo
   const shown = newDraft.error ?? error ?? (readError ? errorMessage(readError) : null);
   return (
     <>
-      <Dialog open={proposal !== null} onOpenChange={(next) => !next && !busy && close()}>
+      <Dialog open={proposal !== null} onOpenChange={(next) => !next && close()}>
         <DialogContent
           dialogClassName="max-h-[calc(100dvh-2rem)] open:flex open:flex-col sm:max-w-2xl"
           className="grid min-h-0 gap-4 overflow-y-auto"

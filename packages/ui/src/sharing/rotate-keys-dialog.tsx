@@ -16,7 +16,7 @@ import { useKeyReview } from './key-change';
 import { shareNameById } from './names';
 import { useOwnerRequirements } from './owner-standing';
 import { RotationConfirm } from './rotation-confirm';
-import { HoldOpen, useHoldOpen } from './use-action';
+import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
  * New keys for one share, nobody removed (protocol sections 7.5 and 9.7):

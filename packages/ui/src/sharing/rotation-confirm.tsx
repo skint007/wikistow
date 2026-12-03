@@ -3,11 +3,11 @@ import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import type { KeyOutcome } from './key-change';
-import { isStale } from './messages';
+import { isStale, sharingMessage } from './messages';
 import type { Person } from './people';
 import { RotationReview, type LabelledPlan, type Ticks } from './rotation-review';
 import type { RotationOffer } from '@wikistow/client';
-import { ErrorLine, useAction } from './use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 
 /**
  * Confirm a key rotation, or several (protocol section 7.5): `make` works
@@ -62,7 +62,7 @@ export function RotationConfirm<T>({
   const [made, setMade] = useState<{ value: T } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   const remake = (next: string | null) =>
     run(async () => {
       setMade({ value: await make() });

@@ -1,5 +1,4 @@
 import { folderIconOf, folderSymbolOf, spaceOperations, type SpaceId } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { initials } from '@/components/avatar';
@@ -14,15 +13,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ErrorLine } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { contentChanged } from '../data/content-changed';
 import { spacesQuery, treeQuery } from '../data/queries';
-import { errorMessage } from '../errors';
 import { EmojiPopover } from '../page/cover/emoji-picker';
 import { useClient, vaultStore } from '../vault/store';
 import { pictureChange, pictureLabel, useFolderIcon, type PickedImage } from './folder-look';
+import { CantChange, useTreeChange } from './tree-change';
 
 /**
  * What fills a space's tile: its image, else its icon, else its emoji, else
@@ -88,20 +88,31 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
   // What the person changed, until they save; null shows the space as it is.
   const [picked, setPicked] = useState<SpaceChoice | null>(null);
   const [picking, setPicking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const tile = useRef<HTMLButtonElement>(null);
+  // The rail and pickers read the spaces list; the header and breadcrumbs, the
+  // tree; search, the space's name first in each page's path.
+  const refresh = () =>
+    Promise.all([
+      contentChanged(queryClient, ctx, { spaceId }),
+      queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey }),
+    ]);
+  const { busy, error, run } = useTreeChange({
+    stale: 'Another owner changed this space meanwhile, so nothing changed. Choose again.',
+    // Show what the other change made it, to choose again from.
+    reload: async () => {
+      await refresh();
+      setPicked(null);
+    },
+  });
 
   if (!loaded || !opened) {
     return (
-      <DialogHeader>
-        <DialogTitle>Name and look</DialogTitle>
-        <DialogDescription>
-          {loaded?.opened.kind === 'newer-format'
-            ? 'This space was saved by a newer version of WikiStow. Update the app to change it.'
-            : 'This app can’t read this space’s name, so it can’t change it.'}
-        </DialogDescription>
-      </DialogHeader>
+      <CantChange
+        title="Name and look"
+        what="space"
+        kind={loaded?.opened.kind}
+        unreadable="This app can’t read this space’s name, so it can’t change it."
+      />
     );
   }
   const current: SpaceChoice = {
@@ -125,16 +136,7 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
       ...(Object.keys(extensions).length === 0 ? {} : { extensions }),
     };
     if (Object.keys(changes).length === 0) return onDone();
-    setBusy(true);
-    setError(null);
-    // The rail and pickers read the spaces list; the header and breadcrumbs, the
-    // tree; search, the space's name first in each page's path.
-    const refresh = () =>
-      Promise.all([
-        contentChanged(queryClient, ctx, { spaceId }),
-        queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey }),
-      ]);
-    try {
+    await run(async () => {
       await spaceOperations.updateMetadata(ctx, {
         spaceId,
         subject: { kind: 'space' },
@@ -143,18 +145,7 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
       });
       await refresh();
       onDone();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'stale-head') {
-        // Show what the other change made it, to choose again from.
-        await refresh();
-        setPicked(null);
-        setError('Another owner changed this space meanwhile, so nothing changed. Choose again.');
-      } else {
-        setError(errorMessage(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -240,11 +231,7 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
           </Button>
         )}
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
           Save
