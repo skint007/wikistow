@@ -55,14 +55,12 @@ export function ShareDraft({
   const query = sharesQuery(draft?.id ?? '');
   const { data: people, error: readError } = useQuery({ ...query, enabled: draft !== null });
   const { busy, error, setError, run } = useAction();
-  const change = (send: () => Promise<unknown>) =>
-    run(async () => {
-      try {
-        await send();
-      } finally {
-        await queryClient.invalidateQueries({ queryKey: query.queryKey });
-      }
+  const change = async (send: () => Promise<unknown>) => {
+    await run(async () => {
+      await send();
     });
+    await queryClient.invalidateQueries({ queryKey: query.queryKey });
+  };
   const close = () => {
     setError(null);
     onClose();

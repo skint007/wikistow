@@ -62,24 +62,20 @@ function Trash() {
   };
   const bySpace = Map.groupBy(entries ?? [], (entry) => entry.spaceId);
 
-  const act = (work: () => Promise<string>, spaceIds: readonly SpaceId[]) =>
-    run(async () => {
-      setDone(null);
-      try {
-        setDone(await work());
-      } finally {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey }),
-          // A restored share may be one left to move to replaced keys (section 4.6).
-          queryClient.invalidateQueries({ queryKey: [PLAIN, 'rotation-finishing'] }),
-          contentChanged(
-            queryClient,
-            ctx,
-            spaceIds.map((spaceId) => ({ spaceId })),
-          ),
-        ]);
-      }
-    });
+  const act = async (work: () => Promise<string>, spaceIds: readonly SpaceId[]) => {
+    setDone(null);
+    await run(async () => setDone(await work()));
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey }),
+      // A restored share may be one left to move to replaced keys (section 4.6).
+      queryClient.invalidateQueries({ queryKey: [PLAIN, 'rotation-finishing'] }),
+      contentChanged(
+        queryClient,
+        ctx,
+        spaceIds.map((spaceId) => ({ spaceId })),
+      ),
+    ]);
+  };
   const restore = (entry: Entry) =>
     act(async () => {
       await trashOperations.restoreTrash(ctx, entry.trashId);

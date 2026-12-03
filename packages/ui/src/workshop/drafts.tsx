@@ -273,15 +273,13 @@ export function DraftsList({ open }: { open: string | null }) {
     setError(null);
     newDraft.clear();
   };
-  const remove = (draft: DraftSummary) =>
-    run(async () => {
+  const remove = async (draft: DraftSummary) => {
+    await run(async () => {
       fresh();
-      try {
-        await api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } });
-      } finally {
-        await queryClient.invalidateQueries({ queryKey: draftsQuery.queryKey });
-      }
+      await api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } });
     });
+    await queryClient.invalidateQueries({ queryKey: draftsQuery.queryKey });
+  };
   const shown = newDraft.error ?? error;
   return (
     <section aria-label="Plugin drafts" className="grid gap-3">

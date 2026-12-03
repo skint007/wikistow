@@ -65,18 +65,16 @@ export function Propose({ workshop }: { workshop: Workshop }) {
   const { busy, error, run } = useAction();
   if (!copy || workshop.sharedBy !== null || phase !== 'ready' || !data?.to) return null;
   const to = data.to.name;
-  const propose = () =>
-    run(async () => {
-      try {
-        await api.call(pluginProposalRoutes.proposeDraft, {
-          params: { draftId: workshop.draftId },
-          body: {},
-        });
-        setAsking(false);
-      } finally {
-        await queryClient.invalidateQueries({ queryKey: query.queryKey });
-      }
+  const propose = async () => {
+    await run(async () => {
+      await api.call(pluginProposalRoutes.proposeDraft, {
+        params: { draftId: workshop.draftId },
+        body: {},
+      });
+      setAsking(false);
     });
+    await queryClient.invalidateQueries({ queryKey: query.queryKey });
+  };
   return (
     <section aria-label="Propose" className="grid gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -205,15 +203,12 @@ function Review({ proposal, onClose }: { proposal: ProposalSummary | null; onClo
   const decline = async () => {
     if (!proposal) return;
     await run(async () => {
-      try {
-        await api.call(pluginProposalRoutes.declineProposal, {
-          params: { proposalId: proposal.id },
-        });
-        close();
-      } finally {
-        await queryClient.invalidateQueries({ queryKey: PROPOSALS_KEY, exact: true });
-      }
+      await api.call(pluginProposalRoutes.declineProposal, {
+        params: { proposalId: proposal.id },
+      });
+      close();
     });
+    await queryClient.invalidateQueries({ queryKey: PROPOSALS_KEY, exact: true });
   };
   const open = async () => {
     if (!proposal) return;
