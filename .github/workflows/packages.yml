@@ -1,8 +1,14 @@
-# Publishes the desktop app's signed apt and dnf repositories on GitHub Pages
-# (skint007.github.io/wikistow) for a GitHub Release that already has its
-# .deb and .rpm. The release workflow runs it after each stable release from
-# main. Run it by hand on main to publish a release again (docs/releasing.md).
-# Each run replaces the whole site with that release's repositories.
+# Publishes the site GitHub Pages serves (skint007.github.io/wikistow): the
+# landing page, and the desktop app's signed apt and dnf repositories for a
+# GitHub Release that already has its .deb and .rpm. Each run replaces the
+# whole site, so each run publishes both.
+#
+# Given a version, it builds and signs that release's repositories: the
+# release workflow does after each stable release from main. Given none, it
+# keeps the repositories as they are served now, byte for byte, and only the
+# page is new: a change to the page on main does. Run it by hand on main to
+# publish again, either way (docs/releasing.md). It publishes only the newest
+# stable release.
 name: Package repositories
 
 on:
@@ -14,9 +20,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The stable release to publish, such as 0.25.0
+        description: The newest stable release, such as 0.25.0, to build its repositories again. Empty to publish only the page.
         type: string
-        required: true
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - landing/**
+      - scripts/landing-page.sh
+      - scripts/published-repos.sh
 
 permissions: {}
 
@@ -27,9 +39,45 @@ env:
   SIGNING_KEY: 3059DE560FA2DC27146F5940D3580799A10871D8
 
 jobs:
-  # The release's packages, checked against its SHA256SUMS, in repositories
-  # signed with the key, as the site Pages serves.
+  # The release to publish: the one asked for, or the newest stable one, which
+  # is the one GitHub marks as latest. And which commit the page comes from:
+  # main's, whichever release this is, as a release's tag can be older than
+  # the page.
+  version:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      # Whether to build the repositories from the release, or keep the ones
+      # served now.
+      build: ${{ inputs.version != '' }}
+      page: ${{ steps.version.outputs.page }}
+      # The last commit that changed the page, as of `page`.
+      landing: ${{ steps.version.outputs.landing }}
+    steps:
+      - id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            VERSION=${tag#v}
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION isn't a stable release: the repositories hold only those"; exit 1; }
+          page=$GITHUB_SHA
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            page=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          fi
+          landing=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$page&path=landing&per_page=1" --jq '.[0].sha')
+          { echo "version=$VERSION"; echo "page=$page"; echo "landing=$landing"; } >> "$GITHUB_OUTPUT"
+
+  # The site Pages serves: the repositories, and the landing page beside
+  # them. The repositories are the release's packages, checked against its
+  # SHA256SUMS and signed with the key, or the ones served now.
   build:
+    needs: version
     runs-on: ubuntu-24.04
     # Holds the signing key.
     environment: packages
@@ -43,11 +91,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.page }}
+          path: main
+          persist-credentials: false
       - name: Download
+        if: needs.version.outputs.build == 'true'
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION isn't a stable release: the repositories hold only those"; exit 1; }
           mkdir "$RUNNER_TEMP/packages"
           cd "$RUNNER_TEMP/packages"
           for file in SHA256SUMS "wikistow-desktop-$VERSION-amd64.deb" "wikistow-desktop-$VERSION-x86_64.rpm"; do
@@ -57,6 +111,7 @@ jobs:
           rm SHA256SUMS
         shell: bash
       - name: Build
+        if: needs.version.outputs.build == 'true'
         env:
           PACKAGES_SIGNING_KEY: ${{ secrets.PACKAGES_SIGNING_KEY }}
         run: |
@@ -73,6 +128,34 @@ jobs:
           fi
           scripts/package-repos.sh "$RUNNER_TEMP/packages" site "$SITE_URL"
           rm -rf "$GNUPGHOME"
+      # No signing: a copy of what is served, so the packages people may be
+      # part way through installing keep their checksums.
+      - name: Keep the repositories
+        if: needs.version.outputs.build != 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # A release that is out but not on the site yet is on its way
+          # there, in its own run. Wait for it, so the page goes out after.
+          tries=0
+          until curl -fsSL "$SITE_URL/apt/dists/stable/main/binary-amd64/Packages" | grep -qx "Version: $VERSION-1"; do
+            tries=$((tries + 1))
+            if [ "$tries" -gt 30 ]; then
+              echo "::error::The site doesn't serve $VERSION, the newest release. Run this workflow with the version $VERSION to build its repositories."
+              exit 1
+            fi
+            echo "The site doesn't serve $VERSION yet. Waiting for its release's run."
+            sleep 60
+          done
+          served=$(scripts/published-repos.sh "$SITE_URL" site)
+          [ "$served" = "$VERSION-1" ]
+      - name: Landing page
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          page=.
+          if [ -d main ]; then page=main; fi
+          "$page/scripts/landing-page.sh" site "$VERSION"
           find site -type f -exec ls -l {} +
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
@@ -84,7 +167,7 @@ jobs:
   # files, as docs/desktop.md says, and installs the app from it, checking
   # the signatures with the published key.
   check:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-24.04
     permissions: {}
     strategy:
@@ -104,11 +187,12 @@ jobs:
           name: github-pages
       # Served from this folder in place of Pages.
       - env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           site="$PWD/site"
           mkdir "$site"
           tar -xf artifact.tar -C "$site"
+          grep -q "v$VERSION" "$site/index.html"
           here() { sed "s|$SITE_URL|file://$site|" "$site/$1"; }
           if command -v apt-get >/dev/null; then
             install -d -m 755 /etc/apt/keyrings
@@ -134,21 +218,68 @@ jobs:
           echo "Installed $installed from the repository, signature checked."
         shell: bash
 
-  deploy:
-    needs: check
+  # What was built is still what should be live: the newest release, and for
+  # a run that publishes only the page, main's page as it is now. A job of its
+  # own, so a run that stops here never queues for the deploy, where it would
+  # take the place of a release's run waiting there.
+  fresh:
+    needs: [version, check]
     # Only main and release tags publish.
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.fresh.outputs.publish }}
+    steps:
+      - id: fresh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD: ${{ needs.version.outputs.build }}
+          LANDING: ${{ needs.version.outputs.landing }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "${tag#v}" != "$VERSION" ]; then
+            echo "::error::The newest release is $tag, not $VERSION, and the site holds only the newest. $tag's own run publishes the page with it."
+            exit 1
+          fi
+          if [ "$BUILD" != true ]; then
+            now=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=main&path=landing&per_page=1" --jq '.[0].sha')
+            if [ "$now" != "$LANDING" ]; then
+              echo "::warning::The page changed on main while this ran, so this run publishes nothing. The run for that change publishes it."
+              exit 0
+            fi
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: [version, fresh]
+    if: needs.fresh.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     # Must allow main and the v* tags (docs/releasing.md#repository-settings).
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     permissions:
+      contents: read
       pages: write
       id-token: write
-    # One site at a time.
+    # One site at a time. A run that queues here takes the place of one
+    # already waiting, which is cancelled.
     concurrency:
       group: pages
     steps:
+      # Again, now that no other run is deploying: never an older release
+      # over a newer one.
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "${tag#v}" != "$VERSION" ]; then
+            echo "::error::The newest release is $tag, not $VERSION. $tag's own run publishes the site."
+            exit 1
+          fi
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -269,7 +269,8 @@ jobs:
     permissions:
       contents: read
 
-  # The apt and dnf repositories follow the newest stable release too.
+  # The apt and dnf repositories follow the newest stable release too, and
+  # the landing page goes out with them.
   packages:
     needs: [verify, github-release]
     if: needs.verify.outputs.latest == 'true'

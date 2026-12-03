@@ -9,6 +9,8 @@
 # <packages> holds the release's one .deb and one .rpm. <site> must not exist
 # yet. <url> is where the site is served, as https://skint007.github.io/wikistow.
 # The site holds only this release: apt and dnf need no other to upgrade.
+# The landing page goes in beside the repositories afterwards
+# (scripts/landing-page.sh).
 set -eu
 packages=$(cd "$1" && pwd)
 site=$2
@@ -78,11 +80,4 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$url/wikistow.asc
 metadata_expire=6h
-EOF
-cat > "$site/index.html" <<EOF
-<!doctype html>
-<meta charset="utf-8">
-<title>WikiStow packages</title>
-<p>The WikiStow desktop app's apt and dnf repositories.
-<a href="https://github.com/skint007/wikistow/blob/main/docs/desktop.md#debian-ubuntu-and-fedora">How to add them</a>.
 EOF

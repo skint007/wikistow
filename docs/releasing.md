@@ -4,7 +4,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 
 - **CI & versioning:** [What CI does](#what-ci-does) · [Versions](#versions) · [Beta and stable](#beta-and-stable)
 - **Cutting a release & changelog:** [Cut a release](#cut-a-release) · [The changelog](#the-changelog)
-- **Artifacts & channels:** [Desktop downloads](#the-desktop-downloads) ([clipper helper](#the-clippers-helper), [browser extension](#the-browser-extension)) · [CLI downloads](#the-cli-downloads) · [.deb and .rpm](#the-deb-and-rpm) · [Windows installers](#the-windows-installers) · [Mac app](#the-mac-app) · [Homebrew cask](#the-homebrew-cask) · [winget](#winget) · [AUR packages](#the-aur-packages) · [apt and dnf repositories](#the-apt-and-dnf-repositories) · [Server image](#the-server-image)
+- **Artifacts & channels:** [Desktop downloads](#the-desktop-downloads) ([clipper helper](#the-clippers-helper), [browser extension](#the-browser-extension)) · [CLI downloads](#the-cli-downloads) · [.deb and .rpm](#the-deb-and-rpm) · [Windows installers](#the-windows-installers) · [Mac app](#the-mac-app) · [Homebrew cask](#the-homebrew-cask) · [winget](#winget) · [AUR packages](#the-aur-packages) · [apt and dnf repositories](#the-apt-and-dnf-repositories) · [Landing page](#the-landing-page) · [Server image](#the-server-image)
 - **Repository settings:** [Repository settings](#repository-settings)
 
 ## What CI does
@@ -48,7 +48,7 @@ After a push to `main` passes (including packages), the `image` job publishes `g
 | `aur` (release or manual AUR workflow) | `AUR_SSH_PRIVATE_KEY` | Can push to every AUR package the account maintains |
 | `homebrew` (release or manual Homebrew workflow) | `HOMEBREW_TAP_KEY` | Deploy key scoped only to `skint007/homebrew-wikistow` |
 | `winget` (release or manual winget workflow) | `WINGET_TOKEN` | Writes to every public repository of the maintainer's account |
-| `packages` / `deploy` (release or manual package repos workflow) | `PACKAGES_SIGNING_KEY` / Pages deploy | Only `packages` accesses signing key; only `deploy` publishes GitHub Pages |
+| `packages` / `deploy` (package repos workflow: release, manual, or a landing page change on `main`) | `PACKAGES_SIGNING_KEY` / Pages deploy | Only `packages` accesses signing key; only `deploy` publishes GitHub Pages |
 | `chrome-web-store`, `mozilla-add-ons` (release only) | Store WIF / AMO JWT credentials | Updates any Chrome publisher item or Mozilla account add-on; treat like account passwords |
 
 </details>
@@ -434,9 +434,9 @@ The tap `skint007/homebrew-wikistow` hosts the cask (`brew install --cask skint0
 
 ## The apt and dnf repositories
 
-GitHub Pages serves the apt and dnf repositories at `https://skint007.github.io/wikistow` ([desktop](desktop.md#from-the-repository)). They host the newest stable release only (no betas).
+GitHub Pages serves the apt and dnf repositories at `https://skint007.github.io/wikistow` ([desktop](desktop.md#from-the-repository)), beside [the landing page](#the-landing-page). They host the newest stable release only (no betas).
 
-`scripts/package-repos.sh` generates the site from a release's `.deb` and `.rpm`:
+`scripts/package-repos.sh` generates the repositories from a release's `.deb` and `.rpm`:
 
 | Path | Contents |
 | --- | --- |
@@ -445,12 +445,14 @@ GitHub Pages serves the apt and dnf repositories at `https://skint007.github.io/
 | `apt/` | Suite `stable`, component `main`, arch `amd64`. `dists/stable/InRelease` and `Release.gpg` sign `Release` -> index -> byte-identical `.deb` |
 | `rpm/` | Signed `.rpm` (signing changes checksum vs GitHub Release; contents unchanged) and `repodata` with `repomd.xml.asc` signing `repomd.xml` |
 
-**Workflow (`.github/workflows/packages.yml`):**
-1. **`build` (`packages` environment):** Downloads `.deb` and `.rpm`, checks `SHA256SUMS`, imports `PACKAGES_SIGNING_KEY`, verifies it matches the workflow's expected fingerprint, and builds/signs the site.
-2. **`check`:** Configures the repo on every supported distro using the generated files and public key, installs via `apt` or `dnf`, and verifies version and `.rpm` signature.
-3. **`deploy`:** Publishes to GitHub Pages (only `main` and release tags).
+**Workflow (`.github/workflows/packages.yml`):** each run replaces the whole site, so each run publishes the repositories and the page. Given a version, it builds and signs that release's repositories, as each stable release's run does. Given none, it keeps the repositories as served and only the page is new ([the landing page](#the-landing-page)).
+1. **`version`:** Takes the version it was given, or the newest stable release (the one GitHub marks as latest), and the commit on `main` the page comes from.
+2. **`build` (`packages` environment):** With a version: downloads `.deb` and `.rpm`, checks `SHA256SUMS`, imports `PACKAGES_SIGNING_KEY`, verifies it matches the workflow's expected fingerprint, and builds/signs the repositories. Without: copies the served repositories with `scripts/published-repos.sh`, touching no key. Either way, adds the landing page.
+3. **`check`:** Configures the repo on every supported distro using the generated files and public key, installs via `apt` or `dnf`, and verifies version and `.rpm` signature.
+4. **`fresh`:** Stops the run if its version is no longer the newest stable release. The site holds only the newest, so a run for an older release fails here.
+5. **`deploy`:** Publishes to GitHub Pages (only `main` and release tags), after checking the version once more.
 
-To republish after a script fix, merge the fix and run **Actions -> Package repositories -> Run workflow** on `main` with a stable version.
+To republish after a script fix, merge the fix and run **Actions -> Package repositories -> Run workflow** on `main` with the newest stable version.
 
 <details>
 <summary>Local repo build and signing key expiry / rotation</summary>
@@ -476,6 +478,20 @@ Point a container's `/etc/apt/sources.list.d/wikistow.sources` or `/etc/yum.repo
   3. Instruct users to re-fetch `wikistow.asc`, and on Fedora remove the old key with `rpmkeys --delete`.
 
 </details>
+
+## The landing page
+
+`https://skint007.github.io/wikistow/` is the project's landing page: what WikiStow is, what the server can read, and how to install each part. Its source is the `landing/` folder: one `index.html` with its styles and script inline, its pictures in `img/` and its fonts in `fonts/`, each font beside its licence. The page loads nothing from any other server.
+
+- **Version:** `index.html` says `@VERSION@` wherever it names the release (the footer, the server image's tag). `scripts/landing-page.sh <site> <version>` copies the folder into the built site and puts the version in. It refuses a file name the repositories already use, so `wikistow.asc`, `wikistow.sources`, `wikistow.repo`, `apt/` and `rpm/` keep their addresses.
+- **Publishing:** The page goes out with the repositories, in the same [workflow](#the-apt-and-dnf-repositories). A push to `main` that changes `landing/`, `scripts/landing-page.sh` or `scripts/published-repos.sh` runs it with no version, so a change to the page needs no release. To publish the page by hand, run **Actions -> Package repositories -> Run workflow** on `main` and leave the version empty.
+- **A page run signs nothing:** It copies the repositories from the site as served (`scripts/published-repos.sh`), byte for byte, so packages keep their checksums and the signing key isn't used. `check` installs from the copy on every supported distro before anything is deployed.
+- **A release's run:** takes the page from `main`, not from its tag, as the tag can be older than the page.
+- **A page run during a release:** If the newest release isn't on the site yet, the page run waits up to 30 minutes for the release's own run to put it there, then publishes the page after it. If a release comes out while a page run is under way, `fresh` fails the page run, and the release's run publishes the page.
+- **Two page changes close together:** A page run that finds `main`'s page has changed since it started publishes nothing and says so in a warning. The run for the later change publishes it.
+- **If the page is behind `main`:** A page run failed or was cancelled. Run the workflow by hand on `main` with no version.
+- **Words:** It is a promo page, not the threat model. It says what is encrypted and, briefly, what the server still sees, and links to the [protocol](../wikistow/protocol.md) for the rest. No em dashes.
+- **Look at it locally:** `scripts/landing-page.sh /tmp/page 0.36.0`, then open `/tmp/page/index.html`.
 
 ## The server image
 
