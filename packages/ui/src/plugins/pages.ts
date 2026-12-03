@@ -32,6 +32,7 @@ import {
 } from '@wikistow/plugin-sdk';
 import { leastAccess } from '@wikistow/plugin-sdk/manifest';
 import { z } from 'zod';
+import { idsUp } from '../lib/folder-paths';
 import { DraftConflict } from '../page/draft-session';
 import { childrenOf, treeLabels } from '../shell/tree-order';
 import { queueOf } from '../data/queries';
@@ -332,9 +333,7 @@ export function pagesFor(caller: EditingCaller): HostPages {
     nodeId: string | null,
   ): PageAccess => {
     // The node, then each folder above it.
-    const above = new Set<string>();
-    for (let id = nodeId; id !== null && !above.has(id); id = parents.get(id) ?? null)
-      above.add(id);
+    const above = new Set(idsUp((id) => parents.get(id), nodeId));
     let best: PageAccess = 'none';
     for (const scope of scopes) {
       if (scope.folderId !== null && !above.has(scope.folderId)) continue;

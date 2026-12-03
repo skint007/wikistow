@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Picker } from '@/components/ui/picker';
 import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { useVault } from '../vault/store';
+import { accessPlaces, type AccessPlace } from './access-places';
 import { useAppPlugins } from './app-plugins';
 import { PaneCard } from './installed-parts';
 import { usePlugins } from './runtime';
@@ -16,43 +17,28 @@ import type { PluginRef } from './store';
 const message = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong.';
 
-type Place = { value: string; label: string; spaceId: string; folderId: string | null };
-
 /** Every space and folder this person can choose for a plugin, by path. */
-function usePlaces(ctx: ClientContext): Place[] {
+function usePlaces(ctx: ClientContext): AccessPlace[] {
   const { data: spaces = [] } = useQuery(spacesQuery(ctx));
   const { data: shared = [] } = useQuery(sharedWithMeQuery(ctx));
   const spaceIds = [
     ...new Set([...spaces.map((space) => space.id), ...shared.map((item) => item.share.spaceId)]),
   ];
   const trees = useQueries({ queries: spaceIds.map((spaceId) => treeQuery(ctx, spaceId)) });
-  return spaceIds.flatMap((spaceId, at) => {
-    const space = spaces.find((held) => held.id === spaceId);
-    const top = space ? (searchOperations.nameOf(space.metadata) ?? 'Unnamed space') : null;
-    const folders = trees[at]?.data?.folders ?? [];
-    const byId = new Map<string, (typeof folders)[number]>(
-      folders.map((folder) => [folder.id, folder]),
-    );
-    const path = (id: string) => {
-      const names: string[] = [];
-      for (let at: string | null = id; at !== null; at = byId.get(at)?.parentId ?? null) {
-        names.unshift(searchOperations.nameOf(byId.get(at)?.metadata ?? null) ?? 'Unnamed');
-        if (names.length > 50) break;
-      }
-      return [...(top ? [top] : []), ...names].join(' / ');
-    };
-    return [
-      ...(top
-        ? [{ value: `${spaceId}:`, label: `${top} (whole space)`, spaceId, folderId: null }]
-        : []),
-      ...folders.map((folder) => ({
-        value: `${spaceId}:${folder.id}`,
-        label: path(folder.id),
+  return accessPlaces(
+    spaceIds.map((spaceId, at) => {
+      const space = spaces.find((held) => held.id === spaceId);
+      return {
         spaceId,
-        folderId: folder.id,
-      })),
-    ];
-  });
+        top: space ? (searchOperations.nameOf(space.metadata) ?? 'Unnamed space') : null,
+        folders: (trees[at]?.data?.folders ?? []).map((f) => ({
+          id: f.id,
+          parentId: f.parentId,
+          name: searchOperations.nameOf(f.metadata),
+        })),
+      };
+    }),
+  );
 }
 
 /**
