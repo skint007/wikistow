@@ -2,9 +2,12 @@ import {
   Catalog,
   CatalogFilesError,
   checkCatalogFiles,
+  downloadCapped,
+  fetchOnce,
   MAX_BUNDLE_BYTES,
   readCatalogBundle,
   verifyCatalogVersion,
+  type CatalogFetch,
   type CatalogPlugin,
 } from '@wikistow/client/plugin-catalog';
 import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
@@ -37,16 +40,8 @@ const RUN_MS = 10 * 60_000;
 /** The most versions one run adds; the rest wait for the next. */
 const MAX_IMPORTS = 50;
 
-/**
- * How the follower fetches: one request, redirects not followed, so each
- * hop can be held to https (`download`). Tests pass their own.
- */
-export type CatalogFetch = (url: string, init: RequestInit) => Promise<Response>;
-const fetchOnce: CatalogFetch = (url, init) =>
-  globalThis.fetch(url, { ...init, redirect: 'manual' });
-
-/** The most redirects a download follows: GitHub sends release files from another host. */
-const MAX_REDIRECTS = 5;
+/** How the follower fetches; tests pass their own. */
+export type { CatalogFetch };
 
 /** A catalog that can't be followed; the run changes nothing. */
 export class CatalogUnreadable extends Error {
@@ -54,47 +49,6 @@ export class CatalogUnreadable extends Error {
     super(message);
     this.name = 'CatalogUnreadable';
   }
-}
-
-/** The bytes at `url`, at most `max`, within `ms`, every hop of it https. */
-async function download(fetch: CatalogFetch, url: string, max: number, ms: number) {
-  const signal = AbortSignal.timeout(Math.max(1, Math.floor(ms)));
-  let at = url;
-  let response: Response;
-  for (let hops = 0; ; hops += 1) {
-    if (new URL(at).protocol !== 'https:') {
-      throw new CatalogFilesError('It isn’t at an https address.');
-    }
-    response = await fetch(at, { signal, redirect: 'manual' });
-    const location = response.headers.get('location');
-    if (response.status < 300 || response.status > 399 || location === null) break;
-    await response.body?.cancel();
-    if (hops >= MAX_REDIRECTS) throw new CatalogFilesError('It redirects too many times.');
-    at = new URL(location, at).href;
-  }
-  if (!response.ok || !response.body) {
-    throw new CatalogFilesError(`Downloading it answered ${response.status}.`);
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = response.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      throw new CatalogFilesError(`It is over ${max} bytes.`);
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return all;
 }
 
 /**
@@ -271,7 +225,7 @@ async function followOnce(
   try {
     json = JSON.parse(
       new TextDecoder('utf-8', { fatal: true }).decode(
-        await download(fetch, url, MAX_CATALOG_BYTES, FETCH_MS),
+        await downloadCapped(fetch, url, { max: MAX_CATALOG_BYTES, ms: FETCH_MS }),
       ),
     );
   } catch (error) {
@@ -427,7 +381,10 @@ async function followOnce(
     attempts += 1;
     try {
       const files = readCatalogBundle(
-        await download(fetch, version.url, MAX_BUNDLE_BYTES, Math.min(FETCH_MS, left)),
+        await downloadCapped(fetch, version.url, {
+          max: MAX_BUNDLE_BYTES,
+          ms: Math.min(FETCH_MS, left),
+        }),
       );
       const checked = await checkCatalogFiles(files, { id: plugin.id, ...version });
       const size = [...files.values()].reduce((total, data) => total + data.length, 0);

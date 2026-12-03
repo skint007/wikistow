@@ -6,14 +6,18 @@ import {
   buildCatalog,
   catalogReview,
   catalogBundle,
+  CatalogFilesError,
   checkCatalogFiles,
+  downloadCapped,
   makeAuthorKey,
+  MAX_REDIRECTS,
   MAX_BUNDLE_BYTES,
   readCatalogBundle,
   releaseUrl,
   signCatalogVersion,
   verifyCatalogVersion,
   type Catalog,
+  type CatalogFetch,
   type CatalogSources,
 } from '../src/plugin-catalog.ts';
 import { canonical, toBase64 } from '../src/encoding.ts';
@@ -646,5 +650,116 @@ describe('a version’s files', () => {
       const bytes = input instanceof Uint8Array ? input : bundleOf(input);
       expect(() => readCatalogBundle(bytes), String(message)).toThrow(message);
     }
+  });
+});
+
+describe('downloadCapped', () => {
+  const moved = (location: string, status = 302) =>
+    new Response(null, { status, headers: { location } });
+  /** A fetch answering each URL from `routes`, and the URLs it was asked. */
+  const host = (routes: Record<string, () => Response>) => {
+    const asked: string[] = [];
+    const fetch: CatalogFetch = async (url, init) => {
+      asked.push(url);
+      expect(init.redirect).toBe('manual');
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      const route = routes[url];
+      return route ? route() : new Response('Not Found', { status: 404 });
+    };
+    return { asked, fetch };
+  };
+  const limits = { max: 16, ms: 5_000 };
+
+  it('follows https redirects, relative ones too, up to the cap', async () => {
+    const routes: Record<string, () => Response> = {
+      'https://a.example/x': () => moved('/y', 301),
+      'https://a.example/y': () => moved('https://b.example/z', 307),
+      'https://b.example/z': () => new Response('bundle'),
+    };
+    const { asked, fetch } = host(routes);
+    expect(
+      new TextDecoder().decode(await downloadCapped(fetch, 'https://a.example/x', limits)),
+    ).toBe('bundle');
+    expect(asked).toEqual(['https://a.example/x', 'https://a.example/y', 'https://b.example/z']);
+
+    const chain: Record<string, () => Response> = {};
+    for (let n = 0; n < MAX_REDIRECTS; n += 1) {
+      chain[`https://a.example/${n}`] = () => moved(`https://a.example/${n + 1}`);
+    }
+    chain[`https://a.example/${MAX_REDIRECTS}`] = () => new Response('end');
+    const five = host(chain);
+    expect((await downloadCapped(five.fetch, 'https://a.example/0', limits)).length).toBe(3);
+    expect(five.asked).toHaveLength(MAX_REDIRECTS + 1);
+  });
+
+  it('refuses a redirect past the cap, and one to anything but https', async () => {
+    {
+      const chain: Record<string, () => Response> = {};
+      for (let n = 0; n <= MAX_REDIRECTS; n += 1) {
+        chain[`https://a.example/${n}`] = () => moved(`https://a.example/${n + 1}`);
+      }
+      chain[`https://a.example/${MAX_REDIRECTS + 1}`] = () => new Response('end');
+      const { asked, fetch } = host(chain);
+      await expect(downloadCapped(fetch, 'https://a.example/0', limits)).rejects.toThrow(
+        new CatalogFilesError('It redirects too many times.'),
+      );
+      // The sixth redirect is refused; where it leads is never asked.
+      expect(asked).toHaveLength(MAX_REDIRECTS + 1);
+    }
+    for (const to of ['http://b.example/x', 'file:///etc/passwd', 'data:,bundle']) {
+      const { asked, fetch } = host({ 'https://a.example/x': () => moved(to) });
+      await expect(downloadCapped(fetch, 'https://a.example/x', limits), to).rejects.toThrow(
+        new CatalogFilesError('It isn’t at an https address.'),
+      );
+      expect(asked).toEqual(['https://a.example/x']);
+    }
+    const plain = host({});
+    await expect(downloadCapped(plain.fetch, 'http://a.example/x', limits)).rejects.toThrow(
+      'It isn’t at an https address.',
+    );
+    expect(plain.asked).toEqual([]);
+  });
+
+  it('refuses an answer that isn’t a success, and one over its size', async () => {
+    const { fetch } = host({
+      'https://a.example/gone': () => new Response('Gone', { status: 410 }),
+      'https://a.example/nowhere': () => new Response(null, { status: 302 }),
+      'https://a.example/exact': () => new Response('x'.repeat(16)),
+      'https://a.example/big': () => new Response('x'.repeat(17)),
+    });
+    await expect(downloadCapped(fetch, 'https://a.example/gone', limits)).rejects.toThrow(
+      new CatalogFilesError('Downloading it answered 410.'),
+    );
+    // A redirect without a location leads nowhere.
+    await expect(downloadCapped(fetch, 'https://a.example/nowhere', limits)).rejects.toThrow(
+      'Downloading it answered 302.',
+    );
+    expect((await downloadCapped(fetch, 'https://a.example/exact', limits)).length).toBe(16);
+    await expect(downloadCapped(fetch, 'https://a.example/big', limits)).rejects.toThrow(
+      new CatalogFilesError('It is over 16 bytes.'),
+    );
+  });
+
+  it('gives up when its time runs out, across every hop', async () => {
+    const hung: CatalogFetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+    await expect(downloadCapped(hung, 'https://a.example/x', { max: 1, ms: 20 })).rejects.toThrow(
+      /timed? ?out|aborted/i,
+    );
+    // Each hop is quick, but together they outlast the one deadline.
+    const signals = new Set<AbortSignal | null | undefined>();
+    const slow: CatalogFetch = async (url, init) => {
+      signals.add(init.signal);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      init.signal?.throwIfAborted();
+      const n = Number(url.split('/').pop());
+      return moved(`https://a.example/${n + 1}`);
+    };
+    await expect(downloadCapped(slow, 'https://a.example/0', { max: 1, ms: 50 })).rejects.toThrow(
+      /timed? ?out|aborted/i,
+    );
+    expect(signals.size).toBe(1);
   });
 });
