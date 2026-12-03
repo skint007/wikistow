@@ -112,18 +112,23 @@ export function summary(found: Flake[], reports: number): string {
   const head = '### Flaky tests\n\n';
   if (reports === 0) return `${head}No Playwright reports were found.\n`;
   if (found.length === 0) return `${head}None in ${reports} Playwright reports.\n`;
-  const items = found.map(
-    (f) => `<details><summary>${escape(f.title)}</summary>\n\n${block(f)}\n\n</details>`,
-  );
-  return `${head}${found.length === 1 ? 'One test' : `${found.length} tests`} failed and then passed on retry. A flaky test doesn't fail the run; on main each gets an issue ([test policy](${DOCS}#flaky-tests)).\n\n${items.join('\n\n')}\n`;
+  // A test flaky in two reports, as on both kinds of Mac, is listed once.
+  const byTitle = Map.groupBy(found, (f) => f.title);
+  const items = [...byTitle.values()].map((all) => {
+    const f = all[0]!;
+    const times = all.length > 1 ? ` (in ${all.length} reports)` : '';
+    return `<details><summary>${escape(f.title)}${times}</summary>\n\n${block(f)}\n\n</details>`;
+  });
+  return `${head}${byTitle.size === 1 ? 'One test' : `${byTitle.size} tests`} failed and then passed on retry. A flaky test doesn't fail the run; on main each gets an issue ([test policy](${DOCS}#flaky-tests)).\n\n${items.join('\n\n')}\n`;
 }
 
 /** A title GitHub takes. One cut short ends in a hash of the whole, so two long titles stay apart. */
 export function issueTitle(flake: Flake): string {
-  const title = `Flaky: ${flake.title}`;
-  if (title.length <= TITLE_LIMIT) return title;
+  // By code point, so a cut never splits a character GitHub would then store changed.
+  const chars = Array.from(`Flaky: ${flake.title}`);
+  if (chars.length <= TITLE_LIMIT) return chars.join('');
   const hash = createHash('sha256').update(flake.title).digest('hex').slice(0, 8);
-  return `${title.slice(0, TITLE_LIMIT - hash.length - 2)}… ${hash}`;
+  return `${chars.slice(0, TITLE_LIMIT - hash.length - 2).join('')}… ${hash}`;
 }
 
 /** Hidden in an issue or comment: the report it came from. */
@@ -258,13 +263,16 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
         process.stdout.write(`#${issue.number}: ${title}: this report is recorded already\n`);
         continue;
       }
-      const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), now));
+      // Dated by its run, not by this job, which may be a later rerun.
+      const at = flake.report ? new Date(flake.report) : now;
+      const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), at));
       gh(['issue', 'comment', String(issue.number), '--repo', REPO, '--body-file', '-'], body);
       process.stdout.write(`#${issue.number}: ${title}: commented\n`);
       continue;
     }
     // `board add`'s choice: the minor after the newest tag, its milestone made when missing.
     release ??= openRelease(nextRelease());
+    const body = issueBody(flake, run);
     const url = gh(
       [
         'issue',
@@ -282,9 +290,11 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
         '--milestone',
         release,
       ],
-      issueBody(flake, run),
+      body,
     ).trim();
     process.stdout.write(`${url}: ${title}: filed in ${release}\n`);
+    // The same test flaky in another report of this run comments on it.
+    open.push({ number: Number(url.split('/').pop()), title, created_at: now.toISOString(), body });
   }
 }
 
@@ -300,11 +310,17 @@ export function reportFiles(paths: string[]): string[] {
   });
 }
 
-/** Every flaky test in the reports, each once. */
+/**
+ * Every flaky test in the reports, once per report it is flaky in: two
+ * reports, as from both kinds of Mac, are two flakes. A report given twice
+ * counts once.
+ */
 export function allFlakes(reports: Report[]): Flake[] {
   const seen = new Map<string, Flake>();
-  for (const flake of reports.flatMap(flakes))
-    if (!seen.has(flake.title)) seen.set(flake.title, flake);
+  for (const flake of reports.flatMap(flakes)) {
+    const key = `${flake.title}\n${flake.report}`;
+    if (!seen.has(key)) seen.set(key, flake);
+  }
   return [...seen.values()];
 }
 

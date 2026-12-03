@@ -348,9 +348,10 @@ jobs:
           retention-days: 7
 
   # The web e2e specs a pull request adds or changes, for burn-in below, from
-  # the merge commit against its first parent, the base branch. Playwright
-  # takes a file argument as a pattern, so each is a literal one, anchored to
-  # its own file. Empty for any other run, or when no spec changed.
+  # the merge commit against its first parent, the base branch; files in
+  # e2e itself, not below it. Playwright takes a file argument as a pattern,
+  # so each is a literal, case-sensitive one (`/…/`), anchored to its own
+  # file. Empty for any other run, or when no spec changed.
   changed-specs:
     runs-on: ubuntu-24.04
     outputs:
@@ -365,11 +366,11 @@ jobs:
         run: |
           specs=""
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            changed=$(git -c core.quotePath=false diff --name-only --diff-filter=d HEAD^1 HEAD -- 'apps/web/e2e/*.spec.ts')
+            changed=$(git -c core.quotePath=false diff --name-only --diff-filter=d HEAD^1 HEAD -- ':(glob)apps/web/e2e/*.spec.ts')
             while IFS= read -r file; do
               [ -n "$file" ] || continue
               case "$file" in *[[:space:]]*) echo "::error::Burn-in can't take a file name with spaces: $file"; exit 1 ;; esac
-              specs="$specs e2e/$(basename "$file" | sed 's/[^A-Za-z0-9_-]/\\&/g')\$"
+              specs="$specs /e2e\\/$(basename "$file" | sed 's/[^A-Za-z0-9_-]/\\&/g')\$/"
             done <<< "$changed"
           fi
           echo "specs=$specs" >> "$GITHUB_OUTPUT"

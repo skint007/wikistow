@@ -95,9 +95,18 @@ describe('flakes', () => {
     expect(repoDir('D:\\a\\wikistow\\wikistow\\apps\\clipper\\e2e\\')).toBe('apps/clipper/e2e');
   });
 
-  test('lists a test flaky in two reports once', () => {
+  test('keeps a test flaky in two reports as two flakes, and a report given twice as one', () => {
     const root = '/__w/wikistow/wikistow/apps/web/e2e';
-    expect(allFlakes([report(root), report(root, 'live')])).toHaveLength(1);
+    const other = { ...report(root), stats: { startTime: '2026-12-03T11:00:00.000Z' } };
+    expect(allFlakes([report(root), other]).map((f) => f.report)).toEqual([
+      '2026-12-03T10:00:00.000Z',
+      '2026-12-03T11:00:00.000Z',
+    ]);
+    expect(allFlakes([report(root), report(root)])).toHaveLength(1);
+    expect(summary(allFlakes([report(root), other]), 2)).toContain(
+      'One test failed and then passed on retry.',
+    );
+    expect(summary(allFlakes([report(root), other]), 2)).toContain('(in 2 reports)');
   });
 });
 
@@ -140,6 +149,10 @@ describe('issues', () => {
     expect(issueTitle({ ...flake, title: 'z'.repeat(400) })).toBe(long);
     // Two long titles that differ only past the cut still get titles of their own.
     expect(issueTitle({ ...flake, title: `${'z'.repeat(400)}a` })).not.toBe(long);
+    // A cut never splits a character in two.
+    const emoji = issueTitle({ ...flake, title: '😀'.repeat(300) });
+    expect(Array.from(emoji)).toHaveLength(256);
+    expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
   test('a report read twice is recorded once', () => {

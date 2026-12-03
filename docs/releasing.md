@@ -125,7 +125,7 @@ Promote immediately after the final beta or cut another beta first; anything mer
    node scripts/changelog.ts notes v<version>
    ```
    Then the test steps ([testing](testing.md#prune-and-measure)):
-   - **Prune (stable releases):** look for e2e tests now covered at a lower level and helpers copied into specs; delete or move them in their own PR. Any test still quarantined (`test.fixme` linking a `flaky` issue) is deleted or moved to a lower level before the release ships.
+   - **Prune (stable releases):** look for e2e tests now covered at a lower level and helpers copied into specs; delete or move them in their own PR. Any test still quarantined (`test.fixme` linking a `flaky` issue) whose issue is in this release's milestone is deleted or moved to a lower level before the release ships (`node scripts/board.ts list --release <version>` lists them).
    - **Measure (every release):** note in the version PR's body each e2e shard's wall-clock time on the newest `main` run, and the number of flakes CI recorded since the previous release (each `flaky` issue filed, and each time one was flaky again):
      ```sh
      gh run view <run-id> --json jobs -q '.jobs[] | select(.name | startswith("e2e")) | "\(.name) \(.startedAt) \(.completedAt)"'
