@@ -1,5 +1,6 @@
 import {
   agentOperations,
+  followOperations,
   groupOperations,
   ownerOperations,
   rotatedShareOperations,
@@ -14,7 +15,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanst
 import { Link } from '@tanstack/react-router';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Name } from '@/components/name';
 import { cn } from '@/lib/utils';
 import { agentMessage } from '../agents/messages';
@@ -23,11 +24,12 @@ import { resealAgents } from '../commands/agent-commands';
 import { runCommand } from '../commands/command';
 import { requirementsHere } from '../commands/ui-commands';
 import { useOffline } from '../data/connection';
-import { spacesQuery } from '../data/queries';
+import { fetchLatest, spacesQuery } from '../data/queries';
 import { useSessionConfirmed } from '../vault/confirm';
 import { PLAIN, useClient } from '../vault/store';
 import { AddAgainDialog } from './add-again-dialog';
 import { finishingQuery, FinishRotationDialog, leftToFinish } from './finish-rotation';
+import { followKey, followsQuery } from './follow-notice';
 import { GiveAccessDialog } from './give-access-dialog';
 import { OwnerDialog } from './owner-dialog';
 import { nameOf } from './names';
@@ -56,13 +58,18 @@ const WORK: Record<Work, string> = {
  * 6.5, 7.6 and 7.9), worked out once per unlock: a co-owner to confirm, an
  * owner removal that didn't go through, a transfer's key renewal, or people
  * waiting for keys, with who they are. Also how many spaces couldn't be
- * checked.
+ * checked. It keeps the follows it was worked out under, to be worked out
+ * again once they change (`useWorkAfterFollows`).
  */
-const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClient) =>
+export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClient) =>
   queryOptions({
     queryKey: [PLAIN, 'pending-owner-work'],
     queryFn: async () => {
-      const spaces = await queryClient.fetchQuery(spacesQuery(ctx));
+      // Read first: a follow landing meanwhile, the work's own lookups'
+      // included, makes it out of date.
+      const followed = followedNow(ctx);
+      // The spaces load again as the app opens (`useTreeChanges`).
+      const spaces = await fetchLatest(queryClient, spacesQuery(ctx));
       // The server's list of who waits, for every space this person owns.
       const waiting = await groupOperations.loadWaiting(ctx).catch(() => null);
       const found = await Promise.all(
@@ -107,10 +114,35 @@ const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClient) =>
           (space): space is NonNullable<typeof space> => space !== null && space.work.length > 0,
         ),
         unchecked: found.filter((space) => space === null).length + (waiting ? 0 : 1),
+        followed,
       };
     },
     staleTime: Infinity,
   });
+
+// The follows the person's record holds now, seen or not, as one string.
+const followedNow = (ctx: ClientContext) =>
+  followOperations.followsOf(ctx).map(followKey).sort().join('\n');
+
+/**
+ * Work the owner work out again when the follows the person's record holds
+ * aren't those it was worked out under (protocol section 8.4): an owner who
+ * replaced their keys is one to add again only once this app follows them,
+ * and a lookup may follow them while the work is worked out, or after, or
+ * while nothing shows it. Heard as the record is read again
+ * (`followsQuery`); seeing a follow's notice changes nothing.
+ */
+export function useWorkAfterFollows(ctx: ClientContext, work: { followed: string } | undefined) {
+  const queryClient = useQueryClient();
+  // Only to hear of a change: the record itself is compared.
+  const { data: follows } = useQuery(followsQuery(ctx));
+  const now = follows === undefined ? undefined : followedNow(ctx);
+  const workedOut = work?.followed;
+  useEffect(() => {
+    if (now === undefined || workedOut === undefined || now === workedOut) return;
+    void queryClient.invalidateQueries({ queryKey: [PLAIN, 'pending-owner-work'] });
+  }, [now, workedOut, queryClient]);
+}
 
 /**
  * At every unlock (protocol section 9.4): seal to this person's agents the
@@ -156,6 +188,7 @@ export function PendingOwnerWork() {
   const offline = useOffline();
   const ready = confirmed && !offline;
   const { data } = useQuery({ ...pendingOwnerWorkQuery(ctx, queryClient), enabled: ready });
+  useWorkAfterFollows(ctx, data);
   // After the owner work, so the two don't write the contacts record at once.
   const { data: agents } = useQuery({ ...agentWorkQuery(ctx), enabled: data !== undefined });
   // Shares still at keys the person's old key opens, after they replaced theirs.

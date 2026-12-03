@@ -38,7 +38,8 @@ const setAsked = (id: IdentityId | null) => {
 /** How long the notice is on screen before its buttons take a click. */
 const ARMING_MS = 600;
 
-const followKey = (entry: FollowedEntry) => `${entry.from.identity.id} ${entry.to.keyHash}`;
+/** One follow: whom, and the key it reached. */
+export const followKey = (entry: FollowedEntry) => `${entry.from.identity.id} ${entry.to.keyHash}`;
 
 /** Show again the details of a follow of `id`: both keys, and **Not them?** */
 export const showFollow = (id: IdentityId) => setAsked(id);
