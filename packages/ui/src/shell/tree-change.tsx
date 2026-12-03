@@ -1,5 +1,5 @@
 import { ApiError } from '@wikistow/client/api';
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAction } from '@/components/use-action';
 import { errorMessage } from '../errors';
@@ -8,9 +8,11 @@ const isStale = (error: unknown) => error instanceof ApiError && error.code === 
 
 /**
  * Run a change to a space's or folder's name and look, read from the tree.
- * Someone else changing it meanwhile refuses the change (`stale-head`):
- * then `reload` shows what they made it, to choose again from, and `stale`
- * says so. Otherwise as `useAction`.
+ * Someone else changing it meanwhile refuses the change (`stale-head`),
+ * which `stale` says. Then `reload` shows what they made it, to choose
+ * again from: the refusal shows, and the dialog may close, at once, but
+ * `busy` lasts until it has reloaded, so a save is based on what it shows.
+ * Otherwise as `useAction`.
  */
 export function useTreeChange({
   stale,
@@ -22,20 +24,32 @@ export function useTreeChange({
   const action = useAction(
     useCallback((caught: unknown) => (isStale(caught) ? stale : errorMessage(caught)), [stale]),
   );
+  const [reloading, setReloading] = useState(false);
   const { run: runAction } = action;
   const run = useCallback(
-    (change: () => Promise<void>) =>
-      runAction(async () => {
+    async (change: () => Promise<void>) => {
+      let refused = false;
+      const done = await runAction(async () => {
         try {
           await change();
         } catch (caught) {
-          if (isStale(caught)) await reload();
+          refused = isStale(caught);
           throw caught;
         }
-      }),
+      });
+      if (refused) {
+        setReloading(true);
+        try {
+          await reload();
+        } finally {
+          setReloading(false);
+        }
+      }
+      return done;
+    },
     [runAction, reload],
   );
-  return { ...action, run };
+  return { ...action, busy: action.busy || reloading, run };
 }
 
 /**

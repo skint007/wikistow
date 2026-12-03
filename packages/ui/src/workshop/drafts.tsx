@@ -278,6 +278,8 @@ export function DraftsList({ open }: { open: string | null }) {
       fresh();
       await api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } });
     });
+    // Closed once it settles, so a confirmation opened while the list reloads stays.
+    setDeleting(null);
     await queryClient.invalidateQueries({ queryKey: draftsQuery.queryKey });
   };
   const shown = newDraft.error ?? error;
@@ -377,7 +379,7 @@ export function DraftsList({ open }: { open: string | null }) {
               variant="destructive"
               disabled={busy}
               onClick={() => {
-                if (deleting) void remove(deleting).then(() => setDeleting(null));
+                if (deleting) void remove(deleting);
               }}
             >
               Delete
