@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
+  fsyncSync,
   lstatSync,
   openSync,
   readdirSync,
@@ -341,6 +342,8 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
         hash.update(chunk);
         for (let at = 0; at < chunk.length;) at += writeSync(fd, chunk, at);
       });
+      // On disk before the rename makes it the binary, so a power cut can't leave it empty.
+      fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
@@ -366,7 +369,11 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
     replace(next, deps.execPath, windows);
     return { updated: true, from: deps.installed, to: version };
   } finally {
-    rmSync(next, { force: true });
+    try {
+      rmSync(next, { force: true });
+    } catch {
+      // Held open, as by a virus scanner: the next update removes it.
+    }
     unlock();
   }
 }
