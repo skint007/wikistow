@@ -52,8 +52,8 @@ export const QUARANTINE_DAYS = 14;
 const TITLE_LIMIT = 256;
 /** What each comment this script adds starts with. */
 const AGAIN = 'Flaky again';
-/** How each issue and comment this script writes names its report; see `marker`. */
-const MARKED = '<!-- flaky report ';
+/** A whole marker on a line of its own: a report's start time and its file name. See `marker`. */
+const MARKED = /^<!-- flaky report \d{4}-\d\d-\d\dT\S+ \S+ -->$/m;
 const DOCS = `https://github.com/${REPO}/blob/main/docs/testing.md`;
 
 /**
@@ -145,11 +145,15 @@ export const marker = (flake: Flake): string =>
 export const recorded = (flake: Flake, bodies: string[]) =>
   flake.report !== '' && bodies.some((body) => body.includes(marker(flake)));
 
-export function issueBody(flake: Flake, run: Run): string {
+const quarantineLine = `That's twice within ${QUARANTINE_DAYS} days: quarantine it with \`test.fixme\` and a link to this issue ([quarantine](${DOCS}#quarantine)).`;
+
+/** `quarantine` when an earlier flake of the test, on a closed issue, was within the window. */
+export function issueBody(flake: Flake, run: Run, quarantine = false): string {
   return [
     `\`${flake.title}\` failed and then passed on retry in [this run](${run.url}), on ${run.commit}. Its first attempt's error:`,
     block(flake),
     `Find the root cause and fix it; a sleep or a longer timeout isn't a fix ([test policy](${DOCS}#fixing-a-flaky-test)). If it is flaky again within ${QUARANTINE_DAYS} days, quarantine it ([quarantine](${DOCS}#quarantine)).`,
+    ...(quarantine ? [quarantineLine] : []),
     marker(flake),
   ]
     .filter(Boolean)
@@ -167,11 +171,7 @@ export function commentBody(flake: Flake, run: Run, quarantine: boolean): string
   return [
     `${AGAIN} in [this run](${run.url}), on ${run.commit}. Its first attempt's error:`,
     block(flake),
-    ...(quarantine
-      ? [
-          `That's twice within ${QUARANTINE_DAYS} days: quarantine it with \`test.fixme\` and a link to this issue ([quarantine](${DOCS}#quarantine)).`,
-        ]
-      : []),
+    ...(quarantine ? [quarantineLine] : []),
     marker(flake),
   ]
     .filter(Boolean)
@@ -187,7 +187,7 @@ export function flakeDates(
   comments: (Dated & { body: string })[],
 ): string[] {
   return [issue, ...comments]
-    .filter((entry) => entry.body?.includes(MARKED))
+    .filter((entry) => MARKED.test(entry.body ?? ''))
     .map((entry) => entry.created_at);
 }
 
@@ -277,19 +277,23 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
       process.stdout.write(`#${holder.number}: ${title}: this report is recorded already\n`);
       continue;
     }
+    // Dated by its run, not by this job, which may be a later rerun, against
+    // every earlier flake of the test, closed issues' too.
+    const at = flake.startedAt ? new Date(flake.startedAt) : now;
+    const quarantine = quarantineDue(
+      issues.flatMap((i) => flakeDates(i, i.comments)),
+      at,
+    );
     const issue = issues.find((i) => i.state === 'open');
     if (issue) {
-      const comments = issue.comments;
-      // Dated by its run, not by this job, which may be a later rerun.
-      const at = flake.startedAt ? new Date(flake.startedAt) : now;
-      const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), at));
+      const body = commentBody(flake, run, quarantine);
       gh(['issue', 'comment', String(issue.number), '--repo', REPO, '--body-file', '-'], body);
       process.stdout.write(`#${issue.number}: ${title}: commented\n`);
       continue;
     }
     // `board add`'s choice: the minor after the newest tag, its milestone made when missing.
     release ??= openRelease(nextRelease());
-    const body = issueBody(flake, run);
+    const body = issueBody(flake, run, quarantine);
     const url = gh(
       [
         'issue',

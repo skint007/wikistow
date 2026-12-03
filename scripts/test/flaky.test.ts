@@ -186,6 +186,9 @@ describe('issues', () => {
     expect(quarantineDue(['2026-12-10T00:00:00Z'], new Date('2026-12-01T00:00:00Z'))).toBe(true);
     expect(commentBody(flake, run, true)).toContain('quarantine it with `test.fixme`');
     expect(commentBody(flake, run, false)).not.toContain('quarantine');
+    // A new issue asks too, when the earlier flake's issue was closed.
+    expect(issueBody(flake, run, true)).toContain('quarantine it with `test.fixme`');
+    expect(issueBody(flake, run)).not.toContain("That's twice");
   });
 
   test('dates earlier flakes by the issue and the comments that name a report', () => {
@@ -198,6 +201,8 @@ describe('issues', () => {
     expect(flakeDates(issue, comments)).toEqual(['2026-11-01T00:00:00Z', '2026-11-20T00:00:00Z']);
     // An issue filed by hand, with no report, isn't a flake CI saw.
     expect(flakeDates({ ...issue, body: 'Seen locally.' }, [])).toEqual([]);
+    // Nor is one that quotes only part of a marker.
+    expect(flakeDates({ ...issue, body: 'See `<!-- flaky report `.' }, [])).toEqual([]);
   });
 });
 
