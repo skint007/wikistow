@@ -52,6 +52,9 @@ jobs:
       - run: ./node_modules/.bin/vp check
       - run: node scripts/version.ts
       - run: node scripts/changelog.ts
+      # The landing page builds: it names the release, has each file it
+      # loads, and loads nothing from another server.
+      - run: scripts/landing-page.sh "$RUNNER_TEMP/page" 0.0.0
 
   test:
     runs-on: ubuntu-24.04

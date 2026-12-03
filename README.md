@@ -2,7 +2,7 @@
 
 Self-hosted, end-to-end encrypted wiki for people and their agents. Pages support Markdown, attachments, sharing, drafts, live editing, and published versions.
 
-Available as a **browser app**, **desktop app** (Linux, Windows, macOS), **command-line client** for agents, and **browser web clipper**.
+Available as a **browser app**, **desktop app** (Linux, Windows, macOS), **command-line client** for agents, and **browser web clipper**. See it at [skint007.github.io/wikistow](https://skint007.github.io/wikistow/).
 
 - [Security model](#security-model)
 - [Install](#install)
