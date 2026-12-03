@@ -4,7 +4,7 @@
 // one, an owner gives a member who replaced their keys the share again, and
 // a co-owner adds a rotated owner again, or removes them instead.
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, keepFollowNotice, test } from './fixtures';
 import {
   folderMenu,
   newFolder,
@@ -139,6 +139,8 @@ test('an owner gives a member who replaced their keys the share again with Rotat
   test.slow();
   const adminPage = await adminTab(freshPage, admin.email);
   const member = await freshPage();
+  // The owner answers the notice that the member replaced their keys.
+  await keepFollowNotice(owner);
   await memberWithVault(owner, adminPage, 'Owen Owner');
   const { email } = await memberWithVault(member, adminPage, 'Mark Member');
   await gardenSharedWith(owner, email, 'editor');
@@ -214,6 +216,8 @@ async function coOwnersThenRotate(
     beforeRotate?: (space: string) => Promise<void>;
   },
 ) {
+  // Olive answers the notice that Alice replaced their keys.
+  await keepFollowNotice(olive);
   await memberWithVault(alice, adminPage, aliceName);
   const { email: oliveEmail } = await memberWithVault(olive, adminPage, oliveName);
   await newSpace(alice, 'Shared house');
