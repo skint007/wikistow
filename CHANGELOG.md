@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### Releases and packaging
+
+- The project has a landing page at `https://skint007.github.io/wikistow/`, from `landing/`, published on GitHub Pages beside the apt and dnf repositories. A change to the page on `main` publishes without a release: `packages.yml`, given no version, keeps the repositories as served (`scripts/published-repos.sh`), signs nothing, and adds the page (`scripts/landing-page.sh`). Every run now stops unless its version is still the newest stable release, so a run for an older release no longer puts it back on the site. (#832)
+
 ## 0.36.0 - 2026-12-02
 
 ### Highlights
