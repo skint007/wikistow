@@ -9,8 +9,10 @@ import {
   flakes,
   issueBody,
   issueTitle,
+  marker,
   quarantineDue,
   recorded,
+  flakeStarts,
   repoDir,
   reportFiles,
   summary,
@@ -168,6 +170,8 @@ describe('issues', () => {
     expect(recorded(flake, ['Looking into it.', commentBody(flake, run, false)])).toBe(true);
     // A report with no start time can't be told apart, so it is never skipped.
     expect(recorded({ ...flake, report: '' }, [body])).toBe(false);
+    // A person quoting the marker inline doesn't record the report.
+    expect(recorded(flake, [`Saw ${marker(flake)} here.`])).toBe(false);
   });
 
   test('the body links the run and the policy', () => {
@@ -201,6 +205,11 @@ describe('issues', () => {
     expect(flakeDates(issue, comments)).toEqual(['2026-11-01T00:00:00Z', '2026-11-20T00:00:00Z']);
     // An issue filed by hand, with no report, isn't a flake CI saw.
     expect(flakeDates({ ...issue, body: 'Seen locally.' }, [])).toEqual([]);
+    // The quarantine window compares run starts, not when GitHub got the posts.
+    expect(flakeStarts([issue, ...comments])).toEqual([
+      '2026-12-03T10:00:00.000Z',
+      '2026-12-03T10:00:00.000Z',
+    ]);
     // Nor is one that quotes only part of a marker.
     expect(flakeDates({ ...issue, body: 'See `<!-- flaky report `.' }, [])).toEqual([]);
   });

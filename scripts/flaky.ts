@@ -53,7 +53,7 @@ const TITLE_LIMIT = 256;
 /** What each comment this script adds starts with. */
 const AGAIN = 'Flaky again';
 /** A whole marker on a line of its own: a report's start time and its file name. See `marker`. */
-const MARKED = /^<!-- flaky report \d{4}-\d\d-\d\dT\S+ \S+ -->$/m;
+const MARKED = /^<!-- flaky report (\d{4}-\d\d-\d\dT\S+) \S+ -->$/m;
 const DOCS = `https://github.com/${REPO}/blob/main/docs/testing.md`;
 
 /**
@@ -143,7 +143,8 @@ export const marker = (flake: Flake): string =>
 
 /** Whether an issue or one of its comments already records this flake's report. */
 export const recorded = (flake: Flake, bodies: string[]) =>
-  flake.report !== '' && bodies.some((body) => body.includes(marker(flake)));
+  flake.report !== '' &&
+  bodies.some((body) => body.split('\n').some((line) => line === marker(flake)));
 
 const quarantineLine = `That's twice within ${QUARANTINE_DAYS} days: quarantine it with \`test.fixme\` and a link to this issue ([quarantine](${DOCS}#quarantine)).`;
 
@@ -181,7 +182,15 @@ export function commentBody(flake: Flake, run: Run, quarantine: boolean): string
 /** An issue or comment as GitHub's REST API gives it, trimmed. */
 type Dated = { created_at: string };
 
-/** When an issue's flakes happened: its filing, and each comment this script added. */
+/** When each earlier flake's run started, from the markers, for the quarantine window. */
+export function flakeStarts(entries: { body: string | null }[]): string[] {
+  return entries.flatMap((entry) => {
+    const start = MARKED.exec(entry.body ?? '')?.[1];
+    return start ? [start] : [];
+  });
+}
+
+/** When CI recorded an issue's flakes: each entry that names a report, by GitHub's time. */
 export function flakeDates(
   issue: Dated & { body: string | null },
   comments: (Dated & { body: string })[],
@@ -281,7 +290,7 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
     // every earlier flake of the test, closed issues' too.
     const at = flake.startedAt ? new Date(flake.startedAt) : now;
     const quarantine = quarantineDue(
-      issues.flatMap((i) => flakeDates(i, i.comments)),
+      issues.flatMap((i) => flakeStarts([i, ...i.comments])),
       at,
     );
     const issue = issues.find((i) => i.state === 'open');
