@@ -18,7 +18,14 @@ import {
   type RevisionId,
   type SpaceId,
 } from '@wikistow/client';
-import { hashKey, queryOptions, type QueryClient } from '@tanstack/react-query';
+import {
+  hashKey,
+  isCancelledError,
+  queryOptions,
+  type FetchQueryOptions,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query';
 import { PLAIN } from '../vault/store';
 import { readIndexLinks } from '../page/page-reader';
 import { connection, noAnswer } from './connection';
@@ -28,6 +35,35 @@ import { keepChanged } from './keeper';
 
 // Everything here is decrypted or describes encrypted content, so every key
 // starts with PLAIN and locking the vault drops it all.
+
+/**
+ * `queryClient.fetchQuery`, where a load it joined that a refetch replaced
+ * (as invalidating the query does while it loads) gives way to the load
+ * that replaced it. `fetchQuery` alone fails then: it joins a load already
+ * running, and a refetch cancels that load. A query built on another one
+ * would then fail because the other was told to load again (#841). A load
+ * cancelled with nothing replacing it, as when locking drops the query,
+ * still fails.
+ */
+export async function fetchLatest<T, K extends QueryKey>(
+  queryClient: QueryClient,
+  options: FetchQueryOptions<T, Error, T, K>,
+): Promise<T> {
+  // A few times at most: each refetch starts a load of its own.
+  for (let tries = 1; ; tries++) {
+    try {
+      return await queryClient.fetchQuery(options);
+    } catch (error) {
+      // Cancelled silently, and still cached: a refetch replaced the load,
+      // running or done. Locking drops the query first; `cancelQueries` isn't silent.
+      const replaced =
+        isCancelledError(error) &&
+        (error as { silent?: boolean }).silent === true &&
+        queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true }) !== undefined;
+      if (!replaced || tries >= 5) throw error;
+    }
+  }
+}
 
 /**
  * `online`'s answer, or when the server doesn't answer, `kept`'s, read from

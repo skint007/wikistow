@@ -3,7 +3,7 @@
 // still opens what they wrote before, and a contact's app follows the chain
 // to their new key and says so once.
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, keepFollowNotice, test } from './fixtures';
 import { newFolder, newSpace, openShared, publishedPageIn, shareFolder } from './sharing';
 import { adminTab, choosePassphrase, memberWithVault, waitForSave } from './vault';
 
@@ -47,6 +47,8 @@ test('a contact follows replaced keys with a notice, and the person still opens 
   test.slow();
   const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
+  // The reader looks at the notice that the owner replaced their keys.
+  await keepFollowNotice(reader);
   await memberWithVault(owner, adminPage, 'Olive Owner');
   const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rita Reader');
 
