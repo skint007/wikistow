@@ -741,12 +741,25 @@ describe('downloadCapped', () => {
   });
 
   it('gives up when its time runs out, across every hop', async () => {
-    const fetch: CatalogFetch = (_url, init) =>
+    const hung: CatalogFetch = (_url, init) =>
       new Promise((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
-    await expect(downloadCapped(fetch, 'https://a.example/x', { max: 1, ms: 20 })).rejects.toThrow(
+    await expect(downloadCapped(hung, 'https://a.example/x', { max: 1, ms: 20 })).rejects.toThrow(
       /timed? ?out|aborted/i,
     );
+    // Each hop is quick, but together they outlast the one deadline.
+    const signals = new Set<AbortSignal | null | undefined>();
+    const slow: CatalogFetch = async (url, init) => {
+      signals.add(init.signal);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      init.signal?.throwIfAborted();
+      const n = Number(url.split('/').pop());
+      return moved(`https://a.example/${n + 1}`);
+    };
+    await expect(downloadCapped(slow, 'https://a.example/0', { max: 1, ms: 50 })).rejects.toThrow(
+      /timed? ?out|aborted/i,
+    );
+    expect(signals.size).toBe(1);
   });
 });

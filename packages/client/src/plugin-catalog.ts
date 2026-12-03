@@ -449,7 +449,8 @@ export const MAX_REDIRECTS = 5;
 /**
  * The bytes at `url`, at most `max`, within `ms`, every hop https and at
  * most `MAX_REDIRECTS` of them, or a `CatalogFilesError` saying why not.
- * Servers following the catalog and the CLI checking it download alike.
+ * A fetch that fails, the time running out, or a Location that isn't a URL
+ * throws as it is. Servers following the catalog and the CLI checking it download alike.
  */
 export async function downloadCapped(
   fetch: CatalogFetch,
