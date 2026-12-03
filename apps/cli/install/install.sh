@@ -6,8 +6,8 @@
 # It downloads this system's binary from the latest release, checks it against
 # the release's SHA256SUMS, and puts it in ~/.local/bin, adding that to PATH in
 # the shell's startup file if it's missing. It leaves .wikistow-updates beside
-# it, so it updates itself about once a day (`wikistow update --help`); set
-# WIKISTOW_NO_AUTO_UPDATE to anything to leave that out. Run it again to update
+# it, so it updates itself about once a day (`wikistow update --help`); with
+# WIKISTOW_NO_AUTO_UPDATE set, it updates only when `wikistow update` is run. Run it again to update
 # at once. To install another release, set WIKISTOW_RELEASE_URL to its
 # downloads, such as https://github.com/skint007/wikistow/releases/download/v0.13.0.
 set -eu
@@ -71,9 +71,9 @@ mv -f "$dir/.wikistow.new" "$dir/wikistow"
 version=$("$dir/wikistow" --version) || fail "$dir/wikistow didn't run."
 echo "Installed $version in $dir"
 # Beside the binary, it turns on the CLI's own updates (apps/cli/src/update.ts).
-if [ -n "${WIKISTOW_NO_AUTO_UPDATE:-}" ]; then
-  rm -f "$dir/.wikistow-updates"
-  echo "It won't update itself: run this again, or wikistow update, to update."
+if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ]; then
+  echo manual >"$dir/.wikistow-updates"
+  echo "It updates only when you run wikistow update, or this again."
 else
   : >"$dir/.wikistow-updates"
   echo "It updates itself about once a day. To stop that, see wikistow update --help."

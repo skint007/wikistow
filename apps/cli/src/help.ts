@@ -967,10 +967,13 @@ it once, and only then puts it in place of this one, all at once, so a copy
 that's running, such as an MCP server, carries on with the version it
 started with.
 
-To stop the daily updates, set ${OFF} to anything where your
-agents run, or delete that file: install.sh and install.ps1 leave it out
-when ${OFF} is set while they run. This command still updates
-on request. The daily updates never run in CI (when CI is set).
+To stop the daily updates, set ${OFF} (to anything, even
+nothing) where your agents run, or write the word manual in that file, as
+install.sh and install.ps1 do when ${OFF} is set while they
+run. This command still updates on request. Deleting the file stops both.
+The daily updates never run in CI (when CI is set). A binary you put in
+place of the scripts' copy, such as your own build, counts as theirs while
+the file is there.
 
 With --json: {"updated":true,"from":"...","to":"..."}, or
 {"updated":false,"version":"...","newest":"..."}, newest being null if GitHub

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -20,6 +21,8 @@ import {
   due,
   MARKER,
   scriptInstall,
+  manual,
+  replace,
   selfUpdate,
   type UpdateDeps,
 } from '../src/update.ts';
@@ -180,7 +183,8 @@ describe('selfUpdate', () => {
       'https://github.com/skint007/wikistow/releases/download/v0.37.0/SHA256SUMS',
       `https://github.com/skint007/wikistow/releases/download/v0.37.0/${NAME}`,
     ]);
-    expect(d.ran).toEqual([join(dir, '.wikistow.new')]);
+    expect(d.ran).toHaveLength(1);
+    expect(d.ran[0]).toMatch(/\/\.wikistow-[0-9a-f]{16}\.new$/);
     expect(leftovers(dir)).toEqual([]);
   });
 
@@ -313,7 +317,7 @@ describe('selfUpdate', () => {
     expect(existsSync(lock)).toBe(false);
   });
 
-  it('on Windows, moves the running copy aside and removes it, or the next update does', async () => {
+  it('on Windows, removes the copies an earlier update kept aside', async () => {
     const { dir, binary } = await installed({ name: 'wikistow.exe' });
     const name = 'wikistow-windows-x64.exe';
     const { fetch } = github([{ tag_name: 'v0.37.0' }], {
@@ -325,9 +329,47 @@ describe('selfUpdate', () => {
     writeFileSync(aside, 'older binary');
     const d = deps(binary, fetch, { platform: 'win32' });
     expect((await selfUpdate(d)).updated).toBe(true);
-    expect(d.ran).toEqual([join(dir, '.wikistow.new.exe')]);
+    expect(d.ran[0]).toMatch(/\/\.wikistow-[0-9a-f]{16}\.new\.exe$/);
     expect(readFileSync(binary, 'utf8')).toBe('new binary');
     expect(leftovers(dir)).toEqual([]);
+  });
+  it('leaves an install made while it downloaded', async () => {
+    const { dir, binary } = await installed();
+    const { fetch } = github([{ tag_name: 'v0.37.0' }]);
+    const d = deps(binary, fetch, {
+      // install.sh puts another release in place meanwhile.
+      versionOf: async () => {
+        writeFileSync(join(dir, '.other'), 'installed meanwhile', { mode: 0o755 });
+        renameSync(join(dir, '.other'), binary);
+        return 'wikistow 0.37.0';
+      },
+    });
+    await expect(selfUpdate(d)).rejects.toMatchObject({
+      message: 'This copy was replaced or moved while the update downloaded',
+    });
+    expect(readFileSync(binary, 'utf8')).toBe('installed meanwhile');
+    expect(leftovers(dir)).toEqual([]);
+  });
+
+  it('removes a new binary an update that died left, but not one being written', async () => {
+    const { dir, binary } = await installed();
+    const { fetch } = github([{ tag_name: 'v0.36.0' }]);
+    const old = join(dir, '.wikistow-00000000000000aa.new');
+    const fresh = join(dir, '.wikistow-00000000000000bb.new');
+    writeFileSync(old, 'x');
+    writeFileSync(fresh, 'y');
+    const then = new Date(Date.now() - 20 * 60_000);
+    utimesSync(old, then, then);
+    await selfUpdate(deps(binary, fetch));
+    expect(leftovers(dir)).toEqual(['.wikistow-00000000000000bb.new']);
+  });
+
+  it('updates on request when the marker says manual', async () => {
+    const { dir, binary } = await installed();
+    writeFileSync(join(dir, MARKER), 'manual\n');
+    expect(manual(join(dir, MARKER))).toBe(true);
+    const { fetch } = github([{ tag_name: 'v0.37.0' }]);
+    expect((await selfUpdate(deps(binary, fetch))).updated).toBe(true);
   });
 });
 
@@ -357,5 +399,52 @@ describe('update', () => {
     const status = await run(['update', '--json'], io, { updates: () => deps(binary, fetch) });
     expect(status).toBe(EXIT.usage);
     expect(JSON.parse(written.stdout).error.code).toBe('usage');
+  });
+});
+
+describe('replace', () => {
+  const busy = () => Object.assign(new Error('EPERM'), { code: 'EPERM' });
+
+  it('on Windows, moves a running copy aside when it can’t be replaced', async () => {
+    const { dir, binary } = await installed({ name: 'wikistow.exe' });
+    const next = join(dir, '.wikistow-0000000000000001.new.exe');
+    writeFileSync(next, 'new binary');
+    // Windows refuses to rename over a running program, and to delete it.
+    let refused = false;
+    const rename = (from: string, to: string) => {
+      if (to === binary && from === next && !refused) {
+        refused = true;
+        throw busy();
+      }
+      renameSync(from, to);
+    };
+    replace(next, binary, true, rename);
+    expect(readFileSync(binary, 'utf8')).toBe('new binary');
+    expect(refused).toBe(true);
+  });
+
+  it('puts the running copy back when the new one can’t be moved in', async () => {
+    const { dir, binary } = await installed({ name: 'wikistow.exe' });
+    const next = join(dir, '.wikistow-0000000000000001.new.exe');
+    writeFileSync(next, 'new binary');
+    const rename = (from: string, to: string) => {
+      if (from === next) throw busy();
+      renameSync(from, to);
+    };
+    expect(() => replace(next, binary, true, rename)).toThrow('EPERM');
+    expect(readFileSync(binary, 'utf8')).toBe('old binary');
+    expect(readdirSync(dir).filter((name) => name.endsWith('.old.exe'))).toEqual([]);
+  });
+
+  it('elsewhere, fails rather than moving anything aside', async () => {
+    const { dir, binary } = await installed();
+    const next = join(dir, '.wikistow-0000000000000001.new');
+    writeFileSync(next, 'new binary');
+    expect(() =>
+      replace(next, binary, false, () => {
+        throw busy();
+      }),
+    ).toThrow('EPERM');
+    expect(readFileSync(binary, 'utf8')).toBe('old binary');
   });
 });

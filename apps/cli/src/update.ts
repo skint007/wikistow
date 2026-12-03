@@ -19,6 +19,7 @@ import {
   lstatSync,
   openSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -30,9 +31,12 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { CliError } from './exit.ts';
 
-/** Beside a binary an install script put in place, which turns these updates on. */
+/**
+ * Beside a binary an install script put in place, which lets it update
+ * itself. Holding the word `manual`, it updates only when `update` is run.
+ */
 export const MARKER = '.wikistow-updates';
-/** Set to anything, it stops the updates a command starts. `update` still runs. */
+/** Set, even empty, it stops the updates a command starts. `update` still runs. */
 export const OFF = 'WIKISTOW_NO_AUTO_UPDATE';
 
 const RELEASES = 'https://api.github.com/repos/skint007/wikistow/releases?per_page=30';
@@ -48,6 +52,12 @@ const LIST_MS = 15_000;
 const BINARY_MS = 10 * 60_000;
 /** Where Windows keeps a replaced copy that may still be running, until it can go. */
 const ASIDE = /^\.wikistow-[0-9a-f]{16}\.old\.exe$/;
+/**
+ * Where an update writes the new binary before it runs it, a name of its
+ * own, so neither another update nor install.sh's `.wikistow.new` can
+ * change it between the check and the rename.
+ */
+const STAGED = /^\.wikistow-[0-9a-f]{16}\.new(\.exe)?$/;
 
 const Releases = z.array(
   z.object({
@@ -115,6 +125,11 @@ function owns(execPath: string, uid: number | null): boolean {
   return uid === null || statSync(execPath).uid === uid;
 }
 
+/** Whether the marker says to update only when asked. */
+export function manual(marker: string): boolean {
+  return readFileSync(marker, 'utf8').trim() === 'manual';
+}
+
 /** Whether the last update a command started was a day ago, or the clock went back past it. */
 export function due(marker: string, now: Date): boolean {
   return Math.abs(now.getTime() - statSync(marker).mtimeMs) >= CHECK_MS;
@@ -143,16 +158,29 @@ function lock(dir: string, now: Date): (() => void) | null {
   return null;
 }
 
-/** Remove the copies Windows kept aside because they were running; any still running stays. */
-function removeAside(dir: string) {
+/**
+ * Remove the copies Windows kept aside because they were running, and new
+ * binaries an update that stopped left. Any still running stays, and so
+ * does a new one written in the last minutes.
+ */
+function removeLeftovers(dir: string, now: Date) {
   for (const name of readdirSync(dir)) {
-    if (!ASIDE.test(name)) continue;
+    const staged = STAGED.test(name);
+    if (!staged && !ASIDE.test(name)) continue;
+    const file = join(dir, name);
     try {
-      rmSync(join(dir, name));
+      if (staged && Math.abs(now.getTime() - statSync(file).mtimeMs) < LOCK_STALE_MS) continue;
+      rmSync(file);
     } catch {
       // Still running: the next update removes it.
     }
   }
+}
+
+/** What tells one file at a path from another put there since. */
+function identity(path: string): string {
+  const { dev, ino, size, mtimeMs } = statSync(path);
+  return `${dev}:${ino}:${size}:${mtimeMs}`;
 }
 
 async function download(
@@ -239,19 +267,27 @@ export function checksumOf(sums: string, name: string): string | null {
 /**
  * Put `next` where `binary` is. A rename over it replaces it at once, even
  * running. Windows won't replace a running program, but lets it be renamed,
- * so the running copy moves aside first and goes once it has stopped.
+ * so there the running copy moves aside first and goes once it has stopped.
  */
-function replace(next: string, binary: string, windows: boolean) {
-  if (!windows) {
-    renameSync(next, binary);
+export function replace(
+  next: string,
+  binary: string,
+  windows: boolean,
+  rename: (from: string, to: string) => void = renameSync,
+) {
+  try {
+    rename(next, binary);
     return;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!windows || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error;
   }
   const aside = join(dirname(binary), `.wikistow-${randomBytes(8).toString('hex')}.old.exe`);
-  renameSync(binary, aside);
+  rename(binary, aside);
   try {
-    renameSync(next, binary);
+    rename(next, binary);
   } catch (error) {
-    renameSync(aside, binary);
+    rename(aside, binary);
     throw error;
   }
   try {
@@ -280,9 +316,14 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
     throw new CliError('usage', `There is no release binary for ${deps.platform} ${deps.arch}`);
   const unlock = lock(install.dir, deps.now());
   if (!unlock) throw new CliError('busy', 'Another update of this copy is running');
-  const next = join(install.dir, windows ? '.wikistow.new.exe' : '.wikistow.new');
+  const next = join(
+    install.dir,
+    `.wikistow-${randomBytes(8).toString('hex')}.new${windows ? '.exe' : ''}`,
+  );
   try {
-    removeAside(install.dir);
+    removeLeftovers(install.dir, deps.now());
+    // An install while this downloads puts another file here, which stays.
+    const started = identity(deps.execPath);
     const version = await newest(deps);
     if (!version || !newer(version, deps.installed)) {
       return { updated: false, version: deps.installed, newest: version };
@@ -300,7 +341,6 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
         `${name} from ${version} doesn't match its checksum in SHA256SUMS`,
       );
     }
-    rmSync(next, { force: true });
     writeFileSync(next, binary, { mode: 0o755, flag: 'wx' });
     let said: string;
     try {
@@ -310,6 +350,9 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
     }
     if (said !== `wikistow ${version}`) {
       throw new CliError('failed', `The ${version} binary says it is ${said || 'nothing'}`);
+    }
+    if (identity(deps.execPath) !== started || !scriptInstall(deps.execPath, deps.platform)) {
+      throw new CliError('failed', 'This copy was replaced or moved while the update downloaded');
     }
     replace(next, deps.execPath, windows);
     return { updated: true, from: deps.installed, to: version };
@@ -354,11 +397,11 @@ export function updateLater(
   now = new Date(),
 ): void {
   try {
-    if (env[OFF] || env.CI || QUIET.has(argv[0])) return;
+    if (env[OFF] !== undefined || env.CI !== undefined || QUIET.has(argv[0])) return;
     const execPath = process.execPath;
     const install = scriptInstall(execPath, process.platform);
     if (!install || !owns(execPath, process.getuid?.() ?? null)) return;
-    if (!due(install.marker, now)) return;
+    if (!due(install.marker, now) || manual(install.marker)) return;
     // Marked first, so the commands an agent runs together start only one.
     utimesSync(install.marker, now, now);
     const child = spawn(execPath, ['update'], {
