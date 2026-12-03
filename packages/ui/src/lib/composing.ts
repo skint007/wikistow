@@ -6,3 +6,11 @@ import type { KeyboardEvent } from 'react';
  */
 export const composing = (event: KeyboardEvent<HTMLElement>) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
+
+/**
+ * Whether a key is an Enter for the field, not the one that ends an IME's
+ * composition (Japanese, Chinese, Korean input), which is the IME's.
+ * `Input` and `Textarea` take `onEnter` instead; this is for other fields.
+ */
+export const isEnter = (event: KeyboardEvent<HTMLElement>) =>
+  event.key === 'Enter' && !composing(event);

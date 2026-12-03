@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { notCredential } from '@/components/ui/input';
-import { composing } from '@/lib/composing';
+import { composing, isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
 import { settingElement } from './rows';
 import { searchSettings, type SettingsResult } from './search-model';
@@ -247,7 +247,7 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
               if (results.length === 0) return;
               event.preventDefault();
               step(event.key === 'ArrowDown' ? 1 : -1);
-            } else if (event.key === 'Enter') {
+            } else if (isEnter(event)) {
               const result = results[active];
               if (!result) return;
               event.preventDefault();

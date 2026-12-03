@@ -1,6 +1,6 @@
 import type { AiMessage } from '@wikistow/client';
 import { Link, useLocation } from '@tanstack/react-router';
-import { Copy, Puzzle, Square } from 'lucide-react';
+import { Copy, Puzzle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -15,8 +15,8 @@ import {
 import { cn } from '@/lib/utils';
 import { chatStore, useChatStore } from '../ai/chat';
 import { useWide } from '../ai/chat-column';
-import { toolActivity, toolResults } from '../ai/chat-model';
-import { Working } from '../ai/working';
+import { toolResults } from '../ai/chat-model';
+import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { errorMessage } from '../errors';
 import { useClient } from '../vault/store';
 import { openWorkshop } from './drafts';
@@ -253,15 +253,7 @@ function Reply({
       {message.text.trim() && <p className="text-sm whitespace-pre-wrap">{message.text}</p>}
       {message.toolCalls.map((call) => {
         const result = results.get(call.id);
-        return (
-          <p key={call.id} className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
-            <span aria-hidden>{result ? (result.isError ? '✕' : '✓') : '…'}</span>
-            <span className={cn(result?.isError && 'text-destructive')}>
-              {toolActivity(call.name, call.input)}
-              {result?.isError && `: ${result.output}`}
-            </span>
-          </p>
-        );
+        return <ToolCallLine key={call.id} call={call} result={result} />;
       })}
     </div>
   );
@@ -298,60 +290,37 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
     }
   };
   return (
-    <form
-      className="grid gap-2 border-t p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
-      {page && (
-        <button
-          type="button"
-          disabled={copied === page.pageId}
-          onClick={() => void copy()}
-          className={cn(
-            'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
-            copied === page.pageId
-              ? 'border-primary bg-primary/10 font-bold text-primary'
-              : 'text-muted-foreground hover:bg-accent active:tint-strong',
-          )}
-        >
-          <Copy className="size-3.5 shrink-0" strokeWidth={1.75} />
-          <span className="truncate">
-            {copied === page.pageId ? 'Copied' : 'Copy'} “<Name>{page.title}</Name>” into the
-            preview
-          </span>
-        </button>
-      )}
-      <ErrorLine error={error} className="text-xs" />
-      <Working working={running} />
-      <div className="flex items-end gap-2">
-        {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}
-        <textarea
-          aria-label="Message"
-          value={text}
-          rows={2}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void send();
-            }
-          }}
-          placeholder="Describe the plugin, or what to change"
-          className="max-h-40 min-h-10 flex-1 resize-none rounded-control border border-input bg-background px-3 py-2 text-base outline-ring focus-visible:outline-2 md:text-sm"
-        />
-        {running ? (
-          <Button type="button" variant="secondary" onClick={() => chat.stop()}>
-            <Square strokeWidth={1.75} /> Stop
-          </Button>
-        ) : (
-          <Button type="submit" disabled={!text.trim()}>
-            Send
-          </Button>
-        )}
-      </div>
-    </form>
+    <ChatComposer
+      text={text}
+      onText={setText}
+      placeholder="Describe the plugin, or what to change"
+      offer={
+        page && (
+          <button
+            type="button"
+            disabled={copied === page.pageId}
+            onClick={() => void copy()}
+            className={cn(
+              'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
+              copied === page.pageId
+                ? 'border-primary bg-primary/10 font-bold text-primary'
+                : 'text-muted-foreground hover:bg-accent active:tint-strong',
+            )}
+          >
+            <Copy className="size-3.5 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">
+              {copied === page.pageId ? 'Copied' : 'Copy'} “<Name>{page.title}</Name>” into the
+              preview
+            </span>
+          </button>
+        )
+      }
+      error={error}
+      working={running}
+      running={running}
+      canSend={text.trim() !== ''}
+      onSend={() => void send()}
+      onStop={() => chat.stop()}
+    />
   );
 }

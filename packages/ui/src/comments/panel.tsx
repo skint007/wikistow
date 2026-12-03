@@ -63,6 +63,7 @@ import {
   usePassagesStore,
   type CommentsPage,
 } from './store';
+import { Textarea } from '@/components/ui/textarea';
 
 type Thread = commentOperations.ShownThread;
 type Comment = commentOperations.ShownComment;
@@ -780,7 +781,7 @@ function CommentBox({
       }}
     >
       {quote}
-      <textarea
+      <Textarea
         ref={box}
         aria-label={label}
         placeholder={label}
@@ -796,11 +797,11 @@ function CommentBox({
             event.preventDefault();
             onCancel();
           }
-          const mod = isApple() ? event.metaKey : event.ctrlKey;
-          if (event.key === 'Enter' && mod && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            void submit();
-          }
+        }}
+        onEnter={(event) => {
+          if (!(isApple() ? event.metaKey : event.ctrlKey)) return;
+          event.preventDefault();
+          void submit();
         }}
         className="max-h-60 min-h-9 w-full resize-y rounded-control border border-input bg-background px-3 py-2 text-base outline-ring focus-visible:outline-2 md:text-sm"
       />

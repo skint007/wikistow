@@ -40,11 +40,13 @@ export default function IconGrid({
         autoFocus
         value={query}
         onChange={(event) => setQuery(event.target.value)}
+        onEnter={(event) => {
+          if (!first) return;
+          event.preventDefault();
+          onPick(first.name);
+        }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && first) {
-            event.preventDefault();
-            onPick(first.name);
-          } else if (event.key === 'ArrowDown') {
+          if (event.key === 'ArrowDown') {
             event.preventDefault();
             firstInGrid(grid)?.focus();
           }

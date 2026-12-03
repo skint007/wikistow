@@ -124,7 +124,7 @@ export function Combobox({
   /** Whether `option` is listed for `query`, typed text trimmed and lowercased, never empty. */
   match?: (option: ComboboxOption, query: string) => boolean;
   field?: Omit<
-    ComponentProps<'input'>,
+    ComponentProps<typeof Input>,
     'id' | 'value' | 'onChange' | 'onFocus' | 'placeholder' | 'role'
   >;
 }) {
@@ -258,12 +258,6 @@ export function Combobox({
               if (!open) return setOpen(true);
               const step = event.key === 'ArrowDown' ? 1 : -1;
               setActive((at) => Math.min(Math.max(at + step, 0), shown.length - 1));
-            } else if (event.key === 'Enter' && listed) {
-              const option = shown[active];
-              if (option) {
-                event.preventDefault();
-                pick(option);
-              }
             } else if (event.key === 'Escape' && open && options) {
               event.preventDefault();
               setOpen(false);
@@ -271,6 +265,13 @@ export function Combobox({
               setActive(-1);
             }
             if (!event.defaultPrevented) field?.onKeyDown?.(event);
+          }}
+          // The option the arrows reached, else the field's own Enter.
+          onEnter={(event) => {
+            const option = listed ? shown[active] : undefined;
+            if (!option) return field?.onEnter?.(event);
+            event.preventDefault();
+            pick(option);
           }}
         />
         {drawn && (

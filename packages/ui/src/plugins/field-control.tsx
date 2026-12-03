@@ -169,9 +169,7 @@ export function FieldControl({
         onChange(next === '' ? '' : `${next}${kept}`);
       }}
       onBlur={() => onCommit(text)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') onCommit(text);
-      }}
+      onEnter={() => onCommit(text)}
       className={cn(
         'bg-background text-foreground',
         inline
