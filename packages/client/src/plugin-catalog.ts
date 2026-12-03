@@ -433,6 +433,69 @@ export class CatalogFilesError extends Error {
   }
 }
 
+/**
+ * How catalog downloads fetch: one request, redirects not followed, so
+ * `downloadCapped` can hold each hop to https. Tests pass their own.
+ */
+export type CatalogFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/** The platform's fetch, one request at a time: a redirect comes back as itself. */
+export const fetchOnce: CatalogFetch = (url, init) =>
+  globalThis.fetch(url, { ...init, redirect: 'manual' });
+
+/** The most redirects a download follows: GitHub sends release files from another host. */
+export const MAX_REDIRECTS = 5;
+
+/**
+ * The bytes at `url`, at most `max`, within `ms`, every hop https and at
+ * most `MAX_REDIRECTS` of them, or a `CatalogFilesError` saying why not.
+ * Servers following the catalog and the CLI checking it download alike.
+ */
+export async function downloadCapped(
+  fetch: CatalogFetch,
+  url: string,
+  { max, ms }: { max: number; ms: number },
+): Promise<Uint8Array> {
+  // Whole milliseconds, at least one, as AbortSignal.timeout takes them.
+  const signal = AbortSignal.timeout(Math.max(1, Math.floor(ms)));
+  let at = url;
+  let response: Response;
+  for (let hops = 0; ; hops += 1) {
+    if (new URL(at).protocol !== 'https:') {
+      throw new CatalogFilesError('It isn’t at an https address.');
+    }
+    response = await fetch(at, { signal, redirect: 'manual' });
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status > 399 || location === null) break;
+    await response.body?.cancel();
+    if (hops >= MAX_REDIRECTS) throw new CatalogFilesError('It redirects too many times.');
+    at = new URL(location, at).href;
+  }
+  if (!response.ok || !response.body) {
+    throw new CatalogFilesError(`Downloading it answered ${response.status}.`);
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      throw new CatalogFilesError(`It is over ${max} bytes.`);
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return all;
+}
+
 const OVER_SIZE = `It holds over ${MAX_VERSION_BYTES / (1024 * 1024)} MB.`;
 const OVER_COUNT = `It holds over ${MAX_VERSION_FILES} files.`;
 const BAD_PATH = (path: string) => `${path} isn’t a path a library plugin can have.`;

@@ -11,11 +11,14 @@ import {
   CatalogFilesError,
   CatalogVersionNumber,
   checkCatalogFiles,
+  downloadCapped,
+  fetchOnce,
   makeAuthorKey,
   MAX_BUNDLE_BYTES,
   readCatalogBundle,
   signCatalogVersion,
   type AddedVersion,
+  type CatalogFetch,
 } from '@wikistow/client/plugin-catalog';
 import { pluginHash } from '@wikistow/plugin-sdk/files';
 import { PluginFile, PluginId } from '@wikistow/plugin-sdk/manifest';
@@ -490,42 +493,15 @@ function builtAt(dir: string, what: string) {
   return { catalog: built.catalog, sources: built.sources };
 }
 
-/** Plain https downloads, redirects followed: GitHub sends release files from another host. */
-export type FilesFetch = (url: string, init: RequestInit) => Promise<Response>;
-const fetchFiles: FilesFetch = (url, init) =>
-  globalThis.fetch(url, { ...init, redirect: 'follow' });
+/**
+ * How `--download` fetches: one request, redirects not followed, so each hop
+ * is held to https as servers hold it (`downloadCapped`). Tests pass their own.
+ */
+export type FilesFetch = CatalogFetch;
 
 /** How long one version's download may take, and all of them together. */
 const DOWNLOAD_MS = 60_000;
 const DOWNLOADS_MS = 10 * 60_000;
-
-/** A version's bundle, at most `MAX_BUNDLE_BYTES`, or why it couldn't be had. */
-async function download(fetch: FilesFetch, url: string, ms: number): Promise<Uint8Array> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(ms) });
-  if (!response.ok || !response.body) {
-    throw new CatalogFilesError(`Downloading it answered ${response.status}.`);
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = response.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > MAX_BUNDLE_BYTES) {
-      await reader.cancel();
-      throw new CatalogFilesError(`It is over ${MAX_BUNDLE_BYTES} bytes.`);
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.length;
-  }
-  return all;
-}
 
 /**
  * `plugin catalog DIR [--base DIR] [--download] [--out FILE]`: for the
@@ -541,7 +517,7 @@ export async function pluginCatalog(
   io: Io,
   out: Printer,
   args: { dir: string; base: string | null; download: boolean; outFile: string | null },
-  fetch: FilesFetch = fetchFiles,
+  fetch: FilesFetch = fetchOnce,
 ) {
   if (args.download && args.base === null) {
     throw new CliError('usage', '--download checks what a change adds, so it goes with --base');
@@ -563,7 +539,10 @@ export async function pluginCatalog(
       if (left <= 0) problem = 'Not checked: the 10 minutes for downloads ran out.';
       else {
         try {
-          const bytes = await download(fetch, version.url, Math.min(DOWNLOAD_MS, left));
+          const bytes = await downloadCapped(fetch, version.url, {
+            max: MAX_BUNDLE_BYTES,
+            ms: Math.min(DOWNLOAD_MS, left),
+          });
           await checkCatalogFiles(readCatalogBundle(bytes), version);
         } catch (error) {
           problem =
