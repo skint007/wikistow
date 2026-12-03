@@ -18,14 +18,15 @@
 //
 // It needs `gh` signed in with the `project` scope (`gh auth refresh -s project`).
 // Every run looks up the board's IDs by name, so nothing here or in the docs
-// names an ID.
+// names an ID. Other scripts import its release helpers (scripts/flaky.ts);
+// the commands below run only when this file is the one node started.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const OWNER = 'skint007';
 const NUMBER = 2;
-const REPO = 'skint007/wikistow';
+export const REPO = 'skint007/wikistow';
 
 type Color = 'GRAY' | 'BLUE' | 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED' | 'PINK' | 'PURPLE';
 type OptionSpec = { name: string; color: Color; description: string };
@@ -117,7 +118,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 
 // --- GitHub -----------------------------------------------------------------
 
-function gh(args: string[], input?: string): string {
+export function gh(args: string[], input?: string): string {
   return execFileSync('gh', args, {
     cwd: root,
     encoding: 'utf8',
@@ -654,7 +655,7 @@ const highest = (list: Tag[]) =>
   list.map((t) => t.version).sort((a, b) => compare(b, a))[0] as Version | undefined;
 
 /** The version a new issue ships in by default: the minor after the newest tag, beta or not. */
-function nextRelease(): string {
+export function nextRelease(): string {
   const top = highest(tags());
   if (!top) fail(['No v* tags on GitHub: give --release or --later.']);
   return `${top[0]}.${top[1] + 1}.0`;
@@ -685,7 +686,7 @@ function releaseName(text: string | undefined): string | undefined {
 }
 
 /** The open milestone for a release, created when there is none; a shipped release is refused. */
-function openRelease(text: string): string {
+export function openRelease(text: string): string {
   const title = releaseName(text);
   if (!title) fail([`A release is a version, such as 0.33.0, or later; not “${text}”.`]);
   const found = milestones().find((m) => same(m.title, title));
@@ -1036,100 +1037,104 @@ function fail(lines: string[]): never {
 
 // --- main -------------------------------------------------------------------
 
-// `list --waiting` is a switch; `ask --waiting decide` takes a value.
-const listing = process.argv[2] === 'list';
-const { values: flags, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    'body-file': { type: 'string' },
-    area: { type: 'string', multiple: true },
-    low: { type: 'boolean' },
-    'no-area': { type: 'boolean' },
-    waiting: { type: listing ? 'boolean' : 'string' },
-    next: { type: 'string' },
-    clear: { type: 'boolean' },
-    why: { type: 'string' },
-    'duplicate-of': { type: 'string' },
-    release: { type: 'string' },
-    later: { type: 'boolean' },
-  },
-});
-const [command, ...rest] = positionals;
+if (import.meta.main) {
+  // `list --waiting` is a switch; `ask --waiting decide` takes a value.
+  const listing = process.argv[2] === 'list';
+  const { values: flags, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      'body-file': { type: 'string' },
+      area: { type: 'string', multiple: true },
+      low: { type: 'boolean' },
+      'no-area': { type: 'boolean' },
+      waiting: { type: listing ? 'boolean' : 'string' },
+      next: { type: 'string' },
+      clear: { type: 'boolean' },
+      why: { type: 'string' },
+      'duplicate-of': { type: 'string' },
+      release: { type: 'string' },
+      later: { type: 'boolean' },
+    },
+  });
+  const [command, ...rest] = positionals;
 
-switch (command) {
-  case 'setup':
-    setup();
-    break;
-  case 'add': {
-    const areas = flags.area ?? [];
-    if (!areas.length && !flags['no-area'])
-      fail(['Give an --area, or --no-area and say why in your reply.']);
-    fileIssue(
-      rest.join(' '),
-      flags['body-file'],
-      [...areaLabels(areas), ...(flags.low ? ['low'] : [])],
-      chosenRelease(flags.release, flags.later),
-    );
-    break;
-  }
-  case 'ask': {
-    const name = waiting(flags.waiting);
-    if (!flags.next) fail(['--next is required: one plain sentence saying what to do, and where.']);
-    const number = fileIssue(
-      rest.join(' '),
-      flags['body-file'],
-      ['question', ...areaLabels(flags.area ?? [])],
-      chosenRelease(flags.release, flags.later),
-    );
-    const item = itemId(number);
-    setField(item, 'Waiting', name);
-    setField(item, 'Next step', flags.next);
-    break;
-  }
-  case 'start':
-    setField(itemId(issueNumber(rest[0])), 'Status', 'In Progress');
-    break;
-  case 'wait': {
-    const item = itemId(issueNumber(rest[0]));
-    if (flags.clear) {
-      setField(item, 'Waiting', '');
-      setField(item, 'Next step', '');
+  switch (command) {
+    case 'setup':
+      setup();
+      break;
+    case 'add': {
+      const areas = flags.area ?? [];
+      if (!areas.length && !flags['no-area'])
+        fail(['Give an --area, or --no-area and say why in your reply.']);
+      fileIssue(
+        rest.join(' '),
+        flags['body-file'],
+        [...areaLabels(areas), ...(flags.low ? ['low'] : [])],
+        chosenRelease(flags.release, flags.later),
+      );
       break;
     }
-    const name = waiting(rest[1]);
-    if (!flags.next) fail(['--next is required: one plain sentence saying what to do, and where.']);
-    setField(item, 'Waiting', name);
-    setField(item, 'Next step', flags.next);
-    break;
-  }
-  case 'drop':
-    await drop(issueNumber(rest[0]), flags.why, flags['duplicate-of']);
-    break;
-  case 'set': {
-    const item = itemId(issueNumber(rest[0]));
-    for (const pair of rest.slice(1)) {
-      const eq = pair.indexOf('=');
-      if (eq < 0) fail([`Expected Field=Value, not “${pair}”.`]);
-      const name = pair.slice(0, eq);
-      if (same(name, 'Priority')) fail(['Priority is Scott’s to set.']);
-      setField(item, field(name).name, pair.slice(eq + 1));
+    case 'ask': {
+      const name = waiting(flags.waiting);
+      if (!flags.next)
+        fail(['--next is required: one plain sentence saying what to do, and where.']);
+      const number = fileIssue(
+        rest.join(' '),
+        flags['body-file'],
+        ['question', ...areaLabels(flags.area ?? [])],
+        chosenRelease(flags.release, flags.later),
+      );
+      const item = itemId(number);
+      setField(item, 'Waiting', name);
+      setField(item, 'Next step', flags.next);
+      break;
     }
-    break;
+    case 'start':
+      setField(itemId(issueNumber(rest[0])), 'Status', 'In Progress');
+      break;
+    case 'wait': {
+      const item = itemId(issueNumber(rest[0]));
+      if (flags.clear) {
+        setField(item, 'Waiting', '');
+        setField(item, 'Next step', '');
+        break;
+      }
+      const name = waiting(rest[1]);
+      if (!flags.next)
+        fail(['--next is required: one plain sentence saying what to do, and where.']);
+      setField(item, 'Waiting', name);
+      setField(item, 'Next step', flags.next);
+      break;
+    }
+    case 'drop':
+      await drop(issueNumber(rest[0]), flags.why, flags['duplicate-of']);
+      break;
+    case 'set': {
+      const item = itemId(issueNumber(rest[0]));
+      for (const pair of rest.slice(1)) {
+        const eq = pair.indexOf('=');
+        if (eq < 0) fail([`Expected Field=Value, not “${pair}”.`]);
+        const name = pair.slice(0, eq);
+        if (same(name, 'Priority')) fail(['Priority is Scott’s to set.']);
+        setField(item, field(name).name, pair.slice(eq + 1));
+      }
+      break;
+    }
+    case 'plan':
+      plan(issueNumber(rest[0]), rest[1]);
+      break;
+    case 'ship':
+      ship(rest[0]);
+      break;
+    case 'list':
+      list(flags.waiting === true, flags.area?.[0], flags.later ? LATER : flags.release);
+      break;
+    case 'check':
+      await check();
+      break;
+    default:
+      fail([
+        'Usage: node scripts/board.ts setup|add|ask|start|wait|drop|set|plan|ship|list|check (see the top of scripts/board.ts)',
+      ]);
   }
-  case 'plan':
-    plan(issueNumber(rest[0]), rest[1]);
-    break;
-  case 'ship':
-    ship(rest[0]);
-    break;
-  case 'list':
-    list(flags.waiting === true, flags.area?.[0], flags.later ? LATER : flags.release);
-    break;
-  case 'check':
-    await check();
-    break;
-  default:
-    fail([
-      'Usage: node scripts/board.ts setup|add|ask|start|wait|drop|set|plan|ship|list|check (see the top of scripts/board.ts)',
-    ]);
 }

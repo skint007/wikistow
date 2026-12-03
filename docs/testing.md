@@ -1,0 +1,90 @@
+# Testing WikiStow
+
+How WikiStow decides where a test goes, and what happens when a test is flaky. Scott chose these rules on 2026-12-03 (#842), from what companies that publish about it do and from the studies cited below.
+
+- **Where tests go:** [Test levels](#test-levels) · [Lowest level first](#lowest-level-first) · [Isolation](#isolation) · [Agent-written tests](#agent-written-tests)
+- **Flakes:** [Flaky tests](#flaky-tests) · [Quarantine](#quarantine) · [Fixing a flaky test](#fixing-a-flaky-test) · [Burn-in](#burn-in)
+- **Each release:** [Prune and measure](#prune-and-measure)
+
+## Test levels
+
+| Level | Where | Run it |
+| --- | --- | --- |
+| Unit | `apps/*/test`, `packages/*/test`, `scripts/test` | `vp test --project unit` |
+| Client | `packages/client/test` | `vp test --project client` |
+| Integration (real Postgres) | `*.integration.test.ts` | `vp test --project integration` |
+| Browser components | `packages/ui/test/*.browser.test.tsx`, the protocol vectors | `vp test --project ui-browser --project client-browser` |
+| End to end | `apps/web/e2e`, `apps/desktop/e2e`, `apps/clipper/e2e` | `playwright test` in the app (build first) |
+
+The README's [Check, test, and build](../README.md#check-test-and-build) says what each level needs: the database, Chromium, a build first. `E2E_PORT` moves the e2e servers off their ports (`apps/web/playwright.config.ts`).
+
+## Lowest level first
+
+- **A new e2e test names the user journey only it can cover**: browser storage, the Content Security Policy, more than one device or person, or the real server. Say which in a comment above it. Everything else goes to a ui-browser, client or integration test.
+- **A bug found by an e2e test gets a lower-level test first**, one that fails before the fix. Then ask whether the e2e assertion still adds anything.
+
+End-to-end tests are the slowest and the flakiest level. At Google, 14% of large tests were flaky in a week against 0.5% of small ones, and flakiness tracked a test's size more than its tool ([Google, 2017](https://testing.googleblog.com/2017/04/where-do-our-flaky-tests-come-from.html)). "If a higher-level test spots an error and there's no lower-level test failing, you need to write a lower-level test" ([Vocke, 2018](https://martinfowler.com/articles/practical-test-pyramid.html)).
+
+## Isolation
+
+- **Tests make their own people**, with names no other spec uses: `uniqueEmail` in `apps/web/e2e/fixtures.ts`, and `grep -rn "<Name>" apps/web/e2e` before you push. One server serves a whole CI shard, and shards shift when files change.
+- **No test asserts an exact server-wide list**, such as every account or every shared plugin. Other specs in the shard add to it. Assert that yours is there.
+
+A test must pass run twice on one server: [burn-in](#burn-in) does exactly that.
+
+## Agent-written tests
+
+- **No unexplained skips, deletions or loosened assertions.** A diff that skips, deletes or weakens a test says why, in the PR. "Any indication that the genie was cheating, for example by disabling or deleting tests" is the warning sign ([Beck, 2025](https://newsletter.kentbeck.com/p/augmented-coding-beyond-the-vibes)).
+- **No tests for cases that can't happen.**
+- **A new test must fail without the change it covers.** Run it against the code before your change, or break the code on purpose, and see it fail.
+
+Meta keeps a generated test only if it passes five runs out of five and covers something no existing test does ([Alshahwan et al., 2024](https://arxiv.org/abs/2402.09171)).
+
+## Flaky tests
+
+A flaky test fails and then passes on the same code.
+
+- **CI retries once, and flaky is not green.** The Playwright configs set `retries: process.env.CI ? 1 : 0` and trace the retry (`trace: 'on-first-retry'`); a local run doesn't retry. A test that passes only on retry doesn't fail the run. CI's `flaky` job lists it in the run's summary. On `main`, the `flaky-issues` job files an issue for it, or comments on its open one (`scripts/flaky.ts`). The issue has the `flaky` and `area: tests` labels and the next release's milestone. A pull request's run only lists it.
+
+The retry's trace is in the job's `*-results` artifact: `npx playwright show-trace <trace.zip>`.
+
+Retries hide flakes unless something reports them. Shopify's Android team retries a failing test up to three times, and "we detect all the tests that pass after a retry and notify the developers" ([Shopify, 2019](https://shopify.engineering/unreasonable-effectiveness-test-retries-android-monorepo-case-study)). Flaky tests can point at real bugs: in one study, 24% of flaky-test fixes changed the code under test, and almost all of those fixed a bug ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf)).
+
+## Quarantine
+
+- **A test flaky twice within 14 days is quarantined**: `test.fixme` with a link to its issue. When a second flake lands within 14 days, the comment CI adds to the issue says so.
+
+  ```ts
+  // Quarantined: flaky, #123.
+  test.fixme('the page list scrolls', async ({ page }) => {
+  ```
+
+- **A test still quarantined when its release ships is deleted or moved to a lower level.** A quarantined test checks nothing. Uber's flaky-test tickets close when the test is fixed or deleted, and Shopify expects owners to "fix or remove" a test it disabled ([Uber, 2024](https://www.uber.com/blog/flaky-tests-overhaul/); [Shopify, 2020](https://shopify.engineering/spark-joy-by-running-fewer-tests)).
+
+The fix takes the `test.fixme` out again, and its PR closes the issue.
+
+## Fixing a flaky test
+
+- **No sleeps or longer timeouts as a fix.** A flake fix names its root cause in the PR. A new `waitForTimeout`, or a timeout override, needs a comment saying why no signal exists to wait for.
+
+Waiting on the wrong thing is the commonest cause: 45% of flaky tests in open-source projects, 78% of fixes at Microsoft, and 52% of flaky web UI tests ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf); [Lam et al., 2020](https://mir.cs.illinois.edu/winglam/publications/2020/LamETAL20FaTB.pdf); [Romano et al., 2021](https://arxiv.org/abs/2103.02669)). At Microsoft, some fixes that only raised a time value didn't change how often the test failed (Lam et al.). Wait for what the user would see instead: a web-first assertion (`await expect(locator).toBeVisible()`), `expect.poll`, a route the test holds, or the clock API for time. "Tests that wait for time are inherently flaky" ([Playwright](https://playwright.dev/docs/api/class-page#page-wait-for-timeout)).
+
+## Burn-in
+
+- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0`, on one server, each in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job does nothing.
+
+Run it yourself before you push (build first):
+
+```sh
+cd apps/web
+E2E_PORT=<port> ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 e2e/<name>.spec.ts
+```
+
+Most flaky tests are flaky from the day they're written: 78% in one study ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf)). Running a new test many times catches them before they join the suite; Shopify's mobile team gates new e2e tests the same way ([Shopify, 2026](https://shopify.engineering/mobile-e2e-testing)).
+
+## Prune and measure
+
+- **Prune at each stable release.** Look for e2e tests now covered at a lower level, and for helpers copied into specs instead of shared from `fixtures.ts`. Delete or move them. "Beware of the sunk cost fallacy and hit the delete key" ([Vocke, 2018](https://martinfowler.com/articles/practical-test-pyramid.html)).
+- **Measure.** The release's version PR notes each e2e shard's wall-clock time and the number of flakes CI recorded since the last release. Making flakiness visible alone cut Spotify's rate from 6% to 4% in two months ([Spotify, 2019](https://engineering.atspotify.com/2019/11/test-flakiness-methods-for-identifying-and-dealing-with-flaky-tests/)).
+
+[Releasing](releasing.md#cut-a-release) has both as steps of the version PR.
