@@ -54,10 +54,13 @@ export async function fetchLatest<T, K extends QueryKey>(
     try {
       return await queryClient.fetchQuery(options);
     } catch (error) {
+      // Cancelled silently, and still cached: a refetch replaced the load,
+      // running or done. Locking drops the query first; `cancelQueries` isn't silent.
       const replaced =
-        queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true })?.state
-          .fetchStatus === 'fetching';
-      if (!isCancelledError(error) || !replaced || tries >= 5) throw error;
+        isCancelledError(error) &&
+        (error as { silent?: boolean }).silent === true &&
+        queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true }) !== undefined;
+      if (!replaced || tries >= 5) throw error;
     }
   }
 }
