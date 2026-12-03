@@ -31,7 +31,7 @@ import {
 import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess } from '../data/queries';
 import { ACCESS_LABELS, accessOf } from '../sharing/model';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { PLAIN, useClient } from '../vault/store';
 import { EnrollCommand } from './enroll-command';
 import { Fingerprint } from './fingerprint';
@@ -656,11 +656,7 @@ function Approved({
             : 'The CLI collects its credential on its next check and finishes by itself.'}
         </DialogDescription>
       </DialogHeader>
-      {warning && (
-        <p role="alert" className="text-sm text-destructive">
-          {warning}
-        </p>
-      )}
+      <ErrorLine error={warning} />
       <DialogFooter>
         <Button autoFocus onClick={onClose}>
           Done

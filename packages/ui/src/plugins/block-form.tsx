@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { cn } from '@/lib/utils';
 import { propertyNamed, type BlockProperties } from './block-properties';
 import { boundSet, checkField, FieldControl, type Checked } from './field-control';
+import { ErrorLine } from '@/components/use-action';
 
 /*
  * A block a script fills in (#260): the host draws its fields from the
@@ -359,11 +360,7 @@ function BlockForm({
           </div>
         );
       })}
-      {results && 'error' in results && (
-        <p role="alert" className="basis-full text-sm text-destructive">
-          {results.error}
-        </p>
-      )}
+      <ErrorLine error={results && 'error' in results && results.error} className="basis-full" />
     </div>
   );
 }

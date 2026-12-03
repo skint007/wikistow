@@ -20,6 +20,7 @@ import { composing } from '@/lib/composing';
 import { PropertyRow, type RowFocus } from './property-rows';
 import { usePropertiesShown } from './properties-shown';
 import { PropertyKey, PropertyValueView, ROW, type LinkScope } from './property-value';
+import { ErrorLine } from '@/components/use-action';
 
 // A page's frontmatter as rows (ADR 0006), between its status pills and its
 // body: one row per property, its key in sentence case and its value as the
@@ -335,11 +336,7 @@ export function PropertiesEditor({
           }}
         />
       )}
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} className="text-xs" />
     </Collapsible>
   );
 }

@@ -30,7 +30,7 @@ import { meQuery } from '../api';
 import { contentChanged } from '../data/content-changed';
 import { pageQuery, revisionQuery } from '../data/queries';
 import { errorMessage } from '../errors';
-import { ErrorLine, useAction } from '../sharing/use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;

@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { installationQuery } from '../api';
 import { errorMessage } from '../errors';
 import { publicLinksQuery, revisionQuery, treeQuery } from '../data/queries';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { diagramPng } from './diagrams';
 import { publicLinkMessage } from './messages';

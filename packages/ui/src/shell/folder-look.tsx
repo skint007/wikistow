@@ -12,7 +12,6 @@ import {
   type NodeMetadata,
   type SpaceId,
 } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Picture, SymbolIcon, symbolWords } from '@/components/symbol-icon';
@@ -26,11 +25,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Name } from '@/components/name';
+import { ErrorLine } from '@/components/use-action';
 import { cn } from '@/lib/utils';
 import { pageWriter } from '../data/offline-changes';
 import { treeQuery } from '../data/queries';
-import { errorMessage } from '../errors';
 import { availability, SAVED_HERE, useAvailability } from './availability';
+import { CantChange, useTreeChange } from './tree-change';
 import { EmojiPopover } from '../page/cover/emoji-picker';
 import { folderIconQuery } from '../page/cover/space-images';
 import { useClient, vaultStore } from '../vault/store';
@@ -312,19 +312,25 @@ function LookForm({
   const imageWaits = picture.allowed ? null : picture.hint;
   // What the person picked, until they save; null shows the folder as it is.
   const [picked, setPicked] = useState<LookChoice | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const reloadTree = () =>
+    queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey });
+  const { busy, error, run } = useTreeChange({
+    stale: 'Someone changed this folder meanwhile, so nothing changed. Choose again.',
+    // Show what the other change made it, to choose again from.
+    reload: async () => {
+      await reloadTree();
+      setPicked(null);
+    },
+  });
 
   if (!loaded || !opened) {
     return (
-      <DialogHeader>
-        <DialogTitle>Emoji and colour</DialogTitle>
-        <DialogDescription>
-          {loaded?.opened.kind === 'newer-format'
-            ? 'This folder was saved by a newer version of WikiStow. Update the app to change it.'
-            : 'This app can’t read this folder, so it can’t change its emoji or colour.'}
-        </DialogDescription>
-      </DialogHeader>
+      <CantChange
+        title="Emoji and colour"
+        what="folder"
+        kind={loaded?.opened.kind}
+        unreadable="This app can’t read this folder, so it can’t change its emoji or colour."
+      />
     );
   }
   const current: LookChoice = {
@@ -338,9 +344,7 @@ function LookForm({
 
   async function save() {
     if (!loaded || sameLook(look, current)) return onDone();
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const { emoji, tint } = look;
       const saved = await pageWriter(ctx).renameFolder({
         spaceId,
@@ -349,22 +353,9 @@ function LookForm({
         changes: { emoji, tint, extensions: pictureChange(look, current) },
       });
       // One waiting on this device shows from the queue.
-      if (saved === 'saved') {
-        await queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey });
-      }
+      if (saved === 'saved') await reloadTree();
       onDone();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'stale-head') {
-        // Show what the other change made it, to choose again from.
-        await queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey });
-        setPicked(null);
-        setError('Someone changed this folder meanwhile, so nothing changed. Choose again.');
-      } else {
-        setError(errorMessage(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -385,11 +376,7 @@ function LookForm({
         onChange={pick}
         imageWaits={imageWaits}
       />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
       <DialogFooter>
         <Button disabled={busy} onClick={() => void save()}>
           Save

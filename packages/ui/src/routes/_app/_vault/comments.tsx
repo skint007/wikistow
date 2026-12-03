@@ -19,6 +19,7 @@ import { peopleQuery } from '../../../sharing/people';
 import { NEEDS_CONNECTION, useNeedsConnection } from '../../../shell/availability';
 import { pageTitle } from '../../../shell/sidebar';
 import { PLAIN, useClient } from '../../../vault/store';
+import { ErrorLine } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/comments')({ component: NewComments });
 
@@ -95,11 +96,7 @@ function NewComments() {
           </p>
         </header>
         {needs.offline && <p className="text-sm text-muted-foreground">{NEEDS_CONNECTION}</p>}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(error)}
-          </p>
-        )}
+        <ErrorLine error={error && errorMessage(error)} />
         {rows?.length === 0 && (
           <p className="text-sm text-muted-foreground">Nothing new. You’re up to date.</p>
         )}

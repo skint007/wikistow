@@ -6,12 +6,12 @@ import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { treeQuery } from '../data/queries';
 import { useClient } from '../vault/store';
-import { isStale } from './messages';
+import { isStale, sharingMessage } from './messages';
 import { ACCESS_LABELS, accessOf } from './model';
 import { nameOf, shareNameById } from './names';
 import { describePerson, peopleQuery } from './people';
 import { NewMark } from './new-mark';
-import { ErrorLine, useAction } from './use-action';
+import { ErrorLine, useAction } from '@/components/use-action';
 
 type SpaceGroups = groupOperations.SpaceGroups;
 type GroupChange = groupOperations.GroupChange;
@@ -149,7 +149,7 @@ export function GrantConfirm({
   const [change, setChange] = useState<GroupChange | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(sharingMessage);
   // Worked out once when shown; again only if access changed meanwhile.
   useEffect(() => {
     void run(async () => setChange(await make()));

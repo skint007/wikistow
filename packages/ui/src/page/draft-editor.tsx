@@ -60,6 +60,7 @@ import { useNotKept } from '../data/connection';
 import { pageChange, queueQuery } from '../data/offline-changes';
 import { useAvailability } from '../shell/availability';
 import type { Passages } from '../comments/passages';
+import { ErrorLine } from '@/components/use-action';
 
 export type DraftEditorHandle = {
   /** Whether the draft is in the page's live session now: its saves and publishes go to the server. */
@@ -454,11 +455,7 @@ export function DraftEditor({
             {reviewing.state.text}
           </p>
         )}
-        {links.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {links.error}
-          </p>
-        )}
+        <ErrorLine error={links.error} />
         <LinkChooser {...links.chooser} />
         <section aria-label="Attachments" className="grid gap-2">
           <div className="flex items-center gap-2">
@@ -478,11 +475,7 @@ export function DraftEditor({
               />
             </label>
           </div>
-          {snapshot.uploadError && (
-            <p role="alert" className="text-sm text-destructive">
-              {snapshot.uploadError}
-            </p>
-          )}
+          <ErrorLine error={snapshot.uploadError} />
           {listed.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               None. Files are encrypted before they leave this device.

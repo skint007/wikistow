@@ -14,6 +14,7 @@ import { nameOf, shareNameById } from '../../../../../../sharing/names';
 import { useOwnerStanding } from '../../../../../../sharing/owner-standing';
 import { describePerson, peopleQuery } from '../../../../../../sharing/people';
 import { useClient } from '../../../../../../vault/store';
+import { ErrorLine } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/s/$spaceId/groups/')({ component: Groups });
 
@@ -57,11 +58,7 @@ function Groups() {
           Confirm who made you an owner of this space before managing its groups.
         </p>
       )}
-      {groups.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {sharingMessage(groups.error)}
-        </p>
-      )}
+      <ErrorLine error={groups.error && sharingMessage(groups.error)} />
       {owner && groups.data && (
         <section aria-labelledby="groups-heading" className="grid gap-2">
           <div className="flex flex-wrap items-center gap-2">

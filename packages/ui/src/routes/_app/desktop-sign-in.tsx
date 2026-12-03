@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
+import { useAction } from '@/components/use-action';
 import { api, meQuery } from '../../api';
 import { useReauth } from '../../auth/reauth';
-import { errorMessage } from '../../errors';
 
 /**
  * Where the desktop app sends the system browser to sign in
@@ -32,8 +32,7 @@ function DesktopSignIn() {
   const { data: me } = useQuery(meQuery);
   const withReauth = useReauth();
   const [link, setLink] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
 
   if (!challenge) {
     return (
@@ -45,22 +44,15 @@ function DesktopSignIn() {
     );
   }
 
-  async function approve(challenge: string) {
-    setBusy(true);
-    setError(null);
-    try {
+  const approve = (challenge: string) =>
+    run(async () => {
       const { code } = await withReauth(() =>
         api.call(desktopRoutes.approveHandoff, { body: { challenge } }),
       );
       const next = `${desktopRoutes.DESKTOP_LINKS[app]}?code=${code}`;
       setLink(next);
       window.location.assign(next);
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
   if (link) {
     return (

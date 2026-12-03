@@ -23,7 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { errorMessage } from '../errors';
-import { ErrorLine } from '../sharing/use-action';
+import { ErrorLine } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { doneStatus, foundStatus, importStatus, skipReason, stoppedStatus } from './import-model';
 

@@ -21,7 +21,7 @@ import {
   type ListedCopy,
 } from '../data/queries';
 import { nameOf } from '../sharing/names';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '../sharing/use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { PLAIN, useClient } from '../vault/store';
 import { endMessage } from './messages';
 import { placesOf, readsAs, type Step } from './published-copies-model';

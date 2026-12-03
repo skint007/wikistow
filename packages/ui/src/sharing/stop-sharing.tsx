@@ -22,7 +22,7 @@ import { sharingMessage } from './messages';
 import { nameOf, shareName } from './names';
 import { useOwnerRequirements } from './owner-standing';
 import { describePerson, peopleQuery } from './people';
-import { ErrorLine, HoldOpen, useAction, useHoldOpen } from './use-action';
+import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
 
 // An ending's own words for the refusals that mean something else here.

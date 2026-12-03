@@ -14,6 +14,7 @@ import { aiStatusQuery } from '../../../../ai/session';
 import { agentGroupsQuery, agentsQuery } from '../../../../data/queries';
 import { RotateKeysDialog } from '../../../../sharing/rotate-keys-dialog';
 import { useClient } from '../../../../vault/store';
+import { ErrorLine } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/agents/')({ component: Agents });
 
@@ -74,11 +75,7 @@ function Agents() {
             </Button>
           </div>
         </header>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {agentMessage(error)}
-          </p>
-        )}
+        <ErrorLine error={error && agentMessage(error)} />
         {!agents && !error && (
           <p role="status" className="text-sm text-muted-foreground">
             Loading your agents…

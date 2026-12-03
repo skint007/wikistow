@@ -24,7 +24,7 @@ import { useOwnerRequirements } from './owner-standing';
 import { RotationConfirm } from './rotation-confirm';
 import { useTicks, withTicks } from './ticks';
 import { describePerson, peopleQuery, type Person } from './people';
-import { HoldOpen, useHoldOpen } from './use-action';
+import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
  * Give access (protocol section 7.9): the people waiting for keys in a

@@ -153,6 +153,7 @@ import {
 import { asOf } from '../../../../../../shell/offline-pill';
 import { pageTitle } from '../../../../../../shell/sidebar';
 import { useClient } from '../../../../../../vault/store';
+import { ErrorLine, useAction } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/s/$spaceId/p/$pageId')({
   params: {
@@ -501,8 +502,7 @@ function PageBody({
   // failed its checks; one in a newer format still opened.
   const topOpened = !!tree?.space?.metadata;
   const shareable = sharer && (shareRoot !== null || topOpened);
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { busy, error: actionError, setError: setActionError, run: act } = useAction();
   // Offline, what needs the server says so (ADR 0009, decision 8), and the
   // page says when its space was last listed, which it is shown as of.
   // What acts on this page waits for its change made offline too (`here`).
@@ -613,18 +613,6 @@ function PageBody({
       params: page,
       search: view === 'draft' ? { view } : {},
     });
-
-  async function act(action: () => Promise<void>) {
-    setBusy(true);
-    setActionError(null);
-    try {
-      await action();
-    } catch (caught) {
-      setActionError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   // The press of Publish in a live session, while the public link dialog asks first.
   const pressedAt = useRef<LivePublish | null>(null);
@@ -1329,11 +1317,7 @@ function PageBody({
         contents={contents ? { headings, card } : null}
         className={bodyTop(emoji !== null || icon !== null || symbol !== null)}
       >
-        {actionError && (
-          <p role="alert" className="text-sm text-destructive">
-            {actionError}
-          </p>
-        )}
+        <ErrorLine error={actionError} />
         {model.view === 'published' && (
           <h1 data-find-root className="text-[32px] leading-tight font-extrabold">
             <Name>{pageTitle(payload?.title ?? null)}</Name>
