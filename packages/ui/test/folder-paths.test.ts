@@ -9,6 +9,7 @@ import {
   spacesToOffer,
   UNREADABLE_FOLDER,
 } from '../src/lib/folder-paths.ts';
+import { publishSpaces } from '../src/page/publish-model.ts';
 import { accessPlaces } from '../src/plugins/access-places.ts';
 
 // The server keeps folders at most this deep (MAX_DEPTH in packages/server/src/content/access.ts).
@@ -105,6 +106,8 @@ describe('folder paths', () => {
       { spaceId: 'read', name: 'Read only', folderOnly: false },
       { spaceId: 'aunt', name: 'Recipes', folderOnly: true },
     ]);
+    // A publication never goes to its own space.
+    expect(publishSpaces(lists, 'home').map((s) => s.spaceId)).toEqual(['club', 'read', 'aunt']);
   });
 });
 
