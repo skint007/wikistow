@@ -188,15 +188,16 @@ describe('issues', () => {
     expect(commentBody(flake, run, false)).not.toContain('quarantine');
   });
 
-  test('dates earlier flakes by the issue and the comments this script added', () => {
+  test('dates earlier flakes by the issue and the comments that name a report', () => {
+    const issue = { created_at: '2026-11-01T00:00:00Z', body: issueBody(flake, run) };
     const comments = [
       { body: commentBody(flake, run, false), created_at: '2026-11-20T00:00:00Z' },
-      { body: 'Looking into it.', created_at: '2026-12-10T00:00:00Z' },
+      // A person's comment, even one that starts the same way, names no report.
+      { body: 'Flaky again for me locally.', created_at: '2026-12-10T00:00:00Z' },
     ];
-    expect(flakeDates({ created_at: '2026-11-01T00:00:00Z' }, comments)).toEqual([
-      '2026-11-01T00:00:00Z',
-      '2026-11-20T00:00:00Z',
-    ]);
+    expect(flakeDates(issue, comments)).toEqual(['2026-11-01T00:00:00Z', '2026-11-20T00:00:00Z']);
+    // An issue filed by hand, with no report, isn't a flake CI saw.
+    expect(flakeDates({ ...issue, body: 'Seen locally.' }, [])).toEqual([]);
   });
 });
 

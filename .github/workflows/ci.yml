@@ -224,17 +224,18 @@ jobs:
       # built as its README says, gives the Firefox build byte for byte.
       - run: node scripts/check-source.ts
         working-directory: apps/clipper
-      # A JSON report beside the line reporter, for the flaky job.
+      # A JSON report beside the line reporter, for the flaky job, named as
+      # its artifact is (scripts/flaky.ts tells reports apart by file name).
       - run: ./node_modules/.bin/playwright test --reporter=line,json
         working-directory: apps/clipper
         env:
           CI: 'true'
-          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report-clipper.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-clipper
-          path: apps/clipper/report.json
+          path: apps/clipper/report-clipper.json
           if-no-files-found: ignore
           retention-days: 7
       # Kept for a pass too: a flaky test's retry leaves its trace here.
@@ -330,12 +331,12 @@ jobs:
           E2E_ARGS: ${{ matrix.args }}
           TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
           CI: 'true'
-          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report-e2e-${{ matrix.part }}.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-e2e-${{ matrix.part }}
-          path: apps/web/report.json
+          path: apps/web/report-e2e-${{ matrix.part }}.json
           if-no-files-found: ignore
           retention-days: 7
       # Kept for a pass too: a flaky test's retry leaves its trace here.
@@ -439,12 +440,12 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
           CI: 'true'
-          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report-e2e-desktop.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-e2e-desktop
-          path: apps/desktop/report.json
+          path: apps/desktop/report-e2e-desktop.json
           if-no-files-found: ignore
           retention-days: 7
       # Kept for a pass too: a flaky test's retry leaves its trace here.
@@ -541,12 +542,12 @@ jobs:
         run: MAC_APP="$PWD/out/macos/WikiStow.app" ./node_modules/.bin/playwright test --reporter=line,json
         env:
           CI: 'true'
-          PLAYWRIGHT_JSON_OUTPUT_FILE: report.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: report-macos-${{ matrix.arch }}.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-macos-${{ matrix.arch }}
-          path: apps/desktop/report.json
+          path: apps/desktop/report-macos-${{ matrix.arch }}.json
           if-no-files-found: ignore
           retention-days: 7
       # Kept for a pass too: a flaky test's retry leaves its trace here.
@@ -687,7 +688,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      # Each in a folder named for its artifact; a job that wrote none has none.
+      # Each report is named for its artifact, which names it however
+      # download-artifact lays them out; a job that wrote none has none.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: report-*

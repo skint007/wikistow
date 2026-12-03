@@ -15,7 +15,7 @@
 // runs only for pushes to main.
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gh, nextRelease, openRelease, REPO } from './board.ts';
 
@@ -50,8 +50,10 @@ export const AREA = 'area: tests';
 export const QUARANTINE_DAYS = 14;
 /** GitHub refuses titles over 256 characters. */
 const TITLE_LIMIT = 256;
-/** What each comment this script adds starts with, so the next run can date earlier flakes. */
+/** What each comment this script adds starts with. */
 const AGAIN = 'Flaky again';
+/** How each issue and comment this script writes names its report; see `marker`. */
+const MARKED = '<!-- flaky report ';
 const DOCS = `https://github.com/${REPO}/blob/main/docs/testing.md`;
 
 /**
@@ -136,7 +138,7 @@ export function issueTitle(flake: Flake): string {
 }
 
 /** Hidden in an issue or comment: the report it came from. */
-export const marker = (flake: Flake) =>
+export const marker = (flake: Flake): string =>
   flake.report ? `<!-- flaky report ${flake.report} -->` : '';
 
 /** Whether an issue or one of its comments already records this flake's report. */
@@ -180,11 +182,13 @@ export function commentBody(flake: Flake, run: Run, quarantine: boolean): string
 type Dated = { created_at: string };
 
 /** When an issue's flakes happened: its filing, and each comment this script added. */
-export function flakeDates(issue: Dated, comments: (Dated & { body: string })[]): string[] {
-  return [
-    issue.created_at,
-    ...comments.filter((c) => c.body.startsWith(AGAIN)).map((c) => c.created_at),
-  ];
+export function flakeDates(
+  issue: Dated & { body: string | null },
+  comments: (Dated & { body: string })[],
+): string[] {
+  return [issue, ...comments]
+    .filter((entry) => entry.body?.includes(MARKED))
+    .map((entry) => entry.created_at);
 }
 
 /** Each line `gh api --paginate --jq` printed, parsed. */
@@ -224,19 +228,19 @@ function commentsOf(issue: number, since?: string): (Dated & { body: string })[]
   );
 }
 
-/** How many flakes the `flaky` issues recorded since a day: each filing, and each comment this script added. */
+/** How many flakes the `flaky` issues recorded since a time: each issue and comment that names a report. */
 function countSince(since: string): number {
   const from = new Date(since);
   if (Number.isNaN(from.getTime())) throw new Error(`Not a date: ${since}`);
   const at = from.toISOString();
-  const issues = lines<Dated & { number: number }>(
+  const issues = lines<Dated & { number: number; body: string | null }>(
     gh([
       'api',
       '--paginate',
       // `since` keeps issues updated since then, which every one with a flake since then is.
       `repos/${REPO}/issues?labels=${LABEL}&state=all&since=${at}&per_page=100`,
       '--jq',
-      '.[] | select(.pull_request | not) | {number, created_at}',
+      '.[] | select(.pull_request | not) | {number, created_at, body}',
     ]),
   );
   return issues
@@ -258,35 +262,29 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
       '.[] | select(.pull_request | not) | {number, title, created_at, body, state}',
     ]),
   );
-  const open = all.filter((i) => i.state === 'open');
-  /** Whether a closed issue of this title has the report already, as when a rerun reads it again. */
-  const recordedWhenClosed = (flake: Flake, title: string) =>
-    flake.report !== '' &&
-    all.some(
-      (i) =>
-        i.state !== 'open' &&
-        i.title === title &&
-        recorded(flake, [i.body ?? '', ...commentsOf(i.number).map((c) => c.body)]),
-    );
   let release: string | undefined;
   for (const flake of found) {
     const title = issueTitle(flake);
-    const issue = open.find((i) => i.title === title);
+    // Every issue of this title, open or closed, so a report read again, as
+    // by a rerun, is never recorded twice, wherever it was recorded first.
+    const issues = all
+      .filter((i) => i.title === title)
+      .map((i) => ({ ...i, comments: commentsOf(i.number) }));
+    const holder = issues.find((i) =>
+      recorded(flake, [i.body ?? '', ...i.comments.map((c) => c.body)]),
+    );
+    if (holder) {
+      process.stdout.write(`#${holder.number}: ${title}: this report is recorded already\n`);
+      continue;
+    }
+    const issue = issues.find((i) => i.state === 'open');
     if (issue) {
-      const comments = commentsOf(issue.number);
-      if (recorded(flake, [issue.body ?? '', ...comments.map((c) => c.body)])) {
-        process.stdout.write(`#${issue.number}: ${title}: this report is recorded already\n`);
-        continue;
-      }
+      const comments = issue.comments;
       // Dated by its run, not by this job, which may be a later rerun.
       const at = flake.startedAt ? new Date(flake.startedAt) : now;
       const body = commentBody(flake, run, quarantineDue(flakeDates(issue, comments), at));
       gh(['issue', 'comment', String(issue.number), '--repo', REPO, '--body-file', '-'], body);
       process.stdout.write(`#${issue.number}: ${title}: commented\n`);
-      continue;
-    }
-    if (recordedWhenClosed(flake, title)) {
-      process.stdout.write(`${title}: this report is recorded already, on a closed issue\n`);
       continue;
     }
     // `board add`'s choice: the minor after the newest tag, its milestone made when missing.
@@ -313,7 +311,7 @@ function fileIssues(found: Flake[], run: Run, now: Date) {
     ).trim();
     process.stdout.write(`${url}: ${title}: filed in ${release}\n`);
     // The same test flaky in another report of this run comments on it.
-    open.push({
+    all.push({
       number: Number(url.split('/').pop()),
       title,
       created_at: now.toISOString(),
@@ -359,8 +357,14 @@ if (import.meta.main) {
     process.exit(0);
   }
   const files = reportFiles(positionals);
+  // By file name alone: download-artifact puts a lone artifact's files in
+  // the folder itself and several in folders of their own, so a rerun that
+  // adds a report can move the others.
   const found = allFlakes(
-    files.map((f) => ({ report: JSON.parse(readFileSync(f, 'utf8')) as Report, source: f })),
+    files.map((f) => ({
+      report: JSON.parse(readFileSync(f, 'utf8')) as Report,
+      source: basename(f),
+    })),
   );
   if (values.file) {
     const env = process.env;
