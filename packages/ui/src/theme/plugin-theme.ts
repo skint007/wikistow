@@ -70,7 +70,12 @@ function createPluginTheme() {
      */
     listed(style: ThemeStyle | null) {
       const { chosen } = state.get();
-      if (chosen) kept.set({ ...chosen, ...style, shown: style !== null });
+      // Only while it is still the theme kept: one another tab chose since,
+      // not heard here yet, stays.
+      if (chosen)
+        kept.update((now) =>
+          named(now) === named(chosen) ? { ...chosen, ...style, shown: style !== null } : now,
+        );
     },
     /**
      * Show `style` until `preview(null)` or a choice, keeping nothing. Any

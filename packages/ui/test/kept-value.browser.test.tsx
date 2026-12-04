@@ -1,6 +1,6 @@
 // Values kept on the device (#873): one helper reads and writes them, keeps
 // the stored formats older apps wrote, and hears another tab's changes.
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { recentCommands } from '../src/commands/palette.ts';
 import { pluginShortcuts } from '../src/plugins/shortcuts.ts';
@@ -21,8 +21,11 @@ beforeAll(() => {
 afterAll(() => frame.remove());
 beforeEach(() => localStorage.clear());
 
-/** Write `value` (or remove for null) in the other tab, and wait for this one to hear it. */
-async function elsewhere(key: string, value: string | null) {
+/**
+ * Write `value` (or remove for null) in the other tab, or with a null key
+ * clear its storage, and wait for this one to hear it.
+ */
+async function elsewhere(key: string | null, value: string | null = null) {
   const heard = new Promise<void>((resolve) => {
     const listener = (event: StorageEvent) => {
       if (event.key !== key) return;
@@ -31,7 +34,8 @@ async function elsewhere(key: string, value: string | null) {
     };
     window.addEventListener('storage', listener);
   });
-  if (value === null) other.removeItem(key);
+  if (key === null) other.clear();
+  else if (value === null) other.removeItem(key);
   else other.setItem(key, value);
   await heard;
 }
@@ -51,6 +55,45 @@ it('hears a change made in another tab', async () => {
   expect(kept.get()).toBe(0);
   expect(told).toBe(3);
   stop();
+});
+
+it('hears another tab clear the storage', async () => {
+  const kept = keptValue('test.kept.cleared', z.string(), 'none');
+  kept.set('some');
+  await elsewhere(null);
+  expect(kept.get()).toBe('none');
+});
+
+it('reads nothing kept as the fallback, whatever the schema reads', async () => {
+  const kept = keptValue('test.kept.missing', z.number().nullable(), 5);
+  kept.set(null);
+  await elsewhere('test.kept.missing', null);
+  expect(kept.get()).toBe(5);
+  expect(keptValue('test.kept.missing', z.number().nullable(), 5).get()).toBe(5);
+});
+
+it('keeps values storage refused for this run, until another tab changes them', async () => {
+  const kept = keptValue('test.kept.refused', z.array(z.string()), []);
+  expect(kept.get()).toEqual([]);
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  try {
+    kept.update((now) => [...now, 'a']);
+    kept.update((now) => [...now, 'b']);
+  } finally {
+    full.mockRestore();
+  }
+  expect(kept.get()).toEqual(['a', 'b']);
+  await elsewhere('test.kept.refused', '["theirs"]');
+  expect(kept.get()).toEqual(['theirs']);
+});
+
+it('reads afresh what another tab kept before this one hears it', () => {
+  const kept = keptValue('test.kept.fresh', z.array(z.string()), []);
+  expect(kept.get()).toEqual([]);
+  localStorage.setItem('test.kept.fresh', '["off"]');
+  expect(kept.fresh()).toEqual(['off']);
 });
 
 it('keeps the fallback as nothing, and the rest as JSON', () => {
@@ -112,4 +155,22 @@ it('shows a plugin theme chosen in another tab, keeping a preview', async () => 
   expect(pluginTheme.get().preview?.href).toBe('/preview.css');
   await elsewhere('wikistow.pluginTheme', null);
   expect(pluginTheme.get().chosen).toBeNull();
+});
+
+it('lists a theme without undoing one another tab chose, before this one hears it', () => {
+  const mine = { base: 'dark', href: '/mine.css', pluginId: 'p', themeId: 'mine' } as const;
+  const theirs = { base: 'light', href: '/theirs.css', pluginId: 'p', themeId: 'theirs' } as const;
+  pluginTheme.choose(mine);
+  // Chosen in another tab, its event not yet delivered here.
+  localStorage.setItem('wikistow.pluginTheme', JSON.stringify({ ...theirs, shown: true }));
+  pluginTheme.listed({ base: 'dark', href: '/mine-2.css' });
+  expect(JSON.parse(localStorage.getItem('wikistow.pluginTheme')!)).toMatchObject(theirs);
+  expect(pluginTheme.get().chosen).toMatchObject(theirs);
+  // Its own theme listed again keeps the new stylesheet for the next launch.
+  pluginTheme.listed({ base: 'light', href: '/theirs-2.css' });
+  expect(JSON.parse(localStorage.getItem('wikistow.pluginTheme')!)).toMatchObject({
+    themeId: 'theirs',
+    href: '/theirs-2.css',
+    shown: true,
+  });
 });

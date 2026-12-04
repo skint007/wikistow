@@ -332,7 +332,8 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
  * from another device does: the listing reads it.
  */
 const browserOffHere: OffHere = {
-  get: async ({ ctx, vault }) => offHereIn(ctx, vault).get(),
+  // Read afresh: a toggle builds on it, and must keep another tab's.
+  get: async ({ ctx, vault }) => offHereIn(ctx, vault).fresh(),
   // Where storage refuses it (some private windows), only for this run.
   set: async ({ ctx, vault }, ids) => offHereIn(ctx, vault).set([...ids]),
 };

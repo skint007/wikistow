@@ -14,6 +14,8 @@ export function parsed<T>(raw: string | null, schema: z.ZodType<T, unknown>, fal
 
 /** A `Store` kept on the device, as `keptValue` makes one. */
 export type KeptValue<T> = Store<T> & {
+  /** The value kept now, read afresh, for a change built on it outside `update`. */
+  fresh: () => T;
   /** Set it from the value kept now, read afresh, so what another tab kept meanwhile stays. */
   update: (change: (current: T) => T) => void;
 };
@@ -22,7 +24,7 @@ export type KeptValue<T> = Store<T> & {
  * One value kept on the device in `localStorage` under `key`, for every
  * account, like the idle lock. What doesn't read as `schema` (unset, or from
  * an older app) is `fallback`, and `fallback` itself is kept as nothing, so a
- * device that never changed it keeps nothing. Stored as JSON. A change made
+ * device that never changed it keeps nothing; nothing kept reads as `fallback`. Stored as JSON. A change made
  * in another tab shows here too.
  */
 export function keptValue<T>(
@@ -31,8 +33,10 @@ export function keptValue<T>(
   fallback: T,
 ): KeptValue<T> {
   const none = JSON.stringify(fallback);
-  // As last read or written, `undefined` before the first read: a module made
-  // where there is no storage, as in a unit test, reads only when asked.
+  // What storage held when last read or written, `undefined` before the
+  // first read: a module made where there is no storage, as in a unit test,
+  // reads only when asked. A write storage refused leaves it, so this tab's
+  // value stands until another tab changes the stored one.
   let raw: string | null | undefined;
   let value = fallback;
   const listeners = new Set<() => void>();
@@ -50,7 +54,7 @@ export function keptValue<T>(
     }
     if (now === raw) return false;
     raw = now;
-    value = parsed(now, schema, fallback);
+    value = now === null ? fallback : parsed(now, schema, fallback);
     return true;
   };
   const get = () => {
@@ -62,16 +66,22 @@ export function keptValue<T>(
     return () => void listeners.delete(listener);
   };
   const set = (next: T) => {
+    if (raw === undefined) reread();
     value = next;
     const text = JSON.stringify(next);
-    raw = text === none ? null : text;
+    const kept = text === none ? null : text;
     try {
-      if (raw === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, raw);
+      if (kept === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, kept);
+      raw = kept;
     } catch {
       // Not kept past this run; it still applies now.
     }
     emit();
+  };
+  const fresh = () => {
+    reread();
+    return value;
   };
   if (typeof window !== 'undefined')
     window.addEventListener('storage', (event) => {
@@ -80,10 +90,8 @@ export function keptValue<T>(
   return {
     get,
     set,
-    update: (change) => {
-      reread();
-      set(change(value));
-    },
+    fresh,
+    update: (change) => set(change(fresh())),
     subscribe,
     use: () => useSyncExternalStore(subscribe, get),
   };
