@@ -309,6 +309,39 @@ describe('following the plugin catalog', () => {
     expect(listed?.versions.map((v) => v.manifest.version)).toEqual(['10.0.0', '2.0.0']);
   });
 
+  it('would list a prerelease after its release and before older ones, as the updaters do', async () => {
+    // The catalog refuses prereleases, so these numbers are written straight
+    // into the library, as a catalog that took them would list them.
+    const host = catalogHost();
+    const numbers = new Map([
+      ['1.0.0', '1.0.0'],
+      ['1.1.0', '1.1.0-beta.2'],
+      ['1.2.0', '1.1.0'],
+      ['1.3.0', '1.1.0-beta.10'],
+      ['1.4.0', 'nightly'],
+    ]);
+    const hashes = new Map<string, string>();
+    for (const [listed, kept] of numbers)
+      hashes.set(kept, (await host.add('early-one', listed)).hash);
+    await host.follow();
+    const { pluginVersions } = schema;
+    for (const [kept, hash] of hashes)
+      await t.db
+        .update(pluginVersions)
+        .set({
+          manifest: sql`jsonb_set(${pluginVersions.manifest}, '{version}', to_jsonb(${kept}::text))`,
+        })
+        .where(eq(pluginVersions.hash, hash));
+    const listed = (await list(ann)).find((p) => p.id === 'early-one');
+    expect(listed?.versions.map((v) => v.manifest.version)).toEqual([
+      '1.1.0',
+      '1.1.0-beta.10',
+      '1.1.0-beta.2',
+      '1.0.0',
+      'nightly',
+    ]);
+  });
+
   it('keeps an author’s name once the catalog stops listing the plugin', async () => {
     const host = catalogHost();
     await host.add('named-one', '1.0.0');
