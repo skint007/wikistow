@@ -79,16 +79,32 @@ export async function cliInstall(
       child,
       done,
       /** Wait for `pattern` on standard error, and give its first group. */
-      async waitFor(pattern: RegExp, ms = 30_000): Promise<string> {
-        const until = Date.now() + ms;
-        for (;;) {
-          const match = pattern.exec(stderr);
-          if (match) return match[1] ?? match[0];
-          if (child.exitCode !== null || Date.now() > until) {
-            throw new Error(`never saw ${pattern}; stdout ${stdout}; stderr ${stderr}`);
-          }
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
+      waitFor(pattern: RegExp, ms = 30_000): Promise<string> {
+        return new Promise<string>((resolve, reject) => {
+          // Each chunk is added to `stderr` by the listener set first, then checked here.
+          const check = () => {
+            const match = pattern.exec(stderr);
+            if (match) done(() => resolve(match[1] ?? match[0]));
+            return match !== null;
+          };
+          const fail = () =>
+            done(() =>
+              reject(new Error(`never saw ${pattern}; stdout ${stdout}; stderr ${stderr}`)),
+            );
+          const heard = () => void check();
+          const closed = () => void (check() || fail());
+          const timer = setTimeout(fail, ms);
+          const done = (then: () => void) => {
+            clearTimeout(timer);
+            child.stderr?.off('data', heard);
+            child.off('close', closed);
+            then();
+          };
+          if (check()) return;
+          if (child.exitCode !== null) return fail();
+          child.stderr?.on('data', heard);
+          child.on('close', closed);
+        });
       },
     };
   };

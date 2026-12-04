@@ -46,7 +46,11 @@ test('ticking tasks while reading publishes them together, only for those who ma
     // The boxes stay as ticked through the new version, and no other follows.
     for (const name of ['milk', 'bread', 'eggs']) await expect(box(owner, name)).toBeChecked();
     await expect(box(owner, 'jam')).not.toBeChecked();
-    await owner.waitForTimeout(5000);
+    // "Your changes are published." shows only once no change waits in the
+    // queue, the one thing that publishes a tick: none is left to follow.
+    await expect(
+      owner.getByRole('status').filter({ hasText: 'Publishing your changes' }),
+    ).toHaveCount(0);
     await expect(owner.getByText('Published v2')).toBeVisible();
     await owner.getByRole('button', { name: 'History' }).click();
     const sheet = owner.getByRole('dialog', { name: 'History' });
@@ -103,7 +107,8 @@ test('ticking tasks while reading publishes them together, only for those who ma
     await box(owner, 'post').check();
     await openPage(owner, 'Shopping');
     await published;
-    // Settled, with nothing showing the page any more.
+    // Settled, with nothing showing the page any more. A wait: the flush
+    // goes on after its publish answers, and nothing on screen shows it.
     await owner.waitForTimeout(1000);
     // In the app, as a link to the draft goes there, not a fresh load.
     await owner.evaluate((path) => {
@@ -111,6 +116,7 @@ test('ticking tasks while reading publishes them together, only for those who ma
       dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
     }, `${errands.pathname}?view=draft`);
     await expectSource(owner, '- [x] post\n');
+    // A wait, as a notice that must not come has no signal.
     await owner.waitForTimeout(2000);
     await expect(owner.getByText(/Someone else saved/)).toHaveCount(0);
     await expectSource(owner, '- [x] post\n');
@@ -265,6 +271,8 @@ test('a page someone else ticks follows for others who have it open', async ({
     ).toBeVisible();
     await box(owner, 'bread').check();
     await expect(owner.getByText('Published v3')).toBeVisible({ timeout: 30_000 });
+    // A wait: the partner's page doesn't follow v3 while its own flush is
+    // held, and a change that must not show has no signal.
     await partner.waitForTimeout(3000);
     await expect(box(partner, 'last one')).toBeChecked();
     release();
@@ -421,6 +429,7 @@ test('a block field tied to a property changes the frontmatter in the reader and
     await expect(page.locator('figure.query-table tbody tr')).toHaveText(['Bread6'], {
       timeout: 15_000,
     });
+    // A wait, as a version that must not follow has no signal.
     await page.waitForTimeout(4000);
     await expect(page.getByText('Published v2')).toBeVisible();
     await page.reload();
