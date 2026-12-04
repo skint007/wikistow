@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
+import { createStore } from '../lib/store';
+import { keptValue } from '../shell/kept-value';
 
 const STORAGE_KEY = 'wikistow.pluginTheme';
 
@@ -33,53 +34,48 @@ type State = {
 /** Who shows a preview: Settings' theme picker, or the plugin workshop (#257). */
 export type PreviewBy = 'settings' | 'workshop';
 
-function stored(): Kept | null {
-  try {
-    const parsed = Kept.safeParse(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function keep(theme: Kept | null) {
-  try {
-    if (theme) localStorage.setItem(STORAGE_KEY, JSON.stringify(theme));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Not kept past this run; it still applies now.
-  }
-}
-
 /**
  * Which plugin theme this device (a computer or a browser) shows. A plugin
  * theme ranks above the account's built-in choice, which every other device
  * keeps showing, and a preview ranks above both. `ThemeProvider` applies it.
  */
 function createPluginTheme() {
-  const kept = stored();
-  let state: State = { chosen: kept, launch: kept?.shown ? kept : null, preview: null };
-  const listeners = new Set<() => void>();
-  const set = (next: Partial<State>) => {
-    state = { ...state, ...next };
-    for (const listener of listeners) listener();
-  };
+  const kept = keptValue(STORAGE_KEY, Kept.nullable(), null);
+  const first = kept.get();
+  const state = createStore<State>({
+    chosen: first,
+    launch: first?.shown ? first : null,
+    preview: null,
+  });
+  const set = (next: Partial<State>) => state.set({ ...state.get(), ...next });
+  // A choice made in another tab shows here too, leaving any preview. This
+  // tab's own writes name the theme it has chosen already.
+  const named = (theme: ChosenTheme | null) => theme && `${theme.pluginId}/${theme.themeId}`;
+  kept.subscribe(() => {
+    const now = kept.get();
+    if (named(now) !== named(state.get().chosen)) set({ chosen: now });
+  });
   return {
     /**
      * Show a plugin's theme on this device from now on, or with null go back
      * to the account's palette. Ends any preview.
      */
     choose(theme: ChosenTheme | null) {
-      keep(theme && { ...theme, shown: true });
       set({ chosen: theme, preview: null });
+      kept.set(theme && { ...theme, shown: true });
     },
     /**
      * How the chosen theme shows now the plugins are listed, or null while its
      * plugin is off: kept for the next launch, a new version's stylesheet too.
      */
     listed(style: ThemeStyle | null) {
-      const { chosen } = state;
-      if (chosen) keep({ ...chosen, ...style, shown: style !== null });
+      const { chosen } = state.get();
+      // Only while it is still the theme kept: one another tab chose since,
+      // not heard here yet, stays.
+      if (chosen)
+        kept.update((now) =>
+          named(now) === named(chosen) ? { ...chosen, ...style, shown: style !== null } : now,
+        );
     },
     /**
      * Show `style` until `preview(null)` or a choice, keeping nothing. Any
@@ -90,16 +86,12 @@ function createPluginTheme() {
     preview(style: ThemeStyle | null, by: PreviewBy = 'settings') {
       set({ preview: style && { ...style, by } });
     },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    get: () => state,
+    subscribe: state.subscribe,
+    get: state.get,
+    use: state.use,
   };
 }
 
 export const pluginTheme = createPluginTheme();
 
-export const usePluginTheme = () => useSyncExternalStore(pluginTheme.subscribe, pluginTheme.get);
+export const usePluginTheme = pluginTheme.use;

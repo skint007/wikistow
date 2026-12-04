@@ -1,6 +1,6 @@
 import type { Marked } from '@wikistow/client';
-import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
+import { keptValue } from '../shell/kept-value';
 import type { Requirement } from './command';
 
 /**
@@ -160,35 +160,16 @@ const RECENT_KEY = 'wikistow.recentCommands';
 const KEPT = 20;
 const Recent = z.array(z.string()).catch([]);
 
-function readRecent(): string[] {
-  try {
-    return Recent.parse(JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'));
-  } catch {
-    return [];
-  }
-}
-
-let recent = readRecent();
-const listeners = new Set<() => void>();
+// Another tab's run puts its command first here too.
+const recent = keptValue(RECENT_KEY, Recent, []);
 
 /** The commands run from the palette on this device, the latest first, by ID. */
 export const recentCommands = {
-  get: () => recent,
+  get: recent.get,
   /** Put `id` first. */
-  used: (id: string) => {
-    recent = [id, ...recent.filter((kept) => kept !== id)].slice(0, KEPT);
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
-    } catch {
-      // Not kept past this run.
-    }
-    for (const listener of listeners) listener();
-  },
-  subscribe: (listener: () => void) => {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  },
+  used: (id: string) =>
+    recent.update((was) => [id, ...was.filter((kept) => kept !== id)].slice(0, KEPT)),
+  subscribe: recent.subscribe,
 };
 
-export const useRecentCommands = () =>
-  useSyncExternalStore(recentCommands.subscribe, recentCommands.get);
+export const useRecentCommands = recent.use;

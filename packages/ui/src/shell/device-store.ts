@@ -1,6 +1,7 @@
 import type { SpaceId } from '@wikistow/client';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { z } from 'zod';
+import { parsed } from './kept-value';
 import { useVault } from '../vault/store';
 
 /**
@@ -35,8 +36,7 @@ export function deviceStore<T>(
     if (values.has(key)) return values.get(key) as T;
     let value = fallback;
     try {
-      const parsed = schema.safeParse(JSON.parse(localStorage.getItem(key) ?? 'null'));
-      if (parsed.success) value = parsed.data;
+      value = parsed(localStorage.getItem(key), schema, fallback);
     } catch {
       // Unreadable: the fallback.
     }
