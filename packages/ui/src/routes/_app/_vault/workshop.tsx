@@ -31,7 +31,6 @@ function WorkshopPage() {
   const column = useChatColumn();
   const workshop = chat instanceof WorkshopChat ? chat : null;
   const aside = !!workshop && column;
-  const [sidebarWidth] = useColumnWidth('sidebar');
   const [asideWidth] = useColumnWidth('aside');
   return (
     <div
@@ -39,7 +38,7 @@ function WorkshopPage() {
         'relative grid h-full gap-3.5',
         aside && 'min-[900px]:grid-cols-(--side-columns)',
       )}
-      style={columnsStyle({ sidebar: sidebarWidth, aside: asideWidth }, { sidebar: false, aside })}
+      style={columnsStyle({ aside: asideWidth }, { sidebar: false, aside })}
     >
       <section
         data-region="workshop"

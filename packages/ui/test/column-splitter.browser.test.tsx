@@ -95,7 +95,7 @@ it('resizes with the arrow keys, Home and End, and keeps the width', async () =>
   sidebar.focus();
   await userEvent.keyboard('{ArrowRight}{ArrowRight}');
   await expect.poll(() => box('sidebar')).toBe(312);
-  expect(now(sidebar)).toBe(312);
+  await expect.poll(() => now(sidebar)).toBe(312);
   expect(kept('sidebar')).toBe(312);
   // The column on the page's right grows leftwards.
   aside.focus();
@@ -107,13 +107,15 @@ it('resizes with the arrow keys, Home and End, and keeps the width', async () =>
   // End: the column's most, as the page keeps its least.
   await userEvent.keyboard('{End}');
   await expect.poll(() => box('aside')).toBe(640);
-  expect(aside.getAttribute('aria-valuemax')).toBe('640');
+  await expect.poll(() => aside.getAttribute('aria-valuemax')).toBe('640');
   sidebar.focus();
   await userEvent.keyboard('{End}');
   // 1500 less two gaps, the page's least and the right column's 640.
   await expect.poll(() => box('sidebar')).toBe(1500 - 28 - PAGE_LEAST - 640);
   expect(box('page')).toBe(PAGE_LEAST);
-  expect(sidebar.getAttribute('aria-valuemax')).toBe(String(1500 - 28 - PAGE_LEAST - 640));
+  await expect
+    .poll(() => sidebar.getAttribute('aria-valuemax'))
+    .toBe(String(1500 - 28 - PAGE_LEAST - 640));
 });
 
 it('puts back the default on double-click', async () => {
@@ -146,7 +148,29 @@ it('squeezes the columns in a narrower window without forgetting their widths', 
   expect(box('page')).toBe(PAGE_LEAST);
   await act(async () => setGridWidth(1500));
   await expect.poll(() => box('aside')).toBe(640);
-  expect(now(sidebar)).toBe(280);
+  await expect.poll(() => now(sidebar)).toBe(280);
+});
+
+it('keeps the chosen width when a squeezed column can’t grow', async () => {
+  const { sidebar, aside, box } = await draw();
+  aside.focus();
+  await userEvent.keyboard('{End}');
+  await expect.poll(() => kept('aside')).toBe(640);
+  sidebar.focus();
+  await userEvent.keyboard('{End}');
+  await expect.poll(() => kept('sidebar')).toBe(1500 - 28 - PAGE_LEAST - 640);
+  aside.focus();
+  await act(async () => setGridWidth(1200));
+  await expect.poll(() => box('page')).toBe(PAGE_LEAST);
+  const squeezed = box('aside');
+  expect(squeezed).toBeLessThan(640);
+  await expect.poll(() => now(aside)).toBe(Math.round(squeezed));
+  // No room to grow: the keys change nothing, and forget nothing.
+  await userEvent.keyboard('{ArrowLeft}{End}');
+  expect(kept('aside')).toBe(640);
+  expect(kept('sidebar')).toBeGreaterThan(Math.round(box('sidebar')));
+  await act(async () => setGridWidth(1500));
+  await expect.poll(() => box('aside')).toBe(640);
 });
 
 it('keeps the widths for the next time it’s drawn', async () => {

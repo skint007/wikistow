@@ -60,9 +60,7 @@ const PAGE = `minmax(${PAGE_LEAST}px,1fr)`;
 
 /**
  * The grid's columns, as `--side-columns` for its `grid-cols-(--side-columns)`: the
- * sidebar if `sidebar`, the page, and the right column if `aside`. The
- * chosen sidebar width is `--sidebar-width` inside too, which the
- * Workshop's preview of a plugin's sidebar draws at.
+ * sidebar if `sidebar`, the page, and the right column if `aside`.
  */
 export function columnsStyle(
   widths: { sidebar?: number | null; aside?: number | null },
@@ -73,10 +71,7 @@ export function columnsStyle(
     PAGE,
     ...(shown.aside ? [track('aside', widths.aside ?? null)] : []),
   ];
-  return {
-    '--side-columns': tracks.join(' '),
-    ...(widths.sidebar != null && { '--sidebar-width': `${widths.sidebar}px` }),
-  } as CSSProperties;
+  return { '--side-columns': tracks.join(' ') } as CSSProperties;
 }
 
 /** A column's width as drawn now, and the most it can take beside the page. */
@@ -92,9 +87,9 @@ function measure(grid: Element, column: Column): Measure | null {
   const now = (before ? tracks[0] : tracks.at(-1)) ?? 0;
   const page = (before ? tracks[1] : tracks.at(-2)) ?? 0;
   const { least, most } = COLUMNS[column];
-  // Wider only as far as the page keeps its least, and never narrower than the column's own.
-  const room = Math.max(least, Math.min(most, now + Math.max(0, page - PAGE_LEAST)));
-  return { now: Math.round(now), most: Math.floor(room) };
+  // Wider only as far as the page keeps its least, and never narrower than the column is.
+  const room = Math.min(most, now + Math.max(0, page - PAGE_LEAST));
+  return { now: Math.round(now), most: Math.max(least, Math.round(now), Math.round(room)) };
 }
 
 /**
@@ -117,7 +112,14 @@ export function ColumnSplitter({
   const [width, setWidth] = useColumnWidth(column);
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<Measure | null>(null);
-  const drag = useRef<{ pointer: number; x: number; from: number; most: number } | null>(null);
+  const drag = useRef<{
+    pointer: number;
+    x: number;
+    from: number;
+    most: number;
+    /** The width chosen before the drag, kept while the drag changes nothing. */
+    kept: number | null;
+  } | null>(null);
   const [dragging, setDragging] = useState(false);
   const { least } = COLUMNS[column];
   // Moving right widens the sidebar, and narrows the column on the page's right.
@@ -149,8 +151,8 @@ export function ColumnSplitter({
     };
   }, [column]);
 
-  const choose = (next: number, most: number) =>
-    setWidth(Math.round(Math.min(most, Math.max(least, next))));
+  // The width `next` asks for, within the column's limits and `most`.
+  const within = (next: number, most: number) => Math.round(Math.min(most, Math.max(least, next)));
 
   return (
     <div
@@ -182,13 +184,22 @@ export function ColumnSplitter({
         event.preventDefault();
         ref.current?.focus();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { pointer: event.pointerId, x: event.clientX, from: at.now, most: at.most };
+        drag.current = {
+          pointer: event.pointerId,
+          x: event.clientX,
+          from: at.now,
+          most: at.most,
+          kept: width,
+        };
         setDragging(true);
       }}
       onPointerMove={(event) => {
         const held = drag.current;
         if (!held || held.pointer !== event.pointerId) return;
-        choose(held.from + sign * (event.clientX - held.x), held.most);
+        const next = within(held.from + sign * (event.clientX - held.x), held.most);
+        // Back where it started, or blocked there by a squeezed window: the
+        // width chosen before stays, so it comes back as the window widens.
+        setWidth(next === held.from ? held.kept : next);
       }}
       onLostPointerCapture={() => {
         drag.current = null;
@@ -209,7 +220,8 @@ export function ColumnSplitter({
           return setWidth(null);
         } else return;
         event.preventDefault();
-        choose(next, at.most);
+        // A key that changes nothing, as the page leaves no room, keeps the width chosen before.
+        if (within(next, at.most) !== at.now) setWidth(within(next, at.most));
       }}
     />
   );

@@ -45,7 +45,7 @@ function SpaceLayout() {
       <div data-region="sidebar" className="hidden min-h-0 min-[900px]:block">
         <Sidebar spaceId={spaceId} />
       </div>
-      <ColumnSplitter column="sidebar" label="Sidebar width" className="max-[899px]:hidden" />
+      <ColumnSplitter column="sidebar" label="Sidebar width" className="hidden min-[900px]:block" />
       <Outlet />
       <ChatColumn />
       <CommentsColumn />

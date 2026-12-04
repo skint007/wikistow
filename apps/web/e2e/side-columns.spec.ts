@@ -18,8 +18,8 @@ const width = async (region: Locator) => Math.round((await region.boundingBox())
 
 /**
  * The sidebar and the right column are as wide as they're dragged to, and
- * stay so after a reload; double-clicking a splitter puts back the
- * default (#877).
+ * stay so after a reload and through a narrower window; double-clicking a
+ * splitter puts back the default (#877).
  */
 test('the side columns keep the widths they are dragged to', async ({ page, admin }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
@@ -48,6 +48,15 @@ test('the side columns keep the widths they are dragged to', async ({ page, admi
   expect(await width(sidebar)).toBe(340);
   if (!(await comments.isVisible())) await page.getByRole('button', { name: /^Comments/ }).click();
   await expect(commentsSplitter).toHaveAttribute('aria-valuenow', '420');
+
+  // A narrower window squeezes the columns to leave the page room. Dragging
+  // a squeezed column wider changes nothing, and forgets nothing.
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect.poll(() => width(comments)).toBeLessThan(420);
+  await drag(page, commentsSplitter, -40);
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await expect.poll(() => width(comments)).toBe(420);
+  expect(await width(sidebar)).toBe(340);
 
   await sidebarSplitter.dblclick();
   await expect(sidebarSplitter).toHaveAttribute('aria-valuenow', '280');
