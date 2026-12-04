@@ -33,6 +33,7 @@ import type {
 import { pageMerge } from '@wikistow/client';
 import { ATTACHMENT_SCHEME } from './attachments';
 import { Autosave, type SaveStatus } from './autosave';
+import type { Pace } from '../lib/paced';
 import { lineBreakOf, type EditorSurfaceHandle, type MarkdownParts } from './editor/surface';
 import { joinPage } from './properties';
 import { uploadMessage } from './messages';
@@ -311,7 +312,7 @@ export class DraftSession {
     },
     ports: DraftPorts,
     surface: { readonly current: EditorSurfaceHandle | null },
-    timing?: { debounceMs: number; maxWaitMs: number },
+    pace?: Pace,
   ) {
     this.#ports = ports;
     this.#surface = surface;
@@ -339,7 +340,7 @@ export class DraftSession {
         // Saved outside a session: join one, so saves from here aren't someone else's to it.
         if (status === 'saved') this.#joinSoon();
       },
-      timing,
+      pace,
     );
     this.#snapshot = {
       status: 'saved',

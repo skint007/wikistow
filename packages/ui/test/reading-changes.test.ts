@@ -516,18 +516,36 @@ describe('a page’s queue', () => {
     q.reading.add(tick('a'));
     await pass(3000);
     q.reading.add(tick('b'));
-    // Its timer runs out while the first flush is still running: it waits.
-    await pass(5000);
-    expect(q.flushes).toEqual([[tick('a')]]);
+    await pass(2999);
     q.finish();
     await pass(0);
+    // Its timer hasn't run out: it waits for it.
     expect(q.flushes).toEqual([[tick('a')]]);
     expect(readingNotices(q.reading.get())).toEqual(['Publishing your changes…']);
-    await pass(3000);
+    await pass(1);
     expect(q.flushes).toEqual([[tick('a')], [tick('b')]]);
     q.finish();
     await pass(0);
     expect(q.reading.get().changes).toEqual([]);
+  });
+
+  it('flushes at once after a flush the next one’s timer ran out during', async () => {
+    const q = queue();
+    q.reading.add(tick('a'));
+    await pass(3000);
+    q.reading.add(tick('b'));
+    await pass(5000);
+    expect(q.flushes).toEqual([[tick('a')]]);
+    // Made while the timer's flush waits: it goes with it.
+    q.reading.add(tick('c'));
+    q.finish();
+    await pass(0);
+    expect(q.flushes).toEqual([[tick('a')], [tick('b'), tick('c')]]);
+    q.finish();
+    await pass(0);
+    expect(q.reading.get().changes).toEqual([]);
+    await pass(15_000);
+    expect(q.flushes).toHaveLength(2);
   });
 
   // On the device, a change made on a draft another tab changed since is left out (#700).

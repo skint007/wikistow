@@ -1,8 +1,8 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import { createHash, randomBytes } from 'node:crypto';
 import { AccountError } from '../accounts/errors.ts';
 import { asAdmin } from './accounts.ts';
 import { createInvitation, INVITATION_TTL_DAYS, type Role } from '../accounts/invitations.ts';
+import { newToken } from '../accounts/link-tokens.ts';
 import type { Database } from '../db/client.ts';
 import { invitations, settings } from '../db/schema/index.ts';
 import { audit } from './audit.ts';
@@ -52,11 +52,11 @@ function replaceLink(
   { actor, id, resend }: { actor: string; id: string; resend: boolean },
 ) {
   return asAdmin(db, actor, async (tx) => {
-    const token = randomBytes(32).toString('base64url');
+    const { token, tokenHash } = newToken();
     const [invitation] = await tx
       .update(invitations)
       .set({
-        tokenHash: createHash('sha256').update(token).digest('hex'),
+        tokenHash,
         expiresAt: sql`now() + make_interval(days => ${INVITATION_TTL_DAYS})`,
         ...(resend && { lastSentAt: sql`now()` }),
       })

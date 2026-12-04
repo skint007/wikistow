@@ -14,6 +14,7 @@ import {
 } from '@wikistow/contracts';
 import { ApiError, outcomeUnknown, type Fetch } from '../api/client.ts';
 import { CryptoError } from '../errors.ts';
+import { jsonLines } from '../json-lines.ts';
 import { parseJsonText } from '../json.ts';
 import { loadPage, openRevisionOf, renamedLinks, saveDraft } from '../operations/pages.ts';
 import { keyTargetFor, treeTarget, withFreshKeys } from '../operations/records.ts';
@@ -301,33 +302,11 @@ export async function* streamLines(
   response: Response,
   signal: AbortSignal,
 ): AsyncGenerator<liveRoutes.StreamLine> {
-  if (!response.body) return;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let buffer = '';
-  try {
-    for (;;) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const quiet = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new ApiError(0, 'network', 'The live stream went quiet')),
-          QUIET_MS,
-        );
-      });
-      const chunk = await Promise.race([reader.read(), quiet]).finally(() => clearTimeout(timer));
-      if (chunk.done || signal.aborted) return;
-      buffer += decoder.decode(chunk.value, { stream: true });
-      let end: number;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end);
-        buffer = buffer.slice(end + 1);
-        if (line.trim() === '') continue;
-        yield readLine(line);
-      }
-    }
-  } finally {
-    reader.cancel().catch(() => {});
-  }
+  yield* jsonLines(response, signal, {
+    readLine,
+    quietMs: QUIET_MS,
+    quietError: () => new ApiError(0, 'network', 'The live stream went quiet'),
+  });
 }
 
 function readLine(line: string): liveRoutes.StreamLine {

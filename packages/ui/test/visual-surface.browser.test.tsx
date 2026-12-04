@@ -779,6 +779,148 @@ describe('the visual surface', () => {
   });
 });
 
+describe('Shift+Enter', () => {
+  const shiftEnter = () => userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+
+  /** Put the cursor just after the first `text` in `m`'s document. */
+  const cursorAfter = (m: Mounted, text: string) => {
+    const view = viewOf(m.dom);
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      const found = node.isText ? (node.text ?? '').indexOf(text) : -1;
+      if (at < 0 && found >= 0) at = pos + found + text.length;
+    });
+    if (at < 0) throw new Error(`No text ${text}`);
+    act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at))));
+  };
+
+  it.each([
+    ['a paragraph', 'One\n', 'One\\\ntwo\n'],
+    ['a list item', '- One\n', '- One\\\n  two\n'],
+    ['a numbered item', '1. One\n', '1. One\\\n   two\n'],
+    ['a task', '- [ ] One\n', '- [ ] One\\\n  two\n'],
+    ['a quote', '> One\n', '> One\\\n> two\n'],
+    ['an alert', '> [!NOTE]\n> One\n', '> [!NOTE]\n> One\\\n> two\n'],
+    ['a list in a quote', '> - One\n', '> - One\\\n>   two\n'],
+    // Formatting stops at the line's end, as Milkdown's own Shift+Enter leaves it.
+    ['bold', '**One**\n', '**One**\\\ntwo\n'],
+    ['a link', '[One](https://example.com)\n', '[One](https://example.com)\\\ntwo\n'],
+  ])('puts a line break in %s, written as a backslash', async (_, body, written) => {
+    const m = await mount(body);
+    await typeAtEnd(m, '');
+    await shiftEnter();
+    await type('two');
+    await expect.poll(() => m.handle.read()).toBe(written);
+    expect(m.unfaithful).toEqual([]);
+    // The next line is in the same block, right under the last.
+    expect(m.dom.querySelectorAll('br:not(.ProseMirror-trailingBreak)')).toHaveLength(1);
+    // Written a block at a time, as whole, and read as it shows.
+    const doc = viewOf(m.dom).state.doc;
+    expect(new Writer(await transformer()).write(doc)).toEqual({
+      markdown: written,
+      faithful: true,
+    });
+  });
+
+  it('leaves Enter starting a new paragraph', async () => {
+    const m = await mount('One\n');
+    await typeAtEnd(m, '');
+    await userEvent.keyboard('{Enter}');
+    await type('two');
+    await expect.poll(() => m.handle.read()).toBe('One\n\ntwo\n');
+  });
+
+  it('starts a new line in code, and does nothing in a heading or a table cell', async () => {
+    for (const [body, written] of [
+      ['```\nOne\n```\n', '```\nOne\ntwo\n```\n'],
+      ['# One\n', '# Onetwo\n'],
+      ['### One\n', '### Onetwo\n'],
+      ['| a |\n| - |\n| One |\n', '| a      |\n| ------ |\n| Onetwo |\n'],
+    ] as const) {
+      const m = await mount(body);
+      await typeAtEnd(m, '');
+      await shiftEnter();
+      await type('two');
+      await expect.poll(() => m.handle.read(), { message: body }).toBe(written);
+      expect(m.unfaithful, body).toEqual([]);
+      m.unmount();
+    }
+  });
+
+  it('puts in one line break each time, wherever the block’s last one is', async () => {
+    const m = await mount('One\n');
+    await typeAtEnd(m, '');
+    // Two at the end leave an empty line before what's typed next.
+    await shiftEnter();
+    await shiftEnter();
+    await type('two');
+    await expect.poll(() => m.handle.read()).toBe('One\\\n\\\ntwo\n');
+    // With the block ending in one, a break elsewhere is just a break.
+    await shiftEnter();
+    cursorAfter(m, 'O');
+    await shiftEnter();
+    await type('X');
+    await expect.poll(() => m.handle.read()).toBe('O\\\nXne\\\n\\\ntwo\n');
+    expect(m.unfaithful).toEqual([]);
+  });
+
+  it('writes the line breaks a block ends with as nothing, as they show', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const lineBreak = () => schema.node('hardbreak');
+    const strong = schema.marks['strong']?.create();
+    for (const ending of [1, 2, 3]) {
+      const doc = schema.topNodeType.create(null, [
+        schema.node('paragraph', null, [
+          schema.text('One', strong ? [strong] : []),
+          ...Array.from({ length: ending }, lineBreak),
+        ]),
+        schema.node('paragraph', null, schema.text('Next')),
+      ]);
+      expect(t.serialize(doc), String(ending)).toBe('**One**\n\nNext\n');
+      expect(new Writer(t).write(doc), String(ending)).toEqual({
+        markdown: '**One**\n\nNext\n',
+        faithful: true,
+      });
+    }
+    const m = await mount('One\n\nNext\n');
+    cursorAfter(m, 'One');
+    await typeAtEnd(m, '');
+    cursorAfter(m, 'One');
+    await shiftEnter();
+    await shiftEnter();
+    await expect.poll(() => m.changes.length).toBeGreaterThan(0);
+    expect(m.handle.read()).toBe('One\n\nNext\n');
+    expect(m.unfaithful).toEqual([]);
+  });
+
+  it('is named in the text style menu, which has no control for it', async () => {
+    const m = await mount('One\n');
+    const trigger = document.querySelector<HTMLElement>('[aria-label^="Text style"]');
+    if (!trigger) throw new Error('No text style menu');
+    await userEvent.click(trigger);
+    await expect.poll(() => document.querySelector('[role="menu"]')).not.toBeNull();
+    const note = [...document.querySelectorAll<HTMLElement>('[role="menu"] div')].find(
+      // ⇧↩ on a Mac.
+      (each) => /^Line break(Shift\+Enter|⇧↩)$/.test(each.textContent ?? ''),
+    );
+    expect(note).toBeDefined();
+    expect(note?.closest('[role^="menuitem"]')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(m.changes).toEqual([]);
+  });
+
+  it('keeps two spaces as a page’s line breaks where it isn’t edited', async () => {
+    const m = await mount('a  \nb\n\nOne  \nc\n');
+    await typeAtEnd(m, '');
+    await shiftEnter();
+    await type('d');
+    // The edited block is written anew, its breaks as backslashes.
+    await expect.poll(() => m.handle.read()).toBe('a  \nb\n\nOne\\\nc\\\nd\n');
+    expect(m.unfaithful).toEqual([]);
+  });
+});
+
 describe('Find on page in the visual surface', () => {
   const finding = (m: Mounted) => {
     const found: Found[] = [];
