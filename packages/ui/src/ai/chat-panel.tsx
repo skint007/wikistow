@@ -2,12 +2,13 @@ import { listAppAgents, type AiMessage, type AiSession, type IdentityId } from '
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Bot, FileText, Plus, Puzzle, Sparkles, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { Picker } from '@/components/ui/picker';
 import { cn } from '@/lib/utils';
 import { AddAgentDialog } from '../agents/add-agent-dialog';
+import type { ReadingLinks } from '../comments/comment-text';
 import { useClient } from '../vault/store';
 import { saveOpenDraft } from '../page/use-draft-session';
 import { contentChanged } from '../data/content-changed';
@@ -26,8 +27,9 @@ import {
 } from './chat';
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
+import { ReplyText, useSpacesLinks } from './reply-text';
 import { aiStatusQuery } from './session';
-import { ChatComposer, ToolCallLine } from './chat-composer';
+import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
 
 /**
@@ -57,20 +59,22 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           <X className="size-4" strokeWidth={1.75} />
         </button>
       </header>
-      {error ? (
-        <p className="p-4 text-sm text-destructive">Couldn’t check whether AI is set up.</p>
-      ) : !status ? null : !status.enabled ? (
-        <p className="p-4 text-sm text-muted-foreground">
-          AI isn’t set up on this server, so there’s no assistant. The person who runs the server
-          can connect an AI provider.
-        </p>
-      ) : chat instanceof WorkshopChat ? (
-        <WorkshopConversation key={chat.workshop.id} chat={chat} provider={status} />
-      ) : chat ? (
-        <Conversation key={chat.state().agent.agentId} chat={chat} provider={status} />
-      ) : (
-        <ChooseAgent host={status.host} />
-      )}
+      <KeepsComposerHeight>
+        {error ? (
+          <p className="p-4 text-sm text-destructive">Couldn’t check whether AI is set up.</p>
+        ) : !status ? null : !status.enabled ? (
+          <p className="p-4 text-sm text-muted-foreground">
+            AI isn’t set up on this server, so there’s no assistant. The person who runs the server
+            can connect an AI provider.
+          </p>
+        ) : chat instanceof WorkshopChat ? (
+          <WorkshopConversation key={chat.workshop.id} chat={chat} provider={status} />
+        ) : chat ? (
+          <Conversation key={chat.state().agent.agentId} chat={chat} provider={status} />
+        ) : (
+          <ChooseAgent host={status.host} />
+        )}
+      </KeepsComposerHeight>
     </aside>
   );
 }
@@ -252,6 +256,9 @@ function Messages({
     end.current?.scrollIntoView({ block: 'end' });
   }, [shown, ai.messages]);
   const results = toolResults(ai.messages);
+  const links = useSpacesLinks(
+    useMemo(() => state.scope.map((place) => place.spaceId), [state.scope]),
+  );
   let turn = 0;
   return (
     <>
@@ -267,6 +274,8 @@ function Messages({
               <AssistantMessage
                 key={index}
                 message={message}
+                streaming={ai.status === 'running' && index === ai.messages.length - 1}
+                links={links}
                 results={results}
                 chat={chat}
                 proposals={state.proposals}
@@ -332,15 +341,20 @@ function UserMessage({
   );
 }
 
-/** The assistant's words, as plain text, and what its tools did. */
+/** The assistant's words, as Markdown, and what its tools did. */
 function AssistantMessage({
   message,
+  streaming,
+  links,
   results,
   chat,
   proposals,
   applying,
 }: {
   message: Extract<AiMessage, { role: 'assistant' }>;
+  /** Its words are still arriving. */
+  streaming: boolean;
+  links: ReadingLinks;
   results: ReturnType<typeof toolResults>;
   chat: AgentChat;
   proposals: readonly ProposalItem[];
@@ -349,7 +363,7 @@ function AssistantMessage({
 }) {
   return (
     <div className="grid gap-1.5">
-      {message.text.trim() && <p className="text-sm whitespace-pre-wrap">{message.text}</p>}
+      {message.text.trim() && <ReplyText text={message.text} streaming={streaming} links={links} />}
       {message.toolCalls.map((call) => {
         const result = results.get(call.id);
         return (

@@ -114,6 +114,8 @@ describe('offline in a live session', () => {
     net.cut();
     await expect.poll(() => theirs.status().connected).toBe(false);
     type(theirs, 'end', ' typed offline');
+    // A wait, as a change that must not arrive has no signal, and the
+    // participant's timers take no clock.
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     expect(body(mine)).not.toContain('typed offline');
     net.restore();

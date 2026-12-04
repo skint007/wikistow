@@ -6,6 +6,7 @@ import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { $inputRule, $node, $prose, $view } from '@milkdown/kit/utils';
 import type { ElementContent } from 'hast';
 import { find, html } from 'property-information';
+import { composingKey } from '@/lib/composing';
 
 // Math in the visual editor: each block (`$$`) or inline math (`$…$`) an
 // atom holding its TeX, written back as math (`mathToMarkdownExtension`).
@@ -162,6 +163,8 @@ class MathView implements NodeView {
       this.#draw(field.value);
     });
     field.addEventListener('keydown', (event) => {
+      // Not the Enter, or Escape, that ends an IME's composition (#875).
+      if (composingKey(event)) return;
       const done =
         event.key === 'Escape' ||
         (event.key === 'Enter' && (!this.#display || event.ctrlKey || event.metaKey));
@@ -229,6 +232,8 @@ const mathKeys = $prose(
     new Plugin({
       props: {
         handleKeyDown(view, event) {
+          // ProseMirror passes on no key while composing, nor Safari's Enter
+          // that ends it (`inOrNearComposition`), as it does for its own Enter.
           if (
             event.key !== 'Enter' ||
             event.shiftKey ||

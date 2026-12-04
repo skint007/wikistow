@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it } from 'vite-plus/test';
+import { pollActing } from './acting.ts';
 import { PickForm } from '../src/agents/pick-form.tsx';
 import {
   ownerToConfirmQuery,
@@ -342,8 +343,7 @@ it('still moves within the space when the other spaces fail to load', async () =
     { [PERSONAL]: family },
   );
   // The list of spaces fails a task later.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-  expect(alerts()).toEqual([
+  await pollActing(alerts).toEqual([
     'Couldn’t load your other spaces. This app couldn’t reach the server. Check your connection and try again.Try again',
   ]);
   expect(await options('Space')).toEqual(['Family (this space)']);
