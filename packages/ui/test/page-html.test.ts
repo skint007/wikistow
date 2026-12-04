@@ -1,3 +1,4 @@
+import type { Nodes } from 'hast';
 import { taskItems } from '@wikistow/client';
 import { pageHtml, sanitizedPage, taskLabels, taskMarks } from '@wikistow/client/reader';
 import { toHtml } from 'hast-util-to-html';
@@ -58,6 +59,47 @@ describe('a page’s HTML', () => {
     expect(html).not.toMatch(
       /<(script|iframe|form|button|picture|source)\b|style=|onclick|onerror/,
     );
+  });
+});
+
+describe('a hard break', () => {
+  /** The values of the text right after each `<br>` in the body as rendered. */
+  function afterBreaks(body: string): string[] {
+    const tree = markdownJobs.body(body);
+    const processor = unified()
+      .use(remarkRehype, { allowDangerousHtml: true })
+      .use(taskMarks, 0, taskLabels(tree))
+      .use(pageHtml);
+    const after: string[] = [];
+    const stack: Nodes[] = [processor.runSync(tree) as Nodes];
+    for (let node = stack.pop(); node; node = stack.pop()) {
+      if (!('children' in node)) continue;
+      node.children.forEach((child, i) => {
+        const next = node.children[i + 1];
+        if (child.type === 'element' && child.tagName === 'br')
+          after.push(next?.type === 'text' ? next.value : '');
+        stack.push(child);
+      });
+    }
+    return after;
+  }
+
+  it('keeps its line break apart from the text after it with raw HTML on the page (#908)', () => {
+    const page = 'One\\\nTwo *three*\\\n`four`\\\n**five**\n';
+    const raw = `<details>\n<summary>More</summary>\n\nHidden\n\n</details>\n\n${page}`;
+    // The raw pass would join each `\n` to the text after it, where it reads as a space.
+    expect(afterBreaks(page)).toEqual(['\n', '\n', '\n']);
+    expect(afterBreaks(raw)).toEqual(['\n', '\n', '\n']);
+    // And the HTML is as it was.
+    expect(render(raw)).toContain(
+      '<p>One<br>\nTwo <em>three</em><br>\n<code>four</code><br>\n<strong>five</strong></p>',
+    );
+  });
+
+  it('keeps its line break in raw HTML that shows it, and one written after a `<br>` written as HTML', () => {
+    expect(render('Intro <pre>One\\\nTwo</pre>\n')).toContain('<pre>One<br>\nTwo</pre>');
+    // The visual editor reads this `\n` as a space too.
+    expect(afterBreaks('One<br>\nTwo\n')).toEqual(['\nTwo']);
   });
 });
 

@@ -141,13 +141,46 @@ function hasHtml(tree: Root): boolean {
 }
 
 /**
+ * `tree` with an empty comment after the `\n` text remark-rehype puts after
+ * each hard break's `<br>`, which keeps that text on its own when raw HTML
+ * is parsed (sanitizing takes the comment out). Joined to the text after
+ * it, the `\n` would read as a space, so a comment's passage over the
+ * break (section 5.9) would read otherwise once a page holds raw HTML
+ * (#908). A `<br>` written as HTML is still raw here. Read without
+ * recursion, as a page may nest deep.
+ */
+function withBreakLinesApart(tree: Root): Root {
+  const stack: Nodes[] = [tree];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (!('children' in node)) continue;
+    const children = node.children as Nodes[];
+    // Built anew only when a break is found, in one pass, as a paragraph may hold many.
+    let apart: Nodes[] | null = null;
+    for (const [i, child] of children.entries()) {
+      const before = children[i - 1];
+      const breakLine =
+        child.type === 'text' &&
+        child.value === '\n' &&
+        before?.type === 'element' &&
+        before.tagName === 'br';
+      if (breakLine) apart ??= children.slice(0, i);
+      apart?.push(child);
+      if (breakLine) apart?.push({ type: 'comment', value: '' });
+      stack.push(child);
+    }
+    if (apart) (node as { children: Nodes[] }).children = apart;
+  }
+  return tree;
+}
+
+/**
  * A rehype plugin that renders a page's raw HTML: parsed, then sanitized by
  * `schema`. A page without any is left as it is, as there'd be nothing to
  * take out, and parsing it again takes about as long as rendering it.
  */
 export function pageHtml() {
   return (tree: Root, file: Parameters<typeof parse>[1]) =>
-    hasHtml(tree) ? clean(parse(tree, file)) : tree;
+    hasHtml(tree) ? clean(parse(withBreakLinesApart(tree), file)) : tree;
 }
 
 const parseAndClean = unified().use(rehypeRaw, { tagfilter: true }).use(rehypeSanitize, schema);
