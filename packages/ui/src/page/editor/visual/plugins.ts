@@ -1,6 +1,7 @@
 import { inTableCell, parseWikilink, type WikilinkNode } from '@wikistow/client';
 import { parserCtx, schemaCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
+import { newlineInCode } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import {
   DOMSerializer,
@@ -14,6 +15,7 @@ import {
   type Schema,
 } from '@milkdown/kit/prose/model';
 import {
+  type EditorState,
   NodeSelection,
   Plugin,
   PluginKey,
@@ -24,6 +26,7 @@ import {
 import { splitListItem } from '@milkdown/kit/prose/schema-list';
 import { AddMarkStep, canSplit, dropPoint, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
+import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { pastedFiles } from '../pasted-files';
@@ -935,6 +938,55 @@ export const tableHeaders = $prose(
     }),
 );
 
+/**
+ * prosemirror-tables' `tableEditing` mends, after each change, the tables
+ * the change touched: a row short of cells, a span past the table's end.
+ * It finds them by comparing each block with the next three it had, so a
+ * change that moved the blocks before a table by three or more, as making
+ * four paragraphs above it one does, took it as touched, and a header-only
+ * table, read with a row of no cells, got a row nobody added (#825). Its
+ * mending is turned away (`fixTablesKey`) and done here, by its own
+ * `fixTables`, but only for the tables in the ranges the change made, its
+ * marks included: the document it's compared with differs from this one
+ * only in those. Its
+ * mending carried its fix to the selection, which it then makes once this
+ * has mended them, or, with nothing to mend, once an empty transaction
+ * runs it again with the document unchanged. It must come after
+ * `tableEditing`, whose transactions it turns away in the same round.
+ */
+export const touchedTables = $prose(() => {
+  let turnedAway = false;
+  return new Plugin({
+    filterTransaction: (tr) => {
+      if (!tr.getMeta(fixTablesKey)) return true;
+      turnedAway = true;
+      return false;
+    },
+    appendTransaction(trs, _old, state) {
+      const missed = turnedAway;
+      turnedAway = false;
+      if (!trs.some((tr) => tr.docChanged)) return missed ? state.tr : null;
+      // `state.doc` with each table a change reached a copy, as a changed one is.
+      let before = state.doc;
+      const seen = new Set<number>();
+      // Marks too, as on text in a cell. Not past the range: a table
+      // deleted beside another leaves a range between them, in neither.
+      for (const { from, to } of changedRanges(trs, true)) {
+        state.doc.nodesBetween(from, Math.min(to, state.doc.content.size), (table, pos) => {
+          if (table.type.spec.tableRole !== 'table') return !table.isTextblock;
+          if (seen.has(pos)) return false;
+          seen.add(pos);
+          const copy = table.type.create(table.attrs, table.content, table.marks);
+          before = before.replace(pos, pos + table.nodeSize, new Slice(Fragment.from(copy), 0, 0));
+          return false;
+        });
+      }
+      const mended = seen.size > 0 ? fixTables(state, { doc: before } as EditorState) : undefined;
+      return mended ?? (missed ? state.tr : null);
+    },
+  });
+});
+
 const CELLS = new Set(['table_cell', 'table_header']);
 
 function inCell($pos: ResolvedPos) {
@@ -973,7 +1025,15 @@ export const cellLinks = $prose(
  * blocks, footnotes no definition names and tables' header rows. A paste
  * with no editor open (`htmlMarkdown`) goes through the same.
  */
-export const changeRules = [typedLinks, autolinks, cellLinks, htmlBlocks, footnotes, tableHeaders];
+export const changeRules = [
+  typedLinks,
+  autolinks,
+  cellLinks,
+  htmlBlocks,
+  footnotes,
+  tableHeaders,
+  touchedTables,
+];
 
 // Whether text changed in `range` is part of the brackets from `start` to
 // `end`: typed or pasted there, or a deletion inside them that joined them.
@@ -1052,6 +1112,37 @@ export const leaveLastBlock = $prose(() =>
         const tr = state.tr.insert(state.doc.content.size, paragraph.create());
         dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView());
       }
+      return true;
+    },
+  }),
+);
+
+/**
+ * Shift+Enter puts a line break in the text, which the next line sits
+ * right under, written as a backslash at the line's end (#878): in a
+ * paragraph, so in a list item, a quote or an alert too, in place of any
+ * selected text. Each press is one break, so two leave an empty line, as the
+ * reader shows `\` alone on a line; Milkdown's own, which this comes
+ * before, made a paragraph of the second wherever the cursor was if its
+ * block ended in a break, replacing the character before it. In code it
+ * starts a new line, as Enter does. A heading can't hold one, nor can a
+ * table cell, so there, and on a block selected whole, it does nothing,
+ * where the browser would put in a `<br>` of its own.
+ */
+export const lineBreakKeys = $prose(() =>
+  keymap({
+    'Shift-Enter': (state, dispatch) => {
+      const { selection, schema } = state;
+      const lineBreak = schema.nodes['hardbreak'];
+      if (!lineBreak || !(selection instanceof TextSelection)) return true;
+      const { $from } = selection;
+      if ($from.parent.type.spec.code) return newlineInCode(state, dispatch);
+      if ($from.parent.type !== schema.nodes['paragraph']) return true;
+      for (let depth = $from.depth - 1; depth > 0; depth--)
+        if ($from.node(depth).type.spec.tableRole) return true;
+      // With no marks, so what's typed on the next line has none either, as
+      // Milkdown's own leaves it: bold or a link stops at the line's end.
+      dispatch?.(state.tr.replaceSelectionWith(lineBreak.create(), false).scrollIntoView());
       return true;
     },
   }),

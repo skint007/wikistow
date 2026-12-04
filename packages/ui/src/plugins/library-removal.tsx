@@ -33,7 +33,10 @@ type Removal = {
  * Removing a plugin, or one version of it, from the server's library, for
  * everyone: `confirm` asks whether the plugin is the catalog's afresh, then
  * shows `dialog`, the confirmation, which says what removing it does.
- * `act` runs the removal and shows the library afresh; `say` shows why
+ * `act` runs the removal, calls `shown` once the plugins are listed
+ * afresh, and then refreshes whatever else it keeps; the confirmation
+ * closes at `shown`, not after the rest, so it never stays over a list
+ * that already shows the removal. `say` shows why
  * nothing was removed, or with null takes back what was said. `drop` gives
  * up a check under way and any confirmation open, as when the place that
  * asked goes from the screen.
@@ -42,7 +45,7 @@ export function useLibraryRemoval({
   act,
   say,
 }: {
-  act: (run: () => Promise<unknown>) => Promise<void>;
+  act: (run: () => Promise<unknown>, shown: () => void) => Promise<void>;
   say: (error: string | null) => void;
 }): {
   confirm: (plugin: LibraryPlugin, version: LibraryVersion | null) => Promise<void>;
@@ -122,17 +125,19 @@ export function useLibraryRemoval({
       <RemoveFromLibrary
         removal={removal}
         onCancel={over}
-        // Only the confirmation whose removal finished closes, not a newer one.
-        onDone={over}
-        onRemove={({ plugin, version }) =>
-          act(async () => {
-            const params = { pluginId: plugin.id };
-            if (version) {
-              await api.call(pluginRoutes.removeVersion, {
-                params: { ...params, hash: version.hash },
-              });
-            } else await api.call(pluginRoutes.removePlugin, { params });
-          })
+        onRemove={(removing) =>
+          act(
+            async () => {
+              const params = { pluginId: removing.plugin.id };
+              if (removing.version) {
+                await api.call(pluginRoutes.removeVersion, {
+                  params: { ...params, hash: removing.version.hash },
+                });
+              } else await api.call(pluginRoutes.removePlugin, { params });
+            },
+            // Only the confirmation whose removal finished closes, not a newer one.
+            () => over(removing),
+          )
         }
       />
     ),
@@ -143,14 +148,12 @@ export function useLibraryRemoval({
 function RemoveFromLibrary({
   removal,
   onCancel,
-  onDone,
   onRemove,
 }: {
   removal: Removal | null;
   /** The confirmation `closed` was dismissed. */
   onCancel: (closed: Removal) => void;
-  /** The removal `closed` asked for finished. */
-  onDone: (closed: Removal) => void;
+  /** Remove what `removal` asks to, and close its confirmation once that shows. */
   onRemove: (removal: Removal) => Promise<void>;
 }) {
   const name = removal?.plugin.versions[0]?.manifest.name;
@@ -177,10 +180,7 @@ function RemoveFromLibrary({
             <Button variant="outline" onClick={() => onCancel(removal)}>
               Cancel
             </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void onRemove(removal).then(() => onDone(removal))}
-            >
+            <Button variant="destructive" onClick={() => void onRemove(removal)}>
               Remove
             </Button>
           </DialogFooter>

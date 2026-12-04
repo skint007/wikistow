@@ -7,38 +7,12 @@ import {
   GATHER_MS,
   KEEP_AT_MOST_MS,
   KEEP_MS,
-  type Clock,
 } from '../src/data/index-tracker.ts';
+import { manualClock } from './manual-clock.ts';
 import { settle } from './settle.ts';
 
 const home = SpaceId.parse('home');
 const work = SpaceId.parse('work');
-
-/** A clock whose timers run only when the test moves it on. */
-function manualClock() {
-  let time = 0;
-  const timers = new Set<{ at: number; run: () => void }>();
-  const clock: Clock = {
-    now: () => time,
-    after(ms, run) {
-      const timer = { at: time + ms, run };
-      timers.add(timer);
-      return () => void timers.delete(timer);
-    },
-  };
-  const advance = (ms: number) => {
-    const end = time + ms;
-    for (;;) {
-      const next = [...timers].filter(({ at }) => at <= end).sort((a, b) => a.at - b.at)[0];
-      if (!next) break;
-      timers.delete(next);
-      time = next.at;
-      next.run();
-    }
-    time = end;
-  };
-  return { clock, advance };
-}
 
 // Let promise callbacks run, as an update settles.
 /**
@@ -47,7 +21,7 @@ function manualClock() {
  * what changed. One that ends is fresh again, as its success makes it.
  */
 function indexQuery() {
-  const { clock, advance } = manualClock();
+  const { clock, advance, pass } = manualClock();
   let shown = true;
   let stale = false;
   let running: Promise<void> | null = null;
@@ -86,6 +60,7 @@ function indexQuery() {
   return {
     tracker,
     advance,
+    pass,
     updates,
     taken,
     /** An update starting by itself, as a retry's or the first build's. */
@@ -222,29 +197,29 @@ describe('the search index’s changes', () => {
     expect(index.taken()).toEqual([[work]]);
   });
 
-  it('keeps the index once changes pause, at least once a minute, and at once when asked', () => {
+  it('keeps the index once changes pause, at least once a minute, and at once when asked', async () => {
     const index = indexQuery();
     const write = vi.fn(async () => {});
     // A burst of saves, a second apart: kept once, after they pause.
     for (let i = 0; i < 6; i++) {
       index.tracker.keep(false, write);
-      index.advance(1_000);
+      await index.pass(1_000);
     }
     expect(write).toHaveBeenCalledTimes(0);
-    index.advance(KEEP_MS);
+    await index.pass(KEEP_MS);
     expect(write).toHaveBeenCalledTimes(1);
     // Saves that never pause: once a minute.
     for (let i = 0; i < (KEEP_AT_MOST_MS * 2.5) / 1_000; i++) {
       index.tracker.keep(false, write);
-      index.advance(1_000);
+      await index.pass(1_000);
     }
     expect(write).toHaveBeenCalledTimes(3);
     // A version let go: at once, and a later change doesn't put that off.
-    index.advance(KEEP_AT_MOST_MS);
+    await index.pass(KEEP_AT_MOST_MS);
     write.mockClear();
     index.tracker.keep(true, write);
     index.tracker.keep(false, write);
-    index.advance(0);
+    await index.pass(0);
     expect(write).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { keptValue } from '../shell/kept-value';
 import { z } from 'zod';
 
 /*
@@ -244,59 +244,26 @@ export function shortcutProblem(
 const KEPT = 'wikistow.pluginShortcuts';
 const Kept = z.record(z.string(), z.string().max(60)).catch({});
 
-/** What this device keeps, or null where its storage can't be read. */
-function readKept(): Readonly<Record<string, string>> | null {
-  try {
-    return Kept.parse(JSON.parse(localStorage.getItem(KEPT) ?? '{}'));
-  } catch {
-    return null;
-  }
-}
-
-let kept = readKept() ?? {};
-const listeners = new Set<() => void>();
+// Another tab's changes show here, so every tab runs and refuses the same keys.
+const kept = keptValue(KEPT, Kept, {});
 
 /** The shortcuts given to plugins' commands on this device, by `<pluginId>/<commandId>`. */
 export const pluginShortcuts = {
-  get: () => kept,
+  get: kept.get,
   /** The shortcut given to `command`, if any. */
-  of: (command: CommandKey): string | null => kept[commandKey(command)] ?? null,
+  of: (command: CommandKey): string | null => kept.get()[commandKey(command)] ?? null,
   /**
    * Give `command` the shortcut `name`, or none for null; with `from`, a
    * command that kept it before, which loses it.
    */
   set(command: CommandKey, name: string | null, from?: CommandKey) {
     // What another tab kept meanwhile stays.
-    const {
-      [commandKey(command)]: _was,
-      [from ? commandKey(from) : '']: _taken,
-      ...rest
-    } = readKept() ?? kept;
-    kept = name === null ? rest : { ...rest, [commandKey(command)]: normalShortcut(name) };
-    try {
-      localStorage.setItem(KEPT, JSON.stringify(kept));
-    } catch {
-      // Not kept past this run.
-    }
-    for (const listener of listeners) listener();
+    kept.update(
+      ({ [commandKey(command)]: _was, [from ? commandKey(from) : '']: _taken, ...rest }) =>
+        name === null ? rest : { ...rest, [commandKey(command)]: normalShortcut(name) },
+    );
   },
-  subscribe: (listener: () => void) => {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  },
-  /** Read them again, as another tab changed them. */
-  reread() {
-    kept = readKept() ?? kept;
-    for (const listener of listeners) listener();
-  },
+  subscribe: kept.subscribe,
 };
 
-// Another tab's changes, so every tab runs and refuses the same keys.
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === KEPT || event.key === null) pluginShortcuts.reread();
-  });
-}
-
-export const usePluginShortcuts = () =>
-  useSyncExternalStore(pluginShortcuts.subscribe, pluginShortcuts.get);
+export const usePluginShortcuts = kept.use;

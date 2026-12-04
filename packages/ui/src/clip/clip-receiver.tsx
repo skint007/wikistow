@@ -18,7 +18,7 @@ import {
   type SpaceId,
 } from '@wikistow/client';
 import type { DesktopBridge, DesktopClip } from '@wikistow/contracts';
-import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import {
@@ -36,6 +36,8 @@ import { pageWriter } from '../data/offline-changes';
 import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { desktop } from '../desktop';
 import { showNotice } from '../page/undo-notice';
+import { createStore } from '../lib/store';
+import { keptValue, type KeptValue } from '../shell/kept-value';
 import { useVault, vaultStore } from '../vault/store';
 import { clipTitle, localDay } from './clip-page';
 import {
@@ -53,34 +55,24 @@ const TREES_FRESH_MS = 30_000;
 
 // ---- The clips waiting here ----
 
-let waiting: DesktopClip[] = [];
+const waiting = createStore<readonly DesktopClip[]>([]);
 /** Clips this page took, so one handed over twice (an event, and `waitingClips`) is saved once. */
 const taken = new Set<string>();
-const listeners = new Set<() => void>();
-const emit = () => {
-  for (const listener of listeners) listener();
-};
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
 
 /** Let go of clips main no longer holds, as after a sign-out. */
 function keepOnly(held: readonly DesktopClip[]) {
   const ids = new Set(held.map((clip) => clip.id));
-  waiting = waiting.filter((clip) => ids.has(clip.id));
-  emit();
+  waiting.set(waiting.get().filter((clip) => ids.has(clip.id)));
 }
 
 function take(clip: DesktopClip) {
   if (taken.has(clip.id)) return;
   taken.add(clip.id);
-  waiting = [...waiting, clip];
-  emit();
+  waiting.set([...waiting.get(), clip]);
 }
 
 /** How many clips wait for the vault to open, for the unlock page. */
-export const useWaitingClips = () => useSyncExternalStore(subscribe, () => waiting.length);
+export const useWaitingClips = () => waiting.use().length;
 
 // ---- Where clips go ----
 
@@ -89,31 +81,22 @@ const RecentPlaces = z
   .max(5);
 
 // The IDs of the five places clips went last, never their names, in this
-// computer's storage, per server and account (ADR 0017, decision 3).
-const recentKey = (ctx: ClientContext, accountId: string) =>
-  `wikistow.clip-places.${ctx.installationId}.${accountId}`;
-
-function recentPlaces(ctx: ClientContext, accountId: string) {
-  try {
-    const parsed = RecentPlaces.safeParse(
-      JSON.parse(localStorage.getItem(recentKey(ctx, accountId)) ?? '[]'),
-    );
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
+// computer's storage, per server and account (ADR 0017, decision 3). Read
+// when a clip comes, so another window's are heard but redraw nothing.
+const recentKept = new Map<string, KeptValue<z.infer<typeof RecentPlaces>>>();
+function recentIn(ctx: ClientContext, accountId: string) {
+  const key = `wikistow.clip-places.${ctx.installationId}.${accountId}`;
+  const kept = recentKept.get(key) ?? keptValue(key, RecentPlaces, []);
+  recentKept.set(key, kept);
+  return kept;
 }
 
+const recentPlaces = (ctx: ClientContext, accountId: string) => recentIn(ctx, accountId).get();
+
 function keepRecentPlace(ctx: ClientContext, accountId: string, place: ClipPlace) {
-  const next = rememberedPlaces(recentPlaces(ctx, accountId), {
-    spaceId: place.spaceId,
-    folderId: place.folderId,
-  });
-  try {
-    localStorage.setItem(recentKey(ctx, accountId), JSON.stringify(next));
-  } catch {
-    // Not kept past this run.
-  }
+  recentIn(ctx, accountId).update((recent) =>
+    rememberedPlaces(recent, { spaceId: place.spaceId, folderId: place.folderId }),
+  );
 }
 
 /**
@@ -210,7 +193,7 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [asking, setAsking] = useState<Asking | null>(null);
-  const clips = useSyncExternalStore(subscribe, () => waiting);
+  const clips = waiting.use();
   const [saving, setSaving] = useState(false);
   const openPage = useCallback(
     (spaceId: SpaceId, pageId: PageId) =>
@@ -230,7 +213,7 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
       if (request.kind === 'show') return openPage(request.spaceId, request.pageId);
       if (request.kind === 'dropped') {
         const gone = new Set(request.clipIds);
-        return keepOnly(waiting.filter((clip) => !gone.has(clip.id)));
+        return keepOnly(waiting.get().filter((clip) => !gone.has(clip.id)));
       }
       // Folder names cross only while unlocked, for what the person typed.
       const now = vaultStore.get();
@@ -258,18 +241,16 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
     });
     // Main holds what waits: this page takes its list afresh, and lets go
     // of its own once it's gone, as after a sign-out.
-    waiting = [];
     taken.clear();
-    emit();
+    waiting.set([]);
     void bridge
       .waitingClips()
       .then((held) => held.forEach(take))
       .catch(() => {});
     return () => {
       stop();
-      waiting = [];
       taken.clear();
-      emit();
+      waiting.set([]);
     };
   }, [bridge, openPage, queryClient]);
 
@@ -328,8 +309,7 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
       // Saved, though the vault locked since: no folder's name leaves it now.
       if (outcome.ok && locked) outcome = { ...outcome, path: '' };
       await bridge.clipDone(next.id, outcome).catch(() => {});
-      waiting = waiting.filter((one) => one.id !== next.id);
-      emit();
+      waiting.set(waiting.get().filter((one) => one.id !== next.id));
       if (!outcome.ok) {
         const title = clipTitle(next);
         showNotice({ ctx, message: `“${title}” wasn’t saved. ${outcome.message}`, failed: true });

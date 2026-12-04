@@ -226,7 +226,8 @@ test('indexes by meaning in the background, typing and searching staying respons
     await expect(row).not.toHaveAccessibleDescription(/so far/, { timeout: 120_000 });
     // The note typed in is embedded once its saves have paused for 30 s,
     // and the vectors kept 5 s after: the reload below would embed it
-    // otherwise, which it checks doesn't happen.
+    // otherwise, which it checks doesn't happen. A wait: the app's own
+    // timers, which nothing on screen shows the end of.
     await page.waitForTimeout(Math.max(0, saved + 40_000 - Date.now()));
     await expect.poll(() => keptVectors(page), { timeout: 30_000 }).toBeGreaterThan(60 * 400);
   });
@@ -240,7 +241,8 @@ test('indexes by meaning in the background, typing and searching staying respons
     await expect(page.getByText(/nothing you search for or write leaves it/)).toBeVisible();
     // Every page has its vectors as soon as the kept ones open.
     await expect(row).toHaveAccessibleDescription('All 2 pages indexed', { timeout: 30_000 });
-    // And stays so, with nothing for the worker to do.
+    // And stays so, with nothing for the worker to do. A wait, as work
+    // that must not start has no signal.
     await page.waitForTimeout(3_000);
     await expect(row).toHaveAccessibleDescription('All 2 pages indexed');
     expect(workers.filter((url) => url.includes('embed.worker'))).toEqual([]);

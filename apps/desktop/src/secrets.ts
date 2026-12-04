@@ -1,5 +1,5 @@
-import { rename, rm, writeFile, readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { keptJson } from './kept-file.ts';
 
 /** Seals and opens text with the system's secret store (Electron's async `safeStorage`). */
 export type Cipher = {
@@ -47,12 +47,9 @@ export function secretFile(path: string, cipher: Cipher | null) {
   const seal = async (text: string) => (await cipher?.encrypt(text))?.toString('base64') ?? '';
   const open = async (sealed: string) =>
     (await cipher?.decrypt(Buffer.from(sealed, 'base64'))) ?? '';
-  const next = `${path}.next`;
+  const file = keptJson(path, Sealed);
   // A write cut short leaves its sealed copy beside the file; it goes too.
-  const clear = async () => {
-    await rm(path, { force: true });
-    await rm(next, { force: true });
-  };
+  const clear = () => file.remove();
   return {
     secure: cipher !== null,
     clear,
@@ -62,8 +59,13 @@ export function secretFile(path: string, cipher: Cipher | null) {
      */
     async read(): Promise<Secrets> {
       if (!cipher) return NO_SECRETS;
+      const forget = async () => {
+        await clear().catch(() => {});
+        return NO_SECRETS;
+      };
+      const stored = await file.read();
+      if (!stored) return forget();
       try {
-        const stored = Sealed.parse(JSON.parse(await readFile(path, 'utf8')));
         return {
           origin: stored.origin ?? null,
           cookie: stored.cookie ? await open(stored.cookie) : null,
@@ -75,13 +77,12 @@ export function secretFile(path: string, cipher: Cipher | null) {
             : null,
         };
       } catch {
-        await clear().catch(() => {});
-        return NO_SECRETS;
+        return forget();
       }
     },
     async write(secrets: Secrets): Promise<void> {
       if (!cipher || (!secrets.cookie && !secrets.vault)) return clear();
-      const sealed: z.input<typeof Sealed> = {
+      const sealed: z.infer<typeof Sealed> = {
         version: 2,
         ...(secrets.origin && { origin: secrets.origin }),
         ...(secrets.cookie && { cookie: await seal(secrets.cookie) }),
@@ -92,10 +93,9 @@ export function secretFile(path: string, cipher: Cipher | null) {
           },
         }),
       };
-      // Written whole, then moved into place, so a crash never leaves half a
-      // file. Callers write one at a time (`persist` in main.ts).
-      await writeFile(next, JSON.stringify(sealed), { mode: 0o600 });
-      await rename(next, path);
+      // Callers write one at a time (`persist` in main.ts), as sealing
+      // happens before the write is queued.
+      await file.write(sealed);
     },
   };
 }

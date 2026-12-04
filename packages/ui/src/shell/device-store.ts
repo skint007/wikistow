@@ -1,12 +1,13 @@
 import type { SpaceId } from '@wikistow/client';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { z } from 'zod';
+import { parsed } from './kept-value';
 import { useVault } from '../vault/store';
 
 /**
  * A choice kept on the device in `localStorage`, like the theme, per server
- * (its installation, as for the restore notice), account and space, and
- * whatever `parts` name after that, under `prefix`. What doesn't read as
+ * (its installation, as for the restore notice), account and space (or
+ * every space, for `null`), and whatever `parts` name after that, under `prefix`. What doesn't read as
  * `schema` (unset, or from an older app) is `fallback`. Each value read or
  * written in this tab is shared by everything showing it, as the wide
  * layout's sidebar and the phone drawer's are, and one changed in another
@@ -35,8 +36,7 @@ export function deviceStore<T>(
     if (values.has(key)) return values.get(key) as T;
     let value = fallback;
     try {
-      const parsed = schema.safeParse(JSON.parse(localStorage.getItem(key) ?? 'null'));
-      if (parsed.success) value = parsed.data;
+      value = parsed(localStorage.getItem(key), schema, fallback);
     } catch {
       // Unreadable: the fallback.
     }
@@ -61,14 +61,14 @@ export function deviceStore<T>(
     };
   };
 
-  /** The value kept for `spaceId` and `parts`, and a setter taking the current one. */
-  return function useDeviceValue(spaceId: SpaceId, ...parts: string[]) {
+  /** The value kept for `spaceId` (`null`: every space) and `parts`, and a setter taking the current one. */
+  return function useDeviceValue(spaceId: SpaceId | null, ...parts: string[]) {
     const current = useVault();
     if (current.status !== 'unlocked') throw new Error('The vault is locked');
     const key = [
       `${prefix}${current.ctx.installationId}`,
       current.vault.accountId,
-      spaceId,
+      ...(spaceId === null ? [] : [spaceId]),
       ...parts,
     ].join('.');
     const value = useSyncExternalStore(subscribe, () => load(key));

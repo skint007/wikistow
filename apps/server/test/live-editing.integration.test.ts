@@ -203,6 +203,8 @@ describe('editing a page live', () => {
       .toBe(true);
     // And then says nothing more while nothing changes: no Saved notice answers its own.
     const settled = (await row())?.lastPosition;
+    // A wait: a message that must not come has no signal, and the live
+    // participant's timers take no clock. 3 s outlasts its 1 s save pause.
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     expect((await row())?.lastPosition).toBe(settled);
   });
@@ -249,6 +251,8 @@ describe('editing a page live', () => {
     await expect.poll(() => mine.status().state).toEqual({ kind: 'ended', reason: 'access' });
     // The removed person's app sends nothing more: the session took nothing after the end.
     type(theirs, ' after');
+    // A wait, as a change that must not land has no signal: 300 ms outlasts
+    // the participant's 100 ms send pause.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(body(mine)).not.toContain('after');
   });

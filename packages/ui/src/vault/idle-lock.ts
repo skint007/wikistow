@@ -1,5 +1,6 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 import { z } from 'zod';
+import { keptValue } from '../shell/kept-value';
 import { useVault, vaultStore } from './store';
 
 const DELAY_KEY = 'wikistow.idleLock';
@@ -12,56 +13,15 @@ export const IDLE_DELAYS = [5, 15, 30, 60] as const;
 // offered ones, so a check can set a few seconds by hand.
 const Delay = z.number().positive();
 
-function stored(): number | null {
-  try {
-    const parsed = Delay.safeParse(JSON.parse(localStorage.getItem(DELAY_KEY) ?? 'null'));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * How long this device waits with no activity before it locks the vault, in
  * minutes, or null for never (the default). Kept on the device, in
- * `localStorage`, like the plugin theme: it's about the device, not the account.
+ * `localStorage`, like the plugin theme: it's about the device, not the
+ * account. A choice made in another tab applies here too.
  */
-function createIdleLockDelay() {
-  let minutes = stored();
-  const listeners = new Set<() => void>();
-  const update = (next: number | null) => {
-    minutes = next;
-    for (const listener of listeners) listener();
-  };
-  // A choice made in another tab applies here too.
-  window.addEventListener('storage', (event) => {
-    if (event.key === DELAY_KEY || event.key === null) update(stored());
-  });
-  return {
-    set(next: number | null) {
-      try {
-        if (next === null) localStorage.removeItem(DELAY_KEY);
-        else localStorage.setItem(DELAY_KEY, JSON.stringify(next));
-      } catch {
-        // Not kept past this run; it still applies now.
-      }
-      update(next);
-    },
-    get: () => minutes,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
+export const idleLockDelay = keptValue(DELAY_KEY, Delay.nullable(), null);
 
-export const idleLockDelay = createIdleLockDelay();
-
-export function useIdleLockDelay(): number | null {
-  return useSyncExternalStore(idleLockDelay.subscribe, idleLockDelay.get);
-}
+export const useIdleLockDelay = (): number | null => idleLockDelay.use();
 
 /**
  * Whether this device has gone the chosen delay with nobody using it in any

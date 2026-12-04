@@ -14,7 +14,9 @@ import { checkPlugin } from '@wikistow/plugin-sdk/files';
 import { trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
+import { z } from 'zod';
 import { api } from '../api';
+import { keptValue, type KeptValue } from '../shell/kept-value';
 import { vaultStore, type VaultState } from '../vault/store';
 import { tabSafeMode } from './safe-mode';
 import { developmentStore } from './development';
@@ -29,6 +31,9 @@ import {
 
 /** What every library query's key starts with, to show the library afresh after a change. */
 export const LIBRARY_KEY = ['plugin-library'];
+
+/** What the listing's keys start with, to show the plugins listed afresh before the rest. */
+export const LIBRARY_LIST_KEY = [...LIBRARY_KEY, 'list'];
 
 /** The listing's `have`: the hashes the person approved, so the Only me plugins they installed stay listed. */
 const have = (approvals: readonly PluginApproval[]) =>
@@ -50,7 +55,7 @@ const listLibrary = async (approvals: readonly PluginApproval[]) =>
 export const libraryQuery = (ctx: ClientContext) => {
   const approvals = pluginOperations.listPluginApprovals(ctx);
   return queryOptions({
-    queryKey: [...LIBRARY_KEY, have(approvals)],
+    queryKey: [...LIBRARY_LIST_KEY, have(approvals)],
     queryFn: () => listLibrary(approvals),
     placeholderData: keepPreviousData,
   });
@@ -322,28 +327,28 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
 /**
  * The browser's library plugins off here (#312): kept in this browser's
  * storage per server and account, under `wikistow.pluginsOffHere.`, for
- * every tab, until turned back on. Another tab sees a change at its next listing.
+ * every tab, until turned back on. Another tab's change is heard, but shows
+ * at the next listing, as one on the desktop or in the account's record
+ * from another device does: the listing reads it.
  */
 const browserOffHere: OffHere = {
-  async get({ ctx, vault }) {
-    try {
-      const kept: unknown = JSON.parse(localStorage.getItem(offHereKey(ctx, vault)) ?? '[]');
-      return Array.isArray(kept) ? kept.filter((id) => typeof id === 'string') : [];
-    } catch {
-      return [];
-    }
-  },
-  async set({ ctx, vault }, ids) {
-    try {
-      if (ids.length > 0) localStorage.setItem(offHereKey(ctx, vault), JSON.stringify(ids));
-      else localStorage.removeItem(offHereKey(ctx, vault));
-    } catch {
-      // Storage refused (some private windows): it stays on here.
-    }
-  },
+  // Read afresh: a toggle builds on it, and must keep another tab's.
+  get: async ({ ctx, vault }) => offHereIn(ctx, vault).fresh(),
+  // Where storage refuses it (some private windows), only for this run.
+  set: async ({ ctx, vault }, ids) => offHereIn(ctx, vault).set([...ids]),
 };
-const offHereKey = (ctx: ClientContext, vault: Unlocked['vault']) =>
-  `wikistow.pluginsOffHere.${ctx.installationId}.${vault.accountId}`;
+// Lenient: an ID that isn't a string is dropped, not the rest.
+const OffHereIds = z
+  .array(z.unknown())
+  .transform((ids) => ids.filter((id): id is string => typeof id === 'string'))
+  .catch([]);
+const offHereKept = new Map<string, KeptValue<string[]>>();
+function offHereIn(ctx: ClientContext, vault: Unlocked['vault']): KeptValue<string[]> {
+  const key = `wikistow.pluginsOffHere.${ctx.installationId}.${vault.accountId}`;
+  const kept = offHereKept.get(key) ?? keptValue(key, OffHereIds, []);
+  offHereKept.set(key, kept);
+  return kept;
+}
 
 /** The library as last listed, with the session it was listed in. */
 let lastListed: { ctx: ClientContext; library: LibraryPlugin[] } | null = null;
