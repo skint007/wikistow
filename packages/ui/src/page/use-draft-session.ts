@@ -193,7 +193,7 @@ export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
   return now.allowed ? null : now.hint;
 }
 
-function appPorts(
+export function appPorts(
   ctx: ClientContext,
   page: pageOperations.PageRef,
   queryClient: QueryClient,

@@ -149,6 +149,11 @@ test('Settings’ addresses, old links and search land on their sections in the 
     await expect(row).toHaveAttribute('data-found', '');
     const name = page.getByRole('heading', { name: 'Remember unlock' });
     await expect(name).toBeFocused();
+    // The router puts the pane at its top first: the row is still in view
+    // after, before anything else could scroll it there.
+    await page.waitForTimeout(300);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     // The real row: kept on this browser, its warning under its name, and Tab
     // goes on into it, its info button and then its switch.
     await expect(
@@ -161,10 +166,6 @@ test('Settings’ addresses, old links and search land on their sections in the 
     await expect(page.getByRole('button', { name: 'About Remember unlock' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('switch', { name: 'Remember unlock' })).toBeFocused();
-    // The router puts the pane at its top first: the row is still in view after.
-    await page.waitForTimeout(300);
-    await expect(row).toBeInViewport({ ratio: 1 });
-    expect(await pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
