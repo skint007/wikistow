@@ -154,18 +154,21 @@ function withBreakLinesApart(tree: Root): Root {
   for (let node = stack.pop(); node; node = stack.pop()) {
     if (!('children' in node)) continue;
     const children = node.children as Nodes[];
-    for (let i = children.length - 1; i > 0; i--) {
-      const before = children[i - 1]!;
-      const child = children[i]!;
-      if (
+    // Built anew only when a break is found, in one pass, as a paragraph may hold many.
+    let apart: Nodes[] | null = null;
+    for (const [i, child] of children.entries()) {
+      const before = children[i - 1];
+      const breakLine =
         child.type === 'text' &&
         child.value === '\n' &&
-        before.type === 'element' &&
-        before.tagName === 'br'
-      )
-        children.splice(i + 1, 0, { type: 'comment', value: '' });
+        before?.type === 'element' &&
+        before.tagName === 'br';
+      if (breakLine) apart ??= children.slice(0, i);
+      apart?.push(child);
+      if (breakLine) apart?.push({ type: 'comment', value: '' });
+      stack.push(child);
     }
-    for (const child of children) stack.push(child);
+    if (apart) (node as { children: Nodes[] }).children = apart;
   }
   return tree;
 }
