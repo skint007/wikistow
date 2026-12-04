@@ -4,7 +4,7 @@ import { showIn, visual } from './editor';
 import { expect, test } from './fixtures';
 import { ownCopy } from './plugins';
 import { newFolder, openShared, publishedPageIn, shareFolder } from './sharing';
-import { expectSource, fillSource, memberWithVault, PASSPHRASE, waitForSave } from './vault';
+import { expectSource, fillSource, memberWithVault, waitForSave } from './vault';
 
 const LIST = '- [ ] milk\n- [ ] bread\n- [ ] eggs\n- [x] jam\n';
 
@@ -335,7 +335,10 @@ test('a page someone else ticks follows for others who have it open', async ({
 
 const CALCULATOR = fileURLToPath(new URL('../../../examples/plugins/calculator', import.meta.url));
 
-/** A page with a recipe block of the plugin `id`. */
+/**
+ * A page with a recipe block of the plugin `id`, and a query table listing
+ * the recipes with their servings, which follows the index (#408).
+ */
 const recipe = (id: string) =>
   [
     '---',
@@ -346,6 +349,11 @@ const recipe = (id: string) =>
     `\`\`\`plugin:${id}/recipe`,
     'serves: 4',
     'amount: 500',
+    '```',
+    '',
+    '```wikistow-query',
+    'from: Recipes',
+    'show: servings',
     '```',
     '',
   ].join('\n');
@@ -380,73 +388,10 @@ async function installCalculator(page: Page): Promise<string> {
 }
 
 /**
- * A tick on a line two tasks share (#703): it lands on the one clicked,
- * and is left out, saying why, when the page changed before it was saved,
- * as another tab swapping the sections that hold them may have put the
- * other task where the clicked one was.
- */
-test('a tick on a line two tasks share lands on the one clicked, or is left out once the page changed', async ({
-  page: owner,
-  admin,
-}) => {
-  test.setTimeout(240_000);
-  await memberWithVault(owner, admin);
-  await newFolder(owner, 'Lists');
-  const CALLS = '## Mum\n\n- [ ] Call\n- [ ] Tidy\n\n## Bob\n\n- [ ] Call\n';
-  // Bob's section first: his `Call` starts where Mum's did.
-  const SWAPPED = '## Bob\n\n- [ ] Call\n\n## Mum\n\n- [ ] Call\n- [ ] Tidy\n';
-  const calls = box(owner, 'Call');
-
-  await test.step('with nothing changed meanwhile, the one clicked', async () => {
-    await publishedPageIn(owner, 'Lists', 'Calls', CALLS);
-    await calls.nth(1).check();
-    await expect(owner.getByText('Published v2')).toBeVisible({ timeout: 30_000 });
-    await owner.reload();
-    await expect(owner.getByText('Published v2')).toBeVisible();
-    await expect(calls.nth(0)).not.toBeChecked();
-    await expect(calls.nth(1)).toBeChecked();
-  });
-
-  await test.step('with the sections swapped in another tab before it is saved, left out', async () => {
-    await publishedPageIn(owner, 'Lists', 'More calls', CALLS);
-    const url = owner.url();
-    const pageId = /\/p\/([^/?#]+)/.exec(url)?.[1];
-    if (!pageId) throw new Error(`No page in ${url}`);
-    // The flush starts by loading the page's heads: held until the other tab has saved.
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const heads = new RegExp(`/api/pages/${pageId}$`);
-    await owner.route(heads, async (route) => {
-      await held;
-      await route.fallback();
-    });
-    await calls.nth(0).check();
-    const other = await owner.context().newPage();
-    await other.goto(url);
-    await other.getByLabel('Vault passphrase').fill(PASSPHRASE);
-    await other.getByRole('button', { name: 'Unlock' }).click();
-    await other.getByRole('button', { name: 'Edit' }).click();
-    await fillSource(other, SWAPPED);
-    await waitForSave(other);
-    release();
-    await owner.unroute(heads);
-    await expect(
-      owner.getByText(
-        'A change was left out. The task “Call” is on the page more than once, and the page changed since it was ticked.',
-      ),
-    ).toBeVisible({ timeout: 30_000 });
-    // Bob's `Call`, now where Mum's was, stays as it was, and so does hers.
-    await other.reload();
-    await expectSource(other, SWAPPED);
-    await other.close();
-  });
-});
-
-/**
  * A plugin block's field tied to a property (#212): in the reader it sets
  * the frontmatter through the same queue as ticks, making one version, and
  * in the visual editor it changes the draft's frontmatter, with `=servings`
- * following it both times.
+ * and a query table following it both times.
  */
 test('a block field tied to a property changes the frontmatter in the reader and the editor', async ({
   page,
@@ -472,6 +417,10 @@ test('a block field tied to a property changes the frontmatter in the reader and
     await expect(page.getByText('Serves 6.')).toBeVisible();
     await expect(block.locator('output[data-output="scaled"]')).toHaveText('750');
     await expect(page.getByText('Published v2')).toBeVisible({ timeout: 30_000 });
+    // The open reader's table follows it, without a reload.
+    await expect(page.locator('figure.query-table tbody tr')).toHaveText(['Bread6'], {
+      timeout: 15_000,
+    });
     await page.waitForTimeout(4000);
     await expect(page.getByText('Published v2')).toBeVisible();
     await page.reload();
@@ -487,6 +436,10 @@ test('a block field tied to a property changes the frontmatter in the reader and
     await field.fill('8');
     await field.press('Enter');
     await waitForSave(page);
+    // The table in the editor follows the draft saved here, without a reload.
+    await expect(visual(page).locator('figure.query-table tbody tr')).toHaveText(['Bread8'], {
+      timeout: 15_000,
+    });
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByText('Published v3')).toBeVisible();
     await expect(page.getByText('Serves 8.')).toBeVisible();

@@ -2,7 +2,9 @@
 // with the server's `IDENTITY_ROTATION` at its default: the person's own
 // shares move to the new keys, a space they own alone copies into a new
 // one, an owner gives a member who replaced their keys the share again, and
-// a co-owner adds a rotated owner again, or removes them instead.
+// a co-owner adds a rotated owner again. Removing them instead is
+// `owner-removal.browser.test.tsx`'s (the dialog and its ticks) and
+// `share-rotation.integration.test.ts`'s (the server) (#844).
 import type { Page } from '@playwright/test';
 import { expect, keepFollowNotice, test } from './fixtures';
 import {
@@ -205,8 +207,7 @@ test('an owner gives a member who replaced their keys the share again with Rotat
 
 /**
  * Alice owns "Shared house" with Olive, then replaces their keys, and
- * Olive's app offers to add them again. Each test names them apart; the
- * names they got are returned.
+ * Olive's app offers to add them again. The names they got are returned.
  */
 async function coOwnersThenRotate(
   alice: Page,
@@ -215,12 +216,9 @@ async function coOwnersThenRotate(
   {
     aliceName: aliceAs,
     oliveName: oliveAs,
-    beforeRotate,
   }: {
     aliceName: string;
     oliveName: string;
-    /** Anything Alice does in the space before replacing their keys. */
-    beforeRotate?: (space: string) => Promise<void>;
   },
 ) {
   // Olive answers the notice that Alice replaced their keys.
@@ -244,7 +242,6 @@ async function coOwnersThenRotate(
     await confirm.getByRole('button', { name: 'Confirm' }).click();
     await expect(confirm).toBeHidden({ timeout: 30_000 });
   });
-  await beforeRotate?.(space);
 
   await test.step('Alice replaces their keys; the dialog names the space owned with others', async () => {
     await replaceKeys(alice, async () => {
@@ -302,65 +299,5 @@ test('a co-owner adds a rotated owner again', async ({ page: alice, freshPage, a
       { timeout: 30_000 },
     );
     await expect(alice.getByTestId('rotation-waits-for-owner')).toBeHidden();
-  });
-});
-
-test('a co-owner removes a rotated owner instead of adding them again', async ({
-  page: alice,
-  freshPage,
-  admin,
-}) => {
-  test.slow();
-  const olive = await freshPage();
-  const mia = await freshPage();
-  const { email: miaEmail } = await memberWithVault(mia, admin, 'Mia Member');
-  const { space, aliceName } = await coOwnersThenRotate(alice, olive, admin, {
-    aliceName: 'Rita Rotated',
-    oliveName: 'Rory Remover',
-    beforeRotate: (at) =>
-      test.step('Alice shares a folder with Mia, who opens it', async () => {
-        await alice.goto(at);
-        await newFolder(alice, 'Garden');
-        await publishedPageIn(alice, 'Garden', 'Planting plan', PLAN);
-        await shareFolder(alice, 'Garden', miaEmail, 'reader');
-        await alice.keyboard.press('Escape');
-        await openShared(mia, 'Garden', 'Planting plan');
-        await expect(mia.getByText(PLAN)).toBeVisible({ timeout: 30_000 });
-      }),
-  });
-
-  await test.step('Olive removes Alice as an owner, keeping Mia', async () => {
-    const offer = olive.getByRole('dialog', { name: `Add ${aliceName} again as an owner?` });
-    await offer.getByRole('button', { name: 'Remove them instead' }).click();
-    const dialog = olive.getByRole('dialog', { name: 'Remove an owner' });
-    await expect(dialog.getByRole('button', { name: 'Remove owner' })).toBeEnabled({
-      timeout: 30_000,
-    });
-    // Only Alice's earlier key gave Mia access: listed unticked, as a reader once ticked.
-    await expect(
-      dialog.getByText('Waits: only earlier keys of an owner gave them access', { exact: true }),
-    ).toBeVisible();
-    await dialog.getByLabel('Keep their access').check();
-    await expect(dialog.getByText('Keeps access, as a reader', { exact: true })).toBeVisible();
-    await shot(olive, 'remove-instead');
-    await dialog.getByRole('button', { name: 'Remove owner' }).click();
-    await expect(dialog).toBeHidden({ timeout: 30_000 });
-    // Nothing waits for Olive now, so the note offers nothing more.
-    await expect(olive.getByText('an owner replaced their keys', { exact: false })).toBeHidden({
-      timeout: 30_000,
-    });
-  });
-
-  await test.step('Alice is no longer an owner there', async () => {
-    await olive.goto(`${space}/members`);
-    await expect(olive.getByText(aliceName)).toBeHidden({ timeout: 30_000 });
-  });
-
-  await test.step('Mia opens what Olive publishes there next', async () => {
-    await olive.goto(space);
-    await publishedPageIn(olive, 'Garden', 'Harvest plan', 'Pick the beans in August.');
-    await mia.goto('/');
-    await openShared(mia, 'Garden', 'Harvest plan');
-    await expect(mia.getByText('Pick the beans in August.')).toBeVisible({ timeout: 30_000 });
   });
 });
