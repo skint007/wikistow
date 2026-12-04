@@ -13,10 +13,16 @@ import '../src/styles/app.css';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const KEY = 'wikistow.composer-height.here.someone';
-vaultStore.unlock(
-  { installationId: 'here' } as ClientContext,
-  { accountId: 'someone' } as UnlockedVault,
-);
+// A session as far as the box and its closing read it.
+const session = () =>
+  ({
+    installationId: 'here',
+    revisions: { close() {} },
+    keyring: { wipe() {} },
+    spaces: { clear() {} },
+  }) as unknown as ClientContext;
+const vault = { accountId: 'someone' } as UnlockedVault;
+vaultStore.unlock(session(), vault);
 
 let cleanup = () => {};
 beforeEach(() => {
@@ -434,4 +440,33 @@ it('stays at the end when its messages shrink as the panel does, in one go', asy
   expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
     conversation.scrollHeight - 2,
   );
+});
+
+it('grows by its last pixel on a tap, and goes back to two rows on the next', async () => {
+  await show(700);
+  const least = tall();
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  // Room for the box to grow by just one pixel.
+  await resize({ height: 700 - (conversation.clientHeight - 129) });
+  expect(edge().getAttribute('aria-valuemax')).toBe(String(least + 1));
+  const press = pointer();
+  await press.down();
+  await press.up(0);
+  expect(tall()).toBe(least + 1);
+  expect(localStorage.getItem(KEY)).toBe(String(least + 1));
+  await press.down();
+  await press.up(0);
+  expect(tall()).toBe(least);
+});
+
+it('lets the panel’s height go with the vault session it was chosen in', async () => {
+  chatStore.setOpen(true);
+  await show();
+  const least = tall();
+  await drag(200);
+  cleanup();
+  // Locked and unlocked again, the panel still open: a new session.
+  await act(async () => vaultStore.unlock(session(), vault));
+  await show();
+  expect(tall()).toBe(least);
 });

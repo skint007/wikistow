@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ErrorLine } from '@/components/use-action';
 import { cn } from '@/lib/utils';
 import { deviceStore } from '../shell/device-store';
+import { vaultStore } from '../vault/store';
 import { chatStore } from './chat';
 import { toolActivity } from './chat-model';
 import { Working } from './working';
@@ -77,7 +78,8 @@ const HeldHeight = createContext<Held | null>(null);
 
 // The height chosen in the assistant's panel, while it's open: across the
 // conversations started and cleared in it, and the pages and preview it
-// stays open over, whose routes each mount it anew. Closing it lets go.
+// stays open over, whose routes each mount it anew. Closing it, or a new
+// session (a lock, or another account), lets go.
 let panelHeld: number | null = null;
 const panelListeners = new Set<() => void>();
 const holdInPanel = (height: number | null) => {
@@ -92,6 +94,17 @@ const subscribePanel = (listener: () => void) => {
 };
 chatStore.subscribe(() => {
   if (!chatStore.get().open && panelHeld !== null) holdInPanel(null);
+});
+const sessionOf = () => {
+  const now = vaultStore.get();
+  return now.status === 'unlocked' ? now.ctx : null;
+};
+let heldSession: unknown = sessionOf();
+vaultStore.subscribe(() => {
+  const session = sessionOf();
+  if (session === heldSession) return;
+  heldSession = session;
+  if (panelHeld !== null) holdInPanel(null);
 });
 
 /** Message boxes in here keep the height chosen in the assistant's panel while it's open. */
