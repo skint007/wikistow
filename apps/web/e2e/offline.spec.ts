@@ -399,6 +399,7 @@ test('a page renamed offline waits on this device and publishes once back online
   // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(180_000);
   await memberWithVault(page, admin);
+  await newFolder(page, 'Baking');
   await newPage(page, 'Bread');
   await fillSource(page, 'Flour and rye.');
   await waitForSave(page);
@@ -412,10 +413,13 @@ test('a page renamed offline waits on this device and publishes once back online
 
   await context.setOffline(true);
   const tree = page.getByRole('tree');
-  // The app finds it is offline on its next request.
-  await tree.getByRole('treeitem', { name: /^Bread/ }).click();
+  // The app finds it is offline on its next request: opening the folder
+  // loads the tree again. Clicking the page already open sends none.
+  await tree.getByRole('treeitem', { name: /Baking/ }).click();
   const offline = page.getByRole('status').filter({ hasText: 'Offline' });
   await expect(offline).toBeVisible();
+  await tree.getByRole('treeitem', { name: /^Bread/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bread' })).toBeVisible();
 
   await test.step('rename it from the sidebar', async () => {
     await tree.getByRole('treeitem', { name: /^Bread/ }).hover();
