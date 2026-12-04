@@ -173,11 +173,12 @@ async function confirmInWork(action: 'move' | 'copy') {
       </QueryClientProvider>,
     );
   await act(async () => render({ id: BEANS, kind: 'page', name: 'Bean plan', action }));
-  await pollActing(() => labelled('Space')).toBe(true);
+  // Set before anything here can fail, so the next test starts clean.
   cleanup = () => {
     act(() => root.unmount());
     container.remove();
   };
+  await pollActing(() => labelled('Space')).toBe(true);
 
   await act(async () => {
     picker('Space').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));

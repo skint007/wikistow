@@ -11,7 +11,7 @@ import {
   SpaceId,
   type MeaningPassage,
 } from '@wikistow/client';
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import { MeaningIndexer, type MeaningWork } from '../src/meaning/meaning-index';
 
 // Typing and searching stay responsive while the background queue runs
@@ -164,17 +164,10 @@ describe('the background queue', () => {
       indexer.indexChanged(index);
     }, 1_000);
 
-    // Until the queue has got on, after a page left, with typing enough to
-    // judge: within the 4 s it was always given.
+    // Real time is what this measures: typing and searches are sampled for
+    // the whole 4 s the queue runs, not until it has done enough.
     try {
-      await vi.waitFor(
-        () => {
-          expect(embedded).toBeGreaterThan(100);
-          expect(writesAfterChange).toBeGreaterThanOrEqual(1);
-          expect(late.length).toBeGreaterThan(100);
-        },
-        { timeout: 4_000, interval: 50 },
-      );
+      await new Promise((resolve) => setTimeout(resolve, 4_000));
     } finally {
       clearInterval(typing);
       clearInterval(searching);
@@ -185,6 +178,7 @@ describe('the background queue', () => {
     // The queue got on: pages embedded, the file kept, after a page left.
     expect(embedded).toBeGreaterThan(100);
     expect(writes).toBeGreaterThanOrEqual(1);
+    expect(writesAfterChange).toBeGreaterThanOrEqual(1);
     const worst = (times: number[]) => Math.max(...times);
     // No keypress waited past the 100 ms within which an answer feels
     // immediate (RAIL), and no search took a long task's 50 ms.

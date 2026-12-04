@@ -305,6 +305,7 @@ describe('a draft session', () => {
       });
       // Opened, its table cut to its links, so the first save starts at once.
       s.draft.open();
+      // A turn, not a wait for time: the cut runs on promises and shows nothing.
       await new Promise((resolve) => setTimeout(resolve));
       type(s, 'See [[Plan]] now.');
       const saving = s.draft.flushSaves();

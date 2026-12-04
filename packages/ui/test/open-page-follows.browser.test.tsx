@@ -190,8 +190,10 @@ describe('the open page', () => {
       await act(() => vi.advanceTimersByTimeAsync(4_000));
       expect(page.loads()).toBe(2);
       await act(() => vi.advanceTimersByTimeAsync(1_000));
+      // Loaded again at the pause's end: polled briefly, as the faked clock
+      // goes on with real time meanwhile.
+      await expect.poll(page.loads, { timeout: 300 }).toBe(3);
       await expect.poll(page.shown).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
-      expect(page.loads()).toBe(3);
     } finally {
       vi.useRealTimers();
     }

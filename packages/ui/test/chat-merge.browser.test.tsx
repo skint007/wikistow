@@ -133,11 +133,12 @@ async function render(node: ReactNode) {
   await act(async () =>
     root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>),
   );
-  await answered();
+  // Set before anything here can fail, so the next test starts clean.
   cleanup = () => {
     act(() => root.unmount());
     host.remove();
   };
+  await answered();
 }
 
 async function mount(onSettle: (payload: PagePayload | null) => void, edited?: string) {
