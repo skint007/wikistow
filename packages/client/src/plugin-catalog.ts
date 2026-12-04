@@ -5,6 +5,7 @@
 // are downloaded from. The catalog's CI builds the files into one
 // `catalog.json`, which servers read; both check every signature.
 import { pluginRoutes } from '@wikistow/contracts';
+import { newestFirst } from '@wikistow/contracts/versions';
 import {
   checkPlugin,
   folderNamed,
@@ -180,16 +181,6 @@ export function verifyCatalogVersion(
  */
 export const releaseUrl = (repo: string, id: string, version: string) =>
   `https://github.com/${repo}/releases/download/${version}/${id}-${version}.json`;
-
-/** Compare `x.y.z` versions, newest first. */
-const newestFirst = (a: string, b: string) => {
-  const [x, y] = [a, b].map((version) => version.split('.').map(Number));
-  for (let i = 0; i < 3; i += 1) {
-    const step = (y?.[i] ?? 0) - (x?.[i] ?? 0);
-    if (step !== 0) return step;
-  }
-  return 0;
-};
 
 const AUTHOR_FILE = /^authors\/([^/]+)\.json$/;
 const PLUGIN_FILE = /^plugins\/([^/]+)\.json$/;

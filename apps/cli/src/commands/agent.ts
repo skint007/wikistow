@@ -9,7 +9,7 @@ import {
   type ClientContext,
   type Fetch,
 } from '@wikistow/client';
-import { systemRoutes } from '@wikistow/contracts';
+import { serverOrigin, systemRoutes } from '@wikistow/contracts';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,22 +51,17 @@ export type Deps = {
   updates?: () => UpdateDeps;
 };
 
-/**
- * The server's origin. Plain HTTP only to this machine: a bearer token and
- * the enrollment must not cross a network in the clear.
- */
-export function serverOrigin(server: string): string {
-  let url: URL;
-  try {
-    url = new URL(server);
-  } catch {
-    throw new CliError('usage', 'Give --server as a URL, such as https://wiki.example');
+/** The `--server` option's origin, refused as a usage error when `serverOrigin` says no. */
+function serverOption(server: string): string {
+  const origin = serverOrigin(server);
+  if (origin === null) {
+    throw new CliError(
+      'usage',
+      'Give --server as an https address such as https://wiki.example ' +
+        '(plain http only on this machine, and no user name or password)',
+    );
   }
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new CliError('usage', 'The server must use https (plain http only on this machine)');
-  }
-  return url.origin;
+  return origin;
 }
 
 /**
@@ -180,7 +175,7 @@ export async function enroll(
   },
   deps: Deps,
 ): Promise<void> {
-  const origin = serverOrigin(server);
+  const origin = serverOption(server);
   const dir = configDir(io.env);
   ensurePrivateDir(dir);
   // Another agent's files would refuse this one's, after the token it gets
