@@ -385,7 +385,7 @@ function session(
     { base: R0, payload, region: OWNER_REGION, live: seen === null ? null : (entry?.live ?? null) },
     ports,
     { current: surface },
-    { debounceMs: 10, maxWaitMs: 10 },
+    { quietMs: 10, atMostMs: 10 },
   );
   return {
     draft,
