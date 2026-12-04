@@ -132,12 +132,12 @@ export function ChatComposer({
     setFit((fit) => (fit?.least === next.least && fit.text === next.text ? fit : next));
   };
   useLayoutEffect(measureFit);
+  // Once: it reads only refs and a setter.
   useLayoutEffect(() => {
     if (!mirror.current) return;
     const observer = new ResizeObserver(measureFit);
     observer.observe(mirror.current);
     return () => observer.disconnect();
-    // It reads only refs and a setter.
   }, []);
 
   useLayoutEffect(() => {
