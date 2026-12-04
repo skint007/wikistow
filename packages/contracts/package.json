@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./clip-limits": "./src/clip-limits.ts",
     "./clip-protocol": "./src/clip-protocol.ts",
-    "./desktop-bridge": "./src/desktop-bridge.ts"
+    "./desktop-bridge": "./src/desktop-bridge.ts",
+    "./versions": "./src/versions.ts"
   },
   "dependencies": {
     "@wikistow/plugin-sdk": "workspace:*",

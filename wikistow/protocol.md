@@ -1588,6 +1588,7 @@ An agent is a CLI installation, or a chat assistant its person's own app runs (s
 - **Its person.** It pins the person's `PublicIdentity` from step 3 only after the user typed yes, and after it verifies the stored `AgentEnrollment` under that key. **It opens folder key envelopes only when that person sealed them** (section 6.4).
 - **Its person's contacts record**, which is sealed to it (section 8.1). It verifies the record with the pinned key, checks record authors against its pins (section 8.4), and never seals anything.
 - **A local file** in the key-file directory (mode `600`), holding its contacts mark, its **No going back** marks (section 6.8), its own first-seen pins (section 8.3) and the last restore of the server it has seen (section 8.5, **After a restore**).
+- **Its releases on GitHub**, for its own code, when an install script put it in place (#833): it replaces itself with the newest release's binary on its channel. As with the install scripts, `SHA256SUMS` comes from the same release over HTTPS, so it catches a damaged download, not a release someone replaced. Anyone who can publish a release can run code as every such agent, with its key file. A copy installed another way, such as from the AUR, takes its code from that package instead.
 
 `wikistow whoami` prints the agent's label name, `enrolledAt` and ID. That identifies the device only if the device is trustworthy (A8).
 

@@ -39,13 +39,16 @@ import {
 } from '../keyfile.ts';
 import { clearByHand, STORE_NAMES, SYSTEM_STORE } from '../secret-store.ts';
 import { LocalState } from '../state.ts';
+import type { UpdateDeps } from '../update.ts';
 
 export type Deps = {
   makeStore: StoreFactory;
   send: Fetch;
   pollMs: number;
-  /** Downloads for `plugin catalog --download`, which follow redirects; tests pass their own. */
+  /** Downloads for `plugin catalog --download`: one request per hop, redirects not followed (`downloadCapped` follows https hops itself); tests pass their own. */
   fetchFiles?: Fetch;
+  /** The system `update` replaces this copy on; tests pass their own. */
+  updates?: () => UpdateDeps;
 };
 
 /**

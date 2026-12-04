@@ -6,7 +6,7 @@ Open Terminal and run:
 curl -fsSL https://github.com/skint007/wikistow/releases/latest/download/install.sh | sh
 ```
 
-It downloads the right file for this Mac, checks it, and puts the `wikistow` command on your PATH. Nothing else to install. If it says to open a new terminal, do that. Run it again any time to update.
+It downloads the right file for this Mac, checks it, and puts the `wikistow` command on your PATH. Nothing else to install. If it says to open a new terminal, do that. It updates itself about once a day; to update at once, run `wikistow update`.
 
 Check it works: `wikistow --version`
 
@@ -44,6 +44,6 @@ If your AI tool speaks MCP, you can add the CLI as an MCP server instead, and sk
 claude mcp add --scope user wikistow -- wikistow mcp
 ```
 
-Other tools: add a stdio MCP server that runs `wikistow mcp`, as `wikistow mcp --help` shows. It unlocks with the secret store from step 2, so turn that on first. Restart your AI tool after you update the CLI, so it runs the new one.
+Other tools: add a stdio MCP server that runs `wikistow mcp`, as `wikistow mcp --help` shows. It unlocks with the secret store from step 2, so turn that on first. It keeps running the version it started with: restarting your AI tool picks up the CLI’s updates.
 
 That’s it. Your agent leaves its changes as drafts, and you publish them when you’re happy.

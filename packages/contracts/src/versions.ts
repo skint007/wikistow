@@ -1,7 +1,8 @@
-// Which release the desktop app's update notice offers (#12): the newest
-// stable release, or on the beta channel the newest release of any kind,
-// betas included (docs/releasing.md#beta-and-stable). Kept apart from
-// updates.ts, which needs Electron, so it can be tested on its own.
+// Which release an update offers: the newest stable release, or on the beta
+// channel the newest release of any kind, betas included
+// (docs/releasing.md#beta-and-stable). The desktop app's update notice (#12)
+// and the CLI's own updates (#833) share it. No Electron or Node.js APIs, so
+// it is tested on its own.
 
 /** A version's parts, or null if it isn't one. Build metadata (`+<commit>`) is ignored. */
 export function parse(version: string) {
