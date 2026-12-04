@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compare } from '../packages/contracts/src/versions.ts';
 import {
   parseChangelog,
   REPOSITORY,
@@ -21,37 +22,6 @@ import {
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const [command, argument] = process.argv.slice(2);
-
-/** Semantic version precedence: a prerelease comes before its release. */
-function compare(a: string, b: string): number {
-  const split = (version: string) => {
-    const dash = version.indexOf('-');
-    const core = dash < 0 ? version : version.slice(0, dash);
-    return {
-      core: core.split('.').map(Number),
-      pre: dash < 0 ? [] : version.slice(dash + 1).split('.'),
-    };
-  };
-  const x = split(a);
-  const y = split(b);
-  for (let i = 0; i < 3; i++) {
-    const difference = (x.core[i] ?? 0) - (y.core[i] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  if (x.pre.length === 0 || y.pre.length === 0) return y.pre.length - x.pre.length;
-  const numeric = /^\d+$/;
-  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
-    const p = x.pre[i];
-    const q = y.pre[i];
-    if (p === undefined) return -1;
-    if (q === undefined) return 1;
-    if (p === q) continue;
-    if (numeric.test(p) && numeric.test(q)) return Number(p) - Number(q);
-    if (numeric.test(p) !== numeric.test(q)) return numeric.test(p) ? -1 : 1;
-    return p < q ? -1 : 1;
-  }
-  return 0;
-}
 
 const isDay = (date: string) => {
   const time = Date.parse(`${date}T00:00:00Z`);
