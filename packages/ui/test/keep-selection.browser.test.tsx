@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { keepPlace, keepSelection } from '../src/page/keep-selection.ts';
+import { settle } from './settle.ts';
 
 // What's selected in the reader stays selected as a newer version is drawn
 // in place (#820), where React Markdown reuses a block's nodes for others.
@@ -20,11 +21,10 @@ async function body(paragraphs: string[], selected: number) {
   range.selectNodeContents(root.children[selected]!);
   getSelection()?.removeAllRanges();
   getSelection()?.addRange(range);
-  await settled();
+  await settle(50);
   return root;
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 const selection = () => getSelection()?.toString() ?? '';
 
 /** Each paragraph's text set again, in place, as React reuses them by place, and one more added. */
@@ -36,7 +36,7 @@ async function drawn(root: Element, paragraphs: string[]) {
       if (paragraph.textContent !== text) paragraph.firstChild!.nodeValue = text;
     } else root.insertAdjacentHTML('beforeend', `<p>${text}</p>`);
   });
-  await settled();
+  await settle(50);
 }
 
 describe('the reader’s selection', () => {

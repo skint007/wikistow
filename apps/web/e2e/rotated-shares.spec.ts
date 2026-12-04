@@ -6,7 +6,7 @@
 // `owner-removal.browser.test.tsx`'s (the dialog and its ticks) and
 // `share-rotation.integration.test.ts`'s (the server) (#844).
 import type { Page } from '@playwright/test';
-import { expect, keepFollowNotice, test } from './fixtures';
+import { expect, keepFollowNotice, shot, test } from './fixtures';
 import {
   folderMenu,
   newFolder,
@@ -16,37 +16,9 @@ import {
   shareDialog,
   shareFolder,
 } from './sharing';
-import { choosePassphrase, memberWithVault } from './vault';
+import { memberWithVault, replaceKeys } from './vault';
 
-const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const PLAN = 'Plant the beans after the last frost.';
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
-};
-
-/** Replace the keys of the person on `page`, keeping no agents; `check` looks before sending. */
-async function replaceKeys(page: Page, check?: () => Promise<void>) {
-  await page.goto('/settings/vault');
-  await page.getByRole('button', { name: 'Start replace my keys' }).click();
-  await check?.();
-  await choosePassphrase(page, NEW_PASSPHRASE);
-  await page.getByRole('button', { name: 'Make new keys' }).click();
-  const shown = page.getByTestId('rotation-recovery-key');
-  await expect(shown).toBeVisible({ timeout: 30_000 });
-  const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
-  for (const field of await page.getByLabel(/^Group \d+$/).all()) {
-    const index = Number((await field.getAttribute('id'))?.replace('rotation-group-', ''));
-    await field.fill(groups[index] ?? '');
-  }
-  await page.getByRole('button', { name: 'Replace my keys', exact: true }).click();
-  // Exactly: "once your keys are replaced" is in the panel before it lands.
-  await expect(page.getByText('Your keys are replaced.', { exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
-}
 
 /** Settings → Vault and keys with Replace my keys open, as the page may have kept it open. */
 async function openReplaceKeys(page: Page) {
@@ -87,11 +59,13 @@ test('replacing your keys moves the shares of a space you own, and offers to cop
   await expect(reader.getByText(PLAN)).toBeVisible();
 
   await test.step('the dialog names the space owned alone before anything is sent', async () => {
-    await replaceKeys(owner, async () => {
-      const spaces = owner.getByTestId('rotation-spaces');
-      await expect(spaces).toContainText('which you own alone');
-      await expect(spaces).toContainText('Family');
-      await shot(owner, 'rotation-spaces');
+    await replaceKeys(owner, {
+      check: async () => {
+        const spaces = owner.getByTestId('rotation-spaces');
+        await expect(spaces).toContainText('which you own alone');
+        await expect(spaces).toContainText('Family');
+        await shot(owner, 'rotation-spaces');
+      },
     });
   });
 
@@ -244,8 +218,12 @@ async function coOwnersThenRotate(
   });
 
   await test.step('Alice replaces their keys; the dialog names the space owned with others', async () => {
-    await replaceKeys(alice, async () => {
-      await expect(alice.getByTestId('rotation-spaces')).toContainText('which you own with others');
+    await replaceKeys(alice, {
+      check: async () => {
+        await expect(alice.getByTestId('rotation-spaces')).toContainText(
+          'which you own with others',
+        );
+      },
     });
     await expect(alice.getByTestId('rotation-waits-for-owner')).toContainText('Shared house', {
       timeout: 30_000,

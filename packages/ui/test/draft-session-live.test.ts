@@ -26,6 +26,7 @@ import { JoinId, LiveSessionId, PageId, SpaceId } from '@wikistow/contracts';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { DraftSession, type DraftPorts } from '../src/page/draft-session.ts';
 import type { EditorSurfaceHandle } from '../src/page/editor/surface.ts';
+import { settle } from './settle.ts';
 
 class FakeSurface implements EditorSurfaceHandle {
   text: string;
@@ -185,7 +186,7 @@ class FakeParticipant {
   async commitOwn(change: Parameters<LiveParticipant['commitOwn']>[0]) {
     if (this.stopOnCommit === 'before') {
       this.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
-      await settle();
+      await settle(30);
       return 'landed' as const;
     }
     this.document.edit(() => {
@@ -422,8 +423,6 @@ function session(
   };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
-
 describe('a draft session in a live session', () => {
   it('puts the person’s typing into the shared document, which the session saves', async () => {
     const { draft, saves, joins, type } = session();
@@ -438,7 +437,7 @@ describe('a draft session in a live session', () => {
     expect(draft.hasUnsaved()).toBe(true);
     await draft.saveOrThrow();
     expect(draft.snapshot().status).toBe('saved');
-    await settle();
+    await settle(30);
     // Only the session saves while it's live.
     expect(saves).toHaveLength(0);
   });
@@ -529,12 +528,12 @@ describe('a draft session in a live session', () => {
   it('goes on outside the session when it ends, saves what it held, and joins the next', async () => {
     const { draft, saves, joins, type } = session();
     draft.open();
-    await settle();
+    await settle(30);
     const live = joins[0];
     if (!live) throw new Error('not joined');
     type('Start. Last words.');
     live.end({ kind: 'ended', reason: 'access' });
-    await settle();
+    await settle(30);
     expect(draft.snapshot().live).toMatchObject({ kind: 'left' });
     await draft.saveOrThrow();
     expect(saves.at(-1)).toMatchObject({ basedOn: R0 });
@@ -553,13 +552,13 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'ended', reason: 'access' });
-    await settle();
+    await settle(30);
     // Typed while it settles, long enough for the autosave's save to wait on it.
     type('Start. Last words. More.');
-    await settle();
+    await settle(30);
     expect(saves).toHaveLength(0);
     release();
-    await settle();
+    await settle(30);
     await draft.saveOrThrow();
     expect(saves.map((save) => save.payload.markdown)).toEqual(['Start. Last words. More.']);
     expect(draft.snapshot().status).toBe('saved');
@@ -581,11 +580,11 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'ended', reason: 'access' });
-    await settle();
+    await settle(30);
     // Settled before the autosave's timer goes off.
     type('Start. Last words. More.');
     release();
-    await settle();
+    await settle(30);
     await draft.saveOrThrow();
     expect(saves.map((save) => save.payload.markdown)).toEqual(['Start. Last words. More.']);
   });
@@ -601,14 +600,14 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
-    await settle();
+    await settle(30);
     type('A, typed more');
-    await settle();
+    await settle(30);
     const answer = holdSaves();
     const shown: string[] = [];
     const unsubscribe = draft.subscribe(() => shown.push(draft.snapshot().status));
     release();
-    await settle();
+    await settle(30);
     unsubscribe();
     // Kept, but the typing since isn't saved yet: never shown as saved meanwhile.
     expect(saves).toHaveLength(1);
@@ -636,11 +635,11 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'ended', reason: 'access' });
-    await settle();
+    await settle(30);
     // As Publish does, while it settles.
     let flushed = false;
     const flushing = draft.saveOrThrow().then(() => (flushed = true));
-    await settle();
+    await settle(30);
     expect(flushed).toBe(false);
     release();
     await flushing;
@@ -655,12 +654,12 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'ended', reason: 'access' });
-    await settle();
+    await settle(30);
     // Told once: the status doesn't change, so the page doesn't tell it again.
     draft.noticeHead(RevisionId.parse('r-theirs'));
     expect(draft.snapshot().status).not.toBe('conflict');
     release();
-    await settle();
+    await settle(30);
     expect(draft.snapshot().status).toBe('conflict');
     expect((await draft.mergeVersions())?.theirs).toBe('r-theirs');
     await expect(draft.saveOrThrow()).rejects.toThrow();
@@ -675,12 +674,12 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
-    await settle();
+    await settle(30);
     // Heard while the page's live lock is held for the next join.
     expect(held()).toBeGreaterThan(0);
     draft.noticeHead(RevisionId.parse('r-theirs'));
     release();
-    await settle();
+    await settle(30);
     // Nothing kept, so the lock goes without a join: the head is judged then.
     expect(held()).toBe(0);
     expect(draft.snapshot().status).toBe('conflict');
@@ -697,10 +696,10 @@ describe('a draft session in a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
-    await settle();
+    await settle(30);
     draft.noticeHead(R0);
     release();
-    await settle();
+    await settle(30);
     expect(draft.snapshot().status).toBe('saved');
   });
 
@@ -712,7 +711,7 @@ describe('a draft session in a live session', () => {
     live.outside = page('A');
     draft.edit('A, typed');
     live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
-    await settle();
+    await settle(30);
     expect(kept.at(-1)?.payload.markdown).toBe('A, typed');
     expect(held()).toBe(1);
     // Kept for the next join, which puts it in by block whatever saved meanwhile.
@@ -745,7 +744,7 @@ describe('a draft session in a live session', () => {
     } finally {
       vi.useRealTimers();
     }
-    await settle();
+    await settle(30);
     expect(held()).toBe(0);
     expect(draft.snapshot().status).toBe('conflict');
     expect((await draft.mergeVersions())?.theirs).toBe('r-theirs');
@@ -762,12 +761,12 @@ describe('a draft session in a live session', () => {
     let flushed = false;
     const flushing = draft.saveOrThrow().then(() => (flushed = true));
     // The session's saver is saving it when the session ends.
-    await settle();
+    await settle(30);
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'ended', reason: 'access' });
     ended();
-    await settle();
+    await settle(30);
     expect(flushed).toBe(false);
     release();
     await flushing;
@@ -782,7 +781,7 @@ describe('a draft session in a live session', () => {
     type('Start. Mine.');
     const dropped = RevisionId.parse('r-dropped');
     live.end({ kind: 'stopped', why: 'it differed', saveOver: dropped, rejoin: false });
-    await settle();
+    await settle(30);
     await draft.saveOrThrow();
     expect(saves.at(-1)).toMatchObject({ basedOn: dropped });
     expect(saves.at(-1)?.payload.markdown).toBe('Start. Mine.');
@@ -811,7 +810,7 @@ describe('a draft session in a live session', () => {
       live.stopOnCommit = when;
       draft.attach([new File(['x'], 'photo.png', { type: 'image/png' })]);
       await draft.flush();
-      await settle();
+      await settle(30);
       const sent = when === 'sent';
       // The draft holds it: never "Try again", which would add it twice (#522).
       expect(draft.snapshot().uploadError).toBe(
@@ -889,7 +888,7 @@ describe('putting typing back from a live session', () => {
       atHead: false,
     };
     live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
-    await settle();
+    await settle(30);
     await draft.saveOrThrow();
     expect(saves.at(-1)).toMatchObject({ basedOn: 'r-head' });
     // Theirs, unsaved, is theirs to put back: never saved as the person's.
@@ -917,11 +916,11 @@ describe('putting typing back from a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
-    await settle();
+    await settle(30);
     type('A\n\nB\n\nMine\n\nMore');
-    await settle();
+    await settle(30);
     release();
-    await settle();
+    await settle(30);
     await draft.saveOrThrow();
     expect(saves).toHaveLength(1);
     expect(saves[0]).toMatchObject({ basedOn: 'r-head' });
@@ -948,14 +947,14 @@ describe('putting typing back from a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
-    await settle();
+    await settle(30);
     type('A\n\nB\n\nMine\n\nMore');
     // The page hears of an older head, then of the one the put-back goes onto, before it does.
     draft.noticeHead(RevisionId.parse('r-older'));
     draft.noticeHead(head);
-    await settle();
+    await settle(30);
     release();
-    await settle();
+    await settle(30);
     await draft.saveOrThrow();
     expect(draft.snapshot().status).toBe('saved');
     expect(saves).toHaveLength(1);
@@ -981,7 +980,7 @@ describe('putting typing back from a live session', () => {
       atHead: false,
     };
     live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
-    await settle();
+    await settle(30);
     expect(draft.snapshot().status).toBe('conflict');
     expect(saves).toHaveLength(0);
     const versions = await draft.mergeVersions();
@@ -1009,14 +1008,14 @@ describe('putting typing back from a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
-    await settle();
+    await settle(30);
     // Long enough for the autosave's save to wait on leaving.
     type('A\n\nB, mine, more');
-    await settle();
+    await settle(30);
     // The page hears of the head the put-back reads too: Merge… compares against it.
     draft.noticeHead(RevisionId.parse('r-head'));
     release();
-    await settle();
+    await settle(30);
     expect(saves).toHaveLength(0);
     expect(draft.snapshot().status).toBe('conflict');
     expect(draft.hasUnsaved()).toBe(true);
@@ -1047,13 +1046,13 @@ describe('putting typing back from a live session', () => {
     let release = () => {};
     live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
-    await settle();
+    await settle(30);
     type('A\n\nB, mine, more');
-    await settle();
+    await settle(30);
     // The save that waited reads the draft's links next, slowly.
     const read = holdLinks();
     release();
-    await settle();
+    await settle(30);
     expect(draft.snapshot().status).toBe('conflict');
     const onTop = draft.saveMineOnTop();
     expect(draft.snapshot().status).not.toBe('saved');
@@ -1086,7 +1085,7 @@ describe('putting typing back from a live session', () => {
     draft.close();
     // Let go once leaving has settled, never before.
     expect(held()).toBe(1);
-    await settle();
+    await settle(30);
     expect(held()).toBe(0);
   });
 
@@ -1141,7 +1140,7 @@ describe('putting typing back from a live session', () => {
     type('A, typed more');
     expect(draft.hasUnsaved()).toBe(true);
     draft.close();
-    await settle();
+    await settle(30);
     expect(kept.at(-1)?.payload.markdown).toBe('A, typed more');
   });
 });
@@ -1242,7 +1241,7 @@ describe('putting a waiting change in, carefully', () => {
       atHead: true,
     };
     live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
-    await settle();
+    await settle(30);
     // Not the head without it: the change as it waits, for the next join to put in.
     expect(surface.text).toBe('A\n\nB, mine');
     expect(withdrawn).toEqual([]);
@@ -1260,7 +1259,7 @@ describe('putting a waiting change in, carefully', () => {
     live.leave = async () => true;
     live.holds = true;
     draft.close();
-    await settle();
+    await settle(30);
     expect(withdrawn).toEqual([5]);
   });
 });
@@ -1311,12 +1310,12 @@ describe('a change another tab keeps for its live session', () => {
     const entry = waitingEntry(opened, page('A\n\nB'));
     const { draft } = session(opened, page('A\n\nB'), { entry, claimed: true });
     draft.noticeHead(RevisionId.parse('r-someone'));
-    await settle();
+    await settle(30);
     expect(draft.snapshot().status).not.toBe('conflict');
     // Once no tab holds it, a head someone else saved is a conflict again.
     const free = session(opened, page('A\n\nB'), { entry });
     free.draft.noticeHead(RevisionId.parse('r-someone'));
-    await settle();
+    await settle(30);
     expect(free.draft.snapshot().status).toBe('conflict');
   });
 });

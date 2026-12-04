@@ -1,18 +1,17 @@
 // Replacing your keys (protocol section 4.6, #327), with the server setting
 // on as the e2e server has it: new keys, a new passphrase and recovery key,
 // the other device signed out, and asked there whether it was you.
-import type { Page } from '@playwright/test';
-import { expect, signIn, test } from './fixtures';
-import { choosePassphrase, memberWithVault, PASSPHRASE } from './vault';
+import { expect, shot, signIn, test } from './fixtures';
+import {
+  choosePassphrase,
+  memberWithVault,
+  NEW_PASSPHRASE,
+  PASSPHRASE,
+  replaceKeys,
+  typeBackRecoveryKey,
+} from './vault';
 
-const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const REPLACED = 'Your keys are replaced.';
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
-};
 
 test('Replace my keys makes a new vault, and the other device asks whether it was you', async ({
   page,
@@ -59,11 +58,7 @@ test('Replace my keys makes a new vault, and the other device asks whether it wa
     const shown = page.getByTestId('rotation-recovery-key');
     await expect(shown).toBeVisible({ timeout: 30_000 });
     await shot(page, 'new-recovery-key');
-    const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
-    for (const field of await page.getByLabel(/^Group \d+$/).all()) {
-      const index = Number((await field.getAttribute('id'))?.replace('rotation-group-', ''));
-      await field.fill(groups[index] ?? '');
-    }
+    await typeBackRecoveryKey(page, 'rotation-');
     await page.getByRole('button', { name: 'Replace my keys', exact: true }).click();
     // Exactly: "once your keys are replaced" is in the panel before it lands.
     await expect(page.getByText(REPLACED, { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -150,24 +145,3 @@ test('A page load in the middle of Replace my keys asks only for the new passphr
   await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Did you replace your keys?' })).toBeHidden();
 });
-
-/**
- * Replace the keys from Settings, with no agents. With `wait`, until the
- * panel says they are replaced.
- */
-async function replaceKeys(page: Page, { wait = true }: { wait?: boolean } = {}) {
-  await page.goto('/settings/vault');
-  await page.getByRole('button', { name: 'Start replace my keys' }).click();
-  await choosePassphrase(page, NEW_PASSPHRASE);
-  await page.getByRole('button', { name: 'Make new keys' }).click();
-  const shown = page.getByTestId('rotation-recovery-key');
-  await expect(shown).toBeVisible({ timeout: 30_000 });
-  const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
-  for (const field of await page.getByLabel(/^Group \d+$/).all()) {
-    const index = Number((await field.getAttribute('id'))?.replace('rotation-group-', ''));
-    await field.fill(groups[index] ?? '');
-  }
-  await page.getByRole('button', { name: 'Replace my keys', exact: true }).click();
-  if (wait)
-    await expect(page.getByText(REPLACED, { exact: true })).toBeVisible({ timeout: 30_000 });
-}

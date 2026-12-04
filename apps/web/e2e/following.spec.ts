@@ -2,42 +2,14 @@
 // #327), with the server setting on as the e2e server has it: the person
 // still opens what they wrote before, and a contact's app follows the chain
 // to their new key and says so once.
-import type { Page } from '@playwright/test';
-import { expect, keepFollowNotice, test } from './fixtures';
+import { expect, keepFollowNotice, shot, test } from './fixtures';
 import { newFolder, newSpace, openShared, publishedPageIn, shareFolder } from './sharing';
-import { choosePassphrase, memberWithVault, waitForSave } from './vault';
+import { memberWithVault, replaceKeys, waitForSave } from './vault';
 
-const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const TEXT = {
   diary: 'Written before the keys were replaced.',
   plan: 'Plant the beans after the last frost.',
 };
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
-};
-
-/** Replace the keys of the person signed in on `page`, from Settings, keeping no agents. */
-async function replaceKeys(page: Page) {
-  await page.goto('/settings/vault');
-  await page.getByRole('button', { name: 'Start replace my keys' }).click();
-  await choosePassphrase(page, NEW_PASSPHRASE);
-  await page.getByRole('button', { name: 'Make new keys' }).click();
-  const shown = page.getByTestId('rotation-recovery-key');
-  await expect(shown).toBeVisible({ timeout: 30_000 });
-  const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
-  for (const field of await page.getByLabel(/^Group \d+$/).all()) {
-    const index = Number((await field.getAttribute('id'))?.replace('rotation-group-', ''));
-    await field.fill(groups[index] ?? '');
-  }
-  await page.getByRole('button', { name: 'Replace my keys', exact: true }).click();
-  // Exactly: "once your keys are replaced" is in the panel before it lands.
-  await expect(page.getByText('Your keys are replaced.', { exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
-}
 
 test('a contact follows replaced keys with a notice, and the person still opens what they wrote', async ({
   page: owner,

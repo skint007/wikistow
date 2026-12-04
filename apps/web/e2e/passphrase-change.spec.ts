@@ -2,14 +2,8 @@
 // same vault, after a recent sign-in. The keys and the recovery key stay,
 // this browser stops remembering the unlock, and other devices sign out.
 import type { Page } from '@playwright/test';
-import { expect, PASSWORD, test } from './fixtures';
+import { expect, PASSWORD, shot, test } from './fixtures';
 import { choosePassphrase, memberWithVault, PASSPHRASE, sameAccountElsewhere } from './vault';
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
-};
 
 const NEW_PASSPHRASE = 'a brand new vault passphrase';
 

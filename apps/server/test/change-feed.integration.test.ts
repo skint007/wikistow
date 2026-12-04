@@ -10,7 +10,7 @@ import { PASSWORD } from './support/accounts.ts';
 import { postComment } from './support/comments.ts';
 import { personWithVault } from './support/content.ts';
 import { Browser, createTestApp, type TestApp } from './support/harness.ts';
-import { invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { library, type Person, sharedLibrary } from './support/sharing.ts';
 
 let t: TestApp;
 let listening: Awaited<ReturnType<typeof listenForTreeChanges>>;
@@ -71,22 +71,6 @@ async function oneStream(browser: Browser, signal: AbortSignal) {
   return { sent };
 }
 
-/** A library whose `Shared` folder has a reader and an editor. */
-async function sharedLibrary() {
-  const [owner, reader, editor] = await Promise.all([
-    personWithVault(t),
-    personWithVault(t),
-    personWithVault(t),
-  ]);
-  const lib = await library(owner);
-  await shareFolder(owner.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(owner, reader, 'reader'), await invite(owner, editor, 'editor')],
-  });
-  return { owner, reader, editor, lib };
-}
-
 // A second published page in the library's `Shared` folder.
 async function secondPage(owner: Person, lib: Awaited<ReturnType<typeof library>>) {
   const page = {
@@ -103,7 +87,7 @@ async function secondPage(owner: Person, lib: Awaited<ReturnType<typeof library>
 }
 
 it('tells each person of a comment they can read, and nobody else', async () => {
-  const { owner, reader, editor, lib } = await sharedLibrary();
+  const { owner, reader, editor, lib } = await sharedLibrary(t);
   const outsider = await personWithVault(t);
   const elsewhere = await library(outsider);
   const other = { spaceId: lib.spaceId, pageId: await secondPage(owner, lib) };
@@ -140,7 +124,7 @@ it('tells each person of a comment they can read, and nobody else', async () => 
 });
 
 it('ends a stream whose session ended or was suspended, before it hears anything', async () => {
-  const { owner, reader, lib } = await sharedLibrary();
+  const { owner, reader, lib } = await sharedLibrary(t);
   const other = new Browser(t.app);
   const signIn = { email: owner.email, password: PASSWORD };
   expect(

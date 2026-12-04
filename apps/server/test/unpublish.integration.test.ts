@@ -9,7 +9,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { type Person, shareLibrary } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -40,16 +40,11 @@ async function world() {
     personWithVault(t),
     personWithVault(t),
   ]);
-  const lib = await library(alice);
-  await shareFolder(alice.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [
-      await invite(alice, reader, 'reader'),
-      await invite(alice, editor, 'editor'),
-      await invite(alice, publisher, 'editor', true),
-    ],
-  });
+  const { lib } = await shareLibrary(alice, [
+    [reader, 'reader'],
+    [editor, 'editor'],
+    [publisher, 'editor', true],
+  ]);
   const { page } = lib;
   const ref = await pages.uploadAttachment(alice.ctx, page, {
     name: 'map.txt',

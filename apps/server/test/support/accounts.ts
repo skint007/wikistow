@@ -4,6 +4,10 @@ import { expect } from 'vite-plus/test';
 import { Browser, lastMailTo, linkIn, type TestApp } from './harness.ts';
 
 export const PASSWORD = 'a long enough passphrase';
+
+/** Sign in with `email` and `password` (`PASSWORD` unless given) in `browser`; returns the answer. */
+export const signIn = (browser: Browser, email: string, password = PASSWORD) =>
+  browser.request('/api/auth/sign-in/email', { method: 'POST', json: { email, password } });
 let counter = 0;
 
 const issuers = new WeakMap<TestApp, Promise<string>>();
@@ -42,11 +46,7 @@ export async function signedInPerson(
   });
   expect(created.status).toBe(201);
   await new Browser(t.app).request(linkIn(lastMailTo(t.mails, email)));
-  const signedIn = await browser.request('/api/auth/sign-in/email', {
-    method: 'POST',
-    json: { email, password },
-  });
-  expect(signedIn.status).toBe(200);
+  expect((await signIn(browser, email, password)).status).toBe(200);
   const { accountId } = (await created.json()) as { accountId: string };
   return { browser, email, id: accountId };
 }

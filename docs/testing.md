@@ -16,7 +16,7 @@ How WikiStow decides where a test goes, and what happens when a test is flaky. S
 | Browser components | `packages/ui/test/*.browser.test.tsx`, the protocol vectors | `vp test --project ui-browser --project client-browser` |
 | End to end | `apps/web/e2e`, `apps/desktop/e2e`, `apps/clipper/e2e` | `playwright test` in the app (build first) |
 
-The README's [Check, test, and build](../README.md#check-test-and-build) says what each level needs: the database, Chromium, a build first. `E2E_PORT` moves the e2e servers off their ports (`apps/web/playwright.config.ts`).
+The README's [Check, test, and build](../README.md#check-test-and-build) says what each level needs: the database, Chromium, a build first. `E2E_PORT` moves the e2e servers off their ports (`apps/web/playwright.config.ts`). `E2E_SHOTS=<directory>` saves there the pictures web specs take for a pull request, in a folder for each spec (`shot` in `apps/web/e2e/fixtures.ts`).
 
 ## Lowest level first
 

@@ -3,7 +3,7 @@
 // resumes from the same join, its typing sent as it was made; a longer one
 // leaves, and the typing is put back by block from a base that holds what
 // the session served of it, so nothing it sent goes in twice.
-import { createApiClient, pageMerge, pageOperations as pages } from '@wikistow/client';
+import { createApiClient, pageMerge } from '@wikistow/client';
 import {
   changeText,
   joinLive,
@@ -13,9 +13,10 @@ import {
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
-import { personWithVault } from './support/content.ts';
+import { draftOf } from './support/content.ts';
+import { sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { type Person } from './support/sharing.ts';
 
 let t: TestApp;
 let listening: Awaited<ReturnType<typeof listenForTreeChanges>>;
@@ -33,17 +34,6 @@ afterAll(async () => {
 });
 
 type Page = { spaceId: SpaceId; pageId: PageId };
-
-async function sharedPage() {
-  const [owner, editor] = await Promise.all([personWithVault(t), personWithVault(t)]);
-  const lib = await library(owner);
-  await shareFolder(owner.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(owner, editor, 'editor')],
-  });
-  return { owner, editor, page: lib.page };
-}
 
 /**
  * `person`'s connection, which the test can cut: then every request gets
@@ -93,18 +83,8 @@ function network(person: Person) {
   };
 }
 
-async function draftOf(person: Person, page: Page) {
-  const { heads } = await pages.loadPage(person.ctx, page.pageId);
-  if (!heads.draftHead) throw new Error('no draft');
-  const opened = await pages.openRevisionOf(person.ctx, page, 'draft', heads.draftHead, {
-    fresh: true,
-  });
-  if (opened.opened.kind !== 'current') throw new Error('newer format');
-  return { revisionId: heads.draftHead, payload: opened.opened.payload, region: opened.region };
-}
-
 async function join(person: Person, page: Page, net = network(person)) {
-  const draft = await draftOf(person, page);
+  const draft = await draftOf(person.ctx, page);
   const ports = participantPorts(net.ctx, page, () => draft.region, {
     live: { fetch: net.fetch },
   });
@@ -124,7 +104,7 @@ const type = (participant: LiveParticipant, at: 'start' | 'end', text: string) =
 
 describe('offline in a live session', () => {
   it('resumes a short break from the same join, sending what was typed meanwhile', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const net = network(editor);
     const theirs = await join(editor, page, net);
@@ -149,7 +129,7 @@ describe('offline in a live session', () => {
     'after a longer break, puts its typing back by block, never what the session took twice',
     { timeout: 150_000 },
     async () => {
-      const { owner, editor, page } = await sharedPage();
+      const { owner, editor, page } = await sharedPage(t);
       const mine = await join(owner, page);
       const net = network(editor);
       const theirs = await join(editor, page, net);

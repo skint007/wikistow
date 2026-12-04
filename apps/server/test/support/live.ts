@@ -35,9 +35,18 @@ import {
   type RevisionId,
 } from '@wikistow/contracts';
 import { expect } from 'vite-plus/test';
-import type { Person } from './sharing.ts';
+import { personWithVault } from './content.ts';
+import type { TestApp } from './harness.ts';
+import { shareLibrary, type Person } from './sharing.ts';
 
 type Page = { spaceId: SpaceId; pageId: PageId };
+
+/** An owner's library, its folder shared with an editor: the page the live tests edit together. */
+export async function sharedPage(t: TestApp) {
+  const [owner, editor] = await Promise.all([personWithVault(t), personWithVault(t)]);
+  const { lib, shareId } = await shareLibrary(owner, [[editor, 'editor']]);
+  return { owner, editor, lib, shareId, page: lib.page };
+}
 
 /** A session a test started, with its key, for sealing messages in it. */
 export type TestSession = {

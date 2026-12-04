@@ -12,7 +12,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { find, invite, library, shareFolder, tampering, type Person } from './support/sharing.ts';
+import { find, type Person, shareFolder, shareLibrary, tampering } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -24,13 +24,7 @@ afterAll(() => t.drop());
 async function sharedLibrary() {
   const alice = await personWithVault(t);
   const carol = await personWithVault(t);
-  const lib = await library(alice);
-  const shareId = await shareFolder(alice.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(alice, carol, 'reader')],
-  });
-  return { alice, carol, lib, shareId };
+  return { alice, carol, ...(await shareLibrary(alice, [[carol, 'reader']])) };
 }
 
 /** Alice adds `bob` as a co-owner, and Bob's app confirms her and names her back. */

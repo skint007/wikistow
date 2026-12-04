@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import {
   expect,
   test as base,
@@ -149,6 +150,19 @@ export const test = base.extend<
   ],
 });
 export { expect };
+
+/**
+ * A picture for a pull request, only when asked for: with
+ * `E2E_SHOTS=<directory>`, the page as it is now, saved there as
+ * `<spec>/<name>.png`, by the spec that took it so two specs' names can't
+ * clash, its animations finished so the picture is steady.
+ */
+export async function shot(page: Page, name: string) {
+  const dir = process.env['E2E_SHOTS'];
+  if (!dir) return;
+  const spec = basename(base.info().file).replace(/\.spec\.ts$/, '');
+  await page.screenshot({ path: `${dir}/${spec}/${name}.png`, animations: 'disabled' });
+}
 
 /** Pick `option` with `picker`, one of the app's themed pickers (packages/ui's `Picker`). */
 export async function pick(picker: Locator, option: string) {

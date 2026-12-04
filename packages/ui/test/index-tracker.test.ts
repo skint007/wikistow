@@ -9,6 +9,7 @@ import {
   KEEP_MS,
   type Clock,
 } from '../src/data/index-tracker.ts';
+import { settle } from './settle.ts';
 
 const home = SpaceId.parse('home');
 const work = SpaceId.parse('work');
@@ -40,8 +41,6 @@ function manualClock() {
 }
 
 // Let promise callbacks run, as an update settles.
-const settled = () => new Promise((resolve) => setTimeout(resolve));
-
 /**
  * The index's query as React Query runs it: marked stale, it updates if
  * something shows it and nothing updates already, and each update takes
@@ -64,7 +63,7 @@ function indexQuery() {
         running = null;
         stale = false;
         done();
-        await settled();
+        await settle();
       },
     });
   };

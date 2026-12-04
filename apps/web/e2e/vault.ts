@@ -57,17 +57,51 @@ export async function setUpVault(page: Page, passphrase = PASSPHRASE): Promise<s
 
 /** Once the vault is made, type back the groups of the recovery key it asks for; returns the key. */
 export async function confirmRecoveryKey(page: Page): Promise<string> {
-  const shown = page.getByTestId('recovery-key');
-  await expect(shown).toBeVisible({ timeout: 30_000 });
-  const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
-  for (const field of await page.getByLabel(/^Group \d+$/).all()) {
-    const label = await field.getAttribute('id');
-    const index = Number(label?.replace('group-', ''));
-    await field.fill(groups[index] ?? '');
-  }
+  const groups = await typeBackRecoveryKey(page, '');
   await page.getByRole('button', { name: 'I saved it' }).click();
   await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
   return groups.join('-');
+}
+
+/**
+ * Type back the groups of the recovery key shown, as vault setup (`prefix`
+ * '') and Replace my keys (`'rotation-'`) ask; returns the groups.
+ */
+export async function typeBackRecoveryKey(page: Page, prefix: '' | 'rotation-'): Promise<string[]> {
+  const shown = page.getByTestId(`${prefix}recovery-key`);
+  await expect(shown).toBeVisible({ timeout: 30_000 });
+  const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
+  for (const field of await page.getByLabel(/^Group \d+$/).all()) {
+    const index = Number((await field.getAttribute('id'))?.replace(`${prefix}group-`, ''));
+    await field.fill(groups[index] ?? '');
+  }
+  return groups;
+}
+
+/** The passphrase `replaceKeys` chooses for the new vault. */
+export const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
+
+/**
+ * Replace the keys of the person signed in on `page`, from Settings, keeping
+ * no agents. `check` looks at the panel before anything is sent; with `wait`
+ * (the default), this returns once the panel says the keys are replaced.
+ */
+export async function replaceKeys(
+  page: Page,
+  { check, wait = true }: { check?: () => Promise<void>; wait?: boolean } = {},
+) {
+  await page.goto('/settings/vault');
+  await page.getByRole('button', { name: 'Start replace my keys' }).click();
+  await check?.();
+  await choosePassphrase(page, NEW_PASSPHRASE);
+  await page.getByRole('button', { name: 'Make new keys' }).click();
+  await typeBackRecoveryKey(page, 'rotation-');
+  await page.getByRole('button', { name: 'Replace my keys', exact: true }).click();
+  // Exactly: "once your keys are replaced" is in the panel before it lands.
+  if (wait)
+    await expect(page.getByText('Your keys are replaced.', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
 }
 
 /** The administrator, signed in in a browser of their own. */

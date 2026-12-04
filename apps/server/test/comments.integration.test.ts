@@ -36,7 +36,14 @@ import {
 } from './support/comments.ts';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { find, invite, library, shareFolder, type Person } from './support/sharing.ts';
+import {
+  find,
+  invite,
+  library,
+  type Person,
+  sharedLibrary,
+  shareFolder,
+} from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -44,27 +51,11 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-/** A library whose `Shared` folder has a reader and an editor. */
-async function sharedLibrary() {
-  const [owner, reader, editor] = await Promise.all([
-    personWithVault(t),
-    personWithVault(t),
-    personWithVault(t),
-  ]);
-  const lib = await library(owner);
-  await shareFolder(owner.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(owner, reader, 'reader'), await invite(owner, editor, 'editor')],
-  });
-  return { owner, reader, editor, lib };
-}
-
 const authorOf = (person: Person) => person.vault.identity.public.id;
 
 describe('readers and editors', () => {
   it('serve readers no comment for editors, and refuse them one', async () => {
-    const { reader, editor, lib } = await sharedLibrary();
+    const { reader, editor, lib } = await sharedLibrary(t);
     const notes = await postComment(editor.ctx, lib.page, {
       audience: 'draft',
       text: 'Shall we drop the part about Gran?',
@@ -108,7 +99,7 @@ describe('readers and editors', () => {
   });
 
   it('refuse a reply in the wrong audience or thread, and IDs taken', async () => {
-    const { owner, reader, editor, lib } = await sharedLibrary();
+    const { owner, reader, editor, lib } = await sharedLibrary(t);
     const question = await postComment(reader.ctx, lib.page, {
       audience: 'published',
       text: 'question',
@@ -199,7 +190,7 @@ describe('readers and editors', () => {
 
 describe('the app', () => {
   it('shows a reply that names another thread’s author as one it can’t open', async () => {
-    const { reader, editor, lib } = await sharedLibrary();
+    const { reader, editor, lib } = await sharedLibrary(t);
     const question = await postComment(reader.ctx, lib.page, {
       audience: 'published',
       text: 'question',

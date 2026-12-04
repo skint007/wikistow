@@ -1,3 +1,4 @@
+import { typeAtEndOfSource } from './editor';
 // Editing a page live (ADR 0015 step 6): two people's browsers with one
 // page's draft open, typing into it at once in source mode. Both see both,
 // the page keeps one draft history, nobody meets a conflict, and each sees
@@ -7,14 +8,6 @@ import type { Page } from '@playwright/test';
 import { expect, serverSnapshot, test } from './fixtures';
 import { openShared, publishedPageIn, newFolder, newSpace, shareFolder } from './sharing';
 import { expectSource, memberWithVault, saveStatus, sourceOf } from './vault';
-
-/** Type `text` at the end of the source editor, as keys. */
-async function typeAtEnd(page: Page, text: string) {
-  const source = page.locator('#page-source');
-  await source.focus();
-  await source.press('ControlOrMeta+End');
-  await page.keyboard.type(text, { delay: 15 });
-}
 
 /** Type `text` at the very start of the source editor, as keys. */
 async function typeAtStart(page: Page, text: string) {
@@ -63,7 +56,10 @@ test('two people type into one page live: both see both, one history, no conflic
   const draftsBefore = new Set(before.filter((r) => r['audience'] === 'draft').map((r) => r['id']));
 
   await test.step('they type at once, and both see both', async () => {
-    await Promise.all([typeAtEnd(owner, ' Peas in June.'), typeAtStart(editor, 'Garden notes. ')]);
+    await Promise.all([
+      typeAtEndOfSource(owner, ' Peas in June.'),
+      typeAtStart(editor, 'Garden notes. '),
+    ]);
     const both = 'Garden notes. Beans in May. Peas in June.';
     await expectSource(owner, both);
     await expectSource(editor, both);
@@ -72,7 +68,7 @@ test('two people type into one page live: both see both, one history, no conflic
   });
 
   await test.step('the other’s caret shows where they are', async () => {
-    await typeAtEnd(editor, ' Water daily.');
+    await typeAtEndOfSource(editor, ' Water daily.');
     await expect(owner.locator('[data-live-caret]', { hasText: editorName })).toBeVisible();
     await expectSource(owner, 'Garden notes. Beans in May. Peas in June. Water daily.');
     await expect(saveStatus(owner)).toHaveText('All changes saved', { timeout: 30_000 });

@@ -5,17 +5,9 @@
 // editor can't show, the other's page turns to source mode, saying who.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { caretAtEndOf, showIn, visual } from './editor';
+import { caretAtEndOf, showIn, typeAtEndOfSource, visual } from './editor';
 import { openShared, publishedPageIn, newFolder, newSpace, shareFolder } from './sharing';
 import { expectSource, memberWithVault, saveStatus } from './vault';
-
-/** Type `text` at the end of the source editor, as keys. */
-async function typeAtEndOfSource(page: Page, text: string) {
-  const source = page.locator('#page-source');
-  await source.focus();
-  await source.press('ControlOrMeta+End');
-  await page.keyboard.type(text, { delay: 15 });
-}
 
 /** The visual editor's first paragraph. */
 const beans = (page: Page) => visual(page).locator('p').first();

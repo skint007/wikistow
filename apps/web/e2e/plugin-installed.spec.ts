@@ -1,30 +1,9 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { expect, pick, test } from './fixtures';
-import { ownPlugin } from './plugins';
+import { expect, pick, shot, test } from './fixtures';
+import { libraryRow, ownPlugin, pageFits, pluginFolder, uploadPlugin } from './plugins';
 import { memberWithVault } from './vault';
 
 // Settings → Installed (#793): what is installed as one plain list, the
 // notices above it, and a pane for each plugin that holds the rest.
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
-};
-
-/** A plugin folder built by hand: a manifest, and a ui file if it has app code. */
-function folder(manifest: Record<string, unknown>, ui?: string) {
-  const dist = mkdtempSync(join(tmpdir(), 'installed-'));
-  writeFileSync(
-    join(dist, 'wikistow-plugin.json'),
-    JSON.stringify({ api: 1, ...manifest, ...(ui && { ui: 'ui.js' }) }),
-  );
-  if (ui) writeFileSync(join(dist, 'ui.js'), ui);
-  return dist;
-}
 
 const TUNED = {
   id: 'tuned',
@@ -45,22 +24,6 @@ const TUNED_UI = `export default {
     host.commands.register({ id: 'greet', title: 'Greet', run() {} });
   },
 };`;
-
-/** Upload a plugin folder under This server, which installs it for the uploader. */
-async function upload(page: Page, dist: string, said: string) {
-  await page.goto('/settings/this-server');
-  await page.getByLabel('Plugin folder').setInputFiles(dist);
-  await page.getByRole('dialog').getByRole('button', { name: 'Upload' }).click();
-  await expect(page.getByText(`Uploaded and installed ${said}.`)).toBeVisible({ timeout: 15_000 });
-}
-
-/** A plugin's row under This server. */
-const inLibrary = (page: Page, name: string) =>
-  page.getByRole('list', { name: 'Plugins on this server' }).getByRole('listitem', { name });
-
-/** Whether the page fits its window, with nothing to scroll sideways to. */
-const fits = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 test('Installed is a plain list, and each plugin’s pane holds the rest', async ({
   page,
@@ -83,25 +46,33 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
   const pane = (name: string) => page.getByRole('region', { name, exact: true });
 
   await test.step('installed from the library, each plugin is one row', async () => {
-    await upload(author, folder({ ...tuned, version: '0.1.0' }, TUNED_UI), `${tuned.name} 0.1.0`);
-    await upload(
+    await uploadPlugin(
       author,
-      folder({ ...dusk, version: '1.0.0', description: 'A plum dusk.' }),
+      pluginFolder({ ...tuned, version: '0.1.0' }, TUNED_UI),
+      `${tuned.name} 0.1.0`,
+    );
+    await uploadPlugin(
+      author,
+      pluginFolder({ ...dusk, version: '1.0.0', description: 'A plum dusk.' }),
       `${dusk.name} 1.0.0`,
     );
-    await upload(author, folder({ ...timeline, version: '1.4.0' }), `${timeline.name} 1.4.0`);
+    await uploadPlugin(
+      author,
+      pluginFolder({ ...timeline, version: '1.4.0' }),
+      `${timeline.name} 1.4.0`,
+    );
     await page.goto('/settings/this-server');
     for (const { name } of [tuned, dusk, timeline]) {
-      await inLibrary(page, name).getByRole('button', { name: 'Install…' }).click();
+      await libraryRow(page, name).getByRole('button', { name: 'Install…' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Install' }).click();
-      await expect(inLibrary(page, name).getByText('Installed', { exact: true })).toBeVisible();
+      await expect(libraryRow(page, name).getByText('Installed', { exact: true })).toBeVisible();
     }
     // Only me from here on: the library is the server's, and other tests
     // list it. Whoever installed one keeps it, and its updates.
     for (const { name } of [tuned, dusk, timeline]) {
-      await pick(inLibrary(author, name).getByRole('button', { name: /^Who sees it/ }), 'Only me');
+      await pick(libraryRow(author, name).getByRole('button', { name: /^Who sees it/ }), 'Only me');
       await expect(
-        inLibrary(author, name).getByRole('button', { name: 'Who sees it: Only me' }),
+        libraryRow(author, name).getByRole('button', { name: 'Who sees it: Only me' }),
       ).toBeVisible();
     }
 
@@ -134,9 +105,13 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
   });
 
   await test.step('an update waiting and a plugin that no longer loads are said above the list', async () => {
-    await upload(author, folder({ ...tuned, version: '0.2.0' }, TUNED_UI), `${tuned.name} 0.2.0`);
+    await uploadPlugin(
+      author,
+      pluginFolder({ ...tuned, version: '0.2.0' }, TUNED_UI),
+      `${tuned.name} 0.2.0`,
+    );
     // Removing from the library is in the plugin's dialog, which its row opens.
-    await inLibrary(author, timeline.name)
+    await libraryRow(author, timeline.name)
       .getByRole('button', { name: timeline.name, exact: true })
       .click();
     await author
@@ -147,7 +122,7 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
       .getByRole('dialog', { name: `Remove ${timeline.name} from the library?` })
       .getByRole('button', { name: 'Remove', exact: true })
       .click();
-    await expect(inLibrary(author, timeline.name)).toHaveCount(0);
+    await expect(libraryRow(author, timeline.name)).toHaveCount(0);
 
     await page.reload();
     await expect(notices).toHaveText([
@@ -302,7 +277,7 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(pane(tuned.name)).toBeVisible();
-    expect(await fits(page)).toBe(true);
+    expect(await pageFits(page)).toBe(true);
     // One way back from a plugin: to Installed, which has the way back to the list.
     const back = page.locator('[data-settings-pane]').getByRole('link', { name: 'Settings' });
     await expect(back).toHaveCount(0);
@@ -310,7 +285,7 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
     await pane(tuned.name).getByRole('link', { name: 'Installed' }).click();
     await expect(row(tuned.name)).toBeVisible();
     await expect(back).toBeVisible();
-    expect(await fits(page)).toBe(true);
+    expect(await pageFits(page)).toBe(true);
     await shot(page, 'installed-phone');
   });
 });

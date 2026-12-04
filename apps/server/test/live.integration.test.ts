@@ -57,7 +57,7 @@ import {
   type OpenStream,
   type TestSession,
 } from './support/live.ts';
-import { find, invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { find, type Person, sharedLibrary } from './support/sharing.ts';
 
 let t: TestApp;
 let listening: Awaited<ReturnType<typeof listenForTreeChanges>>;
@@ -76,22 +76,6 @@ afterAll(async () => {
 const scratch = scratchApps();
 
 const RETENTION = { retentionMs: 30 * 24 * 60 * 60 * 1000 };
-
-/** A library whose `Shared` folder has a reader and an editor. */
-async function sharedLibrary(app: TestApp = t) {
-  const [owner, reader, editor] = await Promise.all([
-    personWithVault(app),
-    personWithVault(app),
-    personWithVault(app),
-  ]);
-  const lib = await library(owner);
-  const shareId = await shareFolder(owner.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(owner, reader, 'reader'), await invite(owner, editor, 'editor')],
-  });
-  return { owner, reader, editor, lib, shareId };
-}
 
 async function stream(person: Person, session: TestSession, joinId: JoinId, after = 0) {
   const opened = await openStream(person, session, { joinId, after });
@@ -173,7 +157,7 @@ const everyoneLeft = (sessionId: string, ago = '2 minutes') =>
 
 describe('who is served a session', () => {
   it('serves it only to those who can edit the page now: never a reader, an agent or anyone else', async () => {
-    const { owner, reader, editor, lib } = await sharedLibrary();
+    const { owner, reader, editor, lib } = await sharedLibrary(t);
     const outsider = await personWithVault(t);
     const agent = await enrolledAgent(t, owner, {
       picks: [{ spaceId: lib.spaceId, folderId: lib.shared, role: 'editor' }],
@@ -266,7 +250,7 @@ describe('who is served a session', () => {
   });
 
   it('takes a start and messages as the client’s live module seals them', async () => {
-    const { owner, lib } = await sharedLibrary();
+    const { owner, lib } = await sharedLibrary(t);
     const page = lib.beside;
     const revisionId = await headOf(owner, page);
     const owners = (await sharing.ownerKeys(owner.ctx, page.spaceId)).owners.sealingOwners();
@@ -348,7 +332,7 @@ describe('who is served a session', () => {
   });
 
   it('seals a session outside shares to the owners, and serves each their own envelope', async () => {
-    const { owner, lib } = await sharedLibrary();
+    const { owner, lib } = await sharedLibrary(t);
     const session = await startSession(owner, lib.beside);
     const { open } = await liveOf(owner, lib.beside.pageId);
     expect(open?.sessionId).toBe(session.sessionId);
@@ -359,7 +343,7 @@ describe('who is served a session', () => {
 
 describe('starting a session', () => {
   it('refuses each start the server can see is wrong, by its code, and keeps nothing of it', async () => {
-    const { owner, editor, lib, shareId } = await sharedLibrary();
+    const { owner, editor, lib, shareId } = await sharedLibrary(t);
     const older = await headOf(editor, lib.page);
     await pages.editDraft(editor.ctx, lib.page, { markdown: 'newer words' });
     const head = await headOf(editor, lib.page);
@@ -494,7 +478,7 @@ function dummy(body: {
 
 describe('messages', () => {
   it('relays stored messages in order, and presence, to every join, with the draft head', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const head = session.revisionId;
     const starter = typist(editor, session, session.joinId);
@@ -543,7 +527,7 @@ describe('messages', () => {
   });
 
   it('lists a new join on every stream before anything it sends', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -562,7 +546,7 @@ describe('messages', () => {
   });
 
   it('keeps a presence sent before any stream opened, for the first that does', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -573,7 +557,7 @@ describe('messages', () => {
   });
 
   it('numbers stored messages without gaps, takes one sent again unchanged, and refuses the rest by code', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -656,7 +640,7 @@ describe('messages', () => {
   });
 
   it('allows a join two further joins, which keep no presence, and a person eight joins', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const parent = session.joinId;
     const copies = [typist(editor, session), typist(editor, session), typist(editor, session)];
@@ -692,7 +676,7 @@ describe('messages', () => {
   });
 
   it('refuses a join that has gone, by leaving or by 30 s without a word', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -721,7 +705,7 @@ describe('messages', () => {
   });
 
   it('keeps a starter’s join present 30 s until its stream opens, whatever it sends', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -742,7 +726,7 @@ describe('messages', () => {
   });
 
   it('lets a person make so many joins in one session, then refuses more', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const leave = (joinId: JoinId) =>
       editor.ctx.api.call(liveRoutes.leave, {
@@ -763,7 +747,7 @@ describe('messages', () => {
   });
 
   it('reads stored messages for a stream 2 MiB at a time', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -777,7 +761,7 @@ describe('messages', () => {
   });
 
   it('takes a request with a presence before its stored messages sent again unchanged', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -788,7 +772,7 @@ describe('messages', () => {
   });
 
   it('takes one presence a request, and opens no stream from another site', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -810,7 +794,7 @@ describe('messages', () => {
   });
 
   it('keeps a person to 16 open streams, every session together', async () => {
-    const { owner, lib } = await sharedLibrary();
+    const { owner, lib } = await sharedLibrary(t);
     const more = await Promise.all(
       ['A', 'B', 'C'].map((title) =>
         pages.createPage(owner.ctx, { spaceId: lib.spaceId, parentId: null, title }),
@@ -830,7 +814,7 @@ describe('messages', () => {
   });
 
   it('opens no stream past the last position', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     expect(await streamRefusal(editor, session, newId(JoinId), 5)).toBe('invalid-request');
   });
@@ -838,7 +822,7 @@ describe('messages', () => {
 
 describe('ending', () => {
   it('lets a removal through while the removed member floods the session', async () => {
-    const { owner, editor, lib, shareId } = await sharedLibrary();
+    const { owner, editor, lib, shareId } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -864,7 +848,7 @@ describe('ending', () => {
   it.each(['remove from space', 'end share'] as const)(
     'lets a change that holds the space through while one person floods sessions on four pages (%s)',
     async (change) => {
-      const { owner, editor, lib, shareId } = await sharedLibrary();
+      const { owner, editor, lib, shareId } = await sharedLibrary(t);
       const list = [lib.page];
       for (let i = 1; i < 4; i++) {
         list.push({
@@ -917,7 +901,7 @@ describe('ending', () => {
   );
 
   it('ends the session in the transaction that removes a member, and takes nothing after but saved', async () => {
-    const { owner, reader, editor, lib, shareId } = await sharedLibrary();
+    const { owner, reader, editor, lib, shareId } = await sharedLibrary(t);
     const other = await personWithVault(t);
     await sharing.addMember(owner.ctx, {
       spaceId: lib.spaceId,
@@ -973,7 +957,7 @@ describe('ending', () => {
   });
 
   it('ends at any change of access to the page, a member added included', async () => {
-    const { owner, editor, lib, shareId } = await sharedLibrary();
+    const { owner, editor, lib, shareId } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     await sharing.addMember(owner.ctx, {
       spaceId: lib.spaceId,
@@ -994,7 +978,7 @@ describe('ending', () => {
   });
 
   it('takes a message stored before the end, sent again after it, as stored', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1016,7 +1000,7 @@ describe('ending', () => {
   });
 
   it('lets a participant end it, after which another starts', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const opened = await stream(editor, session, session.joinId, 1);
     await editor.ctx.api.call(liveRoutes.end, { params: { sessionId: session.sessionId } });
@@ -1029,7 +1013,7 @@ describe('ending', () => {
 
 describe('deleting a session', () => {
   it('deletes it a minute after everyone left, once its last change is saved', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1044,7 +1028,7 @@ describe('deleting a session', () => {
   });
 
   it('keeps one whose last change is unsaved for the next editor, up to the draft retention', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1063,7 +1047,7 @@ describe('deleting a session', () => {
   });
 
   it('deletes an ended one past the draft retention from its end, whoever is still in it', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1080,7 +1064,7 @@ describe('deleting a session', () => {
   });
 
   it('keeps nobody present in an ended session by requests that send nothing', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1098,7 +1082,7 @@ describe('deleting a session', () => {
   });
 
   it('keeps an ended one with unsaved changes read-only, serves it once all have left, and lets one editor catch up from it', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1163,7 +1147,7 @@ describe('deleting a session', () => {
   });
 
   it('deletes an ended one at once when it holds nothing unsaved, or when nobody’s keys count for it', async () => {
-    const { owner, editor, lib, shareId } = await sharedLibrary();
+    const { owner, editor, lib, shareId } = await sharedLibrary(t);
     const saved = await startSession(editor, lib.page);
     await editor.ctx.api.call(liveRoutes.end, { params: { sessionId: saved.sessionId } });
     await everyoneLeft(saved.sessionId, '1 second');
@@ -1204,7 +1188,7 @@ describe('deleting a session', () => {
   });
 
   it('keeps a session the trash ended for after a restore, to catch up from', async () => {
-    const { owner, lib } = await sharedLibrary();
+    const { owner, lib } = await sharedLibrary(t);
     const page = lib.beside;
     const session = await startSession(owner, page);
     const me = typist(owner, session, session.joinId);
@@ -1222,7 +1206,7 @@ describe('deleting a session', () => {
   });
 
   it('serves nobody a session its page moved out of, even once the page is back', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1247,7 +1231,7 @@ describe('deleting a session', () => {
   });
 
   it('loses the keys of a trashed page’s session when its folder crosses regions', async () => {
-    const { owner, lib } = await sharedLibrary();
+    const { owner, lib } = await sharedLibrary(t);
     const folder = await spaceOperations.createFolder(owner.ctx, {
       spaceId: lib.spaceId,
       parentId: lib.shared,
@@ -1283,7 +1267,7 @@ describe('deleting a session', () => {
   });
 
   it('keeps only a page’s latest ended session with unsaved changes', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const sessions = [];
     for (let i = 0; i < 2; i++) {
       const session = await startSession(editor, lib.page);
@@ -1303,7 +1287,7 @@ describe('deleting a session', () => {
   });
 
   it('keeps session IDs and their version IDs taken after the session goes', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     await editor.ctx.api.call(liveRoutes.end, { params: { sessionId: session.sessionId } });
     await everyoneLeft(session.sessionId);
@@ -1331,7 +1315,7 @@ describe('deleting a session', () => {
 
 describe('snapshots', () => {
   it('deletes what a later snapshot covers but the first snapshot and each join’s latest change', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1391,7 +1375,7 @@ describe('snapshots', () => {
   });
 
   it('serves what a snapshot kept within one fetch’s budget, and the rest from the stream', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const size = liveRoutes.MAX_UPDATE_BYTES - 128;
     // Twenty joins each keep one large change once a snapshot covers them.
@@ -1453,7 +1437,7 @@ describe('snapshots', () => {
   });
 
   it('answers a snapshot sent again as before, null once a later one covered it', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1474,7 +1458,7 @@ describe('snapshots', () => {
   });
 
   it('takes a later snapshot only from a further join', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1494,7 +1478,7 @@ describe('snapshots', () => {
   });
 
   it('keeps the drafts a kept session names past draft retention, and lets them go after', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     await pages.editDraft(editor.ctx, lib.page, { markdown: 'one' });
     const named = (await headOf(editor, lib.page)) as RevisionId;
@@ -1527,7 +1511,7 @@ describe('snapshots', () => {
 
 describe('fold grants', () => {
   it('gives one join at a time the grant for the draft head, placed by a further join’s one update', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const saver = typist(editor, session, session.joinId);
     saver.started();
@@ -1592,7 +1576,7 @@ describe('fold grants', () => {
   });
 
   it('gives a lapsed grant back to its holder 30 s on, when nobody else asked', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const saver = typist(editor, session, session.joinId);
     saver.started();
@@ -1615,7 +1599,7 @@ describe('fold grants', () => {
   });
 
   it('keeps a grant whose draft head moved on within 30 s, to be placed later', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const saver = typist(editor, session, session.joinId);
     saver.started();
@@ -1643,7 +1627,7 @@ describe('fold grants', () => {
   });
 
   it('passes a lapsed grant to another person before the one whose grant lapsed', async () => {
-    const { owner, editor, lib } = await sharedLibrary();
+    const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const saver = typist(editor, session, session.joinId);
     saver.started();
@@ -1772,7 +1756,7 @@ describe('limits', () => {
   });
 
   it('counts storage once a statement, so deleting many messages stays quick and exact', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const before = await usedBytes(t.db, editor.id);
     const [first] = await t.db
@@ -1802,7 +1786,7 @@ describe('limits', () => {
   });
 
   it('takes at most 16 MiB of stored messages a minute from a person', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();
@@ -1821,7 +1805,7 @@ describe('limits', () => {
   });
 
   it('starts sessions while the same person types elsewhere, without waiting in a ring', async () => {
-    const { owner, lib } = await sharedLibrary();
+    const { owner, lib } = await sharedLibrary(t);
     const session = await startSession(owner, lib.page);
     const me = typist(owner, session, session.joinId);
     me.started();
@@ -1857,7 +1841,7 @@ describe('limits', () => {
   });
 
   it('takes so many live writes of one person’s at once, and refuses the rest', async () => {
-    const { editor, lib } = await sharedLibrary();
+    const { editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
     const me = typist(editor, session, session.joinId);
     me.started();

@@ -20,7 +20,7 @@ import { pageRoutes, type Audience } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { draftHead, invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { draftHead, type Person, shareLibrary } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -121,12 +121,10 @@ async function world() {
     personWithVault(t),
     personWithVault(t),
   ]);
-  const lib = await library(alice);
-  await shareFolder(alice.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(alice, bob, 'editor', true), await invite(alice, carol, 'reader')],
-  });
+  const { lib } = await shareLibrary(alice, [
+    [bob, 'editor', true],
+    [carol, 'reader'],
+  ]);
   const { page } = lib;
   const map = await pages.uploadAttachment(alice.ctx, page, {
     name: 'map.txt',

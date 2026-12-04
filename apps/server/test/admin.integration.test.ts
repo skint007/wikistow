@@ -4,10 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { asAgent, enrolledAgent } from './support/agents.ts';
 import { personWithVault } from './support/content.ts';
 import { Browser, createTestApp, lastMailTo, linkIn, type TestApp } from './support/harness.ts';
-import { testIssuer } from './support/accounts.ts';
+import { PASSWORD, signIn, testIssuer } from './support/accounts.ts';
 
 let t: TestApp;
-const PASSWORD = 'a long enough passphrase';
 let counter = 0;
 const uniqueEmail = () => `member${++counter}@example.test`;
 
@@ -26,12 +25,6 @@ async function join(token: string, email: string) {
   const { accountId } = (await created.json()) as { accountId: string };
   return { browser, email, id: accountId };
 }
-
-const signIn = (browser: Browser, email: string) =>
-  browser.request('/api/auth/sign-in/email', {
-    method: 'POST',
-    json: { email, password: PASSWORD },
-  });
 
 const member = async () => {
   const email = uniqueEmail();
