@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { createElement, Fragment } from 'react';
+import { createElement, Fragment, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { bytes, count, day, dayTime, listed, listedNodes, time } from '../src/lib/format.ts';
 
@@ -89,5 +89,16 @@ describe('lists', () => {
     expect(drawn(['Sam'])).toBe('<b>Sam</b>');
     expect(drawn(['Sam', 'Rita'])).toBe('<b>Sam</b> and <b>Rita</b>');
     expect(drawn(['Sam', 'Rita', 'Ola'])).toBe('<b>Sam</b>, <b>Rita</b>, and <b>Ola</b>');
+  });
+
+  it('keep each drawn item under its own key, so one that moves stays the same node', () => {
+    const keys = (names: string[]) =>
+      listedNodes(names.map((name) => createElement('b', { key: name }, name))).flatMap((node) =>
+        isValidElement(node) && node.type === Fragment ? [node.key] : [],
+      );
+    const both = keys(['Rita', 'Ola']);
+    const after = keys(['Ola']);
+    expect(after[0]).toBe(both[2]);
+    expect(new Set(keys(['Sam', 'Rita', 'Ola'])).size).toBe(5);
   });
 });

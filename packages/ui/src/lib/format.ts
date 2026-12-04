@@ -1,4 +1,4 @@
-import { createElement, Fragment, type ReactNode } from 'react';
+import { createElement, Fragment, isValidElement, type ReactNode } from 'react';
 
 // How the app writes dates, sizes, counts and lists (#872): one style for
 // each, so the same thing reads the same on every screen. Dates follow the
@@ -37,9 +37,12 @@ export const listed = (items: Iterable<string>): string => conjunction.format(it
 /** A list of things drawn, such as names in their own style, joined as `listed` joins words. */
 export function listedNodes(items: readonly ReactNode[]): ReactNode[] {
   let next = 0;
-  return conjunction
-    .formatToParts(items.map((_, i) => String(i)))
-    .map((part, i) =>
-      createElement(Fragment, { key: i }, part.type === 'element' ? items[next++] : part.value),
-    );
+  return conjunction.formatToParts(items.map((_, i) => String(i))).map((part, i) => {
+    if (part.type !== 'element') return createElement(Fragment, { key: `, ${i}` }, part.value);
+    const index = next++;
+    const item = items[index];
+    // An item keeps its own key, so one moved by a change is the same node.
+    const key = isValidElement(item) && item.key !== null ? `: ${item.key}` : `# ${index}`;
+    return createElement(Fragment, { key }, item);
+  });
 }
