@@ -3,7 +3,8 @@
 // shares move to the new keys, a space they own alone copies into a new
 // one, an owner gives a member who replaced their keys the share again, and
 // a co-owner adds a rotated owner again. Removing them instead is
-// `share-rotation.integration.test.ts`'s (#844).
+// `owner-removal.browser.test.tsx`'s (the dialog and its ticks) and
+// `share-rotation.integration.test.ts`'s (the server) (#844).
 import type { Page } from '@playwright/test';
 import { expect, keepFollowNotice, test } from './fixtures';
 import {
