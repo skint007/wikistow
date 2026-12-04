@@ -6,8 +6,9 @@ import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
-import { unnumbered } from '../src/page/editor/visual/blocks.ts';
-import { transformer } from '../src/page/editor/visual/config.ts';
+import { Transform } from '@milkdown/kit/prose/transform';
+import { replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
+import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
 import {
   checkFidelity,
   fidelityOf,
@@ -666,5 +667,83 @@ describe('text taken in by block', () => {
     expect(await typeAt(m, find(view.state.doc, 'Two') + 3, '!')).toBe(
       next.replace('Two.', 'Two!.'),
     );
+  });
+});
+
+describe('the edits that show other text (`replacement`)', () => {
+  // `page` read, with a line break at the end of each block `ends` names.
+  async function reading(page: string, ends: readonly number[] = []) {
+    const t = await transformer();
+    const doc = t.parse(page);
+    const tr = new Transform(doc);
+    for (const i of ends.toSorted((a, b) => b - a)) {
+      let at = 0;
+      for (let j = 0; j <= i; j++) at += doc.child(j).nodeSize;
+      tr.insert(at - 1, doc.type.schema.node('hardbreak'));
+    }
+    return { doc: tr.doc, next: (text: string) => t.parse(text) };
+  }
+
+  function applied(doc: Node, next: Node) {
+    const edits = replacement(doc, next) ?? [];
+    const tr = new Transform(doc);
+    for (const edit of edits.toReversed()) tr.replace(edit.from, edit.to, edit.slice);
+    return { doc: tr.doc, edits };
+  }
+
+  it('leaves a block the same on both sides between the blocks it changes', async () => {
+    for (const [page, text, kept] of [
+      ['A\n\n| H |\n| - |\n\nB\n', 'A x\n\n| H |\n| - |\n\nB y\n', [1]],
+      ['A\n\n---\n\nB\n\n---\n\nC\n', 'A x\n\n---\n\nB y\n\n---\n\nC z\n', [1, 3]],
+      // Blocks put in and taken out around it.
+      ['A\n\nB\n\nC\n', 'X\n\nA\n\nY\n\nB\n\nZ\n', [0, 1]],
+      ['A\n\nB\n\nC\n\nD\n', 'B\n\nD x\n', [1]],
+    ] as const) {
+      const { doc, next } = await reading(page);
+      const read = next(text);
+      const shown = applied(doc, read).doc;
+      expect(unnumbered(shown).eq(unnumbered(read)), text).toBe(true);
+      // The very blocks it had, where they're the same.
+      const was = kept.map((i) => doc.child(i));
+      for (const block of was) expect(shown.content.content, text).toContain(block);
+    }
+  });
+
+  it('shows blocks moved, or changed every one, as reading whole does', async () => {
+    for (const [page, text] of [
+      ['A\n\nB\n\nC\n', 'C\n\nA\n\nB\n'],
+      ['A\n\nB\n\nC\n', 'C\n\nB\n\nA\n'],
+      ['A\n\n| H |\n| - |\n\nB\n', '| H |\n| - |\n\nA\n\n| H |\n| - |\n'],
+      ['A\n\nB\n', '- A\n- B\n'],
+    ] as const) {
+      const { doc, next } = await reading(page);
+      const read = next(text);
+      expect(unnumbered(applied(doc, read).doc).eq(unnumbered(read)), text).toBe(true);
+    }
+  });
+
+  it('leaves the line breaks a block ends with, unless what holds them goes', async () => {
+    for (const [page, text, shownAs] of [
+      // Their change in the block, at its end, or in the next.
+      ['Beans.\n\nPeas.\n', 'Big Beans.\n\nPeas.\n', 'Big Beans.\n|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans. Too\n\nPeas.\n', 'Beans. Too\n|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans\n\nPeas.\n', 'Beans\n|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans.\n\nPeas!\n', 'Beans.\n|Peas!'],
+      // The block taken out, joined to the next, or made a heading.
+      ['Beans.\n\nPeas.\n', 'Peas.\n', 'Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans.Peas.\n', 'Beans.Peas.'],
+      ['Beans.\n\nPeas.\n', '# Beans.\n\nPeas.\n', 'Beans.|Peas.'],
+    ] as const) {
+      const { doc, next } = await reading(page, [0]);
+      const shown = applied(doc, next(text)).doc;
+      const blocks: string[] = [];
+      shown.forEach((block) => blocks.push(block.textContent));
+      expect(blocks.join('|'), text).toBe(shownAs);
+      // Without them, it's what was read.
+      expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(next(text))), text).toBe(true);
+    }
+    // Nothing else differing, nothing to do.
+    const { doc, next } = await reading('Beans.\n\nPeas.\n', [0, 1]);
+    expect(replacement(doc, next('Beans.\n\nPeas.\n'))).toBeNull();
   });
 });

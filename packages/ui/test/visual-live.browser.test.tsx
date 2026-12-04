@@ -238,6 +238,27 @@ describe('its own edits', () => {
     );
   });
 
+  it('keep a line break a block ends with when someone else changes it or the next', async () => {
+    // Read again, the block came back without the break, which Markdown
+    // can't end a paragraph with, and what was typed next joined its line (#889).
+    const s = session('Beans in May.\n\nCompost in March.\n');
+    const m = await mount(s);
+    const view = viewOf(m.dom);
+    act(() => {
+      const at = find(view.state.doc, 'May.') + 4;
+      const tr = view.state.tr.insert(at, view.state.schema.node('hardbreak'));
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)));
+    });
+    s.theirs('sam', (text) => text.insert(text.length - 1, ' Peas'));
+    await expect.poll(() => shownText(m)).toBe('Beans in May.\nCompost in March. Peas');
+    s.theirs('sam', (text) => text.insert(0, 'Big '));
+    await expect.poll(() => shownText(m)).toBe('Big Beans in May.\nCompost in March. Peas');
+    act(() => view.dispatch(view.state.tr.insertText('Water')));
+    m.handle.read();
+    expect(s.text.toJSON()).toBe('Big Beans in May.\\\nWater\n\nCompost in March. Peas\n');
+    expect(m.cantShow).toEqual([]);
+  });
+
   it('keep an emoji whole on a CRLF page', async () => {
     const s = session('Smile 😀 here.\r\n\r\nNext.\r\n');
     const m = await mount(s);
@@ -428,6 +449,25 @@ describe('tables', () => {
     act(() => void changeTable('rowBelow')(t.vb.state, t.vb.dispatch));
     await agreed(t, ['Beans', 'Peas']);
     expect(t.va.state.doc.child(1).childCount).toBe(5);
+  });
+
+  it('leave a header-only table between someone else’s changes as it was written', async () => {
+    // Their change reached the blocks both sides, and was taken in as one
+    // replacement spanning the table, which then got an empty row (#901).
+    const s = session('Beans.\n\n| H |\n| - |\n\nPeas.\n');
+    const m = await mount(s);
+    const table = viewOf(m.dom).state.doc.child(1);
+    s.theirs('sam', (text) => {
+      text.insert(text.length - 2, ' too');
+      text.insert(5, ' too');
+    });
+    await expect.poll(() => shownText(m)).toBe('Beans too.HPeas too.');
+    // The table is the one it was.
+    expect(viewOf(m.dom).state.doc.child(1)).toBe(table);
+    type(m, 'Beans', 'Big ');
+    m.handle.read();
+    expect(s.text.toJSON()).toBe('Big Beans too.\n\n| H |\n| - |\n\nPeas too.\n');
+    expect(m.cantShow).toEqual([]);
   });
 });
 

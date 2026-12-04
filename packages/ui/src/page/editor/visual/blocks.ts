@@ -2,6 +2,7 @@ import type { Node, Slice } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
+import { withoutEndBreaks } from './config';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
 
@@ -155,16 +156,112 @@ function closed(
  * document, and what's mapped through the change, stays where it was.
  */
 export function replacement(doc: Node, next: Node): readonly Edit[] | null {
+  // The line breaks a block ends with are left: Markdown can't end a block
+  // with one, so `next`, read from it, never has them, and what's typed
+  // after one Shift+Enter put in went on the line before (#889). They're
+  // only at a block's end, so leaving them out moves nothing before them.
+  const bare = withoutEndBreaks(doc);
+  const edits: Edit[] = [];
+  apart(bare.doc, next, edits);
+  if (edits.length === 0) return null;
+  // Back in `doc`, each edit ends before the breaks where it ends at them.
+  const back = bare.mapping.invert();
+  return edits.map(({ from, to, slice }) => ({
+    from: back.map(from, -1),
+    to: back.map(to, -1),
+    slice,
+  }));
+}
+
+// The top-level blocks that are between those `mine` and `read` differ in
+// at either end, the same in both and in the same order: each a pair of
+// indexes. For each of `mine`'s, the first the same in `read` after the
+// last pair, found by its kind, size and text, so a page read whole and
+// changed throughout isn't compared block by block.
+function alikeBetween(mine: Node, read: Node): [number, number][] {
+  let [first, endA, endB] = [0, mine.childCount, read.childCount];
+  while (first < endA && first < endB && mine.child(first).eq(read.child(first))) first++;
+  while (endA > first && endB > first && mine.child(endA - 1).eq(read.child(endB - 1))) {
+    endA--;
+    endB--;
+  }
+  const key = (node: Node) => `${node.type.name}\0${node.nodeSize}\0${node.textContent}`;
+  // Each key's blocks in `read`, by index, in order.
+  const keyed = new Map<string, number[]>();
+  for (let k = first; k < endB; k++) {
+    const id = key(read.child(k));
+    const list = keyed.get(id);
+    if (list) list.push(k);
+    else keyed.set(id, [k]);
+  }
+  const pairs: [number, number][] = [];
+  let j = first;
+  for (let i = first; i < endA && j < endB; i++) {
+    const block = mine.child(i);
+    const k = keyed.get(key(block))?.find((at) => at >= j && read.child(at).eq(block));
+    if (k === undefined) continue;
+    pairs.push([i, k]);
+    j = k + 1;
+  }
+  return pairs;
+}
+
+// `edits`, in order, with those that make `doc` `next` (`replacement`),
+// none of them over a top-level block the same in both between those that
+// differ. Such a block, spanned by an edit, would be put in again, though
+// nobody changed it: a header-only table was then mended with a row as one
+// a change reached (#901).
+function apart(doc: Node, next: Node, edits: Edit[]) {
   const mine = unnumbered(doc);
   const read = unnumbered(next);
+  const pairs = alikeBetween(mine, read);
+  if (pairs.length === 0) {
+    within(doc, next, edits, mine, read);
+    return;
+  }
+  const blocks = (node: Node, from: number, to: number) =>
+    node.type.create(null, node.content.content.slice(from, to));
+  // Where each block starts.
+  const starts = (node: Node) => {
+    const at = [0];
+    node.forEach((child) => at.push((at.at(-1) ?? 0) + child.nodeSize));
+    return at;
+  };
+  const [inMine, inRead] = [starts(doc), starts(next)];
+  const ends: [number, number][] = [...pairs, [doc.childCount, next.childCount]];
+  let [i, j] = [0, 0];
+  for (const [endA, endB] of ends) {
+    const [a, b] = [inMine[i] ?? 0, inRead[j] ?? 0];
+    if (i === endA || j === endB) {
+      // Blocks only taken out, or only put in.
+      if (i < endA || j < endB)
+        edits.push({ from: a, to: inMine[endA] ?? a, slice: next.slice(b, inRead[endB] ?? b) });
+    } else {
+      const part: Edit[] = [];
+      const [was, now] = [blocks(mine, i, endA), blocks(read, j, endB)];
+      within(blocks(doc, i, endA), blocks(next, j, endB), part, was, now);
+      for (const edit of part) edits.push({ ...edit, from: a + edit.from, to: a + edit.to });
+    }
+    [i, j] = [endA + 1, endB + 1];
+  }
+}
+
+// `edits`, in order, with those that make `doc` `next`, as `replacement` says.
+function within(
+  doc: Node,
+  next: Node,
+  edits: Edit[],
+  mine = unnumbered(doc),
+  read = unnumbered(next),
+) {
   const range = differing(mine, read);
-  if (!range) return null;
+  if (!range) return;
   const [[a, aEnd], [b, bEnd]] = range;
-  if (new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read))
-    return [{ from: a, to: aEnd, slice: inPlace(doc, next, range[0], range[1]) }];
-  const edits: Edit[] = [];
+  if (new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read)) {
+    edits.push({ from: a, to: aEnd, slice: inPlace(doc, next, range[0], range[1]) });
+    return;
+  }
   closed([doc, mine, 0], [next, read, 0], edits);
-  return edits;
 }
 
 /** `tr` with `edits`, of the document from `at` in it, put in. */
@@ -320,8 +417,12 @@ export function planBlocks({
     // The blocks beside it as they were, where they were, each side the
     // page goes on: read from the same place, the same text reads, and
     // ends, the same.
+    // Without the line breaks each ends with, which `replacement` leaves.
     const shownIn = (run: Run) =>
-      doc.content.content.slice(run.first, run.first + run.count).filter((node) => !blank(node));
+      doc.content.content
+        .slice(run.first, run.first + run.count)
+        .filter((node) => !blank(node))
+        .map((node) => withoutEndBreaks(doc.type.create(null, node)).doc.child(0));
     if (a < lo) {
       const was = shownIn(before);
       if (!was.every((node, i) => nodes[i] && same(node, nodes[i] as Node))) return null;
