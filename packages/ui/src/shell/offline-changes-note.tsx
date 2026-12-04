@@ -21,6 +21,7 @@ import { ErrorLine, useAction } from '@/components/use-action';
 import { queueChoices, queueQuery } from '../data/offline-changes';
 import { queueOf, spaceOrderQuery, treeQuery } from '../data/queries';
 import { FolderTile, folderLook } from './folder-look';
+import { count } from '../lib/format';
 
 type Entry = queueOperations.QueueEntry;
 
@@ -74,8 +75,6 @@ const REFUSED: Record<Entry['kind'], string> = {
   order: 'Wasn’t put in order.',
 };
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 /**
  * The changes made offline that stopped and wait for the person (ADR 0009,
  * decision 7), in the bottom corner while the vault is open: pages someone
@@ -126,7 +125,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
       {conflicts.length > 0 && (
         <div className="grid gap-1">
           <p className="font-bold">
-            {plural(conflicts.length, 'page', 'pages')} changed while you were offline{' '}
+            {count(conflicts.length, 'page')} changed while you were offline{' '}
             {conflicts.length === 1 ? 'needs' : 'need'} a choice
           </p>
           <ul className="grid gap-2">

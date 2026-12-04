@@ -20,14 +20,13 @@ import { contentChanged } from '../../../data/content-changed';
 import { spacesQuery, trashQuery } from '../../../data/queries';
 import { errorMessage } from '../../../errors';
 import { PLAIN, useClient } from '../../../vault/store';
+import { day } from '../../../lib/format';
 
 export const Route = createFileRoute('/_app/_vault/trash')({ component: Trash });
 
 type Entry = trashOperations.TrashEntry;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const day = (time: number) => new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' });
-
 // What can't be restored, in this app's words.
 function restoreMessage(error: unknown, entries: readonly Entry[]) {
   if (error instanceof ApiError && error.code === 'region-mismatch') {

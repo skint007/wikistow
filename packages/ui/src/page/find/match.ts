@@ -1,3 +1,4 @@
+import { count } from '../../lib/format';
 /**
  * What Find on page looks for: the text typed, matched whatever its case
  * unless `matchCase`.
@@ -91,7 +92,7 @@ export const isMatch = (match: Match | undefined, from: number, to: number) =>
 export function foundText(found: Found, text: string): string {
   if (text === '') return '';
   if (found.count === 0) return 'No matches';
-  if (found.current === null) return found.count === 1 ? '1 match' : `${found.count} matches`;
+  if (found.current === null) return count(found.count, 'match', 'matches');
   return `${found.current + 1} of ${found.count}`;
 }
 

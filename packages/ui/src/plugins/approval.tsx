@@ -20,6 +20,7 @@ import { useAppPlugins } from './app-plugins';
 import { ApprovalDevices } from './devices';
 import { REPLACED } from './places';
 import type { ApprovalRequest } from './store';
+import { listed } from '../lib/format';
 
 export const LEVELS: Record<TrustLevel, { label: string; trust: string }> = {
   theme: {
@@ -44,8 +45,6 @@ export const ACCESS: Record<PageAccess, string> = {
   read: 'reading the pages you choose',
   write: 'reading and changing drafts in the pages you choose',
 };
-
-const listed = new Intl.ListFormat('en', { type: 'conjunction' });
 
 /** The parts of the app a manifest replaces, by the names this app knows. */
 const replacedParts = (manifest: Manifest) =>
@@ -101,15 +100,15 @@ export function Approval<T extends ApprovalRequest>({
             <ApprovalDevices platforms={candidate.manifest.platforms} />
             {replacedParts(candidate.manifest).length > 0 && (
               <p>
-                It replaces {listed.format(replacedParts(candidate.manifest))} with its own. You can
-                use the app’s own again in Settings → Installed.
+                It replaces {listed(replacedParts(candidate.manifest))} with its own. You can use
+                the app’s own again in Settings → Installed.
               </p>
             )}
             {fencesOf(candidate.manifest).length > 0 && (
               <p>
-                It draws {listed.format(fencesOf(candidate.manifest))} code blocks as its own, on
-                every page you open, whoever wrote them. You can show them as code again in Settings
-                → Installed.
+                It draws {listed(fencesOf(candidate.manifest))} code blocks as its own, on every
+                page you open, whoever wrote them. You can show them as code again in Settings →
+                Installed.
               </p>
             )}
             {candidate.replaces && <Replaces candidate={candidate} />}

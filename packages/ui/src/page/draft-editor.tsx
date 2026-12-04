@@ -61,6 +61,7 @@ import { pageChange, queueQuery } from '../data/offline-changes';
 import { useAvailability } from '../shell/availability';
 import type { Passages } from '../comments/passages';
 import { ErrorLine } from '@/components/use-action';
+import { bytes } from '../lib/format';
 
 export type DraftEditorHandle = {
   /** Whether the draft is in the page's live session now: its saves and publishes go to the server. */
@@ -490,9 +491,7 @@ export function DraftEditor({
                   <span className="min-w-0 flex-1 truncate">
                     <Name>{attachment.name}</Name>
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {Math.ceil(attachment.size / 1024)} KB
-                  </span>
+                  <span className="text-xs text-muted-foreground">{bytes(attachment.size)}</span>
                   <button
                     type="button"
                     aria-label={`Remove ${plainText(attachment.name)}`}

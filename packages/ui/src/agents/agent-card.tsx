@@ -29,11 +29,10 @@ import {
   type OffRecord,
 } from './model';
 import { PickForm, useSpaceNames } from './pick-form';
+import { day } from '../lib/format';
 
 export type ListedAgent = Awaited<ReturnType<typeof agentOperations.listAgents>>[number];
 type Grant = ListedAgent['grants'][number];
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /**
  * One of this person's agents: its name from their own record, whether it

@@ -1,6 +1,7 @@
 // The merge view's words and bookkeeping (ADR 0013, decisions 6 and 7),
 // apart from drawing it.
 import type { pageMerge } from '@wikistow/client';
+import { count } from '../../lib/format';
 
 type Merge = pageMerge.Merge;
 type Overlap = pageMerge.Overlap;
@@ -73,8 +74,6 @@ export function theirsWords(theirs: Theirs) {
   }
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 /** "4 of your changes and 3 of Sam’s combined. You both changed 2 places." */
 export function summaryOf(merge: Merge, theirs: Theirs, mine: Yours = { kind: 'you' }): string {
   const { yours, theirs: other } = merge.combined;
@@ -87,7 +86,7 @@ export function summaryOf(merge: Merge, theirs: Theirs, mine: Yours = { kind: 'y
   else if (other > 0) parts.push(`${other} of ${whose} changes combined.`);
   const places = merge.overlaps.length;
   const both = mine.kind === 'you' ? 'You both' : 'Both';
-  if (places > 0) parts.push(`${both} changed ${plural(places, 'place', 'places')}.`);
+  if (places > 0) parts.push(`${both} changed ${count(places, 'place')}.`);
   return parts.join(' ');
 }
 

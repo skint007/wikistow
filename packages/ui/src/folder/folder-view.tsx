@@ -59,6 +59,7 @@ import {
 } from './folder-model';
 import { useCellEdits, type CellEdits, type SaveProperty } from './use-cell-edits';
 import { useNotKept, useOffline } from '../data/connection';
+import { count } from '../lib/format';
 
 // A folder's own view (ADR 0006, decision 8; ui-design, Folder view): the
 // pages directly in it as a list or a table of their properties, from the
@@ -187,9 +188,7 @@ export function FolderView({
             <h1 className="truncate text-[32px] leading-tight font-extrabold">
               <Name>{name}</Name>
             </h1>
-            <p className="text-sm text-muted-foreground">
-              {pagesHere === 1 ? '1 page' : `${pagesHere} pages`}
-            </p>
+            <p className="text-sm text-muted-foreground">{count(pagesHere, 'page')}</p>
           </div>
           <div className="flex items-center gap-2">
             {layout === 'table' && columns.length > 0 && (

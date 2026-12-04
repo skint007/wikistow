@@ -44,6 +44,7 @@ import { Propose } from './proposals';
 import { SAMPLE_SPACE, type Sample } from './samples';
 import { OLD_SERVER, type Workshop } from './workshop';
 import { ErrorLine } from '@/components/use-action';
+import { bytes as formatBytes } from '../lib/format';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong.';
@@ -822,8 +823,6 @@ function Versions({ workshop }: { workshop: Workshop }) {
 /** Fonts and images as an Add file… input takes them. */
 const BINARY_ACCEPT = pluginDraftRoutes.DRAFT_BINARY_KINDS.join(',');
 
-const kilobytes = (size: number) => `${Math.max(1, Math.round(size / 1024))} KB`;
-
 /**
  * The draft's files as saved, to read what the assistant wrote, and
  * **Add file…**, which adds fonts and images under `public/`: the model
@@ -936,8 +935,8 @@ function Files({ workshop }: { workshop: Workshop }) {
       )}
       {path && bytes !== undefined && (
         <p aria-label={path} className="text-sm text-muted-foreground">
-          A font or image, {kilobytes(bytes.length)}, at {path.slice('public/'.length)} in the built
-          plugin.
+          A font or image, {formatBytes(bytes.length)}, at {path.slice('public/'.length)} in the
+          built plugin.
         </p>
       )}
     </section>

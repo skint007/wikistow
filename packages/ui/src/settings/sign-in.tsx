@@ -23,6 +23,7 @@ import { errorMessage, unwrap } from '../errors';
 import { useNeedsConnection } from '../shell/availability';
 import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
 import { settingOf } from './sections';
+import { day } from '../lib/format';
 
 const NewPassword = z
   .object({
@@ -437,9 +438,6 @@ const desktopSessionsQuery = {
   queryKey: ['desktop-sessions'],
   queryFn: () => api.call(desktopRoutes.listDesktopSessions),
 };
-
-const day = (at: string | Date) =>
-  new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /** How many desktop apps are signed in, with Review opening the list to sign each out. */
 export function DesktopApps() {

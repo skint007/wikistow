@@ -18,9 +18,7 @@ import { errorMessage } from '../errors';
 import { useAvailability } from '../shell/availability';
 import { readWikilinks } from './page-reader';
 import { ErrorLine } from '@/components/use-action';
-
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+import { dayTime } from '../lib/format';
 
 /** How many versions history lists at first, and adds each time more are asked for. */
 const LISTED = 20;
@@ -206,7 +204,7 @@ export function HistorySheet({
                       ) : (
                         <Name>{version.publisher.name}</Name>
                       )}{' '}
-                      · {when(version.publishedAt)}
+                      · {dayTime(version.publishedAt)}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <Button

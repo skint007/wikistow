@@ -26,6 +26,7 @@ import { Notice, StandingBadge } from './installed-parts';
 import { libraryRequest } from './library';
 import { SafeModeNotice } from './safe-mode-banner';
 import { ClaimNotices } from './takes-over';
+import { count as countOf } from '../lib/format';
 
 /** Which plugin's pane is open, so its row takes the focus on the way back from it. */
 export const OPENED_KEY = 'installed-opened';
@@ -79,7 +80,7 @@ export function InstalledSection() {
       id="installed"
       note={
         count > 0
-          ? `${count === 1 ? '1 plugin' : `${count} plugins`}, ${safeMode ? 0 : on} on. Click one for its pages, shortcuts and settings.`
+          ? `${countOf(count, 'plugin')}, ${safeMode ? 0 : on} on. Click one for its pages, shortcuts and settings.`
           : undefined
       }
       action={

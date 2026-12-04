@@ -1,7 +1,7 @@
 import type { PageId, SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { Sparkles } from 'lucide-react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { chatStore, useChatStore } from './chat';
@@ -9,20 +9,13 @@ import { ChatMerges, useMergeOpen } from './chat-merge';
 import { ChatPanel } from './chat-panel';
 import { aiStatusQuery } from './session';
 import { useNeedsConnection } from '../shell/availability';
+import { useMedia } from '../lib/use-media';
 
 /** Wide enough for the chat beside the page, rather than over it. */
 const WIDE = '(min-width: 1200px)';
 
 /** Whether the screen is wide enough for the chat beside the page. */
-export const useWide = () =>
-  useSyncExternalStore(
-    (listener) => {
-      const query = window.matchMedia(WIDE);
-      query.addEventListener('change', listener);
-      return () => query.removeEventListener('change', listener);
-    },
-    () => window.matchMedia(WIDE).matches,
-  );
+export const useWide = () => useMedia(WIDE);
 
 /** Whether the chat takes a column beside the page now. */
 export function useChatColumn(): boolean {

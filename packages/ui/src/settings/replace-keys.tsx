@@ -42,6 +42,7 @@ import { useNeedsConnection } from '../shell/availability';
 import { SettingRow } from './rows';
 import { ownedQuery, SpacesAfterRotation, SpacesBeforeRotation } from './rotated-spaces';
 import { finishingQuery, leftToFinish } from '../sharing/finish-rotation';
+import { day } from '../lib/format';
 
 /**
  * A rotation made here and not yet answered, kept in memory, not in the
@@ -94,8 +95,6 @@ let landedFor: string | null = null;
 
 /** Counts preparations, so only the latest is kept. */
 let preparing = 0;
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /**
  * Whether Settings has the Replace my keys row: where the server lets

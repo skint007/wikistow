@@ -1,8 +1,6 @@
 import { kilobytes, type importOperations, type ImportSource } from '@wikistow/client';
 import { pageRoutes } from '@wikistow/contracts';
-
-const count = (n: number, one: string, many = `${one}s`) =>
-  `${n.toLocaleString()} ${n === 1 ? one : many}`;
+import { count } from '../lib/format';
 
 /** What an export or vault holds, as the dialog says it before importing. */
 export function foundStatus({ format, notes, folders, files, encrypted }: ImportSource): string {

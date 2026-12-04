@@ -80,6 +80,7 @@ import { colorAt, setColor, type ColorShown } from './highlight-marks';
 import { quoteIn, textSelected } from './passages';
 import type { Upload } from './plugins';
 import { insertTable, MOST_COLUMNS, MOST_ROWS, tableInsertable } from './tables';
+import { bytes } from '../../../lib/format';
 
 let bars = 0;
 
@@ -864,7 +865,7 @@ function described(ref: AttachmentRef) {
   const kind = ref.mediaType.startsWith('image/')
     ? 'Image'
     : (/\.(\w{1,8})$/.exec(ref.name)?.[1]?.toUpperCase() ?? 'File');
-  return `${kind}, ${Math.ceil(ref.size / 1024)} KB`;
+  return `${kind}, ${bytes(ref.size)}`;
 }
 
 /**
