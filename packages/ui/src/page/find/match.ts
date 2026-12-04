@@ -93,7 +93,7 @@ export function foundText(found: Found, text: string): string {
   if (text === '') return '';
   if (found.count === 0) return 'No matches';
   if (found.current === null) return count(found.count, 'match', 'matches');
-  return `${found.current + 1} of ${found.count}`;
+  return `${(found.current + 1).toLocaleString('en')} of ${found.count.toLocaleString('en')}`;
 }
 
 /** Whether `event` is Find on page's key: Cmd+F on Apple systems, Ctrl+F elsewhere, with no other modifier. */

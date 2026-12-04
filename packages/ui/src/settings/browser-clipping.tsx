@@ -6,6 +6,7 @@ import { Switch } from '@/components/ui/switch';
 import { errorMessage } from '../errors';
 import { useVault } from '../vault/store';
 import { SettingRow } from './rows';
+import { listed } from '../lib/format';
 
 const BROWSER_NAMES: Record<ClipBrowser, string> = {
   chrome: 'Chrome',
@@ -16,14 +17,6 @@ const BROWSER_NAMES: Record<ClipBrowser, string> = {
 };
 
 const clippingKey = ['desktop-clipping'];
-
-/** Browsers, as a sentence's list: "Chrome, Edge and Firefox". */
-function browserList(browsers: ClipBrowser[]) {
-  const names = browsers.map((browser) => BROWSER_NAMES[browser]);
-  return names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
 
 function clippingState(state: ClippingState | undefined) {
   if (!state) return null;
@@ -38,7 +31,7 @@ function clippingState(state: ClippingState | undefined) {
   }
   return state.browsers.length === 0
     ? 'The WikiStow extension can save pages here as drafts. No browser it works with is set up on this computer yet; WikiStow looks again each time it opens.'
-    : `The WikiStow extension in ${browserList(state.browsers)} can save pages here as drafts.`;
+    : `The WikiStow extension in ${listed(state.browsers.map((browser) => BROWSER_NAMES[browser]))} can save pages here as drafts.`;
 }
 
 /**

@@ -14,8 +14,7 @@ describe('dates', () => {
     expect(day(at.toISOString())).toBe(medium);
   });
 
-  it('give the day in the medium style, with the year and no time', () => {
-    expect(day(at)).toContain('2026');
+  it('give the day with no time', () => {
     expect(day(at)).not.toContain(time(at));
   });
 

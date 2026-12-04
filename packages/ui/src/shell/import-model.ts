@@ -17,7 +17,7 @@ export function foundStatus({ format, notes, folders, files, encrypted }: Import
 export function importStatus({ phase, done, total }: importOperations.ImportProgress): string {
   const what =
     phase === 'folders' ? 'Making folders' : phase === 'pages' ? 'Making pages' : 'Saving pages';
-  return `${what}: ${done.toLocaleString()} of ${total.toLocaleString()}`;
+  return `${what}: ${done.toLocaleString('en')} of ${total.toLocaleString('en')}`;
 }
 
 /** What an import stopped partway left, as the dialog says it. */
@@ -26,7 +26,7 @@ export function stoppedStatus(unfinished: number): string {
     ? 'Import stopped. Import again to finish: what is already imported stays as it is.'
     : unfinished === 1
       ? 'Import stopped. 1 page is still an empty draft. Import again to finish it: what is already imported stays as it is.'
-      : `Import stopped. ${unfinished.toLocaleString()} pages are still empty drafts. Import again to finish them: what is already imported stays as it is.`;
+      : `Import stopped. ${unfinished.toLocaleString('en')} pages are still empty drafts. Import again to finish them: what is already imported stays as it is.`;
 }
 
 /** What an import made, as the dialog says it once it has finished. */

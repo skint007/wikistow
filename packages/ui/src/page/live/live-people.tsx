@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { peopleQuery } from '../../sharing/people';
 import { CARET_COLOURS, colourOf } from '../editor/source/live-colours';
+import { listed } from '../../lib/format';
 
 // Who else has each page's draft open, as its draft view last said, for the
 // toolbar, which sits outside the draft view.
@@ -37,12 +38,6 @@ function useLivePeople(pageId: string): readonly LivePerson[] {
   );
 }
 
-/** "Sam", "Sam and Rita", "Sam, Rita and Ola". */
-export function namesSentence(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
 /** Up to two letters for a name: its first two words' first letters. */
 export function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -70,7 +65,7 @@ export function useEditingToo(ctx: ClientContext, pageId: string): string | null
   });
   if (people.length === 0) return null;
   const names = people.map((person) => named?.get(person.id)?.name ?? 'Someone');
-  return `${namesSentence(names)} ${names.length === 1 ? 'is' : 'are'} editing too`;
+  return `${listed(names)} ${names.length === 1 ? 'is' : 'are'} editing too`;
 }
 
 /**
@@ -90,7 +85,7 @@ export function LivePeople({ ctx, pageId }: { ctx: ClientContext; pageId: string
   });
   if (people.length === 0) return null;
   const names = people.map((person) => named?.get(person.id)?.name ?? '…');
-  const sentence = `${namesSentence(names)} ${names.length === 1 ? 'is' : 'are'} editing`;
+  const sentence = `${listed(names)} ${names.length === 1 ? 'is' : 'are'} editing`;
   return (
     <div role="img" aria-label={sentence} title={sentence} className="flex items-center">
       <span className="flex -space-x-1.5 max-[899px]:hidden" aria-hidden="true">
