@@ -946,8 +946,9 @@ export const tableHeaders = $prose(
  * four paragraphs above it one does, took it as touched, and a header-only
  * table, read with a row of no cells, got a row nobody added (#825). Its
  * mending is turned away (`fixTablesKey`) and done here, by its own
- * `fixTables`, but only for the tables in the ranges the change made: the
- * document it's compared with differs from this one only in those. Its
+ * `fixTables`, but only for the tables in the ranges the change made, its
+ * marks included: the document it's compared with differs from this one
+ * only in those. Its
  * mending carried its fix to the selection, which it then makes once this
  * has mended them, or, with nothing to mend, once an empty transaction
  * runs it again with the document unchanged. It must come after
@@ -968,9 +969,10 @@ export const touchedTables = $prose(() => {
       // `state.doc` with each table a change reached a copy, as a changed one is.
       let before = state.doc;
       const seen = new Set<number>();
-      for (const { from, to } of changedRanges(trs)) {
-        const end = Math.min(to + 1, state.doc.content.size);
-        state.doc.nodesBetween(Math.max(0, from - 1), end, (table, pos) => {
+      // Marks too, as on text in a cell. Not past the range: a table
+      // deleted beside another leaves a range between them, in neither.
+      for (const { from, to } of changedRanges(trs, true)) {
+        state.doc.nodesBetween(from, Math.min(to, state.doc.content.size), (table, pos) => {
           if (table.type.spec.tableRole !== 'table') return !table.isTextblock;
           if (seen.has(pos)) return false;
           seen.add(pos);

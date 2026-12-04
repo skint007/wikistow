@@ -1,3 +1,4 @@
+import { undo } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection, type Command } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
@@ -522,6 +523,26 @@ describe('one table’s bar and keys', () => {
     await expect
       .poll(() => n.changes.at(-1))
       .toBe('x\n\n| Alpha | ta |\n| ----- | -- |\n|       |    |\n');
+  });
+
+  it('leave a header-only table beside a table deleted, and its undo, as it was', async () => {
+    const page = '| A |\n| - |\n| a |\n\n|H|\n|-|\n';
+    const m = await mount(page);
+    const view = viewOf(m.dom);
+    act(() => view.dispatch(view.state.tr.delete(0, view.state.doc.child(0).nodeSize)));
+    await expect.poll(() => m.changes.at(-1)).toBe('|H|\n|-|\n');
+    expect(run(m, undo)).toBe(true);
+    await expect.poll(() => m.changes.at(-1)).toBe(page);
+  });
+
+  it('mend a header-only table a mark is put on in it, as prosemirror-tables does', async () => {
+    const m = await mount('|H|\n|-|\n');
+    const view = viewOf(m.dom);
+    const at = find(view.state.doc, 'H');
+    const strong = view.state.schema.marks['strong'];
+    if (!strong) throw new Error('No bold');
+    act(() => view.dispatch(view.state.tr.addMark(at, at + 1, strong.create())));
+    await expect.poll(() => m.changes.at(-1)).toBe('| **H** |\n| ----- |\n|       |\n');
   });
 
   it('mend tables pasted, as prosemirror-tables does', async () => {
