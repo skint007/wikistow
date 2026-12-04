@@ -2,7 +2,7 @@ import { splitFrontmatter, type AttachmentRef, type LinkablePage } from '@wikist
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
-import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
@@ -918,6 +918,64 @@ describe('Shift+Enter', () => {
     // The edited block is written anew, its breaks as backslashes.
     await expect.poll(() => m.handle.read()).toBe('a  \nb\n\nOne\\\nc\\\nd\n');
     expect(m.unfaithful).toEqual([]);
+  });
+});
+
+describe('math and an input method (#875)', () => {
+  // The Enter that ends an IME's composition is the IME's: Safari sends it
+  // with `isComposing` false, and key code 229.
+  const COMPOSED = [{ isComposing: true }, { keyCode: 229 }];
+  const enter = (target: Element, init: KeyboardEventInit) =>
+    act(() => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  const field = () => document.querySelector<HTMLTextAreaElement>('textarea.math-source');
+
+  it('keeps its TeX open on the Enter that ends a composition, and puts it in on the next', async () => {
+    for (const [body, done, written] of [
+      ['A $x$ b\n', {}, 'A $x\\text{日本}$ b\n'],
+      ['$$\nx\n$$\n', { ctrlKey: true }, '$$\nx\\text{日本}\n$$\n'],
+    ] as const) {
+      const m = await mount(body);
+      const math = m.dom.querySelector('.math-editable');
+      if (!math) throw new Error('No math');
+      act(() => void math.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+      await expect.poll(field).not.toBeNull();
+      const tex = field();
+      if (!tex) throw new Error('No TeX field');
+      act(() => {
+        tex.value += '\\text{日本}';
+        tex.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      for (const composed of COMPOSED) {
+        enter(tex, { ...done, ...composed });
+        expect(tex.isConnected, body).toBe(true);
+      }
+      expect(m.changes, body).toEqual([]);
+      enter(tex, done);
+      expect(tex.isConnected, body).toBe(false);
+      await expect.poll(() => m.handle.read(), { message: body }).toBe(written);
+      m.unmount();
+    }
+  });
+
+  it('opens selected math on Enter, not on one that ends a composition', async () => {
+    const m = await mount('A $x$ b\n');
+    const view = viewOf(m.dom);
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'math_inline') at = pos;
+    });
+    m.dom.focus();
+    act(() => view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at))));
+    for (const composed of COMPOSED) {
+      enter(m.dom, composed);
+      expect(field()).toBeNull();
+    }
+    enter(m.dom, {});
+    await expect.poll(field).not.toBeNull();
   });
 });
 
