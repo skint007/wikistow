@@ -4,8 +4,10 @@ import {
   createContext,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
@@ -15,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ErrorLine } from '@/components/use-action';
 import { cn } from '@/lib/utils';
 import { deviceStore } from '../shell/device-store';
+import { chatStore } from './chat';
 import { toolActivity } from './chat-model';
 import { Working } from './working';
 
@@ -72,13 +75,29 @@ const sizedFrom = (from: Drag['from'], event: { clientY: number }) =>
 type Held = readonly [number | null, (height: number | null) => void];
 const HeldHeight = createContext<Held | null>(null);
 
-/**
- * Keeps the height chosen in a message box for as long as this stays
- * mounted, as the assistant's panel does while it's open, across the
- * conversations started and cleared in it.
- */
+// The height chosen in the assistant's panel, while it's open: across the
+// conversations started and cleared in it, and the pages and preview it
+// stays open over, whose routes each mount it anew. Closing it lets go.
+let panelHeld: number | null = null;
+const panelListeners = new Set<() => void>();
+const holdInPanel = (height: number | null) => {
+  panelHeld = height;
+  for (const listener of panelListeners) listener();
+};
+const subscribePanel = (listener: () => void) => {
+  panelListeners.add(listener);
+  return () => {
+    panelListeners.delete(listener);
+  };
+};
+chatStore.subscribe(() => {
+  if (!chatStore.get().open && panelHeld !== null) holdInPanel(null);
+});
+
+/** Message boxes in here keep the height chosen in the assistant's panel while it's open. */
 export function KeepsComposerHeight({ children }: { children: ReactNode }) {
-  const held = useState<number | null>(null);
+  const height = useSyncExternalStore(subscribePanel, () => panelHeld);
+  const held = useMemo(() => [height, holdInPanel] as const, [height]);
   return <HeldHeight.Provider value={held}>{children}</HeldHeight.Provider>;
 }
 
@@ -180,8 +199,10 @@ export function ChatComposer({
       wasAtEnd = atEnd();
     };
     above.addEventListener('scroll', scrolled, { passive: true });
-    // What's in it can shrink to fit whole with nothing scrolled.
-    const changed = new MutationObserver(scrolled);
+    // What's in it can shrink to fit whole with nothing scrolled. Only scrolling away leaves the end.
+    const changed = new MutationObserver(() => {
+      if (atEnd()) wasAtEnd = true;
+    });
     changed.observe(above, { childList: true, subtree: true, characterData: true });
     const measure = () => {
       if (wasAtEnd && !atEnd()) above.scrollTop = above.scrollHeight;
@@ -216,6 +237,8 @@ export function ChatComposer({
   const resting = within(Math.max(held ?? 0, Math.min(fit?.text ?? 0, most)));
   const height = !fit ? undefined : drag ? within(drag.height) : resting;
   const choose = (next: number) => {
+    // With no room to grow, there's nothing to choose.
+    if (tallest - least < 1) return;
     const chosen = within(next);
     // One the panel holds back to the height shown changes nothing, so a taller one kept stays.
     if (chosen !== Math.round(next) && chosen === resting) return;
@@ -223,11 +246,7 @@ export function ChatComposer({
     setHeld(chosen);
   };
   // A tap or Enter on the edge: as tall as it goes, or back to two rows from there.
-  const toggle = (from: number) => {
-    // With no room to grow, there's nothing to choose.
-    if (tallest - least < 1) return;
-    choose(from >= tallest - 1 ? least : tallest);
-  };
+  const toggle = (from: number) => choose(from >= tallest ? least : tallest);
   const ended = (event: ReactPointerEvent) => {
     if (drag?.pointer === event.pointerId) setDrag(null);
   };

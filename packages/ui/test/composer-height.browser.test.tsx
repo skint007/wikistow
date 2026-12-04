@@ -6,6 +6,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vite-plus/test';
 import { ChatComposer, KeepsComposerHeight } from '../src/ai/chat-composer.tsx';
+import { chatStore } from '../src/ai/chat.ts';
 import { vaultStore } from '../src/vault/store.ts';
 import '../src/styles/app.css';
 
@@ -19,6 +20,8 @@ vaultStore.unlock(
 
 let cleanup = () => {};
 beforeEach(() => {
+  // A closed panel keeps no height.
+  chatStore.setOpen(false);
   localStorage.removeItem(KEY);
   // The store's copy in this tab, as when another tab clears the storage.
   window.dispatchEvent(new StorageEvent('storage', { key: null }));
@@ -156,7 +159,9 @@ it('takes a dragged height, keeps it while open and on the device, and grows to 
   await type(lines(40));
   expect(tall()).toBe(Math.round(least + 200));
 
+  // Closed and opened again.
   cleanup();
+  chatStore.setOpen(false);
   await show();
   expect(tall()).toBe(least);
   await type(lines(40));
@@ -349,13 +354,18 @@ it('keeps the chosen height for the next conversation while the panel is open', 
   expect(tall()).toBe(Math.round(least + 200));
 });
 
-it('saves nothing for a tap when the box has no room to grow', async () => {
+it('saves nothing for a tap or End when the box has no room to grow', async () => {
   localStorage.setItem(KEY, '400');
   await show(200);
   const least = tall();
   const press = pointer();
   await press.down();
   await press.up(0);
+  expect(tall()).toBe(least);
+  edge().focus();
+  await act(async () => {
+    edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  });
   expect(tall()).toBe(least);
   expect(localStorage.getItem(KEY)).toBe('400');
 });
@@ -391,6 +401,36 @@ it('keeps a conversation whose messages shrank to fit at its end as the box grow
   });
   await frame();
   expect(conversation.scrollHeight).toBeGreaterThan(conversation.clientHeight);
+  expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
+    conversation.scrollHeight - 2,
+  );
+});
+
+it('keeps the chosen height while the panel stays open over another route, until it closes', async () => {
+  chatStore.setOpen(true);
+  await show();
+  const least = tall();
+  await drag(200);
+  // Open the preview: the panel is mounted anew on its route.
+  cleanup();
+  await show();
+  expect(tall()).toBe(Math.round(least + 200));
+  await act(async () => chatStore.setOpen(false));
+  expect(tall()).toBe(least);
+});
+
+it('stays at the end when its messages shrink as the panel does, in one go', async () => {
+  await show(700);
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  conversation.append(Object.assign(document.createElement('p'), { style: 'height: 50px' }));
+  conversation.scrollTop = conversation.scrollHeight;
+  await frame();
+  // A proposal's buttons go as the header above grows by more than they took.
+  const panel = document.querySelector<HTMLElement>('[data-testid="panel"]')!;
+  conversation.lastElementChild!.remove();
+  panel.style.height = '600px';
+  await frame();
+  await frame();
   expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
     conversation.scrollHeight - 2,
   );
