@@ -6,10 +6,10 @@
 import type { ClipBrowser, ClippingState, desktopRoutes } from '@wikistow/contracts';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { packagedFolder } from '../install.ts';
+import { keptJson } from '../kept-file.ts';
 import { clipDesk } from './desk.ts';
 import { imageFetcher, type Resolve } from './images.ts';
 import { clipListener, type ClipConnection, type ClipEndpoint } from './listener.ts';
@@ -100,7 +100,7 @@ export function desktopClipping(options: ClippingOptions) {
   const { platform, env, userData, which } = options;
   const hostName = HOST_NAMES[which];
   const registry = options.registry ?? windowsRegistry;
-  const settingFile = join(userData, 'clipping.json');
+  const setting = keptJson(join(userData, 'clipping.json'), Setting);
   const helper = clipHelper(options);
   // A development build writes none unless asked, so it doesn't take the
   // installed app's host name; nor does one with no helper to name.
@@ -240,8 +240,7 @@ export function desktopClipping(options: ClippingOptions) {
   return {
     /** Read the setting and act on it: before the window loads, as a helper may be waiting. */
     async start() {
-      const kept = await readFile(settingFile, 'utf8').catch(() => null);
-      on = kept === null ? true : (Setting.safeParse(parseOr(kept)).data?.on ?? true);
+      on = (await setting.read())?.on ?? true;
       await apply();
       // Off the launch's way: the browsers read them only when asked to clip.
       changing = manifests();
@@ -252,9 +251,7 @@ export function desktopClipping(options: ClippingOptions) {
     },
     set(next: boolean): Promise<ClippingState> {
       const run = changing.then(async () => {
-        const file = `${settingFile}.next`;
-        await writeFile(file, JSON.stringify({ on: next }), { mode: 0o600 });
-        await rename(file, settingFile);
+        await setting.write({ on: next });
         on = next;
         await apply();
         await manifests();
@@ -268,12 +265,4 @@ export function desktopClipping(options: ClippingOptions) {
     /** The clips, folder searches and images the page deals with (desk.ts). */
     desk,
   };
-}
-
-function parseOr(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }

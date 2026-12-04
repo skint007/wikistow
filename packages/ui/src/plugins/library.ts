@@ -30,6 +30,9 @@ import {
 /** What every library query's key starts with, to show the library afresh after a change. */
 export const LIBRARY_KEY = ['plugin-library'];
 
+/** What the listing's keys start with, to show the plugins listed afresh before the rest. */
+export const LIBRARY_LIST_KEY = [...LIBRARY_KEY, 'list'];
+
 /** The listing's `have`: the hashes the person approved, so the Only me plugins they installed stay listed. */
 const have = (approvals: readonly PluginApproval[]) =>
   pluginRoutes.haveQuery(approvals.map(({ hash }) => hash));
@@ -50,7 +53,7 @@ const listLibrary = async (approvals: readonly PluginApproval[]) =>
 export const libraryQuery = (ctx: ClientContext) => {
   const approvals = pluginOperations.listPluginApprovals(ctx);
   return queryOptions({
-    queryKey: [...LIBRARY_KEY, have(approvals)],
+    queryKey: [...LIBRARY_LIST_KEY, have(approvals)],
     queryFn: () => listLibrary(approvals),
     placeholderData: keepPreviousData,
   });

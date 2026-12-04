@@ -1,6 +1,7 @@
 import { inTableCell, parseWikilink, type WikilinkNode } from '@wikistow/client';
 import { parserCtx, schemaCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
+import { newlineInCode } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import {
   DOMSerializer,
@@ -1052,6 +1053,37 @@ export const leaveLastBlock = $prose(() =>
         const tr = state.tr.insert(state.doc.content.size, paragraph.create());
         dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView());
       }
+      return true;
+    },
+  }),
+);
+
+/**
+ * Shift+Enter puts a line break in the text, which the next line sits
+ * right under, written as a backslash at the line's end (#878): in a
+ * paragraph, so in a list item, a quote or an alert too, in place of any
+ * selected text. Each press is one break, so two leave an empty line, as the
+ * reader shows `\` alone on a line; Milkdown's own, which this comes
+ * before, made a paragraph of the second wherever the cursor was if its
+ * block ended in a break, replacing the character before it. In code it
+ * starts a new line, as Enter does. A heading can't hold one, nor can a
+ * table cell, so there, and on a block selected whole, it does nothing,
+ * where the browser would put in a `<br>` of its own.
+ */
+export const lineBreakKeys = $prose(() =>
+  keymap({
+    'Shift-Enter': (state, dispatch) => {
+      const { selection, schema } = state;
+      const lineBreak = schema.nodes['hardbreak'];
+      if (!lineBreak || !(selection instanceof TextSelection)) return true;
+      const { $from } = selection;
+      if ($from.parent.type.spec.code) return newlineInCode(state, dispatch);
+      if ($from.parent.type !== schema.nodes['paragraph']) return true;
+      for (let depth = $from.depth - 1; depth > 0; depth--)
+        if ($from.node(depth).type.spec.tableRole) return true;
+      // With no marks, so what's typed on the next line has none either, as
+      // Milkdown's own leaves it: bold or a link stops at the line's end.
+      dispatch?.(state.tr.replaceSelectionWith(lineBreak.create(), false).scrollIntoView());
       return true;
     },
   }),

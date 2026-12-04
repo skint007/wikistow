@@ -556,7 +556,28 @@ const holdsSpaces = (mark: Mark) =>
 const BROKEN = /[ \t]*\n[ \t\n]*/g;
 
 /**
- * `doc` without the marks Markdown can't hold. None on the spaces and line
+ * `doc` without the line breaks a block ends with, which show nothing.
+ * Markdown can't write them: remark leaves out the last, but one before it
+ * puts a `\\` at the block's end, which reads as text. Shift+Enter twice
+ * at a paragraph's end leaves two (#878).
+ */
+function withoutEndBreaks(doc: Node): Node {
+  const tr = new Transform(doc);
+  doc.descendants((block, pos) => {
+    if (!block.inlineContent) return true;
+    let breaks = 0;
+    while (block.maybeChild(block.childCount - 1 - breaks)?.type.name === 'hardbreak') breaks++;
+    const end = pos + 1 + block.content.size;
+    // Each break is one position.
+    if (breaks > 0) tr.delete(tr.mapping.map(end - breaks), tr.mapping.map(end));
+    return false;
+  });
+  return tr.doc;
+}
+
+/**
+ * `given` as written: without the line breaks a block ends with
+ * (`withoutEndBreaks`), nor the marks Markdown can't hold. None on the spaces and line
  * breaks a mark's run starts or ends with: delimiters can't sit beside
  * them, and Milkdown, which moves spaces out of a mark, wrote some around
  * nothing (`~~~~`, `[](…)`) and others differently each time. Code keeps
@@ -567,7 +588,8 @@ const BROKEN = /[ \t]*\n[ \t\n]*/g;
  * in a colour's HTML, is held for Milkdown, which would otherwise move it
  * out (`HELD_SPACE`).
  */
-function writable(doc: Node): Node {
+function writable(given: Node): Node {
+  const doc = withoutEndBreaks(given);
   const tr = new Transform(doc);
   doc.descendants((block, pos) => {
     if (!block.inlineContent) return true;
