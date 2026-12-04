@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider, QueryObserver, useQuery } from '@tans
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { spacesQuery } from '../src/data/queries.ts';
+import { refreshAccess, spacesQuery } from '../src/data/queries.ts';
 import { pendingOwnerWorkQuery, useWorkAfterFollows } from '../src/sharing/pending-owner-work.tsx';
 import { PLAIN } from '../src/vault/store.ts';
 
@@ -131,14 +131,15 @@ describe('the owner work', () => {
   async function note(client: QueryClient) {
     const loads = vi.fn();
     function Note() {
-      const { data } = useQuery({
+      const work = useQuery({
         ...pendingOwnerWorkQuery(ctx, client),
         queryFn: async (context) => {
           loads();
           return pendingOwnerWorkQuery(ctx, client).queryFn!(context as never);
         },
       });
-      useWorkAfterFollows(ctx, data);
+      const { data } = work;
+      useWorkAfterFollows(ctx, work);
       return <p>{data?.spaces.flatMap((space) => space.work).join() ?? 'working'}</p>;
     }
     const container = document.createElement('div');
@@ -213,5 +214,71 @@ describe('the owner work', () => {
     await vi.waitFor(() => expect(again.container.textContent).toBe('add-again'));
     expect(first.loads).toHaveBeenCalledTimes(1);
     expect(again.loads).toHaveBeenCalledTimes(1);
+  });
+
+  // #854: two ways the note stayed wrong until the page was reloaded.
+
+  it('is worked out again when the app follows an owner after it failed', async () => {
+    const client = newClient();
+    // The space list fails once, as with a passing server error.
+    fake.spaceLoads = [() => Promise.reject(new Error('500'))];
+    const { container, loads } = await note(client);
+    await vi.waitFor(() =>
+      expect(client.getQueryState([PLAIN, 'pending-owner-work'])?.status).toBe('error'),
+    );
+    expect(container.textContent).toBe('working');
+
+    // A lookup elsewhere follows Alice.
+    fake.followed = true;
+    fake.follows = [follow()];
+    await readRecord(client);
+
+    await vi.waitFor(() => expect(container.textContent).toBe('add-again'));
+    expect(loads).toHaveBeenCalledTimes(2);
+  });
+
+  it('isn’t worked out again after it failed while the follows stay the same', async () => {
+    const client = newClient();
+    fake.spaceLoads = [() => Promise.reject(new Error('500'))];
+    const { loads } = await note(client);
+    await vi.waitFor(() =>
+      expect(client.getQueryState([PLAIN, 'pending-owner-work'])?.status).toBe('error'),
+    );
+    await readRecord(client);
+    await readRecord(client);
+    await act(async () => {});
+    expect(loads).toHaveBeenCalledTimes(1);
+  });
+
+  it('is worked out afresh when access changes while it is first worked out', async () => {
+    const client = newClient();
+    fake.spaceLoads = [async () => [house, other]];
+    let release = () => {};
+    fake.shares = new Promise((resolve) => (release = () => resolve([])));
+    // The work's own lookups follow Alice to their new key as it starts.
+    fake.followed = true;
+    const { container, loads } = await note(client);
+    await vi.waitFor(() => expect(loads).toHaveBeenCalledTimes(1));
+    fake.follows = [follow()];
+    await readRecord(client);
+
+    // Alice's space is worked out with them to add again; another space
+    // still is when the person says **Not them?** to Alice's new key.
+    fake.followed = false;
+    fake.follows = [];
+    fake.shares = null;
+    await act(() =>
+      refreshAccess(client, { revisions: { clear() {} } } as unknown as ClientContext),
+    );
+
+    // Worked out afresh while the first is still held, never showing its answer.
+    expect(loads).toHaveBeenCalledTimes(2);
+    expect(client.getQueryState([PLAIN, 'pending-owner-work'])?.fetchStatus).toBe('idle');
+    expect(container.textContent).toBe('');
+    release();
+    await readRecord(client);
+    await act(async () => {});
+    expect(container.textContent).toBe('');
+    expect(loads).toHaveBeenCalledTimes(2);
   });
 });

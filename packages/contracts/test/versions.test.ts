@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { channelOf, compare, newer, newestFor } from '../src/versions.ts';
+import { channelOf, compare, newer, newestFirst, newestFor } from '../src/versions.ts';
 
 describe('compare', () => {
   it('orders versions by semantic version precedence', () => {
@@ -25,6 +25,21 @@ describe('compare', () => {
 
   it('ignores build metadata', () => {
     expect(compare('0.22.0+ca534447', '0.22.0')).toBe(0);
+  });
+});
+
+describe('newestFirst', () => {
+  it('lists versions newest first, a prerelease after its release, then anything else as text, reversed', () => {
+    const sorted = ['1.0.0', 'beta', '1.1.0-beta.10', '1.10.0', '1.1.0', 'alpha', '1.1.0-beta.2'];
+    expect(sorted.sort(newestFirst)).toEqual([
+      '1.10.0',
+      '1.1.0',
+      '1.1.0-beta.10',
+      '1.1.0-beta.2',
+      '1.0.0',
+      'beta',
+      'alpha',
+    ]);
   });
 });
 

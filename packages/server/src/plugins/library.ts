@@ -1,4 +1,5 @@
 import { pluginRoutes } from '@wikistow/contracts';
+import { newestFirst } from '@wikistow/contracts/versions';
 import { checkPlugin, folderNamed, PluginFolderError } from '@wikistow/plugin-sdk/files';
 import type { Manifest } from '@wikistow/plugin-sdk/manifest';
 import { and, desc, eq } from 'drizzle-orm';
@@ -154,19 +155,6 @@ const READ_FROM = [
   ['fences', 4],
 ] as const satisfies readonly (readonly [keyof Manifest, number])[];
 
-/** Compare `x.y.z` versions, older first; anything else before them, as text. */
-const byNumber = (a: string, b: string) => {
-  const parts = (version: string) =>
-    /^\d+\.\d+\.\d+$/.test(version) ? version.split('.').map(Number) : null;
-  const [x, y] = [parts(a), parts(b)];
-  if (!x || !y) return x ? 1 : y ? -1 : a < b ? -1 : a > b ? 1 : 0;
-  for (let i = 0; i < 3; i += 1) {
-    const step = (x[i] ?? 0) - (y[i] ?? 0);
-    if (step !== 0) return step;
-  }
-  return 0;
-};
-
 /** Whether an app reading manifests `reads` (`MANIFEST_READ`) takes `manifest`. */
 const readable = (manifest: Manifest, reads: number) =>
   READ_FROM.every(([field, from]) => reads >= from || manifest[field] === undefined);
@@ -203,7 +191,7 @@ export async function listPlugins(
     );
     // The catalog's versions arrive in no fixed order, so they list by
     // number, newest first; a member's, by when they were uploaded.
-    if (fromCatalog) own.sort((a, b) => byNumber(b.manifest.version, a.manifest.version));
+    if (fromCatalog) own.sort((a, b) => newestFirst(a.manifest.version, b.manifest.version));
     // A catalog plugin's owner, as the app shows it, is its author.
     const name = fromCatalog ? (authorName ?? 'The plugin catalog') : ownerName;
     if (name === null) return [];

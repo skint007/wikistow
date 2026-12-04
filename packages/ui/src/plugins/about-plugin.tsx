@@ -19,6 +19,7 @@ import { StandingBadge } from './installed-parts';
 import {
   catalogQuery,
   LIBRARY_KEY,
+  LIBRARY_LIST_KEY,
   libraryQuery,
   libraryRequest,
   privatePluginsQuery,
@@ -97,8 +98,13 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
   const [error, setError] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
 
-  /** Run a change, then show the library and the runtime afresh. */
-  const act = async (run: () => Promise<unknown>) => {
+  /**
+   * Run a change, then show the library and the runtime afresh. `shown` is
+   * called once the plugins are listed afresh, before the library's other
+   * queries, as its catalog details, and the runtime, which may take a while
+   * to load what changed.
+   */
+  const act = async (run: () => Promise<unknown>, shown?: () => void) => {
     setError(null);
     newDraft.clear();
     try {
@@ -106,7 +112,12 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
     } catch (failure) {
       setError(errorMessage(failure));
     }
-    await queryClient.invalidateQueries({ queryKey: LIBRARY_KEY });
+    await queryClient.invalidateQueries({ queryKey: LIBRARY_LIST_KEY });
+    shown?.();
+    await queryClient.invalidateQueries({
+      queryKey: LIBRARY_KEY,
+      predicate: ({ queryKey }) => queryKey[1] !== LIBRARY_LIST_KEY[1],
+    });
     await pluginRuntime.refresh();
   };
   const removal = useLibraryRemoval({ act, say: setError });

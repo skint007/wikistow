@@ -1,4 +1,5 @@
 import type { searchOperations, SpaceId } from '@wikistow/client';
+import { paced, systemClock, type Clock } from '../lib/paced';
 
 // What changed since the search index was last updated, for its next
 // update, and when this device keeps it. Nothing here knows React Query:
@@ -20,20 +21,6 @@ export type IndexQuery = {
   running(): Promise<unknown> | null;
   /** Mark the index stale: it updates now if shown, else when next shown. */
   stale(): void;
-};
-
-export type Clock = {
-  now(): number;
-  /** Run `run` after `ms`, unless the returned function is called first. */
-  after(ms: number, run: () => void): () => void;
-};
-
-export const systemClock: Clock = {
-  now: () => Date.now(),
-  after(ms, run) {
-    const timer = setTimeout(run, ms);
-    return () => clearTimeout(timer);
-  },
 };
 
 /**
@@ -58,7 +45,13 @@ export function createIndexTracker(query: IndexQuery, clock: Clock = systemClock
   /** This person's own drafts saved since, in order. */
   let saved: searchOperations.SavedVersion[] = [];
   let gathering: (() => void) | null = null;
-  let keeping: { since: number; now: boolean; cancel: () => void } | null = null;
+  /** What keeps the index, from the latest `keep`, until it runs. */
+  let toWrite: (() => Promise<void>) | null = null;
+  const keeping = paced({ quietMs: KEEP_MS, atMostMs: KEEP_AT_MOST_MS, clock }, async () => {
+    const write = toWrite;
+    toWrite = null;
+    await write?.().catch(() => {});
+  });
 
   const noted = () => spaces !== null || saved.length > 0;
 
@@ -167,32 +160,22 @@ export function createIndexTracker(query: IndexQuery, clock: Clock = systemClock
      * after it first changed, `write` keeps it: once for a burst of changes,
      * not once each. With `now`, at once (on the next turn, after React
      * Query takes it as the index shown), and a write due at once stays so.
-     * A failed write only means reading more pages at the next launch.
+     * One write runs at a time (`paced`). A failed write only means reading
+     * more pages at the next launch.
      */
     keep(now: boolean, write: () => Promise<void>) {
-      if (keeping?.now) return;
-      const at = clock.now();
-      const since = keeping?.since ?? at;
-      keeping?.cancel();
-      const wait = now ? 0 : Math.max(0, Math.min(KEEP_MS, since + KEEP_AT_MOST_MS - at));
-      keeping = {
-        since: now ? at : since,
-        now,
-        cancel: clock.after(wait, () => {
-          keeping = null;
-          void write().catch(() => {});
-        }),
-      };
+      toWrite = write;
+      keeping.schedule(now);
     },
 
     /** Drop what changed and what waits: the index it was for is gone, as at a lock. */
     forget() {
       gathering?.();
-      keeping?.cancel();
+      keeping.cancel();
       spaces = null;
       saved = [];
       gathering = null;
-      keeping = null;
+      toWrite = null;
     },
   };
 }

@@ -44,6 +44,7 @@ import { DiagramPreview } from '../../diagram';
 import {
   changeRules,
   EXTERNAL,
+  lineBreakKeys,
   linkKeys,
   pasting,
   reportEdits,
@@ -838,6 +839,7 @@ function Surface({
         ),
         alerts,
         linkKeys(host),
+        lineBreakKeys,
         format.plugin,
         formatKeys,
         wrapSelection,

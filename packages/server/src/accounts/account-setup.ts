@@ -1,16 +1,13 @@
 import { hashPassword } from 'better-auth/crypto';
-import { and, eq, gt, like, lte, sql } from 'drizzle-orm';
-import { createHash, randomBytes } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
-import { accounts, users, verifications } from '../db/schema/index.ts';
+import { accounts, users } from '../db/schema/index.ts';
 import { AccountError } from './errors.ts';
+import { mintLink, takeLink } from './link-tokens.ts';
 import { normalizeName, withUniqueName } from './profile.ts';
 
 /** As long as a confirmation link lasts. */
 export const SETUP_LINK_TTL_HOURS = 24;
-
-const identifier = (token: string) =>
-  `account-setup:${createHash('sha256').update(token).digest('hex')}`;
 
 /** The credential password, or null when the account can't sign in with one yet. */
 export async function usablePassword(db: Database, accountId: string): Promise<string | null> {
@@ -27,21 +24,7 @@ export async function usablePassword(db: Database, accountId: string): Promise<s
  * neither kind of link can be used as the other.
  */
 export async function createSetupToken(db: Database, accountId: string): Promise<string> {
-  const token = randomBytes(32).toString('base64url');
-  await db
-    .delete(verifications)
-    .where(
-      and(
-        like(verifications.identifier, 'account-setup:%'),
-        lte(verifications.expiresAt, sql`now()`),
-      ),
-    );
-  await db.insert(verifications).values({
-    identifier: identifier(token),
-    value: accountId,
-    expiresAt: sql`now() + make_interval(hours => ${SETUP_LINK_TTL_HOURS})`,
-  });
-  return token;
+  return mintLink(db, 'account-setup', accountId, { hours: SETUP_LINK_TTL_HOURS });
 }
 
 /**
@@ -57,20 +40,12 @@ export async function finishAccountSetup(
   // Hashed before the transaction so no lock is held during scrypt.
   const passwordHash = await hashPassword(input.password);
   const transaction = db.transaction(async (tx) => {
-    const [link] = await tx
-      .delete(verifications)
-      .where(
-        and(
-          eq(verifications.identifier, identifier(input.token)),
-          gt(verifications.expiresAt, sql`now()`),
-        ),
-      )
-      .returning({ accountId: verifications.value });
-    if (!link) throw new AccountError('setup-link-invalid');
+    const accountId = await takeLink(tx, 'account-setup', input.token);
+    if (accountId === null) throw new AccountError('setup-link-invalid');
     const [user] = await tx
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.id, link.accountId))
+      .where(eq(users.id, accountId))
       .for('update');
     if (!user || (await usablePassword(tx, user.id)) !== null) {
       throw new AccountError('setup-link-invalid');

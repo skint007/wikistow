@@ -1,6 +1,12 @@
 import { PageTooLarge } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
 import { Autosave, type SaveStatus } from '../src/page/autosave.ts';
+import { manualClock } from './manual-clock.ts';
+
+// Each runs on a clock moved by hand: `pass` runs the timers due, and the
+// promise callbacks each leaves.
+const { clock, pass } = manualClock();
+const atOnce = { quietMs: 0, atMostMs: 0, clock };
 
 /** An autosave that saves at once, refusing `'long'` as too large once `refuse()` is called. */
 function autosave() {
@@ -15,12 +21,12 @@ function autosave() {
       throw new PageTooLarge('markdown', 2, 1);
     },
     (status) => statuses.push(status),
-    { debounceMs: 0, maxWaitMs: 0 },
+    atOnce,
   );
   return { saving, tried, statuses, refuse: () => refuse() };
 }
 
-const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+const turn = () => pass(0);
 
 describe('an edit too large to save', () => {
   it('is kept unsaved, without trying again until the next edit, which saves', async () => {
@@ -52,7 +58,7 @@ describe('a save stopped before it sends', () => {
         sent.push(text);
       },
       (status) => told.push([status, saving.unsaved()]),
-      { debounceMs: 0, maxWaitMs: 0 },
+      atOnce,
     );
     saving.schedule('typed');
     await turn();
@@ -84,7 +90,7 @@ describe('a save that reads its edit as it sends', () => {
         sent.push(read());
       },
       () => {},
-      { debounceMs: 0, maxWaitMs: 0 },
+      atOnce,
     );
     saving.schedule(() => latest);
     await turn();
@@ -105,7 +111,7 @@ describe('a save that reads its edit as it sends', () => {
         await waiting;
       },
       () => {},
-      { debounceMs: 0, maxWaitMs: 0 },
+      atOnce,
     );
     saving.schedule('typed');
     await turn();
@@ -115,5 +121,73 @@ describe('a save that reads its edit as it sends', () => {
     go();
     await saving.flush();
     expect(saving.status).toBe('saved');
+  });
+});
+
+describe('saving as typing goes on', () => {
+  /** Saves at the default pace, each finishing once `finish()` is called. */
+  function paced() {
+    const sent: string[] = [];
+    let finish = () => {};
+    const saving = new Autosave<string>(
+      async (text) => {
+        sent.push(text);
+        await new Promise<void>((resolve) => (finish = resolve));
+      },
+      () => {},
+      { quietMs: 1000, atMostMs: 10_000, clock },
+    );
+    return { saving, sent, finish: () => finish() };
+  }
+
+  it('saves a second after typing stops, and at least every ten seconds while it goes on', async () => {
+    const a = paced();
+    a.saving.schedule('a');
+    await pass(999);
+    a.saving.schedule('ab');
+    await pass(999);
+    expect(a.sent).toEqual([]);
+    await pass(1);
+    expect(a.sent).toEqual(['ab']);
+    a.finish();
+    await pass(0);
+    expect(a.saving.status).toBe('saved');
+    // An edit every 0.9 s: saved ten seconds after the first, with the twelfth.
+    for (let i = 0; i < 11; i++) {
+      a.saving.schedule(`typing ${i}`);
+      await pass(900);
+    }
+    expect(a.sent).toEqual(['ab']);
+    a.saving.schedule('typing 11');
+    await pass(100);
+    expect(a.sent).toEqual(['ab', 'typing 11']);
+    expect(a.saving.status).toBe('saving');
+    a.finish();
+    await pass(0);
+  });
+
+  it('saves at once after a save that the next edit’s second ran out during', async () => {
+    const a = paced();
+    a.saving.schedule('one');
+    await pass(1000);
+    a.saving.schedule('one two');
+    await pass(5000);
+    expect(a.sent).toEqual(['one']);
+    a.finish();
+    await pass(0);
+    expect(a.sent).toEqual(['one', 'one two']);
+    a.finish();
+    await pass(0);
+    expect(a.saving.status).toBe('saved');
+  });
+});
+
+describe('a flush with nothing to save', () => {
+  it('is no save under way, as a live join checks', async () => {
+    const a = autosave();
+    const flushing = a.saving.flush();
+    expect(a.saving.isSaving()).toBe(false);
+    await flushing;
+    expect(a.tried).toEqual([]);
   });
 });
