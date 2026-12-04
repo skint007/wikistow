@@ -14,6 +14,7 @@ export * from './records/text.ts';
 export * from './records/vault.ts';
 export * from './route.ts';
 export * from './security.ts';
+export * from './server-origin.ts';
 export * from './desktop-bridge.ts';
 export * from './plugin-installs.ts';
 export * as accountRoutes from './routes/accounts.ts';
