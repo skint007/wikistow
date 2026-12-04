@@ -85,7 +85,7 @@ const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).jo
 function pointer(id = 1) {
   const handle = edge();
   const { x, y } = handle.getBoundingClientRect();
-  const at = (type: string, by: number) =>
+  const at = (type: string, by: number, aside = 0) =>
     act(async () => {
       handle.dispatchEvent(
         new PointerEvent(type, {
@@ -94,7 +94,7 @@ function pointer(id = 1) {
           isPrimary: id === 1,
           button: type === 'pointermove' ? -1 : 0,
           buttons: type === 'pointerup' ? 0 : 1,
-          clientX: x + 4,
+          clientX: x + 4 + aside,
           clientY: y + 4 - by,
           bubbles: true,
           cancelable: true,
@@ -103,8 +103,8 @@ function pointer(id = 1) {
     });
   return {
     down: () => at('pointerdown', 0),
-    move: (by: number) => at('pointermove', by),
-    up: (by: number) => at('pointerup', by),
+    move: (by: number, aside = 0) => at('pointermove', by, aside),
+    up: (by: number, aside = 0) => at('pointerup', by, aside),
   };
 }
 
@@ -135,11 +135,11 @@ it('takes a dragged height, keeps it while open and on the device, and grows to 
   await drag(200);
   expect(tall()).toBe(Math.round(least + 200));
   expect(JSON.parse(localStorage.getItem(KEY)!)).toBe(Math.round(least + 200));
-  // Typing and sending keeps it until the box empties.
+  // Typing and sending keep it while the panel is open.
   await type('hello');
   expect(tall()).toBe(Math.round(least + 200));
   await type('');
-  expect(tall()).toBe(least);
+  expect(tall()).toBe(Math.round(least + 200));
   await type(lines(40));
   expect(tall()).toBe(Math.round(least + 200));
 
@@ -279,6 +279,49 @@ it('keeps a conversation read to its end at its end as the box grows', async () 
   conversation.scrollTop = conversation.scrollHeight;
   await frame();
   await drag(200);
+  await frame();
+  expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
+    conversation.scrollHeight - 2,
+  );
+});
+
+it('changes nothing for a drag back to where it started, though the panel holds it back', async () => {
+  await show(700);
+  await drag(400);
+  const chosen = JSON.parse(localStorage.getItem(KEY)!) as number;
+  await resize({ height: 400 });
+  const capped = tall();
+  const press = pointer();
+  await press.down();
+  await press.move(-40);
+  await press.up(0);
+  expect(tall()).toBe(capped);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toBe(chosen);
+});
+
+it('reads a swipe sideways along its edge as no tap', async () => {
+  await show();
+  const least = tall();
+  const press = pointer();
+  await press.down();
+  await press.move(0, 70);
+  await press.up(0, 70);
+  expect(tall()).toBe(least);
+  expect(localStorage.getItem(KEY)).toBeNull();
+});
+
+it('keeps a conversation that came to fit whole at its end as the box grows', async () => {
+  await show(400);
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  const earlier = conversation.querySelector<HTMLElement>('p')!;
+  conversation.scrollTop = 0;
+  earlier.style.height = '300px';
+  await resize({ height: 900 });
+  expect(conversation.scrollHeight).toBeLessThanOrEqual(conversation.clientHeight);
+  edge().focus();
+  await act(async () => {
+    edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  });
   await frame();
   expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
     conversation.scrollHeight - 2,

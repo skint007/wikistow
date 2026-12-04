@@ -49,7 +49,17 @@ const MOVED = 4;
 /** The tallest a box with no conversation above it may be. */
 const UNBOUNDED = 4000;
 
-type Drag = { pointer: number; from: number; start: number; height: number; moved?: boolean };
+type Drag = {
+  pointer: number;
+  from: { x: number; y: number };
+  start: number;
+  height: number;
+  moved?: boolean;
+};
+
+/** Whether a press has gone far enough, either way, to be a drag rather than a tap. */
+const movedFrom = (from: Drag['from'], event: { clientX: number; clientY: number }) =>
+  Math.hypot(event.clientX - from.x, event.clientY - from.y) >= MOVED;
 
 /** The height the person gave the box, kept on the device for the account. */
 const useKeptLimit = deviceStore(
@@ -71,7 +81,7 @@ const BOX =
  * The box grows with its text up to a height the person picks by dragging
  * its top edge, kept on the device. A tap there (or Enter) makes it as tall
  * as it goes, or two rows again; the arrow keys, Home and End step it. A
- * height just chosen here stays until the box is emptied, as by sending. It
+ * height chosen here stays while the panel is open, empty or not. It
  * never grows into the last `CONVERSATION_ROOM` pixels of the conversation,
  * which is the element just before it.
  */
@@ -113,13 +123,8 @@ export function ChatComposer({
   // The most the box may be for the conversation to keep its room; null when there's no conversation above.
   const [room, setRoom] = useState<number | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  // The height just chosen here, which the box keeps until it's emptied.
+  // The height chosen here, which the box keeps while the panel stays open.
   const [held, setHeld] = useState<number | null>(null);
-  const [shownText, setShownText] = useState(text);
-  if (shownText !== text) {
-    setShownText(text);
-    if (text === '' && held !== null) setHeld(null);
-  }
 
   // Read the copy after each render, and when the box's width or font changes its size.
   const measureFit = () => {
@@ -155,6 +160,8 @@ export function ChatComposer({
     above.addEventListener('scroll', scrolled, { passive: true });
     const measure = () => {
       if (wasAtEnd && !atEnd()) above.scrollTop = above.scrollHeight;
+      // A conversation that now fits whole is at its end too.
+      wasAtEnd = atEnd();
       // The box grows into the conversation, so their heights' sum is what the
       // two have, less whatever the column can't fit below its bottom.
       const style = getComputedStyle(column);
@@ -222,20 +229,27 @@ export function ChatComposer({
               event.preventDefault();
               event.currentTarget.setPointerCapture(event.pointerId);
               const start = box.current.offsetHeight;
-              setDrag({ pointer: event.pointerId, from: event.clientY, start, height: start });
+              setDrag({
+                pointer: event.pointerId,
+                from: { x: event.clientX, y: event.clientY },
+                start,
+                height: start,
+              });
             }}
             onPointerMove={(event) => {
               if (drag?.pointer !== event.pointerId) return;
-              const moved = drag.moved || Math.abs(drag.from - event.clientY) >= MOVED;
+              const moved = drag.moved || movedFrom(drag.from, event);
               // Below the threshold it may yet be a tap: the box holds still.
-              const height = moved ? drag.start + drag.from - event.clientY : drag.start;
+              const height = moved ? drag.start + drag.from.y - event.clientY : drag.start;
               setDrag({ ...drag, moved, height });
             }}
             onPointerUp={(event) => {
               if (drag?.pointer !== event.pointerId) return;
-              const by = drag.from - event.clientY;
-              if (drag.moved || Math.abs(by) >= MOVED) choose(drag.start + by);
-              else toggle(drag.start);
+              const by = drag.from.y - event.clientY;
+              // A drag back to where it started changes nothing.
+              if (drag.moved || movedFrom(drag.from, event)) {
+                if (Math.round(by) !== 0) choose(drag.start + by);
+              } else toggle(drag.start);
               setDrag(null);
             }}
             onPointerCancel={ended}
