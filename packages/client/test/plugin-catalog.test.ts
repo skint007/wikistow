@@ -16,7 +16,7 @@ import {
   releaseUrl,
   signCatalogVersion,
   verifyCatalogVersion,
-  type Catalog,
+  Catalog,
   type CatalogFetch,
   type CatalogSources,
 } from '../src/plugin-catalog.ts';
@@ -153,6 +153,25 @@ describe('buildCatalog', () => {
         'https://github.com/ada/wikistow-word-count/releases/download/1.2.0/word-count-1.2.0.json',
       ],
     ]);
+  });
+
+  it('lists only releases: a prerelease suffix is refused in a plugin’s file and in catalog.json', () => {
+    // So neither the catalog's order nor a server library's meets one.
+    const beta = { ...version(ada, 'word-count', '1.1.0', HASH_B), version: '1.1.0-beta.1' };
+    const author = { 'authors/ada.json': { name: 'Ada', key: ada.key } };
+    const first = version(ada, 'word-count', '1.0.0', HASH_A);
+    const result = buildCatalog(
+      repo({ ...author, 'plugins/word-count.json': wordCount([first, beta]) }),
+    );
+    expect(result.problems).toEqual([
+      expect.stringMatching(/^plugins\/word-count\.json isn’t valid: versions\.1\.version: /),
+    ]);
+    const catalog = catalogOf({ ...author, 'plugins/word-count.json': wordCount([first]) });
+    const [plugin] = catalog.plugins;
+    const listed = plugin?.versions[0];
+    if (!plugin || !listed) throw new Error('not built');
+    const withBeta = { ...plugin, versions: [{ ...listed, version: '1.1.0-beta.1' }, listed] };
+    expect(Catalog.safeParse({ ...catalog, plugins: [withBeta] }).success).toBe(false);
   });
 
   it('reports every problem, naming its file, and builds nothing', () => {
