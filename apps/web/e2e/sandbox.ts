@@ -59,12 +59,19 @@ export const ask = (sandbox: Sandbox, id: number, message: unknown, ms = 5_000) 
     async (frame, { id, message, ms }) => {
       const received = frame.received.get(id) ?? [];
       const from = received.length;
-      frame.ports.get(id)?.postMessage(message);
-      for (const until = Date.now() + ms; Date.now() < until;) {
-        if (received.length > from) return received[from];
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      return 'no answer';
+      const port = frame.ports.get(id);
+      // Heard after the port's own handler, which keeps each message.
+      return new Promise<unknown>((resolve) => {
+        const end = (answer: unknown) => {
+          port?.removeEventListener('message', heard);
+          clearTimeout(timer);
+          resolve(answer);
+        };
+        const heard = () => void (received.length > from && end(received[from]));
+        const timer = setTimeout(() => end('no answer'), ms);
+        port?.addEventListener('message', heard);
+        port?.postMessage(message);
+      });
     },
     { id, message, ms },
   );

@@ -128,7 +128,8 @@ test('Settings’ addresses, old links and search land on their sections in the 
     await nav.getByRole('link', { name: 'Account' }).click();
     await expect(section(page, 'Account')).toBeVisible();
     await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBe(0);
-    // And stays there once the router has settled.
+    // And stays there once the router has settled. A wait: the router
+    // shows nothing as it settles, and a scroll that must not come has no signal.
     await page.waitForTimeout(300);
     expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
   });
@@ -145,8 +146,7 @@ test('Settings’ addresses, old links and search land on their sections in the 
     const name = page.getByRole('heading', { name: 'Remember unlock' });
     await expect(name).toBeFocused();
     // The router puts the pane at its top first: the row is still in view
-    // after, before anything else could scroll it there.
-    await page.waitForTimeout(300);
+    // after, as the found mark comes once the router has settled.
     await expect(row).toBeInViewport({ ratio: 1 });
     expect(await pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     // The real row: kept on this browser, its warning under its name, and Tab
@@ -263,8 +263,8 @@ test('on a phone the list of sections is a screen of its own', async ({ page, ad
     await expect(nav).toHaveCount(0);
     await expect(row).toHaveAttribute('data-found', '');
     await expect(page.getByRole('heading', { name: 'Replace my keys' })).toBeFocused();
-    // A phone's window scrolls, not the pane, and stays once the router has settled.
-    await page.waitForTimeout(300);
+    // A phone's window scrolls, not the pane, and stays once the router has
+    // settled, as the found mark says it has.
     await expect(row).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     // Back at the list, the box is empty.
