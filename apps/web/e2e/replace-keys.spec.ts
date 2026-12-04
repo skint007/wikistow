@@ -8,6 +8,7 @@ import {
   NEW_PASSPHRASE,
   PASSPHRASE,
   replaceKeys,
+  typeBackRecoveryKey,
 } from './vault';
 
 const REPLACED = 'Your keys are replaced.';
@@ -57,11 +58,7 @@ test('Replace my keys makes a new vault, and the other device asks whether it wa
     const shown = page.getByTestId('rotation-recovery-key');
     await expect(shown).toBeVisible({ timeout: 30_000 });
     await shot(page, 'new-recovery-key');
-    const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];
-    for (const field of await page.getByLabel(/^Group \d+$/).all()) {
-      const index = Number((await field.getAttribute('id'))?.replace('rotation-group-', ''));
-      await field.fill(groups[index] ?? '');
-    }
+    await typeBackRecoveryKey(page, 'rotation-');
     await page.getByRole('button', { name: 'Replace my keys', exact: true }).click();
     // Exactly: "once your keys are replaced" is in the panel before it lands.
     await expect(page.getByText(REPLACED, { exact: true })).toBeVisible({ timeout: 30_000 });

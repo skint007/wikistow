@@ -90,7 +90,7 @@ export async function library(owner: Person, existing?: SpaceId) {
 }
 
 /** Someone a share is made for: the person, their role, and whether they may publish. */
-export type Member = readonly [Person, 'reader' | 'editor', canPublish?: boolean];
+type Member = readonly [Person, 'reader' | 'editor', canPublish?: boolean];
 
 /**
  * The owner's `library`, its `Shared` folder shared with `members`, as the

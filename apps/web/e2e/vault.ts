@@ -67,7 +67,7 @@ export async function confirmRecoveryKey(page: Page): Promise<string> {
  * Type back the groups of the recovery key shown, as vault setup (`prefix`
  * '') and Replace my keys (`'rotation-'`) ask; returns the groups.
  */
-async function typeBackRecoveryKey(page: Page, prefix: '' | 'rotation-'): Promise<string[]> {
+export async function typeBackRecoveryKey(page: Page, prefix: '' | 'rotation-'): Promise<string[]> {
   const shown = page.getByTestId(`${prefix}recovery-key`);
   await expect(shown).toBeVisible({ timeout: 30_000 });
   const groups = (await shown.textContent())?.trim().split(/\s+/) ?? [];

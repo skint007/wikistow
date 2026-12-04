@@ -46,11 +46,7 @@ export async function signedInPerson(
   });
   expect(created.status).toBe(201);
   await new Browser(t.app).request(linkIn(lastMailTo(t.mails, email)));
-  const signedIn = await browser.request('/api/auth/sign-in/email', {
-    method: 'POST',
-    json: { email, password },
-  });
-  expect(signedIn.status).toBe(200);
+  expect((await signIn(browser, email, password)).status).toBe(200);
   const { accountId } = (await created.json()) as { accountId: string };
   return { browser, email, id: accountId };
 }
