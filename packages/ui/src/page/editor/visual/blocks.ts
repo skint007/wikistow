@@ -1,7 +1,8 @@
-import type { Node, Slice } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
+import { withoutEndBreaks } from './config';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
 
@@ -47,16 +48,23 @@ const linkOf = (node: Node | null | undefined) =>
 
 // `next` from `b` to `bEnd`, to stand for `doc` from `a` to `aEnd`, with
 // each link running on past either end given the id it has there in `doc`,
-// so text changed inside a link leaves it one.
-function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Slice {
+// so text changed inside a link leaves it one. Null if one link of `next`
+// runs past both ends where `doc` has two, or two where `doc` has one:
+// they've been joined or split, which an edit between them can't do.
+function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Slice | null {
   const ids = new Map<unknown, unknown>();
   for (const [kept, read] of [
     [doc.resolve(a).nodeBefore, next.resolve(b).nodeBefore],
     [doc.resolve(aEnd).nodeAfter, next.resolve(bEnd).nodeAfter],
   ]) {
     const [mine, theirs] = [linkOf(kept), linkOf(read)];
-    if (mine && theirs) ids.set(theirs.attrs['id'], mine.attrs['id']);
+    if (!mine || !theirs) continue;
+    const [id, as] = [theirs.attrs['id'], mine.attrs['id']];
+    const had = ids.get(id);
+    if (had !== undefined ? had !== as : [...ids.values()].includes(as)) return null;
+    ids.set(id, as);
   }
+  if (ids.size === 0) return next.slice(b, bEnd);
   const tr = new Transform(next);
   next.nodesBetween(b, bEnd, (node, pos) => {
     const link = linkOf(node);
@@ -89,10 +97,12 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
 }
 
 // The edits, each of whole nodes or of a textblock's inline content, that
-// make `mine`'s content, from `at` in `doc`, `read`'s, from `from` in
-// `next`. Children the same at either end are left; a first or last of the
-// same kind as `read`'s there is changed inside, and those between go in
-// whole. Each fits as it is, so nothing is made that neither has.
+// make `mine`'s content, from `at`, `read`'s, from `from`: `doc` and `next`
+// are `mine` and `read` with their links' ids. Children the same at either
+// end are left, and so are those the same in both between them
+// (`alikeIn`). Between those, children of the same kind each side are
+// changed inside, from either end, and those left go in whole. Each fits
+// as it is, so nothing is made that neither has.
 function closed(
   [doc, mine, at]: readonly [Node, Node, number],
   [next, read, from]: readonly [Node, Node, number],
@@ -101,47 +111,84 @@ function closed(
   if (mine.isTextblock) {
     const range = differing(mine, read);
     if (!range) return;
-    const [[a, aEnd], [b, bEnd]] = range;
-    const [kept, put]: [Range, Range] = [
-      [at + a, at + aEnd],
-      [from + b, from + bEnd],
-    ];
-    edits.push({ from: kept[0], to: kept[1], slice: inPlace(doc, next, kept, put) });
+    const [[a, aEnd]] = range;
+    const slice = inPlace(doc, next, range[0], range[1]);
+    // Links joined: all it holds, as read.
+    if (slice) edits.push({ from: at + a, to: at + aEnd, slice });
+    else edits.push({ from: at, to: at + mine.content.size, slice: next.slice(0) });
     return;
   }
-  const child = (node: Node, i: number) => node.child(i);
   let [first, endA, endB] = [0, mine.childCount, read.childCount];
-  let [a, b] = [at, from];
-  while (first < endA && first < endB && child(mine, first).eq(child(read, first))) {
-    a += child(mine, first).nodeSize;
-    b += child(read, first).nodeSize;
-    first++;
-  }
-  let [aEnd, bEnd] = [at + mine.content.size, from + read.content.size];
-  while (endA > first && endB > first && child(mine, endA - 1).eq(child(read, endB - 1))) {
+  while (first < endA && first < endB && mine.child(first).eq(read.child(first))) first++;
+  while (endA > first && endB > first && mine.child(endA - 1).eq(read.child(endB - 1))) {
     endA--;
     endB--;
-    aEnd -= child(mine, endA).nodeSize;
-    bEnd -= child(read, endB).nodeSize;
   }
-  const alike = (i: number, j: number) =>
-    !child(mine, i).isLeaf && child(mine, i).sameMarkup(child(read, j));
-  if (first < endA && first < endB && alike(first, first)) {
-    closed([doc, child(mine, first), a + 1], [next, child(read, first), b + 1], edits);
-    a += child(mine, first).nodeSize;
-    b += child(read, first).nodeSize;
-    first++;
+  // Where each child starts.
+  const starts = (node: Node, start: number) => {
+    const places = [start];
+    node.forEach((child) => places.push((places.at(-1) ?? start) + child.nodeSize));
+    return places;
+  };
+  const [inMine, inRead] = [starts(mine, at), starts(read, from)];
+  const ends = alikeIn(mine, read, first, endA, endB);
+  ends.push([endA, endB]);
+  let [i, j] = [first, first];
+  for (const [stop, stopB] of ends) {
+    between([doc, mine, inMine], [next, read, inRead], [i, stop], [j, stopB], edits);
+    [i, j] = [stop + 1, stopB + 1];
   }
-  const last: Edit[] = [];
-  if (endA > first && endB > first && alike(endA - 1, endB - 1)) {
-    endA--;
-    endB--;
-    aEnd -= child(mine, endA).nodeSize;
-    bEnd -= child(read, endB).nodeSize;
-    closed([doc, child(mine, endA), aEnd + 1], [next, child(read, endB), bEnd + 1], last);
+}
+
+// The edits for `mine`'s children from `i` to `endA`, and `read`'s from
+// `j` to `endB`, each child placed as `inMine` and `inRead` say (`closed`).
+function between(
+  [doc, mine, inMine]: readonly [Node, Node, readonly number[]],
+  [next, read, inRead]: readonly [Node, Node, readonly number[]],
+  [i, endA]: Range,
+  [j, endB]: Range,
+  edits: Edit[],
+) {
+  const place = (places: readonly number[], k: number) => places[k] ?? 0;
+  const alike = (k: number, l: number) =>
+    !mine.child(k).isLeaf && mine.child(k).sameMarkup(read.child(l));
+  const inside = (k: number, l: number, into: Edit[]) =>
+    closed(
+      [doc.child(k), mine.child(k), place(inMine, k) + 1],
+      [next.child(l), read.child(l), place(inRead, l) + 1],
+      into,
+    );
+  // From either end in turn, so one put in between goes in whole.
+  const last: Edit[][] = [];
+  for (let moved = true; moved;) {
+    moved = false;
+    if (i < endA && j < endB && alike(i, j)) {
+      inside(i, j, edits);
+      [i, j, moved] = [i + 1, j + 1, true];
+    }
+    if (i < endA && j < endB && alike(endA - 1, endB - 1)) {
+      [endA, endB, moved] = [endA - 1, endB - 1, true];
+      const part: Edit[] = [];
+      inside(endA, endB, part);
+      last.push(part);
+    }
   }
-  if (a < aEnd || b < bEnd) edits.push({ from: a, to: aEnd, slice: next.slice(b, bEnd) });
-  edits.push(...last);
+  const whole = (k: number, endK: number, l: number, endL: number) =>
+    edits.push({
+      from: place(inMine, k),
+      to: place(inMine, endK),
+      slice: new Slice(Fragment.fromArray(next.content.content.slice(l, endL)), 0, 0),
+    });
+  // As many each side: each changed inside if of the same kind, else put
+  // in in its place, so a paragraph between two made headings keeps what
+  // it holds.
+  if (endA - i === endB - j)
+    for (let k = 0; k < endA - i; k++) {
+      if (alike(i + k, j + k)) inside(i + k, j + k, edits);
+      else whole(i + k, i + k + 1, j + k, j + k + 1);
+    }
+  else if (i < endA || j < endB) whole(i, endA, j, endB);
+  for (const part of last.toReversed()) for (const edit of part) edits.push(edit);
 }
 
 /**
@@ -150,21 +197,213 @@ function closed(
  * same. One, where the characters that differ can simply be replaced; but
  * ProseMirror fits a slice open inside a node into what's there, which can
  * make nodes neither has: a row a table takes in where the blank line after
- * it went came as a second table, with an empty header and row. There, each
- * edit is of whole nodes, or inside a textblock, so the rest of the
- * document, and what's mapped through the change, stays where it was.
+ * it went came as a second table, with an empty header and row. And one
+ * over a whole block puts that block in again, though nobody changed it:
+ * a header-only table was then mended with a row as one a change reached
+ * (#901), and a cursor in it went to its edge. There, each edit is of whole
+ * nodes, or inside a textblock, so the rest of the document, and what's
+ * mapped through the change, stays where it was.
  */
 export function replacement(doc: Node, next: Node): readonly Edit[] | null {
+  // The line breaks a block ends with are left: Markdown can't end a block
+  // with one, so `next`, read from it, never has them, and what's typed
+  // after one Shift+Enter put in went on the line before (#889). They're
+  // only at a block's end, so leaving them out moves nothing before them.
+  const bare = withoutEndBreaks(doc);
+  // Where they were, in the document without them.
+  const held: number[] = [];
+  bare.mapping.maps.forEach((map, i) =>
+    map.forEach((_from, _to, at) => held.push(bare.mapping.slice(i + 1).map(at, -1))),
+  );
+  const edits = within(bare.doc, next, held);
+  if (edits.length === 0) return null;
+  // Back in `doc`, each edit ends before the breaks where it ends at them.
+  const back = bare.mapping.invert();
+  return edits.map(({ from, to, slice }) => ({
+    from: back.map(from, -1),
+    to: back.map(to, -1),
+    slice,
+  }));
+}
+
+// The edits that make `doc` `next`, as `replacement` says: one, if it's
+// over no whole block, nor where line breaks a block ended with were
+// (`held`) other than in that block's text, which it would take out or
+// leave in a block it put in.
+function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   const mine = unnumbered(doc);
   const read = unnumbered(next);
   const range = differing(mine, read);
-  if (!range) return null;
+  if (!range) return [];
   const [[a, aEnd], [b, bEnd]] = range;
-  if (new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read))
-    return [{ from: a, to: aEnd, slice: inPlace(doc, next, range[0], range[1]) }];
+  const [$a, $aEnd] = [mine.resolve(a), mine.resolve(aEnd)];
+  const inText =
+    $a.parent.isTextblock && $a.sameParent($aEnd) && read.resolve(b).sameParent(read.resolve(bEnd));
+  let whole = false;
+  if (!inText)
+    mine.nodesBetween(a, aEnd, (node, pos) => {
+      whole ||= node.isBlock && pos >= a && pos + node.nodeSize <= aEnd;
+      return !whole;
+    });
+  const over = !inText && held.some((place) => a <= place && place <= aEnd);
+  const fits = () => new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read);
+  const one = () => {
+    const slice = fits() ? inPlace(doc, next, range[0], range[1]) : null;
+    return slice && [{ from: a, to: aEnd, slice }];
+  };
+  const single = !whole && !over && one();
+  if (single) return single;
   const edits: Edit[] = [];
   closed([doc, mine, 0], [next, read, 0], edits);
-  return edits;
+  if (edits.length <= EDITS_MAX) return edits;
+  // So many, each mapped through the rest, would hold up the editor for
+  // seconds: one, as before blocks were kept, if it can be, else the
+  // top-level blocks from the first that differs to the last put in whole.
+  const joined = (whole || over) && one();
+  if (joined) return joined;
+  let [first, endA, endB] = [0, mine.childCount, read.childCount];
+  while (first < endA && first < endB && mine.child(first).eq(read.child(first))) first++;
+  while (endA > first && endB > first && mine.child(endA - 1).eq(read.child(endB - 1))) {
+    endA--;
+    endB--;
+  }
+  let [from, to] = [0, 0];
+  for (let i = 0; i < endA; i++) {
+    if (i === first) from = to;
+    to += mine.child(i).nodeSize;
+  }
+  const blocks = Fragment.fromArray(next.content.content.slice(first, endB));
+  return [{ from: first === endA ? to : from, to, slice: new Slice(blocks, 0, 0) }];
+}
+
+// Past this many edits, one is made where it can be (`within`): applying
+// 1,000 and mapping through them takes about a tenth of a second.
+const EDITS_MAX = 1_000;
+
+// Past this many pairs of children to compare, those the same in both are
+// found in a pass or two (`inOrder`), not as many as can be: about 2 MB and
+// a few milliseconds.
+const PAIRS_MAX = 250_000;
+
+/**
+ * The children of `mine` from `first` to `endA` the same as those of `read`
+ * from `first` to `endB`, in order: each a pair of indexes. As many as can
+ * be, by size: a block other than a text block put in again is made anew,
+ * as a table mended (#901), so any one of those counts for more than every
+ * text block, whose place only moves.
+ */
+function alikeIn(
+  mine: Node,
+  read: Node,
+  first: number,
+  endA: number,
+  endB: number,
+): [number, number][] {
+  const [n, m] = [endA - first, endB - first];
+  if (n === 0 || m === 0) return [];
+  // Each child as a number, the same for those that are the same.
+  const keys = new Map<string, number>();
+  const id = (node: Node) => {
+    const key = JSON.stringify(node.toJSON());
+    const known = keys.get(key);
+    if (known !== undefined) return known;
+    keys.set(key, keys.size);
+    return keys.size - 1;
+  };
+  const a = Array.from({ length: n }, (_, i) => id(mine.child(first + i)));
+  const b = Array.from({ length: m }, (_, j) => id(read.child(first + j)));
+  // Tables each holds, which put in again would be mended.
+  const tablesIn = (node: Node) => {
+    let count = 0;
+    if (!node.isTextblock)
+      node.descendants((child) => {
+        if (child.type.spec['tableRole'] === 'table') count++;
+        return !child.isTextblock;
+      });
+    return node.type.spec['tableRole'] === 'table' ? count + 1 : count;
+  };
+  const tables = Array.from({ length: n }, (_, i) => tablesIn(mine.child(first + i)));
+  let size = 0;
+  for (let i = 0; i < n; i++) size += mine.child(first + i).nodeSize;
+  const weight = (i: number) => mine.child(first + i).nodeSize + (tables[i] ?? 0) * size;
+  const pairs =
+    n * m > PAIRS_MAX ? inOrder(a, b, (i) => (tables[i] ?? 0) > 0) : heaviest(a, b, weight);
+  return pairs.map(([i, j]) => [first + i, first + j]);
+}
+
+// The pairs of `a` and `b`'s children, by number, the same in both, in
+// order, keeping as much as can be by `weight`.
+function heaviest(
+  a: readonly number[],
+  b: readonly number[],
+  weight: (i: number) => number,
+): [number, number][] {
+  const [n, m] = [a.length, b.length];
+  // What's kept, at most, of `a` from `i` and `b` from `j`.
+  const most = new Float64Array((n + 1) * (m + 1));
+  const kept = (i: number, j: number) => most[i * (m + 1) + j] ?? 0;
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) {
+      const skip = Math.max(kept(i + 1, j), kept(i, j + 1));
+      most[i * (m + 1) + j] = a[i] === b[j] ? Math.max(skip, weight(i) + kept(i + 1, j + 1)) : skip;
+    }
+  const pairs: [number, number][] = [];
+  let [i, j] = [0, 0];
+  while (i < n && j < m) {
+    if (a[i] === b[j] && kept(i, j) === weight(i) + kept(i + 1, j + 1)) {
+      pairs.push([i, j]);
+      [i, j] = [i + 1, j + 1];
+    } else if (kept(i + 1, j) >= kept(i, j + 1)) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+// The pairs of `a` and `b`'s children, by number, the same in both, in
+// order: first those `heavy` says, each paired with the first the same
+// after the last pair, then the others between those pairs so.
+function inOrder(
+  a: readonly number[],
+  b: readonly number[],
+  heavy: (i: number) => boolean,
+): [number, number][] {
+  // Pairs of the `a` from `i` to `endA` that `take` says with the same in
+  // `b` from `j` to `endB`, each the first after the last.
+  const pass = (i: number, endA: number, j: number, endB: number, take: (k: number) => boolean) => {
+    const places = new Map<number, number[]>();
+    for (let l = j; l < endB; l++) {
+      const key = b[l] ?? -1;
+      const found = places.get(key);
+      if (found) found.push(l);
+      else places.set(key, [l]);
+    }
+    const passed = new Map<number, number>();
+    const found: [number, number][] = [];
+    let after = j;
+    for (let k = i; k < endA; k++) {
+      const key = a[k] ?? -1;
+      const at = take(k) ? places.get(key) : undefined;
+      if (!at) continue;
+      let p = passed.get(key) ?? 0;
+      while ((at[p] ?? Infinity) < after) p++;
+      passed.set(key, p);
+      const l = at[p];
+      if (l === undefined) continue;
+      found.push([k, l]);
+      after = l + 1;
+    }
+    return found;
+  };
+  const heavyPairs = pass(0, a.length, 0, b.length, heavy);
+  const pairs: [number, number][] = [];
+  let [i, j] = [0, 0];
+  heavyPairs.push([a.length, b.length]);
+  for (const [k, l] of heavyPairs) {
+    for (const pair of pass(i, k, j, l, (x) => !heavy(x))) pairs.push(pair);
+    if (k < a.length) pairs.push([k, l]);
+    [i, j] = [k + 1, l + 1];
+  }
+  return pairs;
 }
 
 /** `tr` with `edits`, of the document from `at` in it, put in. */
@@ -173,11 +412,16 @@ export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Tran
   return tr;
 }
 
-/** Whether two blocks show the same, whatever ids their links were given. */
+/**
+ * Whether two blocks show the same, whatever ids their links were given,
+ * and whatever line breaks they end with, which show nothing and are
+ * written as nothing (`withoutEndBreaks`).
+ */
 export function same(a: Node, b: Node): boolean {
   if (a === b || a.eq(b)) return true;
   const { schema } = a.type;
-  const doc = (node: Node) => unnumbered(schema.topNodeType.create(null, node));
+  const doc = (node: Node) =>
+    unnumbered(withoutEndBreaks(schema.topNodeType.create(null, node)).doc);
   return doc(a).eq(doc(b));
 }
 

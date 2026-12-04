@@ -556,12 +556,13 @@ const holdsSpaces = (mark: Mark) =>
 const BROKEN = /[ \t]*\n[ \t\n]*/g;
 
 /**
- * `doc` without the line breaks a block ends with, which show nothing.
- * Markdown can't write them: remark leaves out the last, but one before it
- * puts a `\\` at the block's end, which reads as text. Shift+Enter twice
- * at a paragraph's end leaves two (#878).
+ * `doc` without the line breaks a block ends with, which show nothing, as
+ * the transform that takes them out. Markdown can't write them: remark
+ * leaves out the last, but one before it puts a `\\` at the block's end,
+ * which reads as text. Shift+Enter twice at a paragraph's end leaves two
+ * (#878).
  */
-function withoutEndBreaks(doc: Node): Node {
+export function withoutEndBreaks(doc: Node): Transform {
   const tr = new Transform(doc);
   doc.descendants((block, pos) => {
     if (!block.inlineContent) return true;
@@ -572,7 +573,7 @@ function withoutEndBreaks(doc: Node): Node {
     if (breaks > 0) tr.delete(tr.mapping.map(end - breaks), tr.mapping.map(end));
     return false;
   });
-  return tr.doc;
+  return tr;
 }
 
 /**
@@ -589,7 +590,7 @@ function withoutEndBreaks(doc: Node): Node {
  * out (`HELD_SPACE`).
  */
 function writable(given: Node): Node {
-  const doc = withoutEndBreaks(given);
+  const { doc } = withoutEndBreaks(given);
   const tr = new Transform(doc);
   doc.descendants((block, pos) => {
     if (!block.inlineContent) return true;

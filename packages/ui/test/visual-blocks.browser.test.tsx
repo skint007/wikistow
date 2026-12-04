@@ -1,13 +1,14 @@
 import { splitFrontmatter } from '@wikistow/client';
 import { undo } from '@milkdown/kit/prose/history';
-import type { Node } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import { TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
-import { unnumbered } from '../src/page/editor/visual/blocks.ts';
-import { transformer } from '../src/page/editor/visual/config.ts';
+import { Transform } from '@milkdown/kit/prose/transform';
+import { replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
+import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
 import {
   checkFidelity,
   fidelityOf,
@@ -666,5 +667,288 @@ describe('text taken in by block', () => {
     expect(await typeAt(m, find(view.state.doc, 'Two') + 3, '!')).toBe(
       next.replace('Two.', 'Two!.'),
     );
+  });
+});
+
+describe('the edits that show other text (`replacement`)', () => {
+  // `page` read, with a line break at the end of each block `ends` names.
+  async function reading(page: string, ends: readonly number[] = []) {
+    const t = await transformer();
+    const doc = t.parse(page);
+    const tr = new Transform(doc);
+    for (const i of ends.toSorted((a, b) => b - a)) {
+      let at = 0;
+      for (let j = 0; j <= i; j++) at += doc.child(j).nodeSize;
+      tr.insert(at - 1, doc.type.schema.node('hardbreak'));
+    }
+    return { doc: tr.doc, next: (text: string) => t.parse(text) };
+  }
+
+  function applied(doc: Node, next: Node) {
+    const edits = replacement(doc, next) ?? [];
+    const tr = new Transform(doc);
+    for (const edit of edits.toReversed()) tr.replace(edit.from, edit.to, edit.slice);
+    return { doc: tr.doc, edits };
+  }
+
+  const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
+
+  it('leaves a block the same on both sides between the blocks it changes', async () => {
+    for (const [page, text, kept] of [
+      ['A\n\n| H |\n| - |\n\nB\n', 'A x\n\n| H |\n| - |\n\nB y\n', [1]],
+      ['A\n\n---\n\nB\n\n---\n\nC\n', 'A x\n\n---\n\nB y\n\n---\n\nC z\n', [1, 3]],
+      // Blocks put in and taken out around it.
+      ['A\n\nB\n\nC\n', 'X\n\nA\n\nY\n\nB\n\nZ\n', [0, 1]],
+      ['A\n\nB\n\nC\n\nD\n', 'B\n\nD x\n', [1]],
+      // A table kept over a paragraph, of the two only one of which can be.
+      ['One.\n\n| H |\n| - |\n\nTwo.\n', 'First.\n\n| H |\n| - |\n\nOne.\n', [1]],
+      [
+        'A long paragraph.\n\n| H |\n| - |\n\nTwo.\n',
+        'X\n\n| H |\n| - |\n\nA long paragraph.\n',
+        [1],
+      ],
+      // The same text in other formatting isn't the same block.
+      [
+        'A\n\n| **H** |\n| - |\n\n| H |\n| - |\n\nB\n',
+        'A\n\n| *H* |\n| - |\n\n| **H** |\n| - |\n\nB\n',
+        [1],
+      ],
+      // A table kept over a bigger quote moved past it.
+      [
+        '> A long quote, longer than the table.\n\nB\n\n| H |\n| - |\n\nC\n',
+        'B x\n\n| H |\n| - |\n\nC y\n\n> A long quote, longer than the table.\n',
+        [2],
+      ],
+      // A table past as many blocks as are compared one with another.
+      [
+        `One.\n\n| H |\n| - |\n\n${PADDING}Two.\n`,
+        `First.\n\n| H |\n| - |\n\n${PADDING}One.\n`,
+        [1],
+      ],
+    ] as const) {
+      const { doc, next } = await reading(page);
+      const read = next(text);
+      const shown = applied(doc, read).doc;
+      expect(unnumbered(shown).eq(unnumbered(read)), text).toBe(true);
+      // The very blocks it had, where they're the same.
+      const was = kept.map((i) => doc.child(i));
+      for (const block of was) expect(shown.content.content, text).toContain(block);
+    }
+  });
+
+  it('shows blocks moved, or changed every one, as reading whole does', async () => {
+    for (const [page, text] of [
+      ['A\n\nB\n\nC\n', 'C\n\nA\n\nB\n'],
+      ['A\n\nB\n\nC\n', 'C\n\nB\n\nA\n'],
+      ['A\n\n| H |\n| - |\n\nB\n', '| H |\n| - |\n\nA\n\n| H |\n| - |\n'],
+      ['A\n\nB\n', '- A\n- B\n'],
+    ] as const) {
+      const { doc, next } = await reading(page);
+      const read = next(text);
+      expect(unnumbered(applied(doc, read).doc).eq(unnumbered(read)), text).toBe(true);
+    }
+  });
+
+  it('leaves the line breaks a block ends with at its end, unless the block goes', async () => {
+    for (const [page, text, shownAs] of [
+      // Their change in the block, at its end, or in the next.
+      ['Beans.\n\nPeas.\n', 'Big Beans.\n\nPeas.\n', 'Big Beans.\n|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans. Too\n\nPeas.\n', 'Beans. Too\n|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans\n\nPeas.\n', 'Beans\n|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans.\n\nPeas!\n', 'Beans.\n|Peas!'],
+      // The next block joined to it: it holds them still, at its end.
+      ['Beans.\n\nPeas.\n', 'Beans.Peas.\n', 'Beans.Peas.\n'],
+      // The block taken out, or made a heading.
+      ['Beans.\n\nPeas.\n', 'Peas.\n', 'Peas.'],
+      ['Beans.\n\nPeas.\n', '# Beans.\n\nPeas.\n', 'Beans.|Peas.'],
+      // Their change to both blocks, or one going on past the block's end.
+      ['Beans.\n\nPeas.\n', 'Beans. Also.\n\nPeas. Too.\n', 'Beans. Also.\n|Peas. Too.'],
+      ['Beans.\n\nPeas.\n', 'Beans. Too.\n\nNew.\n\nPeas.\n', 'Beans. Too.\n|New.|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans. Too.\n\nPeas.\n\nPeas.\n', 'Beans. Too.\n|Peas.|Peas.'],
+    ] as const) {
+      const { doc, next } = await reading(page, [0]);
+      const shown = applied(doc, next(text)).doc;
+      const blocks: string[] = [];
+      shown.forEach((block) => blocks.push(block.textContent));
+      expect(blocks.join('|'), text).toBe(shownAs);
+      // Without them, it's what was read.
+      expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(next(text))), text).toBe(true);
+    }
+    // Nothing else differing, nothing to do.
+    const { doc, next } = await reading('Beans.\n\nPeas.\n', [0, 1]);
+    expect(replacement(doc, next('Beans.\n\nPeas.\n'))).toBeNull();
+  });
+
+  it('finds the blocks the same in a long page in one pass', async () => {
+    // Compared each with those before it again, 80,000 took seconds.
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const page = (ends: string) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 80_000 }, (_, i) =>
+          schema.node('paragraph', null, schema.text(i === 0 || i === 79_999 ? ends : 'a')),
+        ),
+      );
+    const [doc, next] = [page('b'), page('c')];
+    const started = performance.now();
+    const shown = applied(doc, next).doc;
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(shown.eq(next)).toBe(true);
+  });
+
+  it('leaves a block the same in both inside a quote or list, and the line breaks its blocks end with', async () => {
+    const t = await transformer();
+    // A header-only table in a quote, between paragraphs their change reached.
+    const quote = t.parse('> A\n>\n> | H |\n> | - |\n>\n> B\n');
+    const quoted = t.parse('> A x\n>\n> | H |\n> | - |\n>\n> B y\n');
+    const inQuote = applied(quote, quoted).doc;
+    expect(unnumbered(inQuote).eq(unnumbered(quoted))).toBe(true);
+    expect(inQuote.child(0).child(1)).toBe(quote.child(0).child(1));
+    // A line break the middle item ends with, when the items each side change.
+    const list = t.parse('- one\n- two\n- three\n');
+    let end = -1;
+    list.descendants((node, pos) => {
+      if (node.isText && node.text === 'two') end = pos + 3;
+    });
+    const lineBreak = Fragment.from(list.type.schema.node('hardbreak'));
+    const broken = list.replace(end, end, new Slice(lineBreak, 0, 0));
+    const shown = applied(broken, t.parse('- one x\n- two\n- three y\n')).doc;
+    expect(shown.child(0).child(1).textContent).toBe('two\n');
+    expect(shown.child(0).textContent).toBe('one xtwo\nthree y');
+  });
+
+  it('finds the blocks the same in a long page of others alike but formatted otherwise', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const strong = schema.marks['strong']?.create();
+    const page = (marks: boolean) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 10_000 }, () =>
+          schema.node('paragraph', null, schema.text('a', marks && strong ? [strong] : [])),
+        ),
+      );
+    const [doc, next] = [page(false), page(true)];
+    const started = performance.now();
+    const shown = applied(doc, next).doc;
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(shown.eq(next)).toBe(true);
+  });
+
+  it('changes each of the blocks a change reaches in a row inside, keeping what they hold', async () => {
+    const t = await transformer();
+    // Three paragraphs in a row, the middle one ending in a line break.
+    const { doc, next } = await reading('A\n\nB\n\nC\n', [1]);
+    const blocks: string[] = [];
+    applied(doc, next('A x\n\nB y\n\nC z\n')).doc.forEach((block) =>
+      blocks.push(block.textContent),
+    );
+    expect(blocks.join('|')).toBe('A x|B y\n|C z');
+    // A quote between two paragraphs, all changed, and a header-only table in it.
+    const page = t.parse('A\n\n> Q\n>\n> | H |\n> | - |\n\nC\n');
+    const read = t.parse('A x\n\n> Q y\n>\n> | H |\n> | - |\n\nC z\n');
+    const shown = applied(page, read).doc;
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    expect(shown.child(1).child(1)).toBe(page.child(1).child(1));
+  });
+
+  it('takes in a change to every other block of a long page, or around many the same, at once', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const paragraph = (text: string) => schema.node('paragraph', null, schema.text(text));
+    const page = (changed: boolean) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 8_000 }, (_, i) =>
+          paragraph(`Paragraph number ${i}${changed && i % 2 === 0 ? ' changed' : ''}.`),
+        ),
+      );
+    const [doc, next] = [page(false), page(true)];
+    let started = performance.now();
+    expect(applied(doc, next).doc.eq(next)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    // Empty headings, as many as a page can hold, between two changed paragraphs.
+    const headings = (ends: string) =>
+      schema.topNodeType.create(null, [
+        paragraph(`First${ends}`),
+        ...Array.from({ length: 130_000 }, () => schema.node('heading', { level: 1 })),
+        paragraph(`Last${ends}`),
+      ]);
+    const [many, more] = [headings(''), headings(' x')];
+    started = performance.now();
+    expect(applied(many, more).doc.eq(more)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
+  it('keeps what a block holds between blocks of other kinds, and links someone joined as one', async () => {
+    const t = await transformer();
+    // A paragraph ending in a line break, its neighbours made headings.
+    const { doc, next } = await reading('A\n\nB\n\nC\n', [1]);
+    const blocks: string[] = [];
+    applied(doc, next('# A\n\nB x\n\n# C\n')).doc.forEach((block) =>
+      blocks.push(block.textContent),
+    );
+    expect(blocks.join('|')).toBe('A|B x\n|C');
+    // A header-only table in a quote, the paragraphs beside it made headings.
+    const page = t.parse('A\n\n> Q\n>\n> | H |\n> | - |\n>\n> R\n\nC\n');
+    const read = t.parse('# A\n\n> Q x\n>\n> | H |\n> | - |\n>\n> R y\n\n# C\n');
+    const shown = applied(page, read).doc;
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    expect(shown.child(1).child(1)).toBe(page.child(1).child(1));
+    // Links someone joined into one, or split in two, with the blocks beside
+    // changed: as many as theirs, whatever the editor's were.
+    const links = (doc: Node) => {
+      const ids = new Set<unknown>();
+      doc.child(1).forEach((text) => {
+        for (const mark of text.marks) if (mark.type.name === 'link') ids.add(mark.attrs['id']);
+      });
+      return ids.size;
+    };
+    // Two links shortened here to `A` and `C`, still written as `[ABC]`.
+    const two = t.parse('X\n\n[ABC](https://a.test)B[ABC](https://a.test)\n\nY\n');
+    let at = two.child(0).nodeSize + 1;
+    const shortened = two.replace(at + 1, at + 3, Slice.empty).replace(at + 2, at + 4, Slice.empty);
+    expect(shortened.child(1).textContent).toBe('ABC');
+    const joined = t.parse('X x\n\n[ABC](https://a.test)\n\nY y\n');
+    expect(links(applied(shortened, joined).doc)).toBe(1);
+    // One link with `X` put in it, split in two by someone else.
+    const one = t.parse('X\n\n[ABC](https://a.test)\n\nY\n');
+    at = one.child(0).nodeSize + 1;
+    const marks = one.child(1).child(0).marks;
+    const x = Fragment.from(one.type.schema.text('X', marks));
+    const typed = one.replace(at + 2, at + 2, new Slice(x, 0, 0));
+    const split = t.parse('X x\n\n[ABC](https://a.test)[ABC](https://a.test)\n\nY y\n');
+    expect(links(applied(typed, split).doc)).toBe(2);
+  });
+
+  it('makes one edit, not thousands, for a change to every other block of a long page', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const page = (changed: boolean) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 16_000 }, (_, i) =>
+          schema.node(
+            'paragraph',
+            null,
+            schema.text(`Paragraph ${i}${changed && i % 2 === 0 ? ' more' : ''}.`),
+          ),
+        ),
+      );
+    const [doc, next] = [page(false), page(true)];
+    const { doc: shown, edits } = applied(doc, next);
+    expect(shown.eq(next)).toBe(true);
+    expect(edits).toHaveLength(1);
+    // A table before them losing a column, which one edit can't make.
+    const table = (columns: string) => t.parse(`${columns}\n${columns.replace(/[^|]+/g, ' - ')}\n`);
+    const withTable = (head: Node, rest: Node) =>
+      schema.topNodeType.create(null, [head.child(0), ...rest.content.content]);
+    const [before, after] = [withTable(table('| a | b |'), doc), withTable(table('| a |'), next)];
+    const started = performance.now();
+    const taken = applied(before, after);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(unnumbered(taken.doc).eq(unnumbered(after))).toBe(true);
+    expect(taken.edits).toHaveLength(1);
   });
 });
