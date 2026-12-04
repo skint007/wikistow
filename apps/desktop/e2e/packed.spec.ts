@@ -83,13 +83,15 @@ test('the packed app embeds a text with the model it carries', async () => {
 /**
  * How long the Mac app's first launch on a runner may take to show Sign in.
  * Sign in is the first thing the app shows, so there is nothing earlier to
- * wait for; only the time it may take is in question. A fresh copy of the
- * app on a fresh profile loads everything cold, and on CI's Intel Macs
- * (macos-15-intel) that took 4 to 18 s from launch, with every stage slower
- * together and nothing waited on. The same build took about 3 s on the
- * Apple silicon runners, under 1 s of it after Playwright's `firstWindow`,
- * against 1.4 to 3.7 s after it on Intel (#899). The default 5 s from
- * `firstWindow` failed twice in 65 runs there.
+ * wait for; only the time it may take is in question. On CI's Intel Macs
+ * (macos-15-intel: 4 CPUs, at a load of 13 to 23 from the system's own
+ * daemons, Spotlight indexing the unzipped app among them), a fresh app on
+ * a fresh profile took 3 to 18 s from launch to Sign in, and up to 8 s
+ * after Playwright's `firstWindow`, warm launches included. Most of it went
+ * on loading and running the page's scripts. Its calls to the main process
+ * took under 20 ms each, and `/api/me` answers at once with no server
+ * chosen. The default 5 s from `firstWindow` failed twice in 65 runs there
+ * (#899).
  */
 const MAC_START_MS = 30_000;
 
