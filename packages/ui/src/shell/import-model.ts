@@ -1,6 +1,6 @@
 import { kilobytes, type importOperations, type ImportSource } from '@wikistow/client';
 import { pageRoutes } from '@wikistow/contracts';
-import { count } from '../lib/format';
+import { count, listed } from '../lib/format';
 
 /** What an export or vault holds, as the dialog says it before importing. */
 export function foundStatus({ format, notes, folders, files, encrypted }: ImportSource): string {
@@ -32,7 +32,7 @@ export function stoppedStatus(unfinished: number): string {
 /** What an import made, as the dialog says it once it has finished. */
 export function doneStatus(summary: importOperations.ImportSummary): string {
   const { folders, pages, existing, attachments } = summary;
-  const made = `Imported ${count(pages.length, 'page')}, ${count(folders, 'folder')} and ${count(attachments, 'attachment')}.`;
+  const made = `Imported ${listed([count(pages.length, 'page'), count(folders, 'folder'), count(attachments, 'attachment')])}.`;
   return existing === 0
     ? made
     : `${made} ${count(existing, 'page was', 'pages were')} already imported, and left as ${existing === 1 ? 'it was' : 'they were'}.`;

@@ -24,6 +24,7 @@ import { useOwnerRequirements } from './owner-standing';
 import { describePerson, peopleQuery } from './people';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
+import { listedNodes } from '../lib/format';
 
 // An ending's own words for the refusals that mean something else here.
 // `nameOf` names a page or folder this app can't open, which stops it.
@@ -37,16 +38,6 @@ const endingMessage = (error: unknown, nameOf: (nodeId: string) => string | null
         : error instanceof ApiError && error.code === 'stale-head'
           ? 'Someone kept saving here meanwhile, so nothing changed. Try again.'
           : sharingMessage(error);
-
-/** "A", "A and B", "A, B and C". */
-function listed(items: readonly ReactNode[]): ReactNode {
-  return items.map((item, i) => (
-    <Fragment key={i}>
-      {i > 0 && (i === items.length - 1 ? ' and ' : ', ')}
-      {item}
-    </Fragment>
-  ));
-}
 
 /**
  * Stop sharing a folder or the space (protocol section 6.9): who loses
@@ -189,7 +180,7 @@ export function StopSharing({
           <p>
             {losing.length > 0 ? (
               <>
-                {listed(losing)}
+                {listedNodes(losing)}
                 {agents > 0 &&
                   (agents === 1 ? ', with an agent,' : `, with ${agents} agents,`)}{' '}
                 {losing.length === 1 ? 'loses' : 'lose'} access.
@@ -205,7 +196,7 @@ export function StopSharing({
           {ending.length > 0 && (
             <p>
               {ending.length === 1 ? 'The public link of ' : 'The public links of '}
-              {listed(ending.map((l) => <Name key={l.pageId}>{title(l.pageId)}</Name>))}{' '}
+              {listedNodes(ending.map((l) => <Name key={l.pageId}>{title(l.pageId)}</Name>))}{' '}
               {ending.length === 1 ? 'ends' : 'end'}.
             </p>
           )}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { bytes, count, day, dayTime, listed, time } from '../src/lib/format.ts';
+import { createElement, Fragment } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { bytes, count, day, dayTime, listed, listedNodes, time } from '../src/lib/format.ts';
 
 // One way to write each (#872). Dates follow the browser's language, so the
 // checks compare with that language's own medium style.
@@ -72,5 +74,20 @@ describe('lists', () => {
     expect(listed(['phones'])).toBe('phones');
     expect(listed(['phones', 'tablets'])).toBe('phones and tablets');
     expect(listed(['a', 'b', 'c'])).toBe('a, b, and c');
+  });
+
+  it('join things drawn the same way, each in its place', () => {
+    const drawn = (names: string[]) =>
+      renderToStaticMarkup(
+        createElement(
+          Fragment,
+          null,
+          listedNodes(names.map((name) => createElement('b', { key: name }, name))),
+        ),
+      );
+    expect(drawn([])).toBe('');
+    expect(drawn(['Sam'])).toBe('<b>Sam</b>');
+    expect(drawn(['Sam', 'Rita'])).toBe('<b>Sam</b> and <b>Rita</b>');
+    expect(drawn(['Sam', 'Rita', 'Ola'])).toBe('<b>Sam</b>, <b>Rita</b>, and <b>Ola</b>');
   });
 });

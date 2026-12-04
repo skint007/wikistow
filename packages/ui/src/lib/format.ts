@@ -1,3 +1,5 @@
+import { createElement, Fragment, type ReactNode } from 'react';
+
 // How the app writes dates, sizes, counts and lists (#872): one style for
 // each, so the same thing reads the same on every screen. Dates follow the
 // browser's language, as the rest of a person's system does; numbers and
@@ -48,3 +50,13 @@ const conjunction = new Intl.ListFormat('en', { type: 'conjunction' });
 
 /** A list, as "a, b, and c". */
 export const listed = (items: Iterable<string>): string => conjunction.format(items);
+
+/** A list of things drawn, such as names in their own style, joined as `listed` joins words. */
+export function listedNodes(items: readonly ReactNode[]): ReactNode[] {
+  let next = 0;
+  return conjunction
+    .formatToParts(items.map((_, i) => String(i)))
+    .map((part, i) =>
+      createElement(Fragment, { key: i }, part.type === 'element' ? items[next++] : part.value),
+    );
+}

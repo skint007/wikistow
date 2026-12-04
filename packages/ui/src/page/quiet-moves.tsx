@@ -35,6 +35,7 @@ import { copyMessage, FinishUnknown, moveMessage, namedPages, PagesRefused } fro
 import { moveRoute, type Moving } from './move-dialog';
 import { pageReader } from './page-reader';
 import { showNotice, type Notice } from './undo-notice';
+import { listedNodes } from '../lib/format';
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
@@ -137,16 +138,6 @@ const quoted = (name: string) => (
   </>
 );
 
-// "a", "a and b", "a, b and c".
-function listed(items: ReactNode[]) {
-  return items.map((item, i) => (
-    <Fragment key={i}>
-      {i > 0 && (i === items.length - 1 ? ' and ' : ', ')}
-      {item}
-    </Fragment>
-  ));
-}
-
 // One of a kind by its name, or how many.
 const one = (names: string[], each: (name: string) => ReactNode, many: string) =>
   names.length === 0 ? [] : [names.length === 1 ? each(names[0] ?? '') : many];
@@ -204,7 +195,7 @@ export function MoveNotesLines({ notes }: { notes: MoveNotes | null }) {
       )}
       {ends && (ended.length > 0 || ends.history) && (
         <p className="text-sm">
-          {ended.length > 0 && <>It ends {listed(ended)}</>}
+          {ended.length > 0 && <>It ends {listedNodes(ended)}</>}
           {ended.length > 0 && (ends.history ? ', and its' : '.')}
           {ends.history &&
             `${ended.length > 0 ? '' : 'Its'} earlier versions and comments don’t go with it.`}
