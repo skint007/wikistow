@@ -829,7 +829,7 @@ it('tells an administrator of the catalog IDs this server’s own plugins keep',
   for (const unmount of unmounts.splice(0)) unmount();
   const admin = await draw({ catalog: HUNDRED.slice(0, 2), info: conflicts, admin: true });
   expect(said(admin.container)).toContain(
-    'The public plugin catalog also lists word-count, tasks. This server’s own plugin of that ID was here first, so the catalog’s isn’t followed here.',
+    'The public plugin catalog also lists word-count and tasks. This server’s own plugin of that ID was here first, so the catalog’s isn’t followed here.',
   );
 });
 

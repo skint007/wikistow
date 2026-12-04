@@ -15,6 +15,7 @@ import { AccessSelect } from '../sharing/person-finder';
 import { ErrorLine } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { accessUpTo, ancestorsOf, placesIn, type Place } from './model';
+import { listed } from '../lib/format';
 
 /** A folder or space picked for an agent, with its access, and how it is named on screen. */
 export type ChosenPick = {
@@ -283,7 +284,7 @@ function PlaceInSpace({
       )}
       {unpickable.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {unpickable.map((u) => (u.folderId === null ? 'The whole space' : label(u))).join(', ')}{' '}
+          {listed(unpickable.map((u) => (u.folderId === null ? 'The whole space' : label(u))))}{' '}
           {unpickable.length === 1 ? 'holds' : 'hold'} a shared folder, so{' '}
           {unpickable.length === 1 ? 'it' : 'they'} can’t be picked. Pick that folder instead.
         </p>
