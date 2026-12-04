@@ -61,6 +61,26 @@ describe('a page’s HTML', () => {
   });
 });
 
+describe('a hard break', () => {
+  it('renders the same with raw HTML on the page as without (#908)', () => {
+    const page = 'One\\\nTwo *three*\\\n`four`\\\n**five**\n';
+    const plain = render(page);
+    const raw = render(`<details>\n<summary>More</summary>\n\nHidden\n\n</details>\n\n${page}`);
+    // Without raw HTML each `<br>` has a `\n` of its own after it, which the
+    // raw pass would join to the text after it; with it, there is none.
+    expect(plain).toContain(
+      '<p>One<br>\nTwo <em>three</em><br>\n<code>four</code><br>\n<strong>five</strong></p>',
+    );
+    expect(raw).toContain(
+      '<p>One<br>Two <em>three</em><br><code>four</code><br><strong>five</strong></p>',
+    );
+  });
+
+  it('keeps a line break written after a `<br>` written as HTML, as the visual editor reads it', () => {
+    expect(render('One<br>\nTwo\n')).toBe('<p>One<br>\nTwo</p>');
+  });
+});
+
 describe('a page’s highlights and colours', () => {
   const PAGE = [
     'A ==highlight==, <span data-color="red">red **text**</span> and <mark data-color="blue">a blue highlight</mark>.',

@@ -10,7 +10,7 @@ import { claimedInline } from '@wikistow/plugin-sdk';
 import type { Node } from '@milkdown/kit/prose/model';
 import { NodeSelection, TextSelection, type EditorState } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import { fencedAsSource, LINE_START_SPACE, type Passages } from '../../../comments/passages';
+import { fencedAsSource, type Passages } from '../../../comments/passages';
 import { alertIn } from './alerts';
 
 // Passages in the visual editor (ADR 0014, decision 5): the page's own text
@@ -67,26 +67,15 @@ export function ownTextOf(doc: Node): OwnText {
       }
       return false;
     }
-    // Whether a line break is the last thing read, so a line starts here,
-    // where the reader shows no space (section 5.9).
-    let lineStart = false;
-    // Text from `from`, without the space that starts a line there.
-    const addText = (from: number, to: number, value: string) => {
-      const skip = lineStart ? LINE_START_SPACE.exec(value)![0].length : 0;
-      if (skip === value.length) return;
-      add(from + skip, to, value.slice(skip).replace(/[\n\r\t]/g, ' '), false);
-      lineStart = false;
-    };
     // Inline code in one run, which a reference or a claimed span is as a whole.
     let code: { from: number; to: number; text: string } | null = null;
     const endCode = () => {
       if (!code) return;
       const { from, to, text: value } = code;
       code = null;
-      if (parsePropertyReference(value) || claimedInline(value)) {
+      if (parsePropertyReference(value) || claimedInline(value))
         add(from, to, ownSource.inlineCode(value), true);
-        lineStart = false;
-      } else addText(from, to, value);
+      else add(from, to, value.replace(/[\n\r\t]/g, ' '), false);
     };
     node.forEach((whole, offset) => {
       const start = pos + 1 + offset;
@@ -107,25 +96,18 @@ export function ownTextOf(doc: Node): OwnText {
         return;
       }
       endCode();
-      if (child.isText) addText(at, end, child.text!);
+      if (child.isText) add(at, end, child.text!.replace(/[\n\r\t]/g, ' '), false);
       // A soft line break (`isInline`) shows as the space the reader shows.
-      else if (child.type.name === 'hardbreak') {
-        const soft = Boolean(child.attrs['isInline']);
-        add(at, end, soft ? ' ' : '\n', true);
-        lineStart = !soft;
-      }
+      else if (child.type.name === 'hardbreak')
+        add(at, end, child.attrs['isInline'] ? ' ' : '\n', true);
       // A `<br>` written as HTML, as in a table's cell, breaks the line as the reader shows it.
-      else if (child.type.name === 'html' && /^<br\s*\/?>$/i.test(String(child.attrs['value']))) {
+      else if (child.type.name === 'html' && /^<br\s*\/?>$/i.test(String(child.attrs['value'])))
         add(at, end, '\n', true);
-        lineStart = true;
-      } else if (child.type.name === 'math_inline') {
+      else if (child.type.name === 'math_inline')
         add(at, end, ownSource.math(String(child.attrs['value']), false), true);
-        lineStart = false;
-      } else if (typeof child.attrs['source'] === 'string') {
+      else if (typeof child.attrs['source'] === 'string')
         // A wikilink, an embed or a claimed span, as written.
         add(at, end, child.attrs['source'], true);
-        lineStart = false;
-      }
     });
     endCode();
     return false;

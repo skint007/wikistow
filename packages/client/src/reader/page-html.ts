@@ -141,13 +141,40 @@ function hasHtml(tree: Root): boolean {
 }
 
 /**
+ * `tree` without the `\n` text remark-rehype puts after each hard break's
+ * `<br>`, which shows as nothing. Parsing raw HTML joins it to the text
+ * after it, where it would read as a space, so a comment's passage over the
+ * break (section 5.9) would read otherwise once a page holds raw HTML
+ * (#908). Read without recursion, as a page may nest deep.
+ */
+function withoutBreakLines(tree: Root): Root {
+  const stack: Nodes[] = [tree];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (!('children' in node)) continue;
+    const children = node.children as Nodes[];
+    const kept = children.filter(
+      (child, i) =>
+        !(
+          child.type === 'text' &&
+          child.value === '\n' &&
+          children[i - 1]?.type === 'element' &&
+          (children[i - 1] as Element).tagName === 'br'
+        ),
+    );
+    if (kept.length !== children.length) (node as { children: Nodes[] }).children = kept;
+    for (const child of kept) stack.push(child);
+  }
+  return tree;
+}
+
+/**
  * A rehype plugin that renders a page's raw HTML: parsed, then sanitized by
  * `schema`. A page without any is left as it is, as there'd be nothing to
  * take out, and parsing it again takes about as long as rendering it.
  */
 export function pageHtml() {
   return (tree: Root, file: Parameters<typeof parse>[1]) =>
-    hasHtml(tree) ? clean(parse(tree, file)) : tree;
+    hasHtml(tree) ? clean(parse(withoutBreakLines(tree), file)) : tree;
 }
 
 const parseAndClean = unified().use(rehypeRaw, { tagfilter: true }).use(rehypeSanitize, schema);
@@ -159,4 +186,4 @@ const cleanOnly = unified().use(rehypeSanitize, schema);
  * no `urlTransform` checks its link and image addresses first.
  */
 export const sanitizedPage = (tree: Root): Root =>
-  (hasHtml(tree) ? parseAndClean : cleanOnly).runSync(tree);
+  hasHtml(tree) ? parseAndClean.runSync(withoutBreakLines(tree)) : cleanOnly.runSync(tree);

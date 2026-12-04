@@ -59,15 +59,11 @@ const SKIPPED =
 
 const inline = (display: string) => display.startsWith('inline') || display === 'contents';
 
-const isBreak = (node: Node | null) => node instanceof Element && node.localName === 'br';
-
-// Space a line's start collapses to nothing: not a no-break space.
-export const LINE_START_SPACE = /^[ \t\n\r\f]*/;
-
 // Whether `node`, beside a run of spaces, starts or ends a line there, so
 // the spaces show as nothing: none, a block, or a line break.
 const endsLine = (node: Node | null) =>
-  !node || isBreak(node) || (node instanceof Element && !inline(getComputedStyle(node).display));
+  !node ||
+  (node instanceof Element && (node.localName === 'br' || !inline(getComputedStyle(node).display)));
 
 const hidden = (element: Element) =>
   element.checkVisibility?.({ visibilityProperty: true }) === false &&
@@ -76,11 +72,8 @@ const hidden = (element: Element) =>
 const skipped = (node: Node | null) =>
   node instanceof Element && (node.matches(SKIPPED) || hidden(node));
 
-/**
- * A text node of the body from its offset `skip`, or a part taken as its
- * source, at its offset `at` in the text.
- */
-type Piece = { node: Node; at: number; length: number; atom: boolean; skip: number };
+/** A text node of the body, or a part taken as its source, at its offset in the text. */
+type Piece = { node: Node; at: number; length: number; atom: boolean };
 
 export type OwnText = { text: string; pieces: Piece[] };
 
@@ -93,11 +86,8 @@ export type OwnText = { text: string; pieces: Piece[] };
 export function readOwnText(root: Element): OwnText {
   let text = '';
   const pieces: Piece[] = [];
-  // Whether the text so far ends with a `<br>`, so a line starts here.
-  let lineStart = false;
   const separate = () => {
     if (text !== '' && !text.endsWith('\n')) text += '\n';
-    lineStart = false;
   };
   const visit = (node: Node, keepsSpace: boolean) => {
     if (node instanceof Text) {
@@ -112,31 +102,22 @@ export function readOwnText(root: Element): OwnText {
           skipped(node.previousSibling))
       )
         return;
-      // Space that starts a line after a `<br>` shows as nothing too, in
-      // this node or the next. The reader's raw HTML pass joins the `\n`
-      // after each `<br>` to the text after it (#908), which so reads the
-      // same as without raw HTML.
-      const skip = !keepsSpace && lineStart ? LINE_START_SPACE.exec(node.data)![0].length : 0;
-      const data = keepsSpace ? node.data : node.data.slice(skip).replace(/[\n\r\t]/g, ' ');
-      if (data === '') return;
-      pieces.push({ node, at: text.length, length: data.length, atom: false, skip });
+      const data = keepsSpace ? node.data : node.data.replace(/[\n\r\t]/g, ' ');
+      pieces.push({ node, at: text.length, length: data.length, atom: false });
       text += data;
-      lineStart = false;
       return;
     }
     if (!(node instanceof Element) || skipped(node)) return;
-    if (isBreak(node)) {
+    if (node.localName === 'br') {
       text += '\n';
-      lineStart = true;
       return;
     }
     const source = node.getAttribute(QUOTE_SOURCE);
     if (source !== null) {
       const block = node.hasAttribute(QUOTE_BLOCK);
       if (block) separate();
-      pieces.push({ node, at: text.length, length: source.length, atom: true, skip: 0 });
+      pieces.push({ node, at: text.length, length: source.length, atom: true });
       text += source;
-      lineStart = false;
       if (block) separate();
       return;
     }
@@ -157,14 +138,11 @@ export function offsetsOf({ pieces }: OwnText, range: Range): { from: number; to
   let to = 0;
   for (const piece of pieces) {
     if (!range.intersectsNode(piece.node)) continue;
-    // An offset in the node, as an offset in the text: in a space the text
-    // leaves out (`skip`), where the text goes on.
-    const at = (offset: number) => piece.at + Math.max(0, offset - piece.skip);
     const start =
-      !piece.atom && range.startContainer === piece.node ? at(range.startOffset) : piece.at;
+      !piece.atom && range.startContainer === piece.node ? piece.at + range.startOffset : piece.at;
     const end =
       !piece.atom && range.endContainer === piece.node
-        ? at(range.endOffset)
+        ? piece.at + range.endOffset
         : piece.at + piece.length;
     from ??= start;
     to = end;
@@ -179,9 +157,9 @@ export function rangeOf({ pieces }: OwnText, from: number, to: number): Range | 
   if (!first || !last) return null;
   const range = document.createRange();
   if (first.atom) range.setStartBefore(first.node);
-  else range.setStart(first.node, first.skip + Math.max(0, from - first.at));
+  else range.setStart(first.node, Math.max(0, from - first.at));
   if (last.atom) range.setEndAfter(last.node);
-  else range.setEnd(last.node, last.skip + Math.min(last.length, to - last.at));
+  else range.setEnd(last.node, Math.min(last.length, to - last.at));
   return range;
 }
 

@@ -15,11 +15,11 @@ import { transformer } from '../src/page/editor/visual/config.ts';
 import { ownTextOf } from '../src/page/editor/visual/passages.ts';
 import { Markdown } from '../src/page/markdown.tsx';
 
-// A passage over a line break in a paragraph (#908) reads the same in the
+// A passage over a hard break in a paragraph (#908) reads the same in the
 // reader whether or not the page holds raw HTML, which the reader parses
-// again (`rehype-raw`), joining the `\n` after each `<br>` to the text
-// after it. Space at a line's start after a `<br>` reads as nothing, as it
-// shows, and the visual editor reads it the same.
+// again (`rehype-raw`). That would join the `\n` after each `<br>` to the
+// text after it, where it reads as a space, so `pageHtml` takes it out
+// first. The visual editor reads the passage the same.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -99,8 +99,6 @@ describe('a passage over a line break', () => {
   it('reads the same with raw HTML on the page as without', async () => {
     const plain = await read(BREAK);
     const raw = await read(DETAILS + BREAK);
-    // The raw HTML pass joins the `\n` after the `<br>` to `Two`.
-    expect(textNode(raw, 'Two').data).toBe('\nTwo');
 
     for (const body of [plain, raw]) {
       const own = readOwnText(body);
@@ -123,7 +121,9 @@ describe('a passage over a line break', () => {
     const match = findQuote(after.text, made.quote);
     expect(match).not.toBeNull();
     const range = rangeOf(after, match!.from, match!.to)!;
-    expect(range.toString()).toBe('One\nTwo');
+    // From `One` to `Two`, the `<br>` between them, as the text reads it.
+    expect(range.toString()).toBe('OneTwo');
+    expect(offsetsOf(after, range)).toEqual(match);
     // Only `Two` from the node `\nTwo`, as the text reads it.
     const two = findQuote(after.text, { exact: 'Two', prefix: '', suffix: '' })!;
     const twoRange = rangeOf(after, two.from, two.to)!;
@@ -143,34 +143,14 @@ describe('a passage over a line break', () => {
   });
 
   it.each([
-    ['plain text', 'One<br>Two three<br>  four', 'One\nTwo three\nfour'],
-    ['emphasis', 'One<br>  *four* five', 'One\nfour five'],
-    ['inline code', 'One<br>  ` x` five', 'One\nx five'],
-    ['a no-break space, which shows', 'One<br>&nbsp;four', 'One\n four'],
-    ['a soft line break, which shows as a space', 'One\n  four', 'One four'],
-  ])('reads space after a break written as HTML before %s as it shows', async (_, line, read_) => {
-    const source = `${line}\n\nAfter\n`;
-    const body = await read(source);
-    const own = readOwnText(body);
-    expect(own.text).toBe(`${read_}\nAfter\n`);
-    const t = await transformer();
-    expect(ownTextOf(t.parse(source)).text).toBe(`${read_}\nAfter`);
-    // Each word maps back to its place on the page, past the space left out.
-    const last = read_.split(/\s/).at(-1)!;
-    const match = findQuote(own.text, { exact: last, prefix: '', suffix: '' })!;
-    const range = rangeOf(own, match.from, match.to)!;
-    expect(range.toString()).toBe(last);
-    expect(offsetsOf(own, range)).toEqual(match);
-  });
-
-  it('reads a selection from inside the space it leaves out from where the text goes on', async () => {
-    const body = await read('One<br>  four\n\nAfter\n');
-    const own = readOwnText(body);
-    const node = textNode(body, 'four');
-    const range = document.createRange();
-    range.setStart(node, 0);
-    range.setEnd(node, node.data.length);
-    const offsets = offsetsOf(own, range)!;
-    expect(own.text.slice(offsets.from, offsets.to)).toBe('four');
+    ['emphasis', 'One\\\n*Two* three'],
+    ['inline code', 'One\\\n` Two` three'],
+    ['an image, then a space', 'One\\\n![x](attachment:a1) Two three'],
+    ['a space written as a reference', 'One\\\n&#32;Two three'],
+    ['two breaks', 'One\\\n\\\nTwo three'],
+  ])('reads a break before %s the same with raw HTML', async (_, line) => {
+    const plain = readOwnText(await read(`${line}\n\nAfter\n`)).text;
+    const raw = readOwnText(await read(`${DETAILS}${line}\n\nAfter\n`)).text;
+    expect(raw).toBe(`More\n${plain}`);
   });
 });
