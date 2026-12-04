@@ -200,15 +200,57 @@ it('links nothing while a space’s tree can’t be read, since a title may be i
   );
 });
 
-it('gives each reply’s footnotes their own IDs', async () => {
+it('links nothing once a space’s tree fails to load again, as what it had may be out of date', async () => {
+  const host = await mount();
+  // Work's tree as first read, before its own Plan.
+  await act(async () => host.queryClient.setQueryData([PLAIN, 'tree', 'work'], tree([])));
+  await say('idle', [reply('See [[Plan]].')]);
+  const [shown] = replies(host);
+  if (!shown) throw new Error('no reply');
+  await vi.waitFor(() =>
+    expect(shown.querySelector('a')?.getAttribute('href')).toBe('/s/recipes/p/plan-r'),
+  );
+  // Reading it again fails here (no server); the query keeps what it had.
+  await act(() => host.queryClient.refetchQueries({ queryKey: [PLAIN, 'tree', 'work'] }));
+  expect(host.queryClient.getQueryState([PLAIN, 'tree', 'work'])).toMatchObject({
+    status: 'error',
+    data: tree([]),
+  });
+  await vi.waitFor(() => expect(shown.querySelector('a')).toBeNull());
+  expect(shown.textContent).toBe('See Plan.');
+});
+
+it('takes each reply’s footnote to its own note and back, in the panel', async () => {
   const host = await mount();
   await say('idle', [reply('One.[^1]\n\n[^1]: First.'), reply('Two.[^1]\n\n[^1]: Second.')]);
-  const notes = replies(host).map((shown) => {
-    const href = shown.querySelector('sup a')?.getAttribute('href') ?? '';
-    // As following the link does: the first element in the page with that ID.
-    return document.getElementById(href.slice(1))?.textContent;
+  const scrolled: Element[] = [];
+  const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+    this: Element,
+  ) {
+    scrolled.push(this);
   });
-  expect(notes.map((note) => note?.trim().replace(/\s*↩$/, ''))).toEqual(['First.', 'Second.']);
+  try {
+    const second = replies(host)[1];
+    const ref = second?.querySelector<HTMLAnchorElement>('sup a');
+    if (!second || !ref) throw new Error('no footnote');
+    const click = (link: HTMLAnchorElement) => {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+      act(() => {
+        link.dispatchEvent(event);
+      });
+      // Followed in place, never in a new tab or by changing the address.
+      expect(event.defaultPrevented).toBe(true);
+    };
+    click(ref);
+    expect(scrolled.at(-1)?.textContent).toContain('Second.');
+    expect(second.contains(scrolled.at(-1)!)).toBe(true);
+    const back = scrolled.at(-1)?.querySelector<HTMLAnchorElement>('a[href^="#"]');
+    if (!back) throw new Error('no way back');
+    click(back);
+    expect(scrolled.at(-1)).toBe(ref);
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 it('loads and runs nothing from a reply, and checks its links as a comment’s', async () => {
@@ -269,6 +311,16 @@ it('reads half-finished Markdown in a reply still arriving as it will end up, an
   expect(replies(host)[0]?.textContent).toBe('This is important and');
   await say('running', [user('Hi'), reply('This is **important** and `code')]);
   expect(replies(host)[0]?.querySelector('code')?.textContent).toBe('code');
+  // Closers go before a heading's underline and a cell's closing pipe.
+  await say('running', [user('Hi'), reply('Notes **and shortcuts\n---')]);
+  expect(replies(host)[0]?.querySelector('h2 strong')?.textContent).toBe('and shortcuts');
+  for (const row of ['| c | **d', '| c | **d |']) {
+    await say('running', [user('Hi'), reply(`| a | b |\n|---|---|\n${row}`)]);
+    expect(replies(host)[0]?.querySelector('td strong')?.textContent, row).toBe('d');
+  }
+  // A link whose address is still arriving is left out until it's whole.
+  await say('running', [user('Hi'), reply('**See [docs](https://example.com/a*')]);
+  expect(replies(host)[0]?.textContent).toBe('See');
   // A fence left open is code to the end.
   await say('running', [user('Hi'), reply('Try:\n\n```ts\nconst a = "**";')]);
   expect(replies(host)[0]?.querySelector('pre')?.textContent).toBe('const a = "**";\n');

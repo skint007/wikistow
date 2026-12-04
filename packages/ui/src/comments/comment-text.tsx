@@ -66,8 +66,28 @@ const readTree = (tree: Root) => () => tree;
 const components: Components = {
   // Nothing in a comment loads: an image shows as its words.
   img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
-  a: ({ href, title, children }) => {
+  a: ({ href, title, children, node: _node, ...rest }) => {
     if (!href) return <span>{children}</span>;
+    // A footnote and its way back, in this text: scroll there, keeping the IDs they go between.
+    if (href.startsWith('#')) {
+      return (
+        <a
+          id={rest.id}
+          href={href}
+          aria-label={rest['aria-label']}
+          aria-describedby={rest['aria-describedby']}
+          onClick={(event) => {
+            event.preventDefault();
+            document.getElementById(href.slice(1))?.scrollIntoView({
+              block: 'nearest',
+            });
+          }}
+          className="text-primary underline"
+        >
+          {children}
+        </a>
+      );
+    }
     if (IN_APP.test(href)) {
       return (
         <Link to={href} {...linkHint(title ?? href)} className="text-primary underline">

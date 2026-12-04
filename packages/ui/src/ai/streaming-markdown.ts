@@ -5,12 +5,23 @@ import type { Nodes } from 'mdast';
 const CONTAINERS = new Set(['root', 'blockquote', 'list', 'listItem', 'table', 'tableRow']);
 /** Blocks whose text is inline Markdown, where a mark can be left open. */
 const INLINE = new Set(['paragraph', 'heading', 'tableCell']);
+/** Inline nodes no mark outlasts, whose addresses may hold `*` or `~`. */
+const OPAQUE = new Set([
+  'link',
+  'linkReference',
+  'wikilink',
+  'image',
+  'imageReference',
+  'html',
+  'inlineCode',
+]);
 
 /**
  * A reply's text while it streams in, read as it will be once the rest
  * arrives (#879): emphasis (`*`, `**`), strikethrough (`~~`) or a code span
  * left open at the end of its last block is closed, and one just opened,
- * with nothing after it yet, is left out. Without this, `**Note` would show
+ * with nothing after it yet, is left out, as is a link whose address is
+ * still arriving. Without this, `**Note` would show
  * its asterisks until the closing pair arrived, then jump to bold. The last
  * block is the one the reader finds (`readComment`), so a code block, a
  * fence left open included, is never changed; nor are link addresses,
@@ -22,24 +33,26 @@ export function streamingMarkdown(text: string): string {
   while (CONTAINERS.has(block.type) && 'children' in block && block.children.length > 0) {
     block = block.children.at(-1)!;
   }
+  if (!INLINE.has(block.type) || !('children' in block)) return text;
   const from = block.position?.start.offset;
-  const to = block.position?.end.offset;
-  if (!INLINE.has(block.type) || from === undefined || to === undefined) return text;
+  // Closers go after the text, before a heading's underline or a cell's pipe.
+  const to = block.children.at(-1)?.position?.end.offset;
+  if (from === undefined || to === undefined) return text;
   const closed = closeInline(text.slice(from, to), opaque(block, from));
   return closed === null ? text : text.slice(0, from) + closed + text.slice(to);
 }
 
 /**
  * Where in the block (from `from`) no mark can be: a link, autolink,
- * wikilink, image, inline HTML or code, which a mark opened inside can't
- * outlast, and whose address may hold `*` or `~`.
+ * reference link, wikilink, image, inline HTML or code, which a mark opened
+ * inside can't outlast, and whose address may hold `*` or `~`.
  */
 function opaque(block: Nodes, from: number): [number, number][] {
   const ranges: [number, number][] = [];
   const walk = (node: Nodes) => {
     const { start, end } = node.position ?? {};
     if (start?.offset === undefined || end?.offset === undefined) return;
-    if (['link', 'wikilink', 'image', 'html', 'inlineCode'].includes(node.type)) {
+    if (OPAQUE.has(node.type)) {
       ranges.push([start.offset - from, end.offset - from]);
     } else if ('children' in node) {
       for (const child of node.children) walk(child as Nodes);
@@ -71,9 +84,15 @@ function closeInline(source: string, skip: readonly [number, number][]): string 
       i += 2;
       continue;
     }
-    // A link's address still arriving, which a link above would have skipped once whole.
+    // A link's address still arriving (a link above is skipped once whole): leave the link out.
     if (char === ']' && source[i + 1] === '(') {
       const close = source.indexOf(')', i + 2);
+      const floor = Math.max(0, ...skip.filter(([, end]) => end <= i).map(([, end]) => end));
+      const bracket = source.lastIndexOf('[', i);
+      if (close === -1 && bracket >= floor) {
+        const cut = source.slice(0, bracket);
+        return closeInline(cut, skip) ?? cut;
+      }
       i = close === -1 ? source.length : close + 1;
       continue;
     }

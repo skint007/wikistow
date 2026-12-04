@@ -82,9 +82,20 @@ it('reads no mark in a link, an autolink, a wikilink or inline HTML', () => {
   expect(streamingMarkdown('[docs](https://example.com/a*b) and **more')).toBe(
     '[docs](https://example.com/a*b) and **more**',
   );
-  // An address still arriving.
-  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe(
-    '**see [docs](https://example.com/a***',
+  // A link whose address is still arriving is left out until it's whole.
+  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe('**see** ');
+  expect(streamingMarkdown('see [docs](https://exa')).toBe('see ');
+  // A reference link, with its definition above.
+  expect(streamingMarkdown('[key]: https://example.com\n\nSee [title*][key] **x')).toBe(
+    '[key]: https://example.com\n\nSee [title*][key] **x**',
+  );
+});
+
+it('closes marks before a heading’s underline and a cell’s closing pipe', () => {
+  expect(streamingMarkdown('Notes **and shortcuts\n---')).toBe('Notes **and shortcuts**\n---');
+  expect(streamingMarkdown('# Head **x #')).toBe('# Head **x** #');
+  expect(streamingMarkdown('| a | b |\n|---|---|\n| c | **d |')).toBe(
+    '| a | b |\n|---|---|\n| c | **d** |',
   );
 });
 
