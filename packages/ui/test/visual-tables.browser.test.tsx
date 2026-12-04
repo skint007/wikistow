@@ -39,7 +39,14 @@ const links: LinkAssist = {
   choose: () => {},
 };
 
-type Mounted = { dom: HTMLElement; container: HTMLElement; changes: string[]; unmount: () => void };
+type Mounted = {
+  dom: HTMLElement;
+  container: HTMLElement;
+  changes: string[];
+  /** What it wrote that doesn't read as it shows. */
+  unfaithful: string[];
+  unmount: () => void;
+};
 
 const mounted: Mounted[] = [];
 afterEach(() => {
@@ -52,6 +59,7 @@ async function mount(initial: string): Promise<Mounted> {
   const root = createRoot(container);
   const ref = createRef<EditorSurfaceHandle>();
   const changes: string[] = [];
+  const unfaithful: string[] = [];
   await loadSyntaxNodes();
   await act(async () =>
     root.render(
@@ -63,6 +71,7 @@ async function mount(initial: string): Promise<Mounted> {
           links={links}
           attachments={{ list: [], url: async () => null }}
           onFiles={() => {}}
+          onUnfaithful={(markdown) => unfaithful.push(markdown)}
         />
       </StrictMode>,
     ),
@@ -77,6 +86,7 @@ async function mount(initial: string): Promise<Mounted> {
     dom,
     container,
     changes,
+    unfaithful,
     unmount: () => {
       if (gone) return;
       gone = true;
@@ -482,23 +492,65 @@ describe('one table’s bar and keys', () => {
     }
   });
 
-  it('give a header-only table edited in its header no row, and fill a short row in a table edited', async () => {
-    const m = await mount('|H|\n|-|\n\n| A | B |\n| - | - |\n| a | b |\n');
-    caretAt(m, 'H', 1);
-    await userEvent.keyboard('x');
-    await expect
-      .poll(() => m.changes.at(-1))
-      .toBe('| Hx |\n| -- |\n\n| A | B |\n| - | - |\n| a | b |\n');
+  it('mend the tables a change reaches as prosemirror-tables does, and only those', async () => {
     // Someone else takes a cell out of a row: the row gets an empty one back.
+    const m = await mount('|H|\n|-|\n\n| A | B |\n| - | - |\n| a | b |\n');
     const view = viewOf(m.dom);
     act(() => {
       const $text = view.state.doc.resolve(find(view.state.doc, 'b'));
       const cell = $text.before($text.depth - 1);
       view.dispatch(view.state.tr.delete(cell, cell + $text.node($text.depth - 1).nodeSize));
     });
+    await expect.poll(() => m.changes.at(-1)).toBe('|H|\n|-|\n\n| A | B |\n| - | - |\n| a |   |\n');
+    // A selection from text into a table, when someone else's change
+    // there makes the table mended, is mended with it.
+    const n = await mount('Before\n\n| Alpha | Beta |\n| - | - |\n');
+    const other = viewOf(n.dom);
+    n.dom.focus();
+    act(() => {
+      const { doc } = other.state;
+      const at = find(doc, 'Before') + 4;
+      other.dispatch(
+        other.state.tr.setSelection(TextSelection.create(doc, at, find(doc, 'Beta') + 2)),
+      );
+    });
+    act(() => {
+      const at = find(other.state.doc, 'Beta');
+      other.dispatch(other.state.tr.delete(at, at + 2));
+    });
+    await userEvent.keyboard('x');
     await expect
-      .poll(() => m.changes.at(-1))
-      .toBe('| Hx |\n| -- |\n\n| A | B |\n| - | - |\n| a |   |\n');
+      .poll(() => n.changes.at(-1))
+      .toBe('x\n\n| Alpha | ta |\n| ----- | -- |\n|       |    |\n');
+  });
+
+  it('mend tables pasted, as prosemirror-tables does', async () => {
+    for (const [html, written] of [
+      // A span past the table's end, shortened.
+      [
+        '<table><tr><th>A</th><th>B</th></tr><tr><td rowspan="2">a</td><td>b</td></tr></table>',
+        'Para\n\n| A | B |\n| - | - |\n| a | b |\n',
+      ],
+      // A row of no cells, given one.
+      [
+        '<table><tr><th>A</th></tr><tr></tr><tr><td>B</td></tr></table>',
+        'Para\n\n| A |\n| - |\n|   |\n| B |\n',
+      ],
+    ] as const) {
+      const m = await mount('Para\n');
+      caretAt(m, 'Para', 4);
+      const transfer = new DataTransfer();
+      transfer.setData('text/html', html);
+      transfer.setData('text/plain', 'x');
+      act(() => {
+        m.dom.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
+        );
+      });
+      await expect.poll(() => m.changes.at(-1), { message: html }).toBe(written);
+      expect(m.unfaithful, html).toEqual([]);
+      m.unmount();
+    }
   });
 
   it('leave a header-only table nobody touched as it was written', async () => {
