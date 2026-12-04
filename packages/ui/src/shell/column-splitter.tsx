@@ -43,17 +43,14 @@ export function useColumnWidth(column: Column) {
  * The grid track for `column`: its chosen width, or its default, within its
  * limits, as far as the window leaves room for it beside the page's least.
  * A narrower window squeezes it towards its least without forgetting the
- * choice.
+ * choice. The sidebar's default is the theme's `--sidebar-width` as it is,
+ * which may be any track size, so only its least applies.
  */
 function track(column: Column, width: number | null) {
   const { least, most } = COLUMNS[column];
-  const wanted =
-    width !== null
-      ? `${width}px`
-      : column === 'sidebar'
-        ? 'var(--sidebar-width)'
-        : `${ASIDE_WIDTH}px`;
-  return `minmax(${least}px,clamp(${least}px,${wanted},${most}px))`;
+  if (width === null && column === 'sidebar') return `minmax(${least}px,var(--sidebar-width))`;
+  const wanted = width ?? ASIDE_WIDTH;
+  return `minmax(${least}px,${Math.min(most, Math.max(least, wanted))}px)`;
 }
 
 const PAGE = `minmax(${PAGE_LEAST}px,1fr)`;
@@ -168,7 +165,8 @@ export function ColumnSplitter({
       data-dragging={dragging || undefined}
       className={cn(
         // Over the 14px gap beside the column, on the column's row only.
-        'group/splitter absolute inset-y-0 z-10 row-[1/2] w-3.5 cursor-col-resize touch-none outline-none',
+        // Its focus shows as the line below, and as an outline in forced colours only.
+        'group/splitter absolute inset-y-0 z-10 row-[1/2] w-3.5 cursor-col-resize touch-none focus-visible:outline-hidden',
         // A line down its middle shows on hover, focus and while dragging.
         'after:absolute after:inset-y-3 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full after:bg-transparent after:transition-colors',
         'hover:after:bg-border focus-visible:after:bg-ring data-dragging:after:bg-primary',

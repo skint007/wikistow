@@ -173,6 +173,23 @@ it('keeps the chosen width when a squeezed column can’t grow', async () => {
   await expect.poll(() => box('aside')).toBe(640);
 });
 
+it('draws the sidebar at a theme’s width, of any kind, until it’s dragged', async () => {
+  document.documentElement.style.setProperty('--sidebar-width', '22rem');
+  try {
+    const first = await draw();
+    expect(first.box('sidebar')).toBe(352);
+    for (const unmount of unmounts.splice(0)) unmount();
+    // A track size clamp() can't take still lays the columns out side by side.
+    document.documentElement.style.setProperty('--sidebar-width', 'max-content');
+    const { box } = await draw();
+    expect(box('sidebar')).toBe(200);
+    expect(box('aside')).toBe(380);
+    expect(box('page')).toBe(1500 - 28 - 200 - 380);
+  } finally {
+    document.documentElement.style.removeProperty('--sidebar-width');
+  }
+});
+
 it('keeps the widths for the next time it’s drawn', async () => {
   const first = await draw();
   first.sidebar.focus();
