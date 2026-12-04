@@ -4,6 +4,101 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.37.0 - 2026-12-04
+
+### Highlights
+
+#### Features
+
+- Shift+Enter in the visual editor starts a new line in the same paragraph, list item, quote or alert. It is written as a backslash at the line’s end.
+- The Assistant’s replies, in the page chat and the plugin Workshop, show as Markdown: lists, headings, code, tables and links to your pages.
+- The Assistant’s and the Workshop’s message box grows as you type, and you can drag its top edge to make it taller. The height is remembered on this device.
+- Drag the edge of the sidebar, or of the Assistant’s and Comments’ column, to make it wider or narrower. Double-click the edge to reset it. Each width is remembered on this device.
+- The CLI keeps itself up to date when `install.sh` or `install.ps1` installed it. `wikistow update` updates at once, and `WIKISTOW_NO_AUTO_UPDATE` turns the automatic updates off.
+
+#### Fixes
+
+- A table with only a header row no longer gains an empty row when you edit far above it in the visual editor, or when someone else changes the page in a live session.
+- Confirming a word with a Japanese, Chinese or Korean input method no longer closes the visual editor’s math field, and in Safari no longer sends the message, opens the top search hit or saves the field.
+- An Assistant reply whose stream holds bytes that aren’t valid UTF-8 stops with a network error and keeps the text that arrived before, instead of showing garbled characters.
+- A plugin theme or recent palette commands chosen in one tab now show in your other open tabs on this device too.
+- A line break at the start of an alert’s body now shows in the reader.
+- A line break at the end of a paragraph no longer goes when someone else changes the page in a live session.
+- A comment on a passage over a line break is no longer lost when the page has raw HTML, such as a `<details>` block.
+- A dialog that’s saving, such as Delete or Rename folder, no longer closes on Escape or a click outside it.
+- The “Waiting for you” note no longer goes missing or stays empty when a co-owner replaces their keys.
+- The CLI’s `agent enroll --server` refuses an address with a user name or password in it, as the desktop app does, instead of dropping them.
+
+#### UI polish
+
+- Dates, sizes, counts and lists read the same on every screen. The admin pages show dates as “Dec 4, 2026”, attachment sizes over 1 MB show in MB, and lists use a serial comma (“a, b, and c”).
+
+#### Maintenance
+
+- The desktop app runs on Electron 44.12.1.
+
+### Changes
+
+#### App
+
+- Shift+Enter in the visual editor puts a line break in a paragraph, list item, quote or alert, written as a backslash at the line's end; in code it starts a new line, and in a heading or table cell it does nothing. (#890)
+- The Assistant's replies, in the page chat and the plugin workshop, show as Markdown: lists, headings, code and tables, with links to your pages by `[[title]]`, and no jumping about while a reply arrives. (#894)
+- The Assistant's and the Workshop's message box grows with what you type, and you can drag its top edge (or tap it) to make it taller. The height is remembered on this device. (#883)
+- Drag the sidebar or the Assistant's and Comments' column wider or narrower, or focus its edge and use the arrow keys. Double-click the edge to reset. Each width is remembered on this device, and a narrower window squeezes the columns without forgetting it. (#888)
+- Dates, sizes, counts and lists read the same on every screen, and in the CLI's size messages. The admin pages show dates as "Dec 4, 2026", and attachments over 1 MB show their size in MB. (#902)
+- A plugin theme or a palette command chosen in one tab now shows in the device's other open tabs too. (#900)
+- An edit far above a header-only table in the visual editor no longer adds a row to it; a table no edit reached keeps its bytes. (#898)
+- In a live session, someone else's change around a header-only table no longer adds a row to it, and a line break just put at a paragraph's end stays when someone else's change comes in. (#906)
+- The visual editor's math field stays open on the Enter that ends a Japanese, Chinese or Korean input method's composition. (#895)
+- Confirming a word with a Japanese, Chinese or Korean input method in Safari no longer sends the message, opens the top search hit or saves the field. (#856)
+- An assistant reply whose stream arrives with bytes that aren't UTF-8 fails as a network error instead of showing garbled characters; the text before them stays. The tree and comment change streams refuse such bytes too, and open again. (#887)
+- A line break at the start of an alert's body now shows in the reader, as the visual editor shows it. (#905)
+- A comment on a passage over a line break is found again when the page has raw HTML, such as a `<details>` block: `pageHtml` keeps the `\n` after each hard break apart from the next text when it parses raw HTML. (#910)
+- A dialog that's saving, such as Delete or Rename folder, no longer closes on Escape or a click outside it, so you always see whether the save worked. (#851)
+- The "Waiting for you" note no longer goes missing when a co-owner replaces their keys: it offers to add them again without a reload. (#855)
+- The "Waiting for you" note no longer stays empty after its first check fails and an owner who replaced their keys is then followed, and no longer offers **Add again** for an owner whose new key you declined while the note was being worked out. (#882)
+- Removing a plugin version in its dialog closes the confirmation as soon as the list shows it gone, instead of after the plugin reloads. (#891)
+- A plugin's Page access list names a deeply nested folder by its whole path; before, folders more than 50 levels deep lost their top folders. (#848)
+
+#### Desktop
+
+- The browsers' clipper manifests and installed plugins are moved into place with the same retry the clip helper's file had, so a program reading one on Windows no longer makes the write fail. (#885)
+
+#### CLI
+
+- The CLI updates itself when `install.sh` or `install.ps1` installed it. About once a day a command starts an update in the background: it takes the newest release on its channel, checks it against `SHA256SUMS` and runs it before putting it in place, and the command neither waits for it nor prints anything about it. `wikistow update` updates at once. Copies from the AUR or run on Node.js don't update themselves. Set `WIKISTOW_NO_AUTO_UPDATE` to update only when you ask; it never runs in CI. On Windows, `install.ps1` and the updates now replace a `wikistow.exe` that is running, such as an MCP server. (#834)
+- `agent enroll --server` refuses an address that holds a user name or password, as the desktop app does, instead of dropping them silently. (#880)
+- `plugin catalog --download` follows redirects only to https addresses, at most five, as servers do when they follow the catalog. (#846)
+
+#### Releases and packaging
+
+- Electron 44.12.1, from 44.12.0.
+- The project has a landing page at `https://skint007.github.io/wikistow/`, from `landing/`, published on GitHub Pages beside the apt and dnf repositories. A change to the page on `main` publishes without a release: `packages.yml`, given no version, keeps the repositories as served (`scripts/published-repos.sh`), signs nothing, and adds the page (`scripts/landing-page.sh`). Every run now stops unless its version is still the newest stable release, so a run for an older release no longer puts it back on the site. (#832)
+
+#### Development
+
+- A test policy: CI retries a failed browser test once and reports a test that passes only on retry as flaky, with an issue for each on main. A pull request's new or changed web e2e specs run five times before merging (`docs/testing.md`). (#852)
+- CI's burn-in splits the changed web e2e specs into parts of up to five, each on its own runner and server, so a pull request that changes many specs finishes in time. (#861)
+- Web e2e specs run two at a time on each CI shard, cutting the shards' test time by 20–40%. The first administrator is made once, in global setup. (#893)
+- E2E tests make their people with vaults from Node through the client library, at the real key cost, and open them already unlocked; only the sign-up journey test goes through the setup screens. (#859)
+- e2e pages say OK to the "replaced their keys" notice wherever it opens; `keepFollowNotice(page)` keeps it for a test that looks at it. (#855)
+- The plugin e2e specs upload their plugins under IDs and names of their own each time, so they pass when run again on the same server. (#862)
+- Removed e2e tests that repeated ui-browser, unit and integration tests, keeping one smoke test of the app's wiring for Settings, search and the catalog, and moved what only they checked into lower-level tests. (#863)
+- Test helpers that were copied into spec and test files now live in the shared e2e, server and ui test helpers. (#864)
+- Tests in the app and server packages wait for what they check, or a fake clock, instead of sleeping; the waits left say why. (#896)
+- Web e2e specs wait for what the user sees instead of fixed sleeps; the waits left say why. (#897)
+- The offline rename e2e test opens a folder before it goes offline. (#904)
+- The Mac app's start-up test allows for CI's overloaded Intel Macs, and records how long each launch took. (#907)
+- The tree and comment change streams share one change-feed module on the server. (#847)
+- The web clipper's message schemas and limits are defined once, in `@wikistow/contracts`, and the extension and the app use the same screenshot limit. (#853)
+- Single-use links (account setup, email change, desktop sign-in codes and invitations) are minted and taken in one place, with their stored formats unchanged. (#884)
+- The plugin library, the catalog and the changelog check compare versions with the shared version module, so a prerelease sorts as the app and CLI updates sort it. (#881)
+- Autosave, ticks made while reading, and keeping the search indexes now share one pacing module, and their tests run on a fake clock. (#886)
+- The desktop app and the CLI check a server address with one shared `serverOrigin` in `@wikistow/contracts`. (#880)
+- The desktop app writes its small files through one kept-file module. (#885)
+- Every JSON-lines stream in the client library is read by one `jsonLines` reader. (#887)
+- Device values kept in `localStorage` go through one `keptValue` helper that hears other tabs. (#900)
+
 ## 0.37.0-beta.1 - 2026-12-04
 
 ### Highlights
