@@ -802,6 +802,9 @@ describe('Shift+Enter', () => {
     ['a quote', '> One\n', '> One\\\n> two\n'],
     ['an alert', '> [!NOTE]\n> One\n', '> [!NOTE]\n> One\\\n> two\n'],
     ['a list in a quote', '> - One\n', '> - One\\\n>   two\n'],
+    // Formatting stops at the line's end, as Milkdown's own Shift+Enter leaves it.
+    ['bold', '**One**\n', '**One**\\\ntwo\n'],
+    ['a link', '[One](https://example.com)\n', '[One](https://example.com)\\\ntwo\n'],
   ])('puts a line break in %s, written as a backslash', async (_, body, written) => {
     const m = await mount(body);
     await typeAtEnd(m, '');
@@ -898,7 +901,8 @@ describe('Shift+Enter', () => {
     await userEvent.click(trigger);
     await expect.poll(() => document.querySelector('[role="menu"]')).not.toBeNull();
     const note = [...document.querySelectorAll<HTMLElement>('[role="menu"] div')].find(
-      (each) => each.textContent === 'Line breakShift+Enter',
+      // ⇧↩ on a Mac.
+      (each) => /^Line break(Shift\+Enter|⇧↩)$/.test(each.textContent ?? ''),
     );
     expect(note).toBeDefined();
     expect(note?.closest('[role^="menuitem"]')).toBeNull();

@@ -1062,7 +1062,7 @@ export const leaveLastBlock = $prose(() =>
  * Shift+Enter puts a line break in the text, which the next line sits
  * right under, written as a backslash at the line's end (#878): in a
  * paragraph, so in a list item, a quote or an alert too, in place of any
- * selection. Each press is one break, so two leave an empty line, as the
+ * selected text. Each press is one break, so two leave an empty line, as the
  * reader shows `\` alone on a line; Milkdown's own, which this comes
  * before, made a paragraph of the second wherever the cursor was if its
  * block ended in a break, replacing the character before it. In code it
@@ -1081,7 +1081,9 @@ export const lineBreakKeys = $prose(() =>
       if ($from.parent.type !== schema.nodes['paragraph']) return true;
       for (let depth = $from.depth - 1; depth > 0; depth--)
         if ($from.node(depth).type.spec.tableRole) return true;
-      dispatch?.(state.tr.replaceSelectionWith(lineBreak.create()).scrollIntoView());
+      // With no marks, so what's typed on the next line has none either, as
+      // Milkdown's own leaves it: bold or a link stops at the line's end.
+      dispatch?.(state.tr.replaceSelectionWith(lineBreak.create(), false).scrollIntoView());
       return true;
     },
   }),
