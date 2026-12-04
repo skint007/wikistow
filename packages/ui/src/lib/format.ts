@@ -10,7 +10,7 @@ export type When = Date | number | string;
 
 const at = (when: When) => (when instanceof Date ? when : new Date(when));
 
-/** A day, as "Dec 4, 2026" in American English. */
+/** A day, as "Dec 4, 2026" (in American English; each browser writes its own language's). */
 export const day = (when: When): string =>
   at(when).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -22,25 +22,8 @@ export const dayTime = (when: When): string =>
 export const time = (when: When): string =>
   at(when).toLocaleTimeString(undefined, { timeStyle: 'short' });
 
-const KB = 1024;
-
-/**
- * A size, as "12 KB", "1.5 MB", "24 MB" or "1.2 GB": kilobytes rounded up,
- * so only an empty file is "0 KB", then megabytes and gigabytes to one
- * decimal place below 10 and whole from there.
- */
-export function bytes(size: number): string {
-  const kilobytes = Math.ceil(size / KB);
-  if (kilobytes < KB) return `${kilobytes.toLocaleString('en')} KB`;
-  let value = size / KB / KB;
-  let unit = 'MB';
-  if (Math.round(value) >= KB) {
-    value /= KB;
-    unit = 'GB';
-  }
-  const shown = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
-  return `${shown.toLocaleString('en')} ${unit}`;
-}
+/** A size, as "12 KB", "1.5 MB", "24 MB" or "1.2 GB": the client's messages say sizes the same way. */
+export { byteSize as bytes } from '@wikistow/client';
 
 /** A count of something, as "1 plugin" or "1,204 pages": `many` is `one` with an s unless given. */
 export const count = (n: number, one: string, many = `${one}s`): string =>

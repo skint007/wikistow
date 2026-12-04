@@ -25,6 +25,7 @@ import { RotationConfirm } from './rotation-confirm';
 import type { LabelledPlan } from './rotation-review';
 import { useTicks } from './ticks';
 import { HoldOpen, useHoldOpen } from '@/components/use-action';
+import { listedNodes } from '../lib/format';
 
 /**
  * What is left of moving this person's shares to the keys they replaced
@@ -171,13 +172,8 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
                   failed.length > 0 && (
                     <p className="text-sm text-destructive">
                       This app couldn’t work out new keys for{' '}
-                      {failed.map((name, i) => (
-                        <span key={i}>
-                          {i > 0 && ', '}
-                          <Name>{name}</Name>
-                        </span>
-                      ))}
-                      . It tries again each time you unlock.
+                      {listedNodes(failed.map((name, i) => <Name key={i}>{name}</Name>))}. It tries
+                      again each time you unlock.
                     </p>
                   )
                 }

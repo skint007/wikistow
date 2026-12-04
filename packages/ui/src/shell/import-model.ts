@@ -1,4 +1,4 @@
-import { kilobytes, type importOperations, type ImportSource } from '@wikistow/client';
+import { byteSize, type importOperations, type ImportSource } from '@wikistow/client';
 import { pageRoutes } from '@wikistow/contracts';
 import { count, listed } from '../lib/format';
 
@@ -44,4 +44,4 @@ export const skipReason = (reason: importOperations.ImportSkipped['reason']) =>
     ? 'encrypted: decrypt it in Joplin first'
     : reason === 'unused'
       ? 'no imported note links to it or embeds it'
-      : `too large: a page holds at most ${kilobytes(pageRoutes.MAX_MARKDOWN_BYTES)}`;
+      : `too large: a page holds at most ${byteSize(pageRoutes.MAX_MARKDOWN_BYTES)}`;

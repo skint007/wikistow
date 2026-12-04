@@ -1,6 +1,6 @@
 // What the CLI's exit status says, so an agent can branch on it without
 // reading any text, and how each failure maps to one.
-import { ApiError, CryptoError, kilobytes, PageTooLarge } from '@wikistow/client';
+import { ApiError, CryptoError, byteSize, PageTooLarge } from '@wikistow/client';
 
 export const EXIT = {
   ok: 0,
@@ -264,7 +264,7 @@ export function classify(error: unknown): Failure {
     return {
       exit: EXIT.usage,
       code: 'too-large',
-      message: `A page holds at most ${kilobytes(limit)} ${what}; nothing changed`,
+      message: `A page holds at most ${byteSize(limit)} ${what}; nothing changed`,
       reason: error.message,
       detail: { part, bytes, limit },
     };

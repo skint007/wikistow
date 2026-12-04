@@ -108,7 +108,7 @@ export class PageTooLarge extends Error {
       part === 'markdown'
         ? 'This page’s Markdown'
         : 'This page, with its links and attachment list,';
-    super(`${what} is ${kilobytes(bytes)}, more than the ${kilobytes(limit)} a page can hold.`);
+    super(`${what} is ${byteSize(bytes)}, more than the ${byteSize(limit)} a page can hold.`);
     this.name = 'PageTooLarge';
     this.part = part;
     this.bytes = bytes;
@@ -116,8 +116,24 @@ export class PageTooLarge extends Error {
   }
 }
 
-/** `bytes` as the messages say it: KB of 1,024 bytes, rounded up. */
-export const kilobytes = (bytes: number) => `${Math.ceil(bytes / 1024).toLocaleString('en')} KB`;
+/**
+ * A size as every message and screen says it (#872): "12 KB", "1.5 MB",
+ * "24 MB" or "1.2 GB". Kilobytes of 1,024 bytes are rounded up, so only
+ * nothing is "0 KB". Megabytes and gigabytes take one decimal place below
+ * 10, and are whole from there.
+ */
+export function byteSize(bytes: number): string {
+  const kilobytes = Math.ceil(bytes / 1024);
+  if (kilobytes < 1024) return `${kilobytes.toLocaleString('en')} KB`;
+  let value = bytes / 1024 / 1024;
+  let unit = 'MB';
+  if (Math.round(value) >= 1024) {
+    value /= 1024;
+    unit = 'GB';
+  }
+  const shown = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+  return `${shown.toLocaleString('en')} ${unit}`;
+}
 
 /**
  * Refuse `payload` with `PageTooLarge` if one version can't hold it. Given

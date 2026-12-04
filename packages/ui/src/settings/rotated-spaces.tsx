@@ -29,6 +29,7 @@ import { nameOf } from '../sharing/names';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { sharingMessage } from '../sharing/messages';
 import { PLAIN, useClient } from '../vault/store';
+import { listedNodes } from '../lib/format';
 
 /**
  * A space this person owns: alone or with other owners, whether anyone
@@ -117,12 +118,7 @@ function useOwned(ctx: ClientContext) {
 }
 
 const list = (spaces: readonly { spaceId: string; name: string }[]) =>
-  spaces.map((space, i) => (
-    <span key={space.spaceId}>
-      {i > 0 && ', '}
-      <Name>{space.name}</Name>
-    </span>
-  ));
+  listedNodes(spaces.map((space) => <Name key={space.spaceId}>{space.name}</Name>));
 
 /**
  * Before the person confirms: what happens in each space they own (item 7
