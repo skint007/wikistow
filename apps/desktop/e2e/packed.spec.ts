@@ -1,5 +1,5 @@
 import { listPackage } from '@electron/asar';
-import { _electron, expect, test } from '@playwright/test';
+import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import type { DesktopBridge } from '@wikistow/contracts';
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -80,17 +80,59 @@ test('the packed app embeds a text with the model it carries', async () => {
   }
 });
 
+/**
+ * How long the Mac app's first launch on a runner may take to show Sign in.
+ * Everything the page shows, the titlebar a moment before Sign in included,
+ * comes after its scripts have loaded and run, which is where the time
+ * goes, so no signal comes sooner; only how long it may take is in
+ * question. On CI's Intel Macs
+ * (macos-15-intel: 4 CPUs, at a load of 13 to 23 from the system's own
+ * daemons, Spotlight indexing the unzipped app among them), a fresh app on
+ * a fresh profile took 3 to 18 s from launch to Sign in, and up to 8 s
+ * after Playwright's `firstWindow`, warm launches included. Most of it went
+ * on loading and running the page's scripts. Its calls to the main process
+ * took under 20 ms each, and `/api/me` answers at once with no server
+ * chosen. The default 5 s from `firstWindow` failed twice in 65 runs there
+ * (#899).
+ */
+const MAC_START_MS = 30_000;
+
+/**
+ * Launch the Mac app and wait for Sign in. How long it took to the window
+ * and on to Sign in is noted, on a failure too.
+ */
+async function startMac(args: string[]): Promise<{ app: ElectronApplication; page: Page }> {
+  test.setTimeout(MAC_START_MS * 2);
+  const started = Date.now();
+  const timing: { name: string; windowMs?: number; signInMs?: number } = { name: 'mac-start' };
+  const note = () =>
+    test.info().annotations.push({ type: 'timing', description: JSON.stringify(timing) });
+  const app = await _electron.launch({
+    executablePath: `${MAC_APP}/Contents/MacOS/WikiStow`,
+    args,
+  });
+  try {
+    const page = await app.firstWindow();
+    timing.windowMs = Date.now() - started;
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({
+      timeout: MAC_START_MS,
+    });
+    timing.signInMs = Date.now() - started;
+    note();
+    return { app, page };
+  } catch (error) {
+    note();
+    await app.close();
+    throw error;
+  }
+}
+
 // Starts with its own pages, its menu bar, the Keychain as its secret store,
 // and the system's window buttons in place of the titlebar's.
 test('the Mac app starts', async () => {
   test.skip(!MAC_APP, 'build it on a Mac first: scripts/macos-app.sh, then MAC_APP=<WikiStow.app>');
-  const app = await _electron.launch({
-    executablePath: `${MAC_APP}/Contents/MacOS/WikiStow`,
-    args: [`--user-data-dir=${await newProfile()}`],
-  });
+  const { app, page } = await startMac([`--user-data-dir=${await newProfile()}`]);
   try {
-    const page = await app.firstWindow();
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     const { name, menu } = await app.evaluate(({ app, Menu }) => ({
       name: app.getName(),
       menu: Menu.getApplicationMenu()?.items.map((item) => item.label),
@@ -117,13 +159,8 @@ test('the Mac app answers its clipper’s helper', async () => {
   // one this launch adds beside the published one.
   const id = 'clip-check@wikistow.invalid';
   const firefox = ['manifest.json', id];
-  const app = await _electron.launch({
-    executablePath: `${MAC_APP}/Contents/MacOS/WikiStow`,
-    args: [`--clip-extension=${id}`],
-  });
+  const { app, page } = await startMac([`--clip-extension=${id}`]);
   try {
-    const page = await app.firstWindow();
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(await page.evaluate(() => window.wikistowDesktop?.clipping())).toMatchObject({
       on: true,
       problem: null,
