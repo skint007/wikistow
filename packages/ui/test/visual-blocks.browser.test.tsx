@@ -713,6 +713,12 @@ describe('the edits that show other text (`replacement`)', () => {
         'A\n\n| *H* |\n| - |\n\n| **H** |\n| - |\n\nB\n',
         [1],
       ],
+      // A table kept over a bigger quote moved past it.
+      [
+        '> A long quote, longer than the table.\n\nB\n\n| H |\n| - |\n\nC\n',
+        'B x\n\n| H |\n| - |\n\nC y\n\n> A long quote, longer than the table.\n',
+        [2],
+      ],
       // A table past as many blocks as are compared one with another.
       [
         `One.\n\n| H |\n| - |\n\n${PADDING}Two.\n`,
@@ -828,5 +834,50 @@ describe('the edits that show other text (`replacement`)', () => {
     const shown = applied(doc, next).doc;
     expect(performance.now() - started).toBeLessThan(1_500);
     expect(shown.eq(next)).toBe(true);
+  });
+
+  it('changes each of the blocks a change reaches in a row inside, keeping what they hold', async () => {
+    const t = await transformer();
+    // Three paragraphs in a row, the middle one ending in a line break.
+    const { doc, next } = await reading('A\n\nB\n\nC\n', [1]);
+    const blocks: string[] = [];
+    applied(doc, next('A x\n\nB y\n\nC z\n')).doc.forEach((block) =>
+      blocks.push(block.textContent),
+    );
+    expect(blocks.join('|')).toBe('A x|B y\n|C z');
+    // A quote between two paragraphs, all changed, and a header-only table in it.
+    const page = t.parse('A\n\n> Q\n>\n> | H |\n> | - |\n\nC\n');
+    const read = t.parse('A x\n\n> Q y\n>\n> | H |\n> | - |\n\nC z\n');
+    const shown = applied(page, read).doc;
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    expect(shown.child(1).child(1)).toBe(page.child(1).child(1));
+  });
+
+  it('takes in a change to every other block of a long page, or around many the same, at once', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const paragraph = (text: string) => schema.node('paragraph', null, schema.text(text));
+    const page = (changed: boolean) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 8_000 }, (_, i) =>
+          paragraph(`Paragraph number ${i}${changed && i % 2 === 0 ? ' changed' : ''}.`),
+        ),
+      );
+    const [doc, next] = [page(false), page(true)];
+    let started = performance.now();
+    expect(applied(doc, next).doc.eq(next)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    // Empty headings, as many as a page can hold, between two changed paragraphs.
+    const headings = (ends: string) =>
+      schema.topNodeType.create(null, [
+        paragraph(`First${ends}`),
+        ...Array.from({ length: 130_000 }, () => schema.node('heading', { level: 1 })),
+        paragraph(`Last${ends}`),
+      ]);
+    const [many, more] = [headings(''), headings(' x')];
+    started = performance.now();
+    expect(applied(many, more).doc.eq(more)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_500);
   });
 });

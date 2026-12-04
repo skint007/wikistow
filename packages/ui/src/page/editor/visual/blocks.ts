@@ -1,4 +1,4 @@
-import type { Node, Slice } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -58,6 +58,7 @@ function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Sli
     const [mine, theirs] = [linkOf(kept), linkOf(read)];
     if (mine && theirs) ids.set(theirs.attrs['id'], mine.attrs['id']);
   }
+  if (ids.size === 0) return next.slice(b, bEnd);
   const tr = new Transform(next);
   next.nodesBetween(b, bEnd, (node, pos) => {
     const link = linkOf(node);
@@ -90,11 +91,12 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
 }
 
 // The edits, each of whole nodes or of a textblock's inline content, that
-// make `mine`'s content, from `at` in `doc`, `read`'s, from `from` in
-// `next`. Children the same at either end are left, and so are those the
-// same in both between them (`alikeIn`). Between those, a first or last
-// of the same kind as `read`'s there is changed inside, and those between
-// go in whole. Each fits as it is, so nothing is made that neither has.
+// make `mine`'s content, from `at`, `read`'s, from `from`: `doc` and `next`
+// are `mine` and `read` with their links' ids. Children the same at either
+// end are left, and so are those the same in both between them
+// (`alikeIn`). Between those, children of the same kind each side are
+// changed inside, from either end, and those left go in whole. Each fits
+// as it is, so nothing is made that neither has.
 function closed(
   [doc, mine, at]: readonly [Node, Node, number],
   [next, read, from]: readonly [Node, Node, number],
@@ -103,12 +105,8 @@ function closed(
   if (mine.isTextblock) {
     const range = differing(mine, read);
     if (!range) return;
-    const [[a, aEnd], [b, bEnd]] = range;
-    const [kept, put]: [Range, Range] = [
-      [at + a, at + aEnd],
-      [from + b, from + bEnd],
-    ];
-    edits.push({ from: kept[0], to: kept[1], slice: inPlace(doc, next, kept, put) });
+    const [[a, aEnd]] = range;
+    edits.push({ from: at + a, to: at + aEnd, slice: inPlace(doc, next, range[0], range[1]) });
     return;
   }
   let [first, endA, endB] = [0, mine.childCount, read.childCount];
@@ -124,7 +122,8 @@ function closed(
     return places;
   };
   const [inMine, inRead] = [starts(mine, at), starts(read, from)];
-  const ends: [number, number][] = [...alikeIn(mine, read, first, endA, endB), [endA, endB]];
+  const ends = alikeIn(mine, read, first, endA, endB);
+  ends.push([endA, endB]);
   let [i, j] = [first, first];
   for (const [stop, stopB] of ends) {
     between([doc, mine, inMine], [next, read, inRead], [i, stop], [j, stopB], edits);
@@ -146,27 +145,30 @@ function between(
     !mine.child(k).isLeaf && mine.child(k).sameMarkup(read.child(l));
   const inside = (k: number, l: number, into: Edit[]) =>
     closed(
-      [doc, mine.child(k), place(inMine, k) + 1],
-      [next, read.child(l), place(inRead, l) + 1],
+      [doc.child(k), mine.child(k), place(inMine, k) + 1],
+      [next.child(l), read.child(l), place(inRead, l) + 1],
       into,
     );
-  if (i < endA && j < endB && alike(i, j)) {
-    inside(i, j, edits);
-    [i, j] = [i + 1, j + 1];
+  // From either end in turn, so one put in between goes in whole.
+  const last: Edit[][] = [];
+  for (let moved = true; moved;) {
+    moved = false;
+    if (i < endA && j < endB && alike(i, j)) {
+      inside(i, j, edits);
+      [i, j, moved] = [i + 1, j + 1, true];
+    }
+    if (i < endA && j < endB && alike(endA - 1, endB - 1)) {
+      [endA, endB, moved] = [endA - 1, endB - 1, true];
+      const part: Edit[] = [];
+      inside(endA, endB, part);
+      last.push(part);
+    }
   }
-  const last: Edit[] = [];
-  if (endA > i && endB > j && alike(endA - 1, endB - 1)) {
-    [endA, endB] = [endA - 1, endB - 1];
-    inside(endA, endB, last);
+  if (i < endA || j < endB) {
+    const whole = new Slice(Fragment.fromArray(next.content.content.slice(j, endB)), 0, 0);
+    edits.push({ from: place(inMine, i), to: place(inMine, endA), slice: whole });
   }
-  const [a, aEnd, b, bEnd] = [
-    place(inMine, i),
-    place(inMine, endA),
-    place(inRead, j),
-    place(inRead, endB),
-  ];
-  if (a < aEnd || b < bEnd) edits.push({ from: a, to: aEnd, slice: next.slice(b, bEnd) });
-  edits.push(...last);
+  for (const part of last.toReversed()) for (const edit of part) edits.push(edit);
 }
 
 /**
@@ -263,11 +265,22 @@ function alikeIn(
   };
   const a = Array.from({ length: n }, (_, i) => id(mine.child(first + i)));
   const b = Array.from({ length: m }, (_, j) => id(read.child(first + j)));
-  const text = (i: number) => mine.child(first + i).isTextblock;
-  let texts = 0;
-  for (let i = 0; i < n; i++) if (text(i)) texts += mine.child(first + i).nodeSize;
-  const weight = (i: number) => mine.child(first + i).nodeSize + (text(i) ? 0 : texts);
-  const pairs = n * m > PAIRS_MAX ? inOrder(a, b, (i) => !text(i)) : heaviest(a, b, weight);
+  // Tables each holds, which put in again would be mended.
+  const tablesIn = (node: Node) => {
+    let count = 0;
+    if (!node.isTextblock)
+      node.descendants((child) => {
+        if (child.type.spec['tableRole'] === 'table') count++;
+        return !child.isTextblock;
+      });
+    return node.type.spec['tableRole'] === 'table' ? count + 1 : count;
+  };
+  const tables = Array.from({ length: n }, (_, i) => tablesIn(mine.child(first + i)));
+  let size = 0;
+  for (let i = 0; i < n; i++) size += mine.child(first + i).nodeSize;
+  const weight = (i: number) => mine.child(first + i).nodeSize + (tables[i] ?? 0) * size;
+  const pairs =
+    n * m > PAIRS_MAX ? inOrder(a, b, (i) => (tables[i] ?? 0) > 0) : heaviest(a, b, weight);
   return pairs.map(([i, j]) => [first + i, first + j]);
 }
 
@@ -337,8 +350,9 @@ function inOrder(
   const heavyPairs = pass(0, a.length, 0, b.length, heavy);
   const pairs: [number, number][] = [];
   let [i, j] = [0, 0];
-  for (const [k, l] of [...heavyPairs, [a.length, b.length] as [number, number]]) {
-    pairs.push(...pass(i, k, j, l, (x) => !heavy(x)));
+  heavyPairs.push([a.length, b.length]);
+  for (const [k, l] of heavyPairs) {
+    for (const pair of pass(i, k, j, l, (x) => !heavy(x))) pairs.push(pair);
     if (k < a.length) pairs.push([k, l]);
     [i, j] = [k + 1, l + 1];
   }
