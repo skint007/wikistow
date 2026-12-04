@@ -10,6 +10,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - CI publishes the server image again on pushes to `main` and on release tags. It had skipped since burn-in parts (#861) whenever no web e2e specs changed, so 0.37.0-beta.1 and 0.37.0 have no image. (#914)
 
+#### Development
+
+- What's new's release finder test types a version that no other release's highlights name, so a changelog entry that mentions an older version doesn't break it. (#PR)
+
 ## 0.37.0 - 2026-12-04
 
 ### Highlights

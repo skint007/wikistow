@@ -15,8 +15,17 @@ import '../src/styles/app.css';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const { releases } = parseChangelog(changelog);
-// An older release than the newest, as a pill used to be.
-const older = releases.find((release) => !release.prerelease && release !== releases[0])!;
+// An older release than the newest, as a pill used to be; one no other
+// release's highlights name, so typing its version lists it first.
+const older = releases.find(
+  (release) =>
+    !release.prerelease &&
+    release !== releases[0] &&
+    !releases.some(
+      (other) =>
+        other !== release && matchingHighlights(other, searchWords(release.version)).length > 0,
+    ),
+)!;
 vi.stubGlobal('__APP_VERSION__', older.version);
 const { Route } = await import('../src/routes/_app/whats-new.tsx');
 const WhatsNew = Route.options.component as ComponentType;
