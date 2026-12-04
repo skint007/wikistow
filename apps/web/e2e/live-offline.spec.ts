@@ -45,7 +45,10 @@ test('typing offline in a live session goes in when the app is back, short break
   await test.step('a short break: the same join resumes, sending what was typed', async () => {
     await editor.context().setOffline(true);
     await typeAt(editor, 'end', ' Peas in June.');
-    await editor.waitForTimeout(4_000);
+    // The app noticed the break, so the join resumes rather than never stopping.
+    await expect(editor.getByRole('status').filter({ hasText: 'Offline' })).toBeVisible({
+      timeout: 30_000,
+    });
     await editor.context().setOffline(false);
     await expectSource(owner, 'Beans in May. Peas in June.');
     await expect(saveStatus(editor)).toHaveText('All changes saved', { timeout: 30_000 });
@@ -62,7 +65,10 @@ test('typing offline in a live session goes in when the app is back, short break
     await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeHidden({
       timeout: 60_000,
     });
-    await editor.waitForTimeout(5_000);
+    // And the editor's own app has left too, as it says.
+    await expect(editor.getByRole('note').filter({ hasText: 'Live editing stopped' })).toBeVisible({
+      timeout: 60_000,
+    });
     await editor.context().setOffline(false);
     const all = 'Garden notes.\n\nBeans in May. Peas in June.\n\nWater daily.';
     await expectSource(owner, all, { timeout: 60_000 });

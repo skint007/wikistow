@@ -99,9 +99,13 @@ test('typing a session ended with unsaved is caught up by the next editor', asyn
     // From here no draft save gets through, as when the tab closes mid-save.
     await editor.route('**/api/pages/*/drafts', (route) => route.abort());
     const sent = editor.waitForResponse((r) => /\/api\/live\/[^/]+\/messages/.test(r.url()));
+    // The session's save of it, which goes nowhere.
+    const lost = editor.waitForEvent('requestfailed', (r) =>
+      /\/api\/pages\/[^/]+\/drafts$/.test(r.url()),
+    );
     await typeAtEndOfSource(editor, ' Peas in June.');
     await sent;
-    await editor.waitForTimeout(1_500);
+    await lost;
     await editor.close();
   });
 
