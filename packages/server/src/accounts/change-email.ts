@@ -19,17 +19,13 @@ export async function createEmailChangeToken(
   accountId: string,
   email: string,
 ): Promise<string> {
-  await db
-    .delete(verifications)
-    .where(
-      and(
-        like(verifications.identifier, 'email-change:%'),
-        like(verifications.value, `${accountId} %`),
-      ),
-    );
-  return mintLink(db, 'email-change', `${accountId} ${normalizeEmail(email)}`, {
-    hours: EMAIL_CHANGE_LINK_TTL_HOURS,
-  });
+  return mintLink(
+    db,
+    'email-change',
+    `${accountId} ${normalizeEmail(email)}`,
+    { hours: EMAIL_CHANGE_LINK_TTL_HOURS },
+    { alsoEnd: like(verifications.value, `${accountId} %`) },
+  );
 }
 
 /**

@@ -4,7 +4,7 @@
 // a value and an expiry. Minting one prunes that kind's expired links, and
 // taking one deletes it, so it works once. Invitations use the same token
 // and hash (`newToken`), in their own table.
-import { and, eq, like, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '../db/client.ts';
 import { desktopHandoffs, verifications } from '../db/schema/index.ts';
@@ -52,16 +52,21 @@ const until = (ttl: LinkTtl) =>
 // be used as another.
 const identifier = (kind: Kind, tokenHash: string) => `${kind}:${tokenHash}`;
 
-/** Store a new link of `kind` holding `value`, and answer its token. */
-export async function mintLink<K extends Kind>(
+/** A kind, and a value of that kind: so a value can't be stored under another kind. */
+type Minted = { [K in Kind]: [kind: K, value: Values[K]] }[Kind];
+
+/**
+ * Store a new link of `kind` holding `value`, and answer its token. Pruning
+ * the kind's expired links, it also ends those `alsoEnd` matches, a mailed
+ * kind's only (its rows in `verifications`), in the same statement.
+ */
+export async function mintLink(
   tx: Database,
-  kind: K,
-  value: Values[K],
-  ttl: LinkTtl,
+  ...[kind, value, ttl, { alsoEnd } = {}]: [...Minted, ttl: LinkTtl, options?: { alsoEnd?: SQL }]
 ): Promise<string> {
   const expiresAt = until(ttl);
   if (kind === 'desktop-handoff') {
-    const { challenge, userId, sessionId } = value as Values['desktop-handoff'];
+    const { challenge, userId, sessionId } = value;
     const { token, tokenHash } = newToken('base64url');
     await tx.delete(desktopHandoffs).where(lte(desktopHandoffs.expiresAt, sql`now()`));
     await tx
@@ -70,21 +75,23 @@ export async function mintLink<K extends Kind>(
     return token;
   }
   const { token, tokenHash } = newToken();
+  const expired = lte(verifications.expiresAt, sql`now()`);
   await tx
     .delete(verifications)
     .where(
-      and(like(verifications.identifier, `${kind}:%`), lte(verifications.expiresAt, sql`now()`)),
+      and(like(verifications.identifier, `${kind}:%`), alsoEnd ? or(expired, alsoEnd) : expired),
     );
   await tx
     .insert(verifications)
-    .values({ identifier: identifier(kind, tokenHash), value: value as string, expiresAt });
+    .values({ identifier: identifier(kind, tokenHash), value, expiresAt });
   return token;
 }
 
 /**
- * Take the link of `kind` that `token` names: deleted, so it works once,
- * even when it has expired. Its value, or null if there is no such link or
- * it expired. Inside a transaction that rolls back, the link stays.
+ * Take the link of `kind` that `token` names: deleted, so it works once.
+ * Its value, or null if there is no such link or it expired. A desktop code
+ * is used up even when it has expired; a mailed link that has expired is left
+ * for pruning, and so is one taken inside a transaction that rolls back.
  */
 export async function takeLink<K extends Kind>(
   tx: Database,
@@ -108,10 +115,12 @@ export async function takeLink<K extends Kind>(
   }
   const [row] = await tx
     .delete(verifications)
-    .where(eq(verifications.identifier, identifier(kind, hashToken(token))))
-    .returning({
-      value: verifications.value,
-      live: sql<boolean>`${verifications.expiresAt} > now()`,
-    });
-  return row?.live ? (row.value as Taken[K]) : null;
+    .where(
+      and(
+        eq(verifications.identifier, identifier(kind, hashToken(token))),
+        gt(verifications.expiresAt, sql`now()`),
+      ),
+    )
+    .returning({ value: verifications.value });
+  return row ? (row.value as Taken[K]) : null;
 }

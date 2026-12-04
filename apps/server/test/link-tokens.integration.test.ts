@@ -52,9 +52,13 @@ async function sessionOf(userId: string): Promise<string> {
   return session.id;
 }
 
+/** A link's stored value, and how many hours it lasts from now. */
 const verification = (identifier: string) =>
   t.db
-    .select({ value: schema.verifications.value })
+    .select({
+      value: schema.verifications.value,
+      hours: sql<number>`round(extract(epoch from ${schema.verifications.expiresAt} - now()) / 3600)::int`,
+    })
     .from(schema.verifications)
     .where(eq(schema.verifications.identifier, identifier));
 
@@ -78,7 +82,9 @@ describe('account setup links', () => {
     const accountId = await unfinishedAccount();
     const token = await createSetupToken(t.db, accountId);
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(await verification(`account-setup:${hex(token)}`)).toEqual([{ value: accountId }]);
+    expect(await verification(`account-setup:${hex(token)}`)).toEqual([
+      { value: accountId, hours: 24 },
+    ]);
   });
 
   it('refuses an expired link', async () => {
@@ -121,7 +127,7 @@ describe('email change links', () => {
     const second = await createEmailChangeToken(t.db, person.id, ' second@example.test');
     expect(await verification(`email-change:${hex(first)}`)).toEqual([]);
     expect(await verification(`email-change:${hex(second)}`)).toEqual([
-      { value: `${person.id} second@example.test` },
+      { value: `${person.id} second@example.test`, hours: 24 },
     ]);
   });
 });
