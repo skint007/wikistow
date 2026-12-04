@@ -66,10 +66,12 @@ const readTree = (tree: Root) => () => tree;
 const components: Components = {
   // Nothing in a comment loads: an image shows as its words.
   img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
-  a: ({ href, title, children, node: _node, ...rest }) => {
+  a: ({ href, title, children, node, ...rest }) => {
     if (!href) return <span>{children}</span>;
     // A footnote and its way back, in this text: scroll there, keeping the IDs they go between.
-    if (href.startsWith('#')) {
+    const footnote =
+      node && ('dataFootnoteRef' in node.properties || 'dataFootnoteBackref' in node.properties);
+    if (footnote && href.startsWith('#')) {
       return (
         <a
           id={rest.id}

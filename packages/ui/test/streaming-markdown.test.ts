@@ -99,6 +99,12 @@ it('closes marks before a heading’s underline and a cell’s closing pipe', ()
   );
 });
 
+it('reads marks beside punctuation as CommonMark does', () => {
+  expect(streamingMarkdown('*Note (**important')).toBe('*Note (**important***');
+  expect(streamingMarkdown('**Note:** see (*this')).toBe('**Note:** see (*this*');
+  expect(streamingMarkdown('a**"b')).toBe('a**"b');
+});
+
 it('lets the closer replace the start of one already arriving', () => {
   expect(streamingMarkdown('Example: ``with a`')).toBe('Example: ``with a``');
   expect(streamingMarkdown('~~gone~')).toBe('~~gone~~');

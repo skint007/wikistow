@@ -248,6 +248,11 @@ it('takes each reply’s footnote to its own note and back, in the panel', async
     if (!back) throw new Error('no way back');
     click(back);
     expect(scrolled.at(-1)).toBe(ref);
+    // Any other `#` link goes where it says, as a comment's always has (a search, say).
+    await say('idle', [reply('[Find soup](#search=soup)')]);
+    const search = replies(host)[0]?.querySelector('a');
+    expect(search?.getAttribute('href')).toBe('#search=soup');
+    expect(search?.getAttribute('target')).toBe('_blank');
   } finally {
     spy.mockRestore();
   }

@@ -63,6 +63,7 @@ function opaque(block: Nodes, from: number): [number, number][] {
 }
 
 const space = (char: string | undefined) => char !== undefined && /\s/.test(char);
+const punctuation = (char: string | undefined) => char !== undefined && /[\p{P}\p{S}]/u.test(char);
 
 /**
  * The block's text with its open marks closed, innermost first, or its
@@ -124,9 +125,14 @@ function closeInline(source: string, skip: readonly [number, number][]): string 
     // `*`, `**` and `***` runs, and `~~` (a lone `~` is too often "about" to close).
     if (char === '*' || (char === '~' && run === 2)) {
       const marks = char === '~' ? ['~~'] : ['*', '**'];
-      // Closes only after a word, opens only before one (or at the end, where its word is yet to come).
-      const canClose = i > 0 && !space(source[i - 1]);
-      const canOpen = !space(source[i + run]);
+      // CommonMark's flanking rules, where the end of the text may be followed by a word.
+      const before = source[i - 1];
+      const after = source[i + run];
+      const edge = (c: string | undefined) => c === undefined || space(c) || punctuation(c);
+      const canClose =
+        before !== undefined && !space(before) && (!punctuation(before) || edge(after));
+      const canOpen =
+        after === undefined || (!space(after) && (!punctuation(after) || edge(before)));
       let left = run;
       while (canClose && left > 0) {
         const index = open.findLastIndex((item) => marks.includes(item.mark));
