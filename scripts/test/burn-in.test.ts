@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vite-plus/test';
+import { LIVE } from '../../apps/web/e2e/projects.ts';
 import { filter, parts, SPECS_PER_PART } from '../burn-in.ts';
 
 const E2E = fileURLToPath(new URL('../../apps/web/e2e', import.meta.url));
@@ -69,7 +70,7 @@ describe('parts', () => {
       expect(names.length).toBeLessThanOrEqual(SPECS_PER_PART);
       const live = part.part.startsWith('live-');
       expect(part.args.endsWith(live ? ' --project live' : ' --project chromium')).toBe(true);
-      for (const name of names) expect(name.startsWith('live-')).toBe(live);
+      for (const name of names) expect(LIVE.test(name)).toBe(live);
     }
     expect(found.flatMap((part) => named(part.args)).sort()).toEqual(all.sort());
   });
