@@ -1,10 +1,11 @@
 import { pluginRoutes } from '@wikistow/contracts';
 import { checkPlugin, fileType, PluginFolderError } from '@wikistow/plugin-sdk/files';
 import { PluginFile } from '@wikistow/plugin-sdk/manifest';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { moveIntoPlace } from '../kept-file.ts';
 import { readPluginFolder } from '../plugins/folder.ts';
 import type { PluginAddress, PluginFile as ServedFile } from '../plugins/plugins.ts';
 
@@ -105,7 +106,7 @@ export function desktopWorkshop(data: string) {
           throw new WorkshopError('The preview’s copy doesn’t match the version built.');
         }
         await rm(join(root, hash), { recursive: true, force: true });
-        await rename(temporary, join(root, hash));
+        await moveIntoPlace(temporary, join(root, hash));
       } finally {
         await rm(temporary, { recursive: true, force: true });
       }

@@ -76,8 +76,9 @@ export function useCommentsColumn(): boolean {
 
 /**
  * The page's comments while the panel is open (ADR 0014, decision 13): a
- * 380px card beside the page on windows 1200px and wider, otherwise a
- * sheet from the right, the whole width on phones.
+ * card beside the page on windows 1200px and wider, in the column it
+ * shares with the Assistant, 380px until dragged (`ColumnSplitter`),
+ * otherwise a sheet from the right, the whole width on phones.
  */
 export function CommentsColumn() {
   const { open, page } = useCommentsStore();
