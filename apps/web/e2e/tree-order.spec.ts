@@ -1,7 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
-import { expect, test } from './fixtures';
-import { folderMenu, newFolder, newSpace, openFolder } from './sharing';
+import { expect, shot, test } from './fixtures';
+import { folderMenu, newFolder, newPageIn, newSpace, openFolder } from './sharing';
 import { memberWithVault } from './vault';
 
 // A folder's own order (#400): reordering by drag, with a line between rows
@@ -14,20 +13,6 @@ const rowNames = async (page: Page) =>
   (await page.getByRole('treeitem').allInnerTexts()).map(
     (text) => text.split('\n')[0]?.trim() ?? '',
   );
-
-/** With E2E_SHOTS set, a screenshot for the pull request, in docs/screenshots/400. */
-async function shot(page: Page, name: string) {
-  if (!process.env['E2E_SHOTS']) return;
-  const path = fileURLToPath(new URL(`../../../docs/screenshots/400/${name}.png`, import.meta.url));
-  await page.screenshot({ path });
-}
-
-async function newPageIn(page: Page, folder: string, title: string) {
-  await folderMenu(page, folder, 'New page here');
-  await page.getByRole('dialog').getByLabel('Title').fill(title);
-  await page.getByRole('button', { name: 'Create page' }).click();
-  await expect(page.locator('#page-title')).toHaveValue(title);
-}
 
 /**
  * Drag `from` with the mouse onto the top or bottom edge of `to`, or its

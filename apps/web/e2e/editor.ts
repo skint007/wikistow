@@ -38,6 +38,17 @@ export async function typeAtEnd(page: Page, text: string) {
   await page.keyboard.type(text);
 }
 
+/**
+ * Type `text` at the end of the source editor, as keys, a little apart, as
+ * a person does: the live specs read each key's change as it comes.
+ */
+export async function typeAtEndOfSource(page: Page, text: string) {
+  const source = page.locator('#page-source');
+  await source.focus();
+  await source.press('ControlOrMeta+End');
+  await page.keyboard.type(text, { delay: 15 });
+}
+
 /** Reload; the tab keeps its unlock, so the same page opens again. */
 export async function reloadPage(page: Page) {
   await page.reload();

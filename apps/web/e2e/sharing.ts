@@ -18,6 +18,14 @@ export async function newFolder(page: Page, name: string) {
   await expect(page.getByRole('treeitem', { name: new RegExp(name) })).toBeVisible();
 }
 
+/** Make a page in `folder` from its menu; ends on its new draft, empty. */
+export async function newPageIn(page: Page, folder: string, title: string) {
+  await folderMenu(page, folder, 'New page here');
+  await page.getByRole('dialog').getByLabel('Title').fill(title);
+  await page.getByRole('button', { name: 'Create page' }).click();
+  await expect(page.locator('#page-title')).toHaveValue(title);
+}
+
 /** Make a page in `folder` with `published` as its first publication; ends on the publication. */
 export async function publishedPageIn(
   page: Page,
@@ -25,10 +33,7 @@ export async function publishedPageIn(
   title: string,
   published: string,
 ) {
-  await folderMenu(page, folder, 'New page here');
-  await page.getByRole('dialog').getByLabel('Title').fill(title);
-  await page.getByRole('button', { name: 'Create page' }).click();
-  await expect(page.locator('#page-title')).toHaveValue(title);
+  await newPageIn(page, folder, title);
   await page.locator('#page-source').fill(published);
   await waitForSave(page);
   await page.getByRole('button', { name: 'Publish', exact: true }).click();

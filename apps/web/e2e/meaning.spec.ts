@@ -1,18 +1,8 @@
 import { CSP } from '@wikistow/contracts';
 import type { Page } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
-import { expect, pick, test } from './fixtures';
+import { expect, pick, shot, test } from './fixtures';
 import { fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
 import { embedIn, embedWorker, PASSAGES, QUERY, type Run } from './meaning';
-
-/** With E2E_SHOTS set, a screenshot for the pull request, in docs/screenshots/324. */
-async function shot(page: Page, name: string) {
-  if (!process.env['E2E_SHOTS']) return;
-  // The theme's colours settle before the picture is taken.
-  await page.waitForTimeout(300);
-  const path = fileURLToPath(new URL(`../../../docs/screenshots/324/${name}.png`, import.meta.url));
-  await page.screenshot({ path });
-}
 
 /** Each run's times, beside the test's result (`--reporter=json`), for ADR 0016's measurements. */
 function note(name: string, run: Run) {

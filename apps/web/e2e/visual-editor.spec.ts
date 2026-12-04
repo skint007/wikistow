@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, shot, test } from './fixtures';
 import {
   expectSource,
   fillSource,
@@ -152,12 +152,6 @@ test('split mode edits the source and the visual editor side by side, as one dra
     await expect(saveStatus(page)).toHaveText('All changes saved');
   });
 });
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
-};
 
 test('tables are made and reshaped in the visual editor, by pointer and by keys', async ({
   page,

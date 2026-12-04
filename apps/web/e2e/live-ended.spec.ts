@@ -4,6 +4,7 @@
 // before its typing was saved and then access to the page changed, the
 // next editor's app catches up from the ended session and saves it.
 import type { Page } from '@playwright/test';
+import { typeAtEndOfSource } from './editor';
 import { expect, test } from './fixtures';
 import {
   addPerson,
@@ -16,13 +17,6 @@ import {
   shareFolder,
 } from './sharing';
 import { expectSource, memberWithVault, saveStatus } from './vault';
-
-async function typeAtEnd(page: Page, text: string) {
-  const source = page.locator('#page-source');
-  await source.focus();
-  await source.press('ControlOrMeta+End');
-  await page.keyboard.type(text, { delay: 15 });
-}
 
 /** The page's live sessions as the server serves them to `page`'s person. */
 async function liveOf(page: Page) {
@@ -63,7 +57,7 @@ test('publishing while others edit says so, and publishes the page as it was at 
   });
 
   await test.step('Publish says who else is editing, and publishes what both see', async () => {
-    await typeAtEnd(editor, ' Peas in June.');
+    await typeAtEndOfSource(editor, ' Peas in June.');
     await expectSource(owner, 'Beans in May. Peas in June.');
     const publish = owner.getByRole('button', { name: 'Publish', exact: true });
     await expect(publish).toHaveAttribute('title', `${editorName} is editing too`);
@@ -71,7 +65,7 @@ test('publishing while others edit says so, and publishes the page as it was at 
     await expect(owner.getByText('Beans in May. Peas in June.')).toBeVisible({ timeout: 30_000 });
     await expect(owner.getByRole('alert')).toHaveCount(0);
     // The editor goes on in the session, and saves as before.
-    await typeAtEnd(editor, ' Leeks in July.');
+    await typeAtEndOfSource(editor, ' Leeks in July.');
     await expect(saveStatus(editor)).toHaveText('All changes saved', { timeout: 30_000 });
   });
 });
@@ -105,7 +99,7 @@ test('typing a session ended with unsaved is caught up by the next editor', asyn
     // From here no draft save gets through, as when the tab closes mid-save.
     await editor.route('**/api/pages/*/drafts', (route) => route.abort());
     const sent = editor.waitForResponse((r) => /\/api\/live\/[^/]+\/messages/.test(r.url()));
-    await typeAtEnd(editor, ' Peas in June.');
+    await typeAtEndOfSource(editor, ' Peas in June.');
     await sent;
     await editor.waitForTimeout(1_500);
     await editor.close();

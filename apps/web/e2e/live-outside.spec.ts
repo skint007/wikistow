@@ -4,7 +4,7 @@
 // overlaps what the person is typing, the person's text stays and the page
 // offers Review. Runs in the `live` project, over HTTP/2.
 import type { Page } from '@playwright/test';
-import { expect, pick, test } from './fixtures';
+import { expect, pick, shot, test } from './fixtures';
 import { buildCli, cleanUpCli, cliInstall } from './cli';
 import { addAgent } from './enroll';
 import { newFolder, openFolder, publishedPageIn } from './sharing';
@@ -33,12 +33,6 @@ async function agentSaves(cli: Cli, pageId: string, markdown: string) {
     expect(drafted.code, drafted.stderr).toBe(3);
   }
   throw new Error('the agent never landed its save');
-}
-
-/** With `PR_SHOTS` set to a directory, a picture of the page there, for a pull request. */
-async function shot(page: Page, name: string) {
-  const dir = process.env['PR_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
 }
 
 async function caretAtEndOfFirstLine(page: Page) {

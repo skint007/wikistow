@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
-import { expect, pick, test } from './fixtures';
+import { expect, pick, shot, test } from './fixtures';
 import { ownCopy } from './plugins';
 import { expectSource, fillSource, memberWithVault, newPage, waitForSave } from './vault';
 
@@ -9,13 +9,6 @@ const BUILD = fileURLToPath(new URL('../../../packages/plugin-sdk/src/build.ts',
 const NOTE_REFACTOR = fileURLToPath(
   new URL('../../../examples/plugins/note-refactor', import.meta.url),
 );
-
-/** With E2E_SHOTS set, a screenshot for the pull request, in docs/screenshots/404. */
-async function shot(page: Page, name: string) {
-  if (!process.env['E2E_SHOTS']) return;
-  const path = fileURLToPath(new URL(`../../../docs/screenshots/404/${name}.png`, import.meta.url));
-  await page.screenshot({ path });
-}
 
 /** Select `text` in the page's source editor, through CodeMirror's view, as `sourceOf` reads it. */
 async function selectInSource(page: Page, text: string) {

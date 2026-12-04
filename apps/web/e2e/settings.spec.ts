@@ -3,14 +3,8 @@
 // landing where they did. On a phone the list is a screen of its own.
 import type { Page } from '@playwright/test';
 import { secretFromUri, totp } from '@wikistow/server-app/testing/totp';
-import { expect, PASSWORD, test } from './fixtures';
+import { expect, PASSWORD, shot, test } from './fixtures';
 import { memberWithVault } from './vault';
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
-};
 
 /** Every section a browser on a computer shows, with its rows, in order. */
 const SECTIONS = [

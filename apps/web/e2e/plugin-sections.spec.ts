@@ -3,30 +3,19 @@
 // server uploaded, each in a row that opens the plugin dialog, and the
 // folder, workshop and safe mode actions that were that page's header.
 import type { Page } from '@playwright/test';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, pick, test } from './fixtures';
-import { ownPlugin } from './plugins';
+import { expect, pick, shot, test } from './fixtures';
+import {
+  libraryRow,
+  ownPlugin,
+  pageFits,
+  pluginFolder,
+  uploadPlugin,
+  writePlugin,
+} from './plugins';
 import { memberWithVault } from './vault';
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
-};
-
-/** Write a plugin folder by hand: a manifest, and a ui file if it has app code. */
-function write(dist: string, manifest: Record<string, unknown>, ui?: string) {
-  writeFileSync(
-    join(dist, 'wikistow-plugin.json'),
-    JSON.stringify({ api: 1, ...manifest, ...(ui && { ui: 'ui.js' }) }),
-  );
-  if (ui) writeFileSync(join(dist, 'ui.js'), ui);
-  return dist;
-}
-const folder = (manifest: Record<string, unknown>, ui?: string) =>
-  write(mkdtempSync(join(tmpdir(), 'sections-')), manifest, ui);
 
 const DUSK = { id: 'dusk-795', name: 'Dusk', description: 'A plum dusk theme with serif type.' };
 const GLOSSARY = {
@@ -38,21 +27,6 @@ const UI = `export default { activate() {} };`;
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Settings' });
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
-/** A plugin's row under This server. */
-const row = (page: Page, name: string) =>
-  page.getByRole('list', { name: 'Plugins on this server' }).getByRole('listitem', { name });
-/** Whether the page fits its window, with nothing to scroll sideways to. */
-const fits = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-
-/** Upload a plugin folder under This server, which installs it for the uploader. */
-async function upload(page: Page, dist: string, said: string) {
-  await sidebar(page).getByRole('link', { name: 'This server' }).click();
-  await page.getByLabel('Plugin folder').setInputFiles(dist);
-  await page.getByRole('dialog').getByRole('button', { name: 'Upload' }).click();
-  await expect(page.getByText(`Uploaded and installed ${said}.`)).toBeVisible({ timeout: 15_000 });
-}
-
 test('This server lists what people here uploaded, and a row opens the plugin dialog', async ({
   page,
   freshPage,
@@ -72,8 +46,10 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   );
 
   await test.step('an upload shows as the person’s own, installed, with Who sees it', async () => {
-    await upload(page, folder({ ...dusk, version: '1.0.0' }), `${dusk.name} 1.0.0`);
-    const mine = row(page, dusk.name);
+    await uploadPlugin(page, pluginFolder({ ...dusk, version: '1.0.0' }), `${dusk.name} 1.0.0`, {
+      via: 'link',
+    });
+    const mine = libraryRow(page, dusk.name);
     await expect(mine).toContainText('Theme');
     await expect(mine).toContainText('Installed');
     await expect(mine).toContainText(
@@ -91,14 +67,15 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   });
 
   await test.step('someone else’s upload has Install…, and installs from its row', async () => {
-    await upload(
+    await uploadPlugin(
       other,
-      folder({ ...glossary, version: '0.4.0', access: 'read' }, UI),
+      pluginFolder({ ...glossary, version: '0.4.0', access: 'read' }, UI),
       `${glossary.name} 0.4.0`,
+      { via: 'link' },
     );
     await sidebar(page).getByRole('link', { name: 'This server' }).click();
     await page.reload();
-    const theirs = row(page, glossary.name);
+    const theirs = libraryRow(page, glossary.name);
     await expect(theirs).toContainText(`Uploaded by ${otherName} · Updated today`);
     await expect(theirs.getByRole('button', { name: /^Who sees it/ })).toHaveCount(0);
     await shot(page, 'this-server-light');
@@ -113,7 +90,7 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   });
 
   await test.step('a row opens the dialog the Catalog uses, which says it is this server’s', async () => {
-    const opener = row(page, glossary.name).getByRole('button', {
+    const opener = libraryRow(page, glossary.name).getByRole('button', {
       name: glossary.name,
       exact: true,
     });
@@ -140,26 +117,33 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   });
 
   await test.step('Only me hides the person’s own plugin from the others, and Shared shows it again', async () => {
-    await expect(row(other, dusk.name)).toBeVisible();
-    await pick(row(page, dusk.name).getByRole('button', { name: /^Who sees it/ }), 'Only me');
+    await expect(libraryRow(other, dusk.name)).toBeVisible();
+    await pick(
+      libraryRow(page, dusk.name).getByRole('button', { name: /^Who sees it/ }),
+      'Only me',
+    );
     await expect(
-      row(page, dusk.name).getByRole('button', { name: 'Who sees it: Only me' }),
+      libraryRow(page, dusk.name).getByRole('button', { name: 'Who sees it: Only me' }),
     ).toBeVisible();
     await other.reload();
-    await expect(row(other, glossary.name)).toBeVisible();
-    await expect(row(other, dusk.name)).toHaveCount(0);
-    await pick(row(page, dusk.name).getByRole('button', { name: /^Who sees it/ }), 'Shared');
+    await expect(libraryRow(other, glossary.name)).toBeVisible();
+    await expect(libraryRow(other, dusk.name)).toHaveCount(0);
+    await pick(libraryRow(page, dusk.name).getByRole('button', { name: /^Who sees it/ }), 'Shared');
     await expect(
-      row(page, dusk.name).getByRole('button', { name: 'Who sees it: Shared' }),
+      libraryRow(page, dusk.name).getByRole('button', { name: 'Who sees it: Shared' }),
     ).toBeVisible();
     await other.reload();
-    await expect(row(other, dusk.name)).toBeVisible();
-    await expect(row(other, dusk.name).getByRole('button', { name: 'Install…' })).toBeVisible();
+    await expect(libraryRow(other, dusk.name)).toBeVisible();
+    await expect(
+      libraryRow(other, dusk.name).getByRole('button', { name: 'Install…' }),
+    ).toBeVisible();
   });
 
   await test.step('its owner removes one version, then the plugin, in the dialog', async () => {
-    await upload(page, folder({ ...dusk, version: '1.1.0' }), `${dusk.name} 1.1.0`);
-    await row(page, dusk.name).getByRole('button', { name: dusk.name, exact: true }).click();
+    await uploadPlugin(page, pluginFolder({ ...dusk, version: '1.1.0' }), `${dusk.name} 1.1.0`, {
+      via: 'link',
+    });
+    await libraryRow(page, dusk.name).getByRole('button', { name: dusk.name, exact: true }).click();
     const dialog = page.getByRole('dialog', { name: dusk.name, exact: true });
     await dialog.getByText('2 versions').click();
     const versions = dialog
@@ -191,8 +175,8 @@ test('This server lists what people here uploaded, and a row opens the plugin di
       }),
     );
     await page.reload();
-    await expect(row(page, glossary.name)).toBeVisible();
-    await expect(row(page, dusk.name)).toHaveCount(0);
+    await expect(libraryRow(page, glossary.name)).toBeVisible();
+    await expect(libraryRow(page, dusk.name)).toHaveCount(0);
     await sidebar(page).getByRole('link', { name: 'Catalog' }).click();
     const cards = page.getByRole('list', { name: 'Catalog plugins' }).getByRole('listitem');
     await expect(cards).toHaveCount(1);
@@ -201,25 +185,25 @@ test('This server lists what people here uploaded, and a row opens the plugin di
     await page.unroute('**/api/plugins/catalog');
     await sidebar(page).getByRole('link', { name: 'This server' }).click();
     await page.reload();
-    await expect(row(page, dusk.name)).toBeVisible();
+    await expect(libraryRow(page, dusk.name)).toBeVisible();
   });
 
   await test.step('the filter narrows the list, in a dark palette and on a phone it fits', async () => {
     // By who uploaded it. Its own rows only: other tests' plugins share the library.
     await page.getByRole('searchbox', { name: 'Filter this server' }).fill('mara');
-    await expect(row(page, glossary.name)).toBeVisible();
-    await expect(row(page, dusk.name)).toHaveCount(0);
+    await expect(libraryRow(page, glossary.name)).toBeVisible();
+    await expect(libraryRow(page, dusk.name)).toHaveCount(0);
     await page.getByRole('searchbox', { name: 'Filter this server' }).fill('');
-    await expect(row(page, dusk.name)).toBeVisible();
+    await expect(libraryRow(page, dusk.name)).toBeVisible();
     await sidebar(page).getByRole('link', { name: 'Appearance' }).click();
     await page.getByRole('button', { name: 'Midnight slate' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
     await sidebar(page).getByRole('link', { name: 'This server' }).click();
-    await expect(row(page, dusk.name)).toBeVisible();
+    await expect(libraryRow(page, dusk.name)).toBeVisible();
     await shot(page, 'this-server-dark');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(row(page, dusk.name)).toBeVisible();
-    expect(await fits(page)).toBe(true);
+    await expect(libraryRow(page, dusk.name)).toBeVisible();
+    expect(await pageFits(page)).toBe(true);
     await shot(page, 'this-server-phone');
     await page.setViewportSize({ width: 1280, height: 720 });
   });
@@ -231,7 +215,7 @@ test('This server lists what people here uploaded, and a row opens the plugin di
       [other, glossary.name],
     ] as const) {
       await owner.reload();
-      await row(owner, name).getByRole('button', { name, exact: true }).click();
+      await libraryRow(owner, name).getByRole('button', { name, exact: true }).click();
       await owner
         .getByRole('dialog', { name, exact: true })
         .getByRole('button', { name: 'Remove from library' })
@@ -240,7 +224,7 @@ test('This server lists what people here uploaded, and a row opens the plugin di
         .getByRole('dialog', { name: `Remove ${name} from the library?` })
         .getByRole('button', { name: 'Remove', exact: true })
         .click();
-      await expect(row(owner, name)).toHaveCount(0);
+      await expect(libraryRow(owner, name)).toHaveCount(0);
     }
   });
 });
@@ -261,7 +245,7 @@ test('Build and test loads a development folder, reloads it, and opens without p
   // In a folder named as its author would name it: the app shows the folder's name.
   const dist = join(mkdtempSync(join(tmpdir(), 'sections-')), 'standup-helper');
   mkdirSync(dist);
-  write(dist, { ...manifest, version: '0.1.0' }, UI);
+  writePlugin(dist, { ...manifest, version: '0.1.0' }, UI);
 
   await test.step('its rows say what each does, and nothing is loaded yet', async () => {
     await page.goto('/settings/build-and-test');
@@ -310,7 +294,7 @@ test('Build and test loads a development folder, reloads it, and opens without p
     await expect(row).toContainText('You choose standup-helper again at each Reload');
     await shot(page, 'build-and-test-light');
 
-    write(dist, { ...manifest, version: '0.2.0' }, UI);
+    writePlugin(dist, { ...manifest, version: '0.2.0' }, UI);
     await row.getByLabel('Standup helper’s folder').setInputFiles(dist);
     // Reloading asks nothing, and stays here. The row opens the plugin as installed.
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -325,7 +309,7 @@ test('Build and test loads a development folder, reloads it, and opens without p
 
   await test.step('a folder that now asks for more is approved again, without leaving the section', async () => {
     await sidebar(page).getByRole('link', { name: 'Build and test' }).click();
-    write(dist, { ...manifest, access: 'write', version: '0.3.0' }, UI);
+    writePlugin(dist, { ...manifest, access: 'write', version: '0.3.0' }, UI);
     await loaded.first().getByLabel('Standup helper’s folder').setInputFiles(dist);
     const approval = page.getByRole('dialog', { name: 'Update Standup helper 0.3.0?' });
     await expect(approval).toContainText('and now asks for reading and changing drafts');
@@ -344,7 +328,7 @@ test('Build and test loads a development folder, reloads it, and opens without p
     await shot(page, 'build-and-test-dark');
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(loaded).toHaveCount(1);
-    expect(await fits(page)).toBe(true);
+    expect(await pageFits(page)).toBe(true);
     await shot(page, 'build-and-test-phone');
     await page.setViewportSize({ width: 1280, height: 720 });
   });

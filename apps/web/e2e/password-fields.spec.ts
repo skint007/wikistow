@@ -1,15 +1,8 @@
 // Password and passphrase fields show what is typed on request (#819): one
 // field at a time, hidden again once the form is sent, and still a password
 // field to the browser.
-import type { Page } from '@playwright/test';
-import { expect, PASSWORD, signIn, test } from './fixtures';
+import { expect, PASSWORD, shot, signIn, test } from './fixtures';
 import { memberWithVault, PASSPHRASE } from './vault';
-
-// Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-const shot = async (page: Page, name: string) => {
-  const dir = process.env['E2E_SHOTS'];
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
-};
 
 test('the sign-in password shows on request, and Enter still signs in', async ({
   page,
