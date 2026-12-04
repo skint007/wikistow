@@ -472,6 +472,10 @@ it('lists a hundred and more catalog plugins, and none that people here uploaded
   expect(kind(container, 'All').getAttribute('aria-pressed')).toBe('true');
   // Recently updated first.
   expect(names(container).slice(0, 2)).toEqual(['Plugin 119', 'Plugin 106']);
+  // More than one column at a computer's width: the second card beside the first.
+  const [first, second] = cards(container).map((each) => each.getBoundingClientRect());
+  expect(second!.left).toBeGreaterThan(first!.left);
+  expect(second!.top).toBe(first!.top);
 
   await type(container, 'hollis');
   await expect.poll(() => count(container)).toBe('Showing 12 plugins');
@@ -648,7 +652,11 @@ it('describes a plugin in a dialog, with Kind and From behind info buttons', asy
   await act(async () => userEvent.keyboard('{Escape}'));
   await expect.poll(() => about(container)).toBeNull();
   expect(document.activeElement).toBe(opener);
-  const again = await open(container, 'Kanban boards');
+  // The card opens it by the keyboard too.
+  opener.focus();
+  await act(async () => userEvent.keyboard('{Enter}'));
+  await expect.poll(() => about(container)).not.toBeNull();
+  const again = about(container)!;
   await act(async () => userEvent.click(button(again, 'Close')));
   await expect.poll(() => about(container)).toBeNull();
   expect(document.activeElement).toBe(opener);

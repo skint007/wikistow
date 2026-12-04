@@ -194,6 +194,21 @@ describe('a task’s checkbox in the reader', () => {
     expect(mine?.hasAttribute('data-task')).toBe(false);
   });
 
+  it('ticks the one clicked of two tasks on a line that reads the same (#703)', async () => {
+    const calls = '## Mum\n\n- [ ] Call\n- [ ] Tidy\n\n## Bob\n\n- [ ] Call\n';
+    const { container, changes, queue } = await render(calls, { allowed: true });
+    const boxes = container.querySelectorAll<HTMLInputElement>('input[aria-label="Call"]');
+    expect(boxes).toHaveLength(2);
+    await act(async () => boxes[1]!.click());
+    expect(changes).toMatchObject([
+      { kind: 'task', offset: calls.lastIndexOf('- [ ] Call'), line: 'Call', checked: true },
+    ]);
+    expect(applyChanges(calls, queue).markdown).toBe(
+      '## Mum\n\n- [ ] Call\n- [ ] Tidy\n\n## Bob\n\n- [x] Call\n',
+    );
+    expect([boxes[0]!.checked, boxes[1]!.checked]).toEqual([false, true]);
+  });
+
   it('ticks in the text its tree was read from while a newer one waits to be read (#728)', async () => {
     const before = '- [ ] Call\n  Mum\n- [ ] Call\n  Bob\n';
     // Another tab swapped them: the task at the first one's offset is Bob's now.
