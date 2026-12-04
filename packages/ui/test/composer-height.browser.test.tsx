@@ -18,16 +18,31 @@ vaultStore.unlock(
 );
 
 let cleanup = () => {};
-beforeEach(() => localStorage.removeItem(KEY));
+beforeEach(() => {
+  localStorage.removeItem(KEY);
+  // The store's copy in this tab, as when another tab clears the storage.
+  window.dispatchEvent(new StorageEvent('storage', { key: null }));
+});
 afterEach(() => cleanup());
 
 let type: (text: string) => Promise<void> = async () => {};
+let resize: (size: { height?: number; width?: number }) => Promise<void> = async () => {};
 
-function Panel({ height }: { height: number }) {
+function Panel({ height: first }: { height: number }) {
   const [text, setText] = useState('');
   type = (next) => act(async () => setText(next));
+  // Straight on the element, as a window resize does, without rendering the box again.
+  resize = async (next) => {
+    const panel = document.querySelector<HTMLElement>('[data-testid="panel"]')!;
+    if (next.height) panel.style.height = `${next.height}px`;
+    if (next.width) panel.style.width = `${next.width}px`;
+    await frame();
+  };
   return (
-    <div style={{ height, width: 360, display: 'flex', flexDirection: 'column' }}>
+    <div
+      data-testid="panel"
+      style={{ height: first, width: 360, display: 'flex', flexDirection: 'column' }}
+    >
       <div data-testid="conversation" style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto' }}>
         <p style={{ height: 2000 }}>Earlier messages</p>
       </div>
@@ -46,6 +61,10 @@ function Panel({ height }: { height: number }) {
   );
 }
 
+// Resize observers report before the next frame.
+const frame = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
 async function show(height = 700) {
   const container = document.createElement('div');
   document.body.prepend(container);
@@ -62,28 +81,39 @@ const edge = () => document.querySelector<HTMLElement>('[role="separator"]')!;
 const tall = () => box().getBoundingClientRect().height;
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
 
-async function drag(by: number) {
+// A pointer's press, moves and release on the edge (events go to the edge, which holds the capture).
+function pointer(id = 1) {
   const handle = edge();
   const { x, y } = handle.getBoundingClientRect();
-  const at = (type: string, clientY: number) =>
+  const at = (type: string, by: number) =>
     act(async () => {
       handle.dispatchEvent(
         new PointerEvent(type, {
-          pointerId: 1,
-          pointerType: 'mouse',
-          button: 0,
+          pointerId: id,
+          pointerType: id === 1 ? 'mouse' : 'touch',
+          isPrimary: id === 1,
+          button: type === 'pointermove' ? -1 : 0,
           buttons: type === 'pointerup' ? 0 : 1,
           clientX: x + 4,
-          clientY,
+          clientY: y + 4 - by,
           bubbles: true,
           cancelable: true,
         }),
       );
     });
-  await at('pointerdown', y + 4);
-  await at('pointermove', y + 4 - by / 2);
-  await at('pointermove', y + 4 - by);
-  await at('pointerup', y + 4 - by);
+  return {
+    down: () => at('pointerdown', 0),
+    move: (by: number) => at('pointermove', by),
+    up: (by: number) => at('pointerup', by),
+  };
+}
+
+async function drag(by: number) {
+  const press = pointer();
+  await press.down();
+  await press.move(by / 2);
+  await press.move(by);
+  await press.up(by);
 }
 
 it('grows with its text up to 160px until the person picks a height', async () => {
@@ -145,4 +175,63 @@ it('changes height with the arrow keys on its edge', async () => {
   await key('Home');
   expect(tall()).toBe(least);
   expect(edge().getAttribute('aria-valuenow')).toBe(String(least));
+});
+
+it('makes a tap on its edge as tall as it goes, then two rows, rather than keep where it was', async () => {
+  await show(500);
+  const least = tall();
+  localStorage.setItem(KEY, '300');
+  cleanup();
+  await show(500);
+  const press = pointer();
+  await press.down();
+  await press.up(1);
+  const conversation = document.querySelector('[data-testid="conversation"]')!;
+  expect(conversation.clientHeight).toBeLessThan(130);
+  await press.down();
+  await press.up(0);
+  expect(tall()).toBe(least);
+});
+
+it('follows only the pointer that started the drag', async () => {
+  await show();
+  const least = tall();
+  const first = pointer(1);
+  await first.down();
+  await first.move(100);
+  const second = pointer(2);
+  await second.down();
+  await second.move(10);
+  await second.up(10);
+  expect(tall()).toBe(Math.round(least + 100));
+  await first.up(100);
+  expect(tall()).toBe(Math.round(least + 100));
+});
+
+it('keeps the conversation its room when the panel shrinks mid-drag, and saves what it shows', async () => {
+  await show(700);
+  const press = pointer();
+  await press.down();
+  await press.move(400);
+  await resize({ height: 300 });
+  const conversation = document.querySelector('[data-testid="conversation"]')!;
+  expect(conversation.clientHeight).toBeGreaterThanOrEqual(128);
+  await press.up(400);
+  expect(conversation.clientHeight).toBeGreaterThanOrEqual(128);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toBe(Math.round(tall()));
+});
+
+it('fits its text again when the panel narrows', async () => {
+  await show();
+  const least = tall();
+  // Just into a third row.
+  let words = '';
+  while (tall() === least) {
+    words += 'word ';
+    await type(words);
+  }
+  const wide = tall();
+  await resize({ width: 260 });
+  expect(tall()).toBeGreaterThan(wide);
+  expect(box().scrollHeight).toBeLessThanOrEqual(box().clientHeight);
 });

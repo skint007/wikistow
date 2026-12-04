@@ -1,6 +1,12 @@
 import type { AiMessage } from '@wikistow/client';
 import { Square } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,6 +44,12 @@ const FIRST_LIMIT = 160;
 const CONVERSATION_ROOM = 128;
 /** One arrow key's change to the height. */
 const STEP = 24;
+/** How far a press moves before it's a drag, not a tap. */
+const MOVED = 4;
+/** The tallest a box with no conversation above it may be. */
+const UNBOUNDED = 4000;
+
+type Drag = { pointer: number; from: number; start: number; height: number; moved?: boolean };
 
 /** The height the person gave the box, kept on the device for the account. */
 const useKeptLimit = deviceStore(
@@ -57,8 +69,9 @@ const BOX =
  * starts a new line.
  *
  * The box grows with its text up to a height the person picks by dragging
- * its top edge (or with the arrow keys there), kept on the device. A box
- * just made taller stays that tall until it's emptied, as by sending. It
+ * its top edge, kept on the device. A tap there (or Enter) makes it as tall
+ * as it goes, or two rows again; the arrow keys, Home and End step it. A
+ * height just chosen here stays until the box is emptied, as by sending. It
  * never grows into the last `CONVERSATION_ROOM` pixels of the conversation,
  * which is the element just before it.
  */
@@ -99,15 +112,17 @@ export function ChatComposer({
   const [fit, setFit] = useState<{ least: number; text: number } | null>(null);
   // The most the box may be for the conversation to keep its room; null when there's no conversation above.
   const [room, setRoom] = useState<number | null>(null);
-  const [drag, setDrag] = useState<{ from: number; start: number; height: number } | null>(null);
-  const [held, setHeld] = useState(false);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // The height just chosen here, which the box keeps until it's emptied.
+  const [held, setHeld] = useState<number | null>(null);
   const [shownText, setShownText] = useState(text);
   if (shownText !== text) {
     setShownText(text);
-    if (text === '' && held) setHeld(false);
+    if (text === '' && held !== null) setHeld(null);
   }
 
-  useLayoutEffect(() => {
+  // Read the copy after each render, and when the box's width or font changes its size.
+  const measureFit = () => {
     const copy = mirror.current;
     if (!copy) return;
     const style = getComputedStyle(copy);
@@ -115,33 +130,56 @@ export function ChatComposer({
     const least = copy.offsetHeight;
     const next = { least, text: Math.max(least, copy.scrollHeight + borders) };
     setFit((fit) => (fit?.least === next.least && fit.text === next.text ? fit : next));
-  });
+  };
+  useLayoutEffect(measureFit);
+  useLayoutEffect(() => {
+    if (!mirror.current) return;
+    const observer = new ResizeObserver(measureFit);
+    observer.observe(mirror.current);
+    return () => observer.disconnect();
+    // It reads only refs and a setter.
+  }, []);
 
   useLayoutEffect(() => {
     const field = box.current;
-    const above = field?.closest('form')?.previousElementSibling;
-    if (!field || !(above instanceof HTMLElement)) return;
-    // The box grows into the conversation, so their heights' sum stays as it is.
-    const measure = () =>
-      setRoom(Math.floor(field.offsetHeight + above.clientHeight - CONVERSATION_ROOM));
+    const form = field?.closest('form');
+    const above = form?.previousElementSibling;
+    const column = form?.parentElement;
+    if (!field || !form || !column || !(above instanceof HTMLElement)) return;
+    const measure = () => {
+      // The box grows into the conversation, so their heights' sum is what the
+      // two have, less whatever the column can't fit below its bottom.
+      const style = getComputedStyle(column);
+      const bottom =
+        column.getBoundingClientRect().bottom -
+        parseFloat(style.paddingBottom) -
+        parseFloat(style.borderBottomWidth);
+      const over = Math.max(0, form.getBoundingClientRect().bottom - bottom);
+      setRoom(Math.floor(field.offsetHeight + above.clientHeight - over - CONVERSATION_ROOM));
+    };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(above);
-    observer.observe(field);
+    for (const element of [above, field, column]) observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
   const least = fit?.least ?? 0;
-  // The tallest it can be made now, and the tallest it is let grow.
-  const tallest = Math.max(least, room ?? Infinity);
+  // The tallest it can be made now, and the tallest it is let grow with its text.
+  const tallest = Math.max(least, room ?? UNBOUNDED);
   const most = Math.min(limit, tallest);
   const within = (height: number) => Math.round(Math.max(least, Math.min(height, tallest)));
   const height = !fit
     ? undefined
-    : Math.round(drag?.height ?? (held ? most : Math.max(least, Math.min(fit.text, most))));
+    : within(drag?.height ?? Math.max(held ?? 0, Math.min(fit.text, most)));
   const choose = (next: number) => {
-    setLimit(() => within(next));
-    setHeld(true);
+    const chosen = within(next);
+    setLimit(() => chosen);
+    setHeld(chosen);
+  };
+  // A tap or Enter on the edge: as tall as it goes, or back to two rows from there.
+  const toggle = () => choose((box.current?.offsetHeight ?? 0) >= tallest - 1 ? least : tallest);
+  const ended = (event: ReactPointerEvent) => {
+    if (drag?.pointer === event.pointerId) setDrag(null);
   };
 
   return (
@@ -162,29 +200,37 @@ export function ChatComposer({
             role="separator"
             aria-orientation="horizontal"
             aria-label="Text box height"
-            aria-valuemin={least || undefined}
-            aria-valuemax={fit ? Math.max(least, room ?? limit) : undefined}
+            aria-valuemin={fit ? least : undefined}
+            aria-valuemax={fit ? Math.round(tallest) : undefined}
             aria-valuenow={height}
             tabIndex={0}
             onPointerDown={(event) => {
-              if (event.button !== 0 || !box.current) return;
+              if (event.button !== 0 || drag || !box.current) return;
               event.preventDefault();
               event.currentTarget.setPointerCapture(event.pointerId);
               const start = box.current.offsetHeight;
-              setDrag({ from: event.clientY, start, height: start });
+              setDrag({ pointer: event.pointerId, from: event.clientY, start, height: start });
             }}
             onPointerMove={(event) => {
-              if (!drag) return;
-              setDrag({ ...drag, height: within(drag.start + drag.from - event.clientY) });
+              if (drag?.pointer !== event.pointerId) return;
+              const moved = drag.moved || Math.abs(drag.from - event.clientY) >= MOVED;
+              setDrag({ ...drag, moved, height: drag.start + drag.from - event.clientY });
             }}
-            onPointerUp={() => {
-              if (!drag) return;
-              choose(drag.height);
+            onPointerUp={(event) => {
+              if (drag?.pointer !== event.pointerId) return;
+              if (drag.moved) choose(drag.height);
+              else toggle();
               setDrag(null);
             }}
-            onPointerCancel={() => setDrag(null)}
+            onPointerCancel={ended}
+            onLostPointerCapture={ended}
             onKeyDown={(event) => {
               const now = box.current?.offsetHeight ?? most;
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                toggle();
+                return;
+              }
               const next =
                 event.key === 'ArrowUp'
                   ? now + STEP
@@ -193,7 +239,7 @@ export function ChatComposer({
                     : event.key === 'Home'
                       ? least
                       : event.key === 'End'
-                        ? (room ?? limit)
+                        ? tallest
                         : null;
               if (next === null) return;
               event.preventDefault();
@@ -201,7 +247,7 @@ export function ChatComposer({
             }}
             className="group absolute inset-x-0 -top-2 z-10 grid h-4 cursor-ns-resize touch-none place-items-center rounded-full outline-ring focus-visible:outline-2"
           >
-            <span className="h-1 w-8 rounded-full bg-border group-hover:bg-muted-foreground group-active:bg-muted-foreground" />
+            <span className="h-1 w-8 rounded-full bg-muted-foreground group-hover:bg-foreground group-active:bg-foreground" />
           </div>
           {/* Its text in a box of the same width, unseen, for how tall the text is. */}
           <textarea
@@ -212,7 +258,10 @@ export function ChatComposer({
             value={text}
             placeholder={placeholder}
             rows={2}
-            className={cn(BOX, 'pointer-events-none invisible absolute inset-x-0 top-0 h-auto')}
+            className={cn(
+              BOX,
+              'pointer-events-none invisible absolute inset-x-0 top-0 h-auto overflow-hidden',
+            )}
           />
           {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}
           <Textarea
