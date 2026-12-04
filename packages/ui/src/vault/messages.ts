@@ -1,8 +1,6 @@
 import { errorMessage } from '../errors';
 import { KeptWrapperRefused } from './open';
-
-// As "3 November".
-const day = (date: Date) => date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+import { day } from '../lib/format';
 
 /** What to say when a vault step fails. Settings are never weakened to make it work. */
 export function vaultMessage(error: unknown): string {

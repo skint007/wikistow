@@ -2,12 +2,11 @@ import { CloudOff } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { cn } from '@/lib/utils';
 import { useConnection } from '../data/connection';
+import { dayTime, time } from '../lib/format';
 
 /** A time to say what's shown is as of: the time today, else the day and time. */
 export function asOf(at: Date, now = new Date()): string {
-  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (at.toDateString() === now.toDateString()) return time;
-  return `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${time}`;
+  return at.toDateString() === now.toDateString() ? time(at) : dayTime(at);
 }
 
 // How many app shells are up: the desktop's titlebar shows on every screen,

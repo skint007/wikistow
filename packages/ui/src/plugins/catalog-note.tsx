@@ -1,5 +1,6 @@
 import type { pluginRoutes } from '@wikistow/contracts';
 import { BodyLink } from '../page/body-link';
+import { listed } from '../lib/format';
 
 /** A library plugin from the public plugin catalog: its author, repository and signers. */
 export type FromCatalog = pluginRoutes.CatalogInfo['plugins'][number];
@@ -42,8 +43,8 @@ export function CatalogConflicts({ catalog }: { catalog: pluginRoutes.CatalogInf
   if (!catalog || catalog.conflicts.length === 0) return null;
   return (
     <p className="px-1.5 text-sm wrap-anywhere text-muted-foreground">
-      The public plugin catalog also lists {catalog.conflicts.join(', ')}. This server’s own plugin
-      of that ID was here first, so the catalog’s isn’t followed here.
+      The public plugin catalog also lists {listed(catalog.conflicts)}. This server’s own plugin of
+      that ID was here first, so the catalog’s isn’t followed here.
     </p>
   );
 }

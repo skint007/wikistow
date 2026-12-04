@@ -31,6 +31,7 @@ import { ReplyText, useSpacesLinks } from './reply-text';
 import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
+import { listedNodes } from '../lib/format';
 
 /**
  * The page chat (wikistow.md, AI assistant): a conversation with one of
@@ -195,12 +196,13 @@ function About({ state, provider }: { state: ChatState; provider: Provider }) {
       {state.scope.length > 0 && (
         <p>
           Works in{' '}
-          {state.scope.map((place, index) => (
-            <span key={`${place.spaceId}:${index}`}>
-              {index > 0 && ', '}
-              <Name>{place.name ?? 'an unnamed folder'}</Name> ({place.access})
-            </span>
-          ))}
+          {listedNodes(
+            state.scope.map((place, index) => (
+              <span key={`${place.spaceId}:${index}`}>
+                <Name>{place.name ?? 'an unnamed folder'}</Name> ({place.access})
+              </span>
+            )),
+          )}
           {!state.canEdit && '. It can only read published pages.'}
         </p>
       )}

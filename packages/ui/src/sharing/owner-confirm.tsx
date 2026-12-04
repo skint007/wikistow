@@ -22,6 +22,7 @@ import { describePerson, peopleQuery } from './people';
 import { putOffConfirming, usePutOff } from './owner-standing';
 import { NewMark } from './new-mark';
 import { ErrorLine, useAction } from '@/components/use-action';
+import { dayTime } from '../lib/format';
 
 /**
  * A new owner's first look at a space (protocol section 6.5): "<label>
@@ -118,11 +119,7 @@ export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
               <dd>
                 {who.pinned ? (
                   <>
-                    Since{' '}
-                    {new Date(who.pinned.at).toLocaleString(undefined, {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
+                    Since {dayTime(who.pinned.at)}
                     {who.pinned.checked
                       ? ', with a key you confirmed.'
                       : ', from the first time this app saw them, unchecked.'}

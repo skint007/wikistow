@@ -28,6 +28,7 @@ import {
   type PluginRef,
   type PluginStore,
 } from './store';
+import { bytes as formatBytes } from '../lib/format';
 
 /** What every library query's key starts with, to show the library afresh after a change. */
 export const LIBRARY_KEY = ['plugin-library'];
@@ -129,10 +130,6 @@ export type PluginUpload = {
   hash: string;
 };
 
-/** A size in KB or MB, as Settings shows it. */
-export const size = (bytes: number) =>
-  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-
 /** A file of a chosen folder: its path from the folder's top, and as the person sees it. */
 export type FolderFile = { file: File; path: string; shown: string };
 
@@ -146,7 +143,7 @@ export async function readFolder(chosen: readonly FolderFile[]): Promise<PluginU
     throw new Error(`A plugin holds at most ${pluginRoutes.MAX_VERSION_FILES} files.`);
   const bytes = chosen.reduce((total, { file }) => total + file.size, 0);
   if (bytes > pluginRoutes.MAX_VERSION_BYTES)
-    throw new Error(`A plugin holds at most ${size(pluginRoutes.MAX_VERSION_BYTES)}.`);
+    throw new Error(`A plugin holds at most ${formatBytes(pluginRoutes.MAX_VERSION_BYTES)}.`);
   for (const { path, shown } of chosen) {
     const problem = pluginRoutes.uploadPathProblem(path, shown);
     if (problem) throw new Error(problem);

@@ -31,8 +31,7 @@ import { usePluginSettingsDialog } from './plugin-settings-dialog';
 import { usePlugins } from './runtime';
 import { SafeModeNotice } from './safe-mode-banner';
 import { TakesOver } from './takes-over';
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+import { day } from '../lib/format';
 
 /** Who an entry is by, or where it is from, as the line under its name starts. */
 function byline({ from }: InstalledEntry) {

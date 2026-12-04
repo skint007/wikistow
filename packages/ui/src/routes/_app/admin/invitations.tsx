@@ -30,6 +30,7 @@ import {
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
 import { errorMessage } from '../../../errors';
+import { day } from '../../../lib/format';
 
 export const Route = createFileRoute('/_app/admin/invitations')({ component: Invitations });
 
@@ -217,7 +218,7 @@ function Invitations() {
                   <TableCell>
                     {invitation.role === 'admin' ? <Badge>Admin</Badge> : 'Member'}
                   </TableCell>
-                  <TableCell>{new Date(invitation.expiresAt).toLocaleDateString()}</TableCell>
+                  <TableCell>{day(invitation.expiresAt)}</TableCell>
                   <TableCell className="flex justify-end gap-2">
                     <Button variant="outline" size="sm" onClick={() => setReplacing(invitation)}>
                       Copy link

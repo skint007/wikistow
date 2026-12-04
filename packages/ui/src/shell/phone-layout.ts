@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useMedia } from '../lib/use-media';
 
 /**
  * Where the app takes its phone layout (`app-shell.tsx`, `min-[900px]`):
@@ -9,12 +9,4 @@ import { useSyncExternalStore } from 'react';
 export const PHONE_LAYOUT = '(max-width: 899px)';
 
 /** Whether the app shows its phone layout now, following the window as it resizes. */
-export const usePhoneLayout = () =>
-  useSyncExternalStore(
-    (listener) => {
-      const query = window.matchMedia(PHONE_LAYOUT);
-      query.addEventListener('change', listener);
-      return () => query.removeEventListener('change', listener);
-    },
-    () => window.matchMedia(PHONE_LAYOUT).matches,
-  );
+export const usePhoneLayout = () => useMedia(PHONE_LAYOUT);

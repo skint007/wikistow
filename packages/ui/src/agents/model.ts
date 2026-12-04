@@ -3,6 +3,7 @@ import { normalizeLookupCode, pinLabel, type ContactsPayloads } from '@wikistow/
 import { folderChain, foldersById } from '../lib/folder-paths';
 import type { Access } from '../sharing/model';
 import { shareCovering, shareTarget } from '../sharing/model';
+import { day } from '../lib/format';
 
 const ACCESS_ORDER: readonly Access[] = ['reader', 'editor', 'publisher'];
 
@@ -282,7 +283,7 @@ export function ago(iso: string, now: Date): string {
   if (minutes < 60) return `${minutes} min`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
   if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} d`;
-  return new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  return day(iso);
 }
 
 type ListedGrants = {

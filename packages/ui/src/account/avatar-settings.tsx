@@ -11,11 +11,12 @@ import { errorMessage } from '../errors';
 import { SettingRow, useKeptInSettings } from '../settings/rows';
 import { settingOf } from '../settings/sections';
 import { PLAIN } from '../vault/store';
+import { bytes } from '../lib/format';
 
 const ACCEPT = '.jpg,.jpeg,.png,.gif,.svg,image/jpeg,image/png,image/gif,image/svg+xml';
 const EXTENSION = /\.(jpe?g|png|gif|svg)$/i;
 const TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/gif', 'image/svg+xml'];
-const LIMIT_MB = accountRoutes.MAX_AVATAR_BYTES / (1024 * 1024);
+const LIMIT = bytes(accountRoutes.MAX_AVATAR_BYTES);
 
 // A quick look before uploading. The server checks the bytes themselves.
 function fileProblem(file: File): string | null {
@@ -23,7 +24,7 @@ function fileProblem(file: File): string | null {
     return 'Choose a JPEG, PNG, GIF or SVG image.';
   }
   if (file.size > accountRoutes.MAX_AVATAR_BYTES) {
-    return `That image is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Avatars can be up to ${LIMIT_MB} MB.`;
+    return `That image is ${bytes(file.size)}. Avatars can be up to ${LIMIT}.`;
   }
   return null;
 }
@@ -202,7 +203,7 @@ export function AvatarSettings() {
             ? 'Your picture'
             : 'Your initial on a colour'
       }
-      info={`${settingOf('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT_MB} MB.`}
+      info={`${settingOf('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT}.`}
       action={
         <>
           <input

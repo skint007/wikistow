@@ -9,6 +9,7 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import type { Run } from './blocks';
 import type { Span } from './sources';
+import { listed } from '../../../lib/format';
 
 /** Someone's place in the editor's text, as the binding resolves their caret. */
 export type BlockCaret = { key: string; name: string; colour: number; at: number };
@@ -58,10 +59,6 @@ export function barsOf(
 
 const key = new PluginKey<DecorationSet>('wikistow-live-bars');
 
-/** "Sam", "Sam and Rita", "Sam, Rita and Ola". */
-const sentence = (names: readonly string[]) =>
-  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-
 /** The decorations that draw `bars` in `doc`: a class on each block, never a `style` attribute. */
 export function barDecorations(doc: Node, bars: readonly BlockBar[]): DecorationSet {
   const decorations: Decoration[] = [];
@@ -74,7 +71,7 @@ export function barDecorations(doc: Node, bars: readonly BlockBar[]): Decoration
       decorations.push(
         Decoration.node(pos, pos + node.nodeSize, {
           class: `live-block live-block-${bar.colour}`,
-          'data-live-block': sentence(bar.names),
+          'data-live-block': listed(bar.names),
         }),
       );
     }

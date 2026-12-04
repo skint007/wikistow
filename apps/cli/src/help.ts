@@ -2,7 +2,7 @@
 // `wikistow-beta` for the beta (program.ts): enough for
 // an agent to work out the read, draft, attach, publish loop without
 // guessing which revision ID goes where.
-import { kilobytes } from '@wikistow/client';
+import { byteSize } from '@wikistow/client';
 import { pageRoutes } from '@wikistow/contracts';
 import packageJson from '../package.json' with { type: 'json' };
 import type { CommandName } from './cli.ts';
@@ -203,7 +203,7 @@ title.`;
 
 const FILE = `--file PATH reads the Markdown from PATH, or from standard input for -.
 It must be UTF-8, and is kept byte for byte, line ends included. A page holds
-at most ${kilobytes(pageRoutes.MAX_MARKDOWN_BYTES)} of it: more exits 2 (too-large), and nothing changes.${PIPES}`;
+at most ${byteSize(pageRoutes.MAX_MARKDOWN_BYTES)} of it: more exits 2 (too-large), and nothing changes.${PIPES}`;
 
 /** `page copy` and `folder copy`'s help, for `page` or `folder`. */
 const copyHelp = (noun: 'page' | 'folder') => {
@@ -551,7 +551,7 @@ name a page alone ([[Home/README]]). A note's files become attachments of
 its page, and their links and images, HTML ones too, name them. Tags,
 dates and to-do state are the page's front matter, as the Markdown export
 writes them. An HTML note is imported as raw HTML, which readers see
-sanitized. A note over ${kilobytes(pageRoutes.MAX_MARKDOWN_BYTES)} is left out, and so is an encrypted one:
+sanitized. A note over ${byteSize(pageRoutes.MAX_MARKDOWN_BYTES)} is left out, and so is an encrypted one:
 decrypt it in Joplin and export again.
 
 From a vault, a page is titled by its note's file name, its front matter

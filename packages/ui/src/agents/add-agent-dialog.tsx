@@ -46,6 +46,7 @@ import {
   withPick,
 } from './model';
 import { PickForm, type ChosenPick } from './pick-form';
+import { time } from '../lib/format';
 
 type Claim = agentOperations.Claim;
 /** A claim, with the lookup code that named it as the CLI shows it. */
@@ -246,7 +247,7 @@ function Compare({
   const { busy, error, run } = useAction(agentMessage);
   const cliSaidYes = state === 'cli-confirmed';
   const ended = state ? STATE_NOTES[state] : undefined;
-  const until = claim.deadline.toLocaleTimeString(undefined, { timeStyle: 'short' });
+  const until = time(claim.deadline);
 
   const approve = () =>
     run(async () => {

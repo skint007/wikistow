@@ -7,10 +7,9 @@ import { InfoButton } from '../settings/rows';
 import { CatalogNote } from './catalog-note';
 import { DeviceTags, useDevice, Warning } from './devices';
 import { pulledWhy, type InstalledFrom } from './installed';
-import { catalogQuery, size, type LibraryPlugin, type LibraryVersion } from './library';
+import { catalogQuery, type LibraryPlugin, type LibraryVersion } from './library';
 import { ACCESS, LEVELS } from './approval';
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+import { bytes, day } from '../lib/format';
 
 /** `text` as a sentence of its own: "Reading the pages you choose." */
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
@@ -206,7 +205,7 @@ export function PluginVersions({
           <li key={version.hash} className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <span>
-                {version.manifest.version}, {day(version.uploadedAt)}, {size(version.size)}
+                {version.manifest.version}, {day(version.uploadedAt)}, {bytes(version.size)}
                 {version.hash === installed && ', the one you installed'}
               </span>
               {onRemove && plugin.versions.length > 1 && (

@@ -26,6 +26,7 @@ import { describePerson } from './people';
 import { Explanation, FormRow } from '../settings/rows';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { sharingMessage } from './messages';
+import { listedNodes } from '../lib/format';
 
 // The follow someone asked to see again, from where that person appears.
 let asked: IdentityId | null = null;
@@ -334,13 +335,7 @@ function DeclinedWarnings({
                 ) : space.addedBy.length > 0 ? (
                   <>
                     Accepted by{' '}
-                    {space.addedBy.map((by, i) => (
-                      <span key={by}>
-                        {i > 0 && ', '}
-                        <Name>{nameOf(by)}</Name>
-                      </span>
-                    ))}
-                    .
+                    {listedNodes(space.addedBy.map((by) => <Name key={by}>{nameOf(by)}</Name>))}.
                   </>
                 ) : (
                   'This app took that key as the space’s owner when it first saw the space.'

@@ -15,7 +15,7 @@ export function summaryStatus({
     n === 0
       ? []
       : [
-          `${n === 1 ? `One ${what}` : `${n.toLocaleString()} ${what}s`} couldn’t be ${why}, so ${n === 1 ? 'it was' : 'they were'} left out.`,
+          `${n === 1 ? `One ${what}` : `${n.toLocaleString('en')} ${what}s`} couldn’t be ${why}, so ${n === 1 ? 'it was' : 'they were'} left out.`,
         ];
   const n = unread.length;
   const parts = [
@@ -24,12 +24,12 @@ export function summaryStatus({
     ...(n === 0
       ? []
       : [
-          `${n === 1 ? 'One page’s links' : `${n.toLocaleString()} pages’ links`} couldn’t be read, so ${n === 1 ? 'it was' : 'they were'} exported as written.`,
+          `${n === 1 ? 'One page’s links' : `${n.toLocaleString('en')} pages’ links`} couldn’t be read, so ${n === 1 ? 'it was' : 'they were'} exported as written.`,
         ]),
     ...(wikilinks === 0
       ? []
       : [
-          `${wikilinks === 1 ? 'One link stays a wikilink' : `${wikilinks.toLocaleString()} links stay wikilinks`}, such as page embeds and links to pages that aren’t exported.`,
+          `${wikilinks === 1 ? 'One link stays a wikilink' : `${wikilinks.toLocaleString('en')} links stay wikilinks`}, such as page embeds and links to pages that aren’t exported.`,
         ]),
   ];
   return parts.length === 0 ? null : `Downloaded. ${parts.join(' ')}`;
@@ -44,5 +44,5 @@ export function exportStatus(progress: exportOperations.ExportProgress): string 
       : phase === 'preparing'
         ? 'Preparing pages'
         : 'Downloading attachments';
-  return `${what}: ${done.toLocaleString()} of ${total.toLocaleString()}`;
+  return `${what}: ${done.toLocaleString('en')} of ${total.toLocaleString('en')}`;
 }

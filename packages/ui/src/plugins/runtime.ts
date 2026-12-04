@@ -54,6 +54,7 @@ import { MarkdownPage, type MarkdownDrawing } from './markdown-drawings';
 import { inFrame } from './script-frame';
 import { ScriptWorker, type LaunchScript } from './script-worker';
 import { refOf, type AnyPluginStore, type PluginRef } from './store';
+import { bytes } from '../lib/format';
 
 /** The page a command runs on or a panel shows, as the page view knows it. */
 export type ShownPage = {
@@ -530,7 +531,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
       if (!read.success) throw new PluginError('invalid', 'Settings are a JSON object');
       const value = read.data;
       if (!settingsFit(value))
-        throw new PluginError('too-large', `Settings hold at most ${SETTINGS_LIMIT / 1024} KB`);
+        throw new PluginError('too-large', `Settings hold at most ${bytes(SETTINGS_LIMIT)}`);
       const wrong = misfit(plugin.manifest.settings, value);
       if (wrong) throw new PluginError('invalid', `${wrong.label} can’t be that value`);
       await store.setSettings(refOf(plugin), value);

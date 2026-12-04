@@ -31,6 +31,7 @@ import { installedOf, standingOf, type Standing } from './installed';
 import { StandingBadge } from './installed-parts';
 import { catalogQuery, libraryQuery } from './library';
 import { usePlugins } from './runtime';
+import { day } from '../lib/format';
 
 /** What the grid shows until the person chooses otherwise. */
 const VIEW: CatalogView = { query: '', kind: 'all', here: false, sort: 'updated' };
@@ -48,8 +49,6 @@ const SORTS: readonly { value: CatalogSort; label: string }[] = [
 ];
 
 const NOTE = 'text-sm text-muted-foreground';
-
-const day = (time: number) => new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /**
  * Settings' Catalog section (#794): the plugins the server took from the

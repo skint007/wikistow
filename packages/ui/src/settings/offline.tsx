@@ -10,6 +10,7 @@ import { useDeviceSwitch } from '../shell/device-switch';
 import { PLAIN, useVault } from '../vault/store';
 import { SettingRow } from './rows';
 import { settingOf } from './sections';
+import { bytes, count } from '../lib/format';
 
 const KEEP_OPTIONS = [
   { value: 'every', label: 'Every page' },
@@ -52,7 +53,7 @@ export function KeepForOffline() {
           : progress
             ? `Keeping pages for offline: ${progress.pages.toLocaleString('en')} of ${progress.total.toLocaleString('en')}`
             : usage
-              ? `${keptPages(usage.pages)}, ${keptSize(usage.bytes)}`
+              ? `${count(usage.pages, 'page')}, ${bytes(usage.bytes)}`
               : every
                 ? 'Every page you can open'
                 : 'Only the pages you open here'
@@ -123,12 +124,3 @@ const onIPhoneOrIPad = () =>
   typeof navigator !== 'undefined' &&
   (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
-
-const keptPages = (pages: number) =>
-  pages === 1 ? '1 page' : `${pages.toLocaleString('en')} pages`;
-
-const MB = 1024 * 1024;
-const keptSize = (bytes: number) =>
-  bytes < MB
-    ? `${Math.ceil(bytes / 1024).toLocaleString('en')} KB`
-    : `${(bytes < 10 * MB ? Number((bytes / MB).toFixed(1)) : Math.round(bytes / MB)).toLocaleString('en')} MB`;

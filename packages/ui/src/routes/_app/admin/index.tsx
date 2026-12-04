@@ -34,6 +34,7 @@ import {
 import { api, meQuery } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
 import { errorMessage } from '../../../errors';
+import { day } from '../../../lib/format';
 
 export const Route = createFileRoute('/_app/admin/')({ component: Accounts });
 
@@ -46,7 +47,7 @@ const accountsQuery = {
 /** An action on an account, and what to say once it is done. */
 type Action = { run: () => Promise<unknown>; done: string };
 
-const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : 'Never');
+const date = (iso: string | null) => (iso ? day(iso) : 'Never');
 
 /** What to call an account: its name, or its address until its owner sets it up. */
 const called = (account: Account) => account.name || account.email;

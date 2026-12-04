@@ -31,8 +31,7 @@ import { Readme, readmeOf } from './readme';
 import { usePlugins } from './runtime';
 import type { LibraryRequest } from './store';
 import { ErrorLine } from '@/components/use-action';
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+import { day } from '../lib/format';
 
 /**
  * The dialog that describes one plugin of the server's library (#794),

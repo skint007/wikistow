@@ -11,14 +11,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { installationQuery } from '../api';
+import { dayTime } from '../lib/format';
 
 // The `restoredAt` of the last restore this device has seen of an
 // installation, or '' for none. In `localStorage`, like the theme: it's
 // about the device, not the account.
 const seenKey = (installationId: string) => `wikistow.restore.${installationId}`;
-
-const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
  * Says the server was restored from a backup, to a device that used it
@@ -48,7 +46,7 @@ export function RestoreNotice() {
       <DialogContent showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Restored from a backup</DialogTitle>
-          <DialogDescription>{unseen && restoreNotice(unseen, dateTime)}</DialogDescription>
+          <DialogDescription>{unseen && restoreNotice(unseen, dayTime)}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button onClick={dismiss}>OK</Button>

@@ -10,8 +10,7 @@ import { Notice, PaneCard } from './installed-parts';
 import { REPLACED } from './places';
 import { usePlugins, type PluginsSnapshot } from './runtime';
 import { refOf, type AnyPluginStore } from './store';
-
-const listed = new Intl.ListFormat('en', { type: 'conjunction' });
+import { listed } from '../lib/format';
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -183,7 +182,7 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
                     <code>{claim.what}</code> blocks:{' '}
                     {drawing ? `${drawing.manifest.name} draws them.` : 'shown as code.'}
                     {claiming.length > 1 &&
-                      ` Also claimed by ${listed.format(others.map((each) => each.manifest.name))}.`}
+                      ` Also claimed by ${listed(others.map((each) => each.manifest.name))}.`}
                   </>
                 )}
               </span>
@@ -231,7 +230,7 @@ export function ClaimNotices() {
     // The one whose view shows. None draws it yet, or at all: nothing to say.
     const { claiming, running: drawing } = claim;
     if (claiming.length < 2 || !drawing) return null;
-    const names = listed.format(claiming.map((each) => each.manifest.name));
+    const names = listed(claiming.map((each) => each.manifest.name));
     const all = claiming.length === 2 ? 'both' : 'all';
     return (
       <li key={claim.part}>

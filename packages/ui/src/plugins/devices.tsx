@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { desktop } from '../desktop';
 import { usePhoneLayout } from '../shell/phone-layout';
+import { listed } from '../lib/format';
 
 /** Each device as a tag names it. */
 export const DEVICE_LABELS: Record<Device, string> = {
@@ -56,7 +57,7 @@ function devicesSentence(platforms: Platforms | undefined) {
   if (DEVICES.every((device) => platforms[device] === 'full'))
     return 'It says it works fully on every device.';
   const parts = DEVICES.map((device) => `${HOW[platforms[device]]} ${ON_DEVICE[device]}`);
-  return `It says it works ${new Intl.ListFormat('en', { type: 'conjunction' }).format(parts)}.`;
+  return `It says it works ${listed(parts)}.`;
 }
 
 /** A plugin’s device tags, as outline badges. */
