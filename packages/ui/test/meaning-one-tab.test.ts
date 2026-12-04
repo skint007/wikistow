@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { oneTabAtATime, type Tabs, type Turn } from '../src/meaning/one-tab';
+import { settle } from './settle.ts';
 
 /** Web Locks as a browser grants them, in turn, and a channel between tabs. */
 function browser() {
@@ -90,8 +91,6 @@ function browser() {
   return { tab };
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe('one tab at a time', () => {
   it('runs in one tab of several, the one that asked first', async () => {
     const { tab } = browser();
@@ -99,7 +98,7 @@ describe('one tab at a time', () => {
     const b = tab(true);
     oneTabAtATime(a.turn, a.tabs);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start']);
     expect(b.turns).toEqual([]);
   });
@@ -110,18 +109,18 @@ describe('one tab at a time', () => {
     const b = tab(false);
     oneTabAtATime(a.turn, a.tabs);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     a.show(false);
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start']);
     // B comes into view: A keeps what it made, lets go, and B runs it.
     b.show(true);
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start', 'flush', 'stop']);
     expect(b.turns).toEqual(['start']);
     // A in view again doesn't take it from B, also in view.
     a.show(true);
-    await settled();
+    await settle();
     expect(b.turns).toEqual(['start']);
   });
 
@@ -133,14 +132,14 @@ describe('one tab at a time', () => {
     a.slowFlush(new Promise<void>((resolve) => (flushed = resolve)));
     oneTabAtATime(a.turn, a.tabs);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     a.show(false);
     // B flicked through: shown, then gone, before A has kept what it made.
     b.show(true);
     b.show(false);
     flushed();
-    await settled();
-    await settled();
+    await settle();
+    await settle();
     expect(b.turns).toEqual([]);
     expect(a.turns).toEqual(['start', 'flush', 'stop', 'start']);
   });
@@ -151,16 +150,16 @@ describe('one tab at a time', () => {
     const b = tab(false);
     const c = tab(false);
     for (const t of [a, b, c]) oneTabAtATime(t.turn, t.tabs);
-    await settled();
+    await settle();
     a.show(false);
     b.show(true);
-    await settled();
-    await settled();
+    await settle();
+    await settle();
     expect(b.turns).toEqual(['start']);
     c.show(true);
     b.show(false);
-    await settled();
-    await settled();
+    await settle();
+    await settle();
     expect(c.turns).toEqual(['start']);
     expect(a.turns).toEqual(['start', 'flush', 'stop']);
   });
@@ -173,14 +172,14 @@ describe('one tab at a time', () => {
     a.slowFlush(new Promise<void>((resolve) => (flushed = resolve)));
     oneTabAtATime(a.turn, a.tabs);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     // A out of view, B waiting: A lets go, but B goes out of view first.
     a.show(false);
-    await settled();
+    await settle();
     b.show(false);
     flushed();
-    await settled();
-    await settled();
+    await settle();
+    await settle();
     expect(b.turns).toEqual([]);
     expect(a.turns).toEqual(['start', 'flush', 'stop', 'start']);
   });
@@ -191,11 +190,11 @@ describe('one tab at a time', () => {
     const b = tab(true);
     oneTabAtATime(a.turn, a.tabs);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     expect(b.turns).toEqual([]);
     a.show(false);
-    await settled();
-    await settled();
+    await settle();
+    await settle();
     expect(a.turns).toEqual(['start', 'flush', 'stop']);
     expect(b.turns).toEqual(['start']);
   });
@@ -208,16 +207,16 @@ describe('one tab at a time', () => {
     a.slowFlush(new Promise<void>((resolve) => (flushed = resolve)));
     const stopA = oneTabAtATime(a.turn, a.tabs);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     a.show(false);
     b.show(true);
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start', 'flush']);
     // Turned off meanwhile: stopped now, not once its flush ends.
     stopA();
     expect(a.turns).toEqual(['start', 'flush', 'stop']);
     flushed();
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start', 'flush', 'stop']);
     expect(b.turns).toEqual(['start']);
   });
@@ -228,11 +227,11 @@ describe('one tab at a time', () => {
     const b = tab(true);
     const stopA = oneTabAtATime(a.turn, a.tabs);
     const stopB = oneTabAtATime(b.turn, b.tabs);
-    await settled();
+    await settle();
     // B stops before its turn comes: A's ending gives it nothing.
     stopB();
     stopA();
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start', 'stop']);
     expect(b.turns).toEqual([]);
   });
@@ -241,14 +240,14 @@ describe('one tab at a time', () => {
     const { tab } = browser();
     const a = tab(true);
     oneTabAtATime(a.turn, a.tabs);
-    await settled();
+    await settle();
     a.show(false);
-    await settled();
+    await settle();
     // Opened, or unlocked, in view: it says so as it asks.
     const b = tab(true);
     oneTabAtATime(b.turn, b.tabs);
-    await settled();
-    await settled();
+    await settle();
+    await settle();
     expect(a.turns).toEqual(['start', 'flush', 'stop']);
     expect(b.turns).toEqual(['start']);
   });
@@ -257,10 +256,10 @@ describe('one tab at a time', () => {
     const { tab } = browser();
     const a = tab(false);
     oneTabAtATime(a.turn, a.tabs);
-    await settled();
+    await settle();
     expect(a.turns).toEqual([]);
     a.show(true);
-    await settled();
+    await settle();
     expect(a.turns).toEqual(['start']);
   });
 

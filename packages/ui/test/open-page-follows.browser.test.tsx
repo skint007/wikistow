@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { pageQuery, treeQuery } from '../src/data/queries.ts';
 import { useOpenPageFollows, type Following } from '../src/data/tree-changes.ts';
 import { inTurn } from '../src/page/reading-changes-model.ts';
+import { settle } from './settle.ts';
 
 // The open page follows its space's tree (#820): what opening it says is
 // loaded again where the tree lists it otherwise, so the reading view
@@ -85,8 +86,7 @@ async function open({
     ),
   );
   unmounts.push(() => act(() => root.unmount()));
-  const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
-  await settle();
+  await settle(20, { act: true });
   return {
     loads: () => load.mock.calls.length,
     /** Start loading the page now, the server as `on`, held until the returned function is called. */
@@ -104,9 +104,9 @@ async function open({
     change: async (entry: Entry | null, on = entry) => {
       if (on) now = on;
       await act(async () => setTree(entry));
-      await settle();
+      await settle(20, { act: true });
     },
-    settle,
+    settle: () => settle(20, { act: true }),
     fail: (error: Error | null) => {
       failing = error;
     },
