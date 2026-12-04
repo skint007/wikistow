@@ -7,9 +7,10 @@
 import type { ClipBrowser } from '@wikistow/contracts';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { writeWhole } from '../kept-file.ts';
 
 /** Each app's host name, after the Mac app's bundle ID. Only lowercase, digits, `_` and `.`. */
 export const HOST_NAMES = {
@@ -218,7 +219,6 @@ export async function syncManifests(
 async function writeIfChanged(file: string, text: string) {
   if ((await readFile(file, 'utf8').catch(() => null)) === text) return;
   await mkdir(dirname(file), { recursive: true });
-  const next = `${file}.next`;
-  await writeFile(next, text, { mode: 0o644 });
-  await rename(next, file);
+  // Not private: it holds no secret, and the browsers read it.
+  await writeWhole(file, text, { mode: 0o644 });
 }

@@ -16,9 +16,10 @@ import {
   trustLevel,
 } from '@wikistow/plugin-sdk/manifest';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import { keptJson, moveIntoPlace } from '../kept-file.ts';
 import {
   copyPluginFiles,
   PluginFolderError,
@@ -91,25 +92,16 @@ export function pluginAddress(pathname: string): PluginAddress | null {
  */
 export function desktopPlugins(data: string) {
   const root = join(data, 'plugins');
-  const stateFile = join(data, 'plugins.json');
+  const stateFile = keptJson(join(data, 'plugins.json'), State);
   let state: State = { plugins: [], access: {} };
   /** The folder read for the person to approve, already copied for an install. */
   let pending: { token: string; read: PluginFolder; development: string | null } | null = null;
   /** Each development plugin's reload count, which names its files' URL. */
   const reloads = new Map<string, number>();
-  let writing: Promise<void> = Promise.resolve();
 
-  const save = () => {
-    const next = `${stateFile}.next`;
-    // One write at a time, whole, then moved into place.
-    writing = writing
-      .then(async () => {
-        await writeFile(next, JSON.stringify(state), { mode: 0o600 });
-        await rename(next, stateFile);
-      })
-      .catch(() => {});
-    return writing;
-  };
+  // A failed write rejects, so the person hears the change won't outlast
+  // this launch, rather than finding it gone at the next.
+  const save = () => stateFile.write(state);
 
   const find = (id: string) => state.plugins.find((plugin) => plugin.manifest.id === id);
 
@@ -161,12 +153,8 @@ export function desktopPlugins(data: string) {
 
   return {
     async load() {
-      try {
-        state = State.parse(JSON.parse(await readFile(stateFile, 'utf8')));
-      } catch {
-        // None yet, or damaged: no plugins, never a dead app.
-        state = { plugins: [], access: {} };
-      }
+      // None yet, or damaged: no plugins, never a dead app.
+      state = (await stateFile.read()) ?? { plugins: [], access: {} };
       await dropStaging();
     },
 
@@ -196,7 +184,7 @@ export function desktopPlugins(data: string) {
         const target = join(root, manifest.id, hash);
         await rm(target, { recursive: true, force: true });
         await mkdir(join(root, manifest.id), { recursive: true });
-        await rename(read.folder, target);
+        await moveIntoPlace(read.folder, target);
       }
       const next: Stored = {
         manifest,

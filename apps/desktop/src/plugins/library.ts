@@ -8,9 +8,10 @@ import {
 import { checkPlugin, fileType } from '@wikistow/plugin-sdk/files';
 import { PluginId, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import { moveIntoPlace } from '../kept-file.ts';
 import { PluginFolderError, readPluginFolder } from './folder.ts';
 import type { PluginAddress, PluginFile } from './plugins.ts';
 
@@ -83,7 +84,7 @@ export function libraryPlugins(data: string, upstream: Upstream) {
       const target = join(root, id, hash);
       await rm(target, { recursive: true, force: true });
       await mkdir(join(root, id), { recursive: true });
-      await rename(temporary, target);
+      await moveIntoPlace(temporary, target);
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }

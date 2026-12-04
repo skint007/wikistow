@@ -35,7 +35,6 @@ import {
   type OpenDialogOptions,
 } from 'electron';
 import { existsSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -44,7 +43,7 @@ import { clipSession, desktopClipping } from './clip/clipping.ts';
 import { contextMenu } from './context-menu.ts';
 import { APP_NAMES, desktopApp, windowIcon } from './install.ts';
 import { cookieChange, forward } from './forward.ts';
-import { keptFile, keptFolder } from './kept-file.ts';
+import { keptFile, keptFolder, keptJson } from './kept-file.ts';
 import { PluginFolderError } from './plugins/folder.ts';
 import { macMenu, type MenuAction } from './mac-menu.ts';
 import { libraryPlugins } from './plugins/library.ts';
@@ -116,8 +115,8 @@ const packedWeb = join(app.getAppPath(), 'web');
 const webDist = existsSync(join(packedWeb, 'index.html'))
   ? packedWeb
   : join(app.getAppPath(), '..', 'web', 'dist');
-const configFile = () => join(app.getPath('userData'), 'config.json');
 const Config = z.object({ server: z.string().nullable() });
+const config = keptJson(join(app.getPath('userData'), 'config.json'), Config);
 
 /** The server chosen at the last sign-in. Not a secret. */
 let server: string | null = null;
@@ -255,20 +254,11 @@ const PLUGIN_FILE_CSP = "default-src 'none'";
 
 // A missing or damaged file means no server chosen yet, never a dead app.
 async function loadConfig() {
-  try {
-    const stored = Config.parse(JSON.parse(await readFile(configFile(), 'utf8')));
-    server = serverOrigin(stored.server ?? '');
-  } catch {
-    server = null;
-  }
+  server = serverOrigin((await config.read())?.server ?? '');
 }
 
-// Written whole, then moved into place, so a crash never leaves half a file.
-async function saveConfig() {
-  const next = `${configFile()}.next`;
-  await writeFile(next, JSON.stringify({ server }), { mode: 0o600 });
-  await rename(next, configFile());
-}
+/** Keep the server chosen. A failed write rejects; each caller says what that means. */
+const saveConfig = () => config.write({ server });
 
 // The server's answer to signing out already cleared the session cookie;
 // its other cookies stay, as a browser's would. The unlock goes with it.
