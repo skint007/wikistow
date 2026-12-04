@@ -52,6 +52,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
+import { isApple } from '@/shell/search-model';
 import { ALERT_ICONS, QUOTE_KINDS } from '../../alert-title';
 import {
   FORMATS,
@@ -428,7 +429,11 @@ function useBackToText(watch: FormatWatch) {
   };
 }
 
-// The text style menu: text or a heading level, those that don't apply off.
+// Shift+Enter, as a Mac's menus write it there (#878).
+const LINE_BREAK_KEYS = typeof navigator !== 'undefined' && isApple() ? '⇧↩' : 'Shift+Enter';
+
+// The text style menu: text or a heading level, those that don't apply off,
+// and a note of the key for a line break, which has no control.
 const TextStyle = memo(
   function TextStyle({
     watch,
@@ -470,6 +475,12 @@ const TextStyle = memo(
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          {/* Not an item, so arrow keys pass it by: the key works in the text. */}
+          <div className="flex items-center gap-4 px-2 py-1.5 text-sm text-muted-foreground">
+            Line break
+            <DropdownMenuShortcut>{LINE_BREAK_KEYS}</DropdownMenuShortcut>
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
     );
