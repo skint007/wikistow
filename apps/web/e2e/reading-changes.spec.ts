@@ -335,7 +335,10 @@ test('a page someone else ticks follows for others who have it open', async ({
 
 const CALCULATOR = fileURLToPath(new URL('../../../examples/plugins/calculator', import.meta.url));
 
-/** A page with a recipe block of the plugin `id`. */
+/**
+ * A page with a recipe block of the plugin `id`, and a query table listing
+ * the recipes with their servings, which follows the index (#408).
+ */
 const recipe = (id: string) =>
   [
     '---',
@@ -346,6 +349,11 @@ const recipe = (id: string) =>
     `\`\`\`plugin:${id}/recipe`,
     'serves: 4',
     'amount: 500',
+    '```',
+    '',
+    '```wikistow-query',
+    'from: Recipes',
+    'show: servings',
     '```',
     '',
   ].join('\n');
@@ -383,7 +391,7 @@ async function installCalculator(page: Page): Promise<string> {
  * A plugin block's field tied to a property (#212): in the reader it sets
  * the frontmatter through the same queue as ticks, making one version, and
  * in the visual editor it changes the draft's frontmatter, with `=servings`
- * following it both times.
+ * and a query table following it both times.
  */
 test('a block field tied to a property changes the frontmatter in the reader and the editor', async ({
   page,
@@ -414,6 +422,9 @@ test('a block field tied to a property changes the frontmatter in the reader and
     await page.reload();
     await expect(page.getByText('Serves 6.')).toBeVisible();
     await expect(servings).toHaveValue('6');
+    await expect(page.locator('figure.query-table tbody tr')).toHaveText(['Bread6'], {
+      timeout: 15_000,
+    });
   });
 
   await test.step('in the visual editor, the draft’s frontmatter', async () => {
@@ -424,6 +435,10 @@ test('a block field tied to a property changes the frontmatter in the reader and
     await field.fill('8');
     await field.press('Enter');
     await waitForSave(page);
+    // The table in the editor follows the draft saved here, without a reload.
+    await expect(visual(page).locator('figure.query-table tbody tr')).toHaveText(['Bread8'], {
+      timeout: 15_000,
+    });
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByText('Published v3')).toBeVisible();
     await expect(page.getByText('Serves 8.')).toBeVisible();
