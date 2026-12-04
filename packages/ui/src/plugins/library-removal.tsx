@@ -33,10 +33,10 @@ type Removal = {
  * Removing a plugin, or one version of it, from the server's library, for
  * everyone: `confirm` asks whether the plugin is the catalog's afresh, then
  * shows `dialog`, the confirmation, which says what removing it does.
- * `act` runs the removal, calls `shown` once the library is shown afresh,
- * and then refreshes whatever else it keeps; the confirmation closes at
- * `shown`, not after the rest, so it never stays over a list that already
- * shows the removal. `say` shows why
+ * `act` runs the removal, calls `shown` once the plugins are listed
+ * afresh, and then refreshes whatever else it keeps; the confirmation
+ * closes at `shown`, not after the rest, so it never stays over a list
+ * that already shows the removal. `say` shows why
  * nothing was removed, or with null takes back what was said. `drop` gives
  * up a check under way and any confirmation open, as when the place that
  * asked goes from the screen.

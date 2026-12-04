@@ -2,7 +2,7 @@
 // Installed and the Catalog replaced the Plugins page: what people on the
 // server uploaded, each in a row that opens the plugin dialog, and the
 // folder, workshop and safe mode actions that were that page's header.
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -151,17 +151,27 @@ test('This server lists what people here uploaded, and a row opens the plugin di
       .getByRole('listitem');
     await expect(versions).toHaveText([/^1\.1\.0, .*the one you installed/, /^1\.0\.0, /]);
     await versions.nth(1).getByRole('button', { name: 'Remove version' }).click();
-    // The library is listed afresh first, then the plugin runtime, which
-    // can take a while (#857): held here until the confirmation has closed,
-    // which mustn't wait for it.
-    let listings = 0;
+    // The dialog's plugins are listed afresh first, then the plugin
+    // runtime's, which can take a while to load what changed (#857). The
+    // runtime's is held here, until the confirmation has closed, which
+    // mustn't wait for it: of the listings without 1.0.0, all but the first.
+    let listed = 0;
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
     const listing = (url: URL) => url.pathname === '/api/plugins';
-    await page.route(listing, async (route) => {
-      if (route.request().method() === 'GET' && ++listings > 1) await released;
-      await route.fallback();
-    });
+    const hold = async (route: Route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const { plugins } = (await response.json()) as {
+        plugins: { id: string; versions: { manifest: { version: string } }[] }[];
+      };
+      const removed = !plugins
+        .find(({ id }) => id === dusk.id)
+        ?.versions.some(({ manifest }) => manifest.version === '1.0.0');
+      if (removed && ++listed > 1) await released;
+      await route.fulfill({ response });
+    };
+    await page.route(listing, hold);
     const confirmation = page.getByRole('dialog', {
       name: `Remove version 1.0.0 of ${dusk.name}?`,
     });
@@ -170,7 +180,8 @@ test('This server lists what people here uploaded, and a row opens the plugin di
     await expect(versions).toHaveCount(1);
     await expect(confirmation).toBeHidden();
     release();
-    await page.unroute(listing);
+    // Once the held listing is answered: unrouting doesn't wait for it.
+    await page.unrouteAll({ behavior: 'wait' });
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
