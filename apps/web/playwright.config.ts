@@ -18,8 +18,13 @@ const env = Object.fromEntries(
 
 export default defineConfig({
   testDir: 'e2e',
+  // Each server's first administrator, before any worker starts.
+  globalSetup: './e2e/global-setup.ts',
+  // Two spec files at a time on one server, each file's tests in order
+  // (#865): every test makes its own people and plugins, and none asserts
+  // a list the whole server shares (docs/testing.md#isolation).
   fullyParallel: false,
-  workers: 1,
+  workers: 2,
   forbidOnly: Boolean(process.env['CI']),
   // CI retries a failed test once. One that passes on retry is flaky: it
   // doesn't fail the run, and CI reports it (docs/testing.md#flaky-tests).
@@ -37,6 +42,8 @@ export default defineConfig({
     {
       name: 'live',
       testMatch: LIVE,
+      // One at a time: its tests compare drafts across its whole server.
+      workers: 1,
       // Where the fixtures reach this server's control port (e2e/fixtures.ts).
       metadata: { control: `http://127.0.0.1:${livePort + 1}` },
       use: {

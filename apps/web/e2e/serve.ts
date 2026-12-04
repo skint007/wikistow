@@ -31,6 +31,10 @@ const origin = `${TLS ? 'https' : 'http'}://localhost:${APP_PORT}`;
 
 const mails: Mail[] = [];
 const logs: unknown[] = [];
+// Requests whose path or query says `sandbox-probe`: the plugin sandbox's
+// probe marks every request it tries (e2e/sandbox.ts), and the log keeps
+// only route patterns, which other tests running beside it reach too.
+const probes: string[] = [];
 // The production transport keeps its timeouts and message encoding. Only the
 // relay address changes; loopback needs neither credentials nor TLS.
 const smtpConfig = {
@@ -101,16 +105,40 @@ const { app, treeChanges, commentChanges } = createApp({
 const treeListener = await listenForTreeChanges(database.url, treeChanges.changed, {
   onComment: commentChanges.changed,
 });
+const fetch: typeof app.fetch = (request, ...rest) => {
+  const { pathname, search } = new URL(request.url);
+  if (`${pathname}${search}`.includes('sandbox-probe')) probes.push(`${pathname}${search}`);
+  return app.fetch(request, ...rest);
+};
 // Loopback only: the control port can reset accounts and dump the database.
 const server = TLS
   ? serve({
-      fetch: app.fetch,
+      fetch,
       port: APP_PORT,
       hostname: '127.0.0.1',
       createServer: createSecureServer,
       serverOptions: { ...(await selfSigned()), allowHTTP1: true },
     })
-  : serve({ fetch: app.fetch, port: APP_PORT, hostname: '127.0.0.1' });
+  : serve({ fetch, port: APP_PORT, hostname: '127.0.0.1' });
+
+/**
+ * Every blob file's bytes. Tests running beside the one that asks may add
+ * and remove files meanwhile: one that goes as it's read is read again.
+ */
+async function readBlobs(): Promise<string[]> {
+  for (let tries = 1; ; tries++) {
+    try {
+      const files = await readdir(blobDir, { recursive: true, withFileTypes: true });
+      return await Promise.all(
+        files
+          .filter((f) => f.isFile())
+          .map(async (f) => (await readFile(join(f.parentPath, f.name))).toString('base64url')),
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || tries === 5) throw error;
+    }
+  }
+}
 
 /** A certificate for `localhost` made for this run, which the tests' browsers are told to accept. */
 async function selfSigned(): Promise<{ key: Buffer; cert: Buffer }> {
@@ -151,6 +179,9 @@ const control = createServer((req, res) => {
     if (req.method === 'GET' && url.pathname === '/mails') {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(mails));
+    } else if (req.method === 'GET' && url.pathname === '/probes') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(probes));
     } else if (req.method === 'GET' && url.pathname === '/blob-dir') {
       // Where blobs and library plugins' files are, for tests that change one behind the server.
       res.setHeader('content-type', 'application/json');
@@ -174,14 +205,8 @@ const control = createServer((req, res) => {
         );
         rows[name] = result?.rows;
       }
-      const files = await readdir(blobDir, { recursive: true, withFileTypes: true });
-      const blobs = await Promise.all(
-        files
-          .filter((f) => f.isFile())
-          .map(async (f) => (await readFile(join(f.parentPath, f.name))).toString('base64url')),
-      );
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ rows, blobs, logs, mails }));
+      res.end(JSON.stringify({ rows, blobs: await readBlobs(), logs, mails }));
     } else if (req.method === 'POST' && url.pathname === '/swap-key') {
       // What a recovery, or a server substituting its own key, looks like to
       // everyone else: the account's identity at the next key version, with

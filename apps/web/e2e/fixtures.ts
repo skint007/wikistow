@@ -10,21 +10,30 @@ import {
 const CONTROL = `http://127.0.0.1:${Number(process.env['E2E_PORT'] ?? 3100) + 1}`;
 
 /**
- * The control port of the server this test runs against: a project with a
- * server of its own names it (`metadata.control` in playwright.config.ts).
+ * The control port of the server a project with `metadata` runs against: a
+ * project with a server of its own names it (`metadata.control` in
+ * playwright.config.ts), the rest use the default server.
  */
-function control(metadata?: unknown): string {
-  let project = metadata;
-  if (project === undefined) {
-    try {
-      project = base.info().project.metadata;
-    } catch {
-      // Outside a test: the default server.
-    }
-  }
-  const named = (project as { control?: unknown } | undefined)?.control;
+export function controlOf(metadata: unknown): string {
+  const named = (metadata as { control?: unknown } | undefined)?.control;
   return typeof named === 'string' ? named : CONTROL;
 }
+
+/** The control port of the server this test runs against. */
+function control(): string {
+  try {
+    return controlOf(base.info().project.metadata);
+  } catch {
+    // Outside a test: the default server.
+    return CONTROL;
+  }
+}
+
+/**
+ * Where global setup (e2e/global-setup.ts) hands the workers each server's
+ * first administrator: JSON, from control port to email.
+ */
+export const ADMINS_ENV = 'E2E_ADMINS';
 export const PASSWORD = 'a long enough password for tests';
 
 type Violation = { directive: string; blocked: string; source: string };
@@ -99,16 +108,16 @@ export const test = base.extend<
   },
   { admin: { email: string } }
 >({
-  // The installation's first administrator, made once per run on its setup page.
+  // The installation's first administrator, made once per run on its setup
+  // page, before any worker starts (e2e/global-setup.ts).
   admin: [
-    async ({ browser }, use, workerInfo) => {
-      const at = control(workerInfo.project.metadata);
-      const existing: { email: string | null } = await (await fetch(`${at}/owner`)).json();
-      if (existing.email) return use({ email: existing.email });
-      const email = uniqueEmail('owner');
-      const context = await browser.newContext();
-      await firstAdmin(await context.newPage(), email);
-      await context.close();
+    // Playwright reads fixture dependencies from this pattern, so it must be `{}`.
+    // oxlint-disable-next-line no-empty-pattern
+    async ({}, use, workerInfo) => {
+      const at = controlOf(workerInfo.project.metadata);
+      const admins: Record<string, string> = JSON.parse(process.env[ADMINS_ENV] ?? '{}');
+      const email = admins[at];
+      if (!email) throw new Error(`Global setup made no administrator for the server at ${at}`);
       await use({ email });
     },
     { scope: 'worker' },
@@ -254,6 +263,11 @@ export async function swapKey(email: string): Promise<void> {
   if (!res.ok) throw new Error(`swap-key: ${await res.text()}`);
 }
 
+/** The requests the server had that the plugin sandbox's probe marks (e2e/serve.ts). */
+export async function probesOnServer(): Promise<string[]> {
+  return (await fetch(`${control()}/probes`)).json();
+}
+
 /** The test server's blob folder, where library plugins' files are kept too (`plugins/<hash>/`). */
 export async function serverBlobDir(): Promise<string> {
   const { blobDir }: { blobDir: string } = await (await fetch(`${control()}/blob-dir`)).json();
@@ -261,17 +275,26 @@ export async function serverBlobDir(): Promise<string> {
 }
 
 let counter = 0;
-export const uniqueEmail = (label: string) => `${label}${Date.now()}${++counter}@example.test`;
+/**
+ * Which of the run's processes this is, as two digits: workers that run at
+ * once count from the same start, so the time and count alone can match.
+ * Global setup, in the runner, is `99`; a worker that replaces another
+ * takes its index, and its time is later.
+ */
+const processTag = () => (process.env['TEST_PARALLEL_INDEX'] ?? '99').padStart(2, '0');
+
+export const uniqueEmail = (label: string) => `${label}${uniqueTag()}@example.test`;
 
 /**
- * A tag no other call on this server gives, as `17649876543211`: the time in
- * milliseconds and a count. One server serves a whole shard, every repeat
- * (`--repeat-each`) and every retry of a test, so whatever a spec names may
- * already be there. Digits only: it fits a plugin ID, and a filter a test
- * types (`mara`, `plum`) can't match it. Call it in the test, not at the top
- * of the file, as a module can outlive one attempt.
+ * A tag no other call on this server gives, as `176498765432100` + `1`: the
+ * time in milliseconds, the process (`processTag`) and a count. One server
+ * serves a whole shard, both its workers, every repeat (`--repeat-each`) and
+ * every retry of a test, so whatever a spec names may already be there.
+ * Digits only: it fits a plugin ID, and a filter a test types (`mara`,
+ * `plum`) can't match it. Call it in the test, not at the top of the file,
+ * as a module can outlive one attempt.
  */
-export const uniqueTag = () => `${Date.now()}${++counter}`;
+export const uniqueTag = () => `${Date.now()}${processTag()}${++counter}`;
 
 /**
  * `name` with a tag of its own, as `Rita Reader 17649876543211`: no two accounts on
