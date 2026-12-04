@@ -5,18 +5,22 @@
 // project's server answers over HTTP/2, which browsers need to join.
 import { expect, test } from './fixtures';
 import { newFolder, newSpace, openShared, publishedPageIn, shareFolder } from './sharing';
-import { adminTab, expectSource, memberWithVault, saveStatus } from './vault';
+import { expectSource, memberWithVault, saveStatus } from './vault';
 
 test('a rename in a live session reaches everyone in it, and publishes once alone', async ({
   page: owner,
   freshPage,
   admin,
 }) => {
+  // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
-  await memberWithVault(owner, adminPage, 'Rhea Renamer');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Ezra Ellis');
+  await memberWithVault(owner, admin, 'Rhea Renamer');
+  const { email: editorEmail, name: editorName } = await memberWithVault(
+    editor,
+    admin,
+    'Ezra Ellis',
+  );
 
   await test.step('both open the draft, together in its session', async () => {
     await newSpace(owner, 'Family');
@@ -29,7 +33,7 @@ test('a rename in a live session reaches everyone in it, and publishes once alon
     await openShared(editor, 'Garden', 'Planting plan');
     await editor.getByRole('button', { name: 'Edit' }).click();
     await expectSource(editor, 'Beans in May.');
-    await expect(owner.getByRole('img', { name: 'Ezra Ellis is editing' })).toBeVisible();
+    await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeVisible();
   });
 
   await test.step('renamed with someone else there, both see it, and it stays in the draft', async () => {
@@ -51,7 +55,7 @@ test('a rename in a live session reaches everyone in it, and publishes once alon
 
   await test.step('alone in the session, a rename publishes', async () => {
     await editor.getByRole('link', { name: 'Trash' }).click();
-    await expect(owner.getByRole('img', { name: 'Ezra Ellis is editing' })).toBeHidden({
+    await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeHidden({
       timeout: 30_000,
     });
     // What the last rename left in the draft goes out first, as the draft is then the publication.

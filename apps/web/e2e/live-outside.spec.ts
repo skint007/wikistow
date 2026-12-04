@@ -8,7 +8,7 @@ import { expect, pick, test } from './fixtures';
 import { buildCli, cleanUpCli, cliInstall } from './cli';
 import { addAgent } from './enroll';
 import { newFolder, openFolder, publishedPageIn } from './sharing';
-import { adminTab, expectSource, memberWithVault, saveStatus, sourceOf } from './vault';
+import { expectSource, memberWithVault, saveStatus, sourceOf } from './vault';
 
 let bin = '';
 test.beforeAll(async () => {
@@ -50,11 +50,10 @@ async function caretAtEndOfFirstLine(page: Page) {
 
 test('an agent’s save during a live session is folded in, and an overlap offers Review', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(360_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Kitchen');
   await publishedPageIn(page, 'Kitchen', 'Soup', 'Simmer the stock.');
   const cli = await cliInstall(bin, { server: new URL(page.url()).origin, selfSigned: true });

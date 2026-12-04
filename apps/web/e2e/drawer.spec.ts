@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from './fixtures';
 import { ownPlugin } from './plugins';
 import { newSpace } from './sharing';
-import { adminTab, memberWithVault, newPage } from './vault';
+import { memberWithVault, newPage } from './vault';
 
 /**
  * On a phone, the drawer holds the rail and the open space's sidebar.
@@ -12,12 +12,8 @@ import { adminTab, memberWithVault, newPage } from './vault';
  * so a page in it can be picked, with no filter typed in the space before;
  * picking that page closes it (#694).
  */
-test('on a phone, picking a space keeps the drawer open for its pages', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('on a phone, picking a space keeps the drawer open for its pages', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await newSpace(page, 'Garden');
   await newPage(page, 'Seed list');
   await newSpace(page, 'Kitchen');
@@ -72,11 +68,9 @@ test('on a phone, picking a space keeps the drawer open for its pages', async ({
  */
 test('on a phone, a plugin’s rail opening a space keeps the drawer open for its pages', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(120_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   const spaceOf = () => /\/s\/([^/?#]+)/.exec(page.url())?.[1];
   await newSpace(page, 'Garden');
   await newPage(page, 'Seed list');

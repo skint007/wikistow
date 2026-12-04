@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { adminTab, memberWithVault, newPage, waitForSave } from './vault';
+import { memberWithVault, newPage, waitForSave } from './vault';
 
 /**
  * Whoever wrote a page, reading it runs nothing and contacts nobody: raw
@@ -42,12 +42,8 @@ const SOURCE = [
   '![rooted picture](/api/health?image)',
 ].join('\n');
 
-test('a page’s Markdown runs nothing and loads nothing from elsewhere', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('a page’s Markdown runs nothing and loads nothing from elsewhere', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await newPage(page, 'Hostile page');
   await page.locator('#page-source').fill(SOURCE);
   await waitForSave(page);

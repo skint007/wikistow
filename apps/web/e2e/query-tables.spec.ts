@@ -1,7 +1,7 @@
 import { showIn, visual } from './editor';
 import { expect, test } from './fixtures';
 import { newFolder, publishedPageIn } from './sharing';
-import { adminTab, memberWithVault, sameAccountElsewhere, setProperty, waitForSave } from './vault';
+import { memberWithVault, sameAccountElsewhere, setProperty, waitForSave } from './vault';
 
 const recipe = (servings: number) => `---\nservings: ${servings}\n---\nA recipe.\n`;
 
@@ -21,7 +21,7 @@ test('a query table follows a listed page’s change without a reload', async ({
   admin,
 }) => {
   test.setTimeout(240_000);
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   await newFolder(page, 'Recipes');
   await publishedPageIn(page, 'Recipes', 'Bread', recipe(4));
   const bread = page.url();

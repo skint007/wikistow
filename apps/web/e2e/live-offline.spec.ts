@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openShared, publishedPageIn, newFolder, newSpace, shareFolder } from './sharing';
-import { adminTab, expectSource, memberWithVault, saveStatus } from './vault';
+import { expectSource, memberWithVault, saveStatus } from './vault';
 
 async function typeAt(page: Page, where: 'start' | 'end', text: string) {
   const source = page.locator('#page-source');
@@ -20,10 +20,13 @@ test('typing offline in a live session goes in when the app is back, short break
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
-  await memberWithVault(owner, adminPage, 'Oona Offline');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Ezra Editor');
+  await memberWithVault(owner, admin, 'Oona Offline');
+  const { email: editorEmail, name: editorName } = await memberWithVault(
+    editor,
+    admin,
+    'Ezra Editor',
+  );
 
   await test.step('both open the shared page’s draft', async () => {
     await newSpace(owner, 'Family');
@@ -36,7 +39,7 @@ test('typing offline in a live session goes in when the app is back, short break
     await openShared(editor, 'Garden', 'Planting plan');
     await editor.getByRole('button', { name: 'Edit' }).click();
     await expectSource(editor, 'Beans in May.');
-    await expect(owner.getByRole('img', { name: 'Ezra Editor is editing' })).toBeVisible();
+    await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeVisible();
   });
 
   await test.step('a short break: the same join resumes, sending what was typed', async () => {
@@ -56,7 +59,7 @@ test('typing offline in a live session goes in when the app is back, short break
     await typeAt(owner, 'start', 'Garden notes.\n\n');
     await expect(saveStatus(owner)).toHaveText('All changes saved', { timeout: 30_000 });
     // Past the join's 30 s, the editor's app leaves the session.
-    await expect(owner.getByRole('img', { name: 'Ezra Editor is editing' })).toBeHidden({
+    await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeHidden({
       timeout: 60_000,
     });
     await editor.waitForTimeout(5_000);

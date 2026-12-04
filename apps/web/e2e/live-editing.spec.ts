@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { expect, serverSnapshot, test } from './fixtures';
 import { openShared, publishedPageIn, newFolder, newSpace, shareFolder } from './sharing';
-import { adminTab, expectSource, memberWithVault, saveStatus, sourceOf } from './vault';
+import { expectSource, memberWithVault, saveStatus, sourceOf } from './vault';
 
 /** Type `text` at the end of the source editor, as keys. */
 async function typeAtEnd(page: Page, text: string) {
@@ -32,10 +32,13 @@ test('two people type into one page live: both see both, one history, no conflic
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Eddie Editor');
+  const { name: ownerName } = await memberWithVault(owner, admin, 'Olive Owner');
+  const { email: editorEmail, name: editorName } = await memberWithVault(
+    editor,
+    admin,
+    'Eddie Editor',
+  );
 
   await test.step('the owner shares a folder with the editor, and both open the draft', async () => {
     await newSpace(owner, 'Family');
@@ -52,8 +55,8 @@ test('two people type into one page live: both see both, one history, no conflic
   });
 
   await test.step('each sees the other in the toolbar', async () => {
-    await expect(owner.getByRole('img', { name: 'Eddie Editor is editing' })).toBeVisible();
-    await expect(editor.getByRole('img', { name: 'Olive Owner is editing' })).toBeVisible();
+    await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeVisible();
+    await expect(editor.getByRole('img', { name: `${ownerName} is editing` })).toBeVisible();
   });
 
   const before = (await serverSnapshot()).rows['revisions'] as Row[];
@@ -70,7 +73,7 @@ test('two people type into one page live: both see both, one history, no conflic
 
   await test.step('the other’s caret shows where they are', async () => {
     await typeAtEnd(editor, ' Water daily.');
-    await expect(owner.locator('[data-live-caret]', { hasText: 'Eddie Editor' })).toBeVisible();
+    await expect(owner.locator('[data-live-caret]', { hasText: editorName })).toBeVisible();
     await expectSource(owner, 'Garden notes. Beans in May. Peas in June. Water daily.');
     await expect(saveStatus(owner)).toHaveText('All changes saved', { timeout: 30_000 });
   });

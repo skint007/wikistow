@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { editDraft, newFolder, publishedPageIn } from './sharing';
-import { adminTab, expectSource, memberWithVault, waitForSave } from './vault';
+import { expectSource, memberWithVault, waitForSave } from './vault';
 
 /** The sidebar row of the page titled `title`, whose name its menu button adds to. */
 const row = (page: Page, title: string) =>
@@ -23,11 +23,10 @@ async function renameFromSidebar(page: Page, title: string) {
  */
 test('a page renamed from its menu publishes its new title, and links still lead to it', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Kitchen');
   await publishedPageIn(page, 'Kitchen', 'Bread', 'Flour and rye.');
   await publishedPageIn(page, 'Kitchen', 'Menu', 'Start with [[Bread]].');

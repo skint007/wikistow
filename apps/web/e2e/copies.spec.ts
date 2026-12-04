@@ -9,7 +9,7 @@ import {
   publishedPageIn,
   shareFolder,
 } from './sharing';
-import { adminTab, memberWithVault } from './vault';
+import { memberWithVault } from './vault';
 
 /** The space in view, from the address. */
 const spaceIn = (page: Page) => new URL(page.url()).pathname.split('/')[2] ?? '';
@@ -30,14 +30,9 @@ async function choose(dialog: ReturnType<Page['getByRole']>, space: string, fold
  * An owner copies a folder of two linked pages into another space, and
  * within its own space, then moves a page into the other space (ADR 0007).
  */
-test('copying and moving pages and folders between spaces', async ({
-  page: owner,
-  freshPage,
-  admin,
-}) => {
+test('copying and moving pages and folders between spaces', async ({ page: owner, admin }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
-  await memberWithVault(owner, adminPage);
+  await memberWithVault(owner, admin);
 
   let family = '';
   let work = '';
@@ -205,11 +200,11 @@ test('an editor who isn’t an owner can’t move into another space', async ({
   freshPage,
   admin,
 }) => {
+  // Sharing the folder below waits up to 30 s, past the default test timeout.
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const eda = await freshPage();
-  await memberWithVault(owner, adminPage);
-  const { email: edaEmail } = await memberWithVault(eda, adminPage);
+  await memberWithVault(owner, admin);
+  const { email: edaEmail } = await memberWithVault(eda, admin);
 
   await test.step('the owner shares Notes with Eda as an editor', async () => {
     await newSpace(owner, 'Club');
@@ -250,12 +245,11 @@ test('an editor who isn’t an owner can’t move into another space', async ({
  */
 test('moving everything in a space into another, then deleting it', async ({
   page: owner,
-  freshPage,
   admin,
 }) => {
+  // The copy and the move are each allowed a minute below.
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
-  await memberWithVault(owner, adminPage);
+  await memberWithVault(owner, admin);
   await newSpace(owner, 'Family');
   await newFolder(owner, 'Garden');
   await publishedPageIn(owner, 'Garden', 'Seeds', 'Sow thinly.');

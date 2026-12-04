@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, pick, test } from './fixtures';
 import { ownCopy } from './plugins';
 import { newFolder, publishedPageIn } from './sharing';
-import { adminTab, memberWithVault, sameAccountElsewhere, setProperty, waitForSave } from './vault';
+import { memberWithVault, sameAccountElsewhere, setProperty, waitForSave } from './vault';
 
 const BUILD = fileURLToPath(new URL('../../../packages/plugin-sdk/src/build.ts', import.meta.url));
 const VAULT_TABLES = fileURLToPath(
@@ -31,7 +31,7 @@ test('a plugin draws a dataview block from the pages it can read', async ({
   test.setTimeout(240_000);
   execFileSync(process.execPath, [BUILD, 'build', VAULT_TABLES], { stdio: 'inherit' });
   const { folder, name } = await ownCopy(`${VAULT_TABLES}/dist`);
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   const space = page.url();
   await newFolder(page, 'Recipes');
   await newFolder(page, 'Diary');

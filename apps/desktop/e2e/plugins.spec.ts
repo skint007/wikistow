@@ -20,7 +20,7 @@ import {
   adminTab,
   expectSource,
   fillSource,
-  memberWithVault,
+  memberThroughSetup,
   newPage,
   PASSPHRASE,
   waitForSave,
@@ -132,7 +132,7 @@ test('a script plugin gets only the page access it is given', async ({
 }) => {
   test.setTimeout(240_000);
   execFileSync(process.execPath, [BUILD, 'build', PROBE], { stdio: 'inherit' });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   desktop = await launch(await newProfile());
   const { app, window } = desktop;
   await signInThroughBrowser(desktop, page, baseURL ?? '');
@@ -200,7 +200,7 @@ test('a script in the host frame reaches nothing of the app, and a loop stops', 
   const outside = await outsideServer();
   try {
     // Signed in and unlocked: main holds a session the app's requests use.
-    await memberWithVault(page, await adminTab(freshPage, admin.email));
+    await memberThroughSetup(page, await adminTab(freshPage, admin.email));
     desktop = await launch(await newProfile());
     const { window } = desktop;
     await signInThroughBrowser(desktop, page, baseURL ?? '');
@@ -259,7 +259,7 @@ test('a library plugin installs at unlock, checked against its hash', async ({
 }) => {
   test.setTimeout(300_000);
   execFileSync(process.execPath, [BUILD, 'build', PROBE], { stdio: 'inherit' });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const unlock = async (window: Page) => {
     await window.getByLabel('Vault passphrase').fill(PASSPHRASE);
     await window.getByRole('button', { name: 'Unlock' }).click();
@@ -338,7 +338,7 @@ test('a library plugin installs at unlock, checked against its hash', async ({
 test('a plugin block keeps its page text whole', async ({ page, freshPage, admin, baseURL }) => {
   test.setTimeout(240_000);
   execFileSync(process.execPath, [BUILD, 'build', CALCULATOR], { stdio: 'inherit' });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   desktop = await launch(await newProfile());
   const { app, window } = desktop;
   await signInThroughBrowser(desktop, page, baseURL ?? '');

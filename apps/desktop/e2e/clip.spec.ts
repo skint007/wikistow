@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '../../web/e2e/fixtures';
-import { adminTab, memberWithVault, PASSPHRASE, PNG, sourceOf } from '../../web/e2e/vault';
+import { adminTab, memberThroughSetup, PASSPHRASE, PNG, sourceOf } from '../../web/e2e/vault';
 import { TEST_ID } from '../../clipper/e2e/test-key';
 import { accountMenu, launch, signInThroughBrowser, type Desktop } from './desktop';
 
@@ -133,7 +133,7 @@ test('an extension reaches the app through the helper', async ({
   test.skip(process.platform !== 'linux', 'The helper is built for Linux here');
   test.setTimeout(180_000);
   expect(existsSync(HELPER), 'Build the helper first: scripts/clip-host.sh').toBe(true);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
 
   const { app, home, config, env, profile } = await clippingApp();
   desktop = app;
@@ -367,7 +367,7 @@ test('the extension clips a page into the app from its popup', async ({
   test.setTimeout(180_000);
   expect(existsSync(HELPER), 'Build the helper first: scripts/clip-host.sh').toBe(true);
   expect(existsSync(CLIPPER), 'Build the extension first: pnpm -C apps/clipper build').toBe(true);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const { app, config, env } = await clippingApp();
   desktop = app;
   await signInAndUnlock(desktop, page, baseURL ?? '');
@@ -510,7 +510,7 @@ test('a clip a reload or a lock cuts short is saved as one page', async ({
   test.skip(process.platform !== 'linux', 'The helper is built for Linux here');
   test.setTimeout(180_000);
   expect(existsSync(HELPER), 'Build the helper first: scripts/clip-host.sh').toBe(true);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const { app, config, env } = await clippingApp();
   desktop = app;
   const { window } = desktop;

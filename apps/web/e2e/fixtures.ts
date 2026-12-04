@@ -268,7 +268,7 @@ export const uniqueTag = () => `${Date.now()}${++counter}`;
 export const uniqueName = (name: string) => `${name} ${uniqueTag()}`;
 
 // No two accounts share a name, so an account gets its email's own part unless named.
-const nameFor = (email: string) => email.split('@')[0] ?? email;
+export const nameFor = (email: string) => email.split('@')[0] ?? email;
 
 /** Accept an invitation link in the browser, leaving the email unconfirmed. */
 export async function acceptInvitation(

@@ -14,22 +14,12 @@ import {
   shareDialog,
   shareFolder,
 } from './sharing';
-import { adminTab, choosePassphrase, memberWithVault } from './vault';
+import { choosePassphrase, memberWithVault } from './vault';
 
 const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const PLAN = 'Plant the beans after the last frost.';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
-/**
- * `name`, told apart from the same person in earlier repeats of the test
- * (`--repeat-each`): one server serves them all, and no two accounts on it
- * share a name.
- */
-const named = (name: string) => {
-  const repeat = test.info().repeatEachIndex;
-  return repeat === 0 ? name : `${name} ${repeat + 1}`;
-};
-
 const shot = async (page: Page, name: string) => {
   const dir = process.env['E2E_SHOTS'];
   if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
@@ -83,11 +73,13 @@ test('replacing your keys moves the shares of a space you own, and offers to cop
   admin,
 }) => {
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
-  const readerName = named('Ralph Reader');
-  await memberWithVault(owner, adminPage, named('Rhea Rotator'));
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, readerName);
+  await memberWithVault(owner, admin, 'Rhea Rotator');
+  const { email: readerEmail, name: readerName } = await memberWithVault(
+    reader,
+    admin,
+    'Ralph Reader',
+  );
   await gardenSharedWith(owner, readerEmail, 'reader');
   await openShared(reader, 'Garden', 'Planting plan');
   await expect(reader.getByText(PLAN)).toBeVisible();
@@ -148,13 +140,11 @@ test('an owner gives a member who replaced their keys the share again with Rotat
   admin,
 }) => {
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
   const member = await freshPage();
   // The owner answers the notice that the member replaced their keys.
   await keepFollowNotice(owner);
-  const memberName = named('Mark Member');
-  await memberWithVault(owner, adminPage, named('Owen Owner'));
-  const { email } = await memberWithVault(member, adminPage, memberName);
+  await memberWithVault(owner, admin, 'Owen Owner');
+  const { email, name: memberName } = await memberWithVault(member, admin, 'Mark Member');
   await gardenSharedWith(owner, email, 'editor');
   await openShared(member, 'Garden', 'Planting plan');
 
@@ -215,15 +205,16 @@ test('an owner gives a member who replaced their keys the share again with Rotat
 
 /**
  * Alice owns "Shared house" with Olive, then replaces their keys, and
- * Olive's app offers to add them again. Each test names them apart.
+ * Olive's app offers to add them again. Each test names them apart; the
+ * names they got are returned.
  */
 async function coOwnersThenRotate(
   alice: Page,
   olive: Page,
-  adminPage: Page,
+  admin: { email: string },
   {
-    aliceName,
-    oliveName,
+    aliceName: aliceAs,
+    oliveName: oliveAs,
     beforeRotate,
   }: {
     aliceName: string;
@@ -234,8 +225,8 @@ async function coOwnersThenRotate(
 ) {
   // Olive answers the notice that Alice replaced their keys.
   await keepFollowNotice(olive);
-  await memberWithVault(alice, adminPage, aliceName);
-  const { email: oliveEmail } = await memberWithVault(olive, adminPage, oliveName);
+  const { name: aliceName } = await memberWithVault(alice, admin, aliceAs);
+  const { email: oliveEmail, name: oliveName } = await memberWithVault(olive, admin, oliveAs);
   await newSpace(alice, 'Shared house');
   const space = alice.url();
 
@@ -275,18 +266,15 @@ async function coOwnersThenRotate(
     await expect(note).toContainText('an owner replaced their keys', { timeout: 30_000 });
     await note.getByRole('button', { name: new RegExp(`^Add .*${aliceName}.* again$`) }).click();
   });
-  return { space };
+  return { space, aliceName, oliveName };
 }
 
 test('a co-owner adds a rotated owner again', async ({ page: alice, freshPage, admin }) => {
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
   const olive = await freshPage();
-  const aliceName = named('Alice Adder');
-  const oliveName = named('Olive Other');
-  const { space } = await coOwnersThenRotate(alice, olive, adminPage, {
-    aliceName,
-    oliveName,
+  const { space, aliceName, oliveName } = await coOwnersThenRotate(alice, olive, admin, {
+    aliceName: 'Alice Adder',
+    oliveName: 'Olive Other',
   });
 
   await test.step('Olive adds Alice again', async () => {
@@ -323,14 +311,12 @@ test('a co-owner removes a rotated owner instead of adding them again', async ({
   admin,
 }) => {
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
   const olive = await freshPage();
   const mia = await freshPage();
-  const { email: miaEmail } = await memberWithVault(mia, adminPage, named('Mia Member'));
-  const aliceName = named('Rita Rotated');
-  const { space } = await coOwnersThenRotate(alice, olive, adminPage, {
-    aliceName,
-    oliveName: named('Rory Remover'),
+  const { email: miaEmail } = await memberWithVault(mia, admin, 'Mia Member');
+  const { space, aliceName } = await coOwnersThenRotate(alice, olive, admin, {
+    aliceName: 'Rita Rotated',
+    oliveName: 'Rory Remover',
     beforeRotate: (at) =>
       test.step('Alice shares a folder with Mia, who opens it', async () => {
         await alice.goto(at);

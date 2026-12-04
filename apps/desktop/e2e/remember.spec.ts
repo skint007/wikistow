@@ -1,5 +1,5 @@
 import { expect, test } from '../../web/e2e/fixtures';
-import { adminTab, memberWithVault, PASSPHRASE } from '../../web/e2e/vault';
+import { adminTab, memberThroughSetup, PASSPHRASE } from '../../web/e2e/vault';
 import { access, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -52,7 +52,7 @@ test('keeps nothing between launches without a trusted keyring', async ({
   baseURL,
 }) => {
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const profile = await newProfile();
   // Left by a run that had a keyring: without one it must not be read or kept.
   await writeFile(join(profile, 'secrets.json'), '{"cookie":"c2VhbGVk"}');
@@ -85,7 +85,7 @@ test('remembers the session, and the unlock until the vault is locked', async ({
 }) => {
   test.skip(!KEYRING, 'needs GNOME Keyring on a session bus (KEYRING=1)');
   test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const profile = await newProfile();
   const first = await open(profile, 'gnome-libsecret');
   await signInThroughBrowser(first, page, baseURL ?? '');

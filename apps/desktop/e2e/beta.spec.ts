@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { access, copyFile, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '../../web/e2e/fixtures';
-import { adminTab, memberWithVault } from '../../web/e2e/vault';
+import { adminTab, memberThroughSetup } from '../../web/e2e/vault';
 import { catchBrowser, launch, newProfile } from './desktop';
 
 // The packed app where the AUR's beta package puts it, which is what makes
@@ -27,7 +27,7 @@ test('the beta app signs in through its own wikistow-beta:// link', async ({
   test.skip(!packed && !process.env['CI'], 'pack it first: node scripts/asar.ts');
   await mkdir(FOLDER, { recursive: true });
   await copyFile(ASAR, BETA);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const profile = await newProfile();
   const desktop = await launch(profile, [], BETA);
   try {

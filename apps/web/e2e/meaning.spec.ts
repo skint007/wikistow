@@ -2,7 +2,7 @@ import { CSP } from '@wikistow/contracts';
 import type { Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { expect, pick, test } from './fixtures';
-import { adminTab, fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
+import { fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
 import { embedIn, embedWorker, PASSAGES, QUERY, type Run } from './meaning';
 
 /** With E2E_SHOTS set, a screenshot for the pull request, in docs/screenshots/324. */
@@ -158,11 +158,10 @@ const keptVectors = (page: Page) =>
  */
 test('indexes by meaning in the background, typing and searching staying responsive', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(300_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Cornwall diary');
   // About 60 passages: some 20 s for the model.
   await fillSource(page, Array.from({ length: 60 }, (_, day) => diaryDay(day + 1)).join('\n\n'));
@@ -276,13 +275,9 @@ test('indexes by meaning in the background, typing and searching staying respons
  * coast", which it holds none of the words of. In a second tab, which the
  * queue doesn't run in, it is found from the vectors the first one kept.
  */
-test('finds a page by meaning in search, in another tab too', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
+test('finds a page by meaning in search, in another tab too', async ({ page, admin }) => {
   test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Summer holiday in Cornwall');
   await fillSource(
     page,

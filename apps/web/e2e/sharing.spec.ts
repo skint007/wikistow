@@ -11,7 +11,7 @@ import {
   shareDialog,
   shareFolder,
 } from './sharing';
-import { adminTab, expectSource, memberWithVault, waitForSave } from './vault';
+import { expectSource, memberWithVault, waitForSave } from './vault';
 
 const TEXT = {
   published: 'Plant the beans after the last frost.',
@@ -32,12 +32,19 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
   admin,
 }) => {
   test.setTimeout(420_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Eddie Editor');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rita Reader');
+  await memberWithVault(owner, admin, 'Olive Owner');
+  const { email: editorEmail, name: editorName } = await memberWithVault(
+    editor,
+    admin,
+    'Eddie Editor',
+  );
+  const { email: readerEmail, name: readerName } = await memberWithVault(
+    reader,
+    admin,
+    'Rita Reader',
+  );
 
   await test.step('the owner keeps one folder private and shares another', async () => {
     await newSpace(owner, 'Family');
@@ -61,9 +68,9 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
       await expect(shared).not.toContainText('Private');
       await expect(shared).not.toContainText('Diary');
     });
-    await addPerson(dialog, readerEmail, 'reader', 'Rita Reader');
-    await expect(dialog.getByLabel('Access for Eddie Editor')).toHaveText('Editor');
-    await expect(dialog.getByLabel('Access for Rita Reader')).toHaveText('Reader');
+    await addPerson(dialog, readerEmail, 'reader', readerName);
+    await expect(dialog.getByLabel(`Access for ${editorName}`)).toHaveText('Editor');
+    await expect(dialog.getByLabel(`Access for ${readerName}`)).toHaveText('Reader');
     await owner.keyboard.press('Escape');
   });
 
@@ -100,8 +107,8 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
   await test.step('with publish rights, the editor publishes and the reader sees it', async () => {
     await owner.getByRole('button', { name: 'Share', exact: true }).click();
     const dialog = shareDialog(owner, 'Garden');
-    await pick(dialog.getByLabel('Access for Eddie Editor'), 'Editor + publish');
-    await expect(dialog.getByRole('status')).toHaveText('Eddie Editor can now publish.');
+    await pick(dialog.getByLabel(`Access for ${editorName}`), 'Editor + publish');
+    await expect(dialog.getByRole('status')).toHaveText(`${editorName} can now publish.`);
     await owner.keyboard.press('Escape');
 
     await editor.getByRole('button', { name: 'Done' }).click();
@@ -117,12 +124,12 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
   await test.step('removing the reader rotates the keys and takes their access away', async () => {
     await owner.getByRole('button', { name: 'Share', exact: true }).click();
     const dialog = shareDialog(owner, 'Garden');
-    await dialog.getByRole('button', { name: 'More for Rita Reader' }).click();
+    await dialog.getByRole('button', { name: `More for ${readerName}` }).click();
     await owner.getByRole('menuitem', { name: 'Remove from this folder' }).click();
-    await expect(dialog.getByRole('heading', { name: /Remove Rita Reader/ })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: `Remove ${readerName}` })).toBeVisible();
     await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(dialog.getByRole('status')).toHaveText('Done. The folder has new keys.');
-    await expect(dialog.getByLabel('Access for Rita Reader')).toHaveCount(0);
+    await expect(dialog.getByLabel(`Access for ${readerName}`)).toHaveCount(0);
     await owner.keyboard.press('Escape');
 
     await reader.getByRole('link', { name: 'Shared', exact: true }).click();
@@ -147,7 +154,7 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
     await adding.getByRole('button', { name: 'Next' }).click();
     await expect(adding.getByText('The group has no folders yet')).toBeVisible();
     await adding.getByRole('button', { name: 'Add to group' }).click();
-    await expect(owner.getByRole('status')).toHaveText('Rita Reader is in the group now.');
+    await expect(owner.getByRole('status')).toHaveText(`${readerName} is in the group now.`);
 
     await newFolder(owner, 'Orchard');
     await publishedPageIn(owner, 'Orchard', 'Apple trees', TEXT.apples);
@@ -158,7 +165,7 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
       .getByRole('list', { name: 'Groups' })
       .getByRole('button', { name: /Neighbours/ })
       .click();
-    await expect(dialog.getByRole('region', { name: 'Who gets it' })).toContainText('Rita Reader');
+    await expect(dialog.getByRole('region', { name: 'Who gets it' })).toContainText(readerName);
     await dialog.getByRole('button', { name: 'Share', exact: true }).click();
     const listed = dialog.getByRole('region', { name: 'People with access' });
     await expect(listed.getByLabel('Access for Neighbours')).toHaveText('Reader', {
@@ -166,7 +173,7 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
     });
     // Through the group alone: no picker of her own, and where it comes from.
     await expect(listed.getByText('via Neighbours')).toBeVisible();
-    await expect(listed.getByLabel('Access for Rita Reader')).toHaveCount(0);
+    await expect(listed.getByLabel(`Access for ${readerName}`)).toHaveCount(0);
     await owner.keyboard.press('Escape');
 
     await openShared(reader, 'Orchard', 'Apple trees');
@@ -182,7 +189,7 @@ test('a shared folder: readers see publications, editors drafts, and removal tak
     );
     await expect(removing.getByRole('region', { name: 'Orchard' })).toContainText('Loses access');
     await removing.getByRole('button', { name: 'Remove from group' }).click();
-    await expect(owner.getByRole('status')).toHaveText('Rita Reader is out of the group.');
+    await expect(owner.getByRole('status')).toHaveText(`${readerName} is out of the group.`);
 
     await reader.getByRole('link', { name: 'Shared', exact: true }).click();
     await expect(reader.getByText('Nothing has been shared with you yet.')).toBeVisible();
@@ -201,10 +208,13 @@ test('stopping sharing a folder takes it from its members, and the folder above 
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, 'Opal Owner');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rory Reader');
+  await memberWithVault(owner, admin, 'Opal Owner');
+  const { email: readerEmail, name: readerName } = await memberWithVault(
+    reader,
+    admin,
+    'Rory Reader',
+  );
 
   await test.step('the owner shares Beans, inside Garden', async () => {
     await newSpace(owner, 'Family');
@@ -229,7 +239,7 @@ test('stopping sharing a folder takes it from its members, and the folder above 
     const stopping = shareDialog(owner, 'Beans');
     await expect(stopping.getByRole('heading', { name: 'Stop sharing “Beans”?' })).toBeVisible();
     await expect(stopping.getByRole('region', { name: 'What stopping sharing does' })).toHaveText(
-      'Rory Reader loses access. They keep what they already read or downloaded. Nothing saved from now on reaches them.',
+      `${readerName} loses access. They keep what they already read or downloaded. Nothing saved from now on reaches them.`,
     );
     await stopping.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     // Back on Garden, which can be shared now.

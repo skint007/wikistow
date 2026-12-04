@@ -1,18 +1,15 @@
 import { expect, test } from './fixtures';
-import { adminTab, fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
+import { fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
 
 /**
  * Pages with properties are found by `tag:` and `key:value` filters typed in
  * search, alone and with words, and an address with `#search=` opens search
  * with its query on its page, then lets it go.
  */
-test('search finds pages by tag and property, typed or from a link', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
+test('search finds pages by tag and property, typed or from a link', async ({ page, admin }) => {
+  // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Bean soup');
   await fillSource(page, '---\ntags: [soup, winter]\nstatus: in progress\n---\nBeans and stock.');
   await waitForSave(page);
@@ -81,9 +78,8 @@ test('search finds pages by tag and property, typed or from a link', async ({
  * from the source editor, which keeps neither key. It lists the commands of
  * the view shown, runs one with Enter, and Escape gives the focus back.
  */
-test('the command palette runs what the page offers', async ({ page, freshPage, admin }) => {
-  test.setTimeout(120_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('the command palette runs what the page offers', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await newPage(page, 'Bean soup');
   await fillSource(page, 'Beans and stock.');
   await waitForSave(page);

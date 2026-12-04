@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../web/e2e/fixtures';
-import { adminTab, memberWithVault, PASSPHRASE } from '../../web/e2e/vault';
+import { adminTab, memberThroughSetup, PASSPHRASE } from '../../web/e2e/vault';
 import { accountMenu, launch, newProfile, signInThroughBrowser, type Desktop } from './desktop';
 
 // A server whose host moved: the reverse proxy answers every path with a 404 (#257).
@@ -69,7 +69,7 @@ test('a sign-out that gets a 404 offers to sign out on this computer, which forg
 }) => {
   test.skip(!KEYRING, 'needs GNOME Keyring on a session bus (KEYRING=1)');
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   const profile = await newProfile();
   desktop = await launch(profile, ['--password-store=gnome-libsecret']);
   const { window } = desktop;

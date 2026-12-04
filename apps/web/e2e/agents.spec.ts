@@ -2,7 +2,7 @@ import { expect, pick, serverSnapshot, test } from './fixtures';
 import { buildCli, cleanUpCli, cliInstall } from './cli';
 import { addAgent, agentsPage } from './enroll';
 import { folderMenu, newFolder, openFolder, publishedPageIn, shareDialog } from './sharing';
-import { adminTab, expectSource, memberWithVault } from './vault';
+import { expectSource, memberWithVault } from './vault';
 
 let bin = '';
 test.beforeAll(async () => {
@@ -23,11 +23,10 @@ const TEXT = {
  */
 test('an agent enrolled from the browser reads, drafts and publishes, then is revoked', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(300_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Kitchen');
   await publishedPageIn(page, 'Kitchen', 'Soup', TEXT.published);
   const cli = await cliInstall(bin);

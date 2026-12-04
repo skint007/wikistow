@@ -2,9 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, pick, test, uniqueName } from './fixtures';
+import { expect, pick, test } from './fixtures';
 import { ownPlugin } from './plugins';
-import { adminTab, memberWithVault } from './vault';
+import { memberWithVault } from './vault';
 
 // Settings → Installed (#793): what is installed as one plain list, the
 // notices above it, and a pane for each plugin that holds the rest.
@@ -71,13 +71,11 @@ test('Installed is a plain list, and each plugin’s pane holds the rest', async
   const tuned = ownPlugin(TUNED);
   const dusk = ownPlugin({ id: 'dusk', name: 'Dusk' });
   const timeline = ownPlugin({ id: 'timeline', name: 'Timeline' });
-  const adminPage = await adminTab(freshPage, admin.email);
   // Whoever uploads a plugin has it installed, at its newest version. The
   // reader installs from the library, so an update can wait for them.
   const author = await freshPage();
-  const authorName = uniqueName('Hollis Aren');
-  await memberWithVault(author, adminPage, authorName);
-  await memberWithVault(page, adminPage);
+  const { name: authorName } = await memberWithVault(author, admin, 'Hollis Aren');
+  await memberWithVault(page, admin);
 
   const installed = page.getByRole('list', { name: 'Installed plugins' });
   const notices = page.getByRole('list', { name: 'Plugin notices' }).getByRole('listitem');

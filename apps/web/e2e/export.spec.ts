@@ -1,14 +1,6 @@
 import { expect, test } from './fixtures';
 import { folderMenu, newFolder, newSpace } from './sharing';
-import {
-  adminTab,
-  expectSource,
-  fillSource,
-  memberWithVault,
-  PNG,
-  sourceOf,
-  waitForSave,
-} from './vault';
+import { expectSource, fillSource, memberWithVault, PNG, sourceOf, waitForSave } from './vault';
 import { download, text } from './zip';
 
 const FRONTMATTER = '---\ntags: [network]\nlink: "[[Plan]]"\n---\n';
@@ -18,9 +10,8 @@ const FRONTMATTER = '---\ntags: [network]\nlink: "[[Plan]]"\n---\n';
  * in folders that mirror the tree, its frontmatter as written and its links
  * naming the files, and the page's attachment in attachments/.
  */
-test('exporting a space as Markdown', async ({ page, freshPage, admin }) => {
-  test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('exporting a space as Markdown', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
 
   let uploaded = '';
   await test.step('the owner writes a page with links, frontmatter and an attachment', async () => {
