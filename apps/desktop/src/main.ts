@@ -127,6 +127,8 @@ let vault: Secrets['vault'] = null;
 /** Where the cookies and the vault key are kept between launches, sealed by a trusted store. */
 let store: ReturnType<typeof secretFile> | null = null;
 let writing: Promise<void> = Promise.resolve();
+/** The last config write (`saveConfig`), settled either way; quitting waits for it too. */
+let configWriting: Promise<void> = Promise.resolve();
 /** Writes queued or running, which quitting waits for. */
 let unwritten = 0;
 /** The session quitting is ending on the server, which quitting also waits for. */
@@ -257,8 +259,21 @@ async function loadConfig() {
   server = serverOrigin((await config.read())?.server ?? '');
 }
 
-/** Keep the server chosen. A failed write rejects; each caller says what that means. */
-const saveConfig = () => config.write({ server });
+/**
+ * Keep the server chosen, which quitting waits for. A failed write rejects;
+ * each caller says what that means.
+ */
+function saveConfig(): Promise<void> {
+  unwritten += 1;
+  const done = config.write({ server });
+  // Written one at a time, so the last one settles after any before it.
+  configWriting = done
+    .catch(() => {})
+    .finally(() => {
+      unwritten -= 1;
+    });
+  return done;
+}
 
 // The server's answer to signing out already cleared the session cookie;
 // its other cookies stay, as a browser's would. The unlock goes with it.
@@ -443,8 +458,8 @@ async function linkArrived(link: string) {
   server = waiting.origin;
   waiting.done({ ok: true, value: undefined });
   // Signed in either way; a failed write only means signing in again next time.
-  await saveConfig().catch(() => {});
-  await persist();
+  // Both start at once, so quitting meanwhile waits for both.
+  await Promise.all([saveConfig().catch(() => {}), persist()]);
   await removeSignInKept();
 }
 
@@ -823,7 +838,7 @@ app.on('before-quit', (event) => {
   }
   if (unwritten === 0 && !signingOut) return;
   event.preventDefault();
-  void Promise.all([writing, signingOut]).then(() => app.quit());
+  void Promise.all([writing, configWriting, signingOut]).then(() => app.quit());
 });
 
 /**

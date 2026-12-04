@@ -243,9 +243,14 @@ export function desktopPlugins(data: string) {
       for (const access of Object.values(state.access)) delete access[plugin.manifest.id];
       for (const account of Object.keys(state.settings ?? {}))
         keepSettings(account, plugin.manifest.id, {});
-      await save();
-      if (!plugin.development)
-        await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
+      // Its files go even if the save fails: it is gone from memory, so a
+      // retry would find nothing to remove, and it must not run next launch.
+      try {
+        await save();
+      } finally {
+        if (!plugin.development)
+          await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
+      }
     },
 
     /** An installed plugin's files, read from its copy, to share to the library. */

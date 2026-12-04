@@ -53,9 +53,12 @@ describe('keptJson', () => {
     await writeFile(`${path}.next`, 'left over', { mode: 0o644 });
     await keptJson(path, Counted).write({ count: 1 });
     expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // 644 as the umask leaves it, which a plain write shows.
+    const plain = join(folder, 'plain');
+    await writeFile(plain, '', { mode: 0o644 });
     const shared = join(folder, 'shared.json');
     await keptJson(shared, Counted, { mode: 0o644 }).write({ count: 1 });
-    expect((await stat(shared)).mode & 0o777).toBe(0o644);
+    expect((await stat(shared)).mode & 0o777).toBe((await stat(plain)).mode & 0o777);
   });
 
   it('reports a failed write, and still runs the next', async () => {
