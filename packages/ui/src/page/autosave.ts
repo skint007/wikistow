@@ -21,6 +21,8 @@ export class Autosave<T> {
   #status: SaveStatus = 'saved';
   #pending: { value: T } | null = null;
   #stopped = false;
+  /** A save has been sent and not yet answered; a run with nothing to save isn't one. */
+  #saving = false;
   readonly #save: (value: T) => Promise<void | false>;
   readonly #onStatus: (status: SaveStatus, error?: unknown) => void;
   readonly #paced: Paced;
@@ -51,6 +53,7 @@ export class Autosave<T> {
     this.#pending = null;
     this.#set('saving');
     let tooLarge = false;
+    this.#saving = true;
     await this.#save(next.value).then(
       (sent) => {
         if (sent !== false) return this.#set(this.#pending ? 'pending' : 'saved');
@@ -68,6 +71,7 @@ export class Autosave<T> {
         else this.#set('error', error);
       },
     );
+    this.#saving = false;
     // A timer's save leaves newer edits to the timer `schedule` set for them,
     // or typing would save every round trip. One too large waits for the next
     // edit, whose timer saves it.
@@ -107,7 +111,7 @@ export class Autosave<T> {
   /** After a conflict is resolved: forget the stop, optionally with the edit still to save. */
   resume() {
     this.#stopped = false;
-    this.#set(this.#pending ? 'pending' : this.#paced.running() ? 'saving' : 'saved');
+    this.#set(this.#pending ? 'pending' : this.#saving ? 'saving' : 'saved');
   }
 
   /**
@@ -127,7 +131,7 @@ export class Autosave<T> {
   discard() {
     this.#paced.cancel();
     this.#pending = null;
-    if (!this.#stopped && !this.#paced.running()) this.#set('saved');
+    if (!this.#stopped && !this.#saving) this.#set('saved');
   }
 
   /** The edit not yet saved, if any. */
@@ -137,7 +141,7 @@ export class Autosave<T> {
 
   /** A save has been sent and not yet answered. */
   isSaving(): boolean {
-    return this.#paced.running();
+    return this.#saving;
   }
 
   isStopped(): boolean {

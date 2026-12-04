@@ -181,3 +181,13 @@ describe('saving as typing goes on', () => {
     expect(a.saving.status).toBe('saved');
   });
 });
+
+describe('a flush with nothing to save', () => {
+  it('is no save under way, as a live join checks', async () => {
+    const a = autosave();
+    const flushing = a.saving.flush();
+    expect(a.saving.isSaving()).toBe(false);
+    await flushing;
+    expect(a.tried).toEqual([]);
+  });
+});
