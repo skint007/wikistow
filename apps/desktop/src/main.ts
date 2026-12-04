@@ -35,7 +35,6 @@ import {
   type OpenDialogOptions,
 } from 'electron';
 import { existsSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -44,7 +43,7 @@ import { clipSession, desktopClipping } from './clip/clipping.ts';
 import { contextMenu } from './context-menu.ts';
 import { APP_NAMES, desktopApp, windowIcon } from './install.ts';
 import { cookieChange, forward } from './forward.ts';
-import { keptFile, keptFolder } from './kept-file.ts';
+import { keptFile, keptFolder, keptJson } from './kept-file.ts';
 import { PluginFolderError } from './plugins/folder.ts';
 import { macMenu, type MenuAction } from './mac-menu.ts';
 import { libraryPlugins } from './plugins/library.ts';
@@ -68,6 +67,8 @@ import { desktopWorkshop, WorkshopError } from './workshop/workshop.ts';
 const SIGN_IN_MS = 10 * 60_000;
 /** How long quitting waits for the server to end a session nothing kept. */
 const QUIT_SIGN_OUT_MS = 3_000;
+/** How long quitting waits for a plugin save or removal still running. */
+const QUIT_PLUGINS_MS = 5_000;
 /** How long one request downloading a library plugin may take. */
 const LIBRARY_REQUEST_MS = 60_000;
 
@@ -116,8 +117,8 @@ const packedWeb = join(app.getAppPath(), 'web');
 const webDist = existsSync(join(packedWeb, 'index.html'))
   ? packedWeb
   : join(app.getAppPath(), '..', 'web', 'dist');
-const configFile = () => join(app.getPath('userData'), 'config.json');
 const Config = z.object({ server: z.string().nullable() });
+const config = keptJson(join(app.getPath('userData'), 'config.json'), Config);
 
 /** The server chosen at the last sign-in. Not a secret. */
 let server: string | null = null;
@@ -128,10 +129,16 @@ let vault: Secrets['vault'] = null;
 /** Where the cookies and the vault key are kept between launches, sealed by a trusted store. */
 let store: ReturnType<typeof secretFile> | null = null;
 let writing: Promise<void> = Promise.resolve();
+/** The last config write (`saveConfig`), settled either way; quitting waits for it too. */
+let configWriting: Promise<void> = Promise.resolve();
 /** Writes queued or running, which quitting waits for. */
 let unwritten = 0;
 /** The session quitting is ending on the server, which quitting also waits for. */
 let signingOut: Promise<void> | null = null;
+/** Quitting's wait for plugin saves and removals, at most `QUIT_PLUGINS_MS`. */
+let pluginsWaiting: Promise<void> | null = null;
+/** Set once that wait ran out with work still running: quitting no longer waits for it. */
+let pluginsGivenUp = false;
 
 /**
  * Keep the latest cookies and unlock, one write at a time. It never fails:
@@ -255,19 +262,23 @@ const PLUGIN_FILE_CSP = "default-src 'none'";
 
 // A missing or damaged file means no server chosen yet, never a dead app.
 async function loadConfig() {
-  try {
-    const stored = Config.parse(JSON.parse(await readFile(configFile(), 'utf8')));
-    server = serverOrigin(stored.server ?? '');
-  } catch {
-    server = null;
-  }
+  server = serverOrigin((await config.read())?.server ?? '');
 }
 
-// Written whole, then moved into place, so a crash never leaves half a file.
-async function saveConfig() {
-  const next = `${configFile()}.next`;
-  await writeFile(next, JSON.stringify({ server }), { mode: 0o600 });
-  await rename(next, configFile());
+/**
+ * Keep the server chosen, which quitting waits for. A failed write rejects;
+ * each caller says what that means.
+ */
+function saveConfig(): Promise<void> {
+  unwritten += 1;
+  const done = config.write({ server });
+  // Written one at a time, so the last one settles after any before it.
+  configWriting = done
+    .catch(() => {})
+    .finally(() => {
+      unwritten -= 1;
+    });
+  return done;
 }
 
 // The server's answer to signing out already cleared the session cookie;
@@ -453,8 +464,8 @@ async function linkArrived(link: string) {
   server = waiting.origin;
   waiting.done({ ok: true, value: undefined });
   // Signed in either way; a failed write only means signing in again next time.
-  await saveConfig().catch(() => {});
-  await persist();
+  // Both start at once, so quitting meanwhile waits for both.
+  await Promise.all([saveConfig().catch(() => {}), persist()]);
   await removeSignInKept();
 }
 
@@ -810,7 +821,9 @@ app.on('will-quit', () => clipping.stopNow());
 // does, so a draft with changes still to save can ask while the session
 // still works; closing the last window quits again.
 // A forget written as the app quits (lock, then close) must land first, or
-// the next launch would unlock with the key the person asked to forget.
+// the next launch would unlock with the key the person asked to forget. So
+// must the server chosen, and a plugin change or removal half done, for a
+// few seconds at most (`QUIT_PLUGINS_MS`).
 // Without a trusted store nothing keeps the session, so no later launch can
 // use it: it ends on the server, as signing out does. That is best effort,
 // so a server that doesn't answer never holds the app open. A second quit
@@ -831,9 +844,17 @@ app.on('before-quit', (event) => {
     signingOut = ending;
     cookie = null;
   }
-  if (unwritten === 0 && !signingOut) return;
+  // Once the wait ran out, the next quit (the one it calls) must not wait
+  // again for the same stalled work, or the app would never close.
+  const pluginsBusy = plugins.busy() && !pluginsGivenUp;
+  if (unwritten === 0 && !signingOut && !pluginsBusy) return;
   event.preventDefault();
-  void Promise.all([writing, signingOut]).then(() => app.quit());
+  if (pluginsBusy)
+    pluginsWaiting ??= plugins.settled(QUIT_PLUGINS_MS).then(() => {
+      pluginsGivenUp = plugins.busy();
+      pluginsWaiting = null;
+    });
+  void Promise.all([writing, configWriting, signingOut, pluginsWaiting]).then(() => app.quit());
 });
 
 /**

@@ -1,7 +1,7 @@
 import { screen, type BrowserWindow, type Rectangle } from 'electron';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { keptJsonSync } from './kept-file.ts';
 
 /** The size the window opens at when none was kept. */
 const DEFAULT_SIZE = { width: 1280, height: 820 };
@@ -36,8 +36,7 @@ export function fitInto(bounds: Rectangle, area: Rectangle): Rectangle {
  * signed in and to whichever server.
  */
 export function windowPlace(userData: string) {
-  const file = join(userData, 'window.json');
-  const next = `${file}.next`;
+  const file = keptJsonSync(join(userData, 'window.json'), Kept);
   return {
     /**
      * The kept size and position, fitted to the work area of the display it
@@ -47,16 +46,15 @@ export function windowPlace(userData: string) {
      * app ready.
      */
     read() {
-      try {
-        const kept = Kept.parse(JSON.parse(readFileSync(file, 'utf8')));
+      const kept = file.read();
+      if (kept) {
         const { workArea } = screen.getDisplayMatching(kept.bounds);
         return { bounds: fitInto(kept.bounds, workArea), maximized: kept.maximized };
-      } catch {
-        const { workArea } = screen.getPrimaryDisplay();
-        const width = Math.min(DEFAULT_SIZE.width, workArea.width);
-        const height = Math.min(DEFAULT_SIZE.height, workArea.height);
-        return { bounds: { width, height }, maximized: false };
       }
+      const { workArea } = screen.getPrimaryDisplay();
+      const width = Math.min(DEFAULT_SIZE.width, workArea.width);
+      const height = Math.min(DEFAULT_SIZE.height, workArea.height);
+      return { bounds: { width, height }, maximized: false };
     },
     /**
      * Keep `window`'s place as it changes and when it closes: its normal
@@ -69,8 +67,8 @@ export function windowPlace(userData: string) {
       // maximized. Until it settles, the bounds it was created with.
       let normal = window.getBounds();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      // Written synchronously, whole, then moved into place: the file is tiny,
-      // and the write as the window closes must land before the app quits.
+      // Written synchronously (`keptJsonSync`): the file is tiny, and the
+      // write as the window closes must land before the app quits.
       const save = () => {
         clearTimeout(timer);
         if (window.isDestroyed()) return;
@@ -79,8 +77,7 @@ export function windowPlace(userData: string) {
           normal = window.getBounds();
         }
         try {
-          writeFileSync(next, JSON.stringify({ bounds: normal, maximized }));
-          renameSync(next, file);
+          file.write({ bounds: normal, maximized });
         } catch {
           // Not kept this time; the next change tries again.
         }
