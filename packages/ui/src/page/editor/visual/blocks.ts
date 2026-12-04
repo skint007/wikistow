@@ -48,15 +48,20 @@ const linkOf = (node: Node | null | undefined) =>
 
 // `next` from `b` to `bEnd`, to stand for `doc` from `a` to `aEnd`, with
 // each link running on past either end given the id it has there in `doc`,
-// so text changed inside a link leaves it one.
-function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Slice {
+// so text changed inside a link leaves it one. Null if one link of `next`
+// runs past both ends where `doc` has two: they've become one, which an
+// edit between them can't make.
+function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Slice | null {
   const ids = new Map<unknown, unknown>();
   for (const [kept, read] of [
     [doc.resolve(a).nodeBefore, next.resolve(b).nodeBefore],
     [doc.resolve(aEnd).nodeAfter, next.resolve(bEnd).nodeAfter],
   ]) {
     const [mine, theirs] = [linkOf(kept), linkOf(read)];
-    if (mine && theirs) ids.set(theirs.attrs['id'], mine.attrs['id']);
+    if (!mine || !theirs) continue;
+    const had = ids.get(theirs.attrs['id']);
+    if (had !== undefined && had !== mine.attrs['id']) return null;
+    ids.set(theirs.attrs['id'], mine.attrs['id']);
   }
   if (ids.size === 0) return next.slice(b, bEnd);
   const tr = new Transform(next);
@@ -106,7 +111,10 @@ function closed(
     const range = differing(mine, read);
     if (!range) return;
     const [[a, aEnd]] = range;
-    edits.push({ from: at + a, to: at + aEnd, slice: inPlace(doc, next, range[0], range[1]) });
+    const slice = inPlace(doc, next, range[0], range[1]);
+    // Links joined: all it holds, as read.
+    if (slice) edits.push({ from: at + a, to: at + aEnd, slice });
+    else edits.push({ from: at, to: at + mine.content.size, slice: next.slice(0) });
     return;
   }
   let [first, endA, endB] = [0, mine.childCount, read.childCount];
@@ -164,10 +172,21 @@ function between(
       last.push(part);
     }
   }
-  if (i < endA || j < endB) {
-    const whole = new Slice(Fragment.fromArray(next.content.content.slice(j, endB)), 0, 0);
-    edits.push({ from: place(inMine, i), to: place(inMine, endA), slice: whole });
-  }
+  const whole = (k: number, endK: number, l: number, endL: number) =>
+    edits.push({
+      from: place(inMine, k),
+      to: place(inMine, endK),
+      slice: new Slice(Fragment.fromArray(next.content.content.slice(l, endL)), 0, 0),
+    });
+  // As many each side: each changed inside if of the same kind, else put
+  // in in its place, so a paragraph between two made headings keeps what
+  // it holds.
+  if (endA - i === endB - j)
+    for (let k = 0; k < endA - i; k++) {
+      if (alike(i + k, j + k)) inside(i + k, j + k, edits);
+      else whole(i + k, i + k + 1, j + k, j + k + 1);
+    }
+  else if (i < endA || j < endB) whole(i, endA, j, endB);
   for (const part of last.toReversed()) for (const edit of part) edits.push(edit);
 }
 
@@ -226,12 +245,23 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
       return !whole;
     });
   const over = !inText && held.some((place) => a <= place && place <= aEnd);
-  if (!whole && !over && new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read))
-    return [{ from: a, to: aEnd, slice: inPlace(doc, next, range[0], range[1]) }];
+  const fits = () => new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read);
+  const one = () => {
+    const slice = fits() ? inPlace(doc, next, range[0], range[1]) : null;
+    return slice && [{ from: a, to: aEnd, slice }];
+  };
+  const single = !whole && !over && one();
+  if (single) return single;
   const edits: Edit[] = [];
   closed([doc, mine, 0], [next, read, 0], edits);
-  return edits;
+  // So many, each mapped through the rest, would hold up the editor for
+  // seconds: one, as before blocks were kept, if it can be.
+  return (edits.length > EDITS_MAX && (whole || over) && one()) || edits;
 }
+
+// Past this many edits, one is made where it can be (`within`): applying
+// 1,000 and mapping through them takes about a tenth of a second.
+const EDITS_MAX = 1_000;
 
 // Past this many pairs of children to compare, those the same in both are
 // found in a pass or two (`inOrder`), not as many as can be: about 2 MB and

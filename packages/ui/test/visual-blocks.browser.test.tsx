@@ -880,4 +880,51 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(applied(many, more).doc.eq(more)).toBe(true);
     expect(performance.now() - started).toBeLessThan(1_500);
   });
+
+  it('keeps what a block holds between blocks of other kinds, and links someone joined as one', async () => {
+    const t = await transformer();
+    // A paragraph ending in a line break, its neighbours made headings.
+    const { doc, next } = await reading('A\n\nB\n\nC\n', [1]);
+    const blocks: string[] = [];
+    applied(doc, next('# A\n\nB x\n\n# C\n')).doc.forEach((block) =>
+      blocks.push(block.textContent),
+    );
+    expect(blocks.join('|')).toBe('A|B x\n|C');
+    // A header-only table in a quote, the paragraphs beside it made headings.
+    const page = t.parse('A\n\n> Q\n>\n> | H |\n> | - |\n>\n> R\n\nC\n');
+    const read = t.parse('# A\n\n> Q x\n>\n> | H |\n> | - |\n>\n> R y\n\n# C\n');
+    const shown = applied(page, read).doc;
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    expect(shown.child(1).child(1)).toBe(page.child(1).child(1));
+    // Two links someone joined into one, with the blocks beside changed.
+    const linked = t.parse('X\n\n[A](https://a.test)B[C](https://a.test)\n\nY\n');
+    const joined = t.parse('X x\n\n[ABC](https://a.test)\n\nY y\n');
+    const links = new Set<unknown>();
+    applied(linked, joined)
+      .doc.child(1)
+      .forEach((text) => {
+        for (const mark of text.marks) if (mark.type.name === 'link') links.add(mark.attrs['id']);
+      });
+    expect(links.size).toBe(1);
+  });
+
+  it('makes one edit, not thousands, for a change to every other block of a long page', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const page = (changed: boolean) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 16_000 }, (_, i) =>
+          schema.node(
+            'paragraph',
+            null,
+            schema.text(`Paragraph ${i}${changed && i % 2 === 0 ? ' more' : ''}.`),
+          ),
+        ),
+      );
+    const [doc, next] = [page(false), page(true)];
+    const { doc: shown, edits } = applied(doc, next);
+    expect(shown.eq(next)).toBe(true);
+    expect(edits).toHaveLength(1);
+  });
 });
