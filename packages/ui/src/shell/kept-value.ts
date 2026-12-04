@@ -79,8 +79,9 @@ export function keptValue<T>(
     }
     emit();
   };
+  // What changed is told now: its storage event, when it comes, finds nothing new.
   const fresh = () => {
-    reread();
+    if (reread()) emit();
     return value;
   };
   if (typeof window !== 'undefined')
@@ -91,7 +92,10 @@ export function keptValue<T>(
     get,
     set,
     fresh,
-    update: (change) => set(change(fresh())),
+    update: (change) => {
+      reread();
+      set(change(value));
+    },
     subscribe,
     use: () => useSyncExternalStore(subscribe, get),
   };

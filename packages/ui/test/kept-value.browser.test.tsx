@@ -92,8 +92,13 @@ it('keeps values storage refused for this run, until another tab changes them', 
 it('reads afresh what another tab kept before this one hears it', () => {
   const kept = keptValue('test.kept.fresh', z.array(z.string()), []);
   expect(kept.get()).toEqual([]);
+  let told = 0;
+  const stop = kept.subscribe(() => (told += 1));
   localStorage.setItem('test.kept.fresh', '["off"]');
   expect(kept.fresh()).toEqual(['off']);
+  // Its storage event will find nothing new, so whoever shows it hears now.
+  expect(told).toBe(1);
+  stop();
 });
 
 it('keeps the fallback as nothing, and the rest as JSON', () => {
