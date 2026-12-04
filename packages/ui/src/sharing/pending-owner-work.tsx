@@ -24,7 +24,7 @@ import { resealAgents } from '../commands/agent-commands';
 import { runCommand } from '../commands/command';
 import { requirementsHere } from '../commands/ui-commands';
 import { useOffline } from '../data/connection';
-import { fetchLatest, spacesQuery } from '../data/queries';
+import { fetchLatest, invalidateAfresh, spacesQuery } from '../data/queries';
 import { useSessionConfirmed } from '../vault/confirm';
 import { PLAIN, useClient } from '../vault/store';
 import { AddAgainDialog } from './add-again-dialog';
@@ -58,8 +58,8 @@ const WORK: Record<Work, string> = {
  * 6.5, 7.6 and 7.9), worked out once per unlock: a co-owner to confirm, an
  * owner removal that didn't go through, a transfer's key renewal, or people
  * waiting for keys, with who they are. Also how many spaces couldn't be
- * checked. It keeps the follows it was worked out under, to be worked out
- * again once they change (`useWorkAfterFollows`).
+ * checked. It keeps the follows it was worked out under, and so does its
+ * failure, to be worked out again once they change (`useWorkAfterFollows`).
  */
 export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClient) =>
   queryOptions({
@@ -69,7 +69,10 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
       // included, makes it out of date.
       const followed = followedNow(ctx);
       // The spaces load again as the app opens (`useTreeChanges`).
-      const spaces = await fetchLatest(queryClient, spacesQuery(ctx));
+      const spaces = await fetchLatest(queryClient, spacesQuery(ctx)).catch((error: unknown) => {
+        if (typeof error === 'object' && error !== null) failedUnder.set(error, followed);
+        throw error;
+      });
       // The server's list of who waits, for every space this person owns.
       const waiting = await groupOperations.loadWaiting(ctx).catch(() => null);
       const found = await Promise.all(
@@ -124,23 +127,39 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
 const followedNow = (ctx: ClientContext) =>
   followOperations.followsOf(ctx).map(followKey).sort().join('\n');
 
+// The follows each failure of the owner work was worked out under. Its error
+// is the space list's own, kept as it is: a lost session still reads as one.
+const failedUnder = new WeakMap<object, string>();
+
+/** Works the owner work out again, even while it is first worked out. */
+const workOutAgain = (queryClient: QueryClient) =>
+  invalidateAfresh(queryClient, [PLAIN, 'pending-owner-work']);
+
 /**
  * Work the owner work out again when the follows the person's record holds
  * aren't those it was worked out under (protocol section 8.4): an owner who
  * replaced their keys is one to add again only once this app follows them,
  * and a lookup may follow them while the work is worked out, or after, or
  * while nothing shows it. Heard as the record is read again
- * (`followsQuery`); seeing a follow's notice changes nothing.
+ * (`followsQuery`); seeing a follow's notice changes nothing. Work that
+ * failed, as when the space list didn't load, is worked out again the same
+ * way, as its failure keeps the follows too (#854).
  */
-export function useWorkAfterFollows(ctx: ClientContext, work: { followed: string } | undefined) {
+export function useWorkAfterFollows(
+  ctx: ClientContext,
+  work: { data: { followed: string } | undefined; error: unknown },
+) {
   const queryClient = useQueryClient();
   // Only to hear of a change: the record itself is compared.
   const { data: follows } = useQuery(followsQuery(ctx));
   const now = follows === undefined ? undefined : followedNow(ctx);
-  const workedOut = work?.followed;
+  const { error } = work;
+  const workedOut =
+    work.data?.followed ??
+    (typeof error === 'object' && error !== null ? failedUnder.get(error) : undefined);
   useEffect(() => {
     if (now === undefined || workedOut === undefined || now === workedOut) return;
-    void queryClient.invalidateQueries({ queryKey: [PLAIN, 'pending-owner-work'] });
+    void workOutAgain(queryClient);
   }, [now, workedOut, queryClient]);
 }
 
@@ -187,8 +206,9 @@ export function PendingOwnerWork() {
   const confirmed = useSessionConfirmed(ctx);
   const offline = useOffline();
   const ready = confirmed && !offline;
-  const { data } = useQuery({ ...pendingOwnerWorkQuery(ctx, queryClient), enabled: ready });
-  useWorkAfterFollows(ctx, data);
+  const work = useQuery({ ...pendingOwnerWorkQuery(ctx, queryClient), enabled: ready });
+  const { data } = work;
+  useWorkAfterFollows(ctx, work);
   // After the owner work, so the two don't write the contacts record at once.
   const { data: agents } = useQuery({ ...agentWorkQuery(ctx), enabled: data !== undefined });
   // Shares still at keys the person's old key opens, after they replaced theirs.
@@ -344,7 +364,7 @@ export function PendingOwnerWork() {
           onClose={() => setAdding(null)}
           onDone={() => {
             setAdding(null);
-            void queryClient.invalidateQueries({ queryKey: [PLAIN, 'pending-owner-work'] });
+            void workOutAgain(queryClient);
           }}
         />
       )}
@@ -355,7 +375,7 @@ export function PendingOwnerWork() {
           onAction={() => {}}
           onClose={() => {
             setRemoving(null);
-            void queryClient.invalidateQueries({ queryKey: [PLAIN, 'pending-owner-work'] });
+            void workOutAgain(queryClient);
           }}
         />
       )}
