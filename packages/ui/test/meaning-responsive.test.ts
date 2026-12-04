@@ -164,19 +164,23 @@ describe('the background queue', () => {
       indexer.indexChanged(index);
     }, 1_000);
 
-    // Until the queue has got on, after a page left, with typing enough to judge.
-    await vi.waitFor(
-      () => {
-        expect(embedded).toBeGreaterThan(100);
-        expect(writesAfterChange).toBeGreaterThanOrEqual(1);
-        expect(late.length).toBeGreaterThan(100);
-      },
-      { timeout: 20_000, interval: 50 },
-    );
-    clearInterval(typing);
-    clearInterval(searching);
-    clearTimeout(changing);
-    indexer.stop();
+    // Until the queue has got on, after a page left, with typing enough to
+    // judge: within the 4 s it was always given.
+    try {
+      await vi.waitFor(
+        () => {
+          expect(embedded).toBeGreaterThan(100);
+          expect(writesAfterChange).toBeGreaterThanOrEqual(1);
+          expect(late.length).toBeGreaterThan(100);
+        },
+        { timeout: 4_000, interval: 50 },
+      );
+    } finally {
+      clearInterval(typing);
+      clearInterval(searching);
+      clearTimeout(changing);
+      indexer.stop();
+    }
 
     // The queue got on: pages embedded, the file kept, after a page left.
     expect(embedded).toBeGreaterThan(100);

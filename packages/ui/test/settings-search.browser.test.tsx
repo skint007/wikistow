@@ -325,7 +325,8 @@ it('moves through the results with the arrow keys, and opens one with Enter: its
   expect(document.activeElement?.getAttribute('role')).toBe('switch');
   expect(name.hasAttribute('tabindex')).toBe(false);
   expect(name.hasAttribute('data-keys')).toBe(false);
-  // The mark goes by itself, and the row stays where it was put meanwhile.
+  // The row stays where it was put, and the mark goes by itself.
+  expect(inView('remember-unlock')).toBe(true);
   await expect.poll(() => row('remember-unlock')!.hasAttribute('data-found')).toBe(false);
   expect(inView('remember-unlock')).toBe(true);
 });
@@ -364,7 +365,8 @@ it('takes the second click of a double click on a result for that result, not fo
   // The second press took no focus either: the row's name has it, as after one click.
   expect(document.activeElement).toBe(row('passkeys')!.querySelector('h3'));
   // A click on a section later is a click on it. Real time: the browser
-  // counts a click within its double-click interval as the next of those.
+  // counts clicks within its double-click interval, and the app ignores a
+  // second one within `DOUBLE_CLICK` of the first.
   await new Promise((resolve) => setTimeout(resolve, 900));
   await userEvent.click(document.querySelector('nav a[data-section="pages"]')!);
   await expect.poll(() => router.state.location.pathname).toBe('/settings/pages');

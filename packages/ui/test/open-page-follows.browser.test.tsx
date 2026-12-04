@@ -190,9 +190,8 @@ describe('the open page', () => {
       await act(() => vi.advanceTimersByTimeAsync(4_000));
       expect(page.loads()).toBe(2);
       await act(() => vi.advanceTimersByTimeAsync(1_000));
-      await page.settle();
+      await expect.poll(page.shown).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
       expect(page.loads()).toBe(3);
-      expect(page.shown()).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
     } finally {
       vi.useRealTimers();
     }

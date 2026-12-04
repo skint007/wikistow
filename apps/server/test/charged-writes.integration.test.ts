@@ -183,27 +183,32 @@ describe('a removal while one person floods charged writes on four pages', () =>
           );
         }
       });
-      // Every kind of write was landing when the removal began.
-      await expect.poll(() => writes.every((_, n) => (landed[n] ?? 0) > 0)).toBe(true);
-      const before = [...landed];
-      const removed = sharing.removeMember(owner.ctx, {
-        spaceId: lib.spaceId,
-        shareId,
-        identityId: editor.vault.identity.public.id,
-      });
-      // The flood runs until the removal is done, or for 10 s at most.
-      // Unqueued, the removal waited for as long as the flood ran, so it
-      // never went through within those 10 s. A limit on how long it took,
-      // instead, would fail on a busy runner, as in #579.
-      const through = await Promise.race([
-        removed.then(() => true),
-        new Promise<false>((resolve) => setTimeout(resolve, 10_000, false)),
-      ]);
-      flooding = false;
-      await Promise.all(loops);
-      await removed;
-      expect(before.every((count) => count > 0)).toBe(true);
-      expect(through, 'the removal went through while the flood ran').toBe(true);
+      let removed: Promise<unknown> | null = null;
+      try {
+        // Every kind of write was landing when the removal began.
+        await expect.poll(() => writes.every((_, n) => (landed[n] ?? 0) > 0)).toBe(true);
+        const before = [...landed];
+        removed = sharing.removeMember(owner.ctx, {
+          spaceId: lib.spaceId,
+          shareId,
+          identityId: editor.vault.identity.public.id,
+        });
+        // The flood runs until the removal is done, or for 10 s at most.
+        // Unqueued, the removal waited for as long as the flood ran, so it
+        // never went through within those 10 s. A limit on how long it took,
+        // instead, would fail on a busy runner, as in #579.
+        const through = await Promise.race([
+          removed.then(() => true),
+          new Promise<false>((resolve) => setTimeout(resolve, 10_000, false)),
+        ]);
+        expect(before.every((count) => count > 0)).toBe(true);
+        expect(through, 'the removal went through while the flood ran').toBe(true);
+      } finally {
+        // Stopped however it ends, so no write goes on into the next test.
+        flooding = false;
+        await Promise.all(loops);
+        await removed;
+      }
     },
     30_000,
   );

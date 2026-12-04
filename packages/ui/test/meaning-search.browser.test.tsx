@@ -130,12 +130,19 @@ it('scans the vectors once a query vector and set of filters, not as the word ma
 });
 
 it('lists nothing by meaning once a query fails, rather than the last query’s pages', async () => {
-  const { state } = readerOn();
+  const { state, embed } = readerOn();
   const { render, titles } = await probe('warming');
   await expect.poll(titles).toHaveLength(3);
   // The worker stops as the query changes.
   state.fail = true;
+  const before = embed.mock.calls.length;
   await render('boiler service');
+  // Asked, past the typing pause, and failed: then nothing is listed.
+  await expect
+    .poll(() =>
+      embed.mock.calls.slice(before).some(([, texts]) => texts.includes('boiler service')),
+    )
+    .toBe(true);
   await expect.poll(titles).toEqual([]);
   state.fail = false;
   await render('boiler services');

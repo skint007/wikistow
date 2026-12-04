@@ -106,10 +106,16 @@ function merging(live: boolean, edited = 'One, edited.'): Merging {
 }
 
 // The merge view's words come from a query, which answers a task later than
-// an act sees: `answered` waits for it.
+// an act sees: `answered` waits for it, and `mergeShown` for the view it draws.
 let cleanup = () => {};
 let client: QueryClient | null = null;
 const answered = () => pollActing(() => client?.isFetching()).toBe(0);
+const mergeShown = () =>
+  pollActing(() =>
+    [...document.querySelectorAll('dialog[open] button')].some(
+      (b) => b.textContent?.trim() === 'Review merged draft',
+    ),
+  ).toBe(true);
 afterAll(() => page.viewport(414, 896));
 afterEach(() => {
   cleanup();
@@ -138,6 +144,7 @@ async function mount(onSettle: (payload: PagePayload | null) => void, edited?: s
   await render(
     <ChatMerge merging={merging(true, edited)} agentName="Helper" onSettle={onSettle} />,
   );
+  await mergeShown();
   const dialog = document.querySelector('dialog');
   if (!dialog) throw new Error('no dialog');
   return dialog;
@@ -239,8 +246,7 @@ it('waits on Merge…, and a cancel leaves it and the rest of the batch to appro
   await act(async () => {
     approving = chat.approve([1, 2], async () => null);
   });
-  await pollActing(() => shown() !== null).toBe(true);
-  await answered();
+  await mergeShown();
   expect(states()).toEqual(['merging', 'pending']);
   const dialog = shown();
   if (!dialog) throw new Error('no Merge…');
@@ -254,8 +260,7 @@ it('waits on Merge…, and a cancel leaves it and the rest of the batch to appro
   await act(async () => {
     approving = chat.approve([1], async () => null);
   });
-  await pollActing(() => shown() !== null).toBe(true);
-  await answered();
+  await mergeShown();
   const again = shown();
   if (!again) throw new Error('no Merge…');
   await act(async () => button(again, 'Use Helper’s').click());
