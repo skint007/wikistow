@@ -61,19 +61,17 @@ export const ask = (sandbox: Sandbox, id: number, message: unknown, ms = 5_000) 
       const from = received.length;
       const port = frame.ports.get(id);
       // Heard after the port's own handler, which keeps each message.
-      const answer = new Promise<unknown>((resolve) => {
-        const heard = () => {
-          if (received.length <= from) return;
+      return new Promise<unknown>((resolve) => {
+        const end = (answer: unknown) => {
           port?.removeEventListener('message', heard);
-          resolve(received[from]);
+          clearTimeout(timer);
+          resolve(answer);
         };
+        const heard = () => void (received.length > from && end(received[from]));
+        const timer = setTimeout(() => end('no answer'), ms);
         port?.addEventListener('message', heard);
+        port?.postMessage(message);
       });
-      port?.postMessage(message);
-      return Promise.race([
-        answer,
-        new Promise((resolve) => setTimeout(() => resolve('no answer'), ms)),
-      ]);
     },
     { id, message, ms },
   );

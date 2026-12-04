@@ -43,12 +43,22 @@ test('typing offline in a live session goes in when the app is back, short break
   });
 
   await test.step('a short break: the same join resumes, sending what was typed', async () => {
+    // A try to open the session's stream again, made during the break, fails
+    // as offline (the stream the break cut fails as aborted).
+    const retried = editor.waitForEvent(
+      'requestfailed',
+      (request) =>
+        /\/api\/live\/[^/]+\/stream/.test(request.url()) &&
+        request.failure()?.errorText === 'net::ERR_INTERNET_DISCONNECTED',
+    );
     await editor.context().setOffline(true);
     await typeAt(editor, 'end', ' Peas in June.');
-    // The app noticed the break, so the join resumes rather than never stopping.
+    // The app noticed the break, and tried again in vain, so the join resumes
+    // rather than never stopping.
     await expect(editor.getByRole('status').filter({ hasText: 'Offline' })).toBeVisible({
       timeout: 30_000,
     });
+    await retried;
     await editor.context().setOffline(false);
     await expectSource(owner, 'Beans in May. Peas in June.');
     await expect(saveStatus(editor)).toHaveText('All changes saved', { timeout: 30_000 });

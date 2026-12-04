@@ -103,7 +103,10 @@ test('typing a session ended with unsaved is caught up by the next editor', asyn
     const lost = editor.waitForEvent('requestfailed', (r) =>
       /\/api\/pages\/[^/]+\/drafts$/.test(r.url()),
     );
-    await typeAtEndOfSource(editor, ' Peas in June.');
+    // Put in at once, so the one message and the one save each hold all of it.
+    await editor.locator('#page-source').focus();
+    await editor.locator('#page-source').press('ControlOrMeta+End');
+    await editor.keyboard.insertText(' Peas in June.');
     await sent;
     await lost;
     await editor.close();
