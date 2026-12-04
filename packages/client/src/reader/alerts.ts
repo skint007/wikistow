@@ -69,9 +69,15 @@ export function remarkAlerts() {
     for (const [quote, { type, length, text }] of alerts) {
       const [first] = quote.children;
       if (first?.type !== 'paragraph') continue;
-      text.value = text.value.slice(length).replace(LINE_BREAK, '');
+      const rest = text.value.slice(length);
+      // The marker's line break is text, when it's the line's end, or the
+      // node after it. A break after that text is the body's, which starts
+      // with an empty line, as the visual editor shows it (#892).
+      const ended = LINE_BREAK.test(rest);
+      text.value = rest.replace(LINE_BREAK, '');
       // The marker's text, then its line break if that's a node.
-      if (!text.value) first.children.splice(0, first.children[1]?.type === 'break' ? 2 : 1);
+      if (!text.value)
+        first.children.splice(0, !ended && first.children[1]?.type === 'break' ? 2 : 1);
       if (first.children.length === 0) quote.children.shift();
       quote.data = {
         ...quote.data,
