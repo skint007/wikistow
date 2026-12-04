@@ -1,8 +1,8 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '../db/client.ts';
 import { invitations, ROLES, users } from '../db/schema/index.ts';
 import { AccountError } from './errors.ts';
+import { hashToken, newToken } from './link-tokens.ts';
 
 export const INVITATION_TTL_DAYS = 7;
 
@@ -10,14 +10,11 @@ export type Role = (typeof ROLES)[number];
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
-/** Tokens are 256 random bits. Only the SHA-256 hash is ever stored. */
-export const hashInvitationToken = (token: string): string =>
-  createHash('sha256').update(token).digest('hex');
-
-function newToken(): { token: string; tokenHash: string } {
-  const token = randomBytes(32).toString('base64url');
-  return { token, tokenHash: hashInvitationToken(token) };
-}
+/**
+ * Tokens are 256 random bits, as other single-use links' (`newToken`). Only
+ * the SHA-256 hash is ever stored.
+ */
+export const hashInvitationToken = (token: string): string => hashToken(token);
 
 /**
  * Create an invitation and return its token, which is shown or sent once and
