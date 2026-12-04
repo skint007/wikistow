@@ -99,9 +99,10 @@ export function desktopPlugins(data: string) {
   /** Each development plugin's reload count, which names its files' URL. */
   const reloads = new Map<string, number>();
 
-  // A failed write rejects, so the person hears the change won't outlast
-  // this launch, rather than finding it gone at the next.
-  const save = () => stateFile.write(state);
+  // A change applies to this launch even when it can't be kept: the pages act
+  // on it at once (a scope taken back, a plugin turned off), so failing here
+  // would only stop them doing so.
+  const save = () => stateFile.write(state).catch(() => {});
 
   const find = (id: string) => state.plugins.find((plugin) => plugin.manifest.id === id);
 
@@ -243,14 +244,11 @@ export function desktopPlugins(data: string) {
       for (const access of Object.values(state.access)) delete access[plugin.manifest.id];
       for (const account of Object.keys(state.settings ?? {}))
         keepSettings(account, plugin.manifest.id, {});
-      // Its files go even if the save fails: it is gone from memory, so a
-      // retry would find nothing to remove, and it must not run next launch.
-      try {
-        await save();
-      } finally {
-        if (!plugin.development)
-          await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
-      }
+      // Its files go first, so a save that is slow or fails (quitting
+      // meanwhile, say) can't leave it to run at the next launch.
+      if (!plugin.development)
+        await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
+      await save();
     },
 
     /** An installed plugin's files, read from its copy, to share to the library. */

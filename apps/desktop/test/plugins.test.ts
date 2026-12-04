@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 describe('desktopPlugins', () => {
-  it('deletes a removed plugin’s files even when its state can’t be written', async () => {
+  it('removes a plugin, files and all, even when its state can’t be written', async () => {
     const data = await mkdtemp(join(tmpdir(), 'wikistow-plugins-'));
     folders.push(data);
     const plugins = desktopPlugins(data);
@@ -26,8 +26,9 @@ describe('desktopPlugins', () => {
 
     // A folder where the write goes makes every save fail.
     await mkdir(join(data, 'plugins.json.next'));
-    await expect(plugins.remove(manifest.id)).rejects.toThrow();
-    // Else a retry finds nothing to remove, and the next launch runs it again.
+    // Removed for this launch, and its files gone, so no later one runs it.
+    await plugins.remove(manifest.id);
+    expect(plugins.list(false).plugins).toEqual([]);
     expect(await installed(data)).toEqual([]);
   });
 });
