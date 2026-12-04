@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
@@ -30,5 +30,26 @@ describe('desktopPlugins', () => {
     await plugins.remove(manifest.id);
     expect(plugins.list(false).plugins).toEqual([]);
     expect(await installed(data)).toEqual([]);
+  });
+
+  it('keeps a removal when its files can’t be deleted', async () => {
+    const data = await mkdtemp(join(tmpdir(), 'wikistow-plugins-'));
+    folders.push(data);
+    const plugins = desktopPlugins(data);
+    await plugins.load();
+    const { token, manifest } = await plugins.pick(THEME, false);
+    await plugins.approve(token);
+
+    // As Windows refuses while something holds a file in the folder open.
+    await chmod(join(data, 'plugins', manifest.id), 0o500);
+    try {
+      await expect(plugins.remove(manifest.id)).rejects.toThrow();
+    } finally {
+      await chmod(join(data, 'plugins', manifest.id), 0o700);
+    }
+    // Else the next launch finds it still installed and enabled.
+    const next = desktopPlugins(data);
+    await next.load();
+    expect(next.list(false).plugins).toEqual([]);
   });
 });

@@ -245,10 +245,14 @@ export function desktopPlugins(data: string) {
       for (const account of Object.keys(state.settings ?? {}))
         keepSettings(account, plugin.manifest.id, {});
       // Its files go first, so a save that is slow or fails (quitting
-      // meanwhile, say) can't leave it to run at the next launch.
-      if (!plugin.development)
-        await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
-      await save();
+      // meanwhile, say) can't leave it to run at the next launch; and the
+      // removal is saved even if they can't go, as a retry finds nothing.
+      try {
+        if (!plugin.development)
+          await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
+      } finally {
+        await save();
+      }
     },
 
     /** An installed plugin's files, read from its copy, to share to the library. */
