@@ -1,6 +1,6 @@
 import { splitFrontmatter } from '@wikistow/client';
 import { undo } from '@milkdown/kit/prose/history';
-import type { Node } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import { TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -691,6 +691,8 @@ describe('the edits that show other text (`replacement`)', () => {
     return { doc: tr.doc, edits };
   }
 
+  const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
+
   it('leaves a block the same on both sides between the blocks it changes', async () => {
     for (const [page, text, kept] of [
       ['A\n\n| H |\n| - |\n\nB\n', 'A x\n\n| H |\n| - |\n\nB y\n', [1]],
@@ -703,6 +705,18 @@ describe('the edits that show other text (`replacement`)', () => {
       [
         'A long paragraph.\n\n| H |\n| - |\n\nTwo.\n',
         'X\n\n| H |\n| - |\n\nA long paragraph.\n',
+        [1],
+      ],
+      // The same text in other formatting isn't the same block.
+      [
+        'A\n\n| **H** |\n| - |\n\n| H |\n| - |\n\nB\n',
+        'A\n\n| *H* |\n| - |\n\n| **H** |\n| - |\n\nB\n',
+        [1],
+      ],
+      // A table past as many blocks as are compared one with another.
+      [
+        `One.\n\n| H |\n| - |\n\n${PADDING}Two.\n`,
+        `First.\n\n| H |\n| - |\n\n${PADDING}One.\n`,
         [1],
       ],
     ] as const) {
@@ -771,6 +785,45 @@ describe('the edits that show other text (`replacement`)', () => {
         ),
       );
     const [doc, next] = [page('b'), page('c')];
+    const started = performance.now();
+    const shown = applied(doc, next).doc;
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(shown.eq(next)).toBe(true);
+  });
+
+  it('leaves a block the same in both inside a quote or list, and the line breaks its blocks end with', async () => {
+    const t = await transformer();
+    // A header-only table in a quote, between paragraphs their change reached.
+    const quote = t.parse('> A\n>\n> | H |\n> | - |\n>\n> B\n');
+    const quoted = t.parse('> A x\n>\n> | H |\n> | - |\n>\n> B y\n');
+    const inQuote = applied(quote, quoted).doc;
+    expect(unnumbered(inQuote).eq(unnumbered(quoted))).toBe(true);
+    expect(inQuote.child(0).child(1)).toBe(quote.child(0).child(1));
+    // A line break the middle item ends with, when the items each side change.
+    const list = t.parse('- one\n- two\n- three\n');
+    let end = -1;
+    list.descendants((node, pos) => {
+      if (node.isText && node.text === 'two') end = pos + 3;
+    });
+    const lineBreak = Fragment.from(list.type.schema.node('hardbreak'));
+    const broken = list.replace(end, end, new Slice(lineBreak, 0, 0));
+    const shown = applied(broken, t.parse('- one x\n- two\n- three y\n')).doc;
+    expect(shown.child(0).child(1).textContent).toBe('two\n');
+    expect(shown.child(0).textContent).toBe('one xtwo\nthree y');
+  });
+
+  it('finds the blocks the same in a long page of others alike but formatted otherwise', async () => {
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const strong = schema.marks['strong']?.create();
+    const page = (marks: boolean) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 10_000 }, () =>
+          schema.node('paragraph', null, schema.text('a', marks && strong ? [strong] : [])),
+        ),
+      );
+    const [doc, next] = [page(false), page(true)];
     const started = performance.now();
     const shown = applied(doc, next).doc;
     expect(performance.now() - started).toBeLessThan(1_500);
