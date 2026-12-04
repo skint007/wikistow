@@ -12,7 +12,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### Development
 
-- What's new's release finder test types a version that no other release's highlights name, so a changelog entry that mentions an older version doesn't break it. (#PR)
+- What's new's release finder test types a version that no other release's highlights name, so a changelog entry that mentions an older version doesn't break it. (#916)
 
 ## 0.37.0 - 2026-12-04
 
