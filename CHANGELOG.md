@@ -23,6 +23,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - An Assistant reply whose stream holds bytes that aren’t valid UTF-8 stops with a network error and keeps the text that arrived before, instead of showing garbled characters.
 - A plugin theme or recent palette commands chosen in one tab now show in your other open tabs on this device too.
 - A line break at the start of an alert’s body now shows in the reader.
+- A line break at the end of a paragraph no longer goes when someone else changes the page in a live session.
+- A comment on a passage over a line break is no longer lost when the page has raw HTML, such as a `<details>` block.
 - A dialog that’s saving, such as Delete or Rename folder, no longer closes on Escape or a click outside it.
 - The “Waiting for you” note no longer goes missing or stays empty when a co-owner replaces their keys.
 - The CLI’s `agent enroll --server` refuses an address with a user name or password in it, as the desktop app does, instead of dropping them.
@@ -51,6 +53,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - Confirming a word with a Japanese, Chinese or Korean input method in Safari no longer sends the message, opens the top search hit or saves the field. (#856)
 - An assistant reply whose stream arrives with bytes that aren't UTF-8 fails as a network error instead of showing garbled characters; the text before them stays. The tree and comment change streams refuse such bytes too, and open again. (#887)
 - A line break at the start of an alert's body now shows in the reader, as the visual editor shows it. (#905)
+- A comment on a passage over a line break is found again when the page has raw HTML, such as a `<details>` block: `pageHtml` keeps the `\n` after each hard break apart from the next text when it parses raw HTML. (#910)
 - A dialog that's saving, such as Delete or Rename folder, no longer closes on Escape or a click outside it, so you always see whether the save worked. (#851)
 - The "Waiting for you" note no longer goes missing when a co-owner replaces their keys: it offers to add them again without a reload. (#855)
 - The "Waiting for you" note no longer stays empty after its first check fails and an owner who replaced their keys is then followed, and no longer offers **Add again** for an owner whose new key you declined while the note was being worked out. (#882)
