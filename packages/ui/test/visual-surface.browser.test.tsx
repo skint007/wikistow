@@ -921,6 +921,47 @@ describe('Shift+Enter', () => {
   });
 });
 
+describe('math and an input method (#875)', () => {
+  // The Enter that ends an IME's composition is the IME's: Safari sends it
+  // with `isComposing` false, and key code 229.
+  const COMPOSED = [{ isComposing: true }, { keyCode: 229 }];
+  const enter = (target: Element, init: KeyboardEventInit) =>
+    act(() => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  const field = () => document.querySelector<HTMLTextAreaElement>('textarea.math-source');
+
+  it('keeps its TeX open on the Enter that ends a composition, and puts it in on the next', async () => {
+    for (const [body, done, written] of [
+      ['A $x$ b\n', {}, 'A $x\\text{日本}$ b\n'],
+      ['$$\nx\n$$\n', { ctrlKey: true }, '$$\nx\\text{日本}\n$$\n'],
+    ] as const) {
+      const m = await mount(body);
+      const math = m.dom.querySelector('.math-editable');
+      if (!math) throw new Error('No math');
+      act(() => void math.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+      await expect.poll(field).not.toBeNull();
+      const tex = field();
+      if (!tex) throw new Error('No TeX field');
+      act(() => {
+        tex.value += '\\text{日本}';
+        tex.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      for (const composed of COMPOSED) {
+        enter(tex, { ...done, ...composed });
+        expect(tex.isConnected, body).toBe(true);
+      }
+      expect(m.changes, body).toEqual([]);
+      enter(tex, done);
+      expect(tex.isConnected, body).toBe(false);
+      await expect.poll(() => m.handle.read(), { message: body }).toBe(written);
+      m.unmount();
+    }
+  });
+});
+
 describe('Find on page in the visual surface', () => {
   const finding = (m: Mounted) => {
     const found: Found[] = [];

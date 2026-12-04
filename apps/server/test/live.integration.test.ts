@@ -134,6 +134,7 @@ async function throughFlood(
   let flooding = true;
   const loops = flood(() => flooding);
   try {
+    // A short start for the flood, which counts nothing it could signal by.
     await new Promise((resolve) => setTimeout(resolve, 300));
     const stop = setTimeout(() => (flooding = false), FLOOD_MS);
     try {

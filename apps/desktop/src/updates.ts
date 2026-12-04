@@ -6,10 +6,11 @@
 // changes nothing and shows nothing. The app never installs anything itself.
 import type { DesktopUpdate } from '@wikistow/contracts';
 import { net } from 'electron';
-import { access, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { packagedFolder } from './install.ts';
+import { keptJson } from './kept-file.ts';
 import {
   channelOf,
   isPrerelease,
@@ -93,7 +94,7 @@ function releaseLink(version: string, source: DesktopUpdate['source']) {
 
 /** The update check for the app at `appPath`, running version `installed`, keeping its answer in `userData`. */
 export function desktopUpdates(userData: string, installed: string, appPath: string) {
-  const file = join(userData, 'update.json');
+  const kept = keptJson(join(userData, 'update.json'), Kept);
   /** The newest release on this copy's channel last seen, as `0.4.0`. */
   let latest: string | null = null;
   let source: DesktopUpdate['source'] = null;
@@ -110,9 +111,7 @@ export function desktopUpdates(userData: string, installed: string, appPath: str
       const version = newestFor(channel, Releases.parse(await response.json()));
       if (!version || version === latest) return;
       latest = version;
-      // Written whole, then moved into place, as the config is.
-      await writeFile(`${file}.next`, JSON.stringify({ version }));
-      await rename(`${file}.next`, file);
+      await kept.write({ version });
     } catch {
       // Offline, or GitHub didn't answer: the last answer stands.
     }
@@ -124,11 +123,9 @@ export function desktopUpdates(userData: string, installed: string, appPath: str
       started = (async () => {
         source = await installSource(appPath);
         channel = channelOf(installed, await packagedChannel(appPath));
-        const kept = await readFile(file, 'utf8')
-          .then((text) => Kept.parse(JSON.parse(text)).version)
-          .catch(() => null);
+        const last = (await kept.read())?.version;
         // A beta kept from before this copy left the beta channel isn't offered.
-        if (kept && parse(kept) && (channel === 'beta' || !isPrerelease(kept))) latest = kept;
+        if (last && parse(last) && (channel === 'beta' || !isPrerelease(last))) latest = last;
         await check();
       })();
       setInterval(() => void check(), CHECK_MS);

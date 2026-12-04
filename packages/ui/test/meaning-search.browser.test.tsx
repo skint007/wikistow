@@ -99,6 +99,7 @@ async function probe(query: string, listed: readonly string[] = []) {
   return { render, titles };
 }
 
+/** Past the typing pause, where nothing is to happen after it: no signal for that. */
 const pause = () =>
   act(async () => {
     await new Promise((wait) => setTimeout(wait, MEANING_PAUSE_MS * 2));
@@ -129,14 +130,20 @@ it('scans the vectors once a query vector and set of filters, not as the word ma
 });
 
 it('lists nothing by meaning once a query fails, rather than the last query’s pages', async () => {
-  const { state } = readerOn();
+  const { state, embed } = readerOn();
   const { render, titles } = await probe('warming');
   await expect.poll(titles).toHaveLength(3);
   // The worker stops as the query changes.
   state.fail = true;
+  const before = embed.mock.calls.length;
   await render('boiler service');
-  await pause();
-  expect(titles()).toEqual([]);
+  // Asked, past the typing pause, and failed: then nothing is listed.
+  await expect
+    .poll(() =>
+      embed.mock.calls.slice(before).some(([, texts]) => texts.includes('boiler service')),
+    )
+    .toBe(true);
+  await expect.poll(titles).toEqual([]);
   state.fail = false;
   await render('boiler services');
   await expect.poll(titles).toHaveLength(3);
