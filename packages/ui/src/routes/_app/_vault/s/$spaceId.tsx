@@ -3,12 +3,12 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect } from 'react';
-import { cn } from '@/lib/utils';
 import { ChatColumn, useChatColumn } from '../../../../ai/chat-column';
 import { CommentsColumn, useCommentsColumn } from '../../../../comments/panel';
 import { treeQuery } from '../../../../data/queries';
 import { OwnerConfirm } from '../../../../sharing/owner-confirm';
 import { useShellSpace } from '../../../../shell/app-shell';
+import { ColumnSplitter, columnsStyle, useColumnWidth } from '../../../../shell/column-splitter';
 import { useOldAddress } from '../../../../shell/old-address';
 import { Sidebar } from '../../../../shell/sidebar';
 import { useClient } from '../../../../vault/store';
@@ -23,9 +23,10 @@ export const Route = createFileRoute('/_app/_vault/s/$spaceId')({
 
 /**
  * The sidebar card beside the page card, and the assistant's or the page's
- * comments beside that while one is open; on phones the sidebar lives in
- * the drawer, and the assistant or comments over the page. A new owner is
- * asked to confirm who added them first.
+ * comments beside that while one is open, each as wide as the person
+ * dragged it (`ColumnSplitter`); on phones the sidebar lives in the drawer,
+ * and the assistant or comments over the page. A new owner is asked to
+ * confirm who added them first.
  */
 function SpaceLayout() {
   const { spaceId } = Route.useParams();
@@ -33,19 +34,24 @@ function SpaceLayout() {
   useLeaveWhenGone(spaceId);
   const chat = useChatColumn();
   const comments = useCommentsColumn();
+  const aside = chat || comments;
+  const [sidebarWidth] = useColumnWidth('sidebar');
+  const [asideWidth] = useColumnWidth('aside');
   return (
     <div
-      className={cn(
-        'grid h-full gap-3.5 min-[900px]:grid-cols-[var(--sidebar-width)_1fr]',
-        (chat || comments) && 'min-[900px]:grid-cols-[var(--sidebar-width)_1fr_380px]',
-      )}
+      className="relative grid h-full gap-3.5 min-[900px]:grid-cols-(--side-columns)"
+      style={columnsStyle({ sidebar: sidebarWidth, aside: asideWidth }, { sidebar: true, aside })}
     >
       <div data-region="sidebar" className="hidden min-h-0 min-[900px]:block">
         <Sidebar spaceId={spaceId} />
       </div>
+      <ColumnSplitter column="sidebar" label="Sidebar width" className="max-[899px]:hidden" />
       <Outlet />
       <ChatColumn />
       <CommentsColumn />
+      {aside && (
+        <ColumnSplitter column="aside" label={chat ? 'Assistant width' : 'Comments width'} />
+      )}
       <OwnerConfirm key={spaceId} spaceId={spaceId} />
     </div>
   );

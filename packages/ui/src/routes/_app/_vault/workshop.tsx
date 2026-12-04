@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { AgentChat, useChatStore } from '../../../ai/chat';
 import { AssistantButton, ChatColumn, useChatColumn } from '../../../ai/chat-column';
 import { aiStatusQuery } from '../../../ai/session';
+import { ColumnSplitter, columnsStyle, useColumnWidth } from '../../../shell/column-splitter';
 import { usePlugins } from '../../../plugins/runtime';
 import { draftsQuery, DraftsList, SharedDraftsList } from '../../../workshop/drafts';
 import { ProposalsList } from '../../../workshop/proposals';
@@ -29,12 +30,16 @@ function WorkshopPage() {
   const { safeMode } = usePlugins();
   const column = useChatColumn();
   const workshop = chat instanceof WorkshopChat ? chat : null;
+  const aside = !!workshop && column;
+  const [sidebarWidth] = useColumnWidth('sidebar');
+  const [asideWidth] = useColumnWidth('aside');
   return (
     <div
       className={cn(
-        'grid h-full gap-3.5',
-        workshop && column && 'min-[900px]:grid-cols-[1fr_380px]',
+        'relative grid h-full gap-3.5',
+        aside && 'min-[900px]:grid-cols-(--side-columns)',
       )}
+      style={columnsStyle({ sidebar: sidebarWidth, aside: asideWidth }, { sidebar: false, aside })}
     >
       <section
         data-region="workshop"
@@ -90,6 +95,7 @@ function WorkshopPage() {
         </div>
       </section>
       {workshop && <ChatColumn />}
+      {aside && <ColumnSplitter column="aside" label="Assistant width" />}
     </div>
   );
 }
