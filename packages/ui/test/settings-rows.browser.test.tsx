@@ -90,7 +90,10 @@ it('opens a form under its row that says what the setting is for', async () => {
   const container = await draw(<ChangeName />);
   await userEvent.click(button('Change name'));
   expect(document.activeElement).toBe(container.querySelector('#new-name'));
-  expect(container.textContent).toContain('Nobody else on this server can use the same name.');
+  const explanation = [...container.querySelectorAll('p')].find((each) =>
+    each.textContent.includes('Nobody else on this server can use the same name.'),
+  );
+  expect(explanation?.checkVisibility()).toBe(true);
 });
 
 it('says who can see a picture about to be saved, in the row itself, until it is dropped', async () => {
@@ -99,7 +102,7 @@ it('says who can see a picture about to be saved, in the row itself, until it is
   const input = field('Avatar image') as HTMLInputElement;
   await userEvent.upload(input, new File([PNG], 'me.png', { type: 'image/png' }));
   await expect.poll(() => state('avatar')).toMatch(/anyone with its link can see it/);
-  expect(button('Save avatar')).toBeDefined();
+  expect(button('Save avatar').checkVisibility()).toBe(true);
   await userEvent.click(button('Cancel'));
   expect(state('avatar')).toBe('Your initial on a colour');
   expect(button('Save avatar')).toBeUndefined();

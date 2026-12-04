@@ -1,8 +1,13 @@
-import { PageId, SpaceId, type ClientContext } from '@wikistow/client';
+import { PageId, RevisionId, SpaceId, type ClientContext } from '@wikistow/client';
 import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { followQueue, onSent } from '../src/data/offline-changes.ts';
 import { searchIndexKey, treeQuery } from '../src/data/queries.ts';
+
+vi.mock(import('../src/data/content-changed.ts'), () => ({
+  contentChanged: vi.fn(async () => {}),
+}));
+const { contentChanged } = await import('../src/data/content-changed.ts');
 
 const ctx = {} as ClientContext;
 const spaceId = SpaceId.parse('home');
@@ -25,5 +30,14 @@ describe('following the queue', () => {
     expect(queryClient.getQueryState(searchIndexKey)?.isInvalidated).toBe(true);
     // No version was sent: the draft sessions hear nothing.
     expect(sessions).toEqual([]);
+  });
+
+  it('tells what a save that reached the server changed, as a query table follows it (#408)', () => {
+    const queryClient = new QueryClient();
+    const revisionId = RevisionId.parse('r2');
+    vi.mocked(contentChanged).mockClear();
+    followQueue(queryClient, ctx, { kind: 'landed', spaceId, pageId, revisionId });
+    // `contentChanged` tells the index (`content-changed.test.ts`), which the table reads.
+    expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId, pageId });
   });
 });

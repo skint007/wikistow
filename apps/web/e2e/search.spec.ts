@@ -77,6 +77,24 @@ test('search finds pages by their properties, runs the page’s commands, and op
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
   });
 
+  await test.step('a link opens search with its query, on its page', async () => {
+    const url = new URL(page.url());
+    url.hash = `search=${encodeURIComponent('tag:winter')}`;
+    // Loaded afresh, as in a new tab: the tab stays unlocked.
+    await page.goto('about:blank');
+    await page.goto(url.href);
+    await expect(box).toHaveValue('tag:winter');
+    await expect(titles).toHaveText(['Bean soup'], { timeout: 30_000 });
+    // The query leaves the address, which stays on the page it was.
+    await expect.poll(() => new URL(page.url()).hash).toBe('');
+    expect(new URL(page.url()).pathname).toBe(url.pathname);
+    await expect(page.getByRole('heading', { name: 'Bread', level: 1 })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(search).toBeHidden();
+    // Never published, it opens on its draft.
+    await expect(page.locator('#page-title')).toHaveValue('Bean soup');
+  });
+
   await test.step('a link opened while locked opens search after unlocking', async () => {
     const url = new URL(page.url());
     url.hash = `search=${encodeURIComponent('status:"in progress"')}`;

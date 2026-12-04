@@ -985,6 +985,8 @@ it('is one column at a phone’s width, with a dialog that fits', async () => {
       cards(container).map((each) => Math.round(each.getBoundingClientRect().left)),
     );
     expect(lefts.size).toBe(1);
+    const [top, next] = cards(container).map((each) => each.getBoundingClientRect().top);
+    expect(next).toBeGreaterThan(top!);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
     // On a phone the switch asks about a phone.
     expect(said(container.querySelector('[role=switch]')?.closest('label'))).toBe(

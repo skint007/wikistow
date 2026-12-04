@@ -53,7 +53,6 @@ test('Settings’ addresses, old links and search land on their sections in the 
   const current = nav.locator('[aria-current="page"]');
 
   await test.step('the Change theme command opens Appearance, from Settings too', async () => {
-    // First, while the vault is open: the loads below lock it.
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox').fill('>Change theme');
     await page.getByRole('option', { name: /Change theme/ }).click();
@@ -148,7 +147,20 @@ test('Settings’ addresses, old links and search land on their sections in the 
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/settings\/vault$/);
     await expect(row).toHaveAttribute('data-found', '');
-    await expect(page.getByRole('heading', { name: 'Remember unlock' })).toBeFocused();
+    const name = page.getByRole('heading', { name: 'Remember unlock' });
+    await expect(name).toBeFocused();
+    // The real row: kept on this browser, its warning under its name, and Tab
+    // goes on into it, its info button and then its switch.
+    await expect(
+      page.getByRole('group', { name: 'On this browser' }).getByRole('heading', { level: 3 }),
+    ).toHaveText(['Lock when idle', 'Remember unlock']);
+    await expect(name).toHaveAccessibleDescription(
+      'Skips the passphrase on later visits. Anyone using this browser profile can read your vault.',
+    );
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'About Remember unlock' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('switch', { name: 'Remember unlock' })).toBeFocused();
     // The router puts the pane at its top first: the row is still in view after.
     await page.waitForTimeout(300);
     await expect(row).toBeInViewport({ ratio: 1 });
@@ -239,6 +251,37 @@ test('on a phone the list of sections is a screen of its own', async ({ page, ad
     await expect(page.getByLabel('Current password')).toBeVisible();
     await back.click();
     await expect(nav.getByRole('link')).toHaveCount(11);
+  });
+
+  await test.step('the search box tops the list, and a result opens its section alone, the window scrolled to its row', async () => {
+    // Short, so the row found is below what the section shows at its top.
+    await page.setViewportSize({ width: 390, height: 420 });
+    const box = nav.getByRole('combobox', { name: 'Search settings' });
+    const results = nav.getByRole('listbox', { name: 'Results' }).getByRole('option');
+    const row = page.locator('[data-setting="replace-keys"]');
+    await expect(box).toBeVisible();
+    const boxTop = (await box.boundingBox())!.y;
+    const firstLink = (await nav.getByRole('link').first().boundingBox())!.y;
+    expect(boxTop).toBeLessThan(firstLink);
+    await box.fill('pass');
+    await expect(results).toHaveCount(5);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await results.filter({ hasText: 'Replace my keys' }).click();
+    await expect(page).toHaveURL(/\/settings\/vault$/);
+    await expect(nav).toHaveCount(0);
+    await expect(row).toHaveAttribute('data-found', '');
+    await expect(page.getByRole('heading', { name: 'Replace my keys' })).toBeFocused();
+    // A phone's window scrolls, not the pane, and stays once the router has settled.
+    await page.waitForTimeout(300);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // Back at the list, the box is empty.
+    await back.click();
+    await expect(box).toHaveValue('');
+    await expect(nav.getByRole('link')).toHaveCount(11);
+    await page.setViewportSize({ width: 390, height: 800 });
   });
 
   await test.step('widened, the list and the section sit side by side', async () => {
