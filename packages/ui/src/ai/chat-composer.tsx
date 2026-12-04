@@ -146,7 +146,15 @@ export function ChatComposer({
     const above = form?.previousElementSibling;
     const column = form?.parentElement;
     if (!field || !form || !column || !(above instanceof HTMLElement)) return;
+    // A conversation read to its end stays at its end as the box grows into it.
+    const atEnd = () => above.scrollTop + above.clientHeight >= above.scrollHeight - 2;
+    let wasAtEnd = atEnd();
+    const scrolled = () => {
+      wasAtEnd = atEnd();
+    };
+    above.addEventListener('scroll', scrolled, { passive: true });
     const measure = () => {
+      if (wasAtEnd && !atEnd()) above.scrollTop = above.scrollHeight;
       // The box grows into the conversation, so their heights' sum is what the
       // two have, less whatever the column can't fit below its bottom.
       const style = getComputedStyle(column);
@@ -160,7 +168,10 @@ export function ChatComposer({
     measure();
     const observer = new ResizeObserver(measure);
     for (const element of [above, field, column]) observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      above.removeEventListener('scroll', scrolled);
+    };
   }, []);
 
   const least = fit?.least ?? 0;
@@ -168,16 +179,18 @@ export function ChatComposer({
   const tallest = Math.max(least, room ?? UNBOUNDED);
   const most = Math.min(limit, tallest);
   const within = (height: number) => Math.round(Math.max(least, Math.min(height, tallest)));
-  const height = !fit
-    ? undefined
-    : within(drag?.height ?? Math.max(held ?? 0, Math.min(fit.text, most)));
+  // Where it rests, when no drag moves it.
+  const resting = within(Math.max(held ?? 0, Math.min(fit?.text ?? 0, most)));
+  const height = !fit ? undefined : drag ? within(drag.height) : resting;
   const choose = (next: number) => {
     const chosen = within(next);
+    // One the panel holds back to the height shown changes nothing, so a taller one kept stays.
+    if (chosen !== Math.round(next) && chosen === resting) return;
     setLimit(() => chosen);
     setHeld(chosen);
   };
   // A tap or Enter on the edge: as tall as it goes, or back to two rows from there.
-  const toggle = () => choose((box.current?.offsetHeight ?? 0) >= tallest - 1 ? least : tallest);
+  const toggle = (from: number) => choose(from >= tallest - 1 ? least : tallest);
   const ended = (event: ReactPointerEvent) => {
     if (drag?.pointer === event.pointerId) setDrag(null);
   };
@@ -214,12 +227,15 @@ export function ChatComposer({
             onPointerMove={(event) => {
               if (drag?.pointer !== event.pointerId) return;
               const moved = drag.moved || Math.abs(drag.from - event.clientY) >= MOVED;
-              setDrag({ ...drag, moved, height: drag.start + drag.from - event.clientY });
+              // Below the threshold it may yet be a tap: the box holds still.
+              const height = moved ? drag.start + drag.from - event.clientY : drag.start;
+              setDrag({ ...drag, moved, height });
             }}
             onPointerUp={(event) => {
               if (drag?.pointer !== event.pointerId) return;
-              if (drag.moved) choose(drag.height);
-              else toggle();
+              const by = drag.from - event.clientY;
+              if (drag.moved || Math.abs(by) >= MOVED) choose(drag.start + by);
+              else toggle(drag.start);
               setDrag(null);
             }}
             onPointerCancel={ended}
@@ -228,7 +244,7 @@ export function ChatComposer({
               const now = box.current?.offsetHeight ?? most;
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                toggle();
+                toggle(now);
                 return;
               }
               const next =

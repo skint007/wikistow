@@ -235,3 +235,52 @@ it('fits its text again when the panel narrows', async () => {
   expect(tall()).toBeGreaterThan(wide);
   expect(box().scrollHeight).toBeLessThanOrEqual(box().clientHeight);
 });
+
+it('reads a press that moves a little as a tap, and a release far off as a drag', async () => {
+  await show(500);
+  const least = tall();
+  edge().focus();
+  await act(async () => {
+    edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  });
+  expect(tall()).toBeGreaterThan(least + 100);
+  const press = pointer();
+  await press.down();
+  await press.move(-2);
+  await press.up(-2);
+  expect(tall()).toBe(least);
+  // Released 32px up with no move between.
+  const quick = pointer();
+  await quick.down();
+  await quick.up(32);
+  expect(tall()).toBe(Math.round(least + 32));
+});
+
+it('keeps a taller height when a step the panel holds back moves nothing', async () => {
+  await show(700);
+  await drag(400);
+  const chosen = JSON.parse(localStorage.getItem(KEY)!) as number;
+  await resize({ height: 400 });
+  const capped = tall();
+  expect(capped).toBeLessThan(chosen);
+  edge().focus();
+  await act(async () => {
+    edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  });
+  expect(tall()).toBe(capped);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toBe(chosen);
+  await resize({ height: 700 });
+  expect(tall()).toBe(chosen);
+});
+
+it('keeps a conversation read to its end at its end as the box grows', async () => {
+  await show();
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  conversation.scrollTop = conversation.scrollHeight;
+  await frame();
+  await drag(200);
+  await frame();
+  expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
+    conversation.scrollHeight - 2,
+  );
+});
