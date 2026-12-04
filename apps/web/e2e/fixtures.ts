@@ -109,15 +109,20 @@ export const test = base.extend<
   { admin: { email: string } }
 >({
   // The installation's first administrator, made once per run on its setup
-  // page, before any worker starts (e2e/global-setup.ts).
+  // page, before any worker starts (e2e/global-setup.ts). Suites with no
+  // global setup, as the desktop's and the screenshots', run one worker,
+  // which makes it here the first time.
   admin: [
-    // Playwright reads fixture dependencies from this pattern, so it must be `{}`.
-    // oxlint-disable-next-line no-empty-pattern
-    async ({}, use, workerInfo) => {
+    async ({ browser }, use, workerInfo) => {
       const at = controlOf(workerInfo.project.metadata);
       const admins: Record<string, string> = JSON.parse(process.env[ADMINS_ENV] ?? '{}');
-      const email = admins[at];
-      if (!email) throw new Error(`Global setup made no administrator for the server at ${at}`);
+      if (admins[at]) return use({ email: admins[at] });
+      const existing: { email: string | null } = await (await fetch(`${at}/owner`)).json();
+      if (existing.email) return use({ email: existing.email });
+      const email = uniqueEmail('owner');
+      const context = await browser.newContext();
+      await firstAdmin(await context.newPage(), email);
+      await context.close();
       await use({ email });
     },
     { scope: 'worker' },
