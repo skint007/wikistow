@@ -772,10 +772,12 @@ jobs:
   # release with its version, and `beta` for any release from main
   # (docs/releasing.md). It
   # waits for the desktop packages too, so a release that can't ship them
-  # publishes nothing.
+  # publishes nothing. The condition names each need: without a status
+  # function GitHub adds success(), which also skips this job when `burn-in`,
+  # behind `passed`, was skipped for having no specs to run (#913).
   image:
     needs: [passed, linux-packages-check, windows-packages-check]
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.passed.result == 'success' && needs.linux-packages-check.result == 'success' && needs.windows-packages-check.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
