@@ -417,14 +417,15 @@ test('a block field tied to a property changes the frontmatter in the reader and
     await expect(page.getByText('Serves 6.')).toBeVisible();
     await expect(block.locator('output[data-output="scaled"]')).toHaveText('750');
     await expect(page.getByText('Published v2')).toBeVisible({ timeout: 30_000 });
+    // The open reader's table follows it, without a reload.
+    await expect(page.locator('figure.query-table tbody tr')).toHaveText(['Bread6'], {
+      timeout: 15_000,
+    });
     await page.waitForTimeout(4000);
     await expect(page.getByText('Published v2')).toBeVisible();
     await page.reload();
     await expect(page.getByText('Serves 6.')).toBeVisible();
     await expect(servings).toHaveValue('6');
-    await expect(page.locator('figure.query-table tbody tr')).toHaveText(['Bread6'], {
-      timeout: 15_000,
-    });
   });
 
   await test.step('in the visual editor, the draft’s frontmatter', async () => {

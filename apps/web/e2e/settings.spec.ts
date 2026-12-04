@@ -81,6 +81,19 @@ test('Settings’ addresses, old links and search land on their sections in the 
       await expect(section(page, link).getByRole('heading', { level: 3 })).toHaveText([...rows]);
       await expect(current).toContainText(link);
     }
+    // The other entries have no rows of their own to list: their route's section.
+    for (const [link, address] of [
+      ['AI assistant', /\/settings\/ai$/],
+      ['Installed', /\/settings\/installed$/],
+      ['Catalog', /\/settings\/catalog$/],
+      ['This server', /\/settings\/this-server$/],
+      ['Build and test', /\/settings\/build-and-test$/],
+    ] as const) {
+      await nav.getByRole('link', { name: link }).click();
+      await expect(page).toHaveURL(address);
+      await expect(section(page, link)).toBeVisible();
+      await expect(current).toContainText(link);
+    }
   });
 
   await test.step('the keyboard reaches the list, then the section', async () => {
@@ -157,12 +170,15 @@ test('Settings’ addresses, old links and search land on their sections in the 
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
-  await test.step('old links land: a row’s name opens its section with its form open, the old Plugins page’s Library tab the Catalog', async () => {
-    // Which section each old name opens is `settings-sections.test.ts`'s; these are the two routes that redirect.
+  await test.step('old links land: a row’s name opens its section with its form open, the old Plugins page its sections', async () => {
+    // Which section each old name opens is `settings-sections.test.ts`'s; these are the routes that redirect, each way.
     await page.goto('/settings#password');
     await expect(page).toHaveURL(/\/settings\/sign-in#password$/);
     await expect(current).toContainText('Sign-in');
     await expect(page.getByLabel('Current password')).toBeFocused();
+    await page.goto('/settings/plugins');
+    await expect(page).toHaveURL(/\/settings\/installed$/);
+    await expect(section(page, 'Installed')).toBeVisible();
     await page.goto('/settings/plugins?tab=library');
     await expect(page).toHaveURL(/\/settings\/catalog$/);
     await expect(section(page, 'Catalog')).toBeVisible();
