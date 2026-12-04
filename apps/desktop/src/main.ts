@@ -135,6 +135,10 @@ let configWriting: Promise<void> = Promise.resolve();
 let unwritten = 0;
 /** The session quitting is ending on the server, which quitting also waits for. */
 let signingOut: Promise<void> | null = null;
+/** Quitting's wait for plugin saves and removals, at most `QUIT_PLUGINS_MS`. */
+let pluginsWaiting: Promise<void> | null = null;
+/** Set once that wait ran out with work still running: quitting no longer waits for it. */
+let pluginsGivenUp = false;
 
 /**
  * Keep the latest cookies and unlock, one write at a time. It never fails:
@@ -840,11 +844,17 @@ app.on('before-quit', (event) => {
     signingOut = ending;
     cookie = null;
   }
-  if (unwritten === 0 && !signingOut && !plugins.busy()) return;
+  // Once the wait ran out, the next quit (the one it calls) must not wait
+  // again for the same stalled work, or the app would never close.
+  const pluginsBusy = plugins.busy() && !pluginsGivenUp;
+  if (unwritten === 0 && !signingOut && !pluginsBusy) return;
   event.preventDefault();
-  void Promise.all([writing, configWriting, signingOut, plugins.settled(QUIT_PLUGINS_MS)]).then(
-    () => app.quit(),
-  );
+  if (pluginsBusy)
+    pluginsWaiting ??= plugins.settled(QUIT_PLUGINS_MS).then(() => {
+      pluginsGivenUp = plugins.busy();
+      pluginsWaiting = null;
+    });
+  void Promise.all([writing, configWriting, signingOut, pluginsWaiting]).then(() => app.quit());
 });
 
 /**
