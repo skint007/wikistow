@@ -45,7 +45,7 @@ export type Deps = {
   makeStore: StoreFactory;
   send: Fetch;
   pollMs: number;
-  /** Downloads for `plugin catalog --download`, which follow redirects; tests pass their own. */
+  /** Downloads for `plugin catalog --download`: one request per hop, redirects not followed (`downloadCapped` follows https hops itself); tests pass their own. */
   fetchFiles?: Fetch;
   /** The system `update` replaces this copy on; tests pass their own. */
   updates?: () => UpdateDeps;
