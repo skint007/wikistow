@@ -266,18 +266,19 @@ describe('the owner work', () => {
     // still is when the person says **Not them?** to Alice's new key.
     fake.followed = false;
     fake.follows = [];
-    const settled = act(() =>
+    fake.shares = null;
+    await act(() =>
       refreshAccess(client, { revisions: { clear() {} } } as unknown as ClientContext),
     );
-    fake.shares = null;
-    release();
-    await settled;
-    await readRecord(client);
 
-    await vi.waitFor(() => expect(loads).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() =>
-      expect(client.getQueryState([PLAIN, 'pending-owner-work'])?.fetchStatus).toBe('idle'),
-    );
+    // Worked out afresh while the first is still held, never showing its answer.
+    expect(loads).toHaveBeenCalledTimes(2);
+    expect(client.getQueryState([PLAIN, 'pending-owner-work'])?.fetchStatus).toBe('idle');
     expect(container.textContent).toBe('');
+    release();
+    await readRecord(client);
+    await act(async () => {});
+    expect(container.textContent).toBe('');
+    expect(loads).toHaveBeenCalledTimes(2);
   });
 });
