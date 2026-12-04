@@ -97,8 +97,12 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
   const [error, setError] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
 
-  /** Run a change, then show the library and the runtime afresh. */
-  const act = async (run: () => Promise<unknown>) => {
+  /**
+   * Run a change, then show the library and the runtime afresh. `shown` is
+   * called once the library is, before the runtime, which may take a while
+   * to load what changed.
+   */
+  const act = async (run: () => Promise<unknown>, shown?: () => void) => {
     setError(null);
     newDraft.clear();
     try {
@@ -107,6 +111,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
       setError(errorMessage(failure));
     }
     await queryClient.invalidateQueries({ queryKey: LIBRARY_KEY });
+    shown?.();
     await pluginRuntime.refresh();
   };
   const removal = useLibraryRemoval({ act, say: setError });

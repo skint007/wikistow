@@ -151,12 +151,26 @@ test('This server lists what people here uploaded, and a row opens the plugin di
       .getByRole('listitem');
     await expect(versions).toHaveText([/^1\.1\.0, .*the one you installed/, /^1\.0\.0, /]);
     await versions.nth(1).getByRole('button', { name: 'Remove version' }).click();
-    await page
-      .getByRole('dialog', { name: `Remove version 1.0.0 of ${dusk.name}?` })
-      .getByRole('button', { name: 'Remove', exact: true })
-      .click();
+    // The library is listed afresh first, then the plugin runtime, which
+    // can take a while (#857): held here until the confirmation has closed,
+    // which mustn't wait for it.
+    let listings = 0;
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const listing = (url: URL) => url.pathname === '/api/plugins';
+    await page.route(listing, async (route) => {
+      if (route.request().method() === 'GET' && ++listings > 1) await released;
+      await route.fallback();
+    });
+    const confirmation = page.getByRole('dialog', {
+      name: `Remove version 1.0.0 of ${dusk.name}?`,
+    });
+    await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(dialog.getByText('1 version', { exact: true })).toBeVisible();
     await expect(versions).toHaveCount(1);
+    await expect(confirmation).toBeHidden();
+    release();
+    await page.unroute(listing);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
