@@ -138,3 +138,20 @@ describe('a page’s tasks', () => {
     expect(toHtml(sanitizedPage(tree))).toContain('<input type="checkbox" disabled> milk');
   });
 });
+
+describe('an alert', () => {
+  it('starts its body with a line break written after its marker’s, which only the marker’s goes with', () => {
+    const alert = (body: string) =>
+      `<div class="markdown-alert markdown-alert-note">\n${body}\n</div>`;
+    for (const [page, shown] of [
+      ['> [!NOTE]\n> One\n', '<p>One</p>'],
+      ['> [!NOTE]\\\n> One\n', '<p>One</p>'],
+      ['> [!NOTE]  \n> One\n', '<p>One</p>'],
+      // A break of the body's own, as the visual editor's Shift+Enter writes it (#892).
+      ['> [!NOTE]\n> \\\n> One\n', '<p><br>\nOne</p>'],
+      ['> [!NOTE]\\\n> \\\n> One\n', '<p><br>\nOne</p>'],
+      ['> [!NOTE]\n>\n> One\n', '<p>One</p>'],
+    ] as const)
+      expect(render(page), page).toBe(alert(shown));
+  });
+});
