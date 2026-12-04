@@ -249,6 +249,24 @@ export async function serverBlobDir(): Promise<string> {
 let counter = 0;
 export const uniqueEmail = (label: string) => `${label}${Date.now()}${++counter}@example.test`;
 
+/**
+ * A tag no other call on this server gives, as `17649876543211`: the time in
+ * milliseconds and a count. One server serves a whole shard, every repeat
+ * (`--repeat-each`) and every retry of a test, so whatever a spec names may
+ * already be there. Digits only: it fits a plugin ID, and a filter a test
+ * types (`mara`, `plum`) can't match it. Call it in the test, not at the top
+ * of the file, as a module can outlive one attempt.
+ */
+export const uniqueTag = () => `${Date.now()}${++counter}`;
+
+/**
+ * `name` with a tag of its own, as `Rita Reader 17649876543211`: no two accounts on
+ * a server share a name, and one server serves a whole shard, every repeat
+ * (`--repeat-each`) and every retry of a test, so a name a spec picks may
+ * already be taken there. Initials and the first two words stay the spec's.
+ */
+export const uniqueName = (name: string) => `${name} ${uniqueTag()}`;
+
 // No two accounts share a name, so an account gets its email's own part unless named.
 const nameFor = (email: string) => email.split('@')[0] ?? email;
 

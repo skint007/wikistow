@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, secretsOnServer, test } from './fixtures';
+import { ownCopy } from './plugins';
 import { adminTab, fillSource, memberWithVault, newPage, waitForSave } from './vault';
 
 const CALCULATOR = fileURLToPath(new URL('../../../examples/plugins/calculator', import.meta.url));
@@ -25,6 +26,7 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   admin,
 }) => {
   test.setTimeout(120_000);
+  const { folder, id, name } = await ownCopy(CALCULATOR);
   await page.route('**/api/ai', (route) =>
     route.fulfill({
       json: {
@@ -42,14 +44,14 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   await waitForSave(page);
   const real = new URL(page.url()).pathname;
   const status = page.getByRole('status', { name: 'Preview status' });
-  const fromDraft = /^\/plugins\/calculator\/draft-[0-9a-f]{64}\/script\.js$/;
+  const fromDraft = new RegExp(`^/plugins/${id}/draft-[0-9a-f]{64}/script\\.js$`);
 
   // Its manifest and src/, without package.json or tsconfig.json.
   await page.goto('/workshop');
   const preview = page.waitForResponse(
     (response) => fromDraft.test(new URL(response.url()).pathname) && response.ok(),
   );
-  await page.getByLabel('Project folder').setInputFiles(CALCULATOR);
+  await page.getByLabel('Project folder').setInputFiles(folder);
   await expect(status).toContainText('Previewing v1', { timeout: 60_000 });
   await preview;
   const files = page.getByRole('region', { name: 'Draft files' });
@@ -126,10 +128,7 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   // After a reload the draft builds again, as the version it was, with its conversation and sample.
   await page.reload();
   await page.goto('/workshop');
-  await page
-    .getByRole('listitem', { name: 'Calculator' })
-    .getByRole('button', { name: 'Open' })
-    .click();
+  await page.getByRole('listitem', { name }).getByRole('button', { name: 'Open' }).click();
   await expect(status).toContainText('Previewing v2', { timeout: 60_000 });
   await expect(page.getByRole('listitem', { name: 'Version 1' })).toContainText('Build not kept');
   await expect(conversation.getByText('Add a sample page')).toBeVisible();
@@ -152,29 +151,28 @@ test('a plugin draft is built, previewed, opened again and published', async ({
 
   await status.getByRole('button', { name: 'Publish…' }).click();
   await page
-    .getByRole('dialog', { name: 'Publish Calculator 0.1.0?' })
+    .getByRole('dialog', { name: `Publish ${name} 0.1.0?` })
     .getByRole('button', { name: 'Publish' })
     .click();
   await expect(status).toContainText(
-    'Published Calculator 0.1.0 and installed it on all your devices.',
+    `Published ${name} 0.1.0 and installed it on all your devices.`,
   );
   // Read back after the reload, the image went into the published version.
-  const published = await page.evaluate(async () => {
+  const published = await page.evaluate(async (id) => {
     const listing = (await (await fetch('/api/plugins?manifest=3')).json()) as {
       plugins: { id: string; versions: { files: string[] }[] }[];
     };
-    return listing.plugins.find((plugin) => plugin.id === 'calculator')?.versions[0]?.files;
-  });
+    return listing.plugins.find((plugin) => plugin.id === id)?.versions[0]?.files;
+  }, id);
   expect(published).toEqual(expect.arrayContaining(['icon.png', 'source/public/icon.png']));
 
   // Published, it is one of this server's own plugins, and installed.
   await page.getByRole('link', { name: 'See it under This server' }).click();
   await expect(page).toHaveURL(/\/settings\/this-server$/);
-  // Their own: the server's library may hold someone else's Calculator, from another test.
   await expect(
     page
       .getByRole('list', { name: 'Plugins on this server' })
-      .getByRole('listitem', { name: 'Calculator' })
+      .getByRole('listitem', { name })
       .filter({ hasText: '(you)' }),
   ).toContainText('Installed');
   await page
@@ -184,6 +182,6 @@ test('a plugin draft is built, previewed, opened again and published', async ({
   await expect(
     page
       .getByRole('list', { name: 'Installed plugins' })
-      .getByRole('switch', { name: 'Calculator enabled' }),
+      .getByRole('switch', { name: `${name} enabled` }),
   ).toBeChecked();
 });

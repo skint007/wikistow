@@ -6,7 +6,8 @@ import type { Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, pick, test } from './fixtures';
+import { expect, pick, test, uniqueName } from './fixtures';
+import { ownPlugin } from './plugins';
 import { adminTab, memberWithVault } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
@@ -58,10 +59,14 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   admin,
 }) => {
   test.setTimeout(240_000);
+  const dusk = ownPlugin(DUSK);
+  const glossary = ownPlugin(GLOSSARY);
   const adminPage = await adminTab(freshPage, admin.email);
   const other = await freshPage();
-  await memberWithVault(other, adminPage, 'Mara Lind');
-  await memberWithVault(page, adminPage, 'Wren Abara');
+  const otherName = uniqueName('Mara Lind');
+  const ownName = uniqueName('Wren Abara');
+  await memberWithVault(other, adminPage, otherName);
+  await memberWithVault(page, adminPage, ownName);
   await page.goto('/settings/this-server');
   await other.goto('/settings/this-server');
   await expect(section(page, 'This server')).toContainText(
@@ -69,68 +74,66 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   );
 
   await test.step('an upload shows as the person’s own, installed, with Who sees it', async () => {
-    await upload(page, folder({ ...DUSK, version: '1.0.0' }), 'Dusk 1.0.0');
-    const dusk = row(page, 'Dusk');
-    await expect(dusk).toContainText('Theme');
-    await expect(dusk).toContainText('Installed');
-    await expect(dusk).toContainText(
-      'Uploaded by Wren Abara (you) · Updated today · A plum dusk theme with serif type.',
+    await upload(page, folder({ ...dusk, version: '1.0.0' }), `${dusk.name} 1.0.0`);
+    const mine = row(page, dusk.name);
+    await expect(mine).toContainText('Theme');
+    await expect(mine).toContainText('Installed');
+    await expect(mine).toContainText(
+      `Uploaded by ${ownName} (you) · Updated today · A plum dusk theme with serif type.`,
     );
-    await expect(dusk.getByRole('button', { name: 'Who sees it: Shared' })).toBeVisible();
-    await expect(dusk.getByRole('button', { name: 'Install…' })).toHaveCount(0);
+    await expect(mine.getByRole('button', { name: 'Who sees it: Shared' })).toBeVisible();
+    await expect(mine.getByRole('button', { name: 'Install…' })).toHaveCount(0);
     // The sidebar counts it, and the Catalog doesn't list it: this server follows none.
     await expect(sidebar(page).getByRole('link', { name: /This server/ })).toContainText(/\d/);
     await sidebar(page).getByRole('link', { name: 'Catalog' }).click();
     await expect(section(page, 'Catalog')).toContainText(
       'This server doesn’t follow the public plugin catalog.',
     );
-    await expect(section(page, 'Catalog')).not.toContainText('Dusk');
+    await expect(section(page, 'Catalog')).not.toContainText(dusk.name);
   });
 
   await test.step('someone else’s upload has Install…, and installs from its row', async () => {
     await upload(
       other,
-      folder({ ...GLOSSARY, version: '0.4.0', access: 'read' }, UI),
-      'Team glossary 0.4.0',
+      folder({ ...glossary, version: '0.4.0', access: 'read' }, UI),
+      `${glossary.name} 0.4.0`,
     );
     await sidebar(page).getByRole('link', { name: 'This server' }).click();
     await page.reload();
-    const glossary = row(page, 'Team glossary');
-    await expect(glossary).toContainText('Uploaded by Mara Lind · Updated today');
-    await expect(glossary.getByRole('button', { name: /^Who sees it/ })).toHaveCount(0);
+    const theirs = row(page, glossary.name);
+    await expect(theirs).toContainText(`Uploaded by ${otherName} · Updated today`);
+    await expect(theirs.getByRole('button', { name: /^Who sees it/ })).toHaveCount(0);
     await shot(page, 'this-server-light');
-    await glossary.getByRole('button', { name: 'Install…' }).click();
-    const approval = page.getByRole('dialog', { name: 'Install Team glossary 0.4.0?' });
+    await theirs.getByRole('button', { name: 'Install…' }).click();
+    const approval = page.getByRole('dialog', { name: `Install ${glossary.name} 0.4.0?` });
     await expect(approval).toContainText('Its code runs inside WikiStow');
     await approval.getByRole('button', { name: 'Install', exact: true }).click();
-    await expect(glossary).toContainText('Installed');
-    await expect(glossary.getByRole('button', { name: 'Install…' })).toHaveCount(0);
+    await expect(theirs).toContainText('Installed');
+    await expect(theirs.getByRole('button', { name: 'Install…' })).toHaveCount(0);
     // Install… went with the installing: the row's own button has the focus.
-    await expect(
-      glossary.getByRole('button', { name: 'Team glossary', exact: true }),
-    ).toBeFocused();
+    await expect(theirs.getByRole('button', { name: glossary.name, exact: true })).toBeFocused();
   });
 
   await test.step('a row opens the dialog the Catalog uses, which says it is this server’s', async () => {
-    const opener = row(page, 'Team glossary').getByRole('button', {
-      name: 'Team glossary',
+    const opener = row(page, glossary.name).getByRole('button', {
+      name: glossary.name,
       exact: true,
     });
     await opener.focus();
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Team glossary', exact: true });
-    await expect(dialog).toContainText('Uploaded by Mara Lind · Updated today · Version 0.4.0');
+    const dialog = page.getByRole('dialog', { name: glossary.name, exact: true });
+    await expect(dialog).toContainText(`Uploaded by ${otherName} · Updated today · Version 0.4.0`);
     const from = dialog.locator('dl > div', { hasText: 'From' });
     await expect(from.locator('dd')).toHaveText('This server');
     await from.getByRole('button', { name: 'About where it’s from' }).click();
     await expect(from).toContainText(
-      'This server’s library, not the public plugin catalog. Uploaded by Mara Lind.',
+      `This server’s library, not the public plugin catalog. Uploaded by ${otherName}.`,
     );
     // Somebody else's: nothing to remove. Installed, it has Manage.
     await expect(dialog.getByRole('button', { name: /Remove/ })).toHaveCount(0);
     await expect(dialog.getByRole('link', { name: 'Manage' })).toHaveAttribute(
       'href',
-      `/settings/installed/${GLOSSARY.id}`,
+      `/settings/installed/${glossary.id}`,
     );
     await shot(page, 'this-server-dialog');
     await page.keyboard.press('Escape');
@@ -139,33 +142,35 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   });
 
   await test.step('Only me hides the person’s own plugin from the others, and Shared shows it again', async () => {
-    await expect(row(other, 'Dusk')).toBeVisible();
-    await pick(row(page, 'Dusk').getByRole('button', { name: /^Who sees it/ }), 'Only me');
+    await expect(row(other, dusk.name)).toBeVisible();
+    await pick(row(page, dusk.name).getByRole('button', { name: /^Who sees it/ }), 'Only me');
     await expect(
-      row(page, 'Dusk').getByRole('button', { name: 'Who sees it: Only me' }),
+      row(page, dusk.name).getByRole('button', { name: 'Who sees it: Only me' }),
     ).toBeVisible();
     await other.reload();
-    await expect(row(other, 'Team glossary')).toBeVisible();
-    await expect(row(other, 'Dusk')).toHaveCount(0);
-    await pick(row(page, 'Dusk').getByRole('button', { name: /^Who sees it/ }), 'Shared');
+    await expect(row(other, glossary.name)).toBeVisible();
+    await expect(row(other, dusk.name)).toHaveCount(0);
+    await pick(row(page, dusk.name).getByRole('button', { name: /^Who sees it/ }), 'Shared');
     await expect(
-      row(page, 'Dusk').getByRole('button', { name: 'Who sees it: Shared' }),
+      row(page, dusk.name).getByRole('button', { name: 'Who sees it: Shared' }),
     ).toBeVisible();
     await other.reload();
-    await expect(row(other, 'Dusk')).toBeVisible();
-    await expect(row(other, 'Dusk').getByRole('button', { name: 'Install…' })).toBeVisible();
+    await expect(row(other, dusk.name)).toBeVisible();
+    await expect(row(other, dusk.name).getByRole('button', { name: 'Install…' })).toBeVisible();
   });
 
   await test.step('its owner removes one version, then the plugin, in the dialog', async () => {
-    await upload(page, folder({ ...DUSK, version: '1.1.0' }), 'Dusk 1.1.0');
-    await row(page, 'Dusk').getByRole('button', { name: 'Dusk', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Dusk', exact: true });
+    await upload(page, folder({ ...dusk, version: '1.1.0' }), `${dusk.name} 1.1.0`);
+    await row(page, dusk.name).getByRole('button', { name: dusk.name, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: dusk.name, exact: true });
     await dialog.getByText('2 versions').click();
-    const versions = dialog.getByRole('list', { name: 'Dusk versions' }).getByRole('listitem');
+    const versions = dialog
+      .getByRole('list', { name: `${dusk.name} versions` })
+      .getByRole('listitem');
     await expect(versions).toHaveText([/^1\.1\.0, .*the one you installed/, /^1\.0\.0, /]);
     await versions.nth(1).getByRole('button', { name: 'Remove version' }).click();
     await page
-      .getByRole('dialog', { name: 'Remove version 1.0.0 of Dusk?' })
+      .getByRole('dialog', { name: `Remove version 1.0.0 of ${dusk.name}?` })
       .getByRole('button', { name: 'Remove', exact: true })
       .click();
     await expect(dialog.getByText('1 version', { exact: true })).toBeVisible();
@@ -181,40 +186,41 @@ test('This server lists what people here uploaded, and a row opens the plugin di
         json: {
           following: true,
           fetchedAt: new Date().toISOString(),
-          plugins: [{ id: DUSK.id, author: null, repo: null, versions: [] }],
+          plugins: [{ id: dusk.id, author: null, repo: null, versions: [] }],
           pulled: [],
           conflicts: [],
         },
       }),
     );
     await page.reload();
-    await expect(row(page, 'Team glossary')).toBeVisible();
-    await expect(row(page, 'Dusk')).toHaveCount(0);
+    await expect(row(page, glossary.name)).toBeVisible();
+    await expect(row(page, dusk.name)).toHaveCount(0);
     await sidebar(page).getByRole('link', { name: 'Catalog' }).click();
     const cards = page.getByRole('list', { name: 'Catalog plugins' }).getByRole('listitem');
     await expect(cards).toHaveCount(1);
-    await expect(cards).toContainText('Dusk');
-    await expect(section(page, 'Catalog')).not.toContainText('Team glossary');
+    await expect(cards).toContainText(dusk.name);
+    await expect(section(page, 'Catalog')).not.toContainText(glossary.name);
     await page.unroute('**/api/plugins/catalog');
     await sidebar(page).getByRole('link', { name: 'This server' }).click();
     await page.reload();
-    await expect(row(page, 'Dusk')).toBeVisible();
+    await expect(row(page, dusk.name)).toBeVisible();
   });
 
   await test.step('the filter narrows the list, in a dark palette and on a phone it fits', async () => {
+    // By who uploaded it. Its own rows only: other tests' plugins share the library.
     await page.getByRole('searchbox', { name: 'Filter this server' }).fill('mara');
-    await expect(
-      page.getByRole('list', { name: 'Plugins on this server' }).getByRole('listitem'),
-    ).toHaveText([/^Team glossary/]);
+    await expect(row(page, glossary.name)).toBeVisible();
+    await expect(row(page, dusk.name)).toHaveCount(0);
     await page.getByRole('searchbox', { name: 'Filter this server' }).fill('');
+    await expect(row(page, dusk.name)).toBeVisible();
     await sidebar(page).getByRole('link', { name: 'Appearance' }).click();
     await page.getByRole('button', { name: 'Midnight slate' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
     await sidebar(page).getByRole('link', { name: 'This server' }).click();
-    await expect(row(page, 'Dusk')).toBeVisible();
+    await expect(row(page, dusk.name)).toBeVisible();
     await shot(page, 'this-server-dark');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(row(page, 'Dusk')).toBeVisible();
+    await expect(row(page, dusk.name)).toBeVisible();
     expect(await fits(page)).toBe(true);
     await shot(page, 'this-server-phone');
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -223,8 +229,8 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   await test.step('removed by their owners, both leave the library', async () => {
     // The library is the server's, and other tests list it.
     for (const [owner, name] of [
-      [page, 'Dusk'],
-      [other, 'Team glossary'],
+      [page, dusk.name],
+      [other, glossary.name],
     ] as const) {
       await owner.reload();
       await row(owner, name).getByRole('button', { name, exact: true }).click();
