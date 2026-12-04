@@ -12,7 +12,8 @@ import {
   type SpaceId,
   type Vector8,
 } from '@wikistow/client';
-import { KEEP_AT_MOST_MS, KEEP_MS, systemClock, type Clock } from '../data/index-tracker';
+import { KEEP_AT_MOST_MS, KEEP_MS } from '../data/index-tracker';
+import { paced, systemClock, type Clock, type Paced } from '../lib/paced';
 import { cutFrom } from './cut-from';
 import { ModelUnavailable, RETRY_MS } from './embedder';
 
@@ -189,11 +190,17 @@ export class MeaningIndexer {
   /** Pages passed over as their passages failed twice, by the version that failed, and the first failure. */
   readonly #failed = new Map<string, RevisionId>();
   #failing: { key: string; revisionId: RevisionId } | null = null;
-  #keeping: { since: number; now: boolean; cancel: () => void } | null = null;
+  /** A write waits to keep the vectors (`#keep`): at once if it was to be. */
+  #owed: 'now' | 'later' | null = null;
+  readonly #keeping: Paced;
 
   constructor(work: MeaningWork) {
     this.#work = work;
     this.#clock = work.clock ?? systemClock;
+    this.#keeping = paced(
+      { quietMs: KEEP_MS, atMostMs: KEEP_AT_MOST_MS, clock: this.#clock },
+      (flushing) => this.#writeOwed(flushing),
+    );
     this.#opened = this.#open();
   }
 
@@ -430,13 +437,7 @@ export class MeaningIndexer {
    */
   async flush(): Promise<void> {
     if (this.#stopped) return;
-    if (this.#keeping) {
-      const { now } = this.#keeping;
-      this.#keeping.cancel();
-      this.#keeping = null;
-      void this.#writeNow(now, true);
-    }
-    await this.#writing;
+    await this.#keeping.flush();
   }
 
   /** Stop, as at a lock: the vectors and the worker go, and nothing is kept after. */
@@ -445,9 +446,9 @@ export class MeaningIndexer {
     this.#stopped = true;
     this.#work.embedder.stop();
     this.#wakeAt?.cancel();
-    this.#keeping?.cancel();
+    this.#keeping.cancel();
     this.#wakeAt = null;
-    this.#keeping = null;
+    this.#owed = null;
     for (const wake of [...this.#sleeps]) wake();
     this.#kept.clear();
     this.#byHash.clear();
@@ -745,33 +746,22 @@ export class MeaningIndexer {
    * `KEEP_AT_MOST_MS` after they first changed; with `now`, at once.
    */
   #keep(now: boolean) {
-    if (this.#stopped || this.#keeping?.now) return;
-    const at = this.#clock.now();
-    const since = this.#keeping?.since ?? at;
-    this.#keeping?.cancel();
-    const wait = now ? 0 : Math.max(0, Math.min(KEEP_MS, since + KEEP_AT_MOST_MS - at));
-    this.#keeping = {
-      since: now ? at : since,
-      now,
-      cancel: this.#clock.after(wait, () => {
-        this.#keeping = null;
-        void this.#writeNow(now);
-      }),
-    };
+    if (this.#stopped) return;
+    this.#owed = now || this.#owed === 'now' ? 'now' : 'later';
+    this.#keeping.schedule(now);
   }
 
-  /** The write under way, if any. */
-  #writing: Promise<void> | null = null;
-
-  /** Write now, after any write under way, so one never overtakes another. */
-  #writeNow(now: boolean, hurry = now): Promise<void> {
-    const after = this.#writing ?? Promise.resolve();
-    const writing = after.then(() => this.#write(now, hurry)).catch(() => {});
-    this.#writing = writing;
-    void writing.then(() => {
-      if (this.#writing === writing) this.#writing = null;
-    });
-    return writing;
+  /**
+   * Write what waits to be kept, if anything, after any write under way
+   * (`paced`), so one never overtakes another. A flush hurries it, as does
+   * a write due at once.
+   */
+  async #writeOwed(flushing: boolean): Promise<void> {
+    const owed = this.#owed;
+    this.#owed = null;
+    if (!owed) return;
+    const now = owed === 'now';
+    await this.#write(now, flushing || now).catch(() => {});
   }
 
   /**

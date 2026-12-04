@@ -17,6 +17,7 @@ import {
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { errorMessage } from '../errors';
+import { paced, type Pace, type Paced } from '../lib/paced';
 import { availability, type Waiting } from '../shell/availability';
 import type { PageHeads, View, Viewer } from './view-model';
 
@@ -456,8 +457,9 @@ export type ReadingState = {
  * One page's changes made while reading, and when they're saved: about
  * three seconds after the last one, and at most fifteen after the first
  * waiting, as autosave paces a draft's; at once with `flush()`, as the
- * person leaves. One flush runs at a time, with the changes waiting when it
- * starts; those made during it wait for their own timer. A change stays in
+ * person leaves. One flush runs at a time (`paced`), with the changes
+ * waiting when it starts; those made during it wait for their own timer,
+ * and follow it at once if that runs out first. A change stays in
  * the queue, and so on the page, until its flush is done, `flush` there
  * including showing the new version; if it fails, they stay, and the next
  * change or flush tries them again.
@@ -465,23 +467,20 @@ export type ReadingState = {
 export class ReadingQueue {
   #state: ReadingState = { changes: [], saving: false, last: null, error: null, before: null };
   #next = 0;
-  #firstAt: number | null = null;
-  #timer: ReturnType<typeof setTimeout> | null = null;
-  #running: Promise<void> | null = null;
   readonly #listeners = new Set<() => void>();
   readonly #flush: (
     changes: readonly ReadingChange[],
     on: readonly (MadeOn | null)[],
   ) => Promise<Flushed>;
-  readonly #timing: { debounceMs: number; maxWaitMs: number };
+  readonly #paced: Paced;
 
   /** `flush` is given the changes, and what each was made on, in the same order. */
   constructor(
     flush: (changes: readonly ReadingChange[], on: readonly (MadeOn | null)[]) => Promise<Flushed>,
-    timing = { debounceMs: 3000, maxWaitMs: 15_000 },
+    pace: Pace = { quietMs: 3000, atMostMs: 15_000 },
   ) {
     this.#flush = flush;
-    this.#timing = timing;
+    this.#paced = paced(pace, () => this.#run());
   }
 
   /** The queue as it is now: the same object until it changes, for `useSyncExternalStore`. */
@@ -500,43 +499,17 @@ export class ReadingQueue {
   /** `change` made, on `on`: shown at once, and saved once changes pause. */
   add = (change: ReadingChange, on: MadeOn | null = null) => {
     this.#set({ changes: [...this.#state.changes, { id: this.#next++, change, on }] });
-    this.#schedule();
+    this.#paced.schedule();
   };
 
-  #schedule() {
-    const now = Date.now();
-    this.#firstAt ??= now;
-    const wait = Math.min(this.#timing.debounceMs, this.#firstAt + this.#timing.maxWaitMs - now);
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = setTimeout(
-      () => {
-        this.#timer = null;
-        void this.#run(false);
-      },
-      Math.max(0, wait),
-    );
-  }
-
-  /** Save what waits now, and with `chain`, what waits once that's done, until none does. */
-  async #run(chain: boolean): Promise<void> {
-    if (this.#running) {
-      await this.#running;
-      // A timer that fired during a flush waits for the next, set again for what came meanwhile.
-      if (!chain) {
-        if (this.#state.changes.length > 0 && !this.#timer) this.#schedule();
-        return;
-      }
-      return this.#run(true);
-    }
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = null;
+  /** Save what waits now; true if changes made meanwhile wait, for a flush to save too. */
+  async #run(): Promise<boolean> {
     const taken = this.#state.changes;
-    if (taken.length === 0) return;
-    this.#firstAt = null;
+    if (taken.length === 0) return false;
     this.#set({ saving: true, error: null, before: null });
     const ids = new Set(taken.map(({ id }) => id));
     let failed = false;
-    this.#running = this.#flush(
+    await this.#flush(
       taken.map(({ change }) => change),
       taken.map(({ on }) => on),
     ).then(
@@ -551,17 +524,12 @@ export class ReadingQueue {
         this.#set({ saving: false, error });
       },
     );
-    try {
-      await this.#running;
-    } finally {
-      this.#running = null;
-    }
-    if (chain && !failed && this.#state.changes.length > 0) return this.#run(true);
+    return !failed && this.#state.changes.length > 0;
   }
 
   /** Save every change waiting now, as the person leaves; resolves once they're saved (or failed). */
   flush(): Promise<void> {
-    return this.#run(true);
+    return this.#paced.flush();
   }
 
   /** Whether a change waits, or is being saved: one leaving now would lose. */
@@ -572,9 +540,7 @@ export class ReadingQueue {
   /** Drop the changes waiting, as the person turns to the draft after they failed to save. */
   discard() {
     if (this.#state.saving || this.#state.changes.length === 0) return;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = null;
-    this.#firstAt = null;
+    this.#paced.cancel();
     this.#set({ changes: [] });
   }
 

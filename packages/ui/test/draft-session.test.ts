@@ -108,7 +108,7 @@ function session(
     { base: RevisionId.parse('r0'), payload, region },
     ports,
     { current: surface },
-    { debounceMs: 60_000, maxWaitMs: 60_000 },
+    { quietMs: 60_000, atMostMs: 60_000 },
   );
   return {
     draft,
