@@ -51,11 +51,21 @@ export function streamingMarkdown(text: string): string {
 function withoutPartFence(text: string, from: number | undefined): string {
   if (from === undefined) return text;
   const eol = text.indexOf('\n', from);
-  const opening = /(`{3,}|~{3,})/.exec(text.slice(from, eol === -1 ? undefined : eol))?.[1];
+  const first = /^(.*?)(`{3,}|~{3,})/.exec(
+    text.slice(text.lastIndexOf('\n', from) + 1, eol === -1 ? undefined : eol),
+  );
   const cut = text.lastIndexOf('\n') + 1;
-  if (!opening || cut <= from) return text;
-  const fence = /^[ \t>]*(`+|~+)[ \t]*$/.exec(text.slice(cut))?.[1];
-  const part = fence && fence[0] === opening[0] && fence.length < opening.length;
+  if (!first || cut <= from) return text;
+  const last = /^([ \t>]*)(`+|~+)[ \t]*$/.exec(text.slice(cut));
+  // Only in the opening line's quote: a `>` more or less is the fence's text.
+  const quotes = (prefix: string) => prefix.split('>').length;
+  const opening = first[2]!;
+  const fence = last?.[2];
+  const part =
+    fence &&
+    quotes(last[1]!) === quotes(first[1]!) &&
+    fence[0] === opening[0] &&
+    fence.length < opening.length;
   return part ? text.slice(0, cut) : text;
 }
 
@@ -77,6 +87,17 @@ function opaque(block: Nodes, from: number): [number, number][] {
   };
   if ('children' in block) for (const child of block.children) walk(child as Nodes);
   return ranges.sort((a, b) => a[0] - b[0]);
+}
+
+/** The `[` that opens the link text ending at `end`: unescaped, outside anything opaque; or -1. */
+function opener(source: string, end: number, skip: readonly [number, number][]): number {
+  for (let at = source.lastIndexOf('[', end); at !== -1; at = source.lastIndexOf('[', at - 1)) {
+    let slashes = 0;
+    while (source[at - 1 - slashes] === '\\') slashes++;
+    if (slashes % 2 === 0 && !skip.some(([start, stop]) => start <= at && at < stop)) return at;
+    if (at === 0) break;
+  }
+  return -1;
 }
 
 const space = (char: string | undefined) => char !== undefined && /\s/.test(char);
@@ -102,14 +123,19 @@ function closeInline(source: string, skip: readonly [number, number][]): string 
       i += 2;
       continue;
     }
-    // A link's address still arriving (a link above is skipped once whole): leave the link out.
+    // A link's address still arriving (a link above is skipped once whole): its text
+    // shows as plain text, without the brackets or the address, until it's a link.
     if (char === ']' && source[i + 1] === '(') {
       const close = source.indexOf(')', i + 2);
-      const floor = Math.max(0, ...skip.filter(([, end]) => end <= i).map(([, end]) => end));
-      const bracket = source.lastIndexOf('[', i);
-      if (close === -1 && bracket >= floor) {
-        const cut = source.slice(0, bracket);
-        return closeInline(cut, skip) ?? cut;
+      const bracket = close === -1 ? opener(source, i, skip) : -1;
+      if (bracket !== -1) {
+        const label = source.slice(0, bracket) + source.slice(bracket + 1, i);
+        const shifted = skip
+          .filter(([start]) => start < i)
+          .map(([start, end]): [number, number] =>
+            start > bracket ? [start - 1, end - 1] : [start, end],
+          );
+        return closeInline(label, shifted) ?? label;
       }
       i = close === -1 ? source.length : close + 1;
       continue;

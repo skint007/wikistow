@@ -82,9 +82,17 @@ it('reads no mark in a link, an autolink, a wikilink or inline HTML', () => {
   expect(streamingMarkdown('[docs](https://example.com/a*b) and **more')).toBe(
     '[docs](https://example.com/a*b) and **more**',
   );
-  // A link whose address is still arriving is left out until it's whole.
-  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe('**see** ');
-  expect(streamingMarkdown('see [docs](https://exa')).toBe('see ');
+  // A link whose address is still arriving shows its text, plainly, until it's whole.
+  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe('**see docs**');
+  expect(streamingMarkdown('Read [the setup guide](https://exa')).toBe('Read the setup guide');
+  expect(streamingMarkdown('Run [`git status`](https://git-scm.com/docs/git')).toBe(
+    'Run `git status`',
+  );
+  expect(streamingMarkdown('[a](https://a.com) and [b *c](https://b')).toBe(
+    '[a](https://a.com) and b *c*',
+  );
+  // An escaped bracket is the bracket it is.
+  expect(streamingMarkdown('Show \\[optional](detail')).toBe('Show \\[optional](detail');
   // A reference link, with its definition above.
   expect(streamingMarkdown('[key]: https://example.com\n\nSee [title*][key] **x')).toBe(
     '[key]: https://example.com\n\nSee [title*][key] **x**',
@@ -116,6 +124,9 @@ it('leaves out the start of a code block’s closing fence until it is whole', (
   expect(streamingMarkdown('```js\nx\n``')).toBe('```js\nx\n');
   expect(streamingMarkdown('> ~~~\n> x\n> ~~')).toBe('> ~~~\n> x\n');
   expect(streamingMarkdown('- a\n\n  ```\n  x\n  `')).toBe('- a\n\n  ```\n  x\n');
+  expect(streamingMarkdown('- ```\n  x\n  `')).toBe('- ```\n  x\n');
+  // A quote marker the fence didn't open in makes the line code.
+  expect(streamingMarkdown('```\nx\n> `')).toBe('```\nx\n> `');
   // Whole, of another kind, or more than a fence.
   for (const text of ['```js\nx\n```', '```js\nx\n~~', '```js\nx\n`y', '````\nx\n```y']) {
     expect(streamingMarkdown(text)).toBe(text);

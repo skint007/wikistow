@@ -329,9 +329,12 @@ it('reads half-finished Markdown in a reply still arriving as it will end up, an
     await say('running', [user('Hi'), reply(`| a | b |\n|---|---|\n${row}`)]);
     expect(replies(host)[0]?.querySelector('td strong')?.textContent, row).toBe('d');
   }
-  // A link whose address is still arriving is left out until it's whole.
+  // A link whose address is still arriving shows its text, plainly, until it's whole.
   await say('running', [user('Hi'), reply('**See [docs](https://example.com/a*')]);
-  expect(replies(host)[0]?.textContent).toBe('See');
+  expect(replies(host)[0]?.querySelector('strong')?.textContent).toBe('See docs');
+  expect(replies(host)[0]?.querySelector('a')).toBeNull();
+  await say('running', [user('Hi'), reply('**See [docs](https://example.com/a*)')]);
+  expect(replies(host)[0]?.querySelector('strong a')?.textContent).toBe('docs');
   // A fence left open is code to the end.
   await say('running', [user('Hi'), reply('Try:\n\n```ts\nconst a = "**";')]);
   expect(replies(host)[0]?.querySelector('pre')?.textContent).toBe('const a = "**";\n');
