@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import * as Y from 'yjs';
 import CodeMirrorSurface from '../src/page/editor/source/codemirror.tsx';
 import { resolveIn } from '../src/page/editor/live-cursor.ts';
@@ -170,13 +170,17 @@ describe('the source editor in a live session', () => {
   });
 
   it('keeps a keystroke made just as the session ended on screen, reported once (#513)', async () => {
+    // The binding's whole-text check runs on a timer: faked, so the test
+    // runs past it at once. It still moves with time for the rest.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
     const s = session('Hello.');
     const m = await mount(s);
     // Ended, but not unbound yet: the session takes nothing more.
     s.active = false;
     typeAt(m, 6, '!');
     await microtasks();
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await vi.advanceTimersByTimeAsync(1_100);
     // The draft saves it from outside the session, as the surface reported it.
     expect(m.view.state.sliceDoc()).toBe('Hello.!');
     expect(m.changes).toEqual(['Hello.!']);

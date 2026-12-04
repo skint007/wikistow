@@ -95,6 +95,8 @@ describe('the owner work', () => {
     // The work joins that load, which then gives way to another, as the
     // server's tree changes ask for (`useTreeChanges`).
     const work = client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
+    // A turn, not a wait for time, for the work to join the load: joining
+    // shows nothing to wait for.
     await new Promise((resolve) => setTimeout(resolve));
     await client.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
     release();

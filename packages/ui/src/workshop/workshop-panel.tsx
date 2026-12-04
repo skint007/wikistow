@@ -17,6 +17,7 @@ import { chatStore, useChatStore } from '../ai/chat';
 import { useWide } from '../ai/chat-column';
 import { toolResults } from '../ai/chat-model';
 import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
+import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
 import { useClient } from '../vault/store';
 import { openWorkshop } from './drafts';
@@ -165,7 +166,14 @@ export function WorkshopConversation({
             );
           }
           if (message.role === 'assistant') {
-            return <Reply key={index} message={message} results={results} />;
+            return (
+              <Reply
+                key={index}
+                message={message}
+                streaming={ai.status === 'running' && index === ai.messages.length - 1}
+                results={results}
+              />
+            );
           }
           return null;
         })}
@@ -240,17 +248,26 @@ function ClearConversation({
   );
 }
 
-/** The model's words, as plain text, and a line for each tool it ran. */
+/**
+ * The model's words, as Markdown read as the page chat's are, and a line
+ * for each tool it ran. Its wikilinks stay text: the workshop works on a
+ * plugin and its sample pages, in no space of the person's.
+ */
 function Reply({
   message,
+  streaming,
   results,
 }: {
   message: Extract<AiMessage, { role: 'assistant' }>;
+  /** Its words are still arriving. */
+  streaming: boolean;
   results: ReturnType<typeof toolResults>;
 }) {
   return (
     <div className="grid gap-1.5">
-      {message.text.trim() && <p className="text-sm whitespace-pre-wrap">{message.text}</p>}
+      {message.text.trim() && (
+        <ReplyText text={message.text} streaming={streaming} links={NO_LINKS} />
+      )}
       {message.toolCalls.map((call) => {
         const result = results.get(call.id);
         return <ToolCallLine key={call.id} call={call} result={result} />;

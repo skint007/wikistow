@@ -82,6 +82,7 @@ test('a contact follows replaced keys with a notice, and the person still opens 
     await expect(reader.getByText(TEXT.plan)).toBeVisible();
     await reader.reload();
     await expect(reader.getByText(TEXT.plan)).toBeVisible({ timeout: 30_000 });
+    // A wait, as a notice that must not come back has no signal.
     await reader.waitForTimeout(4_000);
     await expect(notice).toBeHidden();
   });

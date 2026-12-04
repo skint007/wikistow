@@ -96,11 +96,15 @@ describe('the background queue', () => {
     }
     let sealed: Uint8Array | null = sealMeaningIndex(keeper, kept, model);
     let writes = 0;
+    let writesAfterChange = 0;
+    let changed = false;
     let embedded = 0;
     const work: MeaningWork = {
       embedder: {
         count: async (words) => words.map((word) => Math.ceil(word.length / 3)),
         embed: async (_kind, texts) => {
+          // Not a wait for the test: embedding takes time, as in the worker,
+          // so the queue's rests come between real tasks.
           await new Promise((resolve) => setTimeout(resolve, 1));
           embedded += texts.length;
           return { vectors: texts.map((_, i) => vector(embedded + i)) };
@@ -112,6 +116,7 @@ describe('the background queue', () => {
         write: async (next) => {
           sealed = next;
           writes++;
+          if (changed) writesAfterChange++;
         },
       }),
       seal: (vectors) => sealMeaningIndex(keeper, vectors, model),
@@ -155,18 +160,25 @@ describe('the background queue', () => {
     // Pages change as the queue goes, and some leave, which keeps the file at once.
     const changing = setTimeout(() => {
       index = after;
+      changed = true;
       indexer.indexChanged(index);
     }, 1_000);
 
-    await new Promise((resolve) => setTimeout(resolve, 4_000));
-    clearInterval(typing);
-    clearInterval(searching);
-    clearTimeout(changing);
-    indexer.stop();
+    // Real time is what this measures: typing and searches are sampled for
+    // the whole 4 s the queue runs, not until it has done enough.
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 4_000));
+    } finally {
+      clearInterval(typing);
+      clearInterval(searching);
+      clearTimeout(changing);
+      indexer.stop();
+    }
 
     // The queue got on: pages embedded, the file kept, after a page left.
     expect(embedded).toBeGreaterThan(100);
     expect(writes).toBeGreaterThanOrEqual(1);
+    expect(writesAfterChange).toBeGreaterThanOrEqual(1);
     const worst = (times: number[]) => Math.max(...times);
     // No keypress waited past the 100 ms within which an answer feels
     // immediate (RAIL), and no search took a long task's 50 ms.

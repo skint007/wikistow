@@ -4,7 +4,7 @@ import { CellSelection } from '@milkdown/kit/prose/tables';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
-import { afterEach, expect, it } from 'vite-plus/test';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { loadSyntaxNodes } from '../src/page/editor/visual/config.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
@@ -139,6 +139,10 @@ it('shows no Comment where the page takes no comments on passages', async () => 
 });
 
 it('counts a selection only while it shows', async () => {
+  // Comment reads the selection on a timer: faked, so a check that nothing
+  // changes runs past it at once. It still moves with time for the rest.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  unmounts.push(() => void vi.useRealTimers());
   const quotes: QuoteText[] = [];
   const { dom } = await mount('Brown the mince with the onion.\n', async (quote) => {
     quotes.push(quote);
@@ -155,7 +159,7 @@ it('counts a selection only while it shows', async () => {
   expect(quotes).toEqual([]);
   // Nor once the focus reaches the toolbar from that field.
   act(() => comment()!.focus());
-  await new Promise((done) => setTimeout(done, 200));
+  await act(() => vi.advanceTimersByTimeAsync(200));
   expect(comment()?.getAttribute('aria-disabled')).toBe('true');
   act(() => comment()!.click());
   expect(quotes).toEqual([]);
@@ -165,7 +169,7 @@ it('counts a selection only while it shows', async () => {
   // From the editor to the toolbar by keyboard, it still counts.
   act(() => comment()!.focus());
   await expect.poll(() => document.activeElement).toBe(comment());
-  await new Promise((done) => setTimeout(done, 200));
+  await act(() => vi.advanceTimersByTimeAsync(200));
   expect(comment()?.getAttribute('aria-disabled')).toBe('false');
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => quotes.length).toBe(1);
@@ -173,7 +177,7 @@ it('counts a selection only while it shows', async () => {
   act(() => comment()!.blur());
   await expect.poll(() => comment()?.getAttribute('aria-disabled')).toBe('true');
   act(() => comment()!.focus());
-  await new Promise((done) => setTimeout(done, 200));
+  await act(() => vi.advanceTimersByTimeAsync(200));
   expect(comment()?.getAttribute('aria-disabled')).toBe('true');
 });
 
