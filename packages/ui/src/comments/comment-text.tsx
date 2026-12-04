@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import type { Nodes, Root, RootContent } from 'mdast';
 import { useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import { cn } from '@/lib/utils';
 import { linkHint } from '../desktop';
 import { BodyLink } from '../page/body-link';
 import { wikilinkView } from '../page/wikilink-model';
@@ -12,29 +13,40 @@ import { wikilinkView } from '../page/wikilink-model';
 const IN_APP = /^\/s\/[^/]+\/p\/[^/#]+(?:#.*)?$/;
 
 /**
- * The tree with wikilinks made links to the pages they name in the
- * viewer's own tree, by title, since a comment has no link table, or their
- * text; raw HTML made the text it is.
+ * Where a text's wikilinks may go: the pages the viewer can open, by title,
+ * since a comment or a reply has no link table; the page the text is on, if
+ * any, for a link to one of its own headings; and the space each page is in.
  */
-function resolved(
-  tree: Root,
-  scope: { spaceId: SpaceId; pageId: PageId; pages: readonly LinkablePage[] | null },
-): Root {
+export type ReadingLinks = {
+  /** The pages the viewer can open, or null until known (each link stays its text). */
+  pages: readonly LinkablePage[] | null;
+  /** The page the text is on, or '' for none. */
+  selfId: string;
+  spaceOf: (pageId: string) => SpaceId | undefined;
+};
+
+/**
+ * The tree with wikilinks made links to the pages they name among
+ * `links.pages`, or their text; raw HTML made the text it is.
+ */
+function resolved(tree: Root, links: ReadingLinks): Root {
   const map = (node: RootContent): RootContent => {
     if (node.type === 'html') return { type: 'text', value: node.value };
     if (node.type === 'wikilink') {
       const view = wikilinkView(node, {
-        pages: scope.pages,
+        pages: links.pages,
         links: new Map(),
-        selfId: scope.pageId,
+        selfId: links.selfId,
         attachments: [],
         editor: false,
       });
-      if (view.kind !== 'page') return { type: 'text', value: view.text };
+      const spaceId =
+        view.kind === 'page' ? (view.spaceId ?? links.spaceOf(view.pageId)) : undefined;
+      if (view.kind !== 'page' || !spaceId) return { type: 'text', value: view.text };
       const hash = view.hash ? `#${view.hash}` : '';
       return {
         type: 'link',
-        url: `/s/${view.spaceId ?? scope.spaceId}/p/${view.pageId}${hash}`,
+        url: `/s/${spaceId}/p/${view.pageId}${hash}`,
         title: view.name,
         children: [{ type: 'text', value: view.text }],
       };
@@ -65,7 +77,43 @@ const components: Components = {
     }
     return <BodyLink href={href}>{children}</BodyLink>;
   },
+  // A wide table scrolls sideways in its own box, not the column it is in.
+  table: ({ children }) => (
+    <div className="max-w-full overflow-x-auto">
+      <table>{children}</table>
+    </div>
+  ),
 };
+
+/**
+ * Markdown read as a comment is (`CommentText`), in a box whose classes
+ * `className` adds to: what a comment and an assistant's reply share.
+ */
+export function MarkdownReading({
+  text,
+  links,
+  className,
+}: {
+  text: string;
+  links: ReadingLinks;
+  className?: string;
+}) {
+  const tree = useMemo(() => resolved(readComment(text), links), [text, links]);
+  return (
+    <div
+      className={cn(
+        'grid gap-2 text-sm break-words [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&>*]:min-w-0',
+        className,
+      )}
+    >
+      <ReactMarkdown
+        remarkPlugins={[[readTree, tree]]}
+        urlTransform={defaultUrlTransform}
+        components={components}
+      />
+    </div>
+  );
+}
 
 /**
  * A comment's text (ADR 0014, decision 4): Markdown read as the reader
@@ -86,17 +134,9 @@ export function CommentText({
   pageId: PageId;
   pages: readonly LinkablePage[] | null;
 }) {
-  const tree = useMemo(
-    () => resolved(readComment(text), { spaceId, pageId, pages }),
-    [text, spaceId, pageId, pages],
+  const links = useMemo<ReadingLinks>(
+    () => ({ pages, selfId: pageId, spaceOf: () => spaceId }),
+    [pages, pageId, spaceId],
   );
-  return (
-    <div className="comment-text grid gap-2 text-sm break-words [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
-      <ReactMarkdown
-        remarkPlugins={[[readTree, tree]]}
-        urlTransform={defaultUrlTransform}
-        components={components}
-      />
-    </div>
-  );
+  return <MarkdownReading text={text} links={links} className="comment-text" />;
 }
