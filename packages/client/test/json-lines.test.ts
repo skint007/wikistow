@@ -12,17 +12,35 @@ const bytes = (...parts: (string | number[])[]) =>
     typeof part === 'string' ? new TextEncoder().encode(part) : Uint8Array.from(part),
   );
 
+/** `parts` as one chunk. */
+const oneChunk = (...parts: (string | number[])[]) => {
+  const all = bytes(...parts);
+  const chunk = new Uint8Array(all.reduce((length, part) => length + part.length, 0));
+  let at = 0;
+  for (const part of all) {
+    chunk.set(part, at);
+    at += part.length;
+  }
+  return [chunk];
+};
+
 /** A response whose body sends `chunks`, then ends, or stays open if `open`. */
 function streamed(chunks: Uint8Array[], { open = false } = {}) {
   const cancel = vi.fn();
+  let send: ReadableStreamDefaultController<Uint8Array> | undefined;
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
+      send = controller;
       for (const chunk of chunks) controller.enqueue(chunk);
       if (!open) controller.close();
     },
     cancel,
   });
-  return { response: new Response(body), cancel };
+  return {
+    response: new Response(body),
+    cancel,
+    send: (chunk: Uint8Array) => send?.enqueue(chunk),
+  };
 }
 
 const collect = async <T>(lines: AsyncGenerator<T>) => {
@@ -45,8 +63,11 @@ describe('jsonLines', () => {
     ]);
   });
 
-  it('refuses bytes that aren’t UTF-8', async () => {
-    const { response, cancel } = streamed(bytes('"one"\n"t', INVALID, '"\n'));
+  it.each([
+    ['in chunks of their own', bytes('"one"\n"t', INVALID, '"\n')],
+    ['in one chunk', oneChunk('"one"\n"t', INVALID, '"\n')],
+  ])('refuses bytes that aren’t UTF-8, after the lines before them, %s', async (_, chunks) => {
+    const { response, cancel } = streamed(chunks, { open: true });
     const read: string[] = [];
     const lines = jsonLines(response, new AbortController().signal, { readLine: asText });
     await expect(
@@ -56,6 +77,15 @@ describe('jsonLines', () => {
     ).rejects.toBeInstanceOf(TypeError);
     expect(read).toEqual(['"one"']);
     expect(cancel).toHaveBeenCalled();
+  });
+
+  it('drops a byte order mark that starts the stream, and keeps one anywhere else', async () => {
+    const { response } = streamed(bytes('\uFEFF"one"\n\uFEFF"two"\n'));
+    const signal = new AbortController().signal;
+    expect(await collect(jsonLines(response, signal, { readLine: asText }))).toEqual([
+      '"one"',
+      '\uFEFF"two"',
+    ]);
   });
 
   it('throws the quiet error when nothing arrives in time, and lets the stream go', async () => {
@@ -73,8 +103,18 @@ describe('jsonLines', () => {
 
   it('stops at the abort, letting the rest of the stream go', async () => {
     const stop = new AbortController();
-    const { response, cancel } = streamed(bytes('"one"\n'), { open: true });
+    const { response, cancel, send } = streamed(bytes('"one"\n'), { open: true });
     const lines = jsonLines(response, stop.signal, { readLine: asText });
+    expect((await lines.next()).value).toBe('"one"');
+    stop.abort();
+    send(new TextEncoder().encode('"two"\n'));
+    expect(await lines.next()).toEqual({ done: true, value: undefined });
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('lets the rest of the stream go when its reader leaves early', async () => {
+    const { response, cancel } = streamed(bytes('"one"\n'), { open: true });
+    const lines = jsonLines(response, new AbortController().signal, { readLine: asText });
     expect((await lines.next()).value).toBe('"one"');
     await lines.return(undefined);
     expect(cancel).toHaveBeenCalled();
@@ -122,11 +162,11 @@ describe('invalid UTF-8 on each stream', () => {
     expect(missed).toBe(1);
   });
 
-  it('fails the AI reply as a network failure, never showing U+FFFD', async () => {
+  it('fails the AI reply as a network failure, keeping the text before, never showing U+FFFD', async () => {
     const fetch = vi.fn(
       async () =>
         streamed(
-          bytes(
+          oneChunk(
             '{"type":"text","text":"Hello"}\n{"type":"text","text":" caf',
             INVALID,
             '"}\n{"type":"finish","reason":"stop"}\n',
@@ -142,7 +182,9 @@ describe('invalid UTF-8 on each stream', () => {
   });
 
   it('ends the live stream, as it always did', async () => {
-    const { response } = streamed(bytes('{"draftHead":null}\n{"draftHead":null', INVALID, '}\n'));
+    const { response } = streamed(
+      oneChunk('{"draftHead":null}\n{"draftHead":null', INVALID, '}\n'),
+    );
     const lines = streamLines(response, new AbortController().signal);
     expect(await lines.next()).toEqual({ done: false, value: { draftHead: null } });
     await expect(lines.next()).rejects.toBeInstanceOf(TypeError);
