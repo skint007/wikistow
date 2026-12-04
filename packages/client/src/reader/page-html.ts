@@ -141,28 +141,31 @@ function hasHtml(tree: Root): boolean {
 }
 
 /**
- * `tree` without the `\n` text remark-rehype puts after each hard break's
- * `<br>`, which shows as nothing. Parsing raw HTML joins it to the text
- * after it, where it would read as a space, so a comment's passage over the
+ * `tree` with an empty comment after the `\n` text remark-rehype puts after
+ * each hard break's `<br>`, which keeps that text on its own when raw HTML
+ * is parsed (sanitizing takes the comment out). Joined to the text after
+ * it, the `\n` would read as a space, so a comment's passage over the
  * break (section 5.9) would read otherwise once a page holds raw HTML
- * (#908). Read without recursion, as a page may nest deep.
+ * (#908). A `<br>` written as HTML is still raw here. Read without
+ * recursion, as a page may nest deep.
  */
-function withoutBreakLines(tree: Root): Root {
+function withBreakLinesApart(tree: Root): Root {
   const stack: Nodes[] = [tree];
   for (let node = stack.pop(); node; node = stack.pop()) {
     if (!('children' in node)) continue;
     const children = node.children as Nodes[];
-    const kept = children.filter(
-      (child, i) =>
-        !(
-          child.type === 'text' &&
-          child.value === '\n' &&
-          children[i - 1]?.type === 'element' &&
-          (children[i - 1] as Element).tagName === 'br'
-        ),
-    );
-    if (kept.length !== children.length) (node as { children: Nodes[] }).children = kept;
-    for (const child of kept) stack.push(child);
+    for (let i = children.length - 1; i > 0; i--) {
+      const before = children[i - 1]!;
+      const child = children[i]!;
+      if (
+        child.type === 'text' &&
+        child.value === '\n' &&
+        before.type === 'element' &&
+        before.tagName === 'br'
+      )
+        children.splice(i + 1, 0, { type: 'comment', value: '' });
+    }
+    for (const child of children) stack.push(child);
   }
   return tree;
 }
@@ -174,7 +177,7 @@ function withoutBreakLines(tree: Root): Root {
  */
 export function pageHtml() {
   return (tree: Root, file: Parameters<typeof parse>[1]) =>
-    hasHtml(tree) ? clean(parse(withoutBreakLines(tree), file)) : tree;
+    hasHtml(tree) ? clean(parse(withBreakLinesApart(tree), file)) : tree;
 }
 
 const parseAndClean = unified().use(rehypeRaw, { tagfilter: true }).use(rehypeSanitize, schema);
@@ -186,4 +189,4 @@ const cleanOnly = unified().use(rehypeSanitize, schema);
  * no `urlTransform` checks its link and image addresses first.
  */
 export const sanitizedPage = (tree: Root): Root =>
-  hasHtml(tree) ? parseAndClean.runSync(withoutBreakLines(tree)) : cleanOnly.runSync(tree);
+  (hasHtml(tree) ? parseAndClean : cleanOnly).runSync(tree);

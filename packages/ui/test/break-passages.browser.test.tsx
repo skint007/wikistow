@@ -18,8 +18,8 @@ import { Markdown } from '../src/page/markdown.tsx';
 // A passage over a hard break in a paragraph (#908) reads the same in the
 // reader whether or not the page holds raw HTML, which the reader parses
 // again (`rehype-raw`). That would join the `\n` after each `<br>` to the
-// text after it, where it reads as a space, so `pageHtml` takes it out
-// first. The visual editor reads the passage the same.
+// text after it, where it reads as a space, so `pageHtml` keeps it apart
+// from it. The visual editor reads the passage the same.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -121,8 +121,8 @@ describe('a passage over a line break', () => {
     const match = findQuote(after.text, made.quote);
     expect(match).not.toBeNull();
     const range = rangeOf(after, match!.from, match!.to)!;
-    // From `One` to `Two`, the `<br>` between them, as the text reads it.
-    expect(range.toString()).toBe('OneTwo');
+    // The `\n` after the `<br>` is a text node of its own again, which the text leaves out.
+    expect(range.toString()).toBe('One\nTwo');
     expect(offsetsOf(after, range)).toEqual(match);
     // Only `Two` from the node `\nTwo`, as the text reads it.
     const two = findQuote(after.text, { exact: 'Two', prefix: '', suffix: '' })!;
