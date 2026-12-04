@@ -27,7 +27,7 @@ import {
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { aiStatusQuery } from './session';
-import { ChatComposer, ToolCallLine } from './chat-composer';
+import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
 
 /**
@@ -57,20 +57,22 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           <X className="size-4" strokeWidth={1.75} />
         </button>
       </header>
-      {error ? (
-        <p className="p-4 text-sm text-destructive">Couldn’t check whether AI is set up.</p>
-      ) : !status ? null : !status.enabled ? (
-        <p className="p-4 text-sm text-muted-foreground">
-          AI isn’t set up on this server, so there’s no assistant. The person who runs the server
-          can connect an AI provider.
-        </p>
-      ) : chat instanceof WorkshopChat ? (
-        <WorkshopConversation key={chat.workshop.id} chat={chat} provider={status} />
-      ) : chat ? (
-        <Conversation key={chat.state().agent.agentId} chat={chat} provider={status} />
-      ) : (
-        <ChooseAgent host={status.host} />
-      )}
+      <KeepsComposerHeight>
+        {error ? (
+          <p className="p-4 text-sm text-destructive">Couldn’t check whether AI is set up.</p>
+        ) : !status ? null : !status.enabled ? (
+          <p className="p-4 text-sm text-muted-foreground">
+            AI isn’t set up on this server, so there’s no assistant. The person who runs the server
+            can connect an AI provider.
+          </p>
+        ) : chat instanceof WorkshopChat ? (
+          <WorkshopConversation key={chat.workshop.id} chat={chat} provider={status} />
+        ) : chat ? (
+          <Conversation key={chat.state().agent.agentId} chat={chat} provider={status} />
+        ) : (
+          <ChooseAgent host={status.host} />
+        )}
+      </KeepsComposerHeight>
     </aside>
   );
 }

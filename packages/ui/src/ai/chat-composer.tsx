@@ -1,6 +1,8 @@
 import type { AiMessage } from '@wikistow/client';
 import { Square } from 'lucide-react';
 import {
+  createContext,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -54,12 +56,31 @@ type Drag = {
   from: { x: number; y: number };
   start: number;
   height: number;
+  /** It went far enough to be no tap. */
   moved?: boolean;
+  /** It went far enough up or down to change the height. */
+  sized?: boolean;
 };
 
-/** Whether a press has gone far enough, either way, to be a drag rather than a tap. */
+/** Whether a press has gone far enough, any way, to be a drag rather than a tap. */
 const movedFrom = (from: Drag['from'], event: { clientX: number; clientY: number }) =>
   Math.hypot(event.clientX - from.x, event.clientY - from.y) >= MOVED;
+/** Whether it has gone far enough up or down to change the height. */
+const sizedFrom = (from: Drag['from'], event: { clientY: number }) =>
+  Math.abs(event.clientY - from.y) >= MOVED;
+
+type Held = readonly [number | null, (height: number | null) => void];
+const HeldHeight = createContext<Held | null>(null);
+
+/**
+ * Keeps the height chosen in a message box for as long as this stays
+ * mounted, as the assistant's panel does while it's open, across the
+ * conversations started and cleared in it.
+ */
+export function KeepsComposerHeight({ children }: { children: ReactNode }) {
+  const held = useState<number | null>(null);
+  return <HeldHeight.Provider value={held}>{children}</HeldHeight.Provider>;
+}
 
 /** The height the person gave the box, kept on the device for the account. */
 const useKeptLimit = deviceStore(
@@ -124,7 +145,8 @@ export function ChatComposer({
   const [room, setRoom] = useState<number | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   // The height chosen here, which the box keeps while the panel stays open.
-  const [held, setHeld] = useState<number | null>(null);
+  const own = useState<number | null>(null);
+  const [held, setHeld] = useContext(HeldHeight) ?? own;
 
   // Read the copy after each render, and when the box's width or font changes its size.
   const measureFit = () => {
@@ -158,6 +180,9 @@ export function ChatComposer({
       wasAtEnd = atEnd();
     };
     above.addEventListener('scroll', scrolled, { passive: true });
+    // What's in it can shrink to fit whole with nothing scrolled.
+    const changed = new MutationObserver(scrolled);
+    changed.observe(above, { childList: true, subtree: true, characterData: true });
     const measure = () => {
       if (wasAtEnd && !atEnd()) above.scrollTop = above.scrollHeight;
       // A conversation that now fits whole is at its end too.
@@ -177,6 +202,7 @@ export function ChatComposer({
     for (const element of [above, field, column]) observer.observe(element);
     return () => {
       observer.disconnect();
+      changed.disconnect();
       above.removeEventListener('scroll', scrolled);
     };
   }, []);
@@ -197,7 +223,11 @@ export function ChatComposer({
     setHeld(chosen);
   };
   // A tap or Enter on the edge: as tall as it goes, or back to two rows from there.
-  const toggle = (from: number) => choose(from >= tallest - 1 ? least : tallest);
+  const toggle = (from: number) => {
+    // With no room to grow, there's nothing to choose.
+    if (tallest - least < 1) return;
+    choose(from >= tallest - 1 ? least : tallest);
+  };
   const ended = (event: ReactPointerEvent) => {
     if (drag?.pointer === event.pointerId) setDrag(null);
   };
@@ -239,17 +269,18 @@ export function ChatComposer({
             onPointerMove={(event) => {
               if (drag?.pointer !== event.pointerId) return;
               const moved = drag.moved || movedFrom(drag.from, event);
-              // Below the threshold it may yet be a tap: the box holds still.
-              const height = moved ? drag.start + drag.from.y - event.clientY : drag.start;
-              setDrag({ ...drag, moved, height });
+              const sized = drag.sized || sizedFrom(drag.from, event);
+              // Until it has gone far enough up or down, the box holds still.
+              const height = sized ? drag.start + drag.from.y - event.clientY : drag.start;
+              setDrag({ ...drag, moved, sized, height });
             }}
             onPointerUp={(event) => {
               if (drag?.pointer !== event.pointerId) return;
               const by = drag.from.y - event.clientY;
-              // A drag back to where it started changes nothing.
-              if (drag.moved || movedFrom(drag.from, event)) {
+              // A drag sideways, or back to where it started, changes nothing.
+              if (drag.sized || sizedFrom(drag.from, event)) {
                 if (Math.round(by) !== 0) choose(drag.start + by);
-              } else toggle(drag.start);
+              } else if (!drag.moved && !movedFrom(drag.from, event)) toggle(drag.start);
               setDrag(null);
             }}
             onPointerCancel={ended}

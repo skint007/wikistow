@@ -5,7 +5,7 @@ import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vite-plus/test';
-import { ChatComposer } from '../src/ai/chat-composer.tsx';
+import { ChatComposer, KeepsComposerHeight } from '../src/ai/chat-composer.tsx';
 import { vaultStore } from '../src/vault/store.ts';
 import '../src/styles/app.css';
 
@@ -65,11 +65,24 @@ function Panel({ height: first }: { height: number }) {
 const frame = () =>
   act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
+// The panel's next conversation: another box, as New conversation and Clear conversation give.
+let next: () => Promise<void> = async () => {};
+
 async function show(height = 700) {
   const container = document.createElement('div');
   document.body.prepend(container);
   const root = createRoot(container);
-  await act(async () => root.render(<Panel height={height} />));
+  const render = (conversation: number) =>
+    act(async () =>
+      root.render(
+        <KeepsComposerHeight>
+          <Panel key={conversation} height={height} />
+        </KeepsComposerHeight>,
+      ),
+    );
+  let conversation = 0;
+  next = () => render(++conversation);
+  await render(conversation);
   cleanup = () => {
     act(() => root.unmount());
     container.remove();
@@ -323,6 +336,61 @@ it('keeps a conversation that came to fit whole at its end as the box grows', as
     edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
   });
   await frame();
+  expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
+    conversation.scrollHeight - 2,
+  );
+});
+
+it('keeps the chosen height for the next conversation while the panel is open', async () => {
+  await show();
+  const least = tall();
+  await drag(200);
+  await next();
+  expect(tall()).toBe(Math.round(least + 200));
+});
+
+it('saves nothing for a tap when the box has no room to grow', async () => {
+  localStorage.setItem(KEY, '400');
+  await show(200);
+  const least = tall();
+  const press = pointer();
+  await press.down();
+  await press.up(0);
+  expect(tall()).toBe(least);
+  expect(localStorage.getItem(KEY)).toBe('400');
+});
+
+it('reads a swipe sideways that drifts a little up as no change', async () => {
+  await show();
+  const least = tall();
+  const press = pointer();
+  await press.down();
+  await press.move(2, 70);
+  await press.up(2, 70);
+  expect(tall()).toBe(least);
+  expect(localStorage.getItem(KEY)).toBeNull();
+});
+
+it('keeps a conversation whose messages shrank to fit at its end as the box grows', async () => {
+  await show(600);
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  const message = (height: number) =>
+    Object.assign(document.createElement('p'), { style: `height: ${height}px` });
+  // What fits now, but not beside a taller box, and a long message after it.
+  conversation.replaceChildren(message(300), message(1000));
+  await frame();
+  conversation.scrollTop = 0;
+  await frame();
+  // The long one goes, as a proposal's buttons do once it's rejected: the rest fits, unscrolled.
+  conversation.lastElementChild!.remove();
+  await frame();
+  expect(conversation.scrollHeight).toBeLessThanOrEqual(conversation.clientHeight);
+  edge().focus();
+  await act(async () => {
+    edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  });
+  await frame();
+  expect(conversation.scrollHeight).toBeGreaterThan(conversation.clientHeight);
   expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
     conversation.scrollHeight - 2,
   );
