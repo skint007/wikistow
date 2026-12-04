@@ -4,6 +4,14 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.37.1 - 2026-12-04
+
+### Highlights
+
+#### Maintenance
+
+- The server image is published again: 0.37.0 went out without one. Nothing else changed.
+
 ### Changes
 
 #### Releases and packaging
