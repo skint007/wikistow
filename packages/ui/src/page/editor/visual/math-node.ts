@@ -232,11 +232,10 @@ const mathKeys = $prose(
     new Plugin({
       props: {
         handleKeyDown(view, event) {
-          // ProseMirror passes no key on while composing, nor Safari's Enter
-          // that ends it, but one with key code 229 can still come (#875).
+          // ProseMirror passes on no key while composing, nor Safari's Enter
+          // that ends it (`inOrNearComposition`), as it does for its own Enter.
           if (
             event.key !== 'Enter' ||
-            composingKey(event) ||
             event.shiftKey ||
             event.altKey ||
             event.ctrlKey ||
@@ -306,7 +305,7 @@ const typedLast = $prose(
     new Plugin({
       props: {
         handleKeyDown(view, event) {
-          if (event.key !== 'Enter' || composingKey(event)) return false;
+          if (event.key !== 'Enter' || event.isComposing) return false;
           const { $from, empty } = view.state.selection;
           if (!empty || !$from.parent.isTextblock) return false;
           const offset = $from.parentOffset;

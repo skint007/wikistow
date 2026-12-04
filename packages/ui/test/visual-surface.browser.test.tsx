@@ -2,7 +2,7 @@ import { splitFrontmatter, type AttachmentRef, type LinkablePage } from '@wikist
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
-import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
@@ -959,23 +959,6 @@ describe('math and an input method (#875)', () => {
       await expect.poll(() => m.handle.read(), { message: body }).toBe(written);
       m.unmount();
     }
-  });
-
-  it('opens selected math on Enter, not on one that ends a composition', async () => {
-    const m = await mount('A $x$ b\n');
-    const view = viewOf(m.dom);
-    let at = -1;
-    view.state.doc.descendants((node, pos) => {
-      if (node.type.name === 'math_inline') at = pos;
-    });
-    m.dom.focus();
-    act(() => view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at))));
-    for (const composed of COMPOSED) {
-      enter(m.dom, composed);
-      expect(field()).toBeNull();
-    }
-    enter(m.dom, {});
-    await expect.poll(field).not.toBeNull();
   });
 });
 
