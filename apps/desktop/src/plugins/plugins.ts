@@ -244,14 +244,15 @@ export function desktopPlugins(data: string) {
       for (const access of Object.values(state.access)) delete access[plugin.manifest.id];
       for (const account of Object.keys(state.settings ?? {}))
         keepSettings(account, plugin.manifest.id, {});
-      // Its files go first, so a save that is slow or fails (quitting
-      // meanwhile, say) can't leave it to run at the next launch; and the
-      // removal is saved even if they can't go, as a retry finds nothing.
+      // The save and the deletion start together, neither waiting on the
+      // other: quitting while either is slow, or a deletion that fails (a
+      // retry would find nothing to remove), can't bring it back next launch.
+      const saving = save();
       try {
         if (!plugin.development)
           await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
       } finally {
-        await save();
+        await saving;
       }
     },
 
