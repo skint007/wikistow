@@ -56,6 +56,44 @@ it('changes nothing that is already closed, or opens nothing', () => {
   }
 });
 
+it('finds the last block as the reader does, in quotes and lists too', () => {
+  expect(streamingMarkdown('> **two\n> lines')).toBe('> **two\n> lines**');
+  expect(streamingMarkdown('> ```js\n> const x = "**value"')).toBe(
+    '> ```js\n> const x = "**value"',
+  );
+  expect(streamingMarkdown('- one\n\n  ```\n  **x')).toBe('- one\n\n  ```\n  **x');
+  expect(streamingMarkdown('- one\n  - two **x')).toBe('- one\n  - two **x**');
+  expect(streamingMarkdown('| a | b |\n|---|---|\n| c | **d')).toBe(
+    '| a | b |\n|---|---|\n| c | **d**',
+  );
+});
+
+it('reads no mark in a link, an autolink, a wikilink or inline HTML', () => {
+  for (const text of [
+    '[docs](https://example.com/a*b)',
+    '[docs](https://example.com/~~b)',
+    'see <https://example.com/a*b>',
+    'see https://example.com/a*b',
+    '[[a*b]]',
+    'a <span title="*">x</span>',
+  ]) {
+    expect(streamingMarkdown(text)).toBe(text);
+  }
+  expect(streamingMarkdown('[docs](https://example.com/a*b) and **more')).toBe(
+    '[docs](https://example.com/a*b) and **more**',
+  );
+  // An address still arriving.
+  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe(
+    '**see [docs](https://example.com/a***',
+  );
+});
+
+it('lets the closer replace the start of one already arriving', () => {
+  expect(streamingMarkdown('Example: ``with a`')).toBe('Example: ``with a``');
+  expect(streamingMarkdown('~~gone~')).toBe('~~gone~~');
+  expect(streamingMarkdown('**bold*')).toBe('**bold**');
+});
+
 it('leaves a code fence left open as it is, and reads past a closed one', () => {
   expect(streamingMarkdown('```ts\nconst a = "**";')).toBe('```ts\nconst a = "**";');
   expect(streamingMarkdown('~~~\n**x')).toBe('~~~\n**x');

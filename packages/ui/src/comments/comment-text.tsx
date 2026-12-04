@@ -2,7 +2,7 @@ import type { LinkablePage, PageId, SpaceId } from '@wikistow/client';
 import { readComment } from '@wikistow/client/reader';
 import { Link } from '@tanstack/react-router';
 import type { Nodes, Root, RootContent } from 'mdast';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import { cn } from '@/lib/utils';
 import { linkHint } from '../desktop';
@@ -99,6 +99,8 @@ export function MarkdownReading({
   className?: string;
 }) {
   const tree = useMemo(() => resolved(readComment(text), links), [text, links]);
+  // Footnote IDs of their own, so `[^1]` in two texts on screen goes to its own note.
+  const prefix = `user-content-${useId().replace(/[^\w-]/g, '')}-`;
   return (
     <div
       className={cn(
@@ -108,6 +110,7 @@ export function MarkdownReading({
     >
       <ReactMarkdown
         remarkPlugins={[[readTree, tree]]}
+        remarkRehypeOptions={{ clobberPrefix: prefix }}
         urlTransform={defaultUrlTransform}
         components={components}
       />

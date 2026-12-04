@@ -68,6 +68,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 vaultStore.unlock({} as ClientContext, {} as UnlockedVault);
 
+const workTree = () => tree([{ id: 'plan-w', title: 'Plan' }]);
+
 const tree = (pages: { id: string; title: string }[]) => ({
   folders: [],
   pages: pages.map((page) => ({ ...page, parentId: null })),
@@ -81,8 +83,11 @@ afterEach(() => {
   fake.set({ status: 'idle', messages: [] });
 });
 
-/** The panel in a column 320 pixels wide, a chat with Helper open in it. */
-async function mount() {
+/**
+ * The panel in a column 320 pixels wide, a chat with Helper open in it;
+ * with `work: false`, Work's tree not yet read.
+ */
+async function mount({ work = true } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -94,7 +99,7 @@ async function mount() {
       { id: 'plan-r', title: 'Plan' },
     ]),
   );
-  queryClient.setQueryData([PLAIN, 'tree', 'work'], tree([{ id: 'plan-w', title: 'Plan' }]));
+  if (work) queryClient.setQueryData([PLAIN, 'tree', 'work'], workTree());
   const chat = new AgentChat(
     { contacts: { book: { payloads: [] } } } as unknown as ClientContext,
     { agentId: 'helper' as IdentityId, name: 'Helper' },
@@ -125,7 +130,7 @@ async function mount() {
     act(() => root.unmount());
     host.remove();
   };
-  return host;
+  return Object.assign(host, { queryClient });
 }
 
 const user = (text: string): AiMessage => ({ role: 'user', text });
@@ -174,6 +179,36 @@ it('links a wikilink to the one page with its title in the assistant’s spaces,
   ]);
   // Plan is in both spaces, and nothing has Nothing's title.
   expect(shown.textContent).toBe('See Soup, the soup, Plan and Nothing.');
+});
+
+it('links nothing while a space’s tree can’t be read, since a title may be in it too', async () => {
+  const host = await mount({ work: false });
+  await say('idle', [reply('See [[Soup]] and [[Plan]].')]);
+  const [shown] = replies(host);
+  if (!shown) throw new Error('no reply');
+  // Work's tree fails to load here (no server), and Plan is in Work too.
+  await vi.waitFor(() =>
+    expect(host.queryClient.getQueryState([PLAIN, 'tree', 'work'])?.status).toBe('error'),
+  );
+  await settle(0, { act: true });
+  expect(shown.querySelectorAll('a')).toHaveLength(0);
+  await act(async () => host.queryClient.setQueryData([PLAIN, 'tree', 'work'], workTree()));
+  await vi.waitFor(() =>
+    expect([...shown.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/s/recipes/p/soup',
+    ]),
+  );
+});
+
+it('gives each reply’s footnotes their own IDs', async () => {
+  const host = await mount();
+  await say('idle', [reply('One.[^1]\n\n[^1]: First.'), reply('Two.[^1]\n\n[^1]: Second.')]);
+  const notes = replies(host).map((shown) => {
+    const href = shown.querySelector('sup a')?.getAttribute('href') ?? '';
+    // As following the link does: the first element in the page with that ID.
+    return document.getElementById(href.slice(1))?.textContent;
+  });
+  expect(notes.map((note) => note?.trim().replace(/\s*↩$/, ''))).toEqual(['First.', 'Second.']);
 });
 
 it('loads and runs nothing from a reply, and checks its links as a comment’s', async () => {

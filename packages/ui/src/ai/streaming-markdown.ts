@@ -1,80 +1,94 @@
-/** A code fence's opening line: up to three spaces, then three or more backticks or tildes. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-/** A line that starts a block of its own: a list item, heading, quote or table row. */
-const BLOCK = /^ {0,3}(?:[-*+] |\d{1,9}[.)] |#{1,6}(?: |$)|>|\|)/;
-/** A thematic break, which `***` already is. */
-const BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+import { readComment } from '@wikistow/client/reader';
+import type { Nodes } from 'mdast';
+
+/** Blocks that hold other blocks: the last block is found inside the last of them. */
+const CONTAINERS = new Set(['root', 'blockquote', 'list', 'listItem', 'table', 'tableRow']);
+/** Blocks whose text is inline Markdown, where a mark can be left open. */
+const INLINE = new Set(['paragraph', 'heading', 'tableCell']);
 
 /**
  * A reply's text while it streams in, read as it will be once the rest
  * arrives (#879): emphasis (`*`, `**`), strikethrough (`~~`) or a code span
- * left open in its last paragraph is closed, and one just opened, with
- * nothing after it yet, is left out. Nothing changes inside a code fence
- * left open, which already reads as code to the end. Without this, `**Note`
- * would show its asterisks until the closing pair arrived, then jump to bold.
- * Only for the reply still arriving: a finished one reads as written.
+ * left open at the end of its last block is closed, and one just opened,
+ * with nothing after it yet, is left out. Without this, `**Note` would show
+ * its asterisks until the closing pair arrived, then jump to bold. The last
+ * block is the one the reader finds (`readComment`), so a code block, a
+ * fence left open included, is never changed; nor are link addresses,
+ * wikilinks or HTML. Only for the reply still arriving: a finished one
+ * reads as written.
  */
 export function streamingMarkdown(text: string): string {
-  const lines = text.split('\n');
-  let fence: { char: string; length: number } | null = null;
-  // Where the last paragraph starts: after a blank line or a fence, or at a block's first line.
-  let start = 0;
-  lines.forEach((line, index) => {
-    const found = FENCE.exec(line);
-    if (fence) {
-      if (
-        found &&
-        found[1]![0] === fence.char &&
-        found[1]!.length >= fence.length &&
-        found[2]!.trim() === ''
-      ) {
-        fence = null;
-        start = index + 1;
-      }
-      return;
-    }
-    // A backtick fence's info string can't hold a backtick.
-    if (found && !(found[1]![0] === '`' && found[2]!.includes('`'))) {
-      fence = { char: found[1]![0]!, length: found[1]!.length };
-      start = index + 1;
-    } else if (line.trim() === '') start = index + 1;
-    else if (BLOCK.test(line)) start = index;
-  });
-  if (fence) return text;
+  let block: Nodes = readComment(text);
+  while (CONTAINERS.has(block.type) && 'children' in block && block.children.length > 0) {
+    block = block.children.at(-1)!;
+  }
+  const from = block.position?.start.offset;
+  const to = block.position?.end.offset;
+  if (!INLINE.has(block.type) || from === undefined || to === undefined) return text;
+  const closed = closeInline(text.slice(from, to), opaque(block, from));
+  return closed === null ? text : text.slice(0, from) + closed + text.slice(to);
+}
 
-  const before = lines.slice(0, start).join('\n');
-  const last = lines.slice(start).join('\n');
-  if (BREAK.test(last)) return text;
-  const closed = closeInline(last);
-  if (closed === last) return text;
-  return start === 0 ? closed : `${before}\n${closed}`;
+/**
+ * Where in the block (from `from`) no mark can be: a link, autolink,
+ * wikilink, image, inline HTML or code, which a mark opened inside can't
+ * outlast, and whose address may hold `*` or `~`.
+ */
+function opaque(block: Nodes, from: number): [number, number][] {
+  const ranges: [number, number][] = [];
+  const walk = (node: Nodes) => {
+    const { start, end } = node.position ?? {};
+    if (start?.offset === undefined || end?.offset === undefined) return;
+    if (['link', 'wikilink', 'image', 'html', 'inlineCode'].includes(node.type)) {
+      ranges.push([start.offset - from, end.offset - from]);
+    } else if ('children' in node) {
+      for (const child of node.children) walk(child as Nodes);
+    }
+  };
+  if ('children' in block) for (const child of block.children) walk(child as Nodes);
+  return ranges.sort((a, b) => a[0] - b[0]);
 }
 
 const space = (char: string | undefined) => char !== undefined && /\s/.test(char);
 
-/** The paragraph with its open marks closed, innermost first, or its dangling opener dropped. */
-function closeInline(paragraph: string): string {
+/**
+ * The block's text with its open marks closed, innermost first, or its
+ * dangling opener dropped; null when nothing is open.
+ */
+function closeInline(source: string, skip: readonly [number, number][]): string | null {
   // Each open mark and where it starts.
   const open: { mark: string; at: number }[] = [];
   let i = 0;
-  while (i < paragraph.length) {
-    const char = paragraph[i]!;
+  let next = 0;
+  while (i < source.length) {
+    while (next < skip.length && skip[next]![1] <= i) next++;
+    if (next < skip.length && skip[next]![0] <= i) {
+      i = skip[next]![1];
+      continue;
+    }
+    const char = source[i]!;
     if (char === '\\') {
       i += 2;
       continue;
     }
+    // A link's address still arriving, which a link above would have skipped once whole.
+    if (char === ']' && source[i + 1] === '(') {
+      const close = source.indexOf(')', i + 2);
+      i = close === -1 ? source.length : close + 1;
+      continue;
+    }
     let run = 1;
-    while (paragraph[i + run] === char) run++;
+    while (source[i + run] === char) run++;
     if (char === '`') {
       // A code span runs to the next run of exactly as many backticks; inside it nothing is a mark.
       let close = -1;
-      for (let j = i + run; j < paragraph.length;) {
-        if (paragraph[j] !== '`') {
+      for (let j = i + run; j < source.length;) {
+        if (source[j] !== '`') {
           j++;
           continue;
         }
         let other = 1;
-        while (paragraph[j + other] === '`') other++;
+        while (source[j + other] === '`') other++;
         if (other === run) {
           close = j;
           break;
@@ -92,8 +106,8 @@ function closeInline(paragraph: string): string {
     if (char === '*' || (char === '~' && run === 2)) {
       const marks = char === '~' ? ['~~'] : ['*', '**'];
       // Closes only after a word, opens only before one (or at the end, where its word is yet to come).
-      const canClose = i > 0 && !space(paragraph[i - 1]);
-      const canOpen = !space(paragraph[i + run]);
+      const canClose = i > 0 && !space(source[i - 1]);
+      const canOpen = !space(source[i + run]);
       let left = run;
       while (canClose && left > 0) {
         const index = open.findLastIndex((item) => marks.includes(item.mark));
@@ -111,17 +125,26 @@ function closeInline(paragraph: string): string {
     }
     i += run;
   }
-  if (open.length === 0) return paragraph;
+  if (open.length === 0) return null;
 
-  const body = paragraph.trimEnd();
+  let body = source.trimEnd();
   // An opener with nothing after it yet: leave it out until its text arrives.
   const lastOpen = open.at(-1)!;
   if (lastOpen.at + lastOpen.mark.length >= body.length) {
-    return closeInline(paragraph.slice(0, lastOpen.at));
+    const cut = source.slice(0, lastOpen.at);
+    return (closeInline(cut, skip) ?? cut) + source.slice(body.length);
+  }
+  // The start of its closer, as `~` or a backtick short of the run: the closer replaces it.
+  const innermost = lastOpen.mark;
+  if (innermost[0] !== '*') {
+    const tail = /[`~]+$/.exec(body)?.[0] ?? '';
+    if (tail && tail[0] === innermost[0] && tail.length < innermost.length) {
+      body = body.slice(0, -tail.length);
+    }
   }
   const closers = open
     .map((item) => item.mark)
     .reverse()
     .join('');
-  return body + closers + paragraph.slice(body.length);
+  return body + closers + source.slice(source.trimEnd().length);
 }

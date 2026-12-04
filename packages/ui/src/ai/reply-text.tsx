@@ -13,8 +13,8 @@ export const NO_LINKS: ReadingLinks = { pages: null, selfId: '', spaceOf: () => 
  * Where an assistant's wikilinks go: the pages the person can open in the
  * spaces it works in, by title across them all, so a title two of them
  * share is as ambiguous as one twice in a space and stays text. Until every
- * space's tree is known, each link is its text; a space whose tree can't be
- * read adds no pages.
+ * space's tree is known, each link is its text, so a space whose tree can't
+ * be read leaves them all text rather than linking a title it may share.
  */
 export function useSpacesLinks(spaceIds: readonly SpaceId[]): ReadingLinks {
   const ctx = useClient();
@@ -22,7 +22,7 @@ export function useSpacesLinks(spaceIds: readonly SpaceId[]): ReadingLinks {
   const key = [...new Set(spaceIds)].sort().join(' ');
   const spaces = useMemo(() => (key ? (key.split(' ') as SpaceId[]) : []), [key]);
   const combine = useCallback(
-    (results: { data?: Tree | undefined; isPending: boolean }[]) => combined(spaces, results),
+    (results: { data?: Tree | undefined }[]) => combined(spaces, results),
     [spaces],
   );
   return useQueries({ queries: spaces.map((spaceId) => treeQuery(ctx, spaceId)), combine });
@@ -32,14 +32,14 @@ type Tree = Parameters<typeof linkablePages>[0];
 
 function combined(
   spaceIds: readonly SpaceId[],
-  results: { data?: Tree | undefined; isPending: boolean }[],
+  results: { data?: Tree | undefined }[],
 ): ReadingLinks {
-  if (spaceIds.length === 0 || results.some((result) => result.isPending)) return NO_LINKS;
+  // Without one space's pages, a title only it has too would look unique.
+  if (spaceIds.length === 0 || results.some((result) => !result.data)) return NO_LINKS;
   const pages: LinkablePage[] = [];
   const spaces = new Map<string, SpaceId>();
   results.forEach((result, index) => {
-    if (!result.data) return;
-    for (const page of linkablePages(result.data)) {
+    for (const page of linkablePages(result.data!)) {
       pages.push(page);
       spaces.set(page.id, spaceIds[index]!);
     }
