@@ -815,7 +815,8 @@ app.on('will-quit', () => clipping.stopNow());
 // does, so a draft with changes still to save can ask while the session
 // still works; closing the last window quits again.
 // A forget written as the app quits (lock, then close) must land first, or
-// the next launch would unlock with the key the person asked to forget.
+// the next launch would unlock with the key the person asked to forget. So
+// must the server chosen, and a plugin change or removal half done.
 // Without a trusted store nothing keeps the session, so no later launch can
 // use it: it ends on the server, as signing out does. That is best effort,
 // so a server that doesn't answer never holds the app open. A second quit
@@ -836,9 +837,9 @@ app.on('before-quit', (event) => {
     signingOut = ending;
     cookie = null;
   }
-  if (unwritten === 0 && !signingOut) return;
+  if (unwritten === 0 && !signingOut && !plugins.busy()) return;
   event.preventDefault();
-  void Promise.all([writing, configWriting, signingOut]).then(() => app.quit());
+  void Promise.all([writing, configWriting, signingOut, plugins.settled()]).then(() => app.quit());
 });
 
 /**

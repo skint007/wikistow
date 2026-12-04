@@ -99,10 +99,21 @@ export function desktopPlugins(data: string) {
   /** Each development plugin's reload count, which names its files' URL. */
   const reloads = new Map<string, number>();
 
+  /** Saves and removals running, which quitting waits for (`settled`). */
+  const running = new Set<Promise<unknown>>();
+  const track = <T>(work: Promise<T>): Promise<T> => {
+    running.add(work);
+    void work.then(
+      () => running.delete(work),
+      () => running.delete(work),
+    );
+    return work;
+  };
+
   // A change applies to this launch even when it can't be kept: the pages act
   // on it at once (a scope taken back, a plugin turned off), so failing here
   // would only stop them doing so.
-  const save = () => stateFile.write(state).catch(() => {});
+  const save = () => track(stateFile.write(state).catch(() => {}));
 
   const find = (id: string) => state.plugins.find((plugin) => plugin.manifest.id === id);
 
@@ -151,6 +162,23 @@ export function desktopPlugins(data: string) {
   };
 
   const dropStaging = () => rm(join(root, '.staging'), { recursive: true, force: true });
+
+  /**
+   * Forget plugin `id`, then delete its files. Quitting waits for both
+   * (`settled`), so neither a slow save nor a slow deletion can leave it
+   * half removed; a failed save still lets the deletion run.
+   */
+  async function removeOne(id: unknown) {
+    const plugin = find(z.string().parse(id));
+    if (!plugin) return;
+    state.plugins = state.plugins.filter((other) => other !== plugin);
+    for (const access of Object.values(state.access)) delete access[plugin.manifest.id];
+    for (const account of Object.keys(state.settings ?? {}))
+      keepSettings(account, plugin.manifest.id, {});
+    await save();
+    if (!plugin.development)
+      await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
+  }
 
   return {
     async load() {
@@ -237,24 +265,12 @@ export function desktopPlugins(data: string) {
       return null;
     },
 
-    async remove(id: unknown) {
-      const plugin = find(z.string().parse(id));
-      if (!plugin) return;
-      state.plugins = state.plugins.filter((other) => other !== plugin);
-      for (const access of Object.values(state.access)) delete access[plugin.manifest.id];
-      for (const account of Object.keys(state.settings ?? {}))
-        keepSettings(account, plugin.manifest.id, {});
-      // The save and the deletion start together, neither waiting on the
-      // other: quitting while either is slow, or a deletion that fails (a
-      // retry would find nothing to remove), can't bring it back next launch.
-      const saving = save();
-      try {
-        if (!plugin.development)
-          await rm(join(root, plugin.manifest.id), { recursive: true, force: true });
-      } finally {
-        await saving;
-      }
-    },
+    remove: (id: unknown) => track(removeOne(id)),
+
+    /** Whether a save or removal is still running, which quitting waits for. */
+    busy: () => running.size > 0,
+    /** Once the saves and removals running now are done, failed or not. */
+    settled: () => Promise.allSettled([...running]).then(() => {}),
 
     /** An installed plugin's files, read from its copy, to share to the library. */
     async uploadFiles(id: unknown) {

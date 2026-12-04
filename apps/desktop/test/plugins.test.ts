@@ -40,6 +40,7 @@ async function withPlugin() {
   const { token, manifest } = await plugins.pick(THEME, false);
   await plugins.approve(token);
   expect(await installed(data)).toEqual([manifest.id]);
+  expect(await nextLaunch(data)).toHaveLength(1);
   return { data, plugins, id: manifest.id };
 }
 
@@ -71,15 +72,22 @@ describe('desktopPlugins', () => {
     expect(await nextLaunch(data)).toEqual([]);
   });
 
-  it('saves a removal while its files are still being deleted', async () => {
+  it('keeps quitting waiting until a removal is done', async () => {
     const { data, plugins, id } = await withPlugin();
     let release = () => {};
     held.folder = join(data, 'plugins', id);
     held.answer = new Promise<void>((resolve) => (release = resolve));
     const removing = plugins.remove(id);
-    // Quitting meanwhile must not bring it back: the save doesn't wait.
+    let settled = false;
+    const settling = plugins.settled().then(() => (settled = true));
+    // Saved, and its files still being deleted: quitting now would leave
+    // them, so it must wait.
     await vi.waitFor(async () => expect(await nextLaunch(data)).toEqual([]));
+    expect(plugins.busy()).toBe(true);
+    expect(settled).toBe(false);
     release();
     await removing;
+    await settling;
+    expect(plugins.busy()).toBe(false);
   });
 });
