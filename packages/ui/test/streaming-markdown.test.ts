@@ -111,6 +111,17 @@ it('lets the closer replace the start of one already arriving', () => {
   expect(streamingMarkdown('**bold*')).toBe('**bold**');
 });
 
+it('leaves out the start of a code block’s closing fence until it is whole', () => {
+  expect(streamingMarkdown('```js\nx\n`')).toBe('```js\nx\n');
+  expect(streamingMarkdown('```js\nx\n``')).toBe('```js\nx\n');
+  expect(streamingMarkdown('> ~~~\n> x\n> ~~')).toBe('> ~~~\n> x\n');
+  expect(streamingMarkdown('- a\n\n  ```\n  x\n  `')).toBe('- a\n\n  ```\n  x\n');
+  // Whole, of another kind, or more than a fence.
+  for (const text of ['```js\nx\n```', '```js\nx\n~~', '```js\nx\n`y', '````\nx\n```y']) {
+    expect(streamingMarkdown(text)).toBe(text);
+  }
+});
+
 it('leaves a code fence left open as it is, and reads past a closed one', () => {
   expect(streamingMarkdown('```ts\nconst a = "**";')).toBe('```ts\nconst a = "**";');
   expect(streamingMarkdown('~~~\n**x')).toBe('~~~\n**x');

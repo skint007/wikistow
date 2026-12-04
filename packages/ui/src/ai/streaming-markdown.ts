@@ -21,18 +21,19 @@ const OPAQUE = new Set([
  * arrives (#879): emphasis (`*`, `**`), strikethrough (`~~`) or a code span
  * left open at the end of its last block is closed, and one just opened,
  * with nothing after it yet, is left out, as is a link whose address is
- * still arriving. Without this, `**Note` would show
- * its asterisks until the closing pair arrived, then jump to bold. The last
- * block is the one the reader finds (`readComment`), so a code block, a
- * fence left open included, is never changed; nor are link addresses,
- * wikilinks or HTML. Only for the reply still arriving: a finished one
- * reads as written.
+ * still arriving, and the start of a code block's closing fence. Without
+ * this, `**Note` would show its asterisks until the closing pair arrived,
+ * then jump to bold. The last block is the one the reader finds
+ * (`readComment`), so a code block's text, a fence left open included, is
+ * never changed; nor are link addresses, wikilinks or HTML. Only for the
+ * reply still arriving: a finished one reads as written.
  */
 export function streamingMarkdown(text: string): string {
   let block: Nodes = readComment(text);
   while (CONTAINERS.has(block.type) && 'children' in block && block.children.length > 0) {
     block = block.children.at(-1)!;
   }
+  if (block.type === 'code') return withoutPartFence(text, block.position?.start.offset);
   if (!INLINE.has(block.type) || !('children' in block)) return text;
   const from = block.position?.start.offset;
   // Closers go after the text, before a heading's underline or a cell's pipe.
@@ -40,6 +41,22 @@ export function streamingMarkdown(text: string): string {
   if (from === undefined || to === undefined) return text;
   const closed = closeInline(text.slice(from, to), opaque(block, from));
   return closed === null ? text : text.slice(0, from) + closed + text.slice(to);
+}
+
+/**
+ * A code block left open, without a last line that is the start of its
+ * closing fence (a backtick or two of three), which would otherwise show
+ * as a line of code until the fence was whole.
+ */
+function withoutPartFence(text: string, from: number | undefined): string {
+  if (from === undefined) return text;
+  const eol = text.indexOf('\n', from);
+  const opening = /(`{3,}|~{3,})/.exec(text.slice(from, eol === -1 ? undefined : eol))?.[1];
+  const cut = text.lastIndexOf('\n') + 1;
+  if (!opening || cut <= from) return text;
+  const fence = /^[ \t>]*(`+|~+)[ \t]*$/.exec(text.slice(cut))?.[1];
+  const part = fence && fence[0] === opening[0] && fence.length < opening.length;
+  return part ? text.slice(0, cut) : text;
 }
 
 /**

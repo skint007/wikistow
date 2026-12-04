@@ -248,6 +248,12 @@ it('takes each reply’s footnote to its own note and back, in the panel', async
     if (!back) throw new Error('no way back');
     click(back);
     expect(scrolled.at(-1)).toBe(ref);
+    // Each reply's references are described by its own notes' heading.
+    for (const shown of replies(host)) {
+      const described = shown.querySelector('sup a')?.getAttribute('aria-describedby') ?? '';
+      expect(document.querySelectorAll(`[id="${described}"]`)).toHaveLength(1);
+      expect(shown.querySelector(`[id="${described}"]`)?.textContent).toBe('Footnotes');
+    }
     // Any other `#` link goes where it says, as a comment's always has (a search, say).
     await say('idle', [reply('[Find soup](#search=soup)')]);
     const search = replies(host)[0]?.querySelector('a');
@@ -329,6 +335,11 @@ it('reads half-finished Markdown in a reply still arriving as it will end up, an
   // A fence left open is code to the end.
   await say('running', [user('Hi'), reply('Try:\n\n```ts\nconst a = "**";')]);
   expect(replies(host)[0]?.querySelector('pre')?.textContent).toBe('const a = "**";\n');
+  // Its closing fence arriving a backtick at a time adds no line to it.
+  for (const tail of ['\n`', '\n``']) {
+    await say('running', [user('Hi'), reply(`Try:\n\n\`\`\`ts\nconst a = "**";${tail}`)]);
+    expect(replies(host)[0]?.querySelector('pre')?.textContent, tail).toBe('const a = "**";\n');
+  }
   await say('idle', [user('Hi'), reply('Stars ** and **open')]);
   expect(strong()).toBeUndefined();
   expect(replies(host)[0]?.textContent).toBe('Stars ** and **open');

@@ -1,6 +1,7 @@
 import type { LinkablePage, PageId, SpaceId } from '@wikistow/client';
 import { readComment } from '@wikistow/client/reader';
 import { Link } from '@tanstack/react-router';
+import type { Nodes as HastNodes, Root as HastRoot } from 'hast';
 import type { Nodes, Root, RootContent } from 'mdast';
 import { useId, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
@@ -62,6 +63,26 @@ function resolved(tree: Root, links: ReadingLinks): Root {
 
 // A remark plugin: the tree read above, in place of the empty one parsed here.
 const readTree = (tree: Root) => () => tree;
+
+const LABEL = 'footnote-label';
+
+// A rehype plugin: the footnotes' heading, whose ID is always `footnote-label`, and the
+// references it describes, with the reading's own prefix, as each note has.
+const labelled = (prefix: string) => () => (tree: HastRoot) => {
+  const walk = (node: HastNodes) => {
+    if (node.type === 'element') {
+      if (node.properties.id === LABEL) node.properties.id = prefix + LABEL;
+      const described = node.properties.ariaDescribedBy;
+      if (Array.isArray(described)) {
+        node.properties.ariaDescribedBy = described.map((id) =>
+          id === LABEL ? prefix + LABEL : id,
+        );
+      }
+    }
+    if ('children' in node) for (const child of node.children) walk(child);
+  };
+  walk(tree);
+};
 
 const components: Components = {
   // Nothing in a comment loads: an image shows as its words.
@@ -133,6 +154,7 @@ export function MarkdownReading({
       <ReactMarkdown
         remarkPlugins={[[readTree, tree]]}
         remarkRehypeOptions={{ clobberPrefix: prefix }}
+        rehypePlugins={[labelled(prefix)]}
         urlTransform={defaultUrlTransform}
         components={components}
       />
