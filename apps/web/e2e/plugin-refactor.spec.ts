@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, pick, test } from './fixtures';
+import { ownCopy } from './plugins';
 import { adminTab, expectSource, fillSource, memberWithVault, newPage, waitForSave } from './vault';
 
 const BUILD = fileURLToPath(new URL('../../../packages/plugin-sdk/src/build.ts', import.meta.url));
@@ -59,28 +60,26 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
 }) => {
   test.setTimeout(240_000);
   execFileSync(process.execPath, [BUILD, 'build', NOTE_REFACTOR], { stdio: 'inherit' });
+  const { folder, name } = await ownCopy(`${NOTE_REFACTOR}/dist`);
   await memberWithVault(page, await adminTab(freshPage, admin.email));
   const space = page.url();
 
   // The plugin's pane in Settings → Installed.
-  const installed = page.getByRole('region', { name: 'Note refactor', exact: true });
+  const installed = page.getByRole('region', { name, exact: true });
   await test.step('installed and given the space, its commands take shortcuts', async () => {
     await page.goto('/settings/this-server');
-    await page.getByLabel('Plugin folder').setInputFiles(`${NOTE_REFACTOR}/dist`);
+    await page.getByLabel('Plugin folder').setInputFiles(folder);
     const approval = page.getByRole('dialog');
     await pick(approval.getByRole('button', { name: /^Who sees it/ }), 'Only me');
     await approval.getByRole('button', { name: 'Upload' }).click();
-    await expect(page.getByText('Uploaded and installed Note refactor 0.1.0.')).toBeVisible({
+    await expect(page.getByText(`Uploaded and installed ${name} 0.1.0.`)).toBeVisible({
       timeout: 15_000,
     });
     await page
       .getByRole('navigation', { name: 'Settings' })
       .getByRole('link', { name: 'Installed' })
       .click();
-    await page
-      .getByRole('list', { name: 'Installed plugins' })
-      .getByRole('link', { name: 'Note refactor' })
-      .click();
+    await page.getByRole('list', { name: 'Installed plugins' }).getByRole('link', { name }).click();
     await installed.getByRole('button', { name: /^Where/ }).click();
     await page.getByRole('menuitemradio').first().click();
     await pick(installed.getByRole('button', { name: /^Access/ }), 'Read and write');
@@ -89,7 +88,7 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
       'read and write',
     );
 
-    const shortcuts = installed.getByRole('region', { name: 'Note refactor shortcuts' });
+    const shortcuts = installed.getByRole('region', { name: `${name} shortcuts` });
     await shortcuts
       .getByRole('button', { name: 'Set a shortcut for Split selection into a page' })
       .click();
@@ -141,7 +140,7 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
     await page.keyboard.press('Enter');
 
     const prompt = page.getByRole('dialog', { name: 'Move 2 pages to the trash?' });
-    await expect(prompt).toContainText('Note refactor asks to move these 2 pages to the trash.');
+    await expect(prompt).toContainText(`${name} asks to move these 2 pages to the trash.`);
     await expect(prompt.getByRole('list', { name: 'Pages to move to the trash' })).toHaveText(
       ['Rye', 'Cake'].join(''),
     );
@@ -149,7 +148,7 @@ test('a plugin splits a note by a shortcut, and merges notes into the trash afte
     await expect(prompt.getByRole('button', { name: 'Move to trash' })).toBeEnabled();
     await shot(page, 'trash-prompt');
     await prompt.getByRole('button', { name: 'Move to trash' }).click();
-    await expect(page.getByText('Note refactor moved 2 pages to the trash.')).toBeVisible();
+    await expect(page.getByText(`${name} moved 2 pages to the trash.`)).toBeVisible();
     await expectSource(page, '## Rye\n\nFlour and water.\n\n## Cake\n\nEggs and sugar.\n\n');
     await expect(row(page, 'Rye')).toHaveCount(0);
     await expect(row(page, 'Cake')).toHaveCount(0);

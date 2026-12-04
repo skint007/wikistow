@@ -1,10 +1,8 @@
-import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { showIn, visual } from './editor';
-import { expect, test } from './fixtures';
+import { expect, test, uniqueName } from './fixtures';
+import { ownCopy } from './plugins';
 import { newFolder, openShared, publishedPageIn, shareFolder } from './sharing';
 import {
   adminTab,
@@ -38,8 +36,12 @@ test('ticking tasks while reading publishes them together, only for those who ma
   test.setTimeout(300_000);
   const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, 'Tilly Ticker');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Reggie Reader');
+  await memberWithVault(owner, adminPage, uniqueName('Tilly Ticker'));
+  const { email: readerEmail } = await memberWithVault(
+    reader,
+    adminPage,
+    uniqueName('Reggie Reader'),
+  );
   await newFolder(owner, 'Lists');
   await publishedPageIn(owner, 'Lists', 'Shopping', LIST);
 
@@ -222,8 +224,8 @@ test('a page someone else ticks follows for others who have it open', async ({
   test.setTimeout(300_000);
   const adminPage = await adminTab(freshPage, admin.email);
   const partner = await freshPage();
-  await memberWithVault(owner, adminPage, 'Nina Neighbour');
-  const { email } = await memberWithVault(partner, adminPage, 'Wes Watcher');
+  await memberWithVault(owner, adminPage, uniqueName('Nina Neighbour'));
+  const { email } = await memberWithVault(partner, adminPage, uniqueName('Wes Watcher'));
   await newFolder(owner, 'Lists');
   const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n');
   await publishedPageIn(
@@ -346,36 +348,28 @@ test('a page someone else ticks follows for others who have it open', async ({
 
 const CALCULATOR = fileURLToPath(new URL('../../../examples/plugins/calculator', import.meta.url));
 
-// A plugin ID belongs to the account that first uploads it, and the run
-// shares one server: the workshop's own test publishes `calculator`.
-const PLUGIN_ID = 'recipe-scaler';
-
-const RECIPE = [
-  '---',
-  'servings: 4',
-  '---',
-  'Serves `=servings`.',
-  '',
-  `\`\`\`plugin:${PLUGIN_ID}/recipe`,
-  'serves: 4',
-  'amount: 500',
-  '```',
-  '',
-].join('\n');
+/** A page with a recipe block of the plugin `id`. */
+const recipe = (id: string) =>
+  [
+    '---',
+    'servings: 4',
+    '---',
+    'Serves `=servings`.',
+    '',
+    `\`\`\`plugin:${id}/recipe`,
+    'serves: 4',
+    'amount: 500',
+    '```',
+    '',
+  ].join('\n');
 
 /**
- * Install the calculator example, as `PLUGIN_ID`, from a copy of its
- * folder through the plugin workshop, as `workshop.spec.ts` does, which
- * needs only the server to say AI is set up.
+ * Install the calculator example, under an ID of its own (`ownCopy`), from
+ * a copy of its folder through the plugin workshop, as `workshop.spec.ts`
+ * does, which needs only the server to say AI is set up. Returns the ID.
  */
-async function installCalculator(page: Page) {
-  const folder = await mkdtemp(join(tmpdir(), 'recipe-scaler-'));
-  await cp(join(CALCULATOR, 'src'), join(folder, 'src'), { recursive: true });
-  const manifest = JSON.parse(await readFile(join(CALCULATOR, 'wikistow-plugin.json'), 'utf8'));
-  await writeFile(
-    join(folder, 'wikistow-plugin.json'),
-    JSON.stringify({ ...manifest, id: PLUGIN_ID }),
-  );
+async function installCalculator(page: Page): Promise<string> {
+  const { folder, id } = await ownCopy(CALCULATOR);
   await page.route('**/api/ai', (route) =>
     route.fulfill({
       json: {
@@ -395,6 +389,7 @@ async function installCalculator(page: Page) {
   await page.getByRole('dialog').getByRole('button', { name: 'Publish' }).click();
   await expect(status).toContainText('installed it on all your devices.');
   await page.goto('/');
+  return id;
 }
 
 /**
@@ -474,9 +469,9 @@ test('a block field tied to a property changes the frontmatter in the reader and
 }) => {
   test.setTimeout(240_000);
   await memberWithVault(page, await adminTab(freshPage, admin.email));
-  await installCalculator(page);
+  const plugin = await installCalculator(page);
   await newFolder(page, 'Recipes');
-  await publishedPageIn(page, 'Recipes', 'Bread', RECIPE);
+  await publishedPageIn(page, 'Recipes', 'Bread', recipe(plugin));
   const block = page.locator('[data-plugin-block="recipe"]');
   const servings = block.getByLabel('Servings');
 

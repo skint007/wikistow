@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
+import { ownPlugin } from './plugins';
 import { newSpace } from './sharing';
 import { adminTab, memberWithVault, newPage } from './vault';
 
@@ -87,11 +88,11 @@ test('on a phone, a plugin’s rail opening a space keeps the drawer open for it
 
   // Built by hand, with the spaces' IDs in it, so it needs no page access.
   const dist = mkdtempSync(join(tmpdir(), 'drawer-rail-'));
+  const plugin = ownPlugin({ id: 'drawer-rail', name: 'Drawer rail' });
   writeFileSync(
     join(dist, 'wikistow-plugin.json'),
     JSON.stringify({
-      id: 'drawer-rail',
-      name: 'Drawer rail',
+      ...plugin,
       version: '0.1.0',
       api: 1,
       ui: 'ui.js',
@@ -125,7 +126,7 @@ test('on a phone, a plugin’s rail opening a space keeps the drawer open for it
   const approval = page.getByRole('dialog');
   await expect(approval).toContainText('It replaces the rail with its own.');
   await approval.getByRole('button', { name: 'Upload' }).click();
-  await expect(page.getByText('Uploaded and installed Drawer rail 0.1.0.')).toBeVisible({
+  await expect(page.getByText(`Uploaded and installed ${plugin.name} 0.1.0.`)).toBeVisible({
     timeout: 15_000,
   });
   await page.goto(`/s/${kitchen[1]}/p/${kitchen[2]}`);

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, pick, test } from './fixtures';
+import { ownCopy } from './plugins';
 import { newFolder, publishedPageIn } from './sharing';
 import { adminTab, memberWithVault, sameAccountElsewhere, setProperty, waitForSave } from './vault';
 
@@ -29,6 +30,7 @@ test('a plugin draws a dataview block from the pages it can read', async ({
 }) => {
   test.setTimeout(240_000);
   execFileSync(process.execPath, [BUILD, 'build', VAULT_TABLES], { stdio: 'inherit' });
+  const { folder, name } = await ownCopy(`${VAULT_TABLES}/dist`);
   const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
   const space = page.url();
   await newFolder(page, 'Recipes');
@@ -41,7 +43,7 @@ test('a plugin draws a dataview block from the pages it can read', async ({
 
   await test.step('installed, it says which code blocks it draws', async () => {
     await page.goto('/settings/this-server');
-    await page.getByLabel('Plugin folder').setInputFiles(`${VAULT_TABLES}/dist`);
+    await page.getByLabel('Plugin folder').setInputFiles(folder);
     const approval = page.getByRole('dialog');
     await expect(approval).toContainText(
       'It draws dataview code blocks as its own, on every page you open, whoever wrote them.',
@@ -49,7 +51,7 @@ test('a plugin draws a dataview block from the pages it can read', async ({
     // Only me: the library is the server's, and other tests list it.
     await pick(approval.getByRole('button', { name: /^Who sees it/ }), 'Only me');
     await approval.getByRole('button', { name: 'Upload' }).click();
-    await expect(page.getByText('Uploaded and installed Vault tables 0.1.0.')).toBeVisible({
+    await expect(page.getByText(`Uploaded and installed ${name} 0.1.0.`)).toBeVisible({
       timeout: 15_000,
     });
     await page
@@ -57,15 +59,13 @@ test('a plugin draws a dataview block from the pages it can read', async ({
       .getByRole('link', { name: 'Installed' })
       .click();
     // What it takes over and its pages are in its own pane, not in the list.
-    const row = page
-      .getByRole('list', { name: 'Installed plugins' })
-      .getByRole('link', { name: 'Vault tables' });
+    const row = page.getByRole('list', { name: 'Installed plugins' }).getByRole('link', { name });
     await expect(row).toBeVisible();
     await expect(page.getByText('Takes over')).toHaveCount(0);
     await row.click();
-    const installed = page.getByRole('region', { name: 'Vault tables', exact: true });
+    const installed = page.getByRole('region', { name, exact: true });
     await expect(installed.getByRole('region', { name: 'Takes over' })).toContainText(
-      'dataview blocks: Vault tables draws them.',
+      `dataview blocks: ${name} draws them.`,
     );
     await installed.getByRole('button', { name: /^Where/ }).click();
     await page
