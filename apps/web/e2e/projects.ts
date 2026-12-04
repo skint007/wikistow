@@ -3,6 +3,13 @@
 // `webServer` whatever `--project` says.
 
 /**
+ * The specs the `live` project runs, against the live server; the
+ * `chromium` project runs the rest. CI's burn-in splits by it too
+ * (`scripts/burn-in.ts`).
+ */
+export const LIVE = /live-[a-z-]+\.spec\.ts/;
+
+/**
  * Whether `playwright test`, run with `argv`, runs the project `name`: yes,
  * unless `--project` is given and names only other projects. Names match as
  * Playwright's own filter matches them: ignoring case, with `*` matching

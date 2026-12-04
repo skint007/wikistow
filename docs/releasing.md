@@ -22,7 +22,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `clipper` | Mozilla `web-ext lint` on Firefox build, source-zip reproducibility check, and Chromium tests against a fake native host |
 | `smoke` | Server and CLI bundles run outside the workspace, matching container execution |
 | `e2e` | Web app browser tests against built pages across 4 runners (live tests plus 3 shards) |
-| `burn-in` | On a PR, each new or changed web e2e spec 5 times with no retries ([testing](testing.md#burn-in)); passes at once when none changed |
+| `burn-in` | On a PR, each new or changed web e2e spec 5 times with no retries, in parts of up to five specs ([testing](testing.md#burn-in)); skipped when none changed |
 | `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
 | `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each |
 | `CI passed` | Gate job requiring every job above. Require this single status check on `main` |
