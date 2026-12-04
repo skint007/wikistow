@@ -896,16 +896,30 @@ describe('the edits that show other text (`replacement`)', () => {
     const shown = applied(page, read).doc;
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     expect(shown.child(1).child(1)).toBe(page.child(1).child(1));
-    // Two links someone joined into one, with the blocks beside changed.
-    const linked = t.parse('X\n\n[A](https://a.test)B[C](https://a.test)\n\nY\n');
-    const joined = t.parse('X x\n\n[ABC](https://a.test)\n\nY y\n');
-    const links = new Set<unknown>();
-    applied(linked, joined)
-      .doc.child(1)
-      .forEach((text) => {
-        for (const mark of text.marks) if (mark.type.name === 'link') links.add(mark.attrs['id']);
+    // Links someone joined into one, or split in two, with the blocks beside
+    // changed: as many as theirs, whatever the editor's were.
+    const links = (doc: Node) => {
+      const ids = new Set<unknown>();
+      doc.child(1).forEach((text) => {
+        for (const mark of text.marks) if (mark.type.name === 'link') ids.add(mark.attrs['id']);
       });
-    expect(links.size).toBe(1);
+      return ids.size;
+    };
+    // Two links shortened here to `A` and `C`, still written as `[ABC]`.
+    const two = t.parse('X\n\n[ABC](https://a.test)B[ABC](https://a.test)\n\nY\n');
+    let at = two.child(0).nodeSize + 1;
+    const shortened = two.replace(at + 1, at + 3, Slice.empty).replace(at + 2, at + 4, Slice.empty);
+    expect(shortened.child(1).textContent).toBe('ABC');
+    const joined = t.parse('X x\n\n[ABC](https://a.test)\n\nY y\n');
+    expect(links(applied(shortened, joined).doc)).toBe(1);
+    // One link with `X` put in it, split in two by someone else.
+    const one = t.parse('X\n\n[ABC](https://a.test)\n\nY\n');
+    at = one.child(0).nodeSize + 1;
+    const marks = one.child(1).child(0).marks;
+    const x = Fragment.from(one.type.schema.text('X', marks));
+    const typed = one.replace(at + 2, at + 2, new Slice(x, 0, 0));
+    const split = t.parse('X x\n\n[ABC](https://a.test)[ABC](https://a.test)\n\nY y\n');
+    expect(links(applied(typed, split).doc)).toBe(2);
   });
 
   it('makes one edit, not thousands, for a change to every other block of a long page', async () => {
@@ -926,5 +940,15 @@ describe('the edits that show other text (`replacement`)', () => {
     const { doc: shown, edits } = applied(doc, next);
     expect(shown.eq(next)).toBe(true);
     expect(edits).toHaveLength(1);
+    // A table before them losing a column, which one edit can't make.
+    const table = (columns: string) => t.parse(`${columns}\n${columns.replace(/[^|]+/g, ' - ')}\n`);
+    const withTable = (head: Node, rest: Node) =>
+      schema.topNodeType.create(null, [head.child(0), ...rest.content.content]);
+    const [before, after] = [withTable(table('| a | b |'), doc), withTable(table('| a |'), next)];
+    const started = performance.now();
+    const taken = applied(before, after);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(unnumbered(taken.doc).eq(unnumbered(after))).toBe(true);
+    expect(taken.edits).toHaveLength(1);
   });
 });

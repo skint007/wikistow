@@ -49,8 +49,8 @@ const linkOf = (node: Node | null | undefined) =>
 // `next` from `b` to `bEnd`, to stand for `doc` from `a` to `aEnd`, with
 // each link running on past either end given the id it has there in `doc`,
 // so text changed inside a link leaves it one. Null if one link of `next`
-// runs past both ends where `doc` has two: they've become one, which an
-// edit between them can't make.
+// runs past both ends where `doc` has two, or two where `doc` has one:
+// they've been joined or split, which an edit between them can't do.
 function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Slice | null {
   const ids = new Map<unknown, unknown>();
   for (const [kept, read] of [
@@ -59,9 +59,10 @@ function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Sli
   ]) {
     const [mine, theirs] = [linkOf(kept), linkOf(read)];
     if (!mine || !theirs) continue;
-    const had = ids.get(theirs.attrs['id']);
-    if (had !== undefined && had !== mine.attrs['id']) return null;
-    ids.set(theirs.attrs['id'], mine.attrs['id']);
+    const [id, as] = [theirs.attrs['id'], mine.attrs['id']];
+    const had = ids.get(id);
+    if (had !== undefined ? had !== as : [...ids.values()].includes(as)) return null;
+    ids.set(id, as);
   }
   if (ids.size === 0) return next.slice(b, bEnd);
   const tr = new Transform(next);
@@ -254,9 +255,25 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   if (single) return single;
   const edits: Edit[] = [];
   closed([doc, mine, 0], [next, read, 0], edits);
+  if (edits.length <= EDITS_MAX) return edits;
   // So many, each mapped through the rest, would hold up the editor for
-  // seconds: one, as before blocks were kept, if it can be.
-  return (edits.length > EDITS_MAX && (whole || over) && one()) || edits;
+  // seconds: one, as before blocks were kept, if it can be, else the
+  // top-level blocks from the first that differs to the last put in whole.
+  const joined = (whole || over) && one();
+  if (joined) return joined;
+  let [first, endA, endB] = [0, mine.childCount, read.childCount];
+  while (first < endA && first < endB && mine.child(first).eq(read.child(first))) first++;
+  while (endA > first && endB > first && mine.child(endA - 1).eq(read.child(endB - 1))) {
+    endA--;
+    endB--;
+  }
+  let [from, to] = [0, 0];
+  for (let i = 0; i < endA; i++) {
+    if (i === first) from = to;
+    to += mine.child(i).nodeSize;
+  }
+  const blocks = Fragment.fromArray(next.content.content.slice(first, endB));
+  return [{ from: first === endA ? to : from, to, slice: new Slice(blocks, 0, 0) }];
 }
 
 // Past this many edits, one is made where it can be (`within`): applying
