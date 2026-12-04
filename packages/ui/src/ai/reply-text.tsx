@@ -1,6 +1,6 @@
 import { linkablePages, type LinkablePage, type SpaceId } from '@wikistow/client';
 import { useQueries } from '@tanstack/react-query';
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { MarkdownReading, type ReadingLinks } from '../comments/comment-text';
 import { treeQuery } from '../data/queries';
 import { useClient } from '../vault/store';
@@ -52,9 +52,10 @@ function combined(
  * read as a comment is, so nothing in it loads or runs, and links go
  * through the same check. While it streams in (`streaming`), what's left
  * open at its end reads as it will once the rest arrives. Code and tables
- * wider than the column scroll sideways in their own box.
+ * wider than the column scroll sideways in their own box. Memoized, so the
+ * replies before one arriving aren't read again at each piece of it.
  */
-export function ReplyText({
+export const ReplyText = memo(function ReplyText({
   text,
   streaming,
   links,
@@ -70,4 +71,4 @@ export function ReplyText({
       className="reply-text [&_:is(h1,h2,h3,h4,h5,h6)]:font-bold [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_blockquote]:text-muted-foreground [&_h1]:text-base [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-start"
     />
   );
-}
+});
