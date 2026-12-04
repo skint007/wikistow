@@ -1,13 +1,17 @@
+import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { ChatComposer } from '../src/ai/chat-composer.tsx';
 import { Input } from '../src/components/ui/input.tsx';
+import { vaultStore } from '../src/vault/store.ts';
 
 // Enter sends, but not the Enter that ends an IME's composition (#837):
 // Safari sends that one with `isComposing` false, and key code 229.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+// The box keeps its height per account.
+vaultStore.unlock({} as ClientContext, {} as UnlockedVault);
 
 let cleanup = () => {};
 afterEach(() => cleanup());
