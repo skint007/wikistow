@@ -82,8 +82,10 @@ test('the packed app embeds a text with the model it carries', async () => {
 
 /**
  * How long the Mac app's first launch on a runner may take to show Sign in.
- * Sign in is the first thing the app shows, so there is nothing earlier to
- * wait for; only the time it may take is in question. On CI's Intel Macs
+ * Everything the page shows, the titlebar a moment before Sign in included,
+ * comes after its scripts have loaded and run, which is where the time
+ * goes, so no signal comes sooner; only how long it may take is in
+ * question. On CI's Intel Macs
  * (macos-15-intel: 4 CPUs, at a load of 13 to 23 from the system's own
  * daemons, Spotlight indexing the unzipped app among them), a fresh app on
  * a fresh profile took 3 to 18 s from launch to Sign in, and up to 8 s
@@ -103,6 +105,8 @@ async function startMac(args: string[]): Promise<{ app: ElectronApplication; pag
   test.setTimeout(MAC_START_MS * 2);
   const started = Date.now();
   const timing: { name: string; windowMs?: number; signInMs?: number } = { name: 'mac-start' };
+  const note = () =>
+    test.info().annotations.push({ type: 'timing', description: JSON.stringify(timing) });
   const app = await _electron.launch({
     executablePath: `${MAC_APP}/Contents/MacOS/WikiStow`,
     args,
@@ -114,12 +118,12 @@ async function startMac(args: string[]): Promise<{ app: ElectronApplication; pag
       timeout: MAC_START_MS,
     });
     timing.signInMs = Date.now() - started;
+    note();
     return { app, page };
   } catch (error) {
+    note();
     await app.close();
     throw error;
-  } finally {
-    test.info().annotations.push({ type: 'timing', description: JSON.stringify(timing) });
   }
 }
 
