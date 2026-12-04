@@ -5,6 +5,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { pollActing } from './acting.ts';
 import { queueQuery } from '../src/data/offline-changes.ts';
 import { treeQuery } from '../src/data/queries.ts';
 import { DeletePageDialog } from '../src/page/delete-dialog.tsx';
@@ -87,6 +88,7 @@ async function tryToClose(dialog: HTMLDialogElement) {
   await act(() => userEvent.keyboard('{Escape}'));
   await act(() => userEvent.keyboard('{Escape}'));
   await act(() => userEvent.click(dialog, { position: { x: 1, y: 1 } }));
+  // A wait, as a close that must not come has no signal.
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 }
 
@@ -151,8 +153,7 @@ it('says when someone renamed the folder meanwhile, and reloads it', async () =>
   await act(() => userEvent.fill(name, 'Dinners'));
   await act(() => userEvent.keyboard('{Enter}'));
   await act(async () => fake.settle?.(new ApiError(409, 'stale-head', 'Moved on')));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-  expect(dialog.querySelector('[role=alert]')?.textContent).toBe(
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
     'Someone changed this folder meanwhile, so nothing changed. Save again to rename it.',
   );
 });

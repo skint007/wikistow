@@ -21,6 +21,8 @@ async function body(paragraphs: string[], selected: number) {
   range.selectNodeContents(root.children[selected]!);
   getSelection()?.removeAllRanges();
   getSelection()?.addRange(range);
+  // A wait, not a signal: the selection's events come a task or so later,
+  // and a selection that is to stay put has nothing to wait for.
   await settle(50);
   return root;
 }
@@ -36,6 +38,7 @@ async function drawn(root: Element, paragraphs: string[]) {
       if (paragraph.textContent !== text) paragraph.firstChild!.nodeValue = text;
     } else root.insertAdjacentHTML('beforeend', `<p>${text}</p>`);
   });
+  // As in `body`: what is kept in place gives no signal that it was.
   await settle(50);
 }
 
@@ -89,6 +92,8 @@ describe('the reader’s selection', () => {
 });
 
 describe('the place being read', () => {
+  // A frame drawn, then a short wait for the scroll kept after it, which
+  // gives no signal of its own.
   const frame = () =>
     new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20)));
   const paragraphs = (from: number, count: number) =>

@@ -86,6 +86,9 @@ async function open({
     ),
   );
   unmounts.push(() => act(() => root.unmount()));
+  // A short wait, not a signal: the hook loads in a loop of its own, outside
+  // React Query, and React Query tells of a load a task later, so "nothing
+  // more loads" has nothing to wait for. Positive checks would pass at once.
   await settle(20, { act: true });
   return {
     loads: () => load.mock.calls.length,
@@ -104,6 +107,7 @@ async function open({
     change: async (entry: Entry | null, on = entry) => {
       if (on) now = on;
       await act(async () => setTree(entry));
+      // As above: what loads, if anything, has no signal of its own.
       await settle(20, { act: true });
     },
     settle: () => settle(20, { act: true }),
@@ -176,14 +180,24 @@ describe('the open page', () => {
 
   it('tries a failed load again after a pause, until it loads', async () => {
     const page = await open({ info: V1, listed: V1 });
-    page.fail(new Error('The server failed'));
-    await page.change(V2);
-    expect(page.loads()).toBe(2);
-    page.fail(null);
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 5300)));
-    expect(page.loads()).toBe(3);
-    expect(page.shown()).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
-  }, 10_000);
+    // Its pause on a faked clock, which still moves as time passes for the rest.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      page.fail(new Error('The server failed'));
+      await page.change(V2);
+      expect(page.loads()).toBe(2);
+      page.fail(null);
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(page.loads()).toBe(2);
+      // Loaded again by 5.3 s, checked then without polling: a poll would let
+      // the faked clock run on.
+      await act(() => vi.advanceTimersByTimeAsync(1_300));
+      expect(page.loads()).toBe(3);
+      await expect.poll(page.shown).toEqual({ permissionVersion: 1, heads: V2, role: 'editor' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('while read, shows a failed load only where the page is gone', async () => {
     const page = await open({ info: V1, listed: V1 });

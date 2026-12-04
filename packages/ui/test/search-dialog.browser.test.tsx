@@ -196,6 +196,7 @@ it('leaves the Enter that ends composing text to the text, and opens the hit on 
         }),
       );
     });
+    // A wait, as a navigation that must not come has no signal.
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(router.state.location.pathname).toBe('/s/home/p/bean-soup');
   }
@@ -486,6 +487,7 @@ it('embeds the query once typing pauses, and says how far the vectors have got',
   await type('warm');
   await type('warming');
   await expect.poll(meaningTitles).toEqual(['Bean soup', 'Soup notes', 'Pea soup']);
+  // Past another typing pause, as no second embedding must follow: no signal for that.
   await new Promise((wait) => setTimeout(wait, MEANING_PAUSE_MS * 2));
   expect(asked).toEqual(['warming']);
   // Shown, but not announced: it changes with each page indexed.
@@ -500,6 +502,7 @@ it('leaves the command palette and word search alone', async () => {
   await mount('>');
   const box = () => document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
   await act(() => userEvent.fill(box(), '>warming'));
+  // Past the typing pause, as no search by meaning must start: no signal for that.
   await new Promise((wait) => setTimeout(wait, MEANING_PAUSE_MS * 2));
   expect(group()).toBeNull();
   expect(statusLine()).not.toContain('By meaning');
