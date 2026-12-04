@@ -269,8 +269,24 @@ export function desktopPlugins(data: string) {
 
     /** Whether a save or removal is still running, which quitting waits for. */
     busy: () => running.size > 0,
-    /** Once the saves and removals running now are done, failed or not. */
-    settled: () => Promise.allSettled([...running]).then(() => {}),
+    /**
+     * Once the saves and removals running now are done, failed or not, or
+     * after `withinMs`, whichever comes first. Quitting caps its wait, so a
+     * deletion that stalls (a network drive that stops answering) can't hold
+     * the app open; a removal is saved before its files go, so what's left is
+     * only files no launch runs, which installing again replaces.
+     */
+    settled: (withinMs = Infinity) => {
+      const all = Promise.allSettled([...running]).then(() => {});
+      if (withinMs === Infinity) return all;
+      return new Promise<void>((resolve) => {
+        const cap = setTimeout(resolve, withinMs);
+        void all.then(() => {
+          clearTimeout(cap);
+          resolve();
+        });
+      });
+    },
 
     /** An installed plugin's files, read from its copy, to share to the library. */
     async uploadFiles(id: unknown) {

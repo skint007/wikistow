@@ -67,6 +67,8 @@ import { desktopWorkshop, WorkshopError } from './workshop/workshop.ts';
 const SIGN_IN_MS = 10 * 60_000;
 /** How long quitting waits for the server to end a session nothing kept. */
 const QUIT_SIGN_OUT_MS = 3_000;
+/** How long quitting waits for a plugin save or removal still running. */
+const QUIT_PLUGINS_MS = 5_000;
 /** How long one request downloading a library plugin may take. */
 const LIBRARY_REQUEST_MS = 60_000;
 
@@ -816,7 +818,8 @@ app.on('will-quit', () => clipping.stopNow());
 // still works; closing the last window quits again.
 // A forget written as the app quits (lock, then close) must land first, or
 // the next launch would unlock with the key the person asked to forget. So
-// must the server chosen, and a plugin change or removal half done.
+// must the server chosen, and a plugin change or removal half done, for a
+// few seconds at most (`QUIT_PLUGINS_MS`).
 // Without a trusted store nothing keeps the session, so no later launch can
 // use it: it ends on the server, as signing out does. That is best effort,
 // so a server that doesn't answer never holds the app open. A second quit
@@ -839,7 +842,9 @@ app.on('before-quit', (event) => {
   }
   if (unwritten === 0 && !signingOut && !plugins.busy()) return;
   event.preventDefault();
-  void Promise.all([writing, configWriting, signingOut, plugins.settled()]).then(() => app.quit());
+  void Promise.all([writing, configWriting, signingOut, plugins.settled(QUIT_PLUGINS_MS)]).then(
+    () => app.quit(),
+  );
 });
 
 /**

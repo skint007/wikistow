@@ -90,4 +90,25 @@ describe('desktopPlugins', () => {
     await settling;
     expect(plugins.busy()).toBe(false);
   });
+
+  it('stops quitting waiting for a removal that stalls', async () => {
+    const { data, plugins, id } = await withPlugin();
+    held.folder = join(data, 'plugins', id);
+    // A network drive that stops answering never finishes the deletion.
+    held.answer = new Promise<void>(() => {});
+    void plugins.remove(id);
+    await vi.waitFor(async () => expect(await nextLaunch(data)).toEqual([]));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let settled = false;
+      const settling = plugins.settled(5_000).then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await settling;
+      expect(plugins.busy()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
