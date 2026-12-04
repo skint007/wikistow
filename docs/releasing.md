@@ -25,7 +25,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `burn-in` | On a PR, each new or changed web e2e spec 5 times with no retries, in parts of up to five specs ([testing](testing.md#burn-in)); skipped when none changed |
 | `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
 | `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each |
-| `CI passed` | Gate job requiring every job above. Require this single status check on `main` |
+| `CI passed` | Gate job requiring every job above, and `changed-specs`, which finds burn-in's specs. `burn-in` may be skipped only when `changed-specs` found none. Require this single status check on `main` |
 | `flaky` | Lists tests that passed only on retry in the run's summary ([testing](testing.md#flaky-tests)). Not part of `CI passed` |
 | `flaky-issues` | On a push to `main` only, files or updates an issue for each flaky test, one run at a time. Not part of `CI passed` |
 

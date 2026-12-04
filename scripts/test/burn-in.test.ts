@@ -44,9 +44,9 @@ describe('parts', () => {
     expect(parts([spec('pages'), spec('live-editing'), spec('drawer')])).toEqual([
       {
         part: 'chromium-1',
-        args: '--project chromium /e2e\\/drawer\\.spec\\.ts$/ /e2e\\/pages\\.spec\\.ts$/',
+        args: '/e2e\\/drawer\\.spec\\.ts$/ /e2e\\/pages\\.spec\\.ts$/ --project chromium',
       },
-      { part: 'live-1', args: '--project live /e2e\\/live-editing\\.spec\\.ts$/' },
+      { part: 'live-1', args: '/e2e\\/live-editing\\.spec\\.ts$/ --project live' },
     ]);
   });
 
@@ -68,7 +68,7 @@ describe('parts', () => {
       expect(names.length).toBeGreaterThan(0);
       expect(names.length).toBeLessThanOrEqual(SPECS_PER_PART);
       const live = part.part.startsWith('live-');
-      expect(part.args.startsWith(live ? '--project live ' : '--project chromium ')).toBe(true);
+      expect(part.args.endsWith(live ? ' --project live' : ' --project chromium')).toBe(true);
       for (const name of names) expect(name.startsWith('live-')).toBe(live);
     }
     expect(found.flatMap((part) => named(part.args)).sort()).toEqual(all.sort());

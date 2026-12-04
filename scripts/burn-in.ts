@@ -48,7 +48,8 @@ export function parts(specs: readonly string[], perPart = SPECS_PER_PART): Part[
       const share = mine.filter((_spec, index) => index % count === at);
       return {
         part: `${project}-${at + 1}`,
-        args: ['--project', project, ...share.map(filter)].join(' '),
+        // Filters first: `--project` takes every value up to the next option.
+        args: [...share.map(filter), '--project', project].join(' '),
       };
     });
   });
