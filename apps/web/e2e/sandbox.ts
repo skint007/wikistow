@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { expect, serverSnapshot } from './fixtures';
+import { expect, probesOnServer } from './fixtures';
 
 // The sandboxed frame that holds plugin scripts' workers (ADR 0002), driven
 // from the app's page as `packages/ui/src/plugins/script-frame.ts` drives
@@ -127,7 +127,7 @@ addEventListener('message', async ({ data: { app, outside } }) => {
         }),
     ),
     caches: await attempt(async () => (await caches.keys()).join()),
-    session: await attempt(async () => (await fetch(app + '/api/auth/get-session', { credentials: 'include', mode: 'no-cors' })).type),
+    session: await attempt(async () => (await fetch(app + '/api/auth/get-session?sandbox-probe', { credentials: 'include', mode: 'no-cors' })).type),
     app: await requests(app),
     outside: await requests(outside),
   });
@@ -203,18 +203,13 @@ export const frameRefusedAll = {
 };
 
 /**
- * Requests the server logged at the routes the probe's paths match. A
- * refusal alone doesn't show a request never got out: a response the
- * browser blocks still means the request arrived. So this mustn't grow.
+ * Requests the server had at the probe's paths, which all say
+ * `sandbox-probe`: not the routes they match, which other tests running
+ * beside it reach too. A refusal alone doesn't show a request never got
+ * out: a response the browser blocks still means the request arrived. So
+ * this mustn't grow.
  */
-export const probedRequests = async () =>
-  (await serverSnapshot()).logs.filter(
-    (entry) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      'route' in entry &&
-      (entry.route === '/*' || entry.route === '/api/auth/*'),
-  ).length;
+export const probedRequests = async () => (await probesOnServer()).length;
 
 /**
  * A script in a loop in `page`'s host frame: the page keeps answering, the

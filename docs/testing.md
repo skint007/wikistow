@@ -27,9 +27,9 @@ End-to-end tests are the slowest and the flakiest level. At Google, 14% of large
 
 ## Isolation
 
-- **Tests make their own people**, each with an email and a name no other run uses: `memberWithVault` in `apps/web/e2e/vault.ts` makes one, signed in and unlocked, from Node with the client library, and tags the name you give it (`uniqueName` in `apps/web/e2e/fixtures.ts`). Find the person by the `name` it returns, never by the name you passed. One server serves a whole CI shard, every `--repeat-each` repeat and every retry, and shards shift when files change; a retry that signs up a name its first try took fails at sign-up.
+- **Tests make their own people**, each with an email and a name no other run uses: `memberWithVault` in `apps/web/e2e/vault.ts` makes one, signed in and unlocked, from Node with the client library, and tags the name you give it (`uniqueName` in `apps/web/e2e/fixtures.ts`). Find the person by the `name` it returns, never by the name you passed. One server serves a whole CI shard, two spec files at a time (the live project one), every `--repeat-each` repeat and every retry, and shards shift when files change; a retry that signs up a name its first try took fails at sign-up. The installation's first administrator, the `admin` fixture, is made once per run in global setup (`apps/web/e2e/global-setup.ts`).
 - **Only the sign-up journey goes through the setup screens**: the first test in `pages.spec.ts` (invitation, sign-up, vault setup, recovery key, then a new tab's unlock) and `leak.spec.ts`, whose browser-storage check covers what setup keeps. Both use `memberThroughSetup`.
-- **No test asserts an exact server-wide list**, such as every account or every shared plugin. Other specs in the shard add to it. Assert that yours is there.
+- **No test asserts an exact server-wide list or count**, such as every account, every shared plugin or the requests in the server's log. Other specs in the shard add to it, at the same time as the test runs. Assert that yours is there, or mark what you count, as the plugin sandbox's probe marks its requests (`probedRequests` in `apps/web/e2e/sandbox.ts`).
 
 A test must pass run twice on one server: [burn-in](#burn-in) does exactly that.
 
@@ -72,14 +72,14 @@ Waiting on the wrong thing is the commonest cause: 45% of flaky tests in open-so
 
 ## Burn-in
 
-- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0`, on one server, in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job is skipped.
+- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0 --workers=1`, on one server and one worker (a spec's repeats share folders, such as its plugin's build), in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job is skipped.
 - **Burn-in scales with the specs a PR changes.** The changed specs are split into parts of at most five, each part a runner of its own with its own database and server, as the `e2e` shards are, and each holding one project's specs (`scripts/burn-in.ts`). A PR that changes every spec runs about ten parts side by side, each well within the job's 60-minute limit.
 
 Run it yourself before you push (build first):
 
 ```sh
 cd apps/web
-E2E_PORT=<port> ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 e2e/<name>.spec.ts
+E2E_PORT=<port> ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 --workers=1 e2e/<name>.spec.ts
 ```
 
 Most flaky tests are flaky from the day they're written: 78% in one study ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf)). Running a new test many times catches them before they join the suite; Shopify's mobile team gates new e2e tests the same way ([Shopify, 2026](https://shopify.engineering/mobile-e2e-testing)).

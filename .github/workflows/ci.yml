@@ -295,8 +295,8 @@ jobs:
           grep -q 'Refusing to run' wikistow.mjs && ! grep -q WIKISTOW_TEST wikistow.mjs
 
   # The browser tests: the built app on the real server, in Chromium. They
-  # run one at a time, as they share one server, so they're split across
-  # runners, each with its own database and server: the live tests on their
+  # share one server, two spec files at a time (one for live), so they're
+  # split across runners, each with its own database and server: the live tests on their
   # own, the only part that needs the HTTPS live server (#514), and the rest
   # in three shards of whole files (#689).
   e2e:
@@ -378,7 +378,8 @@ jobs:
           fi
 
   # Burn-in (docs/testing.md#burn-in): each changed spec five times over, with
-  # no retries, on one server, so a test flaky from birth fails here before
+  # no retries, on one server and one worker, as a spec's repeats share
+  # folders such as its plugin's build, so a test flaky from birth fails here before
   # it joins the suite, and one that can't run twice on a server shows it.
   # Each part is a runner of its own, with its own database and server, as
   # the e2e shards are, so a pull request changing every spec still ends
@@ -414,7 +415,7 @@ jobs:
           CI: 'true'
         run: |
           set -f
-          ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 $BURN_IN_ARGS
+          ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 --workers=1 $BURN_IN_ARGS
 
   # The desktop app on the same built pages, under a virtual display, with
   # GNOME Keyring as its secret store. The browser half of each sign-in runs
