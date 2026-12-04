@@ -1,15 +1,14 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, lt, sql } from 'drizzle-orm';
+import { timingSafeEqual } from 'node:crypto';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
-import { desktopHandoffs, sessions, users } from '../db/schema/index.ts';
+import { sessions, users } from '../db/schema/index.ts';
+import { hashToken, mintLink, takeLink } from './link-tokens.ts';
 
 /**
  * How long an approved desktop sign-in waits for its app. The browser hands
  * the code straight to the app, so this only needs to cover a slow click.
  */
-const HANDOFF = sql`interval '2 minutes'`;
-
-const sha256 = (text: string) => createHash('sha256').update(text).digest('base64url');
+const HANDOFF = { minutes: 2 };
 
 /**
  * A signed-in person approved a desktop sign-in in their browser session
@@ -22,16 +21,12 @@ export async function approveDesktopHandoff(
   by: { userId: string; sessionId: string },
   challenge: string,
 ): Promise<string> {
-  await db.delete(desktopHandoffs).where(lt(desktopHandoffs.expiresAt, sql`now()`));
-  const code = randomBytes(32).toString('base64url');
-  await db.insert(desktopHandoffs).values({
-    codeHash: sha256(code),
-    challenge,
-    userId: by.userId,
-    sessionId: by.sessionId,
-    expiresAt: sql`now() + ${HANDOFF}`,
-  });
-  return code;
+  return mintLink(
+    db,
+    'desktop-handoff',
+    { challenge, userId: by.userId, sessionId: by.sessionId },
+    HANDOFF,
+  );
 }
 
 /** A redeemed desktop sign-in: who approved it, from which session, and when. */
@@ -47,19 +42,10 @@ export async function redeemDesktopHandoff(
   code: string,
   verifier: string,
 ): Promise<Approval | null> {
-  const [handoff] = await db
-    .delete(desktopHandoffs)
-    .where(eq(desktopHandoffs.codeHash, sha256(code)))
-    .returning({
-      challenge: desktopHandoffs.challenge,
-      userId: desktopHandoffs.userId,
-      sessionId: desktopHandoffs.sessionId,
-      approvedAt: desktopHandoffs.approvedAt,
-      live: sql<boolean>`${desktopHandoffs.expiresAt} > now()`,
-    });
-  if (!handoff?.live) return null;
+  const handoff = await takeLink(db, 'desktop-handoff', code);
+  if (!handoff) return null;
   const expected = Buffer.from(handoff.challenge);
-  const given = Buffer.from(sha256(verifier));
+  const given = Buffer.from(hashToken(verifier, 'base64url'));
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   return {
     userId: handoff.userId,

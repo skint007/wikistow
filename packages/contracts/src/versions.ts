@@ -1,7 +1,8 @@
 // Which release an update offers: the newest stable release, or on the beta
 // channel the newest release of any kind, betas included
 // (docs/releasing.md#beta-and-stable). The desktop app's update notice (#12)
-// and the CLI's own updates (#833) share it. No Electron or Node.js APIs, so
+// and the CLI's own updates (#833) share it, and the plugin library and
+// catalog list versions by it (#871). No Electron or Node.js APIs, so
 // it is tested on its own.
 
 /** A version's parts, or null if it isn't one. Build metadata (`+<commit>`) is ignored. */
@@ -37,6 +38,19 @@ export function compare(a: string, b: string): number {
     return p < q ? -1 : 1;
   }
   return 0;
+}
+
+/**
+ * Newest first, as sort() wants it, for lists that may hold text that isn't a
+ * version: versions by `compare`, reversed, so a release comes before its
+ * prereleases (`1.1.0`, `1.1.0-beta.1`, `1.0.0`); then anything else, as
+ * text, also reversed. The plugin library and the catalog list versions this way.
+ */
+export function newestFirst(a: string, b: string): number {
+  const [x, y] = [parse(a) !== null, parse(b) !== null];
+  if (x && y) return compare(b, a);
+  if (x !== y) return x ? -1 : 1;
+  return a < b ? 1 : a > b ? -1 : 0;
 }
 
 export const isPrerelease = (version: string) => (parse(version)?.pre.length ?? 0) > 0;

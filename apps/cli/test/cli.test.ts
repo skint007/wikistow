@@ -23,6 +23,9 @@ describe('the command line', () => {
     [['folder', 'create', '--name', 'Notes']],
     [['folder', 'create', '--space', PAGE, '--name', '   ']],
     [['folder', 'create', '--space', PAGE, '--name', 'x'.repeat(201)]],
+    [['agent', 'enroll', '--server', 'not a url']],
+    [['agent', 'enroll', '--server', 'http://wiki.example']],
+    [['agent', 'enroll', '--server', 'https://user:pass@wiki.example']],
   ])('refuses %j as a usage error, before touching anything', async (argv) => {
     const result = await runIn([...argv, '--json']);
     expect(result.status).toBe(EXIT.usage);

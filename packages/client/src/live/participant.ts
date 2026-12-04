@@ -29,6 +29,7 @@ import * as Y from 'yjs';
 import { ApiError, outcomeUnknown } from '../api/client.ts';
 import { CryptoError } from '../errors.ts';
 import { isAgentId } from '../identity.ts';
+import { withDeadline } from '../json-lines.ts';
 import { changePending, requireNotBehind } from '../key-versions.ts';
 import { newId } from '../ids.ts';
 import { LINKS_NAMESPACE, withoutLinkTable } from '../link-table.ts';
@@ -2082,16 +2083,16 @@ export class LiveParticipant {
     if (this.#status.state.kind === 'left') return this.#status.saved;
     this.#leaving = true;
     // A fold, restore, file or rename in flight goes out first, with its change.
-    await withTimeout(Promise.allSettled([...this.#work]), 10_000).catch(() => {});
+    await withDeadline(Promise.allSettled([...this.#work]), 10_000).catch(() => {});
     let saved = this.#status.saved;
     if (this.#status.state.kind === 'live' && !this.#stopSending && this.#started) {
-      saved = await withTimeout(this.saveNow(), 8_000).catch(() => false);
+      saved = await withDeadline(this.saveNow(), 8_000).catch(() => false);
       // Once the server has placed and relayed what it sent, it says what's saved.
       for (let waited = 0; waited < 1_500 && this.#covers < this.#placed; waited += SEND_MS) {
         await sleep(SEND_MS, this.#abort.signal);
       }
       this.#trail();
-      await withTimeout(this.flush(), 2_000).catch(() => {});
+      await withDeadline(this.flush(), 2_000).catch(() => {});
     }
     this.#close({ kind: 'left' });
     return saved;
@@ -3997,14 +3998,15 @@ export class LiveParticipant {
       let from: RevisionId | null;
       try {
         // One that never answers lets the next be asked.
-        from = (await withTimeout(ports.published?.() ?? Promise.resolve(null), LOOKUP_MS)) ?? null;
+        from =
+          (await withDeadline(ports.published?.() ?? Promise.resolve(null), LOOKUP_MS)) ?? null;
       } catch {
         return;
       }
       if (!from || asked !== this.#publicationAsked || from === this.#publishedFrom) return;
       let published: Pick<SessionDraft, 'state' | 'with'> | null;
       try {
-        published = await withTimeout(this.#publishedAs(from), LOOKUP_MS);
+        published = await withDeadline(this.#publishedAs(from), LOOKUP_MS);
       } catch {
         // Asked again later: a passing failure never stands for the publication.
         return;
@@ -4055,7 +4057,7 @@ export class LiveParticipant {
   async #knowPublished(): Promise<void> {
     const until = Date.now() + PUBLICATION_WAIT_MS;
     for (let left = until - Date.now(); this.#publication && left > 0; left = until - Date.now()) {
-      await withTimeout(this.#publication, left).catch(() => {});
+      await withDeadline(this.#publication, left).catch(() => {});
     }
   }
 
@@ -4449,7 +4451,7 @@ export class LiveParticipant {
       // Sent as sends are spaced; a request already on its way is waited for first.
       this.#schedule();
       const step = this.#sending ?? sleep(Math.min(SEND_MS, left), this.#abort.signal);
-      await withTimeout(
+      await withDeadline(
         step.catch(() => {}),
         left,
       ).catch(() => {});
@@ -4784,14 +4786,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     const timer = setTimeout(done, ms);
     signal.addEventListener('abort', done);
   });
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), ms);
-  });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 // A note's parts, from its entry's JSON text, those of a form this app reads; null when none.

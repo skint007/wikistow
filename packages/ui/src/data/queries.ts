@@ -66,6 +66,18 @@ export async function fetchLatest<T, K extends QueryKey>(
 }
 
 /**
+ * Invalidate the queries under `queryKey`, each starting a load of its own.
+ * An invalidation alone cancels a running load only when the query has data
+ * to show meanwhile; a first load it joins, and keeps that load's answer,
+ * worked out before what the caller just changed (#854).
+ */
+export async function invalidateAfresh(queryClient: QueryClient, queryKey: QueryKey) {
+  // Back to what it was before that load, so the invalidation starts another.
+  await queryClient.cancelQueries({ queryKey });
+  await queryClient.invalidateQueries({ queryKey });
+}
+
+/**
  * `online`'s answer, or when the server doesn't answer, `kept`'s, read from
  * what this device keeps (ADR 0009, decision 4). Offline, the server isn't
  * tried, and with nothing kept, `kept` throws `NotKept`; when it was tried
@@ -641,7 +653,6 @@ export async function refreshAccess(queryClient: QueryClient, ctx: ClientContext
       'tree',
       'public-links',
       'people',
-      'pending-owner-work',
       'agents',
       'agent-groups',
       // Seals new key versions to this person's agents, as at unlock.
@@ -650,6 +661,10 @@ export async function refreshAccess(queryClient: QueryClient, ctx: ClientContext
       // the spaces whose co-owners haven't added them again yet.
       'rotation-finishing',
       'owned-spaces',
-    ].map((kind) => queryClient.invalidateQueries({ queryKey: [PLAIN, kind] })),
+    ]
+      .map((kind) => queryClient.invalidateQueries({ queryKey: [PLAIN, kind] }))
+      // Worked out once per unlock: a first one still running may have read
+      // what changed, as when a decline lands while it follows an owner.
+      .concat(invalidateAfresh(queryClient, [PLAIN, 'pending-owner-work'])),
   );
 }
