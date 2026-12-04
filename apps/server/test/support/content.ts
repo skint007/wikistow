@@ -1,5 +1,14 @@
 // People with vaults and open sessions, for tests of encrypted content.
-import { AccountId, createApiClient, inlineVaultCrypto, openSession } from '@wikistow/client';
+import {
+  AccountId,
+  createApiClient,
+  inlineVaultCrypto,
+  openSession,
+  pageOperations,
+  type ClientContext,
+  type PageId,
+  type SpaceId,
+} from '@wikistow/client';
 import { FAST_KDF, setUpVault } from '@wikistow/client/testing';
 import { signedInPerson } from './accounts.ts';
 import type { TestApp } from './harness.ts';
@@ -30,3 +39,23 @@ export const rejection = (promise: Promise<unknown>) =>
     () => 'no error',
     (error: { code?: string }) => error.code,
   );
+
+/**
+ * The page's draft head as `ctx` opens it afresh, with where it is: its
+ * revision, payload and region, and all that opening it gave. Throws if there is none, or if it is in a
+ * newer format than this client reads.
+ */
+export async function draftOf(ctx: ClientContext, page: { spaceId: SpaceId; pageId: PageId }) {
+  const { heads } = await pageOperations.loadPage(ctx, page.pageId);
+  if (!heads.draftHead) throw new Error('no draft');
+  const opened = await pageOperations.openRevisionOf(ctx, page, 'draft', heads.draftHead, {
+    fresh: true,
+  });
+  if (opened.opened.kind !== 'current') throw new Error('newer format');
+  return {
+    revisionId: heads.draftHead,
+    payload: opened.opened.payload,
+    region: opened.region,
+    opened,
+  };
+}

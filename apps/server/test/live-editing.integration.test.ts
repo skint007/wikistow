@@ -16,9 +16,10 @@ import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges, schema } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
-import { personWithVault } from './support/content.ts';
+import { draftOf } from './support/content.ts';
+import { sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { type Person } from './support/sharing.ts';
 
 let t: TestApp;
 let listening: Awaited<ReturnType<typeof listenForTreeChanges>>;
@@ -37,36 +38,9 @@ afterAll(async () => {
 
 type Page = { spaceId: SpaceId; pageId: PageId };
 
-async function sharedPage() {
-  const [owner, editor] = await Promise.all([personWithVault(t), personWithVault(t)]);
-  const lib = await library(owner);
-  const shareId = await shareFolder(owner.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(owner, editor, 'editor')],
-  });
-  return { owner, editor, lib, shareId, page: lib.page };
-}
-
-/** The page's draft head, opened by `person`, and where it is. */
-async function draftOf(person: Person, page: Page) {
-  const { heads } = await pages.loadPage(person.ctx, page.pageId);
-  if (!heads.draftHead) throw new Error('no draft');
-  const opened = await pages.openRevisionOf(person.ctx, page, 'draft', heads.draftHead, {
-    fresh: true,
-  });
-  if (opened.opened.kind !== 'current') throw new Error('newer format');
-  return {
-    revisionId: heads.draftHead,
-    payload: opened.opened.payload,
-    region: opened.region,
-    opened,
-  };
-}
-
 /** `person`'s app joining the page's session, as its draft view does. */
 async function join(person: Person, page: Page, { visible = true } = {}) {
-  const draft = await draftOf(person, page);
+  const draft = await draftOf(person.ctx, page);
   const ports = participantPorts(person.ctx, page, () => draft.region, {
     live: { fetch: person.browser.fetch },
     visible: () => visible,
@@ -101,8 +75,8 @@ async function draftsSince(person: Person, page: Page, since: RevisionId) {
 
 describe('editing a page live', () => {
   it('shows both people’s typing to both, with one draft history and no conflict', async () => {
-    const { owner, editor, page } = await sharedPage();
-    const before = (await draftOf(owner, page)).revisionId;
+    const { owner, editor, page } = await sharedPage(t);
+    const before = (await draftOf(owner.ctx, page)).revisionId;
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     expect(body(theirs)).toBe('draft words');
@@ -119,7 +93,7 @@ describe('editing a page live', () => {
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
     await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
 
-    const head = await draftOf(editor, page);
+    const head = await draftOf(editor.ctx, page);
     expect(head.payload.markdown).toBe(body(mine));
     const state = sessionState(head.payload, head.revisionId, mine.sessionId);
     expect(state).not.toBeNull();
@@ -146,7 +120,7 @@ describe('editing a page live', () => {
   });
 
   it('hands saving over when the saver leaves', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     type(mine, ' one');
@@ -156,24 +130,24 @@ describe('editing a page live', () => {
     await expect.poll(() => theirs.status().saver, { timeout: 40_000 }).toBe('me');
     type(theirs, ' two');
     await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
-    const head = await draftOf(editor, page);
+    const head = await draftOf(editor.ctx, page);
     expect(head.payload.markdown).toBe('draft words one two');
     expect(head.opened.record.authorId).toBe(editor.vault.identity.public.id);
   });
 
   it('a hidden tab leaves saving to a visible one', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const hidden = await join(owner, page, { visible: false });
     const shown = await join(editor, page);
     type(hidden, ' typed while hidden');
     await expect.poll(() => shown.status().saver, { timeout: 30_000 }).toBe('me');
     await expect.poll(() => hidden.status().saved, { timeout: 30_000 }).toBe(true);
-    const head = await draftOf(owner, page);
+    const head = await draftOf(owner.ctx, page);
     expect(head.opened.record.authorId).toBe(editor.vault.identity.public.id);
   });
 
   it('a newcomer catches up on what was typed before it came', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     type(mine, ' early');
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
@@ -187,7 +161,7 @@ describe('editing a page live', () => {
   });
 
   it('puts a change saved by its writer around what others typed meanwhile', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     await expect.poll(() => mine.status().people.length).toBe(1);
@@ -203,7 +177,7 @@ describe('editing a page live', () => {
   });
 
   it('tells the server everything is saved once it is, a file’s own join included', async () => {
-    const { owner, page } = await sharedPage();
+    const { owner, page } = await sharedPage(t);
     const mine = await join(owner, page);
     type(mine, ' saved');
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
@@ -234,7 +208,7 @@ describe('editing a page live', () => {
   });
 
   it('stops, rather than hangs, when a member places a value the page can’t hold', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     await expect.poll(() => mine.status().people.length).toBe(1);
@@ -247,7 +221,7 @@ describe('editing a page live', () => {
   });
 
   it('saves both apps’ typing when both save at once, as when both lock', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     await expect.poll(() => mine.status().people.length).toBe(1);
@@ -255,13 +229,13 @@ describe('editing a page live', () => {
     type(theirs, ' theirs');
     // One of the two saves meets the other's as `stale-head`, and goes on from it.
     expect(await Promise.all([mine.saveNow(), theirs.saveNow()])).toEqual([true, true]);
-    const head = await draftOf(owner, page);
+    const head = await draftOf(owner.ctx, page);
     expect(head.payload.markdown).toContain('mine');
     expect(head.payload.markdown).toContain('theirs');
   });
 
   it('ends the session for everyone when a member is removed', async () => {
-    const { owner, editor, lib, shareId, page } = await sharedPage();
+    const { owner, editor, lib, shareId, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     type(theirs, ' last words');

@@ -25,12 +25,10 @@ import {
 import { FAST_KDF } from '@wikistow/client/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { enrolledAgent } from './support/agents.ts';
-import { personWithVault, rejection } from './support/content.ts';
+import { draftOf, personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { find, library, shareFolder, tampering, type Person } from './support/sharing.ts';
 import { ownerRoutes, sharingRoutes } from '@wikistow/contracts';
-
-type PageRef = pages.PageRef;
 
 let t: TestApp;
 beforeAll(async () => {
@@ -64,12 +62,6 @@ async function rotate(person: Person, keep: readonly string[] = []) {
     next: prepared.vault.identity.public,
   };
 }
-
-const draftOf = async (ctx: ClientContext, page: PageRef) => {
-  const { heads } = await pages.loadPage(ctx, page.pageId);
-  if (!heads.draftHead) throw new Error('expected a draft');
-  return (await pages.openRevisionOf(ctx, page, 'draft', heads.draftHead, { fresh: true })).opened;
-};
 
 const shareOf = async (ctx: ClientContext, spaceId: Parameters<typeof sharing.listShares>[1]) => {
   const [share] = await sharing.listShares(ctx, spaceId);

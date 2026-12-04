@@ -2,7 +2,7 @@ import { createInvitation, hashInvitationToken, inspectInvitation, schema } from
 import { createEmailVerificationToken } from 'better-auth/api';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vite-plus/test';
-import { PASSWORD, signedInPerson, testIssuer } from './support/accounts.ts';
+import { PASSWORD, signedInPerson, signIn, testIssuer } from './support/accounts.ts';
 import { Browser, createTestApp, lastMailTo, linkIn, type TestApp } from './support/harness.ts';
 
 let t: TestApp;
@@ -22,12 +22,6 @@ const register = (email: string, token?: string, extra: Record<string, unknown> 
   new Browser(t.app).request('/api/accounts', {
     method: 'POST',
     json: { email, token, ...extra },
-  });
-
-const signIn = (email: string, password: string) =>
-  new Browser(t.app).request('/api/auth/sign-in/email', {
-    method: 'POST',
-    json: { email, password },
   });
 
 const post = (path: string, json: unknown) =>
@@ -62,13 +56,13 @@ it.each(['open', 'generic'] as const)(
     // An old-style confirmation link verifies the address but turns nothing on.
     const verificationToken = await createEmailVerificationToken(t.config.authSecret, email);
     await new Browser(t.app).request(`/api/auth/verify-email?token=${verificationToken}`);
-    expect((await signIn(email, PASSWORD)).status).toBe(401);
+    expect((await signIn(new Browser(t.app), email, PASSWORD)).status).toBe(401);
 
     const ownerPassword = 'a password only the owner chose';
     expect((await finish(link, `  Owner  ${kind} `, ownerPassword)).status).toBe(200);
     expect(await userAt(email)).toMatchObject({ name: `Owner ${kind}`, emailVerified: true });
-    expect((await signIn(email, PASSWORD)).status).toBe(401);
-    expect((await signIn(email, ownerPassword)).status).toBe(200);
+    expect((await signIn(new Browser(t.app), email, PASSWORD)).status).toBe(401);
+    expect((await signIn(new Browser(t.app), email, ownerPassword)).status).toBe(200);
     // The link works once.
     const again = await finish(link, 'Someone', 'another password entirely');
     expect([
@@ -102,7 +96,7 @@ it('mails the setup link wherever an unfinished account would get a confirmation
   expect(sent()).toBe(before + 3);
   // Every one of the links works until one of them is used.
   expect((await finish(setupToken(email), 'Finally', 'the password I picked')).status).toBe(200);
-  expect((await signIn(email, 'the password I picked')).status).toBe(200);
+  expect((await signIn(new Browser(t.app), email, 'the password I picked')).status).toBe(200);
 });
 
 it('lets an email-bound invitation take over an account verified without a password', async () => {
@@ -124,9 +118,9 @@ it('lets an email-bound invitation take over an account verified without a passw
   expect(accepted.status).toBe(201);
   // Confirmed again from the invitation's own mail before anyone signs in.
   expect(await userAt(email)).toMatchObject({ name: 'Owner', role: 'admin', emailVerified: false });
-  expect((await signIn(email, ownerPassword)).status).toBe(403);
+  expect((await signIn(new Browser(t.app), email, ownerPassword)).status).toBe(403);
   await new Browser(t.app).request(linkIn(lastMailTo(t.mails, email)));
-  expect((await signIn(email, ownerPassword)).status).toBe(200);
+  expect((await signIn(new Browser(t.app), email, ownerPassword)).status).toBe(200);
 });
 
 it('refuses an email-bound invitation for an account that has a password', async () => {

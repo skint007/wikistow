@@ -18,9 +18,10 @@ import {
 import { liveRoutes, type PageId, type RevisionId, type SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
-import { personWithVault } from './support/content.ts';
+import { draftOf } from './support/content.ts';
+import { sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { invite, library, shareFolder, type Person } from './support/sharing.ts';
+import { type Person } from './support/sharing.ts';
 
 let t: TestApp;
 let listening: Awaited<ReturnType<typeof listenForTreeChanges>>;
@@ -39,27 +40,6 @@ afterAll(async () => {
 
 type Page = { spaceId: SpaceId; pageId: PageId };
 
-async function sharedPage() {
-  const [owner, editor] = await Promise.all([personWithVault(t), personWithVault(t)]);
-  const lib = await library(owner);
-  await shareFolder(owner.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(owner, editor, 'editor')],
-  });
-  return { owner, editor, page: lib.page };
-}
-
-async function draftOf(person: Person, page: Page) {
-  const { heads } = await pages.loadPage(person.ctx, page.pageId);
-  if (!heads.draftHead) throw new Error('no draft');
-  const opened = await pages.openRevisionOf(person.ctx, page, 'draft', heads.draftHead, {
-    fresh: true,
-  });
-  if (opened.opened.kind !== 'current') throw new Error('newer format');
-  return { revisionId: heads.draftHead, payload: opened.opened.payload, region: opened.region };
-}
-
 function portsOf(person: Person, page: Page, draft: Awaited<ReturnType<typeof draftOf>>) {
   return participantPorts(person.ctx, page, () => draft.region, {
     live: { fetch: person.browser.fetch },
@@ -71,7 +51,7 @@ async function join(
   page: Page,
   change: (ports: ParticipantPorts) => void = () => {},
 ) {
-  const draft = await draftOf(person, page);
+  const draft = await draftOf(person.ctx, page);
   const ports = portsOf(person, page, draft);
   change(ports);
   const joined = await joinLive(ports, draft);
@@ -91,7 +71,7 @@ const type = (participant: LiveParticipant, text: string) =>
 
 /** Who the draft head's `wikistow.live` says edited it. */
 async function withOf(person: Person, page: Page) {
-  const head = await draftOf(person, page);
+  const head = await draftOf(person.ctx, page);
   const live = head.payload.extensions[LIVE_NAMESPACE] as { with?: string[] } | undefined;
   return [...(live?.with ?? [])].sort();
 }
@@ -109,7 +89,7 @@ const liveOf = (person: Person, pageId: PageId) =>
 
 describe('who edited since the latest publication (#511)', () => {
   it('names only those who typed since, after another app published', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     // The editor's app saves; the owner publishes.
     const theirs = await join(editor, page);
     const mine = await join(owner, page);
@@ -124,12 +104,12 @@ describe('who edited since the latest publication (#511)', () => {
     await theirs.flush();
     await expect.poll(() => body(mine)).toContain('after publishing');
     await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
-    expect((await draftOf(owner, page)).payload.markdown).toContain('after publishing');
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toContain('after publishing');
     expect(await withOf(owner, page)).toEqual([editor.ctx.identity.public.id]);
   });
 
   it('names only those who typed since, after its own app published', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     // The owner's app saves and publishes.
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
@@ -145,7 +125,7 @@ describe('who edited since the latest publication (#511)', () => {
   });
 
   it('carries nobody from a draft published before the app joined', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     type(mine, ' before publishing');
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
@@ -157,14 +137,14 @@ describe('who edited since the latest publication (#511)', () => {
     const theirs = await join(editor, page);
     type(theirs, ' after publishing');
     await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
-    expect((await draftOf(owner, page)).payload.markdown).toContain('after publishing');
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toContain('after publishing');
     expect(await withOf(owner, page)).toEqual([editor.ctx.identity.public.id]);
   });
 });
 
 describe('a file’s change while another app saves (#492)', () => {
   it('saves again on the new head when another app saved first', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     // The editor's app saves.
     const theirs = await join(editor, page);
     let raced = false;
@@ -187,13 +167,13 @@ describe('a file’s change while another app saves (#492)', () => {
     const both = 'Typed meanwhile.\ndraft words ![photo](attachment:photo)';
     await expect.poll(() => body(theirs)).toBe(both);
     expect(body(mine)).toBe(both);
-    expect((await draftOf(owner, page)).payload.markdown).toBe(both);
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(both);
     expect(mine.status().state).toEqual({ kind: 'live' });
     expect(theirs.status().state).toEqual({ kind: 'live' });
   });
 
   it('never saves again over text another app changed meanwhile', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const theirs = await join(editor, page);
     let raced = false;
     const mine = await join(owner, page, (ports) => {
@@ -217,7 +197,7 @@ describe('a file’s change while another app saves (#492)', () => {
   });
 
   it('never makes again a change another app made meanwhile', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const theirs = await join(editor, page);
     let raced = false;
     const mine = await join(owner, page, (ports) => {
@@ -239,7 +219,7 @@ describe('a file’s change while another app saves (#492)', () => {
     expect(body(theirs)).toBe('draft wordss');
   });
   it('never makes again a change another app made meanwhile beside an edit of its own', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const theirs = await join(editor, page);
     let raced = false;
     const mine = await join(owner, page, (ports) => {
@@ -267,7 +247,7 @@ describe('a file’s change while another app saves (#492)', () => {
   });
 
   it('never makes again a line another app inserted at its place meanwhile', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const theirs = await join(editor, page);
     const line = '![photo](attachment:photo)\n';
     let armed = false;
@@ -298,12 +278,12 @@ describe('a file’s change while another app saves (#492)', () => {
 
 describe('a newer format (#504)', () => {
   it('of `wikistow.live` asks to update and leaves the session open', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const theirs = await join(editor, page);
     await expect.poll(() => mine.status().people.length).toBe(1);
     // A newer app saves the session's draft.
-    const head = await draftOf(owner, page);
+    const head = await draftOf(owner.ctx, page);
     await pages.saveDraft(owner.ctx, {
       page,
       basedOn: head.revisionId,
@@ -320,14 +300,14 @@ describe('a newer format (#504)', () => {
     }
     expect((await liveOf(owner, page.pageId)).open?.sessionId).toBe(mine.sessionId);
     // Joining again says to update, rather than joining it.
-    const draft = await draftOf(editor, page);
+    const draft = await draftOf(editor.ctx, page);
     expect(await joinLive(portsOf(editor, page, draft), draft)).toEqual({ kind: 'update-app' });
   });
 
   it('of a Saved notice asks to update and leaves the session open', async () => {
-    const { owner, editor, page } = await sharedPage();
+    const { owner, editor, page } = await sharedPage(t);
     // A newer app's session, started as any app starts one.
-    const draft = await draftOf(owner, page);
+    const draft = await draftOf(owner.ctx, page);
     const started = await startPageSession(owner.ctx, { page, ...draft });
     const theirs = await join(editor, page);
     const sessionId = started.opened.record.subjectId;

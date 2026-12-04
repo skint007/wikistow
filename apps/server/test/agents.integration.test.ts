@@ -43,7 +43,15 @@ import {
 } from './support/agents.ts';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { find, invite, library, lyingServer, shareFolder, type Person } from './support/sharing.ts';
+import {
+  find,
+  invite,
+  library,
+  lyingServer,
+  type Person,
+  shareFolder,
+  shareLibrary,
+} from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -51,17 +59,11 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-/** A library shared with `member` at `role`, and the folder share they hold. */
+/** A library Alice shares with Bob at `role`, and the folder share he holds. */
 async function sharedLibrary(role: 'reader' | 'editor' = 'editor', canPublish = false) {
   const alice = await personWithVault(t);
   const bob = await personWithVault(t);
-  const lib = await library(alice);
-  const shareId = await shareFolder(alice.ctx, {
-    spaceId: lib.spaceId,
-    rootId: lib.shared,
-    people: [await invite(alice, bob, role, canPublish)],
-  });
-  return { alice, bob, lib, shareId };
+  return { alice, bob, ...(await shareLibrary(alice, [[bob, role, canPublish]])) };
 }
 
 describe('enrolling an agent', () => {

@@ -19,12 +19,11 @@ import {
   type ClientContext,
 } from '@wikistow/client';
 
-type PageRef = pages.PageRef;
 import { FAST_KDF } from '@wikistow/client/testing';
 import { identityRoutes, type RouteDef } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { asAgent, enrolledAgent } from './support/agents.ts';
-import { personWithVault, rejection } from './support/content.ts';
+import { draftOf, personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { find, library, shareFolder, type Person } from './support/sharing.ts';
 
@@ -60,12 +59,6 @@ async function rotate(person: Person, keep: readonly string[] = []) {
     next: prepared.vault.identity.public,
   };
 }
-
-const draftOf = async (ctx: ClientContext, page: PageRef) => {
-  const { heads } = await pages.loadPage(ctx, page.pageId);
-  if (!heads.draftHead) throw new Error('expected a draft');
-  return (await pages.openRevisionOf(ctx, page, 'draft', heads.draftHead, { fresh: true })).opened;
-};
 
 /** `ctx` with the answers of `route` changed by `change`, as a lying server would. */
 function answering(ctx: ClientContext, route: RouteDef, change: (answer: unknown) => unknown) {

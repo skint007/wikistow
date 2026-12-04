@@ -11,7 +11,7 @@ import {
   scratchApps,
   type TestApp,
 } from './support/harness.ts';
-import { testIssuer } from './support/accounts.ts';
+import { PASSWORD, signIn, testIssuer } from './support/accounts.ts';
 
 let t: TestApp;
 const scratchApp = scratchApps();
@@ -20,7 +20,6 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-const PASSWORD = 'correct horse battery staple';
 let counter = 0;
 const uniqueEmail = () => `person${++counter}@example.test`;
 
@@ -39,9 +38,6 @@ const errorCode = async (res: Response) =>
   ((await res.json()) as { error: { code: string } }).error.code;
 /** Better Auth's own routes answer `{ code, message }`. */
 const authErrorCode = async (res: Response) => ((await res.json()) as { code: string }).code;
-
-const signIn = (browser: Browser, email: string, password = PASSWORD) =>
-  browser.request('/api/auth/sign-in/email', { method: 'POST', json: { email, password } });
 
 /** Follow the newest verification link sent to `email`. */
 async function verify(email: string) {

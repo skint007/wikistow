@@ -2,7 +2,7 @@ import { createInvitation, schema } from '@wikistow/server';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { Browser, createTestApp, lastMailTo, linkIn, type TestApp } from './support/harness.ts';
-import { signedInPerson, testIssuer } from './support/accounts.ts';
+import { PASSWORD, signedInPerson, signIn, testIssuer } from './support/accounts.ts';
 import { secretFromUri, totp } from './support/totp.ts';
 
 let t: TestApp;
@@ -11,14 +11,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-const PASSWORD = 'a long enough passphrase';
 let counter = 0;
-
-const signIn = (browser: Browser, email: string) =>
-  browser.request('/api/auth/sign-in/email', {
-    method: 'POST',
-    json: { email, password: PASSWORD },
-  });
 
 /** A verified, signed-in account with TOTP enabled. */
 async function accountWithTotp() {

@@ -11,7 +11,8 @@ import {
   type SpaceId,
 } from '@wikistow/client';
 import type { KeyEnvelopeV2, MetadataEnvelopeV2, RouteDef, ShareId } from '@wikistow/contracts';
-import type { personWithVault } from './content.ts';
+import { personWithVault } from './content.ts';
+import type { TestApp } from './harness.ts';
 
 export type Person = Awaited<ReturnType<typeof personWithVault>>;
 
@@ -86,6 +87,40 @@ export async function library(owner: Person, existing?: SpaceId) {
     title: 'Private',
   });
   return { spaceId, above, shared, page, beside: { spaceId, pageId: beside } };
+}
+
+/** Someone a share is made for: the person, their role, and whether they may publish. */
+export type Member = readonly [Person, 'reader' | 'editor', canPublish?: boolean];
+
+/**
+ * The owner's `library`, its `Shared` folder shared with `members`, as the
+ * owner's app makes a share; returns the library and the share.
+ */
+export async function shareLibrary(owner: Person, members: readonly Member[]) {
+  const lib = await library(owner);
+  const people = [];
+  for (const [person, role, canPublish] of members)
+    people.push(await invite(owner, person, role, canPublish));
+  const shareId = await shareFolder(owner.ctx, {
+    spaceId: lib.spaceId,
+    rootId: lib.shared,
+    people,
+  });
+  return { lib, shareId };
+}
+
+/** A library whose `Shared` folder has a reader and an editor, each new, on `t`. */
+export async function sharedLibrary(t: TestApp) {
+  const [owner, reader, editor] = await Promise.all([
+    personWithVault(t),
+    personWithVault(t),
+    personWithVault(t),
+  ]);
+  const { lib, shareId } = await shareLibrary(owner, [
+    [reader, 'reader'],
+    [editor, 'editor'],
+  ]);
+  return { owner, reader, editor, lib, shareId };
 }
 
 /**
