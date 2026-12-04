@@ -259,6 +259,24 @@ describe('its own edits', () => {
     expect(m.cantShow).toEqual([]);
   });
 
+  it('keep as written a block ending in a line break that someone else changes', async () => {
+    // Shown with the break it kept, it no longer read as what was read, and
+    // the next edit anywhere wrote it in the editor's style.
+    const s = session('Beans.\n\nPeas.\n');
+    const m = await mount(s);
+    const view = viewOf(m.dom);
+    act(() => {
+      const at = find(view.state.doc, 'Beans.') + 6;
+      const tr = view.state.tr.insert(at, view.state.schema.node('hardbreak'));
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)));
+    });
+    s.theirs('sam', (text) => text.insert(0, 'Now __bold__ '));
+    await expect.poll(() => shownText(m)).toBe('Now bold Beans.\nPeas.');
+    type(m, 'Peas', ' too', 4);
+    m.handle.read();
+    expect(s.text.toJSON()).toBe('Now __bold__ Beans.\n\nPeas too.\n');
+  });
+
   it('keep an emoji whole on a CRLF page', async () => {
     const s = session('Smile 😀 here.\r\n\r\nNext.\r\n');
     const m = await mount(s);

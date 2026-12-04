@@ -161,8 +161,13 @@ export function replacement(doc: Node, next: Node): readonly Edit[] | null {
   // after one Shift+Enter put in went on the line before (#889). They're
   // only at a block's end, so leaving them out moves nothing before them.
   const bare = withoutEndBreaks(doc);
+  // Where they were, in the document without them.
+  const held: number[] = [];
+  bare.mapping.maps.forEach((map, i) =>
+    map.forEach((_from, _to, at) => held.push(bare.mapping.slice(i + 1).map(at, -1))),
+  );
   const edits: Edit[] = [];
-  apart(bare.doc, next, edits);
+  apart(bare.doc, next, edits, held);
   if (edits.length === 0) return null;
   // Back in `doc`, each edit ends before the breaks where it ends at them.
   const back = bare.mapping.invert();
@@ -173,11 +178,15 @@ export function replacement(doc: Node, next: Node): readonly Edit[] | null {
   }));
 }
 
+// Past this many pairs of blocks to compare, those the same in both are
+// found in one pass (`inOrder`): about 2 MB and a few milliseconds.
+const PAIRS_MAX = 250_000;
+
 // The top-level blocks that are between those `mine` and `read` differ in
 // at either end, the same in both and in the same order: each a pair of
-// indexes. For each of `mine`'s, the first the same in `read` after the
-// last pair, found by its kind, size and text, so a page read whole and
-// changed throughout isn't compared block by block.
+// indexes. As many as can be, by size: a block other than a text block put
+// in again is made anew, as a table mended (#901), so any one of those
+// counts for more than every text block, whose place only moves.
 function alikeBetween(mine: Node, read: Node): [number, number][] {
   let [first, endA, endB] = [0, mine.childCount, read.childCount];
   while (first < endA && first < endB && mine.child(first).eq(read.child(first))) first++;
@@ -185,24 +194,95 @@ function alikeBetween(mine: Node, read: Node): [number, number][] {
     endA--;
     endB--;
   }
-  const key = (node: Node) => `${node.type.name}\0${node.nodeSize}\0${node.textContent}`;
-  // Each key's blocks in `read`, by index, in order.
-  const keyed = new Map<string, number[]>();
-  for (let k = first; k < endB; k++) {
-    const id = key(read.child(k));
-    const list = keyed.get(id);
-    if (list) list.push(k);
-    else keyed.set(id, [k]);
+  const [n, m] = [endA - first, endB - first];
+  if (n === 0 || m === 0) return [];
+  // Each block as a number, the same for blocks of the same kind, size and
+  // text: those that may be the same.
+  const keys = new Map<string, number>();
+  const id = (node: Node) => {
+    const key = `${node.type.name}\0${node.nodeSize}\0${node.textContent}`;
+    const known = keys.get(key);
+    if (known !== undefined) return known;
+    keys.set(key, keys.size);
+    return keys.size - 1;
+  };
+  const a = Array.from({ length: n }, (_, i) => id(mine.child(first + i)));
+  const b = Array.from({ length: m }, (_, j) => id(read.child(first + j)));
+  const alike = (i: number, j: number) => mine.child(first + i).eq(read.child(first + j));
+  const pairs = n * m > PAIRS_MAX ? inOrder(a, b, alike) : heaviest(mine, first, a, b, alike);
+  return pairs.map(([i, j]) => [first + i, first + j]);
+}
+
+// The pairs of `a` and `b`'s blocks, by number, that are `alike`, in order,
+// keeping as much as can be (`alikeBetween`), the blocks of `mine` from
+// `first`.
+function heaviest(
+  mine: Node,
+  first: number,
+  a: readonly number[],
+  b: readonly number[],
+  alike: (i: number, j: number) => boolean,
+): [number, number][] {
+  const [n, m] = [a.length, b.length];
+  let text = 0;
+  for (let i = 0; i < n; i++) {
+    const block = mine.child(first + i);
+    if (block.isTextblock) text += block.nodeSize;
   }
+  const weight = (i: number) => {
+    const block = mine.child(first + i);
+    return block.nodeSize + (block.isTextblock ? 0 : text);
+  };
+  // What's kept, at most, of `a` from `i` and `b` from `j`.
+  const most = new Float64Array((n + 1) * (m + 1));
+  const at = (i: number, j: number) => i * (m + 1) + j;
+  const kept = (i: number, j: number) => most[at(i, j)] ?? 0;
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) {
+      const skip = Math.max(kept(i + 1, j), kept(i, j + 1));
+      most[at(i, j)] = a[i] === b[j] ? Math.max(skip, weight(i) + kept(i + 1, j + 1)) : skip;
+    }
   const pairs: [number, number][] = [];
-  let j = first;
-  for (let i = first; i < endA && j < endB; i++) {
-    const block = mine.child(i);
-    const k = keyed.get(key(block))?.find((at) => at >= j && read.child(at).eq(block));
-    if (k === undefined) continue;
-    pairs.push([i, k]);
-    j = k + 1;
+  let [i, j] = [0, 0];
+  while (i < n && j < m) {
+    if (a[i] === b[j] && kept(i, j) === weight(i) + kept(i + 1, j + 1) && alike(i, j)) {
+      pairs.push([i, j]);
+      i++;
+      j++;
+    } else if (kept(i + 1, j) >= kept(i, j + 1)) i++;
+    else j++;
   }
+  return pairs;
+}
+
+// The pairs of `a` and `b`'s blocks, by number, that are `alike`: for each
+// of `a`'s, the first the same in `b` after the last pair.
+function inOrder(
+  a: readonly number[],
+  b: readonly number[],
+  alike: (i: number, j: number) => boolean,
+): [number, number][] {
+  // Each number's places in `b`, in order, and how many of them are behind.
+  const places = new Map<number, { at: number[]; passed: number }>();
+  b.forEach((key, j) => {
+    const found = places.get(key);
+    if (found) found.at.push(j);
+    else places.set(key, { at: [j], passed: 0 });
+  });
+  const pairs: [number, number][] = [];
+  let next = 0;
+  a.forEach((key, i) => {
+    const found = places.get(key);
+    if (!found) return;
+    while ((found.at[found.passed] ?? Infinity) < next) found.passed++;
+    for (let k = found.passed; k < found.at.length; k++) {
+      const j = found.at[k] ?? 0;
+      if (!alike(i, j)) continue;
+      pairs.push([i, j]);
+      next = j + 1;
+      return;
+    }
+  });
   return pairs;
 }
 
@@ -210,13 +290,14 @@ function alikeBetween(mine: Node, read: Node): [number, number][] {
 // none of them over a top-level block the same in both between those that
 // differ. Such a block, spanned by an edit, would be put in again, though
 // nobody changed it: a header-only table was then mended with a row as one
-// a change reached (#901).
-function apart(doc: Node, next: Node, edits: Edit[]) {
+// a change reached (#901). `held` are where line breaks a block ended with
+// were (`within`).
+function apart(doc: Node, next: Node, edits: Edit[], held: readonly number[]) {
   const mine = unnumbered(doc);
   const read = unnumbered(next);
   const pairs = alikeBetween(mine, read);
   if (pairs.length === 0) {
-    within(doc, next, edits, mine, read);
+    within(doc, next, edits, held, mine, read);
     return;
   }
   const blocks = (node: Node, from: number, to: number) =>
@@ -232,32 +313,47 @@ function apart(doc: Node, next: Node, edits: Edit[]) {
   let [i, j] = [0, 0];
   for (const [endA, endB] of ends) {
     const [a, b] = [inMine[i] ?? 0, inRead[j] ?? 0];
+    const aEnd = inMine[endA] ?? a;
     if (i === endA || j === endB) {
       // Blocks only taken out, or only put in.
       if (i < endA || j < endB)
-        edits.push({ from: a, to: inMine[endA] ?? a, slice: next.slice(b, inRead[endB] ?? b) });
+        edits.push({ from: a, to: aEnd, slice: next.slice(b, inRead[endB] ?? b) });
     } else {
       const part: Edit[] = [];
       const [was, now] = [blocks(mine, i, endA), blocks(read, j, endB)];
-      within(blocks(doc, i, endA), blocks(next, j, endB), part, was, now);
+      const there = held.filter((at) => at >= a && at <= aEnd).map((at) => at - a);
+      within(blocks(doc, i, endA), blocks(next, j, endB), part, there, was, now);
       for (const edit of part) edits.push({ ...edit, from: a + edit.from, to: a + edit.to });
     }
     [i, j] = [endA + 1, endB + 1];
   }
 }
 
-// `edits`, in order, with those that make `doc` `next`, as `replacement` says.
+// `edits`, in order, with those that make `doc` `next`, as `replacement`
+// says. Not one edit over where line breaks a block ended with were
+// (`held`), unless it's in that block's text: the breaks would go, or end
+// up in a block it put in (#889).
 function within(
   doc: Node,
   next: Node,
   edits: Edit[],
+  held: readonly number[],
   mine = unnumbered(doc),
   read = unnumbered(next),
 ) {
   const range = differing(mine, read);
   if (!range) return;
   const [[a, aEnd], [b, bEnd]] = range;
-  if (new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read)) {
+  const inText = () => {
+    const [$a, $aEnd] = [mine.resolve(a), mine.resolve(aEnd)];
+    return (
+      $a.parent.isTextblock &&
+      $a.sameParent($aEnd) &&
+      read.resolve(b).sameParent(read.resolve(bEnd))
+    );
+  };
+  const over = held.some((at) => a <= at && at <= aEnd) && !inText();
+  if (!over && new Transform(mine).replace(a, aEnd, read.slice(b, bEnd)).doc.eq(read)) {
     edits.push({ from: a, to: aEnd, slice: inPlace(doc, next, range[0], range[1]) });
     return;
   }
@@ -270,11 +366,16 @@ export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Tran
   return tr;
 }
 
-/** Whether two blocks show the same, whatever ids their links were given. */
+/**
+ * Whether two blocks show the same, whatever ids their links were given,
+ * and whatever line breaks they end with, which show nothing and are
+ * written as nothing (`withoutEndBreaks`).
+ */
 export function same(a: Node, b: Node): boolean {
   if (a === b || a.eq(b)) return true;
   const { schema } = a.type;
-  const doc = (node: Node) => unnumbered(schema.topNodeType.create(null, node));
+  const doc = (node: Node) =>
+    unnumbered(withoutEndBreaks(schema.topNodeType.create(null, node)).doc);
   return doc(a).eq(doc(b));
 }
 
@@ -417,12 +518,8 @@ export function planBlocks({
     // The blocks beside it as they were, where they were, each side the
     // page goes on: read from the same place, the same text reads, and
     // ends, the same.
-    // Without the line breaks each ends with, which `replacement` leaves.
     const shownIn = (run: Run) =>
-      doc.content.content
-        .slice(run.first, run.first + run.count)
-        .filter((node) => !blank(node))
-        .map((node) => withoutEndBreaks(doc.type.create(null, node)).doc.child(0));
+      doc.content.content.slice(run.first, run.first + run.count).filter((node) => !blank(node));
     if (a < lo) {
       const was = shownIn(before);
       if (!was.every((node, i) => nodes[i] && same(node, nodes[i] as Node))) return null;

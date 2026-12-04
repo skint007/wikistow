@@ -698,6 +698,13 @@ describe('the edits that show other text (`replacement`)', () => {
       // Blocks put in and taken out around it.
       ['A\n\nB\n\nC\n', 'X\n\nA\n\nY\n\nB\n\nZ\n', [0, 1]],
       ['A\n\nB\n\nC\n\nD\n', 'B\n\nD x\n', [1]],
+      // A table kept over a paragraph, of the two only one of which can be.
+      ['One.\n\n| H |\n| - |\n\nTwo.\n', 'First.\n\n| H |\n| - |\n\nOne.\n', [1]],
+      [
+        'A long paragraph.\n\n| H |\n| - |\n\nTwo.\n',
+        'X\n\n| H |\n| - |\n\nA long paragraph.\n',
+        [1],
+      ],
     ] as const) {
       const { doc, next } = await reading(page);
       const read = next(text);
@@ -722,17 +729,22 @@ describe('the edits that show other text (`replacement`)', () => {
     }
   });
 
-  it('leaves the line breaks a block ends with, unless what holds them goes', async () => {
+  it('leaves the line breaks a block ends with at its end, unless the block goes', async () => {
     for (const [page, text, shownAs] of [
       // Their change in the block, at its end, or in the next.
       ['Beans.\n\nPeas.\n', 'Big Beans.\n\nPeas.\n', 'Big Beans.\n|Peas.'],
       ['Beans.\n\nPeas.\n', 'Beans. Too\n\nPeas.\n', 'Beans. Too\n|Peas.'],
       ['Beans.\n\nPeas.\n', 'Beans\n\nPeas.\n', 'Beans\n|Peas.'],
       ['Beans.\n\nPeas.\n', 'Beans.\n\nPeas!\n', 'Beans.\n|Peas!'],
-      // The block taken out, joined to the next, or made a heading.
+      // The next block joined to it: it holds them still, at its end.
+      ['Beans.\n\nPeas.\n', 'Beans.Peas.\n', 'Beans.Peas.\n'],
+      // The block taken out, or made a heading.
       ['Beans.\n\nPeas.\n', 'Peas.\n', 'Peas.'],
-      ['Beans.\n\nPeas.\n', 'Beans.Peas.\n', 'Beans.Peas.'],
       ['Beans.\n\nPeas.\n', '# Beans.\n\nPeas.\n', 'Beans.|Peas.'],
+      // Their change to both blocks, or one going on past the block's end.
+      ['Beans.\n\nPeas.\n', 'Beans. Also.\n\nPeas. Too.\n', 'Beans. Also.\n|Peas. Too.'],
+      ['Beans.\n\nPeas.\n', 'Beans. Too.\n\nNew.\n\nPeas.\n', 'Beans. Too.\n|New.|Peas.'],
+      ['Beans.\n\nPeas.\n', 'Beans. Too.\n\nPeas.\n\nPeas.\n', 'Beans. Too.\n|Peas.|Peas.'],
     ] as const) {
       const { doc, next } = await reading(page, [0]);
       const shown = applied(doc, next(text)).doc;
@@ -745,5 +757,23 @@ describe('the edits that show other text (`replacement`)', () => {
     // Nothing else differing, nothing to do.
     const { doc, next } = await reading('Beans.\n\nPeas.\n', [0, 1]);
     expect(replacement(doc, next('Beans.\n\nPeas.\n'))).toBeNull();
+  });
+
+  it('finds the blocks the same in a long page in one pass', async () => {
+    // Compared each with those before it again, 80,000 took seconds.
+    const t = await transformer();
+    const { schema } = t.parse('x').type;
+    const page = (ends: string) =>
+      schema.topNodeType.create(
+        null,
+        Array.from({ length: 80_000 }, (_, i) =>
+          schema.node('paragraph', null, schema.text(i === 0 || i === 79_999 ? ends : 'a')),
+        ),
+      );
+    const [doc, next] = [page('b'), page('c')];
+    const started = performance.now();
+    const shown = applied(doc, next).doc;
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(shown.eq(next)).toBe(true);
   });
 });
