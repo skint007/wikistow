@@ -1,4 +1,5 @@
 import { splitFrontmatter, type AttachmentRef, type LinkablePage } from '@wikistow/client';
+import { readBody } from '@wikistow/client/reader';
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
@@ -819,6 +820,33 @@ describe('Shift+Enter', () => {
     expect(new Writer(await transformer()).write(doc)).toEqual({
       markdown: written,
       faithful: true,
+    });
+  });
+
+  it('puts a line break at the start of an alert’s body, which the reader shows too', async () => {
+    // The reader took it out with the marker's own line break (#892).
+    const m = await mount('> [!NOTE]\n> One\n');
+    await typeAtEnd(m, '');
+    cursorAfter(m, 'One');
+    act(() => {
+      const view = viewOf(m.dom);
+      const at = view.state.selection.from - 3;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    });
+    await shiftEnter();
+    await expect.poll(() => m.handle.read()).toBe('> [!NOTE]\n> \\\n> One\n');
+    expect(m.unfaithful).toEqual([]);
+    // The editor shows the line between the marker and `One`, as a break of its own.
+    const breaks = m.dom.querySelectorAll(
+      '.markdown-alert br:not(.ProseMirror-trailingBreak):not(.markdown-alert-break)',
+    );
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0]?.nextSibling?.textContent).toBe('One');
+    // And so does the reader, the marker gone.
+    const [alert] = readBody(m.handle.read()).children;
+    expect(alert?.type === 'blockquote' && alert.children[0]).toMatchObject({
+      type: 'paragraph',
+      children: [{ type: 'break' }, { type: 'text', value: 'One' }],
     });
   });
 
