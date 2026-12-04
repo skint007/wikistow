@@ -93,27 +93,31 @@ test('the packed app embeds a text with the model it carries', async () => {
  */
 const MAC_START_MS = 30_000;
 
-/** Launch the Mac app, wait for Sign in, and note how long that took. */
+/**
+ * Launch the Mac app and wait for Sign in. How long it took to the window
+ * and on to Sign in is noted, on a failure too.
+ */
 async function startMac(args: string[]): Promise<{ app: ElectronApplication; page: Page }> {
   test.setTimeout(MAC_START_MS * 2);
   const started = Date.now();
+  const timing: { name: string; windowMs?: number; signInMs?: number } = { name: 'mac-start' };
   const app = await _electron.launch({
     executablePath: `${MAC_APP}/Contents/MacOS/WikiStow`,
     args,
   });
   try {
     const page = await app.firstWindow();
+    timing.windowMs = Date.now() - started;
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({
       timeout: MAC_START_MS,
     });
-    test.info().annotations.push({
-      type: 'timing',
-      description: JSON.stringify({ name: 'mac-start', signInMs: Date.now() - started }),
-    });
+    timing.signInMs = Date.now() - started;
     return { app, page };
   } catch (error) {
     await app.close();
     throw error;
+  } finally {
+    test.info().annotations.push({ type: 'timing', description: JSON.stringify(timing) });
   }
 }
 
