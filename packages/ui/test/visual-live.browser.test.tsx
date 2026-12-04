@@ -279,7 +279,8 @@ describe('others’ changes', () => {
     expect(view.composing).toBe(true);
     s.theirs('sam', (text) => text.insert(0, 'Hi. '));
     s.theirs('sam', (text) => text.insert(text.length - 1, ' Too'));
-    // The other block goes in; the one being composed in waits.
+    // The other block goes in; the one being composed in waits. A wait, as
+    // a change that must not show yet has no signal.
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(shownText(m)).toBe('Typing here.Other.');
     act(() => void m.dom.dispatchEvent(new CompositionEvent('compositionend', { data: '' })));

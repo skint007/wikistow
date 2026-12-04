@@ -20,7 +20,7 @@ import {
 import { MoveDialog, type Moving } from '../src/page/move-dialog.tsx';
 import type { Tree } from '../src/sharing/names.ts';
 import { vaultStore } from '../src/vault/store.ts';
-import { settle } from './settle.ts';
+import { pollActing } from './acting.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -173,7 +173,7 @@ async function confirmInWork(action: 'move' | 'copy') {
       </QueryClientProvider>,
     );
   await act(async () => render({ id: BEANS, kind: 'page', name: 'Bean plan', action }));
-  await settle(20, { act: true });
+  await pollActing(() => labelled('Space')).toBe(true);
   cleanup = () => {
     act(() => root.unmount());
     container.remove();
@@ -186,8 +186,19 @@ async function confirmInWork(action: 'move' | 'copy') {
     const options = document.querySelectorAll<HTMLElement>('[role="menuitemradio"]');
     [...options].find((o) => o.textContent === 'Work')?.click();
   });
-  await settle(20, { act: true });
+  // Its preview shown, or why it failed.
+  const verb = action === 'copy' ? 'Copy' : 'Move';
+  await pollActing(
+    () => hasButton('Look again') || (hasButton(verb) && !button(verb).disabled),
+  ).toBe(true);
 }
+
+const labelled = (label: string) =>
+  [...document.querySelectorAll('label')].some((l) => l.textContent === label);
+const hasButton = (name: string) =>
+  [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === name);
+/** The name of the button with focus. */
+const focused = () => document.activeElement?.textContent?.trim();
 
 const picker = (label: string) => {
   const found = [...document.querySelectorAll('label')].find((l) => l.textContent === label);
@@ -209,8 +220,7 @@ it('closes before it opens the copy, so the dialog isn’t shown for the space i
   await confirmInWork('copy');
 
   await act(async () => button('Copy').click());
-  await settle(20, { act: true });
-  expect(fake.events).toEqual(['closed', 'navigated']);
+  await pollActing(() => fake.events).toEqual(['closed', 'navigated']);
 });
 
 it('offers Look again after a failure, then moves focus on from the buttons that go', async () => {
@@ -224,14 +234,14 @@ it('offers Look again after a failure, then moves focus on from the buttons that
     button('Copy').click();
   });
   await act(async () => fail(new ApiError(400, 'missing-blob', 'Missing')));
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Look again');
   expect(document.body.textContent).toContain(
     'An attachment didn’t arrive, so nothing was copied. Look at it again.',
   );
   expect(document.activeElement).toBe(button('Look again'));
 
   await act(async () => button('Look again').click());
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Copy');
   expect(() => button('Look again')).toThrow();
   expect(document.activeElement).toBe(button('Copy'));
   expect(button('Copy').disabled).toBe(false);
@@ -251,7 +261,7 @@ it('stops when Stop is pressed while it sends, and offers Look again', async () 
     button('Stop').focus();
     button('Stop').click();
   });
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Look again');
   expect(document.body.textContent).toContain('Stopped. Nothing was copied.');
   expect(document.activeElement).toBe(button('Look again'));
   expect(button('Copy').disabled).toBe(true);
@@ -278,7 +288,7 @@ it('says a finish that went unanswered or stayed busy may have made it, and offe
   await act(async () =>
     fail(new copyOperations.CopyKept(new ApiError(429, 'rate-limited', 'Slow down'), true)),
   );
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Close');
   expect(document.body.textContent).toContain(
     'This app couldn’t tell whether the copy finished, so it may already be there. Check where it was going before you copy it again.',
   );
@@ -293,8 +303,9 @@ it('says a finish that went unanswered or stayed busy may have made it, and offe
   await act(async () =>
     fail(new copyOperations.CopyKept(new ApiError(0, 'network', 'No answer'), false)),
   );
-  await settle(20, { act: true });
-  expect(document.body.textContent).toContain('it may already be there, and gone from here.');
+  await pollActing(() => document.body.textContent).toContain(
+    'it may already be there, and gone from here.',
+  );
   expect(() => button('Look again')).toThrow();
 });
 
@@ -312,7 +323,7 @@ it('says nothing may be there for a copy the client cancelled, even while finish
   // the client cancelled the copy, so it is an ordinary failure.
   await act(async () => progress({ stage: 'finishing', sent: 1, total: 1 }));
   await act(async () => fail(new ApiError(0, 'network', 'No answer')));
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Look again');
   expect(document.body.textContent).not.toContain('may already be there');
   expect(document.activeElement).toBe(button('Look again'));
   cleanup();
@@ -321,7 +332,7 @@ it('says nothing may be there for a copy the client cancelled, even while finish
   await confirmInWork('copy');
   await act(async () => button('Copy').click());
   await act(async () => fail(new ApiError(0, 'network', 'No answer')));
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Look again');
   expect(document.body.textContent).not.toContain('may already be there');
   expect(document.activeElement).toBe(button('Look again'));
 });
@@ -338,8 +349,7 @@ it('lists the pages a refusal names, telling a live publication from nothing to 
   fake.pages = [{ id: BEANS, draftHead: 'draft', publishedHead: 'published' }];
   await confirmInWork('copy');
   await act(async () => button('Copy').click());
-  await settle(20, { act: true });
-  expect(document.body.textContent).toContain(
+  await pollActing(() => document.body.textContent).toContain(
     'Some pages in it were published here from other pages, so nothing was copied.',
   );
   expect(pagesList('Pages to detach first')).toBe('Bean plan');
@@ -348,8 +358,7 @@ it('lists the pages a refusal names, telling a live publication from nothing to 
   fake.pages = [{ id: BEANS, draftHead: null, publishedHead: null }];
   await confirmInWork('copy');
   await act(async () => button('Copy').click());
-  await settle(20, { act: true });
-  expect(document.body.textContent).toContain(
+  await pollActing(() => document.body.textContent).toContain(
     'Some pages in it have neither a draft nor a published version, so nothing was copied.',
   );
   expect(pagesList('Pages with nothing to copy')).toBe('Bean plan');
@@ -371,7 +380,7 @@ it('offers Look again when the preview itself fails, without saying nothing was 
     button('Look again').focus();
     button('Look again').click();
   });
-  await settle(20, { act: true });
+  await pollActing(focused).toBe('Copy');
   expect(() => button('Look again')).toThrow();
   expect(document.activeElement).toBe(button('Copy'));
   expect(button('Copy').disabled).toBe(false);

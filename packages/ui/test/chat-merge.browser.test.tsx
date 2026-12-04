@@ -23,7 +23,7 @@ import { ChatColumn } from '../src/ai/chat-column.tsx';
 import { ChatMerge, ChatMerges } from '../src/ai/chat-merge.tsx';
 import { AgentChat, chatStore, type Merging } from '../src/ai/chat.ts';
 import { vaultStore } from '../src/vault/store.ts';
-import { settle } from './settle.ts';
+import { pollActing } from './acting.ts';
 
 // The agent's session, its tools and its saves, in place of a server: the
 // chat proposes through `propose`, and an approved edit always overlaps.
@@ -105,8 +105,11 @@ function merging(live: boolean, edited = 'One, edited.'): Merging {
   };
 }
 
-// The merge view's words come from a query, which answers a task later than an act sees.
+// The merge view's words come from a query, which answers a task later than
+// an act sees: `answered` waits for it.
 let cleanup = () => {};
+let client: QueryClient | null = null;
+const answered = () => pollActing(() => client?.isFetching()).toBe(0);
 afterAll(() => page.viewport(414, 896));
 afterEach(() => {
   cleanup();
@@ -120,10 +123,11 @@ async function render(node: ReactNode) {
   document.body.append(host);
   const root = createRoot(host);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = queryClient;
   await act(async () =>
     root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>),
   );
-  await settle(20, { act: true });
+  await answered();
   cleanup = () => {
     act(() => root.unmount());
     host.remove();
@@ -235,7 +239,8 @@ it('waits on Merge…, and a cancel leaves it and the rest of the batch to appro
   await act(async () => {
     approving = chat.approve([1, 2], async () => null);
   });
-  await settle(20, { act: true });
+  await pollActing(() => shown() !== null).toBe(true);
+  await answered();
   expect(states()).toEqual(['merging', 'pending']);
   const dialog = shown();
   if (!dialog) throw new Error('no Merge…');
@@ -249,7 +254,8 @@ it('waits on Merge…, and a cancel leaves it and the rest of the batch to appro
   await act(async () => {
     approving = chat.approve([1], async () => null);
   });
-  await settle(20, { act: true });
+  await pollActing(() => shown() !== null).toBe(true);
+  await answered();
   const again = shown();
   if (!again) throw new Error('no Merge…');
   await act(async () => button(again, 'Use Helper’s').click());
@@ -266,8 +272,7 @@ it('cancels Merge… once nothing on screen shows it, and doesn’t open one the
   await act(async () => {
     approving = chat.approve([1], async () => null);
   });
-  await settle(20, { act: true });
-  expect(states()).toEqual(['merging', 'pending']);
+  await pollActing(states).toEqual(['merging', 'pending']);
   cleanup();
   cleanup = () => {};
   await act(() => approving);
@@ -302,24 +307,21 @@ it('keeps Merge… on top when the chat would become a sheet, and opens the shee
   await act(async () => {
     approving = chat.approve([1], async () => null);
   });
-  await settle(20, { act: true });
   const top = () =>
     document
       .elementFromPoint(innerWidth / 2, innerHeight / 2)
       ?.closest('dialog')
       ?.querySelector('h2')?.textContent;
-  expect(top()).toBe('Merge Helper’s edit');
+  await pollActing(top).toBe('Merge Helper’s edit');
 
   // Narrower than the column: the sheet waits for Merge…, rather than opening over it.
   await page.viewport(800, 800);
-  await settle(20, { act: true });
+  await pollActing(() => document.body.textContent).not.toContain('The chat panel');
   expect(top()).toBe('Merge Helper’s edit');
-  expect(document.body.textContent).not.toContain('The chat panel');
   const dialog = shown();
   if (!dialog) throw new Error('no Merge…');
   await act(async () => button(dialog, 'Cancel').click());
   await act(() => approving);
-  await settle(20, { act: true });
-  expect(top()).toBe('Assistant');
+  await pollActing(top).toBe('Assistant');
   expect(document.body.textContent).toContain('The chat panel');
 });

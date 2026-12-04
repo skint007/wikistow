@@ -425,6 +425,7 @@ async function pageEditor(initial: string, mode: 'source' | 'visual' | 'split') 
  */
 async function focusEditor(ref: RefObject<EditorSurfaceHandle | null>) {
   act(() => ref.current?.focus());
+  // ProseMirror's check gives no signal that it ran.
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
@@ -515,6 +516,7 @@ describe('completing a reference', () => {
     const page = '---\nservings: 4\n---\nServes `=servings` now.\n';
     const { container, ref } = await pageEditor(page, 'visual');
     await userEvent.click(container.querySelector('#page-visual code')!);
+    // A wait, as a list that must not open has no signal.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(document.querySelector('[role=listbox][aria-label=Property]')).toBeNull();
     expect(ref.current?.read()).toBe(page);

@@ -183,8 +183,8 @@ describe('a removal while one person floods charged writes on four pages', () =>
           );
         }
       });
-      await new Promise((resolve) => setTimeout(resolve, 300));
       // Every kind of write was landing when the removal began.
+      await expect.poll(() => writes.every((_, n) => (landed[n] ?? 0) > 0)).toBe(true);
       const before = [...landed];
       const removed = sharing.removeMember(owner.ctx, {
         spaceId: lib.spaceId,

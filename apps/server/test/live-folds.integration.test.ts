@@ -159,7 +159,9 @@ describe('a draft saved from outside a live session', () => {
     await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
     const settled = await draftOf(editor.ctx, page);
     expect(settled.payload.markdown).toContain('Saved, never sent.');
-    // Folded once, and then quiet: no more saves while nobody types.
+    // Folded once, and then quiet: no more saves while nobody types. A wait,
+    // as a save that must not come has no signal, and the live participant's
+    // timers take no clock: 4 s outlasts its fold and save pauses.
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     expect((await draftOf(editor.ctx, page)).revisionId).toBe(settled.revisionId);
   });
@@ -218,6 +220,8 @@ describe('a draft saved from outside a live session', () => {
     await theirs.leave();
     theirs = await join(editor, page);
     expect(body(theirs)).toContain('Never sent.');
+    // A wait: that the join stays live has no signal, and the participant's
+    // timers take no clock. 6 s lets those a join starts run.
     await new Promise((resolve) => setTimeout(resolve, 6_000));
     expect(theirs.status().state).toEqual({ kind: 'live' });
     setBody(theirs, `${body(theirs)}Back.\n`);
@@ -236,6 +240,8 @@ describe('a draft saved from outside a live session', () => {
     await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
     const late = await join(owner, page);
     expect(body(late)).toBe(body(theirs));
+    // A wait: that the join stays live has no signal, and the participant's
+    // timers take no clock. 35 s outlasts its 30 s hold.
     await new Promise((resolve) => setTimeout(resolve, 35_000));
     expect(JSON.stringify(late.status().state)).toBe(JSON.stringify({ kind: 'live' }));
     setBody(late, `${body(late)}Later.\n`);
@@ -329,6 +335,7 @@ describe('a draft saved from outside a live session', () => {
       ],
     });
     await expect.poll(() => body(theirs)).toBe(body(mine));
+    // A wait, as a note that must not come back has no signal.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(theirs.status().notes).toEqual([]);
   });

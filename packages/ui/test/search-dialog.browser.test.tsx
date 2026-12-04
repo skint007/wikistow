@@ -196,6 +196,7 @@ it('leaves the Enter that ends composing text to the text, and opens the hit on 
         }),
       );
     });
+    // A wait, as a navigation that must not come has no signal.
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(router.state.location.pathname).toBe('/s/home/p/bean-soup');
   }

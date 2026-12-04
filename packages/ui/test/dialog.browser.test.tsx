@@ -2,6 +2,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, expect, it } from 'vite-plus/test';
+import { pollActing } from './acting.ts';
 import { Dialog, DialogContent, DialogTitle } from '../src/components/ui/dialog.tsx';
 
 // A dialog with many steps, such as Replace my keys (#771), closes only with
@@ -42,6 +43,7 @@ it('closes only with its close button', async () => {
   await act(() => userEvent.click(typed));
   await act(() => userEvent.keyboard('{Escape}'));
   await act(() => userEvent.keyboard('{Escape}'));
+  // A wait, as a close that must not come has no signal.
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(dialog.open).toBe(true);
   // Opened again, if it was closed, the focus is where it was.
@@ -52,6 +54,5 @@ it('closes only with its close button', async () => {
   expect(dialog.open).toBe(true);
 
   await act(() => userEvent.click(dialog.querySelector('button')!));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(dialog.open).toBe(false);
+  await pollActing(() => dialog.open).toBe(false);
 });

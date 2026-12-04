@@ -99,6 +99,7 @@ async function probe(query: string, listed: readonly string[] = []) {
   return { render, titles };
 }
 
+/** Past the typing pause, where nothing is to happen after it: no signal for that. */
 const pause = () =>
   act(async () => {
     await new Promise((wait) => setTimeout(wait, MEANING_PAUSE_MS * 2));
@@ -135,8 +136,7 @@ it('lists nothing by meaning once a query fails, rather than the last query’s 
   // The worker stops as the query changes.
   state.fail = true;
   await render('boiler service');
-  await pause();
-  expect(titles()).toEqual([]);
+  await expect.poll(titles).toEqual([]);
   state.fail = false;
   await render('boiler services');
   await expect.poll(titles).toHaveLength(3);

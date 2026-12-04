@@ -231,18 +231,22 @@ describe('a draft session', () => {
   it('saves typing done while its first save works out the table once, in that save (#661)', async () => {
     let release = () => {};
     const reading = new Promise<void>((resolve) => (release = resolve));
+    let reached = () => {};
+    const waits = new Promise<void>((resolve) => (reached = resolve));
     const s = session(
       opened('[[Plan]]', { plan: 'p-plan' }),
       undefined,
       OWNER_REGION,
       async (md) => {
+        reached();
         await reading;
         return placedWikilinks(md);
       },
     );
     type(s, '[[Plan]] one');
     const flushed = s.draft.flush();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The save waits on reading the links.
+    await waits;
     type(s, '[[Plan]] one two');
     expect(s.draft.hasUnsaved()).toBe(true);
     release();
@@ -256,18 +260,22 @@ describe('a draft session', () => {
   it('saves once on top of a newer draft heard of while its first save waited (#661)', async () => {
     let release = () => {};
     const reading = new Promise<void>((resolve) => (release = resolve));
+    let reached = () => {};
+    const waits = new Promise<void>((resolve) => (reached = resolve));
     const s = session(
       opened('[[Plan]]', { plan: 'p-plan' }),
       undefined,
       OWNER_REGION,
       async (md) => {
+        reached();
         await reading;
         return placedWikilinks(md);
       },
     );
     type(s, '[[Plan]] one');
     const flushed = s.draft.flush();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The save waits on reading the links.
+    await waits;
     s.draft.noticeHead(RevisionId.parse('r-other'));
     expect(s.draft.snapshot().status).toBe('conflict');
     const onTop = s.draft.saveMineOnTop();

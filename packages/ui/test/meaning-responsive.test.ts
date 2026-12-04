@@ -11,7 +11,7 @@ import {
   SpaceId,
   type MeaningPassage,
 } from '@wikistow/client';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { MeaningIndexer, type MeaningWork } from '../src/meaning/meaning-index';
 
 // Typing and searching stay responsive while the background queue runs
@@ -96,11 +96,15 @@ describe('the background queue', () => {
     }
     let sealed: Uint8Array | null = sealMeaningIndex(keeper, kept, model);
     let writes = 0;
+    let writesAfterChange = 0;
+    let changed = false;
     let embedded = 0;
     const work: MeaningWork = {
       embedder: {
         count: async (words) => words.map((word) => Math.ceil(word.length / 3)),
         embed: async (_kind, texts) => {
+          // Not a wait for the test: embedding takes time, as in the worker,
+          // so the queue's rests come between real tasks.
           await new Promise((resolve) => setTimeout(resolve, 1));
           embedded += texts.length;
           return { vectors: texts.map((_, i) => vector(embedded + i)) };
@@ -112,6 +116,7 @@ describe('the background queue', () => {
         write: async (next) => {
           sealed = next;
           writes++;
+          if (changed) writesAfterChange++;
         },
       }),
       seal: (vectors) => sealMeaningIndex(keeper, vectors, model),
@@ -155,10 +160,19 @@ describe('the background queue', () => {
     // Pages change as the queue goes, and some leave, which keeps the file at once.
     const changing = setTimeout(() => {
       index = after;
+      changed = true;
       indexer.indexChanged(index);
     }, 1_000);
 
-    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    // Until the queue has got on, after a page left, with typing enough to judge.
+    await vi.waitFor(
+      () => {
+        expect(embedded).toBeGreaterThan(100);
+        expect(writesAfterChange).toBeGreaterThanOrEqual(1);
+        expect(late.length).toBeGreaterThan(100);
+      },
+      { timeout: 20_000, interval: 50 },
+    );
     clearInterval(typing);
     clearInterval(searching);
     clearTimeout(changing);
