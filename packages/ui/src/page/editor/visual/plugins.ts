@@ -25,6 +25,7 @@ import {
 import { splitListItem } from '@milkdown/kit/prose/schema-list';
 import { AddMarkStep, canSplit, dropPoint, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
+import { fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { pastedFiles } from '../pasted-files';
@@ -36,6 +37,7 @@ import { addressOf, ATOM, literalLinks } from './literals';
 import { unstyled } from './pasted-html';
 import { inlineHtml } from './read-alone';
 import { COPIED, copiedLinkId, linkId } from './schema';
+import { fillRows } from './tables';
 import { ambiguity } from './wikilink-node';
 import type { Writer } from './writer';
 
@@ -906,29 +908,29 @@ export function freshFootnotes(slice: Slice, doc: Node): Slice {
 }
 
 /**
- * A table's header row keeps a cell for each column: emptied, as by
- * deleting across it, it's given empty ones. Markdown has no table without
- * it, and `tableEditing` fills a row only with cells like its first.
+ * The rows of a table a change reaches keep a cell for each column, as
+ * Markdown's table has: a row short of some is given empty ones, and so is
+ * the header row, emptied, as by deleting across it, which Markdown has no
+ * table without. A row of none under the header, which a header-only table
+ * is read with, stays as it is: the table bar and Tab fill it as they first
+ * act on the table (`wholeTable`). Only tables in the range a change made
+ * (`changedRange`). `tableEditing`'s own fix, which does the same, is turned
+ * away (`fixTablesKey`): it took a table as changed when the blocks before
+ * it moved by three or more, as when four paragraphs above it are made one,
+ * and a header-only table nobody edited got a row (#825).
  */
-export const tableHeaders = $prose(
+export const tableRows = $prose(
   () =>
     new Plugin({
+      filterTransaction: (tr) => !tr.getMeta(fixTablesKey),
       appendTransaction(trs, _old, state) {
-        const header = state.schema.nodes['table_header'];
-        if (!header || !trs.some((tr) => tr.docChanged)) return null;
+        if (!trs.some((tr) => tr.docChanged)) return null;
         const { from, to } = changedRange(trs);
         const tr = state.tr;
         const end = Math.min(to + 1, state.doc.content.size);
         state.doc.nodesBetween(Math.max(0, from - 1), end, (table, pos) => {
           if (table.type.name !== 'table') return !table.isTextblock;
-          if (table.firstChild?.childCount !== 0) return false;
-          let width = 1;
-          table.forEach((row) => (width = Math.max(width, row.childCount)));
-          const cells = Array.from({ length: width }, () => header.createAndFill());
-          tr.insert(
-            tr.mapping.map(pos + 2),
-            cells.filter((cell) => cell !== null),
-          );
+          fillRows(tr, pos, table, true);
           return false;
         });
         return tr.docChanged ? tr : null;
@@ -974,7 +976,7 @@ export const cellLinks = $prose(
  * blocks, footnotes no definition names and tables' header rows. A paste
  * with no editor open (`htmlMarkdown`) goes through the same.
  */
-export const changeRules = [typedLinks, autolinks, cellLinks, htmlBlocks, footnotes, tableHeaders];
+export const changeRules = [typedLinks, autolinks, cellLinks, htmlBlocks, footnotes, tableRows];
 
 // Whether text changed in `range` is part of the brackets from `start` to
 // `end`: typed or pasted there, or a deletion inside them that joined them.

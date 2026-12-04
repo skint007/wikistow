@@ -331,6 +331,29 @@ export const tabOnFromLastCell: Command = (state, dispatch) => {
 };
 
 /**
+ * `tr` with each row of `table`, at `pos` in the document `tr` started
+ * from, given the cells it's short of the widest, empty and aligned as
+ * their columns are; in the header row, header cells. With `keepEmpty`, a
+ * row of none under the header, which a header-only table is read with,
+ * is left as it is.
+ */
+export function fillRows(tr: Transaction, pos: number, table: Node, keepEmpty = false) {
+  const { table_header: header, table_cell: cell } = tr.doc.type.schema.nodes;
+  if (!header || !cell) return;
+  let width = 1;
+  table.forEach((row) => (width = Math.max(width, row.childCount)));
+  table.forEach((row, offset, index) => {
+    if (row.childCount >= width || (keepEmpty && index > 0 && row.childCount === 0)) return;
+    const cells = Array.from({ length: width - row.childCount }, (_, i) =>
+      (index === 0 ? header : cell).createAndFill({
+        alignment: alignmentOf(table.firstChild?.maybeChild(row.childCount + i)),
+      }),
+    ).filter((made) => made !== null);
+    tr.insert(tr.mapping.map(pos + 1 + offset + row.nodeSize - 1), cells);
+  });
+}
+
+/**
  * The table the selection is in made whole, if it isn't: a header-only
  * table, as Markdown allows, is read with a row of no cells under its
  * header, which no change here applies to until its rows all have a cell
@@ -339,20 +362,9 @@ export const tabOnFromLastCell: Command = (state, dispatch) => {
 export function wholeTable(state: EditorState): Transaction | undefined {
   const pos = tableAround(state);
   const table = pos === null ? null : state.doc.nodeAt(pos);
-  const { table_header: header, table_cell: cell } = state.schema.nodes;
-  if (pos === null || !table || !header || !cell) return undefined;
-  let width = 0;
-  table.forEach((row) => (width = Math.max(width, row.childCount)));
+  if (pos === null || !table) return undefined;
   const tr = state.tr;
-  table.forEach((row, offset, index) => {
-    if (row.childCount >= width) return;
-    const cells = Array.from({ length: width - row.childCount }, (_, i) =>
-      (index === 0 ? header : cell).createAndFill({
-        alignment: alignmentOf(table.firstChild?.maybeChild(row.childCount + i)),
-      }),
-    ).filter((made) => made !== null);
-    tr.insert(tr.mapping.map(pos + 1 + offset + row.nodeSize - 1), cells);
-  });
+  fillRows(tr, pos, table);
   return tr.docChanged ? tr : undefined;
 }
 

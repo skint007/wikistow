@@ -462,6 +462,45 @@ describe('one table’s bar and keys', () => {
     expect(view.state.doc.textContent).toBe('HKeepSSafe');
   });
 
+  it('leave a header-only table far below an edit as it was written (#825)', async () => {
+    // Four blocks made one: prosemirror-tables looked only three ahead for
+    // each block it had, so the table looked changed and got a row.
+    for (const table of ['|H|\n|-|\n', '> |H|\n> |-|\n']) {
+      const m = await mount(`One.\n\nTwo.\n\nThree.\n\nFour.\n\n${table}`);
+      const view = viewOf(m.dom);
+      m.dom.focus();
+      act(() =>
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(view.state.doc, 1, find(view.state.doc, 'Four.') + 5),
+          ),
+        ),
+      );
+      await userEvent.keyboard('x');
+      await expect.poll(() => m.changes.at(-1)).toBe(`x\n\n${table}`);
+      m.unmount();
+    }
+  });
+
+  it('give a header-only table edited in its header no row, and fill a short row in a table edited', async () => {
+    const m = await mount('|H|\n|-|\n\n| A | B |\n| - | - |\n| a | b |\n');
+    caretAt(m, 'H', 1);
+    await userEvent.keyboard('x');
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('| Hx |\n| -- |\n\n| A | B |\n| - | - |\n| a | b |\n');
+    // Someone else takes a cell out of a row: the row gets an empty one back.
+    const view = viewOf(m.dom);
+    act(() => {
+      const $text = view.state.doc.resolve(find(view.state.doc, 'b'));
+      const cell = $text.before($text.depth - 1);
+      view.dispatch(view.state.tr.delete(cell, cell + $text.node($text.depth - 1).nodeSize));
+    });
+    await expect
+      .poll(() => m.changes.at(-1))
+      .toBe('| Hx |\n| -- |\n\n| A | B |\n| - | - |\n| a |   |\n');
+  });
+
   it('leave a header-only table nobody touched as it was written', async () => {
     const m = await mount('| A | B |\n| - | - |\n| a | b |\n\n|X| Y|\n|-|-|\n');
     caretAt(m, 'A', 1);
