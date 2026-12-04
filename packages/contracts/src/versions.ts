@@ -42,15 +42,15 @@ export function compare(a: string, b: string): number {
 
 /**
  * Newest first, as sort() wants it, for lists that may hold text that isn't a
- * version: versions by precedence (a prerelease before its release, so
- * `1.1.0` before `1.1.0-beta.1` before `1.0.0`), then anything else, as text.
- * The plugin library and the catalog list versions this way.
+ * version: versions by `compare`, reversed, so a release comes before its
+ * prereleases (`1.1.0`, `1.1.0-beta.1`, `1.0.0`); then anything else, as
+ * text, also reversed. The plugin library and the catalog list versions this way.
  */
 export function newestFirst(a: string, b: string): number {
   const [x, y] = [parse(a) !== null, parse(b) !== null];
   if (x && y) return compare(b, a);
   if (x !== y) return x ? -1 : 1;
-  return a < b ? -1 : a > b ? 1 : 0;
+  return a < b ? 1 : a > b ? -1 : 0;
 }
 
 export const isPrerelease = (version: string) => (parse(version)?.pre.length ?? 0) > 0;

@@ -29,7 +29,7 @@ describe('compare', () => {
 });
 
 describe('newestFirst', () => {
-  it('lists versions newest first, a prerelease after its release, then anything else as text', () => {
+  it('lists versions newest first, a prerelease after its release, then anything else as text, reversed', () => {
     const sorted = ['1.0.0', 'beta', '1.1.0-beta.10', '1.10.0', '1.1.0', 'alpha', '1.1.0-beta.2'];
     expect(sorted.sort(newestFirst)).toEqual([
       '1.10.0',
@@ -37,8 +37,8 @@ describe('newestFirst', () => {
       '1.1.0-beta.10',
       '1.1.0-beta.2',
       '1.0.0',
-      'alpha',
       'beta',
+      'alpha',
     ]);
   });
 });
