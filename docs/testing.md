@@ -71,7 +71,8 @@ Waiting on the wrong thing is the commonest cause: 45% of flaky tests in open-so
 
 ## Burn-in
 
-- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0`, on one server, each in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job does nothing.
+- **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0`, on one server, in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job is skipped.
+- **Burn-in scales with the specs a PR changes.** The changed specs are split into parts of at most five, each part a runner of its own with its own database and server, as the `e2e` shards are, and each holding one project's specs (`scripts/burn-in.ts`). A PR that changes every spec runs about ten parts side by side, each well within the job's 60-minute limit.
 
 Run it yourself before you push (build first):
 
