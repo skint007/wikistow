@@ -50,20 +50,24 @@ export function streamingMarkdown(text: string): string {
  */
 function withoutPartFence(text: string, from: number | undefined): string {
   if (from === undefined) return text;
-  const eol = text.indexOf('\n', from);
-  const first = /^(.*?)(`{3,}|~{3,})/.exec(
-    text.slice(text.lastIndexOf('\n', from) + 1, eol === -1 ? undefined : eol),
-  );
+  // A fenced block starts at its fence; an indented one, at its indent.
+  const opening = /^(`{3,}|~{3,})/.exec(text.slice(from))?.[1];
   const cut = text.lastIndexOf('\n') + 1;
-  if (!first || cut <= from) return text;
+  if (!opening || cut <= from) return text;
+  const before = text.slice(text.lastIndexOf('\n', from - 1) + 1, from);
   const last = /^([ \t>]*)(`+|~+)[ \t]*$/.exec(text.slice(cut));
-  // Only in the opening line's quote: a `>` more or less is the fence's text.
+  // Only in the opening line's quote (a `>` more or less is the fence's text), and
+  // indented at most three spaces past where its block's text starts.
   const quotes = (prefix: string) => prefix.split('>').length;
-  const opening = first[2]!;
+  const indent = (prefix: string) => {
+    const quote = prefix.lastIndexOf('>');
+    return quote === -1 ? prefix : prefix.slice(quote + 1).replace(/^ /, '');
+  };
   const fence = last?.[2];
   const part =
     fence &&
-    quotes(last[1]!) === quotes(first[1]!) &&
+    quotes(last[1]!) === quotes(before) &&
+    indent(last[1]!).length <= (/^[ \t>]*$/.test(before) ? 3 : indent(before).length + 3) &&
     fence[0] === opening[0] &&
     fence.length < opening.length;
   return part ? text.slice(0, cut) : text;
@@ -123,19 +127,21 @@ function closeInline(source: string, skip: readonly [number, number][]): string 
       i += 2;
       continue;
     }
-    // A link's address still arriving (a link above is skipped once whole): its text
-    // shows as plain text, without the brackets or the address, until it's a link.
+    // A link's address still arriving (a link above is skipped once whole): a link with
+    // no address yet, which shows its text and goes nowhere, so the text is read as a
+    // link's (never a list item or an address of its own) until the address is whole.
     if (char === ']' && source[i + 1] === '(') {
       const close = source.indexOf(')', i + 2);
       const bracket = close === -1 ? opener(source, i, skip) : -1;
       if (bracket !== -1) {
-        const label = source.slice(0, bracket) + source.slice(bracket + 1, i);
-        const shifted = skip
-          .filter(([start]) => start < i)
-          .map(([start, end]): [number, number] =>
-            start > bracket ? [start - 1, end - 1] : [start, end],
-          );
-        return closeInline(label, shifted) ?? label;
+        // Marks opened in its text close there.
+        const inner = source.slice(bracket + 1, i);
+        const within = skip
+          .filter(([start]) => start > bracket && start < i)
+          .map(([start, end]): [number, number] => [start - bracket - 1, end - bracket - 1]);
+        const link = `${source.slice(0, bracket + 1)}${closeInline(inner, within) ?? inner}]()`;
+        const before = skip.filter(([start]) => start < bracket);
+        return closeInline(link, before) ?? link;
       }
       i = close === -1 ? source.length : close + 1;
       continue;

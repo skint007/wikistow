@@ -82,15 +82,20 @@ it('reads no mark in a link, an autolink, a wikilink or inline HTML', () => {
   expect(streamingMarkdown('[docs](https://example.com/a*b) and **more')).toBe(
     '[docs](https://example.com/a*b) and **more**',
   );
-  // A link whose address is still arriving shows its text, plainly, until it's whole.
-  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe('**see docs**');
-  expect(streamingMarkdown('Read [the setup guide](https://exa')).toBe('Read the setup guide');
+  // A link whose address is still arriving has none until it's whole: its text shows, as a link's.
+  expect(streamingMarkdown('**see [docs](https://example.com/a*')).toBe('**see [docs]()**');
+  expect(streamingMarkdown('Read [the setup guide](https://exa')).toBe('Read [the setup guide]()');
   expect(streamingMarkdown('Run [`git status`](https://git-scm.com/docs/git')).toBe(
-    'Run `git status`',
+    'Run [`git status`]()',
   );
   expect(streamingMarkdown('[a](https://a.com) and [b *c](https://b')).toBe(
-    '[a](https://a.com) and b *c*',
+    '[a](https://a.com) and [b *c*]()',
   );
+  // Text that would be an address or a list item of its own, bare.
+  expect(streamingMarkdown('[https://docs.example.com](https://docs.example.com/set')).toBe(
+    '[https://docs.example.com]()',
+  );
+  expect(streamingMarkdown('[1. Install the CLI](https://exa')).toBe('[1. Install the CLI]()');
   // An escaped bracket is the bracket it is.
   expect(streamingMarkdown('Show \\[optional](detail')).toBe('Show \\[optional](detail');
   // A reference link, with its definition above.
@@ -125,8 +130,12 @@ it('leaves out the start of a code block’s closing fence until it is whole', (
   expect(streamingMarkdown('> ~~~\n> x\n> ~~')).toBe('> ~~~\n> x\n');
   expect(streamingMarkdown('- a\n\n  ```\n  x\n  `')).toBe('- a\n\n  ```\n  x\n');
   expect(streamingMarkdown('- ```\n  x\n  `')).toBe('- ```\n  x\n');
-  // A quote marker the fence didn't open in makes the line code.
+  expect(streamingMarkdown('  ```\n  x\n   `')).toBe('  ```\n  x\n');
+  // A quote marker the fence didn't open in, or an indent past three, makes the line code.
   expect(streamingMarkdown('```\nx\n> `')).toBe('```\nx\n> `');
+  expect(streamingMarkdown('```\nx\n    `')).toBe('```\nx\n    `');
+  // An indented code block has no fence to close.
+  expect(streamingMarkdown('    ```x\n    `')).toBe('    ```x\n    `');
   // Whole, of another kind, or more than a fence.
   for (const text of ['```js\nx\n```', '```js\nx\n~~', '```js\nx\n`y', '````\nx\n```y']) {
     expect(streamingMarkdown(text)).toBe(text);
