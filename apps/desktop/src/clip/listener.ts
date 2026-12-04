@@ -7,9 +7,10 @@
 // pipe, and the app opens no network port.
 import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import { chmod, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, rm } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
+import { writeWhole } from '../kept-file.ts';
 import {
   CLIP_PROTOCOL,
   Envelope,
@@ -142,13 +143,11 @@ export function clipListener(options: ClipListenerOptions) {
     // The folder keeps others out; the socket is the person's too.
     if (options.endpoint.kind === 'unix') await chmod(address, 0o600);
     await mkdir(dirname(options.hostFile), { recursive: true, mode: 0o700 });
-    const next = `${options.hostFile}.next`;
-    await writeFile(
-      next,
+    // The helper may be reading the old one (`moveIntoPlace` waits for it).
+    await writeWhole(
+      options.hostFile,
       JSON.stringify({ v: 1, socket: address, token: token.toString('base64') }),
-      { mode: 0o600 },
     );
-    await renameSoon(next, options.hostFile);
     wrote = true;
   }
 
@@ -180,21 +179,6 @@ export function clipListener(options: ClipListenerOptions) {
   }
 
   return { start, stop, removeFiles, listening: () => server !== null };
-}
-
-/**
- * Move `from` into place, trying again for a moment: on Windows a helper
- * reading the old file holds it open for a few milliseconds.
- */
-async function renameSoon(from: string, to: string) {
-  for (let tries = 1; ; tries++) {
-    try {
-      return await rename(from, to);
-    } catch (error) {
-      if (tries >= 10) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-  }
 }
 
 async function listenAddress(endpoint: ClipEndpoint): Promise<string> {

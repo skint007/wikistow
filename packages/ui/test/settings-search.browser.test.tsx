@@ -326,9 +326,9 @@ it('moves through the results with the arrow keys, and opens one with Enter: its
   expect(name.hasAttribute('tabindex')).toBe(false);
   expect(name.hasAttribute('data-keys')).toBe(false);
   // The row stays where it was put, and the mark goes by itself.
-  await new Promise((resolve) => setTimeout(resolve, 300));
   expect(inView('remember-unlock')).toBe(true);
   await expect.poll(() => row('remember-unlock')!.hasAttribute('data-found')).toBe(false);
+  expect(inView('remember-unlock')).toBe(true);
 });
 
 it('opens a result that is clicked, with its form left closed', async () => {
@@ -359,11 +359,14 @@ it('takes the second click of a double click on a result for that result, not fo
   await expect.poll(() => row('passkeys')?.hasAttribute('data-found')).toBe(true);
   const under = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
   expect(under?.closest('a[data-section]')).not.toBeNull();
+  // A wait, as a navigation that must not come has no signal.
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(router.state.location.pathname).toBe('/settings/sign-in');
   // The second press took no focus either: the row's name has it, as after one click.
   expect(document.activeElement).toBe(row('passkeys')!.querySelector('h3'));
-  // A click on a section later is a click on it.
+  // A click on a section later is a click on it. Real time: the browser
+  // counts clicks within its double-click interval, and the app ignores a
+  // second one within `DOUBLE_CLICK` of the first.
   await new Promise((resolve) => setTimeout(resolve, 900));
   await userEvent.click(document.querySelector('nav a[data-section="pages"]')!);
   await expect.poll(() => router.state.location.pathname).toBe('/settings/pages');
@@ -440,6 +443,7 @@ it('leaves the focus alone when a late row comes after the person has gone on', 
   await type('pass');
   act(() => arrive!());
   expect(row('ai-provider')).not.toBeNull();
+  // A wait, as a focus or scroll that must not come has no signal.
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(document.activeElement).toBe(box());
   expect(row('ai-provider')!.hasAttribute('data-found')).toBe(false);
@@ -473,6 +477,7 @@ it('stops waiting for a row once another page shows', async () => {
   await waitingForRow(router);
   act(() => arrive!());
   expect(row('ai-provider')).not.toBeNull();
+  // A wait, as a focus or scroll that must not come has no signal.
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(row('ai-provider')!.hasAttribute('data-found')).toBe(false);
   expect(pane().scrollTop).toBe(0);

@@ -61,7 +61,7 @@ async function joined(
   const save = ports.saveDraft.bind(ports);
   ports.saveDraft = async (input) => {
     // Never lands while held, as from a tab about to close.
-    while (saving.held) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (saving.held) return new Promise<never>(() => {});
     return save(input);
   };
   return joinLive(ports, draft);
@@ -306,6 +306,8 @@ describe('publishing in a live session', () => {
       await expect.poll(() => theirs.status().people[0]?.id).toBe(owner.ctx.identity.public.id);
       type(theirs, '\nAfter the press.\n');
       await theirs.flush();
+      // A wait: a save that must not come has no signal, and the live
+      // participant's timers take no clock. 3 s outlasts its 1 s save pause.
       await new Promise((resolve) => setTimeout(resolve, 3_000));
       expect((await pages.loadPage(owner.ctx, page.pageId)).heads.draftHead).toBe(draft);
       return publishAs(owner, page)(draft);

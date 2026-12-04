@@ -195,6 +195,8 @@ describe('the page editor', () => {
     if (!code || !editor) throw new Error('No editors');
     const at = (text: string) => code.state.doc.toString().indexOf(text);
     // A fence left open, read whole; closed, a block at a time; then more.
+    // Timed on purpose, no signal: each change comes while the one before
+    // may still be read whole, the race this checks.
     act(() => code.dispatch({ changes: { from: at('Two'), insert: '```\n' } }));
     await new Promise((resolve) => setTimeout(resolve, 150));
     act(() => code.dispatch({ changes: { from: at('Two') + 3, insert: '\n```' } }));
@@ -209,7 +211,8 @@ describe('the page editor', () => {
       ['paragraph', 'Three more'],
     ];
     await expect.poll(blocks).toEqual(last);
-    // No older text read whole goes in after it.
+    // No older text read whole goes in after it. A wait, as a read that
+    // must not land has no signal; 1.5 s outlasts a whole read here.
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(blocks()).toEqual(last);
     expect(m.handle.read()).toBe('One\n\n```\nTwo\n```\n\nThree more\n');
@@ -252,6 +255,8 @@ describe('the page editor', () => {
     });
     for (const key of 'defgh') {
       await userEvent.keyboard(key);
+      // Typing's pace, not a wait for something: keys keep coming while the
+      // edit it can't write is checked.
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
     await expect.poll(() => shown(m)).toBe('source');
@@ -372,7 +377,7 @@ describe('in a live session', () => {
     // The session gives the page its text, then the page is drawn in it.
     act(() => m.handle.replace(shared));
     m.rejoin(live);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect.poll(() => visual(m)?.textContent).toContain('Sam added this.');
     theirs('sam', (body) => body.insert(0, 'Zero. '));
     act(() => m.handle.replace(text.toJSON()));
     const editor = visual(m);
