@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import { secretFromUri, totp } from '@wikistow/server-app/testing/totp';
 import { expect, PASSWORD, test } from './fixtures';
-import { adminTab, memberWithVault, PNG } from './vault';
+import { memberWithVault, PNG } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
 const shot = async (page: Page, name: string) => {
@@ -37,12 +37,8 @@ const SECTIONS = [
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Settings' });
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
-test('Settings shows one section at a time, each row in one section', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('Settings shows one section at a time, each row in one section', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await page.getByRole('link', { name: 'Settings' }).click();
   const nav = sidebar(page);
 
@@ -202,12 +198,8 @@ test('Settings shows one section at a time, each row in one section', async ({
   });
 });
 
-test('links into Settings from before it had sections still land', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('links into Settings from before it had sections still land', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   const nav = sidebar(page);
   const current = nav.locator('[aria-current="page"]');
 
@@ -294,12 +286,8 @@ test('links into Settings from before it had sections still land', async ({
   });
 });
 
-test('on a phone the list of sections is a screen of its own', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('on a phone the list of sections is a screen of its own', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page
@@ -382,12 +370,8 @@ test('on a phone the list of sections is a screen of its own', async ({
   });
 });
 
-test('the sidebar’s search finds a setting and shows its row', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('the sidebar’s search finds a setting and shows its row', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await page.getByRole('link', { name: 'Settings' }).click();
   const nav = sidebar(page);
   const box = nav.getByRole('combobox', { name: 'Search settings' });
@@ -554,10 +538,9 @@ test('the sidebar’s search finds a setting and shows its row', async ({
 
 test('new backup codes stay while Settings is open, on a phone’s two screens too', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page

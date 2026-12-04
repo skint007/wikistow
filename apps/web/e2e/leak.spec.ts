@@ -1,6 +1,14 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { adminTab, MARKERS, memberWithVault, newPage, PASSPHRASE, PNG, waitForSave } from './vault';
+import {
+  adminTab,
+  MARKERS,
+  memberThroughSetup,
+  newPage,
+  PASSPHRASE,
+  PNG,
+  waitForSave,
+} from './vault';
 
 /** Everything this origin keeps in the browser beyond memory. */
 async function browserStorage(page: Page) {
@@ -180,7 +188,8 @@ async function expectNothingStored(
  * and those sealed copies, and nothing typed.
  */
 test('the browser stores no page content or key material', async ({ page, freshPage, admin }) => {
-  const { recoveryKey } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  // Through the setup screens, so what they keep in the browser is checked too.
+  const { recoveryKey } = await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await page.getByRole('button', { name: 'New folder' }).click();
   await page.getByRole('dialog').getByLabel('Name').fill(MARKERS.folder);
   await page.getByRole('button', { name: 'Create folder' }).click();

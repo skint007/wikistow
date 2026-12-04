@@ -208,6 +208,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 6.1.1
         version: 6.1.1(vite@8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@wikistow/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@wikistow/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

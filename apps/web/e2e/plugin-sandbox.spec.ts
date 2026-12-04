@@ -17,7 +17,7 @@ import {
   refusedAll,
   start,
 } from './sandbox';
-import { adminTab, fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
+import { fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
 
 const BUILD = fileURLToPath(new URL('../../../packages/plugin-sdk/src/build.ts', import.meta.url));
 const PAGE_TOOLS = fileURLToPath(new URL('../../../examples/plugins/page-tools', import.meta.url));
@@ -32,14 +32,13 @@ test.use({ serviceWorkers: 'block' });
 // `app://` too (`apps/desktop/e2e/plugins.spec.ts`).
 test('a script in the sandbox reaches no storage, cookies, page or network', async ({
   page,
-  freshPage,
   admin,
   baseURL,
 }) => {
   const outside = await outsideServer();
   try {
     // Signed in and unlocked: a session cookie, and the tab's kept unlock in IndexedDB.
-    await memberWithVault(page, await adminTab(freshPage, admin.email));
+    await memberWithVault(page, admin);
     await page.evaluate(async () => {
       localStorage.setItem('sandbox-secret', 'local');
       sessionStorage.setItem('sandbox-secret', 'session');
@@ -86,13 +85,12 @@ test('a script in a loop is stopped while the page keeps answering', async ({ pa
 // removed from the library stops loading.
 test('a library plugin runs in the browser until it leaves the library', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(180_000);
   execFileSync(process.execPath, [BUILD, 'build', PAGE_TOOLS], { stdio: 'inherit' });
   const { folder, id, name } = await ownCopy(`${PAGE_TOOLS}/dist`);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Tools');
   await fillSource(page, 'Three short words.');
   await waitForSave(page);
@@ -192,12 +190,7 @@ test('a library plugin runs in the browser until it leaves the library', async (
 // decision 6). Each way back still reaches Settings → Installed: the safe
 // mode keys, `?safe-mode` in the address, and Open without plugins as the
 // vault is unlocked, each showing the banner that links there.
-test('a plugin drawing the rail leaves every way back to its settings', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  test.setTimeout(120_000);
+test('a plugin drawing the rail leaves every way back to its settings', async ({ page, admin }) => {
   // Built by hand: a manifest and a ui file are all a plugin folder needs.
   const dist = mkdtempSync(join(tmpdir(), 'own-rail-'));
   const plugin = ownPlugin({ id: 'own-rail', name: 'Own rail' });
@@ -224,7 +217,7 @@ test('a plugin drawing the rail leaves every way back to its settings', async ({
       },
     };`,
   );
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   const space = page.url();
   await page.goto('/settings/this-server');
   await page.getByLabel('Plugin folder').setInputFiles(dist);

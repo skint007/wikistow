@@ -1,17 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { showIn, visual } from './editor';
-import { expect, test, uniqueName } from './fixtures';
+import { expect, test } from './fixtures';
 import { ownCopy } from './plugins';
 import { newFolder, openShared, publishedPageIn, shareFolder } from './sharing';
-import {
-  adminTab,
-  expectSource,
-  fillSource,
-  memberWithVault,
-  PASSPHRASE,
-  waitForSave,
-} from './vault';
+import { expectSource, fillSource, memberWithVault, PASSPHRASE, waitForSave } from './vault';
 
 const LIST = '- [ ] milk\n- [ ] bread\n- [ ] eggs\n- [x] jam\n';
 
@@ -34,14 +27,9 @@ test('ticking tasks while reading publishes them together, only for those who ma
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, uniqueName('Tilly Ticker'));
-  const { email: readerEmail } = await memberWithVault(
-    reader,
-    adminPage,
-    uniqueName('Reggie Reader'),
-  );
+  await memberWithVault(owner, admin, 'Tilly Ticker');
+  const { email: readerEmail } = await memberWithVault(reader, admin, 'Reggie Reader');
   await newFolder(owner, 'Lists');
   await publishedPageIn(owner, 'Lists', 'Shopping', LIST);
 
@@ -222,10 +210,9 @@ test('a page someone else ticks follows for others who have it open', async ({
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const partner = await freshPage();
-  await memberWithVault(owner, adminPage, uniqueName('Nina Neighbour'));
-  const { email } = await memberWithVault(partner, adminPage, uniqueName('Wes Watcher'));
+  await memberWithVault(owner, admin, 'Nina Neighbour');
+  const { email } = await memberWithVault(partner, admin, 'Wes Watcher');
   await newFolder(owner, 'Lists');
   const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n');
   await publishedPageIn(
@@ -400,11 +387,10 @@ async function installCalculator(page: Page): Promise<string> {
  */
 test('a tick on a line two tasks share lands on the one clicked, or is left out once the page changed', async ({
   page: owner,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(240_000);
-  await memberWithVault(owner, await adminTab(freshPage, admin.email));
+  await memberWithVault(owner, admin);
   await newFolder(owner, 'Lists');
   const CALLS = '## Mum\n\n- [ ] Call\n- [ ] Tidy\n\n## Bob\n\n- [ ] Call\n';
   // Bob's section first: his `Call` starts where Mum's did.
@@ -464,11 +450,10 @@ test('a tick on a line two tasks share lands on the one clicked, or is left out 
  */
 test('a block field tied to a property changes the frontmatter in the reader and the editor', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   const plugin = await installCalculator(page);
   await newFolder(page, 'Recipes');
   await publishedPageIn(page, 'Recipes', 'Bread', recipe(plugin));

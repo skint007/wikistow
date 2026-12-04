@@ -6,9 +6,9 @@ import type { Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, pick, test, uniqueName } from './fixtures';
+import { expect, pick, test } from './fixtures';
 import { ownPlugin } from './plugins';
-import { adminTab, memberWithVault } from './vault';
+import { memberWithVault } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
 const shot = async (page: Page, name: string) => {
@@ -58,15 +58,13 @@ test('This server lists what people here uploaded, and a row opens the plugin di
   freshPage,
   admin,
 }) => {
+  // Three uploads below wait up to 15 s each.
   test.setTimeout(240_000);
   const dusk = ownPlugin(DUSK);
   const glossary = ownPlugin(GLOSSARY);
-  const adminPage = await adminTab(freshPage, admin.email);
   const other = await freshPage();
-  const otherName = uniqueName('Mara Lind');
-  const ownName = uniqueName('Wren Abara');
-  await memberWithVault(other, adminPage, otherName);
-  await memberWithVault(page, adminPage, ownName);
+  const { name: otherName } = await memberWithVault(other, admin, 'Mara Lind');
+  const { name: ownName } = await memberWithVault(page, admin, 'Wren Abara');
   await page.goto('/settings/this-server');
   await other.goto('/settings/this-server');
   await expect(section(page, 'This server')).toContainText(
@@ -251,14 +249,12 @@ test('This server lists what people here uploaded, and a row opens the plugin di
 // in Firefox and Safari, a development folder is chosen from a folder input.
 test('Build and test loads a development folder, reloads it, and opens without plugins', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(180_000);
   await page.addInitScript(() => {
     Reflect.deleteProperty(window, 'showDirectoryPicker');
   });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   const banner = page.locator('[data-region="safe-mode"]');
   const loaded = page.getByRole('list', { name: 'Development folders' }).getByRole('listitem');
   const manifest = { id: 'standup-795', name: 'Standup helper', access: 'read' };

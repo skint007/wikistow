@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
-  adminTab,
   expectSource,
   fillSource,
   memberWithVault,
@@ -45,12 +44,10 @@ const BODY = [
 
 test('switching editors changes no byte, and visual edits save as Markdown', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(240_000);
   const outside = thirdParty(page);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Garden');
   await page
     .locator('input[type=file]')
@@ -108,12 +105,10 @@ test('switching editors changes no byte, and visual edits save as Markdown', asy
 
 test('split mode edits the source and the visual editor side by side, as one draft', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(240_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Seeds');
   await fillSource(page, '# Seeds\n\nSow in spring.');
   await waitForSave(page);
@@ -166,11 +161,9 @@ const shot = async (page: Page, name: string) => {
 
 test('tables are made and reshaped in the visual editor, by pointer and by keys', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Planting');
   await fillSource(page, 'What goes where.');
   await waitForSave(page);

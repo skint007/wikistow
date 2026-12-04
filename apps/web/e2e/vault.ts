@@ -1,5 +1,27 @@
-import type { Page } from '@playwright/test';
-import { expect, joinWith, linkFor, PASSWORD, signIn, uniqueEmail } from './fixtures';
+import { request, type APIRequestContext, type Page } from '@playwright/test';
+import { accountRoutes, adminRoutes } from '@wikistow/contracts';
+import {
+  AccountId,
+  closeSession,
+  createApiClient,
+  inlineVaultCrypto,
+  openSession,
+  prepareVault,
+  registerVault,
+  spaceOperations,
+  type Fetch,
+} from '@wikistow/client';
+import {
+  expect,
+  joinWith,
+  linkFor,
+  nameFor,
+  PASSWORD,
+  signIn,
+  test,
+  uniqueEmail,
+  uniqueName,
+} from './fixtures';
 
 export const PASSPHRASE = 'a separate vault passphrase for tests';
 
@@ -56,7 +78,7 @@ export async function adminTab(freshPage: () => Promise<Page>, email: string) {
   return page;
 }
 
-/** An invited member, signed in and on the vault setup page. */
+/** An invited member, signed in and on the vault setup page, all through the app's screens. */
 export async function invitedMember(page: Page, adminPage: Page, name?: string) {
   const email = uniqueEmail('writer');
   await adminPage.goto('/admin/invitations');
@@ -67,11 +89,173 @@ export async function invitedMember(page: Page, adminPage: Page, name?: string) 
   return email;
 }
 
-/** An invited member with a vault, on their first space. */
-export async function memberWithVault(page: Page, adminPage: Page, name?: string) {
+/**
+ * An invited member with a vault, on their first space, made through the
+ * app's screens: invitation, sign-up, email, sign-in, vault setup and the
+ * recovery key. One spec takes this journey; the rest use `memberWithVault`.
+ */
+export async function memberThroughSetup(page: Page, adminPage: Page, name?: string) {
   const email = await invitedMember(page, adminPage, name);
   const recoveryKey = await setUpVault(page);
   return { email, recoveryKey };
+}
+
+/**
+ * An invited member with a vault, on their first space in `page`, made
+ * without the setup screens: `admin` invites them, and they accept, confirm
+ * their email, sign in and make their vault from Node, through the client
+ * library the app uses, at the real key-derivation cost. The calls go
+ * through `page`'s browser context, so it holds the session cookies after.
+ *
+ * `name` gets a tag of its own (`uniqueName`), so a retry, a repeat or
+ * another spec on the same server never collides with it: find the person
+ * by the `name` returned.
+ */
+export async function memberWithVault(page: Page, admin: { email: string }, name?: string) {
+  const origin = appOrigin();
+  const email = uniqueEmail('writer');
+  const invitations = await request.newContext({
+    baseURL: origin,
+    ignoreHTTPSErrors: test.info().project.use.ignoreHTTPSErrors ?? false,
+  });
+  try {
+    await signInFrom(invitations, admin.email);
+    await apiOver(invitations).call(adminRoutes.createInvitation, {
+      body: { email, role: 'user' },
+    });
+  } finally {
+    await invitations.dispose();
+  }
+  const invite = new URL(await linkFor(email, /invited you/), origin);
+  const token = new URLSearchParams(invite.hash.slice(1)).get('token') ?? '';
+
+  const browser = page.context().request;
+  const api = apiOver(browser);
+  const named = name === undefined ? nameFor(email) : uniqueName(name);
+  const { accountId } = await api.call(accountRoutes.createAccount, {
+    body: { token, email, name: named, password: PASSWORD },
+  });
+  if (!accountId) throw new Error('An email-bound invitation returns the account');
+  const confirmed = await browser.get(await linkFor(email, /confirm|verify/i));
+  expect(new URL(confirmed.url()).pathname).toBe('/sign-in');
+  await signInFrom(browser, email);
+
+  // As the vault setup page does (vault/setup.tsx), with the recovery key
+  // taken as confirmed.
+  const prepared = await prepareVault({
+    crypto: inlineVaultCrypto,
+    accountId: AccountId.parse(accountId),
+    passphrase: PASSPHRASE,
+  });
+  await registerVault(api, prepared);
+  const ctx = await openSession(api, prepared.vault);
+  try {
+    await spaceOperations.createSpace(ctx, { name: 'Personal', emoji: '🏠' });
+  } finally {
+    closeSession(ctx);
+  }
+  await unlockInTab(page, accountId, prepared.vault.vaultKey);
+  prepared.vault.vaultKey.fill(0);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
+  return { email, name: named, recoveryKey: prepared.recoveryKey };
+}
+
+/** The address of the server the running test's project uses. */
+function appOrigin(): string {
+  const { baseURL } = test.info().project.use;
+  if (!baseURL) throw new Error('The project has no baseURL');
+  return new URL(baseURL).origin;
+}
+
+/**
+ * The client library's API client over `context`'s requests, which keep its
+ * cookies. Writes carry the app's Origin, as a browser's do.
+ */
+function apiOver(context: APIRequestContext) {
+  const origin = appOrigin();
+  const send: Fetch = async (url, init) => {
+    const method = init.method ?? 'GET';
+    const res = await context.fetch(new URL(url, origin).href, {
+      method,
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        ...(method === 'GET' || method === 'HEAD' ? {} : { origin }),
+      },
+      ...(typeof init.body === 'string' && { data: init.body }),
+      maxRedirects: 0,
+    });
+    // A Response can't be made with a body for these.
+    const empty = [101, 204, 205, 304].includes(res.status());
+    return new Response(empty ? null : new Uint8Array(await res.body()), {
+      status: res.status(),
+      headers: res.headersArray().map(({ name, value }) => [name, value]),
+    });
+  };
+  return createApiClient({ fetch: send });
+}
+
+/** Sign `email` in on `context` with the shared test password, as the sign-in page does. */
+async function signInFrom(context: APIRequestContext, email: string) {
+  const res = await context.post('/api/auth/sign-in/email', {
+    data: { email, password: PASSWORD },
+    headers: { origin: appOrigin() },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+}
+
+/**
+ * Keep `vaultKey` in `page`'s tab as the app keeps an unlock across a
+ * refresh (packages/ui/src/vault/tab-unlock.ts): sealed with AES-GCM, the
+ * account as associated data, in sessionStorage, under a non-extractable
+ * key in IndexedDB. The app's next load in this tab opens the vault with it,
+ * as after a refresh, through its own unlock path. A new tab asks for the
+ * passphrase, as always.
+ */
+async function unlockInTab(page: Page, accountId: string, vaultKey: Uint8Array) {
+  // The app's origin, before the app itself loads.
+  await page.goto('/api/health');
+  await page.evaluate(
+    async ({ accountId, vaultKey }) => {
+      const base64url = (bytes: Uint8Array) =>
+        btoa(String.fromCharCode(...bytes))
+          .replaceAll('+', '-')
+          .replaceAll('/', '_')
+          .replace(/=+$/, '');
+      const done = <T>(req: IDBRequest<T>) =>
+        new Promise<T>((resolve, reject) => {
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      const open = indexedDB.open('wikistow-vault', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('keys');
+      const db = await done(open);
+      const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+        'encrypt',
+        'decrypt',
+      ]);
+      try {
+        await done(db.transaction('keys', 'readwrite').objectStore('keys').put(key, 'tab-unlock'));
+      } finally {
+        db.close();
+      }
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const sealed = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(accountId) },
+        key,
+        new Uint8Array(vaultKey),
+      );
+      sessionStorage.setItem(
+        'wikistow.vault',
+        JSON.stringify({
+          accountId,
+          iv: base64url(iv),
+          sealed: base64url(new Uint8Array(sealed)),
+        }),
+      );
+    },
+    { accountId, vaultKey: [...vaultKey] },
+  );
 }
 
 /** Make a page from the sidebar; ends on its draft view. */

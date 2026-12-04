@@ -1,21 +1,8 @@
 import { expect, test, violationsIn } from './fixtures';
-import {
-  adminTab,
-  expectSource,
-  fillSource,
-  memberWithVault,
-  newPage,
-  PNG,
-  waitForSave,
-} from './vault';
+import { expectSource, fillSource, memberWithVault, newPage, PNG, waitForSave } from './vault';
 
-test('both editors raise none, with everything each of them draws', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('both editors raise none, with everything each of them draws', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await newPage(page, 'Everything');
   await page
     .locator('input[type=file]')

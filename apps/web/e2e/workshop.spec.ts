@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, secretsOnServer, test } from './fixtures';
 import { ownCopy } from './plugins';
-import { adminTab, fillSource, memberWithVault, newPage, waitForSave } from './vault';
+import { fillSource, memberWithVault, newPage, waitForSave } from './vault';
 
 const CALCULATOR = fileURLToPath(new URL('../../../examples/plugins/calculator', import.meta.url));
 // A 1×1 PNG, as a font or image the person adds (#313).
@@ -20,11 +20,8 @@ const PNG = Buffer.from(
 // one reply is faked. Its conversation, versions and sample page come back
 // after the reload (#314), until Clear conversation, while a real page
 // copied into the preview never reaches the server.
-test('a plugin draft is built, previewed, opened again and published', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
+test('a plugin draft is built, previewed, opened again and published', async ({ page, admin }) => {
+  // Each preview builds the plugin in the browser, allowed a minute each below.
   test.setTimeout(120_000);
   const { folder, id, name } = await ownCopy(CALCULATOR);
   await page.route('**/api/ai', (route) =>
@@ -38,7 +35,7 @@ test('a plugin draft is built, previewed, opened again and published', async ({
       },
     }),
   );
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Family recipes');
   await fillSource(page, 'Grandma adds cardamom.');
   await waitForSave(page);

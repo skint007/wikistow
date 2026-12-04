@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import { expect, pick, test } from './fixtures';
 import { folderMenu, newFolder, publishedPageIn } from './sharing';
 import {
-  adminTab,
   expectSource,
   fillSource,
   memberWithVault,
@@ -39,14 +38,9 @@ async function watchKeeping(page: Page) {
  * frame's files in the browser's cache (#333). Back online, it says so
  * once the server answers, and the session goes on.
  */
-test('pages opened here read, search and unlock offline', async ({
-  page,
-  context,
-  freshPage,
-  admin,
-}) => {
+test('pages opened here read, search and unlock offline', async ({ page, context, admin }) => {
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   for (const [title, text] of [
     ['Bean soup', 'Beans and stock. Serve with [[Bread]].'],
     ['Bread', 'Flour and rye, baked slowly.\n\n```mermaid\nflowchart LR\n  Knead --> Bake\n```'],
@@ -180,7 +174,7 @@ test('a draft edited offline that someone changed meanwhile comes back as a conf
   admin,
 }) => {
   test.setTimeout(180_000);
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   await newPage(page, 'Packing list');
   const base = '- tent\n- stove\n\nLeave at nine.\n';
   await fillSource(page, base);
@@ -250,11 +244,11 @@ test('a draft edited offline that someone changed meanwhile comes back as a conf
 test('a folder renamed and a folder and page deleted offline go once back online', async ({
   page,
   context,
-  freshPage,
   admin,
 }) => {
+  // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Trips');
   await newFolder(page, 'Old notes');
   await newPage(page, 'Bread');
@@ -331,11 +325,11 @@ test('a folder renamed and a folder and page deleted offline go once back online
 test('a page moved and published offline goes once back online', async ({
   page,
   context,
-  freshPage,
   admin,
 }) => {
+  // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Trips');
   await newPage(page, 'Bread');
   await fillSource(page, 'Flour and rye.');
@@ -400,11 +394,11 @@ test('a page moved and published offline goes once back online', async ({
 test('a page renamed offline waits on this device and publishes once back online', async ({
   page,
   context,
-  freshPage,
   admin,
 }) => {
+  // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Bread');
   await fillSource(page, 'Flour and rye.');
   await waitForSave(page);
@@ -458,11 +452,10 @@ test('a page renamed offline waits on this device and publishes once back online
 test('tasks ticked offline wait on this device and publish once back online', async ({
   page,
   context,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(180_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Lists');
   await publishedPageIn(page, 'Lists', 'Shopping', '- [ ] milk\n- [ ] bread\n- [ ] eggs\n');
   await watchKeeping(page);

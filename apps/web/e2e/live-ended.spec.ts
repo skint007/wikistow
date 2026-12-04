@@ -15,7 +15,7 @@ import {
   shareDialog,
   shareFolder,
 } from './sharing';
-import { adminTab, expectSource, memberWithVault, saveStatus } from './vault';
+import { expectSource, memberWithVault, saveStatus } from './vault';
 
 async function typeAtEnd(page: Page, text: string) {
   const source = page.locator('#page-source');
@@ -40,10 +40,13 @@ test('publishing while others edit says so, and publishes the page as it was at 
   admin,
 }) => {
   test.setTimeout(240_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
-  await memberWithVault(owner, adminPage, 'Pia Publisher');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Eli Editor');
+  await memberWithVault(owner, admin, 'Pia Publisher');
+  const { email: editorEmail, name: editorName } = await memberWithVault(
+    editor,
+    admin,
+    'Eli Editor',
+  );
 
   await test.step('both open the shared page’s draft', async () => {
     await newSpace(owner, 'Family');
@@ -56,14 +59,14 @@ test('publishing while others edit says so, and publishes the page as it was at 
     await openShared(editor, 'Garden', 'Planting plan');
     await editor.getByRole('button', { name: 'Edit' }).click();
     await expectSource(editor, 'Beans in May.');
-    await expect(owner.getByRole('img', { name: 'Eli Editor is editing' })).toBeVisible();
+    await expect(owner.getByRole('img', { name: `${editorName} is editing` })).toBeVisible();
   });
 
   await test.step('Publish says who else is editing, and publishes what both see', async () => {
     await typeAtEnd(editor, ' Peas in June.');
     await expectSource(owner, 'Beans in May. Peas in June.');
     const publish = owner.getByRole('button', { name: 'Publish', exact: true });
-    await expect(publish).toHaveAttribute('title', 'Eli Editor is editing too');
+    await expect(publish).toHaveAttribute('title', `${editorName} is editing too`);
     await publish.click();
     await expect(owner.getByText('Beans in May. Peas in June.')).toBeVisible({ timeout: 30_000 });
     await expect(owner.getByRole('alert')).toHaveCount(0);
@@ -79,12 +82,15 @@ test('typing a session ended with unsaved is caught up by the next editor', asyn
   admin,
 }) => {
   test.setTimeout(240_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const editor = await freshPage();
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, 'Uma Unsaved');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Ted Typist');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rhea Reader');
+  await memberWithVault(owner, admin, 'Uma Unsaved');
+  const { email: editorEmail } = await memberWithVault(editor, admin, 'Ted Typist');
+  const { email: readerEmail, name: readerName } = await memberWithVault(
+    reader,
+    admin,
+    'Rhea Reader',
+  );
 
   await test.step('the editor types, and closes the tab before any save lands', async () => {
     await newSpace(owner, 'Family');
@@ -107,7 +113,7 @@ test('typing a session ended with unsaved is caught up by the next editor', asyn
 
   await test.step('access to the page changes, which ends the session it kept', async () => {
     await folderMenu(owner, 'Garden', 'Share…');
-    await addPerson(shareDialog(owner, 'Garden'), readerEmail, 'reader', 'Rhea Reader');
+    await addPerson(shareDialog(owner, 'Garden'), readerEmail, 'reader', readerName);
     await owner.keyboard.press('Escape');
     await owner.getByRole('treeitem', { name: 'Planting plan' }).click();
     await expect(owner.getByRole('heading', { name: 'Planting plan', level: 1 })).toBeVisible();

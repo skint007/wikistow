@@ -3,7 +3,7 @@
 // the other device signed out, and asked there whether it was you.
 import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './fixtures';
-import { adminTab, choosePassphrase, memberWithVault, PASSPHRASE } from './vault';
+import { choosePassphrase, memberWithVault, PASSPHRASE } from './vault';
 
 const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const REPLACED = 'Your keys are replaced.';
@@ -19,9 +19,9 @@ test('Replace my keys makes a new vault, and the other device asks whether it wa
   admin,
   freshPage,
 }) => {
+  // Replacing keys derives new ones in the browser, and steps wait up to 30 s each.
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
-  const { email } = await memberWithVault(page, adminPage);
+  const { email } = await memberWithVault(page, admin);
 
   // The same person on a second device, unlocked there.
   const other = await freshPage();
@@ -124,11 +124,10 @@ test('Replace my keys makes a new vault, and the other device asks whether it wa
 test('A page load in the middle of Replace my keys asks only for the new passphrase', async ({
   page,
   admin,
-  freshPage,
 }) => {
+  // Replacing keys derives new ones in the browser, and the recovery key waits up to 30 s.
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
-  await memberWithVault(page, adminPage);
+  await memberWithVault(page, admin);
   // The server takes the rotation, but its answer never reaches the tab.
   let landed: () => void = () => {};
   const landing = new Promise<void>((resolve) => (landed = resolve));

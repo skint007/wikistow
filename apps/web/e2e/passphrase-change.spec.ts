@@ -3,13 +3,7 @@
 // this browser stops remembering the unlock, and other devices sign out.
 import type { Page } from '@playwright/test';
 import { expect, PASSWORD, test } from './fixtures';
-import {
-  adminTab,
-  choosePassphrase,
-  memberWithVault,
-  PASSPHRASE,
-  sameAccountElsewhere,
-} from './vault';
+import { choosePassphrase, memberWithVault, PASSPHRASE, sameAccountElsewhere } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
 const shot = async (page: Page, name: string) => {
@@ -39,7 +33,7 @@ test('a new passphrase opens the same vault, and other devices are signed out', 
   freshPage,
   admin,
 }) => {
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   const other = await sameAccountElsewhere(freshPage, email, '/');
 
   await page.goto('/settings/vault');
@@ -112,10 +106,9 @@ test('a new passphrase opens the same vault, and other devices are signed out', 
 
 test('a vault changed on another device meanwhile changes nothing, and says so', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await page.route('**/api/vault', (route) =>
     route.request().method() === 'PUT'
       ? route.fulfill({
@@ -143,7 +136,7 @@ test('a passphrase changed on another device meanwhile signs this one out, and i
   freshPage,
   admin,
 }) => {
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   const other = await sameAccountElsewhere(freshPage, email, '/');
   await openForm(page);
   await choosePassphrase(page, 'a passphrase typed on this device');
@@ -161,10 +154,9 @@ test('a passphrase changed on another device meanwhile signs this one out, and i
 
 test('with no answer to the change, it says it can’t tell, and stops remembering the unlock', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await page.goto('/settings/vault');
   const remember = page.getByRole('switch', { name: 'Remember unlock' });
   await remember.click();

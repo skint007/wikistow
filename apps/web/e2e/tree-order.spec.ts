@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from './fixtures';
 import { folderMenu, newFolder, newSpace, openFolder } from './sharing';
-import { adminTab, memberWithVault } from './vault';
+import { memberWithVault } from './vault';
 
 // A folder's own order (#400): reordering by drag, with a line between rows
 // where it lands, and by Move up and Move down, then Sort by name.
@@ -55,12 +55,9 @@ async function dragOnto(
 
 test('pages and folders keep an order of their own, by drag and by Move up and Move down', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(180_000);
-  const adminPage = await adminTab(freshPage, admin.email);
-  await memberWithVault(page, adminPage);
+  await memberWithVault(page, admin);
   await newSpace(page, 'Kitchen');
   await newFolder(page, 'Recipes');
   for (const title of ['Apple pie', 'Bread', 'Cheese']) await newPageIn(page, 'Recipes', title);
@@ -122,12 +119,9 @@ test('pages and folders keep an order of their own, by drag and by Move up and M
 
 test('a drop on a line in another folder moves it there, where it was dropped', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(180_000);
-  const adminPage = await adminTab(freshPage, admin.email);
-  await memberWithVault(page, adminPage);
+  await memberWithVault(page, admin);
   await newSpace(page, 'Pantry');
   await newFolder(page, 'Shelf');
   await newFolder(page, 'Cupboard');

@@ -16,7 +16,7 @@ import {
   adminTab,
   expectSource,
   fillSource,
-  memberWithVault,
+  memberThroughSetup,
   newPage,
   PASSPHRASE,
   sourceOf,
@@ -83,7 +83,7 @@ test('capture the vault: a page published, its draft, history, palettes, and the
   const shoot = shooter(page);
   // A fixed clock in the browser; dates the server records still vary.
   await page.clock.setFixedTime(new Date('2026-10-01T09:30:00Z'));
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await page.getByRole('button', { name: 'New folder' }).click();
   await page.getByRole('dialog').getByLabel('Name').fill('Household');
   await page.getByRole('button', { name: 'Create folder' }).click();
@@ -158,9 +158,9 @@ test('capture sharing: the Share dialog, removal, a key change, Shared with me, 
     await person.setViewportSize({ width: 1280, height: 800 });
     await person.clock.setFixedTime(new Date('2026-10-01T09:30:00Z'));
   }
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rita Reader');
-  const { email: editorEmail } = await memberWithVault(editor, adminPage, 'Eddie Editor');
+  await memberThroughSetup(owner, adminPage, 'Olive Owner');
+  const { email: readerEmail } = await memberThroughSetup(reader, adminPage, 'Rita Reader');
+  const { email: editorEmail } = await memberThroughSetup(editor, adminPage, 'Eddie Editor');
   await newSpace(owner, 'Family');
   await newFolder(owner, 'Garden');
   await publishedPageIn(owner, 'Garden', 'Planting plan', PAGE);
@@ -276,8 +276,8 @@ test('capture deleting a shared space, and someone viewing it sent to their home
   const adminPage = await adminTab(freshPage, admin.email);
   const member = await freshPage();
   await member.setViewportSize({ width: 1280, height: 800 });
-  await memberWithVault(owner, adminPage, 'Dana Deleter');
-  const { email } = await memberWithVault(member, adminPage, 'Milo Member');
+  await memberThroughSetup(owner, adminPage, 'Dana Deleter');
+  const { email } = await memberThroughSetup(member, adminPage, 'Milo Member');
   await newSpace(owner, 'Book club');
   await newFolder(owner, 'Reading list');
   await publishedPageIn(owner, 'Reading list', 'October', 'Two novels and a short story.');
@@ -307,7 +307,7 @@ test('capture the message for an account that has made as many spaces as the ser
   freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   // The real refusal's body; reaching the real cap would take a hundred spaces.
   await page.route('**/api/spaces', (route) =>
     route.request().method() === 'POST'
@@ -346,7 +346,7 @@ test('capture the editors, [[ completion, search, the cover pickers and publicat
   test.setTimeout(240_000);
   const shoot = bothPalettes(page, 'm3-');
   await page.clock.setFixedTime(new Date('2026-10-01T09:30:00Z'));
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Club');
   await newSpace(page, 'Garden');
   await newPage(page, 'Watering');
@@ -514,7 +514,7 @@ test('capture public links: the dialog, the markers, the Publish prompt and the 
   const shoot = bothPalettes(page, 'public-link-');
   await page.clock.setFixedTime(new Date('2026-10-01T09:30:00Z'));
   const picture = await gardenPicture(page);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Garden club');
 
   // A page to link to, with a link of its own, a preset banner and an icon from the set.
@@ -652,7 +652,7 @@ test('capture the property rows, on the published and the draft view, wide and o
 }) => {
   test.setTimeout(180_000);
   const shoot = bothPalettes(page, 'properties-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Kitchen');
   await newPage(page, 'Tomato soup');
   await fillSource(page, 'Simmer for an hour.');
@@ -694,7 +694,7 @@ test('capture property references: in the reader, the visual editor and its comp
 }) => {
   test.setTimeout(180_000);
   const shoot = bothPalettes(page, 'references-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Kitchen');
   await newPage(page, 'Tomato soup');
   await fillSource(page, 'Simmer for an hour.');
@@ -764,7 +764,7 @@ test('capture a folder as a table and a list, a cell edited, a conflict, and on 
 }) => {
   test.setTimeout(240_000);
   const shoot = bothPalettes(page, 'folder-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Kitchen');
   await newFolder(page, 'Recipes');
   await recipeIn(
@@ -841,7 +841,7 @@ test('capture tag pills, which open tag search, on the draft and the published v
 }) => {
   test.setTimeout(180_000);
   const shoot = bothPalettes(page, 'tag-pills-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Kitchen');
   for (const [title, block] of [
     ['Pea soup', 'tags: soup\nservings: 4'],
@@ -892,7 +892,7 @@ test('capture other pages’ values: in the reader, the visual editor, its compl
 }) => {
   test.setTimeout(240_000);
   const shoot = bothPalettes(page, 'other-values-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Kitchen');
   await newPage(page, 'Tomato soup');
   await fillSource(page, 'Simmer for an hour.');
@@ -953,7 +953,7 @@ test('capture query tables: in the reader, the visual editor, a block that doesn
 }) => {
   test.setTimeout(300_000);
   const shoot = bothPalettes(page, 'query-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newSpace(page, 'Kitchen');
   await newFolder(page, 'Recipes');
   await recipeIn(
@@ -1018,7 +1018,7 @@ test('capture math: inline and block, in the reader, the visual editor, its TeX 
 }) => {
   test.setTimeout(240_000);
   const shoot = bothPalettes(page, 'math-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newPage(page, 'Formulas');
   await fillSource(
     page,
@@ -1103,7 +1103,7 @@ test('capture highlights and colours: in the reader, the visual editor, its colo
 }) => {
   test.setTimeout(240_000);
   const shoot = bothPalettes(page, 'highlights-');
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newPage(page, 'Reading notes');
   await fillSource(
     page,

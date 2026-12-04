@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, pick, test } from './fixtures';
 import { ownCopy } from './plugins';
-import { adminTab, expectSource, fillSource, memberWithVault, newPage, waitForSave } from './vault';
+import { expectSource, fillSource, memberWithVault, newPage, waitForSave } from './vault';
 
 const BUILD = fileURLToPath(new URL('../../../packages/plugin-sdk/src/build.ts', import.meta.url));
 const NOTE_REFACTOR = fileURLToPath(
@@ -55,13 +55,12 @@ async function openDraft(page: Page, title: string) {
  */
 test('a plugin splits a note by a shortcut, and merges notes into the trash after one prompt', async ({
   page,
-  freshPage,
   admin,
 }) => {
   test.setTimeout(240_000);
   execFileSync(process.execPath, [BUILD, 'build', NOTE_REFACTOR], { stdio: 'inherit' });
   const { folder, name } = await ownCopy(`${NOTE_REFACTOR}/dist`);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   const space = page.url();
 
   // The plugin's pane in Settings → Installed.

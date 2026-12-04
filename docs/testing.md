@@ -27,7 +27,8 @@ End-to-end tests are the slowest and the flakiest level. At Google, 14% of large
 
 ## Isolation
 
-- **Tests make their own people**, with names no other spec uses: `uniqueEmail` in `apps/web/e2e/fixtures.ts`, and `grep -rn "<Name>" apps/web/e2e` before you push. One server serves a whole CI shard, and shards shift when files change.
+- **Tests make their own people**, each with an email and a name no other run uses: `memberWithVault` in `apps/web/e2e/vault.ts` makes one, signed in and unlocked, from Node with the client library, and tags the name you give it (`uniqueName` in `apps/web/e2e/fixtures.ts`). Find the person by the `name` it returns, never by the name you passed. One server serves a whole CI shard, every `--repeat-each` repeat and every retry, and shards shift when files change; a retry that signs up a name its first try took fails at sign-up.
+- **Only the sign-up journey goes through the setup screens**: the first test in `pages.spec.ts` (invitation, sign-up, vault setup, recovery key, then a new tab's unlock) and `leak.spec.ts`, whose browser-storage check covers what setup keeps. Both use `memberThroughSetup`.
 - **No test asserts an exact server-wide list**, such as every account or every shared plugin. Other specs in the shard add to it. Assert that yours is there.
 
 A test must pass run twice on one server: [burn-in](#burn-in) does exactly that.

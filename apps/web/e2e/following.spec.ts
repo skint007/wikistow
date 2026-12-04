@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import { expect, keepFollowNotice, test } from './fixtures';
 import { newFolder, newSpace, openShared, publishedPageIn, shareFolder } from './sharing';
-import { adminTab, choosePassphrase, memberWithVault, waitForSave } from './vault';
+import { choosePassphrase, memberWithVault, waitForSave } from './vault';
 
 const NEW_PASSPHRASE = 'a brand new vault passphrase for tests';
 const TEXT = {
@@ -45,12 +45,11 @@ test('a contact follows replaced keys with a notice, and the person still opens 
   admin,
 }) => {
   test.slow();
-  const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
   // The reader looks at the notice that the owner replaced their keys.
   await keepFollowNotice(reader);
-  await memberWithVault(owner, adminPage, 'Olive Owner');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rita Reader');
+  const { name: ownerName } = await memberWithVault(owner, admin, 'Olive Owner');
+  const { email: readerEmail } = await memberWithVault(reader, admin, 'Rita Reader');
 
   let space = '';
   await test.step('the owner writes a private page and shares a folder', async () => {
@@ -85,7 +84,7 @@ test('a contact follows replaced keys with a notice, and the person still opens 
   await test.step('the reader’s app follows the new key and says so once', async () => {
     await reader.goto('/');
     await openShared(reader, 'Garden', 'Planting plan');
-    const notice = reader.getByRole('dialog', { name: 'Olive Owner replaced their keys' });
+    const notice = reader.getByRole('dialog', { name: `${ownerName} replaced their keys` });
     await expect(notice).toBeVisible({ timeout: 30_000 });
     await expect(notice.getByTestId('earlier-fingerprint')).toBeVisible();
     await expect(notice.getByTestId('new-fingerprint')).toBeVisible();
@@ -101,7 +100,7 @@ test('a contact follows replaced keys with a notice, and the person still opens 
     // Not them? says what declining does, and Back changes nothing.
     await notice.getByRole('button', { name: 'Not them?' }).click();
     await expect(
-      reader.getByRole('dialog', { name: /Decline Olive Owner’s new key/ }),
+      reader.getByRole('dialog', { name: `Decline ${ownerName}’s new key` }),
     ).toBeVisible();
     await shot(reader, 'not-them');
     await reader.getByRole('button', { name: 'Back' }).click();
@@ -122,11 +121,11 @@ test('a contact follows replaced keys with a notice, and the person still opens 
     await reader.getByRole('button', { name: 'Review people who replaced their keys' }).click();
     const people = reader.getByRole('list', { name: 'People who replaced their keys' });
     await people.getByRole('button', { name: 'Details' }).click();
-    const notice = reader.getByRole('dialog', { name: 'Olive Owner replaced their keys' });
+    const notice = reader.getByRole('dialog', { name: `${ownerName} replaced their keys` });
     await expect(notice.getByTestId('earlier-fingerprint')).toBeVisible();
     await notice.getByRole('button', { name: 'Not them?' }).click();
     await reader.getByRole('button', { name: 'Decline new key' }).click();
-    const declined = reader.getByRole('dialog', { name: 'You declined Olive Owner’s new key' });
+    const declined = reader.getByRole('dialog', { name: `You declined ${ownerName}’s new key` });
     await expect(declined).toBeVisible({ timeout: 30_000 });
     await shot(reader, 'declined');
     await declined.getByRole('button', { name: 'Done' }).click();

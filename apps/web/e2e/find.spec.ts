@@ -1,7 +1,7 @@
 import { showIn, visual } from './editor';
 import { expect, test } from './fixtures';
 import { newFolder, publishedPageIn } from './sharing';
-import { adminTab, expectSource, memberWithVault, waitForSave } from './vault';
+import { expectSource, memberWithVault, waitForSave } from './vault';
 
 const BODY = '# Tomato beds\n\nPlant **tom**atoes in May.\n\nWater the tomato plants daily.\n';
 
@@ -12,11 +12,9 @@ const BODY = '# Tomato beds\n\nPlant **tom**atoes in May.\n\nWater the tomato pl
  */
 test('Find on page searches the page as read, and replaces in either editor', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newFolder(page, 'Garden');
   await publishedPageIn(page, 'Garden', 'Beds', BODY);
   const bar = page.getByRole('search', { name: 'Find on page' });

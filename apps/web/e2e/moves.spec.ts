@@ -8,7 +8,7 @@ import {
   publishedPageIn,
   shareFolder,
 } from './sharing';
-import { adminTab, memberWithVault } from './vault';
+import { memberWithVault } from './vault';
 
 const TEXT = {
   beans: 'Soak the beans overnight.',
@@ -33,12 +33,11 @@ test('moving a folder between shares changes who can read it', async ({
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const rita = await freshPage();
   const kim = await freshPage();
-  await memberWithVault(owner, adminPage);
-  const { email: ritaEmail } = await memberWithVault(rita, adminPage);
-  const { email: kimEmail } = await memberWithVault(kim, adminPage);
+  await memberWithVault(owner, admin);
+  const { email: ritaEmail } = await memberWithVault(rita, admin);
+  const { email: kimEmail } = await memberWithVault(kim, admin);
 
   await test.step('the owner shares Garden with Rita and Kitchen with Kim', async () => {
     await newSpace(owner, 'Family');
@@ -98,12 +97,11 @@ async function drop(page: Page, from: Locator, to: Locator, copy = false) {
  */
 test('a drag moves and Ctrl+drag copies at once, each with Undo', async ({
   page: owner,
-  freshPage,
   admin,
 }) => {
+  // Steps below wait up to 30 s each, past the default test timeout.
   test.setTimeout(180_000);
-  const adminPage = await adminTab(freshPage, admin.email);
-  await memberWithVault(owner, adminPage);
+  await memberWithVault(owner, admin);
   await newSpace(owner, 'Work');
   await newSpace(owner, 'Family');
   await newFolder(owner, 'Garden');

@@ -5,7 +5,7 @@
 // installing included, is the real app against the real server.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { adminTab, memberWithVault } from './vault';
+import { memberWithVault } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
 const shot = async (page: Page, name: string) => {
@@ -166,12 +166,10 @@ const kind = (page: Page, name: RegExp) =>
 
 test('the catalog is a grid of small cards, and a card opens its plugin in a dialog', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await withCatalog(page);
   await page.getByRole('link', { name: 'Settings' }).click();
   const nav = sidebar(page);
@@ -320,13 +318,9 @@ test('the catalog is a grid of small cards, and a card opens its plugin in a dia
   });
 });
 
-test('on a phone the catalog is one column, and the dialog fits', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
+test('on a phone the catalog is one column, and the dialog fits', async ({ page, admin }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await withCatalog(page);
   await page.goto('/settings/catalog');
   await expect(cards(page)).toHaveCount(120);

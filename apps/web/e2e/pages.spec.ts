@@ -6,6 +6,7 @@ import {
   expectSource,
   fillSource,
   MARKERS,
+  memberThroughSetup,
   memberWithVault,
   newPage,
   PASSPHRASE,
@@ -27,12 +28,15 @@ async function unlockVault(page: Page) {
   await page.getByRole('button', { name: 'Unlock' }).click();
 }
 
+// The one test that joins through the app's own screens (the others use
+// `memberWithVault`): invitation, sign-up, email, sign-in, vault setup and
+// the recovery key, then the passphrase unlocking a new tab.
 test('a page goes from private draft to publication, with an attachment, history, and restore', async ({
   page,
   freshPage,
   admin,
 }) => {
-  const { email, recoveryKey } = await memberWithVault(
+  const { email, recoveryKey } = await memberThroughSetup(
     page,
     await adminTab(freshPage, admin.email),
   );
@@ -105,14 +109,23 @@ test('a page goes from private draft to publication, with an attachment, history
       recoveryKey.replaceAll('-', ''),
     ]),
   ).toEqual([]);
+
+  // A new tab in the same browser is signed in but keeps no unlock: the
+  // passphrase opens the restored draft there.
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await expect(tab.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+  await unlockVault(tab);
+  await expect(tab.locator('#page-title')).toHaveValue(MARKERS.title);
+  await expectSource(tab, new RegExp(MARKERS.published));
+  await tab.close();
 });
 
 test('the vault locks, unlocks with the passphrase, and recovers with the key', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  const { recoveryKey } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { recoveryKey } = await memberWithVault(page, admin);
   await newPage(page, 'Kept safe');
   await editor(page).fill('locked away');
   await waitForSave(page);
@@ -154,9 +167,7 @@ test('two tabs editing one draft never overwrite each other', async ({
   freshPage,
   admin,
 }) => {
-  // Two browsers each unlock the vault at the real key-derivation cost.
-  test.slow();
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   await newPage(page, 'Shared draft');
   await editor(page).fill('first');
   await waitForSave(page);
@@ -177,9 +188,9 @@ test('a draft someone else saved meanwhile merges with what was typed here', asy
   freshPage,
   admin,
 }) => {
-  // Two browsers each unlock the vault at the real key-derivation cost.
+  // The second browser unlocks at the real key-derivation cost, and the body runs over 8 s.
   test.slow();
-  const { email } = await memberWithVault(page, await adminTab(freshPage, admin.email));
+  const { email } = await memberWithVault(page, admin);
   await newPage(page, 'Picnic');
   const base = '- milk\n- eggs\n\nBring snacks.\n\nSee you at noon.\n';
   await fillSource(page, base);
@@ -227,10 +238,9 @@ test('a draft someone else saved meanwhile merges with what was typed here', asy
 
 test('typing carries on through autosaves without losing a keystroke or focus', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Typed in bursts');
   await editor(page).click();
   // Each pause is long enough to start a save, and the next burst follows at once.
@@ -253,10 +263,9 @@ test('typing carries on through autosaves without losing a keystroke or focus', 
 
 test('locking, leaving or closing the page saves what was just typed, or asks first', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
   await newPage(page, 'Somewhere else');
   await newPage(page, 'Typed then locked');
   await editor(page).fill('typed a moment before locking');
@@ -287,12 +296,8 @@ test('locking, leaving or closing the page saves what was just typed, or asks fi
   expect(page.isClosed()).toBe(false);
 });
 
-test('a long page list scrolls in the sidebar, never the window', async ({
-  page,
-  freshPage,
-  admin,
-}) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('a long page list scrolls in the sidebar, never the window', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await page.setViewportSize({ width: 1280, height: 420 });
   // Drafts, so each row carries the unpublished dot and its sr-only text.
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) await newPage(page, `Draft ${n}`);

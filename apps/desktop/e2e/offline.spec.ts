@@ -4,7 +4,7 @@ import { expect, test } from '../../web/e2e/fixtures';
 import {
   adminTab,
   fillSource,
-  memberWithVault,
+  memberThroughSetup,
   newPage,
   PASSPHRASE,
   waitForSave,
@@ -42,7 +42,7 @@ test('starts offline, unlocks and reads what it kept', async ({
 }) => {
   test.skip(!KEYRING, 'needs GNOME Keyring on a session bus (KEYRING=1)');
   test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberThroughSetup(page, await adminTab(freshPage, admin.email));
   await newPage(page, 'Bean soup');
   await fillSource(page, 'Beans and stock, simmered.');
   await waitForSave(page);

@@ -3,7 +3,7 @@
 // field to the browser.
 import type { Page } from '@playwright/test';
 import { expect, PASSWORD, signIn, test } from './fixtures';
-import { adminTab, memberWithVault, PASSPHRASE } from './vault';
+import { memberWithVault, PASSPHRASE } from './vault';
 
 // Pictures for a pull request, only when asked for (`E2E_SHOTS=<directory>`).
 const shot = async (page: Page, name: string) => {
@@ -55,10 +55,9 @@ test('the sign-in password shows on request, and Enter still signs in', async ({
 
 test('the vault passphrase shows on request, in each palette and on a phone', async ({
   page,
-  freshPage,
   admin,
 }) => {
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+  await memberWithVault(page, admin);
 
   const lockAndUnlockPage = async () => {
     await page.getByRole('button', { name: 'Account' }).click();

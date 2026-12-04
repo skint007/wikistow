@@ -9,7 +9,7 @@ import {
   publishedPageIn,
   shareFolder,
 } from './sharing';
-import { adminTab, fillSource, memberWithVault, waitForSave } from './vault';
+import { fillSource, memberWithVault, waitForSave } from './vault';
 
 const TEXT = {
   page: 'Bake at 180 °C for 45 minutes.',
@@ -50,10 +50,13 @@ test('a reader asks, an editor answers from the draft, and comments follow a mov
   admin,
 }) => {
   test.setTimeout(300_000);
-  const adminPage = await adminTab(freshPage, admin.email);
   const reader = await freshPage();
-  await memberWithVault(owner, adminPage, 'Cora Cook');
-  const { email: readerEmail } = await memberWithVault(reader, adminPage, 'Rex Reader');
+  await memberWithVault(owner, admin, 'Cora Cook');
+  const { email: readerEmail, name: readerName } = await memberWithVault(
+    reader,
+    admin,
+    'Rex Reader',
+  );
 
   await test.step('the owner shares a folder holding a published page', async () => {
     await newSpace(owner, 'Kitchen');
@@ -93,7 +96,7 @@ test('a reader asks, an editor answers from the draft, and comments follow a mov
     const asked = panel.getByRole('article', { name: 'Thread' }).filter({ hasText: TEXT.question });
     // Its audience isn't the draft view's, so it says so.
     await expect(asked.getByText('Readers', { exact: true })).toBeVisible();
-    await expect(asked).toContainText('Rex Reader');
+    await expect(asked).toContainText(readerName);
     await asked.getByRole('button', { name: 'Reply…' }).click();
     await send(asked, 'Reply for everyone who reads this page', TEXT.answer);
     await expect(asked).toContainText(TEXT.answer);
@@ -183,9 +186,8 @@ const PASSAGE = {
  * selects again. Then the passages are edited away: their threads stay,
  * saying so, with the version the passage was chosen in.
  */
-test('a comment on a passage, then the passage edited away', async ({ page, freshPage, admin }) => {
-  test.setTimeout(240_000);
-  await memberWithVault(page, await adminTab(freshPage, admin.email));
+test('a comment on a passage, then the passage edited away', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
   await newFolder(page, 'Recipes');
   await publishedPageIn(page, 'Recipes', 'Lasagne', PASSAGE.page);
   const body = page.locator('[data-quote-root]');
