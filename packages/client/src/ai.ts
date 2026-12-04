@@ -1,7 +1,7 @@
 import { aiRoutes, ApiErrorBody } from '@wikistow/contracts';
 import { z } from 'zod';
 import type { Fetch } from './api/client.ts';
-import { jsonLines } from './json-lines.ts';
+import { eventLines, jsonLines } from './json-lines.ts';
 
 /**
  * The AI assistant's client side (wikistow.md, AI assistant). A session
@@ -235,7 +235,9 @@ export function createAiSession({
     };
     update({ messages: [...state.messages, reply] });
     try {
-      for await (const event of jsonLines(response, aiRoutes.AiEvent, signal)) {
+      for await (const event of jsonLines(response, signal, {
+        readLine: eventLines(aiRoutes.AiEvent),
+      })) {
         if (signal.aborted) return null;
         switch (event.type) {
           case 'text':

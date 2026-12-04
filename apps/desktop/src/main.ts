@@ -13,6 +13,7 @@ import {
   KEPT_ITEM_NAME,
   SECURITY_HEADERS,
   securityHeadersFor,
+  serverOrigin,
   WINDOW_ACTIONS,
   type DesktopBridge,
   type DesktopResult,
@@ -56,7 +57,6 @@ import {
   linkArgument,
   newVerifier,
   redeem,
-  serverOrigin,
   signOutSession,
   SignInError,
 } from './sign-in.ts';

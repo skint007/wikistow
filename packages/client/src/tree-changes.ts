@@ -1,7 +1,7 @@
 import { commentRoutes, structureRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
 import type { z } from 'zod';
 import type { Fetch } from './api/client.ts';
-import { jsonLines } from './json-lines.ts';
+import { eventLines, jsonLines } from './json-lines.ts';
 
 // The pause before opening the stream again: doubled after each try in a
 // row that fails, up to the longest.
@@ -73,7 +73,11 @@ async function watchStream<E extends z.ZodType>(
       if (response.ok) {
         pause = FIRST_PAUSE_MS;
         if (dropped) onMissed();
-        for await (const line of jsonLines(response, event, signal, QUIET_MS)) onEvent(line);
+        for await (const line of jsonLines(response, signal, {
+          readLine: eventLines(event),
+          quietMs: QUIET_MS,
+        }))
+          onEvent(line);
       } else {
         await response.body?.cancel();
       }
