@@ -6,7 +6,7 @@ Open PowerShell (not as administrator) and run:
 irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex
 ```
 
-It downloads the CLI, checks it, and adds the `wikistow` command to your PATH. Nothing else to install. Open a new PowerShell window afterwards. Run it again any time to update.
+It downloads the CLI, checks it, and adds the `wikistow` command to your PATH. Nothing else to install. Open a new PowerShell window afterwards. It updates itself about once a day; to update at once, run `wikistow update`.
 
 Check it works: `wikistow --version`
 
@@ -44,6 +44,6 @@ If your AI tool speaks MCP, you can add the CLI as an MCP server instead, and sk
 claude mcp add --scope user wikistow -- wikistow mcp
 ```
 
-Other tools: add a stdio MCP server that runs `wikistow mcp`, as `wikistow mcp --help` shows. It unlocks with the secret store from step 2, so turn that on first. Close your AI tool before you update the CLI, as Windows can’t replace it while it runs, and open it again after.
+Other tools: add a stdio MCP server that runs `wikistow mcp`, as `wikistow mcp --help` shows. It unlocks with the secret store from step 2, so turn that on first. It keeps running the version it started with: restarting your AI tool picks up the CLI’s updates.
 
 That’s it. Your agent leaves its changes as drafts, and you publish them when you’re happy.

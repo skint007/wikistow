@@ -5,9 +5,11 @@
 #
 # It downloads this system's binary from the latest release, checks it against
 # the release's SHA256SUMS, and puts it in ~/.local/bin, adding that to PATH in
-# the shell's startup file if it's missing. Run it again to update. To install
-# another release, set WIKISTOW_RELEASE_URL to its downloads, such as
-# https://github.com/skint007/wikistow/releases/download/v0.13.0.
+# the shell's startup file if it's missing. It leaves .wikistow-updates beside
+# it, so it updates itself about once a day (`wikistow update --help`); with
+# WIKISTOW_NO_AUTO_UPDATE set, it updates only when `wikistow update` is run. Run it again to update
+# at once. To install another release, set WIKISTOW_RELEASE_URL to its
+# downloads, such as https://github.com/skint007/wikistow/releases/download/v0.13.0.
 set -eu
 
 release=${WIKISTOW_RELEASE_URL:-https://github.com/skint007/wikistow/releases/latest/download}
@@ -68,6 +70,22 @@ cp "$tmp/$name" "$dir/.wikistow.new"
 mv -f "$dir/.wikistow.new" "$dir/wikistow"
 version=$("$dir/wikistow" --version) || fail "$dir/wikistow didn't run."
 echo "Installed $version in $dir"
+# Beside the binary, it turns on the CLI's own updates (apps/cli/src/update.ts).
+# A `manual` already there stays: emptying the file is how to undo it. Read
+# as the CLI reads it: any case, spaces and line ends around it, and a byte
+# order mark or UTF-16's zero bytes, which deleting those bytes leaves ASCII.
+kept=
+if [ -f "$dir/.wikistow-updates" ]; then
+  # Bytes, not characters: macOS's tr reads UTF-8 characters in a UTF-8 locale.
+  kept=$(LC_ALL=C tr -d '\000\011\012\015\040\273\277\357\376\377' <"$dir/.wikistow-updates" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+fi
+if [ -n "${WIKISTOW_NO_AUTO_UPDATE+set}" ] || [ "$kept" = manual ]; then
+  echo manual >"$dir/.wikistow-updates"
+  echo "It updates only when you run wikistow update, or this again."
+else
+  : >"$dir/.wikistow-updates"
+  echo "It updates itself about once a day. To stop that, see wikistow update --help."
+fi
 
 case ":$PATH:" in
   *":$dir:"*)

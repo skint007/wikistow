@@ -16,6 +16,7 @@ import { Printer, type Io } from './io.ts';
 import { openKeyFile } from './keyfile.ts';
 import { PROGRAM } from './program.ts';
 import { SKILL_RULES } from './skill.ts';
+import { updateLater } from './update.ts';
 
 /** `run` in cli.ts, passed in, as cli.ts runs this. */
 type Run = (argv: readonly string[], io: Io, deps: Partial<Deps>) => Promise<ExitStatus>;
@@ -393,6 +394,8 @@ export async function serveMcp(
           annotations: { readOnlyHint: tool.reads === true },
         },
         async (input) => {
+          // A server runs for days: each call checks, as each command does (update.ts).
+          updateLater(['mcp'], process.env);
           let ran;
           try {
             const { options, args, stdin } = commandLine(tool, input);

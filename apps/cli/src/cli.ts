@@ -44,6 +44,7 @@ import { COMMAND_HELP, USAGE, VERSION } from './help.ts';
 import { Printer, type Io } from './io.ts';
 import { SYSTEM_STORE, systemTool } from './secret-store.ts';
 import { SKILL } from './skill.ts';
+import { selfUpdate, systemUpdateDeps } from './update.ts';
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
@@ -169,6 +170,7 @@ const COMMANDS = {
     options: { base: { type: 'string' }, download: { type: 'boolean' }, out: { type: 'string' } },
     positionals: 1,
   },
+  update: { options: {}, positionals: 0 },
 } as const satisfies Record<string, { options: Options; positionals: number }>;
 
 export type CommandName = keyof typeof COMMANDS;
@@ -786,6 +788,16 @@ async function dispatch(io: Io, out: Printer, command: Parsed, deps: Deps) {
         },
         deps.fetchFiles,
       );
+    case 'update': {
+      const result = await selfUpdate(deps.updates?.() ?? systemUpdateDeps(VERSION));
+      return out.result(result, () =>
+        out.line(
+          result.updated
+            ? `Updated ${PROGRAM} from ${result.from} to ${result.to}`
+            : `${PROGRAM} ${result.version} is up to date`,
+        ),
+      );
+    }
     case 'page history':
       return pageHistory(io, out, { ...content, pageId: id(PageId, first, 'page') }, deps);
     case 'page links':
