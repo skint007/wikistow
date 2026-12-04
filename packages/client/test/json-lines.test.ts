@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { createAiSession } from '../src/ai.ts';
 import { eventLines, jsonLines, withDeadline } from '../src/json-lines.ts';
 import { streamLines } from '../src/live/operations.ts';
-import { watchTreeChanges } from '../src/tree-changes.ts';
+import { watchCommentChanges, watchTreeChanges } from '../src/tree-changes.ts';
 import { z } from 'zod';
 
 const bytes = (...parts: (string | number[])[]) =>
@@ -79,6 +79,13 @@ describe('jsonLines', () => {
     expect(cancel).toHaveBeenCalled();
   });
 
+  it('refuses bytes that aren’t UTF-8 as they arrive, before their line ends', async () => {
+    const { response } = streamed(bytes('"one"\n"t', INVALID), { open: true });
+    const lines = jsonLines(response, new AbortController().signal, { readLine: asText });
+    expect(await lines.next()).toEqual({ done: false, value: '"one"' });
+    await expect(lines.next()).rejects.toBeInstanceOf(TypeError);
+  });
+
   it('drops a byte order mark that starts the stream, and keeps one anywhere else', async () => {
     const { response } = streamed(bytes('\uFEFF"one"\n\uFEFF"two"\n'));
     const signal = new AbortController().signal;
@@ -138,29 +145,39 @@ describe('withDeadline', () => {
 });
 
 describe('invalid UTF-8 on each stream', () => {
-  it('ends the tree-change stream before the event, which opens again as missed', async () => {
-    const stop = new AbortController();
-    const heard: string[][] = [];
-    let opened = 0;
-    let missed = 0;
-    const fetch = vi.fn(async () => {
-      opened += 1;
-      if (opened === 1) {
-        return streamed(bytes('{"spaceIds":["one"]}\n{"spaceIds":["t', INVALID, 'o"]}\n')).response;
-      }
-      stop.abort();
-      return streamed([]).response;
-    });
-    await watchTreeChanges({
-      fetch,
-      signal: stop.signal,
-      onChange: (spaceIds) => heard.push(spaceIds),
-      onMissed: () => (missed += 1),
-    });
-    expect(heard).toEqual([['one']]);
-    expect(opened).toBe(2);
-    expect(missed).toBe(1);
-  });
+  // The broken member is one a valid duplicate replaces, so a lenient
+  // decoder would have let the event through.
+  it.each([
+    ['tree-change', watchTreeChanges, 'spaceIds'],
+    ['comment-change', watchCommentChanges, 'pageIds'],
+  ] as const)(
+    'ends the %s stream at the event, which opens again as missed',
+    async (_, watch, key) => {
+      const stop = new AbortController();
+      const heard: string[][] = [];
+      let opened = 0;
+      let missed = 0;
+      const fetch = vi.fn(async () => {
+        opened += 1;
+        if (opened === 1) {
+          return streamed(
+            oneChunk(`{"${key}":["one"]}\n{"${key}":["t`, INVALID, `o"],"${key}":["two"]}\n`),
+          ).response;
+        }
+        stop.abort();
+        return streamed([]).response;
+      });
+      await watch({
+        fetch,
+        signal: stop.signal,
+        onChange: (ids: string[]) => heard.push(ids),
+        onMissed: () => (missed += 1),
+      });
+      expect(heard).toEqual([['one']]);
+      expect(opened).toBe(2);
+      expect(missed).toBe(1);
+    },
+  );
 
   it('fails the AI reply as a network failure, keeping the text before, never showing U+FFFD', async () => {
     const fetch = vi.fn(
@@ -178,6 +195,7 @@ describe('invalid UTF-8 on each stream', () => {
     const { failure, messages, finish } = session.state();
     expect(failure?.code).toBe('network');
     expect(finish).toBeNull();
+    expect(messages.at(-1)).toMatchObject({ role: 'assistant', text: 'Hello' });
     expect(JSON.stringify(messages)).not.toContain('�');
   });
 
