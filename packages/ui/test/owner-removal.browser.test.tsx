@@ -39,6 +39,8 @@ const fake = vi.hoisted(() => ({
   planned: [] as unknown[],
   /** What each command run was given. */
   ran: [] as { command: string; input: unknown }[],
+  refreshed: 0,
+  closed: 0,
 }));
 
 /** One share's rotation, with Mia waiting on an earlier key of Rita's, and with Mia kept if ticked. */
@@ -109,6 +111,14 @@ vi.mock(import('../src/commands/command.ts'), async (actual) => ({
   }) as never,
 }));
 
+// What refetches after an owner action is `refreshAccess`'s; here it is only told.
+vi.mock(import('../src/data/queries.ts'), async (actual) => ({
+  ...(await actual()),
+  refreshAccess: async () => {
+    fake.refreshed++;
+  },
+}));
+
 const { OwnerDialog } = await import('../src/sharing/owner-dialog.tsx');
 const { vaultStore } = await import('../src/vault/store.ts');
 const { ownerToConfirmQuery, sharesQuery, spaceKeysQuery, spacesQuery, treeQuery } =
@@ -173,7 +183,7 @@ async function draw() {
         spaceId={SPACE}
         action={{ kind: 'remove', ownerId: RITA, retry: false }}
         onAction={() => {}}
-        onClose={() => {}}
+        onClose={() => fake.closed++}
       />
     ),
   });
@@ -204,6 +214,8 @@ const button = (name: string) =>
 it('offers a member only the removed owner’s earlier key gave access, and keeps them as a reader once ticked', async () => {
   fake.planned.length = 0;
   fake.ran.length = 0;
+  fake.refreshed = 0;
+  fake.closed = 0;
   await draw();
   await expect
     .poll(() => dialog()?.textContent ?? '')
@@ -227,4 +239,8 @@ it('offers a member only the removed owner’s earlier key gave access, and keep
     identity: { id: MIA },
     role: 'reader',
   });
+  // Done: access is read again, and the dialog closes, saying nothing went wrong.
+  await expect.poll(() => fake.closed).toBe(1);
+  expect(fake.refreshed).toBe(1);
+  expect(dialog().querySelector('[role="alert"]')).toBeNull();
 });
