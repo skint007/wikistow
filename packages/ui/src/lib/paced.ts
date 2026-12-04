@@ -67,8 +67,10 @@ export function paced(pace: Pace, run: (flushing: boolean) => Promise<boolean | 
       due = null;
     }
     while (current) await current;
-    // Its own timer, or one set while it waited: this run takes those changes.
+    // Its own timer, one set while it waited, or one whose run waits behind
+    // it (as a flush's can be): this run takes those changes.
     stopTimer();
+    due = null;
     first = null;
     let done = () => {};
     current = new Promise((resolve) => (done = resolve));

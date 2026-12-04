@@ -127,4 +127,24 @@ describe('paced work', () => {
     w.finish();
     await w.pass(0);
   });
+
+  it('drops a timer’s run that waits when a flush takes its changes first', async () => {
+    const w = work();
+    w.pace.schedule();
+    await w.pass(1000);
+    const flushing = w.pace.flush();
+    // A change whose timer runs out during the run: the flush, waiting first, takes it.
+    w.pace.schedule();
+    await w.pass(1000);
+    w.finish();
+    await w.pass(0);
+    expect(w.runs).toEqual([
+      { at: 1000, flushing: false },
+      { at: 2000, flushing: true },
+    ]);
+    w.finish();
+    await flushing;
+    await w.pass(20_000);
+    expect(w.runs).toHaveLength(2);
+  });
 });
