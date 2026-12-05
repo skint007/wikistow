@@ -11,7 +11,7 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
-import { forgetKeptMe, keepMe, keptMe } from './data/kept-store';
+import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
 
 // How long a read waits for the answer's headers, and then for each part of
 // its body, before it counts as no answer (ADR 0009, decision 4): a home
@@ -188,9 +188,11 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
 export const meQuery = queryOptions({
   queryKey: ['me'],
   queryFn: async () => {
+    // Before the read, so signing out while it's under way refuses its answer (#929).
+    const keep = meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
-      await keepMe(me);
+      await keep(me);
       return me;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
