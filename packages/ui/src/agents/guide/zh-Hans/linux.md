@@ -20,10 +20,10 @@ curl -fsSL https://github.com/skint007/wikistow/releases/latest/download/install
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` 会把解锁信息保存在桌面的密钥环中，这样你的智能体就不必询问密码短语。它需要 `secret-tool`：在 Debian 和 Ubuntu 上，请先安装 `libsecret-tools`。在没有人登录的电脑上不要使用它。以后要开启，运行 `wikistow agent secret-store enable`。
+`--secret-store` 会把解锁信息保存在桌面的密钥环中，这样你的智能体就不必询问密码短语。它需要 `secret-tool`：在 Debian 和 Ubuntu 上，请先安装 `libsecret-tools`。在没有人登录的电脑上不要使用这个选项。以后要开启，运行 `wikistow agent secret-store enable`。
 
 1. 选择一个至少 12 个字符的密码短语，并再输入一次。它保护这台电脑上智能体的密钥。
-2. 它会显示一个查找码，例如 `K7QM-4TXR`。在 WikiStow 的智能体页面点击 **添加智能体**，然后输入它。
+2. CLI 会显示一个查找码，例如 `K7QM-4TXR`。在 WikiStow 的智能体页面点击 **添加智能体**，然后输入它。
 3. 现在两个屏幕都会显示指纹。只有两者一致时，才在终端中输入 `yes`。WikiStow 还会请你按终端显示的内容输入其中一组。
 4. 给智能体起个名字，选择它的文件夹，然后点击 **指纹一致，批准**。
 

@@ -20,10 +20,10 @@ Esegui questo nel terminale:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` tiene lo sblocco nel portachiavi del tuo desktop, così il tuo agente non deve mai chiedere una passphrase. Richiede `secret-tool`: su Debian e Ubuntu, installa prima `libsecret-tools`. Non usarlo su un computer a cui nessuno accede. Per attivarlo più tardi, esegui `wikistow agent secret-store enable`.
+`--secret-store` tiene lo sblocco nel portachiavi del tuo desktop, così il tuo agente non deve mai chiedere una passphrase. Richiede `secret-tool`: su Debian e Ubuntu, installa prima `libsecret-tools`. Non usare questa opzione su un computer a cui nessuno accede. Per attivarlo più tardi, esegui `wikistow agent secret-store enable`.
 
 1. Scegli una passphrase di almeno 12 caratteri e digitala di nuovo. Protegge la chiave dell’agente su questo computer.
-2. Mostra un codice di ricerca come `K7QM-4TXR`. Qui in WikiStow, fai clic su **Aggiungi un agente** nella pagina Agenti e inseriscilo.
+2. La CLI mostra un codice di ricerca come `K7QM-4TXR`. Qui in WikiStow, fai clic su **Aggiungi un agente** nella pagina Agenti e inseriscilo.
 3. Ora entrambe le schermate mostrano un’impronta. Digita `yes` nel terminale solo se coincidono. WikiStow ti chiede anche di digitarne un gruppo come lo mostra il terminale.
 4. Dai un nome all’agente, scegli le sue cartelle e fai clic su **Le impronte coincidono, approva**.
 

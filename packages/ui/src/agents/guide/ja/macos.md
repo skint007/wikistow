@@ -27,7 +27,7 @@ wikistow agent enroll --server {{server}} --secret-store
 
 ## 3. エージェントに渡す
 
-確認します: `wikistow whoami` に、エージェントの名前と、選んだフォルダごとに 1 行ずつ表示されます。
+確認します: `wikistow whoami` を実行すると、エージェントの名前と、選んだフォルダごとに 1 行ずつ表示されます。
 
 AI ツールに使い方を教えます。Claude Code の場合:
 

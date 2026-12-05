@@ -20,10 +20,10 @@ Execute isto no terminal:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` guarda o desbloqueio no chaveiro da sua área de trabalho, para que seu agente nunca precise pedir uma frase secreta. Ele precisa de `secret-tool`: no Debian e no Ubuntu, instale `libsecret-tools` antes. Não use em um computador em que ninguém faz login. Para ativar depois, execute `wikistow agent secret-store enable`.
+`--secret-store` guarda o desbloqueio no chaveiro da sua área de trabalho, para que seu agente nunca precise pedir uma frase secreta. Ele precisa de `secret-tool`: no Debian e no Ubuntu, instale `libsecret-tools` antes. Não use essa opção em um computador em que ninguém faz login. Para ativar depois, execute `wikistow agent secret-store enable`.
 
 1. Escolha uma frase secreta de pelo menos 12 caracteres e digite de novo. Ela protege a chave do agente neste computador.
-2. Ela mostra um código de busca como `K7QM-4TXR`. Aqui no WikiStow, clique em **Adicionar um agente** na página Agentes e digite o código.
+2. A CLI mostra um código de busca como `K7QM-4TXR`. Aqui no WikiStow, clique em **Adicionar um agente** na página Agentes e digite o código.
 3. As duas telas agora mostram uma impressão digital. Digite `yes` no terminal só se elas coincidirem. O WikiStow também pede que você digite um grupo dela como o terminal mostra.
 4. Dê um nome ao agente, escolha as pastas dele e clique em **As impressões digitais coincidem, aprovar**.
 
@@ -48,4 +48,4 @@ claude mcp add --scope user wikistow -- wikistow mcp
 
 Outras ferramentas: adicione um servidor MCP stdio que execute `wikistow mcp`, como mostra `wikistow mcp --help`. Ele desbloqueia com o armazenamento de segredos do passo 2, então ative-o antes. Ele continua rodando a versão com que começou: reiniciar sua ferramenta de IA pega as atualizações da CLI.
 
-Pronto. Seu agente deixa as mudanças como rascunhos, e você as publica quando estiver satisfeito.
+Pronto. Seu agente deixa as mudanças como rascunhos, e você as publica quando achar que estão prontas.

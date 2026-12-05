@@ -24,7 +24,7 @@ See the [protocol](wikistow/protocol.md) and [operations guide](docs/operations.
 
 ## Languages
 
-The app, the desktop app and the web clipper are in English, Spanish, French, German, Portuguese (Brazil), Italian, Chinese (Simplified), Japanese, Korean, Russian and Norwegian Bokmål. Pick one in **Settings → Appearance → Language**, or leave it on **System** to follow your device. Every language but English is machine-translated: if you read one well, [help improve it](docs/translating.md).
+The browser app, the desktop app and the web clipper are in English, Spanish, French, German, Portuguese (Brazil), Italian, Chinese (Simplified), Japanese, Korean, Russian and Norwegian Bokmål. In the app, pick one in **Settings → Appearance → Language**, or leave it on **System** to follow your device. The web clipper follows the browser's language. Every language but English is machine-translated: if you read one well, [help improve it](docs/translating.md).
 
 ## Install
 

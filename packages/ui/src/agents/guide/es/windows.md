@@ -18,10 +18,10 @@ Ejecuta esto en PowerShell:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` guarda el desbloqueo en el Administrador de credenciales, en Credenciales web, así tu agente nunca tiene que pedir una frase de contraseña. No lo uses en un ordenador en el que nadie inicia sesión. Para activarlo más tarde, ejecuta `wikistow agent secret-store enable`.
+`--secret-store` guarda el desbloqueo en el Administrador de credenciales, en Credenciales web, así tu agente nunca tiene que pedir una frase de contraseña. No uses esta opción en un ordenador en el que nadie inicia sesión. Para activarlo más tarde, ejecuta `wikistow agent secret-store enable`.
 
 1. Elige una frase de contraseña de al menos 12 caracteres y escríbela otra vez. Protege la clave del agente en este ordenador.
-2. Muestra un código de búsqueda como `K7QM-4TXR`. Aquí, en WikiStow, haz clic en **Añadir un agente** en la página Agentes e introdúcelo.
+2. La CLI muestra un código de búsqueda como `K7QM-4TXR`. Aquí, en WikiStow, haz clic en **Añadir un agente** en la página Agentes e introdúcelo.
 3. Ahora las dos pantallas muestran una huella. Escribe `yes` en PowerShell solo si coinciden. WikiStow también te pide que escribas un grupo de ella tal como lo muestra PowerShell.
 4. Dale un nombre al agente, elige sus carpetas y haz clic en **Las huellas coinciden, aprobar**.
 

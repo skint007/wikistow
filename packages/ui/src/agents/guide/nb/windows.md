@@ -18,10 +18,10 @@ Kjør dette i PowerShell:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` lagrer opplåsingen i Legitimasjonsbehandling, under Nettlegitimasjon, så agenten din aldri trenger å spørre om en passordfrase. La den være av på en datamaskin ingen logger på. For å slå den på senere, kjør `wikistow agent secret-store enable`.
+`--secret-store` lagrer opplåsingen i Legitimasjonsbehandling, under Nettlegitimasjon, så agenten din aldri trenger å spørre om en passordfrase. Ikke bruk dette valget på en datamaskin ingen logger på. For å slå den på senere, kjør `wikistow agent secret-store enable`.
 
 1. Velg en passordfrase på minst 12 tegn, og skriv den inn igjen. Den beskytter agentens nøkkel på denne datamaskinen.
-2. Den viser en oppslagskode som `K7QM-4TXR`. Her i WikiStow klikker du **Legg til en agent** på Agenter-siden og skriver den inn.
+2. CLI-en viser en oppslagskode som `K7QM-4TXR`. Her i WikiStow klikker du **Legg til en agent** på Agenter-siden og skriver den inn.
 3. Begge skjermene viser nå et fingeravtrykk. Skriv `yes` i PowerShell bare hvis de stemmer. WikiStow ber deg også skrive inn én gruppe av det slik PowerShell viser den.
 4. Gi agenten et navn, velg mappene og klikk **Fingeravtrykkene stemmer, godkjenn**.
 

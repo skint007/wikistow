@@ -20,10 +20,10 @@ Ejecuta esto en la terminal:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` guarda el desbloqueo en el llavero de tu escritorio, así tu agente nunca tiene que pedir una frase de contraseña. Necesita `secret-tool`: en Debian y Ubuntu, instala antes `libsecret-tools`. No lo uses en un ordenador en el que nadie inicia sesión. Para activarlo más tarde, ejecuta `wikistow agent secret-store enable`.
+`--secret-store` guarda el desbloqueo en el llavero de tu escritorio, así tu agente nunca tiene que pedir una frase de contraseña. Necesita `secret-tool`: en Debian y Ubuntu, instala antes `libsecret-tools`. No uses esta opción en un ordenador en el que nadie inicia sesión. Para activarlo más tarde, ejecuta `wikistow agent secret-store enable`.
 
 1. Elige una frase de contraseña de al menos 12 caracteres y escríbela otra vez. Protege la clave del agente en este ordenador.
-2. Muestra un código de búsqueda como `K7QM-4TXR`. Aquí, en WikiStow, haz clic en **Añadir un agente** en la página Agentes e introdúcelo.
+2. La CLI muestra un código de búsqueda como `K7QM-4TXR`. Aquí, en WikiStow, haz clic en **Añadir un agente** en la página Agentes e introdúcelo.
 3. Ahora las dos pantallas muestran una huella. Escribe `yes` en la terminal solo si coinciden. WikiStow también te pide que escribas un grupo de ella tal como lo muestra la terminal.
 4. Dale un nombre al agente, elige sus carpetas y haz clic en **Las huellas coinciden, aprobar**.
 

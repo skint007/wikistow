@@ -18,10 +18,10 @@ Esegui questo in Terminale:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` tiene lo sblocco nel tuo portachiavi login, così il tuo agente non deve mai chiedere una passphrase. Funziona in una sessione sulla scrivania del Mac, come Terminale: via SSH il portachiavi login resta bloccato. Non usarlo su un Mac a cui nessuno accede. Per attivarlo più tardi, esegui `wikistow agent secret-store enable`.
+`--secret-store` tiene lo sblocco nel tuo portachiavi login, così il tuo agente non deve mai chiedere una passphrase. Funziona in una sessione sulla scrivania del Mac, come Terminale: via SSH il portachiavi login resta bloccato. Non usare questa opzione su un Mac a cui nessuno accede. Per attivarlo più tardi, esegui `wikistow agent secret-store enable`.
 
 1. Scegli una passphrase di almeno 12 caratteri e digitala di nuovo. Protegge la chiave dell’agente su questo Mac.
-2. Mostra un codice di ricerca come `K7QM-4TXR`. Qui in WikiStow, fai clic su **Aggiungi un agente** nella pagina Agenti e inseriscilo.
+2. La CLI mostra un codice di ricerca come `K7QM-4TXR`. Qui in WikiStow, fai clic su **Aggiungi un agente** nella pagina Agenti e inseriscilo.
 3. Ora entrambe le schermate mostrano un’impronta. Digita `yes` in Terminale solo se coincidono. WikiStow ti chiede anche di digitarne un gruppo come lo mostra Terminale.
 4. Dai un nome all’agente, scegli le sue cartelle e fai clic su **Le impronte coincidono, approva**.
 

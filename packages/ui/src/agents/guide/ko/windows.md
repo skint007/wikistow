@@ -27,7 +27,7 @@ wikistow agent enroll --server {{server}} --secret-store
 
 ## 3. 에이전트에게 넘기기
 
-확인: `wikistow whoami`에 에이전트 이름과, 고른 폴더마다 한 줄씩 표시됩니다.
+확인: `wikistow whoami`를 실행하면 에이전트 이름과, 고른 폴더마다 한 줄씩 표시됩니다.
 
 AI 도구에 사용법을 알려 줍니다. Claude Code의 경우:
 

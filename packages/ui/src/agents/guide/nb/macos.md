@@ -18,10 +18,10 @@ Kjør dette i Terminal:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` lagrer opplåsingen i påloggingsnøkkelringen din, så agenten din aldri trenger å spørre om en passordfrase. Det virker i en økt på Mac-ens skrivebord, som Terminal: over SSH forblir påloggingsnøkkelringen låst. La den være av på en Mac ingen logger på. For å slå den på senere, kjør `wikistow agent secret-store enable`.
+`--secret-store` lagrer opplåsingen i påloggingsnøkkelringen din, så agenten din aldri trenger å spørre om en passordfrase. Det virker i en økt på Mac-ens skrivebord, som Terminal: over SSH forblir påloggingsnøkkelringen låst. Ikke bruk dette valget på en Mac ingen logger på. For å slå den på senere, kjør `wikistow agent secret-store enable`.
 
 1. Velg en passordfrase på minst 12 tegn, og skriv den inn igjen. Den beskytter agentens nøkkel på denne Mac-en.
-2. Den viser en oppslagskode som `K7QM-4TXR`. Her i WikiStow klikker du **Legg til en agent** på Agenter-siden og skriver den inn.
+2. CLI-en viser en oppslagskode som `K7QM-4TXR`. Her i WikiStow klikker du **Legg til en agent** på Agenter-siden og skriver den inn.
 3. Begge skjermene viser nå et fingeravtrykk. Skriv `yes` i Terminal bare hvis de stemmer. WikiStow ber deg også skrive inn én gruppe av det slik Terminal viser den.
 4. Gi agenten et navn, velg mappene og klikk **Fingeravtrykkene stemmer, godkjenn**.
 

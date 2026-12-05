@@ -18,10 +18,10 @@ Ejecuta esto en Terminal:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` guarda el desbloqueo en tu llavero de inicio de sesión, así tu agente nunca tiene que pedir una frase de contraseña. Funciona en una sesión en el escritorio del Mac, como Terminal: por SSH el llavero de inicio de sesión sigue bloqueado. No lo uses en un Mac en el que nadie inicia sesión. Para activarlo más tarde, ejecuta `wikistow agent secret-store enable`.
+`--secret-store` guarda el desbloqueo en tu llavero de inicio de sesión, así tu agente nunca tiene que pedir una frase de contraseña. Funciona en una sesión en el escritorio del Mac, como Terminal: por SSH el llavero de inicio de sesión sigue bloqueado. No uses esta opción en un Mac en el que nadie inicia sesión. Para activarlo más tarde, ejecuta `wikistow agent secret-store enable`.
 
 1. Elige una frase de contraseña de al menos 12 caracteres y escríbela otra vez. Protege la clave del agente en este Mac.
-2. Muestra un código de búsqueda como `K7QM-4TXR`. Aquí, en WikiStow, haz clic en **Añadir un agente** en la página Agentes e introdúcelo.
+2. La CLI muestra un código de búsqueda como `K7QM-4TXR`. Aquí, en WikiStow, haz clic en **Añadir un agente** en la página Agentes e introdúcelo.
 3. Ahora las dos pantallas muestran una huella. Escribe `yes` en Terminal solo si coinciden. WikiStow también te pide que escribas un grupo de ella tal como lo muestra Terminal.
 4. Dale un nombre al agente, elige sus carpetas y haz clic en **Las huellas coinciden, aprobar**.
 

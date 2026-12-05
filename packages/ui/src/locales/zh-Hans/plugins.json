@@ -341,7 +341,7 @@
     "noManifest": "此文件夹中没有可读取的 {{manifest}}。请选择已构建插件的文件夹（它的 dist）。",
     "notHere": "它不在这台电脑上，而你批准的版本也已不在库中。",
     "mismatch": "它在服务器上的文件与你批准的版本不符，因此没有安装。",
-    "notDownloaded": "无法从服务器下载它。"
+    "notDownloaded": "无法从服务器下载该插件。"
   },
   "trashNotice": {
     "later_other": "重新联网后，{{count}} 个页面会被移走。",

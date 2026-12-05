@@ -18,10 +18,10 @@ Exécutez ceci dans PowerShell :
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` garde le déverrouillage dans le Gestionnaire d’identification, sous Informations d’identification Web, pour que votre agent n’ait jamais à demander de phrase secrète. Laissez-le de côté sur un ordinateur où personne n’ouvre de session. Pour l’activer plus tard, exécutez `wikistow agent secret-store enable`.
+`--secret-store` garde le déverrouillage dans le Gestionnaire d’identification, sous Informations d’identification Web, pour que votre agent n’ait jamais à demander de phrase secrète. N’utilisez pas cette option sur un ordinateur où personne n’ouvre de session. Pour l’activer plus tard, exécutez `wikistow agent secret-store enable`.
 
 1. Choisissez une phrase secrète d’au moins 12 caractères, et tapez-la une seconde fois. Elle protège la clé de l’agent sur cet ordinateur.
-2. Elle affiche un code de recherche comme `K7QM-4TXR`. Ici, dans WikiStow, cliquez sur **Ajouter un agent** dans la page Agents et saisissez-le.
+2. La CLI affiche un code de recherche comme `K7QM-4TXR`. Ici, dans WikiStow, cliquez sur **Ajouter un agent** dans la page Agents et saisissez-le.
 3. Les deux écrans affichent maintenant une empreinte. Tapez `yes` dans PowerShell seulement si elles correspondent. WikiStow vous demande aussi de taper un de ses groupes tel que PowerShell l’affiche.
 4. Donnez un nom à l’agent, choisissez ses dossiers et cliquez sur **Les empreintes correspondent, approuver**.
 

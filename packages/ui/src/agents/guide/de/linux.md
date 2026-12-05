@@ -20,10 +20,10 @@ Führe das im Terminal aus:
 wikistow agent enroll --server {{server}} --secret-store
 ```
 
-`--secret-store` bewahrt die Entsperrung im Schlüsselbund deines Desktops auf, sodass dein Agent nie nach einer Passphrase fragen muss. Es braucht `secret-tool`: Unter Debian und Ubuntu installiere zuerst `libsecret-tools`. Lass es weg auf einem Computer, an dem sich niemand anmeldet. Um es später einzuschalten, führe `wikistow agent secret-store enable` aus.
+`--secret-store` bewahrt die Entsperrung im Schlüsselbund deines Desktops auf, sodass dein Agent nie nach einer Passphrase fragen muss. Es braucht `secret-tool`: Unter Debian und Ubuntu installiere zuerst `libsecret-tools`. Lass die Option weg auf einem Computer, an dem sich niemand anmeldet. Um es später einzuschalten, führe `wikistow agent secret-store enable` aus.
 
 1. Wähle eine Passphrase mit mindestens 12 Zeichen und gib sie noch einmal ein. Sie schützt den Schlüssel des Agenten auf diesem Computer.
-2. Sie zeigt einen Suchcode wie `K7QM-4TXR`. Klicke hier in WikiStow auf der Seite Agenten auf **Agenten hinzufügen** und gib ihn ein.
+2. Die CLI zeigt einen Suchcode wie `K7QM-4TXR`. Klicke hier in WikiStow auf der Seite Agenten auf **Agenten hinzufügen** und gib ihn ein.
 3. Beide Bildschirme zeigen jetzt einen Fingerabdruck. Gib `yes` im Terminal nur ein, wenn sie übereinstimmen. WikiStow bittet dich außerdem, eine Gruppe davon so einzugeben, wie das Terminal sie zeigt.
 4. Gib dem Agenten einen Namen, wähle seine Ordner und klicke auf **Fingerabdrücke stimmen überein, bestätigen**.
 
