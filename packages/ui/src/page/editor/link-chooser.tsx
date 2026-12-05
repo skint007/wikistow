@@ -1,6 +1,6 @@
 import type { LinkablePage } from '@wikistow/client';
 import { Check } from 'lucide-react';
-import { Name, plainText } from '@/components/name';
+import { Name } from '@/components/name';
 import {
   Dialog,
   DialogContent,
@@ -43,9 +43,8 @@ export function LinkChooser({
             <Trans
               t={t}
               i18nKey="links.chooser.title"
-              // A name, as `Name` draws one: its own direction, as plain text.
-              values={{ target: plainText(link?.target ?? '') }}
-              components={{ 1: <bdi /> }}
+              // The name in a slot of its own, never read as part of the sentence.
+              components={{ 1: <Name>{link?.target ?? ''}</Name> }}
             />
           </DialogTitle>
           <DialogDescription>{t('links.chooser.description')}</DialogDescription>

@@ -104,8 +104,9 @@ const styleLabel = (t: TFunction<'editor'>, style: Style) =>
       ? t('toolbar.styles.text')
       : t('toolbar.styles.heading', { level: style });
 const LEVELS = HEADINGS.map((level) => ({ level, format: heading(level) }));
-// Every style the text style menu's button can show.
-const STYLES: readonly Style[] = [0, ...HEADINGS.filter((level) => level !== 0), 'code'];
+// Every style the text style menu's button can show: text, each heading
+// level Markdown has (the menu offers fewer), and code.
+const STYLES: readonly Style[] = [0, 1, 2, 3, 4, 5, 6, 'code'];
 
 const toQuote = quoteAs(null);
 
@@ -476,13 +477,20 @@ const TextStyle = memo(
           data-hint={t('toolbar.textStyle')}
           className={cn(CONTROL, 'max-w-44 min-w-28 justify-between px-2 text-sm')}
         >
-          {/* As wide as the longest style in the language shown, so it keeps its width as the style changes. */}
-          <span className="grid min-w-0">
+          {/* As wide as the longest style in the language shown, so it keeps its width as
+              the style changes: every label in one cell, all but the style's unseen. Placed
+              by inline style, as the layout around them hangs on it. */}
+          <span className="min-w-0" style={{ display: 'inline-grid' }}>
             {STYLES.map((each) => (
               <span
                 key={each}
                 aria-hidden={each !== style}
-                className={cn('col-start-1 row-start-1 truncate', each !== style && 'invisible')}
+                data-style={each === style ? 'shown' : undefined}
+                className="truncate text-start"
+                style={{
+                  gridArea: '1 / 1',
+                  visibility: each === style ? undefined : 'hidden',
+                }}
               >
                 {styleLabel(t, each)}
               </span>

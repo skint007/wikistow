@@ -134,7 +134,7 @@
     "topLevel": "Oberste Ebene",
     "notCreated": "„{{title}}“ wurde nicht erstellt. {{error}}",
     "chooser": {
-      "title": "Welche „<1>{{target}}</1>“?",
+      "title": "Welche „<1/>“?",
       "description": "Mehr als eine Seite hat diesen Titel. Links auf dieser Seite, die so geschrieben sind, führen zu der, die du wählst.",
       "blocked": "Nicht alle, die diese Seite öffnen können, können jene öffnen."
     }
@@ -165,6 +165,7 @@
     "cantShowOthers": "Andere haben etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
     "heldBy": "Die visuelle Seite pausiert. {{name}} hat etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
     "heldOthers": "Die visuelle Seite pausiert. Andere haben etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
+    "held": "Die visuelle Seite pausiert.",
     "someone": "Jemand"
   },
   "fidelity": {
@@ -205,8 +206,8 @@
     "replaceWith": "Ersetzen durch",
     "replace": "Ersetzen",
     "replaceAll": "Alle ersetzen",
-    "replaced_one": "{{count, number}} ersetzt",
-    "replaced_other": "{{count, number}} ersetzt",
+    "replaced_one": "{{count}} ersetzt",
+    "replaced_other": "{{count}} ersetzt",
     "none": "Keine Treffer",
     "matches_one": "{{count, number}} Treffer",
     "matches_other": "{{count, number}} Treffer",
@@ -244,6 +245,10 @@
     "uploading": "Dateien werden noch hochgeladen. Veröffentliche, sobald sie da sind.",
     "notSaved": "Der Entwurf konnte nicht gespeichert werden",
     "tooLargeFirst": "{{why}} Kürze die Seite zuerst.",
+    "pageTooLarge": {
+      "markdown": "Das Markdown dieser Seite ist {{size}} groß, mehr als die {{limit}}, die eine Seite fassen kann.",
+      "payload": "Diese Seite ist mit ihren Links und ihrer Anhangsliste {{size}} groß, mehr als die {{limit}}, die eine Seite fassen kann."
+    },
     "fileNotAdded": "Die Datei konnte gerade nicht hinzugefügt werden. Versuche es erneut.",
     "fileLinkLost": "Die Datei wurde hinzugefügt, aber die Live-Bearbeitung endete, bevor ihr Link eingefügt wurde.",
     "imageNotAdded": "Das Bild konnte gerade nicht hinzugefügt werden. Versuche es erneut.",
@@ -289,7 +294,6 @@
     "who": {
       "you": "Du",
       "yourAgent": "Dein Agent",
-      "yourAgentInline": "deinem Agenten",
       "agentOf": "Agent von {{name}}",
       "agent": "Ein Agent",
       "someone": "Jemand"
@@ -304,6 +308,8 @@
       "carried_other": "{{count}} von außerhalb der Live-Seite gespeicherte Änderungen warten auf Prüfung, behalten von: {{who}}.",
       "outside_one": "{{who}} hat diese Seite von außerhalb geändert, während du bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
       "outside_other": "{{who}} hat diese Seite von außerhalb geändert, während du bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
+      "outsideYou_one": "Du hast diese Seite von außerhalb geändert, während du hier bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
+      "outsideYou_other": "Du hast diese Seite von außerhalb geändert, während du hier bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
       "cantReview": "Diese Änderung kann hier nicht geprüft werden.",
       "noOverlap": "Davon überschneidet sich nichts mehr mit der Seite.",
       "cantOpen": "Diese Änderung konnte gerade nicht geöffnet werden.",
@@ -332,7 +338,11 @@
       "self": "Änderungen deiner anderen Version prüfen",
       "live": "Änderungen der Live-Seite prüfen",
       "window": "Änderungen deines anderen Fensters prüfen",
-      "unknown": "Änderungen der anderen Version prüfen"
+      "unknown": "Änderungen der anderen Version prüfen",
+      "yourAgent": "Änderungen deines Agenten prüfen",
+      "agentOf": "Änderungen des Agenten von {{name}} prüfen",
+      "agent": "Änderungen eines Agenten prüfen",
+      "someone": "Änderungen von jemandem prüfen"
     },
     "steps": "Schritte",
     "choose": "Auswählen",
@@ -347,23 +357,23 @@
           "unknown": "{{yours}} deiner Änderungen und {{theirs}} der anderen Version kombiniert."
         },
         "assistant": {
-          "person": "{{yours}} Änderungen von {{assistant}} und {{theirs}} von {{name}} kombiniert.",
-          "self": "{{yours}} Änderungen von {{assistant}} und {{theirs}} deiner anderen Version kombiniert.",
-          "live": "{{yours}} Änderungen von {{assistant}} und {{theirs}} der Live-Seite kombiniert.",
-          "window": "{{yours}} Änderungen von {{assistant}} und {{theirs}} deines anderen Fensters kombiniert.",
-          "unknown": "{{yours}} Änderungen von {{assistant}} und {{theirs}} der anderen Version kombiniert."
+          "person": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} von {{name}} kombiniert.",
+          "self": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} deiner anderen Version kombiniert.",
+          "live": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} der Live-Seite kombiniert.",
+          "window": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} deines anderen Fensters kombiniert.",
+          "unknown": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} der anderen Version kombiniert."
         }
       },
       "yours": {
         "you": "{{yours}} deiner Änderungen kombiniert.",
-        "assistant": "{{yours}} Änderungen von {{assistant}} kombiniert."
+        "assistant": "{{yours}} der Änderungen von {{assistant}} kombiniert."
       },
       "theirs": {
-        "person": "{{theirs}} Änderungen von {{name}} kombiniert.",
-        "self": "{{theirs}} Änderungen deiner anderen Version kombiniert.",
-        "live": "{{theirs}} Änderungen der Live-Seite kombiniert.",
-        "window": "{{theirs}} Änderungen deines anderen Fensters kombiniert.",
-        "unknown": "{{theirs}} Änderungen der anderen Version kombiniert."
+        "person": "{{theirs}} der Änderungen von {{name}} kombiniert.",
+        "self": "{{theirs}} der Änderungen deiner anderen Version kombiniert.",
+        "live": "{{theirs}} der Änderungen der Live-Seite kombiniert.",
+        "window": "{{theirs}} der Änderungen deines anderen Fensters kombiniert.",
+        "unknown": "{{theirs}} der Änderungen der anderen Version kombiniert."
       },
       "places": {
         "you_one": "Ihr habt beide {{count, number}} Stelle geändert.",
@@ -393,8 +403,8 @@
     "banner": "Banner",
     "icon": "Symbol",
     "changes": "Änderungen",
-    "unchanged_one": "⋯ {{count, number}} unveränderte Zeile",
-    "unchanged_other": "⋯ {{count, number}} unveränderte Zeilen",
+    "unchanged_one": "⋯ {{count}} unveränderte Zeile",
+    "unchanged_other": "⋯ {{count}} unveränderte Zeilen",
     "side": {
       "you": "Deine",
       "assistant": "Von {{assistant}}",
@@ -402,7 +412,11 @@
       "self": "Andere Version",
       "live": "Die Live-Seite",
       "window": "Anderes Fenster",
-      "unknown": "Andere Version"
+      "unknown": "Andere Version",
+      "yourAgent": "Von deinem Agenten",
+      "agentOf": "Vom Agenten von {{name}}",
+      "agent": "Von einem Agenten",
+      "someone": "Von jemandem"
     },
     "use": {
       "you": "Deine verwenden",
@@ -411,7 +425,11 @@
       "self": "Andere Version verwenden",
       "live": "Die der Live-Seite verwenden",
       "window": "Anderes Fenster verwenden",
-      "unknown": "Andere Version verwenden"
+      "unknown": "Andere Version verwenden",
+      "yourAgent": "Die deines Agenten verwenden",
+      "agentOf": "Die des Agenten von {{name}} verwenden",
+      "agent": "Die eines Agenten verwenden",
+      "someone": "Die von jemandem verwenden"
     },
     "saving": {
       "changes": {

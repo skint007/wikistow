@@ -21,6 +21,7 @@ import {
   fieldLine,
   foldSame,
   keptChoices,
+  mergeKind,
   offerOf,
   overlapPlace,
   summaryOf,
@@ -132,7 +133,7 @@ export function MergeView({
         >
           {reviewMode
             ? t(`merge.reviewHeading.${theirs.kind}`, named)
-            : t(`merge.heading.${yours.kind}.${theirs.kind}`, named)}
+            : t(`merge.heading.${yours.kind}.${mergeKind(theirs)}`, named)}
         </h2>
         <ol
           aria-label={t('merge.steps')}
@@ -452,7 +453,10 @@ function ReviewStep({
     <>
       <p className="text-sm text-muted-foreground">
         {summary && `${summary} `}
-        {t(`merge.saving.${changes ? 'changes' : 'nothing'}.${theirs.kind}`, theirsValues(theirs))}
+        {t(
+          `merge.saving.${changes ? 'changes' : 'nothing'}.${mergeKind(theirs)}`,
+          theirsValues(theirs),
+        )}
       </p>
       {changes && (
         <ol

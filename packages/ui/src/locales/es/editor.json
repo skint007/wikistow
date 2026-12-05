@@ -135,7 +135,7 @@
     "topLevel": "Nivel superior",
     "notCreated": "«{{title}}» no se creó. {{error}}",
     "chooser": {
-      "title": "¿Qué «<1>{{target}}</1>»?",
+      "title": "¿Qué «<1/>»?",
       "description": "Más de una página tiene este título. Los enlaces de esta página escritos así llevan a la que elijas.",
       "blocked": "No todos los que pueden abrir esta página pueden abrir esa."
     }
@@ -166,6 +166,7 @@
     "cantShowOthers": "Otras personas añadieron algo que el editor visual no puede mostrar.",
     "heldBy": "El lado visual está en pausa. {{name}} añadió algo que el editor visual no puede mostrar.",
     "heldOthers": "El lado visual está en pausa. Otras personas añadieron algo que el editor visual no puede mostrar.",
+    "held": "El lado visual está en pausa.",
     "someone": "Alguien"
   },
   "fidelity": {
@@ -206,9 +207,9 @@
     "replaceWith": "Reemplazar por",
     "replace": "Reemplazar",
     "replaceAll": "Reemplazar todo",
-    "replaced_one": "{{count, number}} reemplazada",
-    "replaced_other": "{{count, number}} reemplazadas",
-    "replaced_many": "{{count, number}} reemplazadas",
+    "replaced_one": "{{count}} reemplazada",
+    "replaced_other": "{{count}} reemplazadas",
+    "replaced_many": "{{count}} reemplazadas",
     "none": "Sin coincidencias",
     "matches_one": "{{count, number}} coincidencia",
     "matches_other": "{{count, number}} coincidencias",
@@ -247,6 +248,10 @@
     "uploading": "Todavía se están subiendo archivos. Publica cuando hayan terminado.",
     "notSaved": "No se pudo guardar el borrador",
     "tooLargeFirst": "{{why}} Acórtala primero.",
+    "pageTooLarge": {
+      "markdown": "El Markdown de esta página ocupa {{size}}, más de los {{limit}} que admite una página.",
+      "payload": "Esta página, con sus enlaces y su lista de adjuntos, ocupa {{size}}, más de los {{limit}} que admite una página."
+    },
     "fileNotAdded": "No se pudo añadir el archivo ahora mismo. Inténtalo de nuevo.",
     "fileLinkLost": "El archivo se añadió, pero la edición en directo se detuvo antes de insertar su enlace.",
     "imageNotAdded": "No se pudo añadir la imagen ahora mismo. Inténtalo de nuevo.",
@@ -285,9 +290,9 @@
     },
     "caughtUp": {
       "saved": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar.",
-      "overlapped_one": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. Una parte coincidía con cambios posteriores, que se conservaron.",
-      "overlapped_other": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. {{count}} partes coincidían con cambios posteriores, que se conservaron.",
-      "overlapped_many": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. {{count}} partes coincidían con cambios posteriores, que se conservaron.",
+      "overlapped_one": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. Una parte se solapaba con cambios posteriores, que se conservaron.",
+      "overlapped_other": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. {{count}} partes se solapaban con cambios posteriores, que se conservaron.",
+      "overlapped_many": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. {{count}} partes se solapaban con cambios posteriores, que se conservaron.",
       "cant": "Una sesión en directo que terminó dejó cambios sin guardar, y no se pudieron incorporar: {{why}}.",
       "lost": "Una sesión en directo que terminó dejó cambios sin guardar, y no se pueden recuperar."
     },
@@ -295,7 +300,6 @@
     "who": {
       "you": "Tú",
       "yourAgent": "Tu agente",
-      "yourAgentInline": "tu agente",
       "agentOf": "El agente de {{name}}",
       "agent": "Un agente",
       "someone": "Alguien"
@@ -310,11 +314,14 @@
       "carried_one": "Un cambio guardado fuera de la página en directo espera revisión; lo conservó: {{who}}.",
       "carried_other": "{{count}} cambios guardados fuera de la página en directo esperan revisión; los conservó: {{who}}.",
       "carried_many": "{{count}} cambios guardados fuera de la página en directo esperan revisión; los conservó: {{who}}.",
-      "outside_one": "{{who}} cambió esta página desde fuera mientras editabas, y 1 cambio coincide con los tuyos.",
-      "outside_other": "{{who}} cambió esta página desde fuera mientras editabas, y {{count}} cambios coinciden con los tuyos.",
-      "outside_many": "{{who}} cambió esta página desde fuera mientras editabas, y {{count}} cambios coinciden con los tuyos.",
+      "outside_one": "{{who}} cambió esta página desde fuera mientras editabas, y 1 cambio se solapa con los tuyos.",
+      "outside_other": "{{who}} cambió esta página desde fuera mientras editabas, y {{count}} cambios se solapan con los tuyos.",
+      "outside_many": "{{who}} cambió esta página desde fuera mientras editabas, y {{count}} cambios se solapan con los tuyos.",
+      "outsideYou_one": "Cambiaste esta página desde fuera mientras la editabas aquí, y 1 cambio se solapa con los tuyos.",
+      "outsideYou_other": "Cambiaste esta página desde fuera mientras la editabas aquí, y {{count}} cambios se solapan con los tuyos.",
+      "outsideYou_many": "Cambiaste esta página desde fuera mientras la editabas aquí, y {{count}} cambios se solapan con los tuyos.",
       "cantReview": "Ese cambio no se puede revisar aquí.",
-      "noOverlap": "Ya nada de eso coincide con la página.",
+      "noOverlap": "Ya nada de eso se solapa con la página.",
       "cantOpen": "Ese cambio no se pudo abrir ahora mismo.",
       "changedMeanwhile": "Esas partes cambiaron mientras tanto. Revísalas de nuevo."
     }
@@ -341,7 +348,11 @@
       "self": "Revisar los cambios de tu otra versión",
       "live": "Revisar los cambios de la página en directo",
       "window": "Revisar los cambios de tu otra ventana",
-      "unknown": "Revisar los cambios de la otra versión"
+      "unknown": "Revisar los cambios de la otra versión",
+      "yourAgent": "Revisar los cambios de tu agente",
+      "agentOf": "Revisar los cambios del agente de {{name}}",
+      "agent": "Revisar los cambios de un agente",
+      "someone": "Revisar los cambios de alguien"
     },
     "steps": "Pasos",
     "choose": "Elegir",
@@ -384,7 +395,7 @@
       }
     },
     "unfit": "Algunos cambios no encajaron donde iban. Elige qué debe decir cada uno.",
-    "reviewIntro": "Estos cambios coincidían con los tuyos, y la página en directo conservó los tuyos. Elige qué debe decir cada parte.",
+    "reviewIntro": "Estos cambios se solapaban con los tuyos, y la página en directo conservó los tuyos. Elige qué debe decir cada parte.",
     "number": "{{number}} de {{total}}",
     "chosen": "{{chosen}} de {{total}} elegidos",
     "cancel": "Cancelar",
@@ -404,9 +415,9 @@
     "banner": "Banner",
     "icon": "Icono",
     "changes": "Cambios",
-    "unchanged_one": "⋯ {{count, number}} línea sin cambios",
-    "unchanged_other": "⋯ {{count, number}} líneas sin cambios",
-    "unchanged_many": "⋯ {{count, number}} líneas sin cambios",
+    "unchanged_one": "⋯ {{count}} línea sin cambios",
+    "unchanged_other": "⋯ {{count}} líneas sin cambios",
+    "unchanged_many": "⋯ {{count}} líneas sin cambios",
     "side": {
       "you": "El tuyo",
       "assistant": "El de {{assistant}}",
@@ -414,7 +425,11 @@
       "self": "Otra versión",
       "live": "La página en directo",
       "window": "Otra ventana",
-      "unknown": "Otra versión"
+      "unknown": "Otra versión",
+      "yourAgent": "El de tu agente",
+      "agentOf": "El del agente de {{name}}",
+      "agent": "El de un agente",
+      "someone": "El de alguien"
     },
     "use": {
       "you": "Usar el tuyo",
@@ -423,7 +438,11 @@
       "self": "Usar la otra versión",
       "live": "Usar el de la página en directo",
       "window": "Usar la otra ventana",
-      "unknown": "Usar la otra versión"
+      "unknown": "Usar la otra versión",
+      "yourAgent": "Usar el de tu agente",
+      "agentOf": "Usar el del agente de {{name}}",
+      "agent": "Usar el de un agente",
+      "someone": "Usar el de alguien"
     },
     "saving": {
       "changes": {
@@ -453,9 +472,9 @@
       "title": "Título: {{title}}",
       "banner": "Banner: el tuyo",
       "icon": "Icono: el tuyo",
-      "added": "Adjuntos: {{added}} añadidos",
-      "removed": "Adjuntos: {{removed}} quitados",
-      "addedRemoved": "Adjuntos: {{added}} añadidos, {{removed}} quitados",
+      "added": "Adjuntos añadidos: {{added}}",
+      "removed": "Adjuntos quitados: {{removed}}",
+      "addedRemoved": "Adjuntos añadidos: {{added}}; quitados: {{removed}}",
       "data": "Datos {{namespace}}: los tuyos"
     },
     "nothing": "Ahora mismo no hay nada que combinar.",

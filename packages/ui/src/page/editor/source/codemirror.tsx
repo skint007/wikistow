@@ -119,7 +119,8 @@ export default function CodeMirrorSurface({
   useEffect(() => {
     if (wordsNow.current === t) return;
     wordsNow.current = t;
-    view.current?.dispatch({ effects: words.reconfigure(wordsIn(t)) });
+    // Its words, and the marks it drew itself, as the choose-a-page buttons.
+    view.current?.dispatch({ effects: [words.reconfigure(wordsIn(t)), recheckLinks.of(null)] });
   }, [t, words]);
 
   // A live session joined or left.

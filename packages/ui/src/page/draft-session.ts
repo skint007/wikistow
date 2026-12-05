@@ -1,4 +1,5 @@
 import {
+  byteSize,
   checkPayloadSize,
   linksInUse,
   linkTableOf,
@@ -63,6 +64,10 @@ function over(
   }
   return changes as PagePayload['extensions'];
 }
+
+/** Why `error` refused a draft, in the language shown. */
+const tooLargeText = ({ part, bytes, limit }: PageTooLarge) =>
+  said(`draft.pageTooLarge.${part}`, { size: byteSize(bytes), limit: byteSize(limit) });
 
 /** Saving stopped at a conflict: someone else saved this draft meanwhile. */
 export class DraftConflict extends Error {
@@ -635,7 +640,7 @@ export class DraftSession {
       this.#set({ markdown: this.#content.markdown, links: this.#table(), tooLarge: null });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'stale-head') this.#ports.overtaken();
-      this.#set({ tooLarge: error instanceof PageTooLarge ? error.message : null });
+      this.#set({ tooLarge: error instanceof PageTooLarge ? tooLargeText(error) : null });
       throw error;
     } finally {
       this.#saving = false;

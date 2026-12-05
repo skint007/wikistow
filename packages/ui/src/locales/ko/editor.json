@@ -133,7 +133,7 @@
     "topLevel": "최상위",
     "notCreated": "“{{title}}”을(를) 만들지 못했습니다. {{error}}",
     "chooser": {
-      "title": "어느 “<1>{{target}}</1>”인가요?",
+      "title": "어느 “<1/>”인가요?",
       "description": "이 제목의 페이지가 여러 개 있습니다. 이 페이지에서 이렇게 쓴 링크는 선택한 페이지로 이동합니다.",
       "blocked": "이 페이지를 열 수 있는 모든 사람이 그 페이지를 열 수 있는 것은 아닙니다."
     }
@@ -164,6 +164,7 @@
     "cantShowOthers": "다른 사람이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
     "heldBy": "비주얼 쪽이 일시 중지되었습니다. {{name}} 님이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
     "heldOthers": "비주얼 쪽이 일시 중지되었습니다. 다른 사람이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
+    "held": "비주얼 쪽이 일시 중지되었습니다.",
     "someone": "누군가"
   },
   "fidelity": {
@@ -204,7 +205,7 @@
     "replaceWith": "바꿀 내용",
     "replace": "바꾸기",
     "replaceAll": "모두 바꾸기",
-    "replaced_other": "{{count, number}}개 바꿈",
+    "replaced_other": "{{count}}개 바꿈",
     "none": "결과 없음",
     "matches_other": "결과 {{count, number}}개",
     "at": "{{current, number}} / {{total, number}}"
@@ -241,6 +242,10 @@
     "uploading": "파일을 아직 업로드하고 있습니다. 업로드가 끝나면 게시하세요.",
     "notSaved": "초안을 저장하지 못했습니다",
     "tooLargeFirst": "{{why}} 먼저 더 짧게 줄이세요.",
+    "pageTooLarge": {
+      "markdown": "이 페이지의 Markdown은 {{size}}로, 페이지에 담을 수 있는 {{limit}}를 넘습니다.",
+      "payload": "이 페이지는 링크와 첨부 파일 목록을 포함해 {{size}}로, 페이지에 담을 수 있는 {{limit}}를 넘습니다."
+    },
     "fileNotAdded": "지금은 파일을 추가하지 못했습니다. 다시 시도하세요.",
     "fileLinkLost": "파일은 추가되었지만 링크가 들어가기 전에 실시간 편집이 멈췄습니다.",
     "imageNotAdded": "지금은 이미지를 추가하지 못했습니다. 다시 시도하세요.",
@@ -283,7 +288,6 @@
     "who": {
       "you": "나",
       "yourAgent": "내 에이전트",
-      "yourAgentInline": "내 에이전트",
       "agentOf": "{{name}} 님의 에이전트",
       "agent": "에이전트",
       "someone": "누군가"
@@ -295,6 +299,7 @@
       "carriedYou_other": "실시간 페이지 밖에서 저장된 변경 사항 {{count}}개가 검토를 기다립니다(내가 유지함).",
       "carried_other": "실시간 페이지 밖에서 저장된 변경 사항 {{count}}개가 검토를 기다립니다(유지한 사람: {{who}}).",
       "outside_other": "편집하는 동안 {{who}}이(가) 이 페이지를 외부에서 변경했고, 변경 사항 {{count}}개가 내 변경 사항과 겹칩니다.",
+      "outsideYou_other": "여기서 편집하는 동안 외부에서 이 페이지를 변경했고, 변경 사항 {{count}}개가 편집 중이던 내용과 겹칩니다.",
       "cantReview": "이 변경 사항은 여기서 검토할 수 없습니다.",
       "noOverlap": "이제 페이지와 겹치는 부분이 없습니다.",
       "cantOpen": "지금은 이 변경 사항을 열지 못했습니다.",
@@ -323,7 +328,11 @@
       "self": "다른 버전의 변경 사항 검토",
       "live": "실시간 페이지의 변경 사항 검토",
       "window": "다른 창의 변경 사항 검토",
-      "unknown": "다른 버전의 변경 사항 검토"
+      "unknown": "다른 버전의 변경 사항 검토",
+      "yourAgent": "내 에이전트의 변경 사항 검토",
+      "agentOf": "{{name}} 님의 에이전트의 변경 사항 검토",
+      "agent": "에이전트의 변경 사항 검토",
+      "someone": "다른 사람의 변경 사항 검토"
     },
     "steps": "단계",
     "choose": "선택",
@@ -382,7 +391,7 @@
     "banner": "배너",
     "icon": "아이콘",
     "changes": "변경 사항",
-    "unchanged_other": "⋯ 변경되지 않은 줄 {{count, number}}개",
+    "unchanged_other": "⋯ 변경되지 않은 줄 {{count}}개",
     "side": {
       "you": "내 것",
       "assistant": "{{assistant}}의 것",
@@ -390,7 +399,11 @@
       "self": "다른 버전",
       "live": "실시간 페이지",
       "window": "다른 창",
-      "unknown": "다른 버전"
+      "unknown": "다른 버전",
+      "yourAgent": "내 에이전트의 것",
+      "agentOf": "{{name}} 님의 에이전트의 것",
+      "agent": "에이전트의 것",
+      "someone": "다른 사람의 것"
     },
     "use": {
       "you": "내 것 사용",
@@ -399,7 +412,11 @@
       "self": "다른 버전 사용",
       "live": "실시간 페이지의 것 사용",
       "window": "다른 창의 것 사용",
-      "unknown": "다른 버전 사용"
+      "unknown": "다른 버전 사용",
+      "yourAgent": "내 에이전트의 것 사용",
+      "agentOf": "{{name}} 님의 에이전트의 것 사용",
+      "agent": "에이전트의 것 사용",
+      "someone": "다른 사람의 것 사용"
     },
     "saving": {
       "changes": {

@@ -839,6 +839,9 @@ function hiddenFootnotes(doc: Node): DecorationSet {
 
 const hiddenKey = new PluginKey<DecorationSet>('wikistow-hidden-footnotes');
 
+/** A transaction's meta, set when the language shown changes: what the editor wrote itself is written again. */
+export const languageShown = 'wikistow-language-shown';
+
 /**
  * A footnote definition the reader leaves out, which no reference names or
  * whose label one before it has, shows muted, saying it's not shown.
@@ -850,6 +853,7 @@ export const unshownFootnotes = $prose(
       state: {
         init: (_config, { doc }) => hiddenFootnotes(doc),
         apply(tr, set, _old, { doc }) {
+          if (tr.getMeta(languageShown)) return hiddenFootnotes(doc);
           if (!tr.docChanged) return set;
           const footnote = [DEFINITION, REFERENCE];
           return touches([tr], footnote, footnote)

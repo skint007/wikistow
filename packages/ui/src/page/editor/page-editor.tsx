@@ -73,7 +73,9 @@ export function preferredMode(): EditorMode {
 type Note =
   | { kind: 'source' | 'held'; reason: Reason }
   | { kind: 'unfaithful' }
-  | { kind: 'cantShow'; held: boolean; name: string | null };
+  | { kind: 'cantShow'; held: boolean; name: string | null }
+  /** In split, its own text held for no reason it can say: the check itself failed. */
+  | { kind: 'onHold' };
 
 function noteText(t: TFunction<'editor'>, note: Note): string {
   switch (note.kind) {
@@ -82,6 +84,8 @@ function noteText(t: TFunction<'editor'>, note: Note): string {
       return t(`fidelity.${note.kind}.${note.reason.why}`, note.reason);
     case 'unfaithful':
       return t('editor.unfaithful');
+    case 'onHold':
+      return t('editor.held');
     case 'cantShow':
       if (note.name === null)
         return note.held ? t('editor.heldOthers') : t('editor.cantShowOthers');
@@ -596,11 +600,15 @@ export function PageEditor({
       others.length === 1 && by.length === 1
         ? (liveNow.current?.nameOf?.(others[0] ?? '') ?? t('editor.someone'))
         : null;
-    // Its own text with no reason (the check failed) says nothing.
+    // Its own text with no reason (the check failed): only split says it's held.
     const said = (held: boolean): Note | null =>
       !own
         ? { kind: 'cantShow', held, name }
-        : reason && { kind: held ? 'held' : 'source', reason };
+        : reason
+          ? { kind: held ? 'held' : 'source', reason }
+          : held
+            ? { kind: 'onHold' }
+            : null;
     if (modeNow.current === 'split') {
       liveHeld.current = true;
       return setNote(said(true));

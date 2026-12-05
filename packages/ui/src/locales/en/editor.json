@@ -134,7 +134,7 @@
     "topLevel": "Top level",
     "notCreated": "“{{title}}” was not created. {{error}}",
     "chooser": {
-      "title": "Which “<1>{{target}}</1>”?",
+      "title": "Which “<1/>”?",
       "description": "More than one page has this title. Links on this page written this way go to the one you choose.",
       "blocked": "Not everyone who can open this page can open it."
     }
@@ -165,6 +165,7 @@
     "cantShowOthers": "Others added something the visual editor can’t show.",
     "heldBy": "The visual side is on hold. {{name}} added something the visual editor can’t show.",
     "heldOthers": "The visual side is on hold. Others added something the visual editor can’t show.",
+    "held": "The visual side is on hold.",
     "someone": "Someone"
   },
   "fidelity": {
@@ -205,8 +206,8 @@
     "replaceWith": "Replace with",
     "replace": "Replace",
     "replaceAll": "Replace all",
-    "replaced_one": "Replaced {{count, number}}",
-    "replaced_other": "Replaced {{count, number}}",
+    "replaced_one": "Replaced {{count}}",
+    "replaced_other": "Replaced {{count}}",
     "none": "No matches",
     "matches_one": "{{count, number}} match",
     "matches_other": "{{count, number}} matches",
@@ -244,6 +245,10 @@
     "uploading": "Files are still uploading. Publish once they’re in.",
     "notSaved": "The draft could not be saved",
     "tooLargeFirst": "{{why}} Make it shorter first.",
+    "pageTooLarge": {
+      "markdown": "This page’s Markdown is {{size}}, more than the {{limit}} a page can hold.",
+      "payload": "This page, with its links and attachment list, is {{size}}, more than the {{limit}} a page can hold."
+    },
     "fileNotAdded": "The file couldn’t be added just now. Try again.",
     "fileLinkLost": "The file was added, but live editing stopped before its link went in.",
     "imageNotAdded": "The image couldn’t be added just now. Try again.",
@@ -289,7 +294,6 @@
     "who": {
       "you": "You",
       "yourAgent": "Your agent",
-      "yourAgentInline": "your agent",
       "agentOf": "{{name}}’s agent",
       "agent": "An agent",
       "someone": "Someone"
@@ -304,6 +308,8 @@
       "carried_other": "{{count}} changes saved from outside the live page wait for review, kept by {{who}}.",
       "outside_one": "{{who}} changed this page from outside while you were editing, and 1 change overlaps yours.",
       "outside_other": "{{who}} changed this page from outside while you were editing, and {{count}} changes overlap yours.",
+      "outsideYou_one": "You changed this page from outside while you were editing, and 1 change overlaps yours.",
+      "outsideYou_other": "You changed this page from outside while you were editing, and {{count}} changes overlap yours.",
       "cantReview": "That change can’t be reviewed here.",
       "noOverlap": "Nothing there overlaps the page any more.",
       "cantOpen": "That change couldn’t be opened just now.",
@@ -332,7 +338,11 @@
       "self": "Review your other version’s changes",
       "live": "Review the live page’s changes",
       "window": "Review your other window’s changes",
-      "unknown": "Review the other version’s changes"
+      "unknown": "Review the other version’s changes",
+      "yourAgent": "Review your agent’s changes",
+      "agentOf": "Review {{name}}’s agent’s changes",
+      "agent": "Review An agent’s changes",
+      "someone": "Review Someone’s changes"
     },
     "steps": "Steps",
     "choose": "Choose",
@@ -393,8 +403,8 @@
     "banner": "Banner",
     "icon": "Icon",
     "changes": "Changes",
-    "unchanged_one": "⋯ {{count, number}} unchanged line",
-    "unchanged_other": "⋯ {{count, number}} unchanged lines",
+    "unchanged_one": "⋯ {{count}} unchanged line",
+    "unchanged_other": "⋯ {{count}} unchanged lines",
     "side": {
       "you": "Yours",
       "assistant": "{{assistant}}’s",
@@ -402,7 +412,11 @@
       "self": "Other version",
       "live": "The live page",
       "window": "Other window",
-      "unknown": "Other version"
+      "unknown": "Other version",
+      "yourAgent": "your agent’s",
+      "agentOf": "{{name}}’s agent’s",
+      "agent": "An agent’s",
+      "someone": "Someone’s"
     },
     "use": {
       "you": "Use yours",
@@ -411,7 +425,11 @@
       "self": "Use other version",
       "live": "Use the live page’s",
       "window": "Use other window",
-      "unknown": "Use other version"
+      "unknown": "Use other version",
+      "yourAgent": "Use your agent’s",
+      "agentOf": "Use {{name}}’s agent’s",
+      "agent": "Use An agent’s",
+      "someone": "Use Someone’s"
     },
     "saving": {
       "changes": {

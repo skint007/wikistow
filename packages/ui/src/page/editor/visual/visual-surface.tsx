@@ -38,6 +38,7 @@ import {
   type Reason,
 } from './fidelity';
 import { said } from '../said';
+import { useT } from '../../../i18n';
 import { lineBreakFor } from '../surface';
 import { inText, spansOf, type Span } from './sources';
 import { visualFind, visualFindable } from './find';
@@ -56,6 +57,7 @@ import {
   linkKeys,
   pasting,
   reportEdits,
+  languageShown,
   type Insert,
   unshownFootnotes,
 } from './plugins';
@@ -323,6 +325,24 @@ function Surface({
     setProperty: () => latest.current.setProperty ?? null,
     propertyViews: new Set(),
   }));
+  // The language shown changed: what the editor drew itself, its node views
+  // and notes, is drawn again in it, the document, selection and history kept.
+  const { t } = useT('editor');
+  const shownIn = useRef(t);
+  useEffect(() => {
+    if (shownIn.current === t) return;
+    shownIn.current = t;
+    editor.current?.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.dispatch(view.state.tr.setMeta(languageShown, true));
+      // New functions, the same views: ProseMirror makes every node view anew.
+      const views = Object.entries(view.props.nodeViews ?? {}).map(([name, make]) => [
+        name,
+        (...args: Parameters<typeof make>) => make(...args),
+      ]);
+      view.setProps({ nodeViews: Object.fromEntries(views) });
+    });
+  }, [t]);
   // References show the values the frontmatter, and the index for other pages', have now,
   // and plugin blocks the properties.
   useEffect(() => {
@@ -855,14 +875,15 @@ function Surface({
         liveBars(bars),
       ].flat(),
       view: {
-        attributes: {
+        // Read as the view updates, so its label follows the language shown.
+        attributes: () => ({
           id: 'page-visual',
           role: 'textbox',
           'aria-multiline': 'true',
           'aria-label': said('editor.page'),
           spellcheck: 'true',
           class: 'page-body min-h-full px-4 py-3 outline-none',
-        },
+        }),
       },
     }).config((ctx) => ctx.set(defaultValueCtx, withLf(given)));
     next.onStatusChange((status) => {

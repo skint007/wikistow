@@ -134,9 +134,9 @@
     "topLevel": "Øverste nivå",
     "notCreated": "«{{title}}» ble ikke opprettet. {{error}}",
     "chooser": {
-      "title": "Hvilken «<1>{{target}}</1>»?",
+      "title": "Hvilken «<1/>»?",
       "description": "Mer enn én side har denne tittelen. Lenker på denne siden som er skrevet slik, går til den du velger.",
-      "blocked": "Ikke alle som kan åpne denne siden, kan åpne den."
+      "blocked": "Ikke alle som kan åpne denne siden, kan åpne siden lenken peker til."
     }
   },
   "completion": {
@@ -165,6 +165,7 @@
     "cantShowOthers": "Andre la til noe den visuelle redigeringen ikke kan vise.",
     "heldBy": "Den visuelle siden står på pause. {{name}} la til noe den visuelle redigeringen ikke kan vise.",
     "heldOthers": "Den visuelle siden står på pause. Andre la til noe den visuelle redigeringen ikke kan vise.",
+    "held": "Den visuelle siden står på pause.",
     "someone": "Noen"
   },
   "fidelity": {
@@ -205,8 +206,8 @@
     "replaceWith": "Erstatt med",
     "replace": "Erstatt",
     "replaceAll": "Erstatt alle",
-    "replaced_one": "Erstattet {{count, number}}",
-    "replaced_other": "Erstattet {{count, number}}",
+    "replaced_one": "Erstattet {{count}}",
+    "replaced_other": "Erstattet {{count}}",
     "none": "Ingen treff",
     "matches_one": "{{count, number}} treff",
     "matches_other": "{{count, number}} treff",
@@ -244,6 +245,10 @@
     "uploading": "Filer lastes fortsatt opp. Publiser når de er på plass.",
     "notSaved": "Utkastet kunne ikke lagres",
     "tooLargeFirst": "{{why}} Gjør den kortere først.",
+    "pageTooLarge": {
+      "markdown": "Markdown-teksten på denne siden er {{size}}, mer enn de {{limit}} en side kan romme.",
+      "payload": "Denne siden, med lenkene og vedleggslisten, er {{size}}, mer enn de {{limit}} en side kan romme."
+    },
     "fileNotAdded": "Filen kunne ikke legges til akkurat nå. Prøv igjen.",
     "fileLinkLost": "Filen ble lagt til, men direkteredigeringen stoppet før lenken til den kom inn.",
     "imageNotAdded": "Bildet kunne ikke legges til akkurat nå. Prøv igjen.",
@@ -289,7 +294,6 @@
     "who": {
       "you": "Du",
       "yourAgent": "Agenten din",
-      "yourAgentInline": "agenten din",
       "agentOf": "Agenten til {{name}}",
       "agent": "En agent",
       "someone": "Noen"
@@ -304,6 +308,8 @@
       "carried_other": "{{count}} endringer lagret utenfor direktesiden venter på gjennomgang, beholdt av: {{who}}.",
       "outside_one": "{{who}} endret denne siden utenfra mens du redigerte, og 1 endring overlapper dine.",
       "outside_other": "{{who}} endret denne siden utenfra mens du redigerte, og {{count}} endringer overlapper dine.",
+      "outsideYou_one": "Du endret denne siden utenfra mens du redigerte her, og 1 endring overlapper dine.",
+      "outsideYou_other": "Du endret denne siden utenfra mens du redigerte her, og {{count}} endringer overlapper dine.",
       "cantReview": "Den endringen kan ikke gås gjennom her.",
       "noOverlap": "Ingenting av det overlapper siden lenger.",
       "cantOpen": "Den endringen kunne ikke åpnes akkurat nå.",
@@ -332,7 +338,11 @@
       "self": "Gå gjennom endringene i den andre versjonen din",
       "live": "Gå gjennom endringene i direktesiden",
       "window": "Gå gjennom endringene i det andre vinduet ditt",
-      "unknown": "Gå gjennom endringene i den andre versjonen"
+      "unknown": "Gå gjennom endringene i den andre versjonen",
+      "yourAgent": "Gå gjennom endringene til agenten din",
+      "agentOf": "Gå gjennom endringene til agenten til {{name}}",
+      "agent": "Gå gjennom endringene til en agent",
+      "someone": "Gå gjennom endringene til noen"
     },
     "steps": "Trinn",
     "choose": "Velg",
@@ -393,8 +403,8 @@
     "banner": "Banner",
     "icon": "Ikon",
     "changes": "Endringer",
-    "unchanged_one": "⋯ {{count, number}} uendret linje",
-    "unchanged_other": "⋯ {{count, number}} uendrede linjer",
+    "unchanged_one": "⋯ {{count}} uendret linje",
+    "unchanged_other": "⋯ {{count}} uendrede linjer",
     "side": {
       "you": "Ditt",
       "assistant": "Fra {{assistant}}",
@@ -402,7 +412,11 @@
       "self": "Annen versjon",
       "live": "Direktesiden",
       "window": "Annet vindu",
-      "unknown": "Annen versjon"
+      "unknown": "Annen versjon",
+      "yourAgent": "Fra agenten din",
+      "agentOf": "Fra agenten til {{name}}",
+      "agent": "Fra en agent",
+      "someone": "Fra noen"
     },
     "use": {
       "you": "Bruk ditt",
@@ -411,7 +425,11 @@
       "self": "Bruk den andre versjonen",
       "live": "Bruk direktesidens",
       "window": "Bruk det andre vinduet",
-      "unknown": "Bruk den andre versjonen"
+      "unknown": "Bruk den andre versjonen",
+      "yourAgent": "Bruk det fra agenten din",
+      "agentOf": "Bruk det fra agenten til {{name}}",
+      "agent": "Bruk det fra en agent",
+      "someone": "Bruk det fra noen"
     },
     "saving": {
       "changes": {

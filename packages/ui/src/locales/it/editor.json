@@ -135,7 +135,7 @@
     "topLevel": "Livello principale",
     "notCreated": "«{{title}}» non è stata creata. {{error}}",
     "chooser": {
-      "title": "Quale «<1>{{target}}</1>»?",
+      "title": "Quale «<1/>»?",
       "description": "Più pagine hanno questo titolo. I link di questa pagina scritti così portano a quella che scegli.",
       "blocked": "Non tutti quelli che possono aprire questa pagina possono aprire quella."
     }
@@ -166,6 +166,7 @@
     "cantShowOthers": "Altri hanno aggiunto qualcosa che l’editor visuale non può mostrare.",
     "heldBy": "Il lato visuale è in pausa. {{name}} ha aggiunto qualcosa che l’editor visuale non può mostrare.",
     "heldOthers": "Il lato visuale è in pausa. Altri hanno aggiunto qualcosa che l’editor visuale non può mostrare.",
+    "held": "Il lato visuale è in pausa.",
     "someone": "Qualcuno"
   },
   "fidelity": {
@@ -206,9 +207,9 @@
     "replaceWith": "Sostituisci con",
     "replace": "Sostituisci",
     "replaceAll": "Sostituisci tutto",
-    "replaced_one": "{{count, number}} sostituito",
-    "replaced_other": "{{count, number}} sostituiti",
-    "replaced_many": "{{count, number}} sostituiti",
+    "replaced_one": "{{count}} sostituito",
+    "replaced_other": "{{count}} sostituiti",
+    "replaced_many": "{{count}} sostituiti",
     "none": "Nessun risultato",
     "matches_one": "{{count, number}} risultato",
     "matches_other": "{{count, number}} risultati",
@@ -247,6 +248,10 @@
     "uploading": "Alcuni file sono ancora in caricamento. Pubblica quando sono arrivati.",
     "notSaved": "Non è stato possibile salvare la bozza",
     "tooLargeFirst": "{{why}} Prima accorciala.",
+    "pageTooLarge": {
+      "markdown": "Il Markdown di questa pagina occupa {{size}}, più dei {{limit}} che una pagina può contenere.",
+      "payload": "Questa pagina, con i suoi link e l’elenco degli allegati, occupa {{size}}, più dei {{limit}} che una pagina può contenere."
+    },
     "fileNotAdded": "Non è stato possibile aggiungere il file in questo momento. Riprova.",
     "fileLinkLost": "Il file è stato aggiunto, ma la modifica dal vivo si è interrotta prima che ne venisse inserito il link.",
     "imageNotAdded": "Non è stato possibile aggiungere l’immagine in questo momento. Riprova.",
@@ -295,7 +300,6 @@
     "who": {
       "you": "Tu",
       "yourAgent": "Il tuo agente",
-      "yourAgentInline": "il tuo agente",
       "agentOf": "L’agente di {{name}}",
       "agent": "Un agente",
       "someone": "Qualcuno"
@@ -313,6 +317,9 @@
       "outside_one": "{{who}} ha modificato questa pagina dall’esterno mentre la modificavi, e 1 modifica si sovrappone alle tue.",
       "outside_other": "{{who}} ha modificato questa pagina dall’esterno mentre la modificavi, e {{count}} modifiche si sovrappongono alle tue.",
       "outside_many": "{{who}} ha modificato questa pagina dall’esterno mentre la modificavi, e {{count}} modifiche si sovrappongono alle tue.",
+      "outsideYou_one": "Hai modificato questa pagina dall’esterno mentre la modificavi qui, e 1 modifica si sovrappone alle tue.",
+      "outsideYou_other": "Hai modificato questa pagina dall’esterno mentre la modificavi qui, e {{count}} modifiche si sovrappongono alle tue.",
+      "outsideYou_many": "Hai modificato questa pagina dall’esterno mentre la modificavi qui, e {{count}} modifiche si sovrappongono alle tue.",
       "cantReview": "Questa modifica non può essere rivista qui.",
       "noOverlap": "Niente di tutto ciò si sovrappone più alla pagina.",
       "cantOpen": "Non è stato possibile aprire questa modifica in questo momento.",
@@ -341,7 +348,11 @@
       "self": "Rivedi le modifiche della tua altra versione",
       "live": "Rivedi le modifiche della pagina dal vivo",
       "window": "Rivedi le modifiche della tua altra finestra",
-      "unknown": "Rivedi le modifiche dell’altra versione"
+      "unknown": "Rivedi le modifiche dell’altra versione",
+      "yourAgent": "Rivedi le modifiche del tuo agente",
+      "agentOf": "Rivedi le modifiche dell’agente di {{name}}",
+      "agent": "Rivedi le modifiche di un agente",
+      "someone": "Rivedi le modifiche di qualcuno"
     },
     "steps": "Passaggi",
     "choose": "Scegli",
@@ -404,9 +415,9 @@
     "banner": "Banner",
     "icon": "Icona",
     "changes": "Modifiche",
-    "unchanged_one": "⋯ {{count, number}} riga invariata",
-    "unchanged_other": "⋯ {{count, number}} righe invariate",
-    "unchanged_many": "⋯ {{count, number}} righe invariate",
+    "unchanged_one": "⋯ {{count}} riga invariata",
+    "unchanged_other": "⋯ {{count}} righe invariate",
+    "unchanged_many": "⋯ {{count}} righe invariate",
     "side": {
       "you": "La tua",
       "assistant": "Quella di {{assistant}}",
@@ -414,7 +425,11 @@
       "self": "Altra versione",
       "live": "La pagina dal vivo",
       "window": "Altra finestra",
-      "unknown": "Altra versione"
+      "unknown": "Altra versione",
+      "yourAgent": "Quella del tuo agente",
+      "agentOf": "Quella dell’agente di {{name}}",
+      "agent": "Quella di un agente",
+      "someone": "Quella di qualcuno"
     },
     "use": {
       "you": "Usa la tua",
@@ -423,7 +438,11 @@
       "self": "Usa l’altra versione",
       "live": "Usa quella della pagina dal vivo",
       "window": "Usa l’altra finestra",
-      "unknown": "Usa l’altra versione"
+      "unknown": "Usa l’altra versione",
+      "yourAgent": "Usa quella del tuo agente",
+      "agentOf": "Usa quella dell’agente di {{name}}",
+      "agent": "Usa quella di un agente",
+      "someone": "Usa quella di qualcuno"
     },
     "saving": {
       "changes": {
@@ -453,9 +472,9 @@
       "title": "Titolo: {{title}}",
       "banner": "Banner: il tuo",
       "icon": "Icona: la tua",
-      "added": "Allegati: {{added}} aggiunti",
-      "removed": "Allegati: {{removed}} rimossi",
-      "addedRemoved": "Allegati: {{added}} aggiunti, {{removed}} rimossi",
+      "added": "Allegati aggiunti: {{added}}",
+      "removed": "Allegati rimossi: {{removed}}",
+      "addedRemoved": "Allegati aggiunti: {{added}}; rimossi: {{removed}}",
       "data": "Dati {{namespace}}: i tuoi"
     },
     "nothing": "Al momento non c’è niente da unire.",

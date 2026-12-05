@@ -20,7 +20,25 @@ export type Theirs =
   | { kind: 'self' }
   | { kind: 'window' }
   | { kind: 'live' }
-  | { kind: 'unknown' };
+  | { kind: 'unknown' }
+  /** Who wrote a live note's draft, as only Review names them (`NoteBy`). */
+  | { kind: 'yourAgent' }
+  | { kind: 'agentOf'; name: string }
+  | { kind: 'agent' }
+  | { kind: 'someone' };
+
+/**
+ * Theirs as the merge's own sentences name it, which a live note's writer
+ * never reaches (Review says only its heading, sides and choices): else
+ * "the other version".
+ */
+export const mergeKind = (theirs: Theirs) =>
+  theirs.kind === 'yourAgent' ||
+  theirs.kind === 'agentOf' ||
+  theirs.kind === 'agent' ||
+  theirs.kind === 'someone'
+    ? 'unknown'
+    : theirs.kind;
 
 /** Whose the side being merged in is: the person's own, or a chat assistant's edit they approved. */
 export type Yours = { kind: 'you' } | { kind: 'assistant'; name: string };
@@ -33,7 +51,7 @@ export const yoursValues = (yours: Yours) =>
   yours.kind === 'assistant' ? { assistant: yours.name } : {};
 
 export const theirsValues = (theirs: Theirs) =>
-  theirs.kind === 'person' ? { name: theirs.name } : {};
+  theirs.kind === 'person' || theirs.kind === 'agentOf' ? { name: theirs.name } : {};
 
 /** "4 of your changes and 3 of Sam’s combined. You both changed 2 places." */
 export function summaryOf(
@@ -45,10 +63,10 @@ export function summaryOf(
   const { yours, theirs: other } = merge.combined;
   const values = { ...theirsValues(theirs), ...yoursValues(mine), yours, theirs: other };
   const parts: string[] = [];
-  if (yours > 0 && other > 0)
-    parts.push(t(`merge.summary.both.${mine.kind}.${theirs.kind}`, values));
+  const kind = mergeKind(theirs);
+  if (yours > 0 && other > 0) parts.push(t(`merge.summary.both.${mine.kind}.${kind}`, values));
   else if (yours > 0) parts.push(t(`merge.summary.yours.${mine.kind}`, values));
-  else if (other > 0) parts.push(t(`merge.summary.theirs.${theirs.kind}`, values));
+  else if (other > 0) parts.push(t(`merge.summary.theirs.${kind}`, values));
   const places = merge.overlaps.length;
   if (places > 0) parts.push(t(`merge.summary.places.${mine.kind}`, { count: places }));
   return parts.join(' ');

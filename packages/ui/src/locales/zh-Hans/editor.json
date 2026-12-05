@@ -133,9 +133,9 @@
     "topLevel": "顶层",
     "notCreated": "未能创建“{{title}}”。{{error}}",
     "chooser": {
-      "title": "哪个“<1>{{target}}</1>”？",
+      "title": "哪个“<1/>”？",
       "description": "有多个页面使用这个标题。此页面上这样写的链接会指向你选择的那个。",
-      "blocked": "并非所有能打开此页面的人都能打开它。"
+      "blocked": "并非所有能打开此页面的人都能打开链接指向的页面。"
     }
   },
   "completion": {
@@ -164,6 +164,7 @@
     "cantShowOthers": "其他人添加了可视化编辑器无法显示的内容。",
     "heldBy": "可视化一侧已暂停。{{name}} 添加了可视化编辑器无法显示的内容。",
     "heldOthers": "可视化一侧已暂停。其他人添加了可视化编辑器无法显示的内容。",
+    "held": "可视化一侧已暂停。",
     "someone": "某人"
   },
   "fidelity": {
@@ -204,7 +205,7 @@
     "replaceWith": "替换为",
     "replace": "替换",
     "replaceAll": "全部替换",
-    "replaced_other": "已替换 {{count, number}} 处",
+    "replaced_other": "已替换 {{count}} 处",
     "none": "无匹配",
     "matches_other": "{{count, number}} 个匹配",
     "at": "第 {{current, number}} 个，共 {{total, number}} 个"
@@ -241,6 +242,10 @@
     "uploading": "文件仍在上传。上传完成后再发布。",
     "notSaved": "草稿无法保存",
     "tooLargeFirst": "{{why}} 请先缩短内容。",
+    "pageTooLarge": {
+      "markdown": "此页面的 Markdown 有 {{size}}，超过了页面可容纳的 {{limit}}。",
+      "payload": "此页面连同链接和附件列表有 {{size}}，超过了页面可容纳的 {{limit}}。"
+    },
     "fileNotAdded": "暂时无法添加文件。请重试。",
     "fileLinkLost": "文件已添加，但实时编辑在插入其链接前就停止了。",
     "imageNotAdded": "暂时无法添加图片。请重试。",
@@ -283,7 +288,6 @@
     "who": {
       "you": "你",
       "yourAgent": "你的代理",
-      "yourAgentInline": "你的代理",
       "agentOf": "{{name}} 的代理",
       "agent": "某个代理",
       "someone": "某人"
@@ -295,6 +299,7 @@
       "carriedYou_other": "{{count}} 处在实时页面之外保存的更改等待审阅，由你保留。",
       "carried_other": "{{count}} 处在实时页面之外保存的更改等待审阅，由 {{who}} 保留。",
       "outside_other": "{{who}} 在你编辑时从外部更改了此页面，有 {{count}} 处更改与你的重叠。",
+      "outsideYou_other": "你在这里编辑时从外部更改了此页面，有 {{count}} 处更改与你的重叠。",
       "cantReview": "无法在这里审阅该更改。",
       "noOverlap": "其中已没有内容与页面重叠。",
       "cantOpen": "暂时无法打开该更改。",
@@ -323,7 +328,11 @@
       "self": "审阅你另一个版本的更改",
       "live": "审阅实时页面的更改",
       "window": "审阅你另一个窗口的更改",
-      "unknown": "审阅另一个版本的更改"
+      "unknown": "审阅另一个版本的更改",
+      "yourAgent": "审阅你的代理的更改",
+      "agentOf": "审阅 {{name}} 的代理的更改",
+      "agent": "审阅某个代理的更改",
+      "someone": "审阅他人的更改"
     },
     "steps": "步骤",
     "choose": "选择",
@@ -382,7 +391,7 @@
     "banner": "横幅",
     "icon": "图标",
     "changes": "更改",
-    "unchanged_other": "⋯ {{count, number}} 行未更改",
+    "unchanged_other": "⋯ {{count}} 行未更改",
     "side": {
       "you": "你的",
       "assistant": "{{assistant}} 的",
@@ -390,7 +399,11 @@
       "self": "另一个版本",
       "live": "实时页面",
       "window": "另一个窗口",
-      "unknown": "另一个版本"
+      "unknown": "另一个版本",
+      "yourAgent": "你的代理的",
+      "agentOf": "{{name}} 的代理的",
+      "agent": "某个代理的",
+      "someone": "他人的"
     },
     "use": {
       "you": "用你的",
@@ -399,7 +412,11 @@
       "self": "用另一个版本",
       "live": "用实时页面的",
       "window": "用另一个窗口的",
-      "unknown": "用另一个版本"
+      "unknown": "用另一个版本",
+      "yourAgent": "用你的代理的",
+      "agentOf": "用 {{name}} 的代理的",
+      "agent": "用某个代理的",
+      "someone": "用他人的"
     },
     "saving": {
       "changes": {

@@ -135,7 +135,7 @@
     "topLevel": "Nível superior",
     "notCreated": "“{{title}}” não foi criada. {{error}}",
     "chooser": {
-      "title": "Qual “<1>{{target}}</1>”?",
+      "title": "Qual “<1/>”?",
       "description": "Mais de uma página tem este título. Os links desta página escritos assim levam à que você escolher.",
       "blocked": "Nem todos que podem abrir esta página podem abrir aquela."
     }
@@ -166,6 +166,7 @@
     "cantShowOthers": "Outras pessoas adicionaram algo que o editor visual não consegue mostrar.",
     "heldBy": "O lado visual está em pausa. {{name}} adicionou algo que o editor visual não consegue mostrar.",
     "heldOthers": "O lado visual está em pausa. Outras pessoas adicionaram algo que o editor visual não consegue mostrar.",
+    "held": "O lado visual está em pausa.",
     "someone": "Alguém"
   },
   "fidelity": {
@@ -206,9 +207,9 @@
     "replaceWith": "Substituir por",
     "replace": "Substituir",
     "replaceAll": "Substituir tudo",
-    "replaced_one": "{{count, number}} substituído",
-    "replaced_other": "{{count, number}} substituídos",
-    "replaced_many": "{{count, number}} substituídos",
+    "replaced_one": "{{count}} substituído",
+    "replaced_other": "{{count}} substituídos",
+    "replaced_many": "{{count}} substituídos",
     "none": "Nenhum resultado",
     "matches_one": "{{count, number}} resultado",
     "matches_other": "{{count, number}} resultados",
@@ -247,6 +248,10 @@
     "uploading": "Ainda há arquivos sendo enviados. Publique quando terminarem.",
     "notSaved": "Não foi possível salvar o rascunho",
     "tooLargeFirst": "{{why}} Deixe-a mais curta primeiro.",
+    "pageTooLarge": {
+      "markdown": "O Markdown desta página tem {{size}}, mais do que os {{limit}} que uma página comporta.",
+      "payload": "Esta página, com seus links e sua lista de anexos, tem {{size}}, mais do que os {{limit}} que uma página comporta."
+    },
     "fileNotAdded": "Não foi possível adicionar o arquivo agora. Tente de novo.",
     "fileLinkLost": "O arquivo foi adicionado, mas a edição ao vivo parou antes de o link dele entrar.",
     "imageNotAdded": "Não foi possível adicionar a imagem agora. Tente de novo.",
@@ -295,7 +300,6 @@
     "who": {
       "you": "Você",
       "yourAgent": "Seu agente",
-      "yourAgentInline": "seu agente",
       "agentOf": "O agente de {{name}}",
       "agent": "Um agente",
       "someone": "Alguém"
@@ -313,6 +317,9 @@
       "outside_one": "{{who}} alterou esta página de fora enquanto você editava, e 1 alteração se sobrepõe às suas.",
       "outside_other": "{{who}} alterou esta página de fora enquanto você editava, e {{count}} alterações se sobrepõem às suas.",
       "outside_many": "{{who}} alterou esta página de fora enquanto você editava, e {{count}} alterações se sobrepõem às suas.",
+      "outsideYou_one": "Você alterou esta página de fora enquanto a editava aqui, e 1 alteração se sobrepõe às suas.",
+      "outsideYou_other": "Você alterou esta página de fora enquanto a editava aqui, e {{count}} alterações se sobrepõem às suas.",
+      "outsideYou_many": "Você alterou esta página de fora enquanto a editava aqui, e {{count}} alterações se sobrepõem às suas.",
       "cantReview": "Essa alteração não pode ser revisada aqui.",
       "noOverlap": "Nada disso se sobrepõe mais à página.",
       "cantOpen": "Não foi possível abrir essa alteração agora.",
@@ -341,7 +348,11 @@
       "self": "Revisar as alterações da sua outra versão",
       "live": "Revisar as alterações da página ao vivo",
       "window": "Revisar as alterações da sua outra janela",
-      "unknown": "Revisar as alterações da outra versão"
+      "unknown": "Revisar as alterações da outra versão",
+      "yourAgent": "Revisar as alterações do seu agente",
+      "agentOf": "Revisar as alterações do agente de {{name}}",
+      "agent": "Revisar as alterações de um agente",
+      "someone": "Revisar as alterações de alguém"
     },
     "steps": "Etapas",
     "choose": "Escolher",
@@ -404,9 +415,9 @@
     "banner": "Banner",
     "icon": "Ícone",
     "changes": "Alterações",
-    "unchanged_one": "⋯ {{count, number}} linha sem alteração",
-    "unchanged_other": "⋯ {{count, number}} linhas sem alteração",
-    "unchanged_many": "⋯ {{count, number}} linhas sem alteração",
+    "unchanged_one": "⋯ {{count}} linha sem alteração",
+    "unchanged_other": "⋯ {{count}} linhas sem alteração",
+    "unchanged_many": "⋯ {{count}} linhas sem alteração",
     "side": {
       "you": "O seu",
       "assistant": "O de {{assistant}}",
@@ -414,7 +425,11 @@
       "self": "Outra versão",
       "live": "A página ao vivo",
       "window": "Outra janela",
-      "unknown": "Outra versão"
+      "unknown": "Outra versão",
+      "yourAgent": "O do seu agente",
+      "agentOf": "O do agente de {{name}}",
+      "agent": "O de um agente",
+      "someone": "O de alguém"
     },
     "use": {
       "you": "Usar o seu",
@@ -423,7 +438,11 @@
       "self": "Usar a outra versão",
       "live": "Usar o da página ao vivo",
       "window": "Usar a outra janela",
-      "unknown": "Usar a outra versão"
+      "unknown": "Usar a outra versão",
+      "yourAgent": "Usar o do seu agente",
+      "agentOf": "Usar o do agente de {{name}}",
+      "agent": "Usar o de um agente",
+      "someone": "Usar o de alguém"
     },
     "saving": {
       "changes": {
@@ -453,9 +472,9 @@
       "title": "Título: {{title}}",
       "banner": "Banner: o seu",
       "icon": "Ícone: o seu",
-      "added": "Anexos: {{added}} adicionados",
-      "removed": "Anexos: {{removed}} removidos",
-      "addedRemoved": "Anexos: {{added}} adicionados, {{removed}} removidos",
+      "added": "Anexos adicionados: {{added}}",
+      "removed": "Anexos removidos: {{removed}}",
+      "addedRemoved": "Anexos adicionados: {{added}}; removidos: {{removed}}",
       "data": "Dados {{namespace}}: os seus"
     },
     "nothing": "Não há nada para mesclar agora.",

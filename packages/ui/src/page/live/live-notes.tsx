@@ -89,7 +89,9 @@ export function noteText(t: TFunction<'editor'>, note: LiveNote, by: NoteBy): st
       ? t('live.notes.carriedYou', { count })
       : t('live.notes.carried', { count, who });
   }
-  return t('live.notes.outside', { count, who });
+  return by.kind === 'you'
+    ? t('live.notes.outsideYou', { count })
+    : t('live.notes.outside', { count, who });
 }
 
 /** The notes waiting for review, each with **Review** and **Dismiss**. */
@@ -151,7 +153,6 @@ export type ReviewMessage = 'cantReview' | 'noOverlap' | 'cantOpen' | 'changedMe
  * now; what the fold took, or someone settled since, isn't offered.
  */
 export function useReviewing(session: DraftSession) {
-  const { t } = useT('editor');
   const [state, setState] = useState<Reviewing | null>(null);
   const opening = useRef(0);
   const start = useCallback(
@@ -173,8 +174,6 @@ export function useReviewing(session: DraftSession) {
               text: 'noOverlap',
             });
           }
-          // "Your agent" reads mid-sentence as "your agent's changes".
-          const name = by.kind === 'yourAgent' ? t('live.who.yourAgentInline') : whoText(t, by);
           // A note names who wrote its draft only when it isn't carried: one
           // carried names who kept it, so the draft's own signer is unnamed here.
           const theirs: Theirs =
@@ -182,7 +181,7 @@ export function useReviewing(session: DraftSession) {
               ? { kind: 'unknown' }
               : by.kind === 'you'
                 ? { kind: 'self' }
-                : { kind: 'person', name };
+                : by;
           setState({ status: 'ready', opened, merge, theirs });
         },
         () => {
@@ -192,7 +191,7 @@ export function useReviewing(session: DraftSession) {
         },
       );
     },
-    [session, t],
+    [session],
   );
   const cancel = useCallback(() => {
     opening.current++;

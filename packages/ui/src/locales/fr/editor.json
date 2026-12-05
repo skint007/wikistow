@@ -135,9 +135,9 @@
     "topLevel": "Premier niveau",
     "notCreated": "« {{title}} » n’a pas été créée. {{error}}",
     "chooser": {
-      "title": "Quelle page « <1>{{target}}</1> » ?",
+      "title": "Quelle page « <1/> » ?",
       "description": "Plusieurs pages ont ce titre. Les liens de cette page écrits ainsi mènent à celle que vous choisissez.",
-      "blocked": "Toutes les personnes qui peuvent ouvrir cette page ne peuvent pas ouvrir celle-ci."
+      "blocked": "Certaines personnes qui peuvent ouvrir cette page ne peuvent pas ouvrir la page liée."
     }
   },
   "completion": {
@@ -166,6 +166,7 @@
     "cantShowOthers": "D’autres personnes ont ajouté quelque chose que l’éditeur visuel ne peut pas afficher.",
     "heldBy": "Le côté visuel est en pause. {{name}} a ajouté quelque chose que l’éditeur visuel ne peut pas afficher.",
     "heldOthers": "Le côté visuel est en pause. D’autres personnes ont ajouté quelque chose que l’éditeur visuel ne peut pas afficher.",
+    "held": "Le côté visuel est en pause.",
     "someone": "Quelqu’un"
   },
   "fidelity": {
@@ -206,9 +207,9 @@
     "replaceWith": "Remplacer par",
     "replace": "Remplacer",
     "replaceAll": "Tout remplacer",
-    "replaced_one": "{{count, number}} remplacé",
-    "replaced_other": "{{count, number}} remplacés",
-    "replaced_many": "{{count, number}} remplacés",
+    "replaced_one": "{{count}} remplacé",
+    "replaced_other": "{{count}} remplacés",
+    "replaced_many": "{{count}} remplacés",
     "none": "Aucun résultat",
     "matches_one": "{{count, number}} résultat",
     "matches_other": "{{count, number}} résultats",
@@ -247,6 +248,10 @@
     "uploading": "Des fichiers sont encore en cours de téléversement. Publiez une fois qu’ils sont arrivés.",
     "notSaved": "Le brouillon n’a pas pu être enregistré",
     "tooLargeFirst": "{{why}} Raccourcissez-la d’abord.",
+    "pageTooLarge": {
+      "markdown": "Le Markdown de cette page fait {{size}}, plus que les {{limit}} qu’une page peut contenir.",
+      "payload": "Cette page, avec ses liens et sa liste de pièces jointes, fait {{size}}, plus que les {{limit}} qu’une page peut contenir."
+    },
     "fileNotAdded": "Le fichier n’a pas pu être ajouté pour l’instant. Réessayez.",
     "fileLinkLost": "Le fichier a été ajouté, mais l’édition en direct s’est arrêtée avant que son lien soit inséré.",
     "imageNotAdded": "L’image n’a pas pu être ajoutée pour l’instant. Réessayez.",
@@ -295,7 +300,6 @@
     "who": {
       "you": "Vous",
       "yourAgent": "Votre agent",
-      "yourAgentInline": "votre agent",
       "agentOf": "L’agent de {{name}}",
       "agent": "Un agent",
       "someone": "Quelqu’un"
@@ -313,6 +317,9 @@
       "outside_one": "{{who}} a modifié cette page de l’extérieur pendant que vous la modifiiez, et 1 modification chevauche les vôtres.",
       "outside_other": "{{who}} a modifié cette page de l’extérieur pendant que vous la modifiiez, et {{count}} modifications chevauchent les vôtres.",
       "outside_many": "{{who}} a modifié cette page de l’extérieur pendant que vous la modifiiez, et {{count}} modifications chevauchent les vôtres.",
+      "outsideYou_one": "Vous avez modifié cette page de l’extérieur pendant que vous la modifiiez ici, et 1 modification chevauche les vôtres.",
+      "outsideYou_other": "Vous avez modifié cette page de l’extérieur pendant que vous la modifiiez ici, et {{count}} modifications chevauchent les vôtres.",
+      "outsideYou_many": "Vous avez modifié cette page de l’extérieur pendant que vous la modifiiez ici, et {{count}} modifications chevauchent les vôtres.",
       "cantReview": "Cette modification ne peut pas être vérifiée ici.",
       "noOverlap": "Plus rien de tout cela ne chevauche la page.",
       "cantOpen": "Cette modification n’a pas pu être ouverte pour l’instant.",
@@ -341,7 +348,11 @@
       "self": "Vérifier les modifications de votre autre version",
       "live": "Vérifier les modifications de la page en direct",
       "window": "Vérifier les modifications de votre autre fenêtre",
-      "unknown": "Vérifier les modifications de l’autre version"
+      "unknown": "Vérifier les modifications de l’autre version",
+      "yourAgent": "Vérifier les modifications de votre agent",
+      "agentOf": "Vérifier les modifications de l’agent de {{name}}",
+      "agent": "Vérifier les modifications d’un agent",
+      "someone": "Vérifier les modifications de quelqu’un"
     },
     "steps": "Étapes",
     "choose": "Choisir",
@@ -404,9 +415,9 @@
     "banner": "Bannière",
     "icon": "Icône",
     "changes": "Modifications",
-    "unchanged_one": "⋯ {{count, number}} ligne inchangée",
-    "unchanged_other": "⋯ {{count, number}} lignes inchangées",
-    "unchanged_many": "⋯ {{count, number}} lignes inchangées",
+    "unchanged_one": "⋯ {{count}} ligne inchangée",
+    "unchanged_other": "⋯ {{count}} lignes inchangées",
+    "unchanged_many": "⋯ {{count}} lignes inchangées",
     "side": {
       "you": "La vôtre",
       "assistant": "Celle de {{assistant}}",
@@ -414,7 +425,11 @@
       "self": "Autre version",
       "live": "La page en direct",
       "window": "Autre fenêtre",
-      "unknown": "Autre version"
+      "unknown": "Autre version",
+      "yourAgent": "Celle de votre agent",
+      "agentOf": "Celle de l’agent de {{name}}",
+      "agent": "Celle d’un agent",
+      "someone": "Celle de quelqu’un"
     },
     "use": {
       "you": "Utiliser la vôtre",
@@ -423,7 +438,11 @@
       "self": "Utiliser l’autre version",
       "live": "Utiliser celle de la page en direct",
       "window": "Utiliser l’autre fenêtre",
-      "unknown": "Utiliser l’autre version"
+      "unknown": "Utiliser l’autre version",
+      "yourAgent": "Utiliser celle de votre agent",
+      "agentOf": "Utiliser celle de l’agent de {{name}}",
+      "agent": "Utiliser celle d’un agent",
+      "someone": "Utiliser celle de quelqu’un"
     },
     "saving": {
       "changes": {
@@ -453,9 +472,9 @@
       "title": "Titre : {{title}}",
       "banner": "Bannière : la vôtre",
       "icon": "Icône : la vôtre",
-      "added": "Pièces jointes : {{added}} ajoutées",
-      "removed": "Pièces jointes : {{removed}} retirées",
-      "addedRemoved": "Pièces jointes : {{added}} ajoutées, {{removed}} retirées",
+      "added": "Pièces jointes ajoutées : {{added}}",
+      "removed": "Pièces jointes retirées : {{removed}}",
+      "addedRemoved": "Pièces jointes ajoutées : {{added}}, retirées : {{removed}}",
       "data": "Données {{namespace}} : les vôtres"
     },
     "nothing": "Il n’y a rien à fusionner pour l’instant.",
