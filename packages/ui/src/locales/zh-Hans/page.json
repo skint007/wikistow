@@ -1,0 +1,806 @@
+{
+  "messages": {
+    "join": "{{first}}{{second}}",
+    "move": {
+      "stale-head": "自你查看以来，它已被移动或其中内容有变，因此没有移动任何内容。请重试。",
+      "permission-version": "你查看期间，此处的访问权限发生了变化，因此没有移动任何内容。请重试。",
+      "key-version": "你查看期间，文件夹的密钥发生了变化，因此没有移动任何内容。请重试。",
+      "forbidden": "你无法把它移到那里，因此没有移动任何内容。你需要能编辑它所在的位置和目标位置，而且只有空间的所有者才能把内容移入或移出共享文件夹。",
+      "share-nesting": "共享文件夹不能放在另一个共享文件夹里，因此没有移动任何内容。",
+      "too-deep": "这会使某些内容的层级深于 256 层文件夹，因此没有移动任何内容。",
+      "not-found": "该页面或文件夹，或其目标位置，已不存在。",
+      "binding-mismatch": "服务器认为此次移动与那里的内容不符，拒绝了它，因此没有移动任何内容。请重试。"
+    },
+    "moveTooBig": {
+      "folder": "此文件夹保存的版本太多，无法一次性跨共享移动，因此没有移动任何内容。请逐个移动它的子文件夹。",
+      "page": "此页面保存的版本太多，无法一次性跨共享移动，因此没有移动任何内容。"
+    },
+    "moveStopped": {
+      "binding-mismatch": "服务器发来的内容与你看到的不符，它自己的内容列表也无法解释原因，因此没有移动任何内容。这可能是一次攻击。",
+      "region-mismatch": "服务器称它所在的位置与本应用找到它的位置不同，因此没有移动任何内容。这可能是一次攻击。"
+    },
+    "tooLarge": {
+      "markdown": "此页面的 Markdown 大小为 {{size}}，超过了一个页面能容纳的 {{limit}}。",
+      "payload": "此页面连同其链接和附件列表大小为 {{size}}，超过了一个页面能容纳的 {{limit}}。"
+    },
+    "nothing": {
+      "copied": "没有复制任何内容。",
+      "moved": "没有移动任何内容。",
+      "cantCopy": "它无法被复制。",
+      "cantMove": "它无法被移动。",
+      "published": "没有发布任何内容。",
+      "changed": "没有任何更改。"
+    },
+    "again": {
+      "look": "请再查看一次。",
+      "try": "请重试。"
+    },
+    "waitThen": {
+      "look": "请稍候片刻，然后再查看一次。",
+      "try": "请稍候片刻，然后重试。"
+    },
+    "copy": {
+      "previewBusy": "服务器繁忙。请稍候片刻，然后再查看一次。",
+      "copied": {
+        "stale-head": "传送期间其中内容发生了变化，因此没有复制任何内容。",
+        "permission-version": "你查看期间访问权限发生了变化，因此没有复制任何内容。",
+        "key-version": "目标位置的密钥在此期间发生了变化，因此没有复制任何内容。",
+        "not-found": "该页面或文件夹，或其目标位置，已不存在，因此没有复制任何内容。",
+        "binding-mismatch": "它不能放进自己里面，因此没有复制任何内容。",
+        "too-deep": "这会使某些内容的层级深于 256 层文件夹，因此没有复制任何内容。",
+        "page-limit": "这会使你的账户拥有的页面超出上限，因此没有复制任何内容。",
+        "folder-limit": "这会使你的账户拥有的文件夹超出上限，因此没有复制任何内容。",
+        "storage-full": "你的存储空间已满，因此没有复制任何内容。请释放一些空间，或向管理员申请更多空间。",
+        "missing-blob": "有一个附件没有送达，因此没有复制任何内容。",
+        "rate-limited": "服务器繁忙，因此没有复制任何内容。",
+        "region-mismatch": "服务器称该位置与本应用找到它的位置不同，因此没有复制任何内容。这可能是一次攻击。",
+        "missing-key": "本应用无法打开其中的某些内容，因此没有复制任何内容。",
+        "unsupported-format": "其中的某些内容由更新版本的 WikiStow 保存，因此没有复制任何内容。请更新应用后再复制。"
+      },
+      "moved": {
+        "stale-head": "传送期间其中内容发生了变化，因此没有移动任何内容。",
+        "permission-version": "你查看期间访问权限发生了变化，因此没有移动任何内容。",
+        "key-version": "目标位置的密钥在此期间发生了变化，因此没有移动任何内容。",
+        "not-found": "该页面或文件夹，或其目标位置，已不存在，因此没有移动任何内容。",
+        "binding-mismatch": "它不能放进自己里面，因此没有移动任何内容。",
+        "too-deep": "这会使某些内容的层级深于 256 层文件夹，因此没有移动任何内容。",
+        "page-limit": "这会使你的账户拥有的页面超出上限，因此没有移动任何内容。",
+        "folder-limit": "这会使你的账户拥有的文件夹超出上限，因此没有移动任何内容。",
+        "storage-full": "你的存储空间已满，因此没有移动任何内容。请释放一些空间，或向管理员申请更多空间。",
+        "missing-blob": "有一个附件没有送达，因此没有移动任何内容。",
+        "rate-limited": "服务器繁忙，因此没有移动任何内容。",
+        "region-mismatch": "服务器称该位置与本应用找到它的位置不同，因此没有移动任何内容。这可能是一次攻击。",
+        "missing-key": "本应用无法打开其中的某些内容，因此没有移动任何内容。",
+        "unsupported-format": "其中的某些内容由更新版本的 WikiStow 保存，因此没有移动任何内容。请更新应用后再复制。"
+      },
+      "cantCopy": {
+        "stale-head": "传送期间其中内容发生了变化，因此无法复制到那里。",
+        "permission-version": "你查看期间访问权限发生了变化，因此无法复制到那里。",
+        "key-version": "目标位置的密钥在此期间发生了变化，因此无法复制到那里。",
+        "not-found": "该页面或文件夹，或其目标位置，已不存在，因此无法复制到那里。",
+        "binding-mismatch": "它不能放进自己里面，因此无法复制到那里。",
+        "too-deep": "这会使某些内容的层级深于 256 层文件夹，因此无法复制到那里。",
+        "page-limit": "这会使你的账户拥有的页面超出上限，因此无法复制到那里。",
+        "folder-limit": "这会使你的账户拥有的文件夹超出上限，因此无法复制到那里。",
+        "storage-full": "你的存储空间已满，因此无法复制到那里。请释放一些空间，或向管理员申请更多空间。",
+        "missing-blob": "有一个附件没有送达，因此无法复制到那里。",
+        "region-mismatch": "服务器称该位置与本应用找到它的位置不同，因此无法复制到那里。这可能是一次攻击。",
+        "missing-key": "本应用无法打开其中的某些内容，因此无法复制到那里。",
+        "unsupported-format": "其中的某些内容由更新版本的 WikiStow 保存，因此无法复制到那里。请更新应用后再复制。"
+      },
+      "cantMove": {
+        "stale-head": "传送期间其中内容发生了变化，因此无法移动到那里。",
+        "permission-version": "你查看期间访问权限发生了变化，因此无法移动到那里。",
+        "key-version": "目标位置的密钥在此期间发生了变化，因此无法移动到那里。",
+        "not-found": "该页面或文件夹，或其目标位置，已不存在，因此无法移动到那里。",
+        "binding-mismatch": "它不能放进自己里面，因此无法移动到那里。",
+        "too-deep": "这会使某些内容的层级深于 256 层文件夹，因此无法移动到那里。",
+        "page-limit": "这会使你的账户拥有的页面超出上限，因此无法移动到那里。",
+        "folder-limit": "这会使你的账户拥有的文件夹超出上限，因此无法移动到那里。",
+        "storage-full": "你的存储空间已满，因此无法移动到那里。请释放一些空间，或向管理员申请更多空间。",
+        "missing-blob": "有一个附件没有送达，因此无法移动到那里。",
+        "region-mismatch": "服务器称该位置与本应用找到它的位置不同，因此无法移动到那里。这可能是一次攻击。",
+        "missing-key": "本应用无法打开其中的某些内容，因此无法移动到那里。",
+        "unsupported-format": "其中的某些内容由更新版本的 WikiStow 保存，因此无法移动到那里。请更新应用后再复制。"
+      }
+    },
+    "finishUnknown": {
+      "copied": "本应用无法确定复制是否已完成，所以它可能已经在那里了。再次复制前，请先查看目标位置。",
+      "moved": "本应用无法确定移动是否已完成，所以它可能已经在那里，并且已不在这里。再次移动前，请先查看目标位置。"
+    },
+    "publishedElsewhere": {
+      "copied": "其中有些页面是从其他页面发布到这里的，因此没有复制任何内容。能发布这些页面的人需要先通过“解除关联以编辑…”逐个解除关联。",
+      "moved": "其中有些页面是从其他页面发布到这里的，因此没有移动任何内容。能发布这些页面的人需要先通过“解除关联以编辑…”逐个解除关联。"
+    },
+    "nothingToCopy": {
+      "copied": "其中有些页面既没有草稿也没有已发布版本，因此没有复制任何内容。能发布这些页面的人需要先为每个页面发布或恢复一个版本。",
+      "moved": "其中有些页面既没有草稿也没有已发布版本，因此没有移动任何内容。能发布这些页面的人需要先为每个页面发布或恢复一个版本。"
+    },
+    "copyForbidden": {
+      "copied": "你无法把它复制到那里，因此没有复制任何内容。你需要能编辑其中的所有内容，并能在目标位置创建页面。",
+      "copiedUntried": "你无法把它复制到那里。你需要能编辑其中的所有内容，并能在目标位置创建页面。",
+      "moved": "你无法把它移到那里，因此没有移动任何内容。只有此空间的所有者才能把内容移到另一个空间，并且需要能在目标位置创建页面。",
+      "movedUntried": "你无法把它移到那里。只有此空间的所有者才能把内容移到另一个空间，并且需要能在目标位置创建页面。"
+    },
+    "unpublish": {
+      "stale-head": "自你打开此页面以来，有人发布或取消发布了它，因此没有任何更改。请再查看一次。",
+      "permission-version": "自你打开此页面以来，它的访问权限发生了变化，因此没有任何更改。请再查看一次。",
+      "forbidden": "只有能在这里发布的人才能取消发布此页面。",
+      "not-found": "此页面已不存在。"
+    },
+    "publication": {
+      "stale-head": "自你查看以来，有人已把此页面发布到那里，因此没有发布任何内容。请再查看一次。",
+      "permission-version": "自你查看以来，那里能阅读它的人发生了变化，因此没有发布任何内容。请再查看一次。",
+      "key-version": "你查看期间，那里文件夹的密钥发生了变化。请重试。",
+      "forbidden": "你无法把它发布到那里，因此没有发布任何内容。你需要能在目标位置发布；若要发送草稿，或这里的读者已看不到的版本，你还需要能发布此页面。",
+      "not-found": "此版本或其目标位置已不存在，或你已无法阅读它。请再查看一次。",
+      "too-deep": "这会使该页面的层级深于 256 层文件夹，因此没有发布任何内容。",
+      "storage-full": "你的存储空间已满，因此没有发布任何内容。请释放一些空间，或向管理员申请更多空间。",
+      "missing-blob": "有一个附件没有送达，因此没有发布任何内容。请重试。",
+      "rate-limited": "有人正在更改源页面，因此没有发布任何内容。请稍后重试。"
+    },
+    "publicationStopped": {
+      "binding-mismatch": "服务器所说的此页面在那里发布到的位置与那个页面不符，因此没有发布任何内容。这可能是一次攻击。",
+      "region-mismatch": "服务器称该位置与本应用找到它的位置不同，因此没有发布任何内容。这可能是一次攻击。",
+      "unsupported-format": "此版本由更新版本的 WikiStow 保存。请更新应用后再发布。"
+    },
+    "end": {
+      "forbidden": "只有能发布此页面的人才能结束它的副本，而你已不再有此权限，因此没有任何更改。",
+      "not-found": "此页面已不存在，或你已无法看到它。"
+    },
+    "detach": {
+      "stale-head": "此页面在此期间已被解除关联或更改，因此没有任何更改。请再查看一次。",
+      "permission-version": "自你打开此页面以来，它的访问权限发生了变化，因此没有任何更改。请再查看一次。",
+      "forbidden": "只有能在这里发布的人才能解除此页面的关联。",
+      "not-found": "此页面已不再从另一个页面发布。"
+    },
+    "uploadBusy": "服务器正忙于处理其他上传，因此这次上传没有发出。请稍候片刻再试。",
+    "publicLink": {
+      "not-found": "页面或其公开链接在此期间发生了变化。请再查看一次。",
+      "forbidden": "只有能发布此页面的人才能通过公开链接分享它。",
+      "stale-head": "页面在此期间被再次发布。请重试。",
+      "payload-too-large": "页面太大，无法用于公开链接。",
+      "storage-full": "你的存储空间已满，因此公开页面没有上传。请释放一些空间，或向管理员申请更多空间。",
+      "request-timeout": "服务器响应时间过长。重试前请先再查看一次。",
+      "missing-blob": "有一个文件没有送达服务器，因此公开页面没有上传。请重试。"
+    },
+    "publicLinkNewer": "此页面由更新版本的 WikiStow 发布。请更新应用后再分享。"
+  },
+  "move": {
+    "title": {
+      "move": "移动“<name/>”",
+      "copy": "复制“<name/>”"
+    },
+    "button": {
+      "move": "移动",
+      "copy": "复制"
+    },
+    "description": {
+      "move": {
+        "folder": "文件夹中的所有内容会一同移动。",
+        "page": "它的草稿和已发布版本会一同移动。"
+      },
+      "copy": {
+        "folder": "文件夹中的所有内容都会被复制：每个页面的当前草稿和已发布版本。",
+        "page": "会复制它的当前草稿和已发布版本，不包括更早的版本。"
+      }
+    },
+    "space": {
+      "title": {
+        "move": "移动“<name/>”中的所有内容",
+        "copy": "复制“<name/>”中的所有内容"
+      },
+      "description": {
+        "move": "其中的所有内容都会移动，包括每个页面的草稿和已发布版本。空间本身会保留，但为空。",
+        "copy": "其中的所有内容都会被复制：每个页面的当前草稿和已发布版本。"
+      },
+      "empty": "所有内容已移到 <place/>。“<name/>”现在是空的。",
+      "emptyAsk": "所有内容已移到 <place/>。“<name/>”现在是空的。要删除它吗？",
+      "keep": "保留空间",
+      "delete": "删除空间…",
+      "goThere": "前往",
+      "label": "空间",
+      "placeholder": "选择一个空间",
+      "thisSpace": "{{name}}（此空间）",
+      "sharedFolder": "{{name}}（与你共享的文件夹）",
+      "gone": "你选择的空间已不可用。请重新选择。",
+      "noOther": "你没有其他可以创建页面的空间。",
+      "nothingIn": "此空间中没有任何内容。"
+    },
+    "folder": {
+      "label": "文件夹",
+      "placeholder": "选择目标位置",
+      "gone": "你选择的文件夹已不可用。请重新选择。",
+      "nowhereOffline": "离线时，这里没有任何位置可以在不改变阅读权限的情况下移入。",
+      "nowhereShared": "这里没有任何位置可以移入。在共享文件夹中，你只能在该文件夹内移动内容；空间的所有者可以移到任何位置。",
+      "nowhereToMake": "这里没有任何你可以创建页面的位置。请选择另一个空间。",
+      "offline": "离线时，只能移到阅读权限相同的位置。"
+    },
+    "loadFailed": {
+      "spaces": "你的空间",
+      "otherSpaces": "你的其他空间",
+      "folders": "此空间中的文件夹"
+    },
+    "loading": "正在加载…",
+    "top": "{{space}} 的顶层",
+    "ownerOnly": "只有此空间的所有者才能把内容移到另一个空间。你可以改为复制过去。",
+    "copyInstead": "改为复制",
+    "next": "下一步",
+    "changed": "此期间有内容发生了变化，因此没有移动任何内容。请检查目标位置，然后再次点击“移动”。",
+    "sentAfter": "它会在你离线时所做的更改之后发送。",
+    "checking": "正在检查目标位置…",
+    "progress": {
+      "started": "正在移动… 完成前请保持此窗口打开。",
+      "counted": "正在移动… 已完成 {{done}}/{{total}}。完成前请保持此窗口打开。"
+    },
+    "changedSince": "自你选择目标位置以来，有内容发生了变化。请再查看一次。",
+    "lookAgain": "再查看一次"
+  },
+  "untitled": "无标题",
+  "confirmCopy": {
+    "toTop": "移到<strong><space/> 的顶层</strong>。",
+    "to": "移到 <place/>。",
+    "changedGoBack": "自你选择目标位置以来，有内容发生了变化。请返回再检查一次。",
+    "changedLookAgain": "自你选择目标位置以来，有内容发生了变化。请再查看一次。",
+    "checking": "正在检查目标位置…",
+    "cantUndo": "<strong>此操作无法撤销。</strong>所有内容到达目标后，这里的内容会被删除。空间本身会保留，但为空。",
+    "finishing": "正在完成… 完成前请保持此窗口打开。",
+    "progress": {
+      "copy": "正在复制… 已完成 {{done}}/{{total}}。完成前请保持此窗口打开。",
+      "move": "正在移动… 已完成 {{done}}/{{total}}。完成前请保持此窗口打开。"
+    },
+    "progressLabel": {
+      "copy": "复制进度",
+      "move": "移动进度"
+    },
+    "stopped": {
+      "copy": "已停止。没有复制任何内容。",
+      "move": "已停止。没有移动任何内容。"
+    },
+    "toDetach": "需要先解除关联的页面",
+    "nothingToCopy": "没有可复制内容的页面",
+    "stop": "停止",
+    "back": "返回",
+    "close": "关闭",
+    "lookAgain": "再查看一次",
+    "button": {
+      "copy": "复制",
+      "move": "移动",
+      "copyBusy": "正在复制…",
+      "moveBusy": "正在移动…"
+    }
+  },
+  "notes": {
+    "anotherSpace": "另一个空间",
+    "reaches": {
+      "owners": "<name/> 的所有者将能阅读它。",
+      "members": "<name/> 的成员将能阅读它。",
+      "membersFolder": "“<name/>”的成员将能阅读它。"
+    },
+    "ends": {
+      "share": "“<name/>”的共享",
+      "shareMany_other": "{{count}} 个文件夹的共享",
+      "agent": "智能体 <name/> 获得的文件夹",
+      "agentMany_other": "{{count}} 个智能体获得的文件夹",
+      "publicLink": "“<name/>”的公开链接",
+      "publicLinkMany_other": "{{count}} 个公开链接",
+      "publication": "发布在 <space/> 中的“<name/>”的更新",
+      "publicationMany_other": "发布在其他空间中的 {{count}} 个页面的更新",
+      "unpublished": "“<name/>”的已发布版本",
+      "unpublishedMany_other": "{{count}} 个页面的已发布版本"
+    },
+    "endsOnly": "这会结束<list/>。",
+    "endsAndHistory": "这会结束<list/>，并且它的更早版本和评论不会一同转移。",
+    "history": "它的更早版本和评论不会一同转移。",
+    "unreadable_other": "本应用无法读取这里的 {{count, number}} 项内容，因此不会把它移过去：你将会授予对你无法检查的内容的访问权限。"
+  },
+  "notice": {
+    "top": "<space/> 的顶层",
+    "moved": "已将“<name/>”移到 <place/>。",
+    "copied": "已将“<name/>”复制到 <place/>。",
+    "moving": "正在移动“<name/>”…",
+    "copying": "正在复制“<name/>”…",
+    "ownerDeletes": "只有 <space/> 的所有者才能删除这个副本。",
+    "ownerMoves": "只有 <space/> 的所有者才能把它再移出来。",
+    "gone": "该页面或文件夹已不存在。",
+    "cantMoveNow": "现在无法移到那里。",
+    "trashed": "已将“<name/>”移到回收站。",
+    "puttingBack": "正在放回…",
+    "undo": "撤销",
+    "dismiss": "关闭",
+    "madeNothing": "复制没有生成任何内容"
+  },
+  "publish": {
+    "title": "将“<name/>”发布到另一个空间",
+    "description": {
+      "draft": "将当前草稿复制过去，作为那里的已发布版本。之后在这里的更改，只有在你再次发布过去时才会到达那里。",
+      "published": "复制此已发布版本。之后在这里的更改，只有在你再次发布过去时才会到达那里。"
+    },
+    "loadFailed": {
+      "spaces": "你可以发布到的空间",
+      "folders": "此空间中的文件夹"
+    },
+    "loading": "正在加载…",
+    "noSpace": "没有其他你可以发布到的空间。空间的所有者可以允许你在其中发布，或在与你共享的文件夹中发布。",
+    "top": "{{space}} 的顶层",
+    "space": {
+      "label": "空间",
+      "placeholder": "选择一个空间",
+      "sharedFolder": "{{name}}（与你共享的文件夹）",
+      "gone": "你选择的空间已不可用。请重新选择。"
+    },
+    "folder": {
+      "label": "文件夹",
+      "placeholder": "选择一个文件夹",
+      "nowhere": "你在此空间中没有可以发布的位置。请选择另一个。",
+      "gone": "你选择的文件夹已不可用。请重新选择。"
+    },
+    "next": "下一步",
+    "changedMeanwhile": "那里在此期间发生了变化。请再检查一次，然后发布。",
+    "to": "发布到 <place/>。",
+    "toBefore": "发布到它之前发布过的页面，位于 <place/>。",
+    "changedSince": "自你选择以来，那里发生了变化。请返回再检查一次。",
+    "workingOut": "正在确定那里谁可以阅读它…",
+    "audience": {
+      "label": "那里谁可以阅读它",
+      "heading": "至少以下这些人可以在那里阅读它",
+      "complete": "服务器可能会在此列表中隐瞒某些人，所以可能还有更多人。他们只能看到你发布到那里的内容，永远看不到此页面的草稿或其他版本，也不会获得此页面的访问权限。",
+      "incomplete": "以及在那里共享给的其他任何人：只有 {{space}} 的所有者才能看到是谁。他们只能看到你发布到那里的内容，永远看不到此页面的草稿或其他版本，也不会获得此页面的访问权限。"
+    },
+    "attachments": {
+      "label": "附件",
+      "heading": "一同发送的附件",
+      "none": "此版本没有附件。",
+      "note": "每个附件都会为那个空间重新复制并加密。"
+    },
+    "links": {
+      "label": "那里的读者可能打不开的链接",
+      "heading": "那里的读者可能无法打开的链接",
+      "unread": "无法读取此页面的链接，所以其中一些在那里可能打不开。",
+      "count_other": "{{count, number}} 个链接",
+      "note": "它们指向的页面不会一同发布。"
+    },
+    "noRecall": "<strong>副本无法收回。</strong>一旦发布到那里，任何能在那里阅读它的人都可以保留他们阅读或下载的内容。",
+    "back": "返回",
+    "publishing": "正在发布…",
+    "publishThere": "发布到那里",
+    "elsewhere": {
+      "label": "已在那里发布",
+      "heading": "此页面已发布在 <space/> 中你无法发布的位置。",
+      "note": "你可以结束那个副本与此页面的关联，然后把它发布过去。那个副本会作为独立页面留在原处，它的读者也会保留它。只是它不再从此页面更新。",
+      "ending": "正在结束…",
+      "end": "结束那里现有的副本"
+    },
+    "done": {
+      "message": "已发布。那里的读者现在可以看到它了。",
+      "close": "关闭",
+      "open": "在那里打开"
+    }
+  },
+  "publicLink": {
+    "unnoted": "此页面显示了其他页面的标题或值，公开页面也会显示这些内容。请阅读说明后重试。",
+    "publishedUnnoted": "已发布。此页面显示了其他页面的标题或值，公开页面也会显示这些内容。请阅读说明后重试。",
+    "fromOthers": {
+      "valuesAndLists": "<strong>此页面显示了其他页面的值，并列出了其他页面。</strong>任何拥有链接的人也能看到这些页面的标题和显示的值。它们取自这些页面的已发布版本，以此页面发布时的状态为准，并在它再次发布前保持不变。",
+      "values": "<strong>此页面显示了其他页面的值。</strong>任何拥有链接的人也能看到这些值。它们取自这些页面的已发布版本，以此页面发布时的状态为准，并在它再次发布前保持不变。",
+      "lists": "<strong>此页面列出了其他页面。</strong>任何拥有链接的人也能看到这些页面的标题和显示的值。它们取自这些页面的已发布版本，以此页面发布时的状态为准，并在它再次发布前保持不变。"
+    },
+    "marker": "公开链接",
+    "step": {
+      "turningOn": "正在开启链接…",
+      "uploading": "正在上传公开页面…",
+      "turningOff": "正在关闭链接…",
+      "publishing": "正在发布…",
+      "updating": "正在更新公开页面…"
+    },
+    "title": "“<name/>”的公开链接",
+    "checking": "正在检查公开链接…",
+    "unpublished": "此页面已不再发布，因此没有公开链接。发布它即可再次分享。",
+    "close": "关闭",
+    "cancel": "取消",
+    "share": {
+      "title": "要通过公开链接分享“<name/>”吗？",
+      "description": "任何拥有链接的人都可以阅读此页面的已发布版本，无需账户。",
+      "readableCopy": "<strong>服务器会保留一份可读副本。</strong>你的页面仍然是加密的。为了让链接可用，服务器会保留已发布版本的可读副本，包括它使用的图片和文件，直到你关闭链接。草稿仍然保密。",
+      "turnOn": "开启公开链接"
+    },
+    "on": {
+      "description": "任何拥有此链接的人都可以阅读此页面的已发布版本。",
+      "hidden": "只有能发布此页面的人才能看到它的链接。",
+      "outOfDate": "<strong>公开页面已过时。</strong>在更新之前，访问者会看到页面正在更新的提示。",
+      "offNote": "关闭链接会立即删除公开副本。再次开启会生成新的链接。",
+      "turnOff": "关闭链接",
+      "done": "完成"
+    },
+    "update": "更新公开页面",
+    "copied": "已复制",
+    "copyLink": "复制链接",
+    "changedMeanwhile": "页面或其公开链接在此期间发生了变化。请使用“分享公开链接…”查看当前状态。",
+    "notUpdated": "已发布，但公开页面没有更新。{{why}}",
+    "publish": {
+      "title": "要发布“<name/>”吗？",
+      "description": "此页面有公开链接。发布时也会更新公开页面。",
+      "button": "发布"
+    }
+  },
+  "places": {
+    "alone": {
+      "unreadableFolder": "无法读取的文件夹",
+      "unreadableSpace": "无法读取的空间",
+      "anotherSpace": "另一个空间",
+      "sharedFolder": "{{folder}}（与你共享的文件夹）",
+      "holding_other": "包含 {{folders}} 的空间（与你共享的文件夹）"
+    },
+    "inSentence": {
+      "unreadableFolder": "一个无法读取的文件夹",
+      "unreadableSpace": "一个无法读取的空间",
+      "anotherSpace": "另一个空间",
+      "sharedFolder": "{{folder}}（与你共享的文件夹）",
+      "holding_other": "包含 {{folders}} 的空间（与你共享的文件夹）"
+    }
+  },
+  "copies": {
+    "ended": "已结束 {{where}} 中的副本。",
+    "alreadyEnded": "{{where}} 中的副本已经结束。",
+    "noneLeft": "已没有剩余的副本。",
+    "othersLeft_other": "列表中还有 {{count, number}} 个其他副本。",
+    "refused": "你已无法再发布此页面，因此无法查看或结束它的副本。",
+    "title": "“<name/>”的发布位置",
+    "description": "此页面在其他空间中的副本。每个副本只接收从此页面发布给它的版本。",
+    "unknown": "暂时无法检查它发布在哪里。结束副本前请重试。",
+    "checkedAgain": "已重新检查。",
+    "stillFailed": "仍然无法检查。请稍后重试。",
+    "tryAgain": "重试",
+    "checking": "正在检查它发布在哪里，然后才能结束副本…",
+    "loading": "正在加载…",
+    "none": "此页面没有发布在任何其他空间中。",
+    "about": {
+      "live": "它接收从此页面发布给它的版本。",
+      "blocked": "位于那里某个你无法发布的位置，因此不显示是哪个页面。"
+    },
+    "confirmEnd": "要结束这个副本吗？它会作为独立页面留在那里，它的读者也会保留它。此页面将不再更新它，再次把此页面发布到那里会生成一个新页面。",
+    "ending": "正在结束…",
+    "endIt": "结束",
+    "keepIt": "保留",
+    "openLabel": "在那里打开，位于 {{where}}",
+    "open": "在那里打开",
+    "endLabel": "结束 {{where}} 中的这个副本…",
+    "end": "结束这个副本…"
+  },
+  "unpublish": {
+    "title": "要取消发布“<name/>”吗？",
+    "description": "读者将无法再访问此页面及其发布历史。",
+    "noRecall": "<strong>副本无法收回。</strong>已经读过此页面，或下载了它或其附件的人，会保留他们已有的内容。发布到其他空间的副本会留在那里，供那里的读者阅读。",
+    "checking": "正在检查它还发布在哪些地方…",
+    "checkFailed": "无法检查它还发布在哪些地方。",
+    "publishedIn_other": "它还发布在另外 {{count, number}} 个空间中",
+    "blocked": "<place/>，位于你无法发布的位置",
+    "copiesNote": "在这里取消发布不会改变它们。若要让某个副本不再从此页面更新，请在页面顶部附近的“发布于…”中结束它。",
+    "keep": {
+      "copy": "你和其他编辑者会保留所有版本。当它的来源再次发布给它时（前提是它在这里仍是那个页面的副本），或者有人解除它的关联并发布后，读者可以再次看到它。届时读者只能看到从那以后发布的内容。",
+      "page": "你和其他编辑者会保留草稿和所有版本。如果你再次发布它，读者只能看到你从那以后发布的内容。"
+    },
+    "cancel": "取消",
+    "button": "取消发布"
+  },
+  "delete": {
+    "title": "要删除“<name/>”吗？",
+    "dropChanges": "丢弃我保存在此设备上、尚未发送的更改。否则这些更改会先发送，再和它一起进入回收站。",
+    "note": {
+      "trash": "它会连同其中的所有内容一起进入回收站，并在那里保留 30 天。在此之前，你可以从回收站中恢复它。指向它的任何公开链接都会失效。",
+      "trashOffline": "它会连同其中的所有内容一起进入回收站，并在那里保留 30 天。在此之前，你可以从回收站中恢复它。指向它的任何公开链接都会失效。你当前离线：恢复联网后它才会进入回收站。",
+      "made": "它是在此设备上创建的，尚未发送，因此会连同其中的所有内容被永久删除。",
+      "madeMoved": "它是在此设备上创建的，尚未发送，因此会连同其中创建的内容被永久删除。你移入其中的内容会进入回收站。"
+    },
+    "button": "移到回收站"
+  },
+  "detach": {
+    "title": "要解除“<name/>”与其来源的关联吗？",
+    "description": "它会在这里成为一个独立页面，你和其他编辑者都可以更改。",
+    "note": "它的草稿从最新的已发布版本开始。此后没有人能再从它的来源页面发布到它；再次把那个页面发布到这里会生成一个新页面。在有人发布草稿之前，读者会继续看到现在已发布的内容，并仍标明其来源。",
+    "cancel": "取消",
+    "button": "解除关联"
+  },
+  "history": {
+    "change": {
+      "ticked_other": "勾选了 {{count, number}} 项",
+      "unticked_other": "取消勾选了 {{count, number}} 项",
+      "more_other": "另外 {{count, number}} 项",
+      "list": "{{items}}和{{last}}",
+      "comma": "、",
+      "changed": "更改了{{names}}",
+      "whileReading": "阅读时更改"
+    },
+    "title": "历史记录",
+    "description": "已发布的版本。",
+    "descriptionRestore": "已发布的版本。恢复某个版本会使它成为草稿；在再次发布之前，读者看到的内容不会改变。",
+    "unpublished": "此页面已取消发布，因此读者看不到其中任何版本。如果你再次发布它，读者只能看到你从那以后发布的内容。",
+    "version": "版本 {{n}}",
+    "latest": "最新",
+    "byAt": "<who/> · {{when}}",
+    "someone": "某人",
+    "showing": "正在显示",
+    "view": "查看",
+    "restoring": "正在恢复…",
+    "restore": "恢复为草稿",
+    "showEarlier_other": "显示 {{count, number}} 个更早的阅读时更改",
+    "hideEarlier_other": "隐藏 {{count, number}} 个更早的阅读时更改",
+    "readersStart": "读者只能看到以上版本",
+    "older": "显示更早的版本",
+    "none": "尚未发布。"
+  },
+  "toc": {
+    "title": "本页内容"
+  },
+  "alerts": {
+    "note": "注意",
+    "tip": "提示",
+    "important": "重要",
+    "warning": "警告",
+    "caution": "小心"
+  },
+  "copyCode": {
+    "copy": "复制代码",
+    "copied": "已复制"
+  },
+  "attachments": {
+    "notLoaded": "图片未加载",
+    "notLoadedAlt": "图片未加载：{{alt}}",
+    "decrypting": "正在解密 {{name}}…"
+  },
+  "linkedFrom": {
+    "title": "链接到此页的页面",
+    "hidden": "读者看不到这个副本。",
+    "draft": "草稿",
+    "unpublished": "已取消发布"
+  },
+  "links": {
+    "noPage": "没有页面使用此标题",
+    "noProperty": "没有属性使用此名称",
+    "notKept": "此页面没有保存在此设备上",
+    "ambiguous": "有多个页面使用此标题",
+    "create": "创建此页面"
+  },
+  "properties": {
+    "searchTag": "搜索 {{query}}",
+    "empty": "空",
+    "types": {
+      "text": "文本",
+      "list": "列表",
+      "number": "数字",
+      "boolean": "复选框",
+      "date": "日期",
+      "url": "网址",
+      "wikilink": "页面链接"
+    },
+    "row": {
+      "newName": "{{label}} 的新名称",
+      "broken": "它包含换行，而输入框无法显示换行。",
+      "editAsText": "以文本编辑",
+      "actions": "{{label}} 的操作",
+      "rename": "重命名",
+      "type": "类型",
+      "insert": "插入页面",
+      "remove": "移除",
+      "edit": "{{label}}：{{text}}。编辑",
+      "editEmpty": "{{label}}：空。编辑"
+    },
+    "list": {
+      "remove": "从 {{label}} 中移除 {{item}}",
+      "removeEmpty": "从 {{label}} 中移除空项",
+      "addTo": "添加到 {{label}}",
+      "add": "添加…"
+    },
+    "title": "属性",
+    "why": "以文本显示：{{reason}}",
+    "asText": "属性（文本）",
+    "count_other": "属性 · {{count, number}}",
+    "showFewer": "收起",
+    "showMore_other": "再显示 {{count, number}} 个",
+    "couldNotChange": "无法更改 {{label}}。{{reason}}",
+    "add": "添加属性",
+    "exists": "已有名为 {{key}} 的属性。",
+    "new": {
+      "noun": "此文件夹中使用的键",
+      "placeholder": "名称",
+      "label": "新属性的名称"
+    },
+    "textLabel": "以文本显示的属性",
+    "ends": "只有 --- 或 ... 的一行会结束属性。之后的内容属于页面。",
+    "asRows": "以行显示",
+    "removeAll": "移除属性"
+  },
+  "query": {
+    "noIndex": "无法显示此表格：无法建立搜索索引。",
+    "noFolders": "无法显示此表格：无法加载空间中的文件夹。",
+    "buildingCount_other": "正在为此表格建立搜索索引… 已完成 {{done, number}}/{{count, number}} 个页面",
+    "building": "正在为此表格建立搜索索引…",
+    "page": "页面",
+    "none": "没有匹配的页面。",
+    "first_other": "前 {{shown, number}} 个，共 {{count, number}} 个页面。",
+    "total_other": "{{count, number}} 个页面。"
+  },
+  "reader": {
+    "taskDone": "完成",
+    "withoutPlugin": "按原文显示，未使用 {{plugin}} 插件",
+    "unreadable": "此页面无法以格式化方式显示，以下是原文。",
+    "tooSlow": "此页面格式化耗时过长，以下是原文。",
+    "formatting": "正在格式化此页面…"
+  },
+  "pills": {
+    "published": "已发布",
+    "publishedV": "已发布 v{{n}}",
+    "draft": "草稿",
+    "unpublished": "已取消发布",
+    "unpublishedHint": "读者看不到此页面。发布它即可再次向读者显示。",
+    "notYet": "尚未发布",
+    "notYetHint": "此页面发布之前，读者看不到它。",
+    "unpublishedCopyHint": "读者看不到这个副本。当它的来源再次发布给它时（前提是它仍是那个页面的副本），或者它被解除关联并发布后，它会重新出现。",
+    "draftChanges": "草稿有更改"
+  },
+  "diagram": {
+    "why": {
+      "notLoaded": "Mermaid 没有加载。",
+      "offline": "离线时，只有在此浏览器联网绘制过图表之后才能绘制图表。",
+      "tooLong": "图表绘制耗时过长。",
+      "failed": "无法绘制图表。",
+      "locked": "保险库已锁定。"
+    },
+    "failed": "无法绘制此图表。",
+    "failedWhy": "无法绘制此图表。{{reason}}",
+    "alt": "图表",
+    "showDiagram": "显示图表",
+    "showSource": "显示源代码",
+    "drawing": "正在绘制图表…"
+  },
+  "reading": {
+    "hint": {
+      "publicLink": "此页面有公开链接：请打开草稿进行更改",
+      "copy": "此页面是另一个页面的副本，因此无法在这里更改",
+      "older": "这是较早的版本。请打开最新版本后勾选",
+      "pinned": "请打开最新版本后勾选",
+      "cantPublish": "请打开草稿后勾选：你无法发布此页面",
+      "draftChanges": "请打开草稿后勾选：它有未发布的更改"
+    },
+    "cantChange": "无法更改 {{key}}：{{reason}}",
+    "notice": {
+      "savingHere": "正在将你的更改保存到此设备…",
+      "publishing": "正在发布你的更改…",
+      "published": "你的更改已发布。",
+      "failed": "无法保存你的更改：{{reason}}",
+      "inDraftPublicLink": "此页面有公开链接，因此你的更改已进入草稿：请从草稿发布。",
+      "inDraft": "你的更改已进入草稿：发布草稿后才会显示。",
+      "leftOut": "有一项更改被略过。{{reason}}"
+    },
+    "leftOut": {
+      "elsewhere": "此期间页面已在别处被更改。",
+      "waiting": "此页面的另一项更改正等待从此设备发送。"
+    },
+    "lockAnyway": "你对此页面的最新更改尚未保存。仍要锁定并丢失这些更改吗？",
+    "error": {
+      "noDraft": "此页面没有可更改的草稿。",
+      "notOpened": "那个草稿没有在这里打开",
+      "noPublication": "此页面没有可更改的发布。"
+    }
+  },
+  "rename": {
+    "before": {
+      "own-changes": "你的草稿中有尚未发布的更改，因此新标题会进入草稿。发布草稿后读者才能看到。",
+      "others-editing": "其他人正在与你一起编辑此页面，因此新标题会进入草稿：现在发布也会发布他们的更改。",
+      "publishes": "重命名会发布此页面，读者将看到新标题。",
+      "draft-changes": "草稿中有尚未发布的更改，因此新标题会进入草稿。有人发布草稿后读者才能看到。",
+      "unpublished": "此页面尚未发布，因此新标题会进入它的草稿。",
+      "public-link": "此页面有公开链接，因此新标题会进入草稿。请从页面发布，这也会更新公开页面。"
+    },
+    "after": {
+      "published": "那时草稿中没有其他内容等待发布，因此重命名直接发布了页面。",
+      "title-unpublished": "草稿已经使用此标题，但尚未发布。发布草稿后读者才能看到。",
+      "own-changes": "你的草稿中有尚未发布的更改，因此新标题只进入了草稿。发布草稿后读者才能看到。",
+      "others-editing": "其他人正在与你一起编辑此页面，因此新标题只进入了草稿：现在发布也会发布他们的更改。等他们完成后再发布草稿。",
+      "changed-meanwhile": "此期间有人更改了页面，因此新标题只进入了草稿。发布草稿后读者才能看到。",
+      "public-link": "此页面现在有公开链接，因此新标题只进入了草稿。请从页面发布。",
+      "unpublished": "此页面现在未发布，因此新标题进入了它的草稿。"
+    },
+    "error": {
+      "notOpen": "草稿尚未打开。请稍后重试。",
+      "inDraft": "新标题已在草稿中，但可能尚未发布。{{reason}}",
+      "unpublished": "此页面尚未发布。",
+      "newer": "请更新应用后再发布此页面",
+      "noDraft": "此页面没有可重命名的草稿。"
+    }
+  },
+  "cover": {
+    "image": {
+      "tooBig": "请选择小于 25 MB 的图片。",
+      "bannerType": "请选择 PNG、JPEG、WebP 或 GIF 图片。",
+      "iconType": "请选择 PNG、JPEG、WebP、GIF 或 SVG 图片。",
+      "tooManyPixels": "请选择小于 5000 万像素的图片。",
+      "unreadable": "此浏览器无法打开该文件。",
+      "cantResize": "此浏览器无法调整图片大小。",
+      "tooDetailed": "该图片细节太多，不适合作为图标。请换一张更简单的。",
+      "svgRefused": "无法使用该 SVG。请换用 PNG 或另一个 SVG。",
+      "remove": "移除图片",
+      "resizing": "正在调整大小…",
+      "upload": "上传图片…",
+      "note": "PNG、JPEG、WebP、GIF 或 SVG。会自动调整到合适大小。",
+      "inSpace": "此空间中的图片",
+      "useOf": "使用“{{name}}”的图片",
+      "use": "使用此图片"
+    },
+    "banner": {
+      "title": "横幅",
+      "options": {
+        "theme": "主题",
+        "sunrise": "日出",
+        "ocean": "海洋",
+        "meadow": "草地",
+        "lavender": "薰衣草",
+        "dusk": "黄昏",
+        "stone": "石头"
+      },
+      "encrypting": "正在加密…",
+      "upload": "上传图片",
+      "focal": {
+        "label": "焦点",
+        "value": "距顶部 {{n}}%",
+        "start": "顶部",
+        "end": "底部"
+      },
+      "height": {
+        "label": "高度",
+        "value": "达到最大高度的 {{n}}%",
+        "start": "矮",
+        "end": "高"
+      },
+      "fade": {
+        "label": "渐隐",
+        "value": "横幅的 {{n}}% 渐隐",
+        "start": "无",
+        "end": "长"
+      },
+      "note": "图片会在此设备上调整大小并加密。",
+      "remove": "移除横幅"
+    },
+    "emoji": {
+      "search": "搜索表情",
+      "groups": {
+        "smileys": "笑脸",
+        "people": "人物",
+        "animals": "动物与自然",
+        "food": "食物与饮料",
+        "travel": "旅行与地点",
+        "activities": "活动",
+        "objects": "物品",
+        "symbols": "符号",
+        "flags": "旗帜",
+        "results": "结果"
+      },
+      "none": "没有匹配的表情。",
+      "remove": "移除表情",
+      "loading": "正在加载表情…",
+      "add": "添加表情"
+    },
+    "icons": {
+      "search": "搜索图标",
+      "none": "没有匹配的图标。",
+      "remove": "移除图标",
+      "loading": "正在加载图标…"
+    },
+    "tabs": {
+      "label": "图标",
+      "emoji": "表情",
+      "icons": "图标",
+      "image": "图片"
+    },
+    "change": {
+      "image": "更换图片",
+      "icon": "更换图标 {{name}}",
+      "emoji": "更换表情 {{emoji}}"
+    },
+    "badge": {
+      "emoji": "页面表情 {{emoji}}",
+      "image": "页面图片",
+      "icon": "页面图标 {{name}}"
+    }
+  }
+}
