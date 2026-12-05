@@ -23,6 +23,8 @@ import {
   AgentChat,
   chatStore,
   labelOf,
+  MAX_PENDING,
+  refusalKey,
   useChatStore,
   type ChatState,
   type PageRef,
@@ -626,7 +628,15 @@ function Composer({
       await sent;
     } catch (caught) {
       setText(message);
-      setError(caught instanceof Error ? caught.message : t('chat.sendFailed'));
+      // The chat's own refusal, written for the model, shows translated here too.
+      const refusal = caught instanceof Error ? refusalKey(caught.message) : null;
+      setError(
+        refusal
+          ? t(refusal, { number: MAX_PENDING })
+          : caught instanceof Error
+            ? caught.message
+            : t('chat.sendFailed'),
+      );
     } finally {
       setSending(false);
       setStarting(false);

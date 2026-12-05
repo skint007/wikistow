@@ -426,7 +426,7 @@
     "again": "Start på nytt",
     "save": {
       "title": "Lagre den nye gjenopprettingsnøkkelen",
-      "warning": "Glemmer du den nye passordfrasen, er denne nøkkelen den eneste veien tilbake. Den gamle gjenopprettingsnøkkelen slutter å virke når nøklene dine er byttet ut. Den vises ikke igjen.",
+      "warning": "Glemmer du den nye passordfrasen, er denne nøkkelen den eneste veien tilbake. Den gamle gjenopprettingsnøkkelen slutter å virke når nøklene dine er byttet ut. Den nye gjenopprettingsnøkkelen vises ikke igjen.",
       "confirm": "For å bekrefte at du har lagret den, skriver du inn to av gruppene i den.",
       "group": "Gruppe {{number}}",
       "mismatch": "Gruppene stemmer ikke. Sjekk nøkkelen du lagret.",

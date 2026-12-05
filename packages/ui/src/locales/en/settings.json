@@ -326,7 +326,7 @@
       "currentEmpty": "Enter your current password",
       "short": "Use at least 12 characters",
       "mismatch": "The passwords don’t match",
-      "long": "Use at most 256 characters"
+      "long": "Too big: expected string to have <=256 characters"
     },
     "twoFactor": {
       "on": "On: a code from an authenticator app at every sign-in",

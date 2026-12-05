@@ -435,7 +435,7 @@
     "again": "Ricomincia",
     "save": {
       "title": "Salva la nuova chiave di recupero",
-      "warning": "Se dimentichi la nuova passphrase, questa chiave è l’unico modo per rientrare. La vecchia chiave di recupero smette di funzionare una volta sostituite le chiavi. Non verrà mostrata di nuovo.",
+      "warning": "Se dimentichi la nuova passphrase, questa chiave è l’unico modo per rientrare. La vecchia chiave di recupero smette di funzionare una volta sostituite le chiavi. La nuova chiave di recupero non verrà mostrata di nuovo.",
       "confirm": "Per confermare di averla salvata, scrivi due dei suoi gruppi.",
       "group": "Gruppo {{number}}",
       "mismatch": "Questi gruppi non coincidono. Controlla la chiave che hai salvato.",

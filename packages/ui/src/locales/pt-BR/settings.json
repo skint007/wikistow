@@ -435,7 +435,7 @@
     "again": "Começar de novo",
     "save": {
       "title": "Salve sua nova chave de recuperação",
-      "warning": "Se você esquecer sua nova frase secreta, esta chave é o único jeito de voltar a entrar. Sua chave de recuperação antiga deixa de funcionar quando suas chaves forem substituídas. Ela não será mostrada de novo.",
+      "warning": "Se você esquecer sua nova frase secreta, esta chave é o único jeito de voltar a entrar. Sua chave de recuperação antiga deixa de funcionar quando suas chaves forem substituídas. Sua nova chave de recuperação não será mostrada de novo.",
       "confirm": "Para confirmar que você a salvou, digite dois dos grupos dela.",
       "group": "Grupo {{number}}",
       "mismatch": "Esses grupos não coincidem. Confira a chave que você salvou.",
@@ -696,7 +696,7 @@
       "setBackDone": "“<label/>” voltou para {{access}}, como seu registro permite.",
       "changed": "O acesso a “<label/>” mudou.",
       "removedUnrecorded": "O servidor não lista mais “<label/>” para ele, como diz seu registro.",
-      "removed": "“<label/>” não está mais ao alcance dele. Ele mantém as chaves que tinha; os proprietários da pasta receberão novas.",
+      "removed": "“<label/>” não está mais ao alcance dele. Ele mantém as chaves que tinha; os proprietários da pasta poderão renovar as chaves.",
       "give": "Dar acesso",
       "added": "Agora ele pode alcançar “<label/>”.",
       "addFolder": "Adicionar uma pasta",
@@ -716,7 +716,7 @@
     "groups": {
       "title": "Por grupos",
       "confirmed": "Agora ele tem as pastas do grupo.",
-      "leftConfirmed": "Ele saiu do grupo. Ele mantém as chaves que tinha; os proprietários das pastas receberão novas.",
+      "leftConfirmed": "Ele saiu do grupo. Ele mantém as chaves que tinha; os proprietários das pastas poderão renovar as chaves.",
       "left": "Ele saiu do grupo.",
       "unreadableSpace": "um espaço que este app não consegue ler",
       "spaceBy": "um espaço do qual <person/> compartilha pastas com você",
@@ -741,7 +741,7 @@
       "done": "Concluído",
       "rotated": "Novas chaves criadas",
       "unconfirmed": "Confirme que você é proprietário deste espaço e depois renove as chaves dele",
-      "owners": "Os proprietários receberão novas chaves"
+      "owners": "Os proprietários poderão renovar as chaves"
     },
     "enroll": {
       "copy": "Copiar",

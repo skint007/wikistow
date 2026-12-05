@@ -435,7 +435,7 @@
     "again": "Empezar de nuevo",
     "save": {
       "title": "Guarda tu nueva clave de recuperación",
-      "warning": "Si olvidas tu nueva frase de contraseña, esta clave es la única forma de volver a entrar. Tu clave de recuperación anterior deja de funcionar cuando se reemplazan tus claves. No se volverá a mostrar.",
+      "warning": "Si olvidas tu nueva frase de contraseña, esta clave es la única forma de volver a entrar. Tu clave de recuperación anterior deja de funcionar cuando se reemplazan tus claves. Tu nueva clave de recuperación no se volverá a mostrar.",
       "confirm": "Para confirmar que la guardaste, escribe dos de sus grupos.",
       "group": "Grupo {{number}}",
       "mismatch": "Esos grupos no coinciden. Revisa la clave que guardaste.",

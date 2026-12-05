@@ -435,7 +435,7 @@
     "again": "Recommencer",
     "save": {
       "title": "Enregistrez votre nouvelle clé de récupération",
-      "warning": "Si vous oubliez votre nouvelle phrase secrète, cette clé est le seul moyen de rentrer. Votre ancienne clé de récupération cesse de fonctionner une fois vos clés remplacées. Elle ne sera plus affichée.",
+      "warning": "Si vous oubliez votre nouvelle phrase secrète, cette clé est le seul moyen de rentrer. Votre ancienne clé de récupération cesse de fonctionner une fois vos clés remplacées. Votre nouvelle clé de récupération ne sera plus affichée.",
       "confirm": "Pour confirmer que vous l’avez enregistrée, saisissez deux de ses groupes.",
       "group": "Groupe {{number}}",
       "mismatch": "Ces groupes ne correspondent pas. Vérifiez la clé que vous avez enregistrée.",
