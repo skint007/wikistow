@@ -374,7 +374,7 @@
     "attention_other": "{{count}} brauchen Aufmerksamkeit"
   },
   "search": {
-    "label": "Einstellungen durchsuchen",
+    "label": "Einstellungen suchen",
     "clear": "Suche leeren",
     "nothing": "Nichts in den Einstellungen passt.",
     "results_one": "1 Ergebnis",
