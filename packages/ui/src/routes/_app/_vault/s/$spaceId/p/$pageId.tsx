@@ -964,7 +964,7 @@ function PageBody({
         ? {
             ready: () => editor.current !== null,
             flush: async () => {
-              if (!editor.current) throw new Error('The draft is still opening here');
+              if (!editor.current) throw new Error(t('page.stillOpening'));
               await editor.current.flush();
             },
             saved: () => editor.current?.saved() ?? null,

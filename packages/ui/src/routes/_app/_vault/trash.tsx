@@ -35,7 +35,9 @@ function restoreMessage(error: unknown, entries: readonly Entry[], t: TFunction<
   if (error instanceof ApiError && error.code === 'region-mismatch') {
     const folder = entries.find((entry) => entry.nodeId === error.detail.nodeIds?.[0]);
     if (folder)
-      return t('trash.restoreFolderFirst', { title: folder.title ?? t('trash.thatFolder') });
+      return folder.title === null
+        ? t('trash.restoreFolderFirstUntitled')
+        : t('trash.restoreFolderFirst', { title: folder.title });
     return t('trash.regionChanged');
   }
   return errorMessage(error);
@@ -82,12 +84,16 @@ function Trash() {
   const restore = (entry: Entry) =>
     act(async () => {
       await trashOperations.restoreTrash(ctx, entry.trashId);
-      return t('trash.restored', { title: entry.title ?? t('trash.it') });
+      return entry.title === null
+        ? t('trash.restoredUntitled')
+        : t('trash.restored', { title: entry.title });
     }, [entry.spaceId]);
   const purge = (entry: Entry) =>
     act(async () => {
       await trashOperations.purgeTrash(ctx, entry.trashId);
-      return t('trash.purged', { title: entry.title ?? t('trash.it') });
+      return entry.title === null
+        ? t('trash.purgedUntitled')
+        : t('trash.purged', { title: entry.title });
     }, []);
   const empty = (spaceId: SpaceId | null) =>
     act(async () => {
@@ -160,14 +166,16 @@ function Trash() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {asking?.kind === 'item' ? (
+              {asking?.kind === 'item' && asking.entry.title === null ? (
+                t('trash.purgeTitleUntitled')
+              ) : asking?.kind === 'item' ? (
                 <Trans
                   t={t}
                   i18nKey="trash.purgeTitle"
                   components={{
                     name: (
                       <>
-                        <Name>{asking.entry.title ?? t('trash.this')}</Name>
+                        <Name>{asking.entry.title ?? ''}</Name>
                       </>
                     ),
                   }}
