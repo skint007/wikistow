@@ -217,9 +217,9 @@
       "offline": "Offline, it moves only where the same people can read it."
     },
     "loadFailed": {
-      "spaces": "your spaces",
-      "otherSpaces": "your other spaces",
-      "folders": "the folders in this space"
+      "spaces": "Couldn’t load your spaces.",
+      "otherSpaces": "Couldn’t load your other spaces.",
+      "folders": "Couldn’t load the folders in this space."
     },
     "loading": "Loading…",
     "top": "Top of {{space}}",
@@ -323,8 +323,8 @@
       "published": "Copies this published version. Later changes here reach it only when you publish to it again."
     },
     "loadFailed": {
-      "spaces": "the spaces you can publish to",
-      "folders": "the folders in this space"
+      "spaces": "Couldn’t load the spaces you can publish to.",
+      "folders": "Couldn’t load the folders in this space."
     },
     "loading": "Loading…",
     "noSpace": "There’s no other space you can publish to. Someone who owns a space can let you publish in it, or in a folder they share with you.",

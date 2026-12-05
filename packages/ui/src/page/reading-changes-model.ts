@@ -176,7 +176,13 @@ export function applyChange(
   const edit = setPageProperty(markdown, key, change.value);
   return edit.ok
     ? edit
-    : { ok: false, reason: say('cantChange', { key: change.key, reason: edit.reason }) };
+    : {
+        ok: false,
+        // Said in the language shown whenever it's read: a change left out is told later.
+        get reason() {
+          return say('cantChange', { key: change.key, reason: edit.reason });
+        },
+      };
 }
 
 const BOX_MARKS = new Set([' ', 'x', 'X']);
@@ -268,7 +274,7 @@ export function applyChanges(
   const items = () => taskIndex(parsed);
   for (const change of changes) {
     const made = applyChange(markdown, change, items);
-    if (!made.ok) dropped.push(leftOut(change, made.reason));
+    if (!made.ok) dropped.push(leftOut(change, () => made.reason));
     else {
       markdown = made.markdown;
       if (change.kind === 'property') parsed = markdown;

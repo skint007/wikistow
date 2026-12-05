@@ -240,6 +240,18 @@ describe('changes made in a page’s Markdown', () => {
       expect.stringMatching(/^notes couldn’t be changed: /),
     ]);
   });
+
+  it('says its own words for a change left out in the language shown when told', async () => {
+    const { dropped } = applyChanges('---\nnotes: |\n  a\n---\n', [
+      { kind: 'property', key: 'notes', value: 'x' },
+    ]);
+    await i18n.changeLanguage('de');
+    try {
+      expect(dropped[0]?.reason).toMatch(/^notes konnte nicht geändert werden: /);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
 });
 
 describe('a flush', () => {

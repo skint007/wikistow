@@ -24,7 +24,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Picker } from '@/components/ui/picker';
 import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
-import { SAVED_HERE, useAvailability, type MoveAvailability } from '../shell/availability';
+import { savedHere, useAvailability, type MoveAvailability } from '../shell/availability';
 import { isStale } from '../sharing/messages';
 import { nameOf } from '../sharing/names';
 import { movesAsOwner, useOwnerStanding } from '../sharing/owner-standing';
@@ -573,7 +573,7 @@ function ChooseDestination({
   if (!offered) {
     // Without this space's tree, there is nothing to offer even within it.
     return failedToLoad(sourceLoad) ? (
-      <LoadFailed what={t('move.loadFailed.spaces')} queries={[sourceLoad, spacesLoad]} />
+      <LoadFailed message={t('move.loadFailed.spaces')} queries={[sourceLoad, spacesLoad]} />
     ) : (
       <p className="text-sm text-muted-foreground">{t('move.loading')}</p>
     );
@@ -628,7 +628,7 @@ function ChooseDestination({
         )}
         {empty && <p className="text-sm text-muted-foreground">{t('move.space.nothingIn')}</p>}
         {/* This space is offered without them, for a move or copy within it. */}
-        <LoadFailed what={t('move.loadFailed.otherSpaces')} queries={[spacesLoad]} />
+        <LoadFailed message={t('move.loadFailed.otherSpaces')} queries={[spacesLoad]} />
         {action === 'move' && source && !movesAcross && !local && choices && choices.length > 1 && (
           <p className="text-sm text-muted-foreground">
             {t('move.ownerOnly')}{' '}
@@ -653,7 +653,7 @@ function ChooseDestination({
           <Label htmlFor={`${id}-to`}>{t('move.folder.label')}</Label>
           {!places ? (
             failedToLoad(treeLoad) ? (
-              <LoadFailed what={t('move.loadFailed.folders')} queries={[treeLoad]} />
+              <LoadFailed message={t('move.loadFailed.folders')} queries={[treeLoad]} />
             ) : (
               <p className="text-sm text-muted-foreground">{t('move.loading')}</p>
             )
@@ -822,7 +822,7 @@ function MoveHere({
     <>
       {route === 'device' && (
         <p className="text-sm text-muted-foreground">
-          {availability.offline ? SAVED_HERE : t('move.sentAfter')}
+          {availability.offline ? savedHere() : t('move.sentAfter')}
         </p>
       )}
       {shown && tree && <MoveNotesLines notes={moveNotes(tree, shown, chosen.spaceName)} />}

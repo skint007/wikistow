@@ -217,9 +217,9 @@
       "offline": "Offline wird es nur dorthin verschoben, wo dieselben Personen es lesen können."
     },
     "loadFailed": {
-      "spaces": "deine Bereiche",
-      "otherSpaces": "deine anderen Bereiche",
-      "folders": "die Ordner in diesem Bereich"
+      "spaces": "Deine Bereiche konnten nicht geladen werden.",
+      "otherSpaces": "Deine anderen Bereiche konnten nicht geladen werden.",
+      "folders": "Die Ordner in diesem Bereich konnten nicht geladen werden."
     },
     "loading": "Wird geladen…",
     "top": "Oberste Ebene von {{space}}",
@@ -323,8 +323,8 @@
       "published": "Kopiert diese veröffentlichte Version. Spätere Änderungen hier kommen dort erst an, wenn du erneut dorthin veröffentlichst."
     },
     "loadFailed": {
-      "spaces": "die Bereiche, in denen du veröffentlichen kannst",
-      "folders": "die Ordner in diesem Bereich"
+      "spaces": "Die Bereiche, in denen du veröffentlichen kannst, konnten nicht geladen werden.",
+      "folders": "Die Ordner in diesem Bereich konnten nicht geladen werden."
     },
     "loading": "Wird geladen…",
     "noSpace": "Es gibt keinen anderen Bereich, in dem du veröffentlichen kannst. Wer einen Bereich besitzt, kann dich darin veröffentlichen lassen, oder in einem Ordner, den er mit dir teilt.",

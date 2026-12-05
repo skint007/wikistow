@@ -217,9 +217,9 @@
       "offline": "Hors ligne, il n’est déplacé que là où les mêmes personnes peuvent le lire."
     },
     "loadFailed": {
-      "spaces": "vos espaces",
-      "otherSpaces": "vos autres espaces",
-      "folders": "les dossiers de cet espace"
+      "spaces": "Impossible de charger vos espaces.",
+      "otherSpaces": "Impossible de charger vos autres espaces.",
+      "folders": "Impossible de charger les dossiers de cet espace."
     },
     "loading": "Chargement…",
     "top": "Racine de {{space}}",
@@ -299,8 +299,8 @@
       "publicationMany_many": "les mises à jour de {{count}} pages publiées dans d’autres espaces",
       "unpublishedMany_many": "les versions publiées de {{count}} pages"
     },
-    "endsOnly": "Cela met fin à <list/>.",
-    "endsAndHistory": "Cela met fin à <list/>, et ses versions antérieures et commentaires ne suivent pas.",
+    "endsOnly": "Voici ce qui prend fin : <list/>.",
+    "endsAndHistory": "Voici ce qui prend fin : <list/>. Ses versions antérieures et commentaires ne suivent pas.",
     "history": "Ses versions antérieures et commentaires ne suivent pas.",
     "unreadable_one": "Cette app ne peut pas lire un élément ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier.",
     "unreadable_other": "Cette app ne peut pas lire {{count}} éléments ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier.",
@@ -329,8 +329,8 @@
       "published": "Copie cette version publiée. Les modifications faites ici ensuite n’y arrivent que lorsque vous y publiez à nouveau."
     },
     "loadFailed": {
-      "spaces": "les espaces où vous pouvez publier",
-      "folders": "les dossiers de cet espace"
+      "spaces": "Impossible de charger les espaces où vous pouvez publier.",
+      "folders": "Impossible de charger les dossiers de cet espace."
     },
     "loading": "Chargement…",
     "noSpace": "Il n’y a aucun autre espace où vous pouvez publier. Le propriétaire d’un espace peut vous permettre d’y publier, ou dans un dossier qu’il partage avec vous.",

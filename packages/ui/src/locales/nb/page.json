@@ -211,15 +211,15 @@
       "label": "Mappe",
       "placeholder": "Velg hvor den skal",
       "gone": "Mappen du valgte, er ikke lenger tilgjengelig. Velg på nytt.",
-      "nowhereOffline": "Uten nett finnes det ikke noe sted her du kan flytte den uten å endre hvem som kan lese den.",
+      "nowhereOffline": "Frakoblet finnes det ikke noe sted her du kan flytte den uten å endre hvem som kan lese den.",
       "nowhereShared": "Det finnes ikke noe sted her du kan flytte den. I en delt mappe kan du bare flytte ting innenfor den mappen; en eier av området kan flytte dem hvor som helst.",
       "nowhereToMake": "Det finnes ikke noe sted her der du kan lage sider. Velg et annet område.",
-      "offline": "Uten nett flyttes den bare dit de samme personene kan lese den."
+      "offline": "Frakoblet flyttes den bare dit de samme personene kan lese den."
     },
     "loadFailed": {
-      "spaces": "områdene dine",
-      "otherSpaces": "de andre områdene dine",
-      "folders": "mappene i dette området"
+      "spaces": "Kunne ikke laste inn områdene dine.",
+      "otherSpaces": "Kunne ikke laste inn de andre områdene dine.",
+      "folders": "Kunne ikke laste inn mappene i dette området."
     },
     "loading": "Laster inn …",
     "top": "Øverst i {{space}}",
@@ -227,7 +227,7 @@
     "copyInstead": "Kopier i stedet",
     "next": "Neste",
     "changed": "Noe ble endret i mellomtiden, så ingenting ble flyttet. Sjekk hvor den skal, og trykk på Flytt igjen.",
-    "sentAfter": "Den sendes etter endringen din som ble gjort uten nett.",
+    "sentAfter": "Den sendes etter endringen du gjorde frakoblet.",
     "checking": "Sjekker hvor den skal …",
     "progress": {
       "started": "Flytter … La dette være åpent til det er ferdig.",
@@ -323,8 +323,8 @@
       "published": "Kopierer denne publiserte versjonen. Senere endringer her kommer dit bare når du publiserer til den igjen."
     },
     "loadFailed": {
-      "spaces": "områdene du kan publisere i",
-      "folders": "mappene i dette området"
+      "spaces": "Kunne ikke laste inn områdene du kan publisere i.",
+      "folders": "Kunne ikke laste inn mappene i dette området."
     },
     "loading": "Laster inn …",
     "noSpace": "Det finnes ikke noe annet område du kan publisere i. Den som eier et område, kan la deg publisere i det, eller i en mappe de deler med deg.",
@@ -500,7 +500,7 @@
     "dropChanges": "Forkast endringene mine som er lagret på denne enheten og ikke sendt ennå. Ellers sendes de først og havner i papirkurven sammen med den.",
     "note": {
       "trash": "Den havner i papirkurven med alt i den, og blir der i 30 dager. Fram til da kan du gjenopprette den fra Papirkurv. En eventuell offentlig lenke til den avsluttes.",
-      "trashOffline": "Den havner i papirkurven med alt i den, og blir der i 30 dager. Fram til da kan du gjenopprette den fra Papirkurv. En eventuell offentlig lenke til den avsluttes. Du er uten nett: Den havner i papirkurven når du er på nett igjen.",
+      "trashOffline": "Den havner i papirkurven med alt i den, og blir der i 30 dager. Fram til da kan du gjenopprette den fra Papirkurv. En eventuell offentlig lenke til den avsluttes. Du er frakoblet: Den havner i papirkurven når du er tilkoblet igjen.",
       "made": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med alt i den.",
       "madeMoved": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med det som ble laget i den. Det du flyttet inn i den, havner i papirkurven."
     },
@@ -673,7 +673,7 @@
   "diagram": {
     "why": {
       "notLoaded": "Mermaid ble ikke lastet inn.",
-      "offline": "Uten nett tegnes diagrammer bare etter at denne nettleseren har tegnet ett på nett.",
+      "offline": "Frakoblet tegnes diagrammer bare etter at denne nettleseren har tegnet ett mens den var tilkoblet.",
       "tooLong": "Det tok for lang tid å tegne diagrammet.",
       "failed": "Diagrammet kunne ikke tegnes.",
       "locked": "Hvelvet er låst."

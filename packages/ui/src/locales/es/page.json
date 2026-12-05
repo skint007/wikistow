@@ -217,9 +217,9 @@
       "offline": "Sin conexión, solo se mueve donde puedan leerlo las mismas personas."
     },
     "loadFailed": {
-      "spaces": "tus espacios",
-      "otherSpaces": "tus otros espacios",
-      "folders": "las carpetas de este espacio"
+      "spaces": "No se pudieron cargar tus espacios.",
+      "otherSpaces": "No se pudieron cargar tus otros espacios.",
+      "folders": "No se pudieron cargar las carpetas de este espacio."
     },
     "loading": "Cargando…",
     "top": "Inicio de {{space}}",
@@ -329,8 +329,8 @@
       "published": "Copia esta versión publicada. Los cambios posteriores de aquí solo le llegan cuando vuelves a publicar en ella."
     },
     "loadFailed": {
-      "spaces": "los espacios donde puedes publicar",
-      "folders": "las carpetas de este espacio"
+      "spaces": "No se pudieron cargar los espacios donde puedes publicar.",
+      "folders": "No se pudieron cargar las carpetas de este espacio."
     },
     "loading": "Cargando…",
     "noSpace": "No hay otro espacio donde puedas publicar. Quien sea propietario de un espacio puede dejarte publicar en él, o en una carpeta que comparta contigo.",

@@ -191,7 +191,7 @@ function ChooseDestination({
   const [picked, setPicked] = useState<FolderId | null | undefined>(chosen?.place.parentId);
   if (!choices) {
     return failedToLoad(spacesLoad) || failedToLoad(sharedLoad) ? (
-      <LoadFailed what={t('publish.loadFailed.spaces')} queries={[spacesLoad, sharedLoad]} />
+      <LoadFailed message={t('publish.loadFailed.spaces')} queries={[spacesLoad, sharedLoad]} />
     ) : (
       <p className="text-sm text-muted-foreground">{t('publish.loading')}</p>
     );
@@ -241,7 +241,7 @@ function ChooseDestination({
           <Label htmlFor={`${id}-to`}>{t('publish.folder.label')}</Label>
           {!places ? (
             failedToLoad(treeLoad) ? (
-              <LoadFailed what={t('publish.loadFailed.folders')} queries={[treeLoad]} />
+              <LoadFailed message={t('publish.loadFailed.folders')} queries={[treeLoad]} />
             ) : (
               <p className="text-sm text-muted-foreground">{t('publish.loading')}</p>
             )
