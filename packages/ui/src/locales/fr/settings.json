@@ -151,9 +151,9 @@
       "words": "étiquettes champs"
     },
     "browser-clipping": {
-      "name": "Capture depuis le navigateur",
+      "name": "Extraits depuis le navigateur",
       "explanation": "Si l’extension WikiStow de votre navigateur peut enregistrer des pages sur cet ordinateur comme brouillons.",
-      "words": "web clipper extension capture"
+      "words": "web clipper extension extrait capture"
     },
     "keep-for-offline": {
       "name": "Garder hors ligne",
@@ -282,12 +282,12 @@
   },
   "clipping": {
     "off": "Les extensions de navigateur ne peuvent pas joindre WikiStow sur cet ordinateur.",
-    "translocated": "Déplacez WikiStow dans Applications, puis rouvrez-le, pour capturer depuis votre navigateur.",
-    "development": "Cette copie ne configure aucun navigateur. Pour essayer la capture dans une version de développement, compilez l’assistant avec scripts/clip-host.sh et lancez-le avec --clip-manifests.",
+    "translocated": "Déplacez WikiStow dans Applications, puis rouvrez-le, pour extraire depuis votre navigateur.",
+    "development": "Cette copie ne configure aucun navigateur. Pour essayer les extraits dans une version de développement, compilez l’assistant avec scripts/clip-host.sh et lancez-le avec --clip-manifests.",
     "unavailable": "WikiStow n’a pas pu commencer à écouter votre navigateur. Quittez-le et rouvrez-le pour réessayer.",
     "noBrowser": "L’extension WikiStow peut enregistrer des pages ici comme brouillons. Aucun navigateur compatible n’est encore configuré sur cet ordinateur ; WikiStow vérifie à nouveau à chaque ouverture.",
     "browsers": "L’extension WikiStow dans {{browsers}} peut enregistrer des pages ici comme brouillons.",
-    "recent": "Capturé depuis l’ouverture de WikiStow",
+    "recent": "Extrait depuis l’ouverture de WikiStow",
     "clip": "<title/> <where>dans <path/></where>"
   },
   "vault": {
@@ -847,7 +847,7 @@
   "clip": {
     "unreadableSpace": "Espace",
     "saved": {
-      "tooLong": "C’est trop long pour une seule page. Capturez seulement l’article, ou sélectionnez-en une partie et capturez la sélection.",
+      "tooLong": "C’est trop long pour une seule page. Extrayez seulement l’article, ou sélectionnez-en une partie et extrayez la sélection.",
       "shotFailed": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez.",
       "shotFailedKept": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez. Sa page garde votre note et le lien.",
       "shotUnreadable": "WikiStow n’a pas pu lire cette capture d’écran.",
@@ -855,17 +855,17 @@
       "shotTooLarge": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Choisissez une zone plus petite.",
       "shotTooLargeKept": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Sa page garde votre note et le lien.",
       "noFolders": "WikiStow n’a pas pu charger vos dossiers.",
-      "noChoice": "La capture n’a pas été enregistrée : aucun dossier n’a été choisi.",
+      "noChoice": "L’extrait n’a pas été enregistré : aucun dossier n’a été choisi.",
       "folderGone": "Ce dossier n’existe plus, ou vous ne pouvez pas y ajouter de pages. Choisissez-en un autre.",
       "notAllowed": "Vous ne pouvez plus ajouter de pages à ce dossier. Choisissez-en un autre.",
-      "failed": "WikiStow n’a pas pu enregistrer la capture. Réessayez.",
-      "unreadable": "WikiStow n’a pas pu lire cette capture.",
-      "properties": "L’adresse ou les étiquettes de cette capture ne peuvent pas être écrites comme ses propriétés.",
+      "failed": "WikiStow n’a pas pu enregistrer l’extrait. Réessayez.",
+      "unreadable": "WikiStow n’a pas pu lire cet extrait.",
+      "properties": "L’adresse ou les étiquettes de cet extrait ne peuvent pas être écrites comme ses propriétés.",
       "changed": "Sa page a changé depuis que WikiStow l’a créée, donc la capture d’écran n’a pas été ajoutée. Vérifiez si elle l’affiche.",
       "offline": "WikiStow n’a pas pu voir sa page hors ligne, donc la capture d’écran n’a pas été ajoutée. Sa page garde votre note et le lien."
     },
     "receiver": {
-      "failed": "WikiStow n’a pas pu enregistrer la capture.",
+      "failed": "WikiStow n’a pas pu enregistrer l’extrait.",
       "notSaved": "« {{title}} » n’a pas été enregistré. {{message}}",
       "savedTo": "« {{title}} » enregistré dans {{path}}",
       "saved": "« {{title}} » enregistré",
@@ -874,7 +874,7 @@
     },
     "choose": {
       "title": "Où mettre « {{title}} » ?",
-      "description": "Le dossier dans lequel il a été capturé n’existe plus, ou vous ne pouvez plus y ajouter de pages.",
+      "description": "Le dossier dans lequel il a été extrait n’existe plus, ou vous ne pouvez plus y ajouter de pages.",
       "find": "Trouver un dossier",
       "folders": "Dossiers",
       "noMatch": "Aucun dossier où vous pouvez ajouter des pages ne correspond.",
