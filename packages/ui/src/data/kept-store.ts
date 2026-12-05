@@ -296,13 +296,32 @@ export function keptStore(): Promise<{ store: KeptStore; onDisk: boolean }> {
 
 let checked: string | null = null;
 
+// Signing out, here or in another tab, counts up. A keep that would write
+// for a read sent before then is refused (#929): its answer is the account
+// signed out of. A keep already writing when signing out starts finishes
+// first, so the sign-out deletes what it wrote.
+let signOuts = 0;
+const keeping = new Set<Promise<void>>();
+
+/** Run `work`, which writes what's kept, unless signing out started since `since`. */
+function keepSince(since: number, work: () => Promise<void>): Promise<void> {
+  if (since !== signOuts) return Promise.resolve();
+  const done: Promise<void> = work().finally(() => keeping.delete(done));
+  keeping.add(done);
+  return done;
+}
+
 /**
  * Before a session for `account` opens: if what's kept is another
  * account's, delete it all (ADR 0009, decision 10), then note whose it is.
  * What's kept for the same account stays. Failing only means checking
  * again next time.
  */
-export async function keptFor(account: KeptAccount): Promise<void> {
+export function keptFor(account: KeptAccount): Promise<void> {
+  return keepSince(signOuts, () => checkAccount(account));
+}
+
+async function checkAccount(account: KeptAccount): Promise<void> {
   if (checked === account.id) return;
   try {
     const { store } = await keptStore();
@@ -346,20 +365,27 @@ export async function keptMe(): Promise<MeAnswer | null> {
 let keptAnswer: string | null = null;
 
 /**
- * Keep `me`, the server's answer, for going on offline, once what's kept
- * is this account's (`keptFor`). Failing only means an older answer stays.
+ * Called before `/api/me` is read: what keeps its answer for going on
+ * offline, once what's kept is this account's (`keptFor`). Once signing out
+ * starts, an answer read before then isn't kept (#929). Failing only means
+ * an older answer stays.
  */
-export async function keepMe(me: MeAnswer): Promise<void> {
-  const json = JSON.stringify(me);
-  if (json === keptAnswer) return;
-  try {
-    await keptFor(me.account);
-    const { store } = await keptStore();
-    await keptUnlock(store).keepMe(me);
-    keptAnswer = json;
-  } catch {
-    // Kept at the next answer.
-  }
+export function meKeeper(): (me: MeAnswer) => Promise<void> {
+  const since = signOuts;
+  return async (me) => {
+    const json = JSON.stringify(me);
+    if (json === keptAnswer) return;
+    await keepSince(since, async () => {
+      try {
+        await checkAccount(me.account);
+        const { store } = await keptStore();
+        await keptUnlock(store).keepMe(me);
+        keptAnswer = json;
+      } catch {
+        // Kept at the next answer.
+      }
+    });
+  };
 }
 
 /**
@@ -402,6 +428,14 @@ export const signOutWarning = (count: number) => shellText('account.signOutWarni
 
 const SIGNED_OUT = 'signed-out';
 
+/** Refuse keeps for reads sent before now, and wait for those already writing. */
+async function stopKeeping(): Promise<void> {
+  signOuts += 1;
+  await Promise.allSettled(keeping);
+  checked = null;
+  keptAnswer = null;
+}
+
 /**
  * At sign-out (ADR 0009, decision 10): tell the browser's other tabs, which
  * lock and stop keeping, then delete everything kept. The desktop app's main
@@ -409,8 +443,7 @@ const SIGNED_OUT = 'signed-out';
  * memory.
  */
 export async function forgetKept(): Promise<void> {
-  checked = null;
-  keptAnswer = null;
+  await stopKeeping();
   if (!desktop && typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel(DATABASE);
     channel.postMessage(SIGNED_OUT);
@@ -453,7 +486,7 @@ export function onSignedOutElsewhere(
   const channel = new BroadcastChannel(DATABASE);
   channel.onmessage = (event) => {
     if (event.data === SIGNED_OUT) {
-      checked = null;
+      void stopKeeping();
       signedOut();
     } else if (
       typeof event.data === 'string' &&
