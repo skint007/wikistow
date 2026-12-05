@@ -27,18 +27,6 @@ export const savedHere = () => shellText('availability.savedHere');
 /** What the chat says when the person approves its edit to a page with a change waiting. */
 export const chatSendsFirst = () => shellText('availability.chatSendsFirst');
 
-// The same in English, for areas whose text hasn't moved into a catalog
-// yet. Text that moved says the above, in the language shown.
-/** @deprecated `needsConnection()`. */
-export const NEEDS_CONNECTION = 'Needs the connection';
-/** @deprecated `sendsFirst()`. */
-export const SENDS_FIRST = 'Waits until your change made offline is sent';
-/** @deprecated `savedHere()`. */
-export const SAVED_HERE = 'Offline, it’s saved on this device and sent when you’re back online.';
-/** @deprecated `chatSendsFirst()`. */
-export const CHAT_SENDS_FIRST =
-  'Your own edit to this page is saved on this device only. Try again once it is sent.';
-
 /** What an action is, as far as the connection and the queue go. */
 export type ActionKind =
   | 'open'

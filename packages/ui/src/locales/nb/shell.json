@@ -144,7 +144,8 @@
       "draft-limit": "Du har allerede 10 utkast til programtillegg. Slett ett, og prøv igjen.",
       "vault-exists": "Denne kontoen satte opp hvelvet sitt et annet sted i mellomtiden. Last inn på nytt, og lås det så opp.",
       "stale-vault-version": "Hvelvet ditt endret seg et annet sted i mellomtiden, så ingenting ble endret. Prøv igjen.",
-      "unreadable-response": "Serveren sendte et svar denne appen ikke kan lese. Prøv igjen om litt."
+      "unreadable-response": "Serveren sendte et svar denne appen ikke kan lese. Prøv igjen om litt.",
+      "network": "Denne appen nådde ikke serveren. Sjekk tilkoblingen og prøv igjen."
     },
     "stopped": {
       "unaccepted-owner": "Denne appen har ikke godtatt alle eierne av dette området, så den forseglet ingenting. Hvis noen gjorde deg til eier, bekreft først hvem som la deg til; ellers sjekk eierne av området.",

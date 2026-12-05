@@ -144,7 +144,8 @@
       "draft-limit": "You have 10 plugin drafts already. Delete one, then try again.",
       "vault-exists": "This account set up its vault elsewhere meanwhile. Reload, then unlock it.",
       "stale-vault-version": "Your vault changed elsewhere meanwhile, so nothing changed. Try again.",
-      "unreadable-response": "The server sent an answer this app can’t read. Try again in a moment."
+      "unreadable-response": "The server sent an answer this app can’t read. Try again in a moment.",
+      "network": "This app couldn’t reach the server. Check your connection and try again."
     },
     "stopped": {
       "unaccepted-owner": "This app hasn’t accepted every owner of this space, so it sealed nothing. If someone made you an owner, confirm who added you first; otherwise check the space’s owners.",

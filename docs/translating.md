@@ -22,7 +22,7 @@ WikiStow shows its own text (menus, buttons, settings, messages) in the language
 | `ru` | Russian | Machine |
 | `nb` | Norwegian Bokmål | Machine |
 
-"Machine" means an AI model wrote it and no fluent speaker has checked it yet. The picker says so beside these languages and links here. Each language is hidden from the picker until all its text is translated, and then ships in a beta ([#917](https://github.com/skint007/wikistow/issues/917)).
+All ten shipped in 0.38.0, translated by machine ([#917](https://github.com/skint007/wikistow/issues/917)). "Machine" means an AI model wrote it and no fluent speaker has checked it yet. The picker says so beside these languages and links here. If you read one of them well, [help improve it](#improving-a-language).
 
 Right-to-left languages, such as Arabic and Hebrew, need layout work first and aren't offered yet.
 
@@ -33,7 +33,8 @@ Each language's text is a set of JSON files, its catalogs:
 | What | Where |
 | --- | --- |
 | The app (web and desktop) | `packages/ui/src/locales/<code>/<namespace>.json`, one namespace per area of the app, such as `settings` |
-| The desktop app's own menus | `apps/desktop/src/locales/<code>.json` |
+| The agent setup guide's steps | `packages/ui/src/agents/guide/<code>/<system>.md`, Markdown, one file each for `linux`, `macos` and `windows`. Commands and code stay as English has them. A language without them shows English |
+| The desktop app's own text: its menus, and the clip refusals the web clipper shows | `apps/desktop/src/locales/<code>.json` |
 | The web clipper | `apps/clipper/src/_locales/<code>/messages.json`, the browser's own format, in folders named as Chrome names the languages (`pt_BR`, `zh_CN`). It follows the browser's language |
 | The list of languages | `packages/ui/src/locales/languages.json` |
 
@@ -128,7 +129,7 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | theme | tema | thème | Design | tema | tema | 主题 | テーマ | 테마 | тема | tema |
 | System (the choice) | Sistema | Système | System | Sistema | Sistema | 跟随系统 | システム | 시스템 | Системный | System |
 | space | espacio | espace | Bereich | espaço | spazio | 空间 | スペース | 스페이스 | пространство | område |
-| share | compartir | partager | teilen | compartilhar | condividere | 共享 | 共有する | 공유 | поделиться | dele |
+| share (the verb) | compartir | partager | teilen | compartilhar | condividere | 共享 | 共有する | 공유 | поделиться | dele |
 | owner (of a space) | propietario | propriétaire | Eigentümer | proprietário | proprietario | 所有者 | オーナー | 소유자 | владелец | eier |
 | member | miembro | membre | Mitglied | membro | membro | 成员 | メンバー | 멤버 | участник | medlem |
 | group | grupo | groupe | Gruppe | grupo | gruppo | 群组 | グループ | 그룹 | группа | gruppe |
@@ -156,9 +157,8 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | fingerprint | huella | empreinte | Fingerabdruck | impressão digital | impronta | 指纹 | フィンガープリント | 지문 | отпечаток | fingeravtrykk |
 | revoke | revocar | révoquer | widerrufen | revogar | revocare | 撤销 | 取り消す | 권한 취소 | отозвать | tilbakekalle |
 | enroll (an agent) | registrar | inscrire | registrieren | registrar | registrare | 注册 | 登録 | 등록 | зарегистрировать | registrere |
-| reader (the access) | lector | lecteur | Leser | leitor | lettore | 读者 | 閲覧者 | 열람자 | читатель | leser |
+| reader | lector | lecteur | Leser | leitor | lettore | 读者 | 閲覧者 | 열람자 (the access), 독자 (of a page) | читатель | leser |
 | editor (the access) | editor | éditeur | Bearbeiter | editor | editor | 编辑者 | 編集者 | 편집자 | редактор | redaktør |
-| reader (of a page) | lector | lecteur | Leser | leitor | lettore | 读者 | 閲覧者 | 독자 | читатель | leser |
 | unpublish | despublicar | dépublier | Veröffentlichung aufheben | despublicar | annullare la pubblicazione | 取消发布 | 公開を取り消す | 게시 취소 | снять с публикации | avpublisere |
 | public link | enlace público | lien public | öffentlicher Link | link público | link pubblico | 公开链接 | 公開リンク | 공개 링크 | публичная ссылка | offentlig lenke |
 | detach (a published copy) | separar | détacher | lösen | desvincular | scollegare | 分离 | 切り離す | 분리 | отвязать | koble fra |
@@ -184,7 +184,7 @@ function UseHere({ theme }: { theme: string }) {
 - **Every language at once.** A PR that adds or changes English text writes that text in every language too. The check fails on a translation that no longer matches English's placeholders.
 - **Not translated:** what people wrote (page text, names, plugin text), the changelog, and identifiers shown as code.
 
-The desktop app's main process draws only its menus. Their text is in `apps/desktop/src/locales/`, read with `wordsFor` (`apps/desktop/src/words.ts`).
+The desktop app's main process has little text of its own: its menus, and the refusals it sends the web clipper. That text is in `apps/desktop/src/locales/`, read with `wordsFor` (`apps/desktop/src/words.ts`).
 
 ## Plurals and markup
 
@@ -208,7 +208,7 @@ Write dates with `day`, `dayTime` and `time` from `packages/ui/src/lib/format.ts
 
 1. Add its BCP 47 code to `LANGUAGES` in `packages/contracts/src/routes/accounts.ts`.
 2. Add it to `packages/ui/src/locales/languages.json`, with its own name, `"machine"` as it is, and `"shipped": false`.
-3. Add its catalogs: a folder in `packages/ui/src/locales/`, and a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`. The web clipper's, a folder in `apps/clipper/src/_locales/` under Chrome's name for the language (`clipperFolder` in `scripts/locales.ts`), comes with the language, whole, its `language` message the language's code: the browser shows it as soon as the extension has it.
+3. Add its catalogs: a folder in `packages/ui/src/locales/`, and a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`. The web clipper's, a folder in `apps/clipper/src/_locales/` under Chrome's name for the language (`clipperFolder` in `scripts/locales.ts`), comes with the language, whole, its `language` message the language's code: the browser shows it as soon as the extension has it. The agent setup guide's steps, a folder in `packages/ui/src/agents/guide/`, can come later: until then the guide shows English.
 4. If devices name it by other tags, add them to `ALIASES` in `packages/ui/src/i18n/languages.ts`.
 5. Add a column to the [glossary](#glossary) and a row to the address table under [Style](#style).
 6. Once `node scripts/locales.ts check --complete` passes and screens look right in it, set `"shipped": true`.

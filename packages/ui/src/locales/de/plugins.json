@@ -351,7 +351,10 @@
     "locked": "Entsperre zuerst deinen Tresor.",
     "gone": "Die installierte Version ist nicht mehr in der Bibliothek.",
     "badPath": "{{name}} kann nicht hochgeladen werden: Datei- und Ordnernamen in einem Bibliotheks-Plugin enthalten nur Buchstaben, Ziffern, _, . und -.",
-    "noManifest": "Dieser Ordner hat keine lesbare {{manifest}}. Wähle den Ordner eines fertigen Plugins (seinen dist-Ordner)."
+    "noManifest": "Dieser Ordner hat keine lesbare {{manifest}}. Wähle den Ordner eines fertigen Plugins (seinen dist-Ordner).",
+    "notHere": "Es ist nicht auf diesem Computer, und die Version, die du genehmigt hast, ist nicht mehr in der Bibliothek.",
+    "mismatch": "Seine Dateien auf dem Server passen nicht zu der Version, die du genehmigt hast, daher wurde es nicht installiert.",
+    "notDownloaded": "Es konnte nicht vom Server heruntergeladen werden."
   },
   "trashNotice": {
     "later_one": "Eine Seite folgt, sobald du wieder online bist.",

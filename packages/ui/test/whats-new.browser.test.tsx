@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vite-plus
 import { page, userEvent } from 'vite-plus/test/browser/context';
 import changelog from '../../../CHANGELOG.md?raw';
 import { Combobox } from '../src/components/ui/combobox.tsx';
+import { i18n } from '../src/i18n/index.ts';
 import { parseChangelog } from '../src/whats-new/changelog.ts';
 import { highlightParts, matchingHighlights, searchWords } from '../src/whats-new/search.ts';
 // As the app lays it out, so the list is as tall as it would be.
@@ -91,6 +92,21 @@ it('narrows the list as a version is typed, and the arrows and Enter open one', 
   expect(options()[0]!.firstElementChild?.textContent).toBe(older.version);
   await act(() => userEvent.keyboard('{ArrowDown}{Enter}'));
   expectOpenedAt(older.version);
+});
+
+it('counts the releases in whole sentences, in the language shown', async () => {
+  const count = () => document.querySelector('[role=status]')?.textContent;
+  await act(() => userEvent.click(field()));
+  expect(count()).toContain(`${releases.length} releases`);
+  await act(() => userEvent.keyboard(older.version));
+  const matched = options().length;
+  expect(count()).toBe(`${matched} of ${releases.length} releases`);
+  await act(() => i18n.changeLanguage('ja'));
+  onTestFinished(async () => {
+    await act(() => i18n.changeLanguage('en'));
+  });
+  // Not "1 of 45 件のリリース": the line is Japanese's own sentence.
+  expect(count()).toBe(`${releases.length} 件のリリース中 ${matched} 件`);
 });
 
 it('opens the first release listed on Enter, with none reached by the arrows', async () => {

@@ -1,5 +1,6 @@
 import type {
   InstalledPlugin,
+  LibraryProblem,
   PluginCandidate,
   PluginScope,
   PluginUploadFile,
@@ -20,6 +21,13 @@ export type ApprovalRequest = Pick<
 
 /** Which install a change is for: on the desktop one ID can be both a folder install and a library approval. */
 export type PluginRef = { id: string; library: boolean };
+
+/**
+ * Why a library plugin the person approved can't load here: a desktop's
+ * copy's `LibraryProblem`, or, in a browser, its version left the library
+ * (`gone`). Settings says it in the language shown (`unavailableText`).
+ */
+export type Unavailable = LibraryProblem | 'gone';
 
 export const refOf = (plugin: InstalledPlugin): PluginRef => ({
   id: plugin.manifest.id,
@@ -45,7 +53,7 @@ export type PluginListing = {
    */
   offHere: readonly string[];
   /** Plugins it knows of but couldn't load, by ID, with why. */
-  unavailable: Readonly<Record<string, string>>;
+  unavailable: Readonly<Record<string, Unavailable>>;
 };
 
 /**

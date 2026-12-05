@@ -610,9 +610,10 @@
     "add": "プロパティを追加",
     "exists": "プロパティ {{key}} はすでにあります。",
     "new": {
-      "noun": "このフォルダで使われているキー",
       "placeholder": "名前",
-      "label": "新しいプロパティの名前"
+      "label": "新しいプロパティの名前",
+      "keys_other": "このフォルダで使われているキー {{count, number}} 件",
+      "keysMatched_other": "このフォルダで使われているキー {{count, number}} 件中 {{matched, number}} 件"
     },
     "textLabel": "テキストとしてのプロパティ",
     "ends": "--- または ... だけの行でプロパティが終わります。その後はページの一部です。",

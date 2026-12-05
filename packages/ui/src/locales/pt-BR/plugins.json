@@ -364,7 +364,10 @@
     "locked": "Desbloqueie seu cofre primeiro.",
     "gone": "A versão que você instalou não está mais na biblioteca.",
     "badPath": "{{name}} não pode ser enviado: nomes de arquivos e pastas em um plugin da biblioteca usam só letras, dígitos, _, . e -.",
-    "noManifest": "Esta pasta não tem um {{manifest}} legível. Escolha a pasta de um plugin compilado (a dist dele)."
+    "noManifest": "Esta pasta não tem um {{manifest}} legível. Escolha a pasta de um plugin compilado (a dist dele).",
+    "notHere": "Ele não está neste computador, e a versão que você aprovou não está mais na biblioteca.",
+    "mismatch": "Os arquivos dele no servidor não correspondem à versão que você aprovou, então ele não foi instalado.",
+    "notDownloaded": "Não foi possível baixá-lo do servidor."
   },
   "trashNotice": {
     "later_one": "Uma página vai quando você voltar a ficar online.",

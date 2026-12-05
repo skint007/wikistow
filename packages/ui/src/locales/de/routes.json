@@ -15,7 +15,11 @@
     "passwordShort": "Verwende mindestens 12 Zeichen",
     "passwordsDiffer": "Die Passwörter stimmen nicht überein",
     "backToSignIn": "Zurück zur Anmeldung",
-    "signIn": "Anmelden"
+    "signIn": "Anmelden",
+    "nameEmpty": "Gib deinen Namen ein",
+    "nameLong": "Verwende höchstens 100 Zeichen",
+    "nameUnsafe": "Ein Name darf keine Steuer- oder Textrichtungszeichen enthalten",
+    "passwordLong": "Verwende höchstens 256 Zeichen"
   },
   "register": {
     "title": "Konto erstellen",

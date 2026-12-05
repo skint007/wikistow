@@ -610,9 +610,10 @@
     "add": "添加属性",
     "exists": "已有名为 {{key}} 的属性。",
     "new": {
-      "noun": "此文件夹中使用的键",
       "placeholder": "名称",
-      "label": "新属性的名称"
+      "label": "新属性的名称",
+      "keys_other": "此文件夹中使用的 {{count, number}} 个键",
+      "keysMatched_other": "此文件夹中使用的 {{count, number}} 个键中的 {{matched, number}} 个"
     },
     "textLabel": "以文本显示的属性",
     "ends": "只有 --- 或 ... 的一行会结束属性。之后的内容属于页面。",

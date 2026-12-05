@@ -20,5 +20,16 @@
     "copy": "Copier",
     "paste": "Coller",
     "selectAll": "Tout sélectionner"
+  },
+  "clip": {
+    "signedOut": "Vous venez de vous déconnecter de WikiStow.",
+    "notImage": "Cette capture d’écran n’est pas une image PNG ou JPEG.",
+    "signInFirst": "Connectez-vous d’abord à WikiStow.",
+    "savingAnother": "WikiStow enregistre encore un autre extrait.",
+    "tooManyClips": "Cela fait beaucoup d’extraits. Attendez une minute et réessayez.",
+    "unlockToChoose": "Déverrouillez WikiStow pour choisir un dossier.",
+    "tooManySearches": "Trop de recherches. Attendez une minute et réessayez.",
+    "noAnswer": "WikiStow n’a pas répondu.",
+    "notClippedHere": "Seule une page extraite depuis l’ouverture de WikiStow peut être affichée."
   }
 }

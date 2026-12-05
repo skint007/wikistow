@@ -18,7 +18,7 @@ import {
 import { createLocation } from '../src/plugins/location.ts';
 import type { HostPages } from '../src/plugins/pages.ts';
 import type { LaunchScript } from '../src/plugins/script-worker.ts';
-import { memoryStore } from '../src/plugins/store.ts';
+import { memoryStore, type Unavailable } from '../src/plugins/store.ts';
 
 // A real plugin runtime for tests, over the in-memory store (#284): plugins'
 // code comes from the test, not from files the app serves.
@@ -115,7 +115,7 @@ export async function testRuntime(
   }: Partial<Omit<PluginReach, 'code' | 'session'>> & {
     session?: TestSession;
     safeMode?: boolean;
-    unavailable?: Record<string, string>;
+    unavailable?: Record<string, Unavailable>;
   } = {},
 ) {
   const byId = new Map(plugins.map((plugin) => [plugin.id, plugin]));

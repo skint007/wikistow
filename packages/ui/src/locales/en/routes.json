@@ -15,7 +15,11 @@
     "passwordShort": "Use at least 12 characters",
     "passwordsDiffer": "The passwords don’t match",
     "backToSignIn": "Back to sign in",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "nameEmpty": "Enter your name",
+    "nameLong": "Use at most 100 characters",
+    "nameUnsafe": "A name can’t hold control or text-direction characters",
+    "passwordLong": "Use at most 256 characters"
   },
   "register": {
     "title": "Create an account",

@@ -20,5 +20,16 @@
     "copy": "Kopier",
     "paste": "Lim inn",
     "selectAll": "Merk alt"
+  },
+  "clip": {
+    "signedOut": "Du logget av WikiStow.",
+    "notImage": "Det skjermbildet er ikke et PNG- eller JPEG-bilde.",
+    "signInFirst": "Logg på WikiStow først.",
+    "savingAnother": "WikiStow lagrer fortsatt et annet klipp.",
+    "tooManyClips": "Det er mange klipp. Vent et minutt og prøv igjen.",
+    "unlockToChoose": "Lås opp WikiStow for å velge en mappe.",
+    "tooManySearches": "For mange søk. Vent et minutt og prøv igjen.",
+    "noAnswer": "WikiStow svarte ikke.",
+    "notClippedHere": "Bare en side som er klippet etter at WikiStow ble åpnet, kan vises."
   }
 }

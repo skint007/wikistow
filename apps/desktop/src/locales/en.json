@@ -20,5 +20,16 @@
     "copy": "Copy",
     "paste": "Paste",
     "selectAll": "Select All"
+  },
+  "clip": {
+    "signedOut": "You signed out of WikiStow.",
+    "notImage": "That screenshot isn’t a PNG or JPEG image.",
+    "signInFirst": "Sign in to WikiStow first.",
+    "savingAnother": "WikiStow is still saving another clip.",
+    "tooManyClips": "That’s a lot of clips. Wait a minute and try again.",
+    "unlockToChoose": "Unlock WikiStow to choose a folder.",
+    "tooManySearches": "Too many searches. Wait a minute and try again.",
+    "noAnswer": "WikiStow didn’t answer.",
+    "notClippedHere": "Only a page clipped since WikiStow opened can be shown."
   }
 }

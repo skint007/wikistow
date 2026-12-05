@@ -54,7 +54,7 @@ import { MarkdownPage, type MarkdownDrawing } from './markdown-drawings';
 import { inFrame } from './script-frame';
 import { ScriptWorker, type LaunchScript } from './script-worker';
 import { DrewNothing } from './drew-nothing';
-import { refOf, type AnyPluginStore, type PluginRef } from './store';
+import { refOf, type AnyPluginStore, type PluginRef, type Unavailable } from './store';
 import { bytes } from '../lib/format';
 import { i18n } from '../i18n';
 
@@ -141,7 +141,7 @@ export type PluginsSnapshot = {
   safeMode: boolean;
   plugins: PluginStatus[];
   /** Plugins the source knows of but couldn't load, by ID, with why: a desktop's library plugin it couldn't install, or one whose version left the library. */
-  unavailable: Readonly<Record<string, string>>;
+  unavailable: Readonly<Record<string, Unavailable>>;
   /** The library plugins turned off on this device only (`PluginListing.offHere`), for Settings. */
   offHere: readonly string[];
   commands: PluginCommand[];
@@ -374,7 +374,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
   let safeMode = false;
   const listeners = new Set<() => void>();
   let listed = false;
-  let unavailable: Readonly<Record<string, string>> = {};
+  let unavailable: Readonly<Record<string, Unavailable>> = {};
   let offHere: readonly string[] = [];
   let snapshot: PluginsSnapshot = {
     listed,

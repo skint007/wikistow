@@ -28,6 +28,7 @@ import { SettingsNav } from '../src/settings/settings-nav.tsx';
 import '../src/styles/app.css';
 import { openVault } from './page-view.ts';
 import { testRuntime, type TestPlugin } from './plugin-runtime.ts';
+import type { Unavailable } from '../src/plugins/store.ts';
 
 // Settings' shell (#791): the sidebar marks the section shown and counts
 // the plugins once it knows them, and a section's forms open one at a time,
@@ -101,7 +102,7 @@ async function draw(
     at?: string;
     plugins?: TestPlugin[];
     /** What the runtime couldn't load, by ID, with why. */
-    unavailable?: Record<string, string>;
+    unavailable?: Record<string, Unavailable>;
     library?: pluginRoutes.LibraryPlugin[];
     catalog?: pluginRoutes.CatalogInfo;
   } = {},
@@ -246,7 +247,7 @@ it('keeps the dot for a plugin the runtime couldn’t load, where the library do
   );
   try {
     const { container } = await draw(() => <SettingsNav current="installed" />, {
-      unavailable: { gone: 'Its files couldn’t be downloaded.' },
+      unavailable: { gone: 'not-downloaded' },
     });
     await expect
       .poll(() => said(link(container, 'installed')))

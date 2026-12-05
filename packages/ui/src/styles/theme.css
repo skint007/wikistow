@@ -450,8 +450,9 @@
   --radius-folder: 9px;   /* 28px folder emoji tile */
 
   /* ui-rounded matches the mocks on macOS. Elsewhere the stack falls back to the bundled
-   * Nunito, imported once in the shared interface: import "@fontsource-variable/nunito"; */
-  --font-sans: ui-rounded, "SF Pro Rounded", "Nunito Variable", "Nunito", "Varela Round", "Segoe UI", system-ui, sans-serif;
+   * Nunito, imported once in the shared interface: import "@fontsource-variable/nunito";
+   * None of them has Chinese, Japanese or Korean, which take `--font-cjk` (app.css). */
+  --font-sans: ui-rounded, "SF Pro Rounded", "Nunito Variable", "Nunito", "Varela Round", "Segoe UI", var(--font-cjk, system-ui), system-ui, sans-serif;
   /* Tailwind's own monospace stack, set here like the rest. */
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 

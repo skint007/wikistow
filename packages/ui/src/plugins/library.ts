@@ -27,6 +27,7 @@ import {
   type PluginListing,
   type PluginRef,
   type PluginStore,
+  type Unavailable,
 } from './store';
 import { bytes as formatBytes } from '../lib/format';
 import { i18n } from '../i18n';
@@ -381,7 +382,7 @@ export function browserStore(): AppPluginStore {
     const unavailable = Object.fromEntries(
       approvals
         .filter(({ id }) => !plugins.some((plugin) => plugin.manifest.id === id))
-        .map(({ id }) => [id, said('gone')]),
+        .map(({ id }): [string, Unavailable] => [id, 'gone']),
     );
     return { plugins, unavailable };
   }, browserOffHere);

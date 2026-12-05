@@ -20,5 +20,16 @@
     "copy": "コピー",
     "paste": "貼り付け",
     "selectAll": "すべてを選択"
+  },
+  "clip": {
+    "signedOut": "WikiStow からサインアウトしました。",
+    "notImage": "そのスクリーンショットは PNG でも JPEG でもありません。",
+    "signInFirst": "先に WikiStow にサインインしてください。",
+    "savingAnother": "WikiStow はまだ別のクリップを保存しています。",
+    "tooManyClips": "クリップが多すぎます。1 分待ってからもう一度お試しください。",
+    "unlockToChoose": "フォルダを選ぶには WikiStow のロックを解除してください。",
+    "tooManySearches": "検索が多すぎます。1 分待ってからもう一度お試しください。",
+    "noAnswer": "WikiStow から応答がありません。",
+    "notClippedHere": "表示できるのは、WikiStow を開いてからクリップしたページだけです。"
   }
 }

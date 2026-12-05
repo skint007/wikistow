@@ -754,8 +754,6 @@
       "anOwner": "un propietario",
       "add": "Añadir",
       "nowhere": "Aún no hay nada que elegir. Crea un espacio, o pide a alguien que comparta una carpeta contigo.",
-      "spacesWhat": "los espacios en los que puedes elegir",
-      "foldersWhat": "las carpetas de este espacio",
       "space": "Espacio",
       "chooseSpace": "Elige un espacio",
       "spaceGone": "El espacio que elegiste ya no está disponible. Elige de nuevo.",
@@ -778,7 +776,9 @@
       "accessNote": "Lector: lee páginas publicadas. Editor: además lee y cambia borradores. Editor + publicar: además puede publicar.",
       "accessNoteShared": "Lector: lee páginas publicadas. Editor: además lee y cambia borradores. Editor + publicar: además puede publicar. Los propietarios de la carpeta verán este agente en Compartir.",
       "maxReader": "Aquí eres lector, así que tu agente no puede recibir más.",
-      "maxEditor": "Aquí eres editor sin permiso para publicar, así que tu agente no puede recibir más."
+      "maxEditor": "Aquí eres editor sin permiso para publicar, así que tu agente no puede recibir más.",
+      "spacesFailed": "No se pudieron cargar los espacios en los que puedes elegir.",
+      "foldersFailed": "No se pudieron cargar las carpetas de este espacio."
     },
     "add": {
       "everything": "Todo lo que se comparte contigo allí",
@@ -887,7 +887,12 @@
     "intro": "Lo que cambió cada versión de WikiStow, de la más reciente a la más antigua. Esta es la versión {{version}}.",
     "releases": "Versiones",
     "find": "Buscar una versión o un cambio",
-    "noun": "versiones",
+    "releaseCount_one": "{{count, number}} versión",
+    "releaseCount_many": "{{count, number}} versiones",
+    "releaseCount_other": "{{count, number}} versiones",
+    "releaseCountMatched_one": "{{matched, number}} de {{count, number}} versión",
+    "releaseCountMatched_many": "{{matched, number}} de {{count, number}} versiones",
+    "releaseCountMatched_other": "{{matched, number}} de {{count, number}} versiones",
     "placeholder": "Escribe una versión, una fecha o una palabra",
     "more_one": "(y {{count}} más)",
     "more_many": "(y {{count}} más)",

@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { composing, isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
-import { formatLocale, useT } from '../../i18n';
+import { useT } from '../../i18n';
 import { shellText } from '../../lib/shell-text';
 import { Input } from './input';
 
@@ -119,7 +119,6 @@ export function Combobox({
   status,
   onFocus,
   placeholder,
-  noun,
   counted,
   onPick,
   match,
@@ -138,8 +137,6 @@ export function Combobox({
    * the language shown: "340 models", or "12 of 340 models".
    */
   counted?: Counted;
-  /** What the options are, in English, for an area whose text hasn't moved yet: "models". */
-  noun?: string;
   onPick?: (value: string) => void;
   /** Whether `option` is listed for `query`, typed text trimmed and lowercased, never empty. */
   match?: (option: ComboboxOption, query: string) => boolean;
@@ -324,17 +321,10 @@ export function Combobox({
                 filter.trim() ? matches.length : null,
                 options.length,
                 counted ??
-                  (noun === undefined
-                    ? (count, matched) =>
-                        matched === null
-                          ? t('combobox.options', { count })
-                          : t('combobox.optionsMatched', { count, matched })
-                    : (count, matched) => {
-                        const all = `${count.toLocaleString(formatLocale())} ${noun}`;
-                        return matched === null
-                          ? all
-                          : `${matched.toLocaleString(formatLocale())} of ${all}`;
-                      }),
+                  ((count, matched) =>
+                    matched === null
+                      ? t('combobox.options', { count })
+                      : t('combobox.optionsMatched', { count, matched })),
               )}
             </p>
             {shown.length > 0 && (

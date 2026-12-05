@@ -351,7 +351,10 @@
     "locked": "Unlock your vault first.",
     "gone": "The version you installed is no longer in the library.",
     "badPath": "{{name}} can’t be uploaded: file and folder names in a library plugin use only letters, digits, _, . and -.",
-    "noManifest": "This folder has no readable {{manifest}}. Choose a built plugin’s folder (its dist)."
+    "noManifest": "This folder has no readable {{manifest}}. Choose a built plugin’s folder (its dist).",
+    "notHere": "It isn’t on this computer, and the version you approved is no longer in the library.",
+    "mismatch": "Its files on the server don’t match the version you approved, so it wasn’t installed.",
+    "notDownloaded": "It couldn’t be downloaded from the server."
   },
   "trashNotice": {
     "later_one": "A page goes once you’re back online.",

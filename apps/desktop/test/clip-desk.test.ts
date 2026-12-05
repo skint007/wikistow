@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { clipDesk, type PageContents } from '../src/clip/desk.ts';
 import type { FetchImageOptions } from '../src/clip/images.ts';
 import type { ClipConnection } from '../src/clip/listener.ts';
+import { wordsFor } from '../src/words.ts';
 import {
   MAX_SCREENSHOT_BYTES,
   MAX_SCREENSHOT_CHARS,
@@ -32,7 +33,10 @@ function connection() {
   return { open, replies, close: () => ended.abort() };
 }
 
-function setup({ session = 'signed-in' as 'starting' | 'signed-out' | 'signed-in' } = {}) {
+function setup({
+  session = 'signed-in' as 'starting' | 'signed-out' | 'signed-in',
+  language = 'en',
+} = {}) {
   let time = 1_000_000;
   let signedIn = session;
   const shown: number[] = [];
@@ -49,6 +53,7 @@ function setup({ session = 'signed-in' as 'starting' | 'signed-out' | 'signed-in
     show: () => void shown.push(time),
     now: () => time,
     searchMs: 50,
+    words: () => wordsFor(language).clip,
     fetcher: {
       allowedFor: async (page) => {
         allowedFor.push(page);
@@ -328,10 +333,35 @@ describe('a clip', () => {
     const { open, replies } = connection();
     desk.answer(clipMessage(), open);
     desk.signedOut();
-    expect(replies[1]).toMatchObject({ type: 'error', code: 'signed-out' });
+    expect(replies[1]).toMatchObject({
+      type: 'error',
+      code: 'signed-out',
+      message: 'You signed out of WikiStow.',
+    });
     expect(desk.holding()).toEqual([]);
     const clipId = requests[0]?.kind === 'clip' ? requests[0].clip.id : null;
     expect(requests.at(-1)).toEqual({ kind: 'dropped', clipIds: [clipId] });
+  });
+
+  it('says why, in the language the pages show, as the extension shows it', () => {
+    const { desk } = setup({ language: 'de' });
+    desk.setPageState({ vault: 'locked', offline: false });
+    const { open, replies } = connection();
+    desk.answer(clipMessage(), open);
+    desk.signedOut();
+    expect(replies[1]).toMatchObject({
+      code: 'signed-out',
+      message: 'Du hast dich von WikiStow abgemeldet.',
+    });
+    const other = setup({ language: 'ja' });
+    other.desk.setPageState({ vault: 'locked', offline: false });
+    const busy = connection();
+    other.desk.answer(clipMessage(), busy.open);
+    other.desk.answer(clipMessage(), busy.open);
+    expect(busy.replies[1]).toMatchObject({
+      code: 'busy',
+      message: 'WikiStow はまだ別のクリップを保存しています。',
+    });
   });
 
   it('lists the last ten saved, newest first', () => {

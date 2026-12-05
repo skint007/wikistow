@@ -188,7 +188,11 @@ function ReleaseFinder({ onPick }: { onPick: (version: string, words: string[]) 
         value={text}
         onChange={setText}
         options={choices}
-        noun={t('whatsNew.noun')}
+        counted={(count, matched) =>
+          matched === null
+            ? t('whatsNew.releaseCount', { count })
+            : t('whatsNew.releaseCountMatched', { count, matched })
+        }
         placeholder={t('whatsNew.placeholder')}
         onPick={pick}
         match={releaseMatches}

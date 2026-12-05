@@ -628,9 +628,12 @@
     "add": "Legg til egenskap",
     "exists": "Det finnes allerede en egenskap {{key}}.",
     "new": {
-      "noun": "nøkler som brukes i denne mappen",
       "placeholder": "Navn",
-      "label": "Navnet på den nye egenskapen"
+      "label": "Navnet på den nye egenskapen",
+      "keys_one": "{{count, number}} nøkkel som brukes i denne mappen",
+      "keys_other": "{{count, number}} nøkler som brukes i denne mappen",
+      "keysMatched_one": "{{matched, number}} av {{count, number}} nøkkel som brukes i denne mappen",
+      "keysMatched_other": "{{matched, number}} av {{count, number}} nøkler som brukes i denne mappen"
     },
     "textLabel": "Egenskaper som tekst",
     "ends": "En linje med bare --- eller ... avslutter egenskapene. Det som kommer etter, er en del av siden.",

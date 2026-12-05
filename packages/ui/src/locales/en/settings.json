@@ -738,8 +738,6 @@
       "anOwner": "an owner",
       "add": "Add",
       "nowhere": "There’s nowhere to pick yet. Make a space, or ask someone to share a folder with you.",
-      "spacesWhat": "the spaces you can pick in",
-      "foldersWhat": "the folders in this space",
       "space": "Space",
       "chooseSpace": "Choose a space",
       "spaceGone": "The space you picked is no longer available. Choose again.",
@@ -761,7 +759,9 @@
       "accessNote": "Reader: reads published pages. Editor: also reads and changes drafts. Editor + publish: can also publish.",
       "accessNoteShared": "Reader: reads published pages. Editor: also reads and changes drafts. Editor + publish: can also publish. The folder’s owners will see this agent in Share.",
       "maxReader": "You’re a reader here, so your agent can’t be given more.",
-      "maxEditor": "You’re an editor without publish here, so your agent can’t be given more."
+      "maxEditor": "You’re an editor without publish here, so your agent can’t be given more.",
+      "spacesFailed": "Couldn’t load the spaces you can pick in.",
+      "foldersFailed": "Couldn’t load the folders in this space."
     },
     "add": {
       "everything": "Everything shared with you there",
@@ -870,7 +870,10 @@
     "intro": "What each release of WikiStow changed, newest first. This is version {{version}}.",
     "releases": "Releases",
     "find": "Find a release or a change",
-    "noun": "releases",
+    "releaseCount_one": "{{count, number}} release",
+    "releaseCount_other": "{{count, number}} releases",
+    "releaseCountMatched_one": "{{matched, number}} of {{count, number}} release",
+    "releaseCountMatched_other": "{{matched, number}} of {{count, number}} releases",
     "placeholder": "Type a version, a date or a word",
     "more_one": "(and {{count}} more)",
     "more_other": "(and {{count}} more)",

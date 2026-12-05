@@ -5,6 +5,7 @@ Self-hosted, end-to-end encrypted wiki for people and their agents. Pages suppor
 Available as a **browser app**, **desktop app** (Linux, Windows, macOS), **command-line client** for agents, and **browser web clipper**. See it at [skint007.github.io/wikistow](https://skint007.github.io/wikistow/).
 
 - [Security model](#security-model)
+- [Languages](#languages)
 - [Install](#install)
 - [Deploy](#deploy)
 - [Local development](#local-development)
@@ -20,6 +21,10 @@ Clients encrypt page content before sending it to the server. A few things remai
 - **Optional AI assistant:** off by default; when enabled, content a user chooses to send passes through the server to the configured provider.
 
 See the [protocol](wikistow/protocol.md) and [operations guide](docs/operations.md) for full details and limits.
+
+## Languages
+
+The browser app, the desktop app and the web clipper are in English, Spanish, French, German, Portuguese (Brazil), Italian, Chinese (Simplified), Japanese, Korean, Russian and Norwegian Bokmål. In the app, pick one in **Settings → Appearance → Language**, or leave it on **System** to follow your device. The web clipper follows the browser's language. Every language but English is machine-translated: if you read one well, [help improve it](docs/translating.md).
 
 ## Install
 
@@ -155,6 +160,7 @@ node apps/desktop/scripts/asar.ts
 | [Operations](docs/operations.md) | Image tags, first admin, HTTP/2, mail, AI provider, backup & restore |
 | [Releasing](docs/releasing.md) | Versioning, betas, changelog rules, CI publishing, repo settings |
 | [Testing](docs/testing.md) | Where a test goes, flaky tests, quarantine, burn-in |
+| [Translating](docs/translating.md) | Improving a translation, the glossary, adding app text and languages |
 | [Protocol](wikistow/protocol.md) | Encryption design, security boundaries, and protocol details |
 | [Product specification](wikistow.md) | Full product behavior and design notes |
 | [Plugin SDK](packages/plugin-sdk/README.md) | Building WikiStow plugins |

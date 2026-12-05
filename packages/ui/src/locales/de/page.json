@@ -628,9 +628,12 @@
     "add": "Eigenschaft hinzufügen",
     "exists": "Es gibt bereits eine Eigenschaft {{key}}.",
     "new": {
-      "noun": "in diesem Ordner verwendete Schlüssel",
       "placeholder": "Name",
-      "label": "Name der neuen Eigenschaft"
+      "label": "Name der neuen Eigenschaft",
+      "keys_one": "{{count, number}} in diesem Ordner verwendeter Schlüssel",
+      "keys_other": "{{count, number}} in diesem Ordner verwendete Schlüssel",
+      "keysMatched_one": "{{matched, number}} von {{count, number}} in diesem Ordner verwendeten Schlüssel",
+      "keysMatched_other": "{{matched, number}} von {{count, number}} in diesem Ordner verwendeten Schlüsseln"
     },
     "textLabel": "Eigenschaften als Text",
     "ends": "Eine Zeile nur mit --- oder ... beendet die Eigenschaften. Was danach kommt, gehört zur Seite.",

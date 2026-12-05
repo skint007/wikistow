@@ -4,6 +4,7 @@ import {
   type InstalledPlugin,
   type LibraryApproval,
   type LibraryCopies,
+  type LibraryProblem,
 } from '@wikistow/contracts';
 import { checkPlugin, fileType } from '@wikistow/plugin-sdk/files';
 import { PluginId, type Manifest } from '@wikistow/plugin-sdk/manifest';
@@ -22,13 +23,14 @@ const Approved = z
 /** A GET of `path` on the server, with the app's session. */
 export type Upstream = (path: string) => Promise<Response>;
 
-/** A problem said beside the plugin in Settings, in place of the error behind it. */
-class NotInstalled extends Error {}
-
-const NOT_LISTED =
-  'It isn’t on this computer, and the version you approved is no longer in the library.';
-const MISMATCH =
-  'Its files on the server don’t match the version you approved, so it wasn’t installed.';
+/** A problem the pages say beside the plugin in Settings, in place of the error behind it. */
+class NotInstalled extends Error {
+  readonly problem: LibraryProblem;
+  constructor(problem: LibraryProblem) {
+    super(problem);
+    this.problem = problem;
+  }
+}
 
 /**
  * The library plugins the account approved, as copies on this computer
@@ -51,7 +53,7 @@ export function libraryPlugins(data: string, upstream: Upstream) {
     const response = await upstream(path);
     if (response.ok) return response;
     await response.body?.cancel();
-    throw new NotInstalled('It couldn’t be downloaded from the server.');
+    throw new NotInstalled('not-downloaded');
   };
 
   /** Download version `hash` of `id`, check it, and move it into place. */
@@ -59,20 +61,20 @@ export function libraryPlugins(data: string, upstream: Upstream) {
     const version = (await listing())
       .find((plugin) => plugin.id === id)
       ?.versions.find((each) => each.hash === hash);
-    if (!version) throw new NotInstalled(NOT_LISTED);
+    if (!version) throw new NotInstalled('not-listed');
     // No version the library keeps is larger, so a larger one isn't it.
-    if (version.files.length > pluginRoutes.MAX_VERSION_FILES) throw new NotInstalled(MISMATCH);
+    if (version.files.length > pluginRoutes.MAX_VERSION_FILES) throw new NotInstalled('mismatch');
     const files = new Map<string, Uint8Array>();
     let bytes = 0;
     for (const path of version.files) {
       const response = await get(pluginRoutes.fileUrl(id, hash, path));
       const contents = new Uint8Array(await response.arrayBuffer());
       bytes += contents.length;
-      if (bytes > pluginRoutes.MAX_VERSION_BYTES) throw new NotInstalled(MISMATCH);
+      if (bytes > pluginRoutes.MAX_VERSION_BYTES) throw new NotInstalled('mismatch');
       files.set(path, contents);
     }
     const read = await checkPlugin(files).catch(() => null);
-    if (read?.hash !== hash || read.manifest.id !== id) throw new NotInstalled(MISMATCH);
+    if (read?.hash !== hash || read.manifest.id !== id) throw new NotInstalled('mismatch');
     // Written in full, read back and hashed again, then moved into place.
     const temporary = join(staging, randomUUID());
     try {
@@ -80,7 +82,7 @@ export function libraryPlugins(data: string, upstream: Upstream) {
         await mkdir(dirname(join(temporary, path)), { recursive: true });
         await writeFile(join(temporary, path), contents);
       }
-      if ((await readPluginFolder(temporary)).hash !== hash) throw new NotInstalled(MISMATCH);
+      if ((await readPluginFolder(temporary)).hash !== hash) throw new NotInstalled('mismatch');
       const target = join(root, id, hash);
       await rm(target, { recursive: true, force: true });
       await mkdir(join(root, id), { recursive: true });
@@ -136,16 +138,19 @@ export function libraryPlugins(data: string, upstream: Upstream) {
         async (response) => pluginRoutes.listPlugins.response.parse(await response.json()).plugins,
       ));
     const plugins: InstalledPlugin[] = [];
-    const problems: Record<string, string> = {};
+    const problems: Record<string, LibraryProblem> = {};
     for (const { id, hash, enabled } of approved) {
       try {
         const manifest = await copy(id, hash, listing);
         plugins.push(libraryInstall(manifest, hash, enabled));
       } catch (error) {
+        // Files that don't make the plugin approved don't match it.
         problems[id] =
-          error instanceof NotInstalled || error instanceof PluginFolderError
-            ? error.message
-            : 'It couldn’t be downloaded from the server.';
+          error instanceof NotInstalled
+            ? error.problem
+            : error instanceof PluginFolderError
+              ? 'mismatch'
+              : 'not-downloaded';
       }
     }
     held = plugins;

@@ -738,8 +738,6 @@
       "anOwner": "einem Eigentümer",
       "add": "Hinzufügen",
       "nowhere": "Es gibt noch nichts zum Auswählen. Erstelle einen Bereich oder bitte jemanden, einen Ordner mit dir zu teilen.",
-      "spacesWhat": "die Bereiche, in denen du auswählen kannst",
-      "foldersWhat": "die Ordner in diesem Bereich",
       "space": "Bereich",
       "chooseSpace": "Bereich wählen",
       "spaceGone": "Der gewählte Bereich ist nicht mehr verfügbar. Wähle erneut.",
@@ -761,7 +759,9 @@
       "accessNote": "Leser: liest veröffentlichte Seiten. Bearbeiter: liest und ändert auch Entwürfe. Bearbeiter + veröffentlichen: kann auch veröffentlichen.",
       "accessNoteShared": "Leser: liest veröffentlichte Seiten. Bearbeiter: liest und ändert auch Entwürfe. Bearbeiter + veröffentlichen: kann auch veröffentlichen. Die Eigentümer des Ordners sehen diesen Agenten unter „Teilen“.",
       "maxReader": "Du bist hier Leser, daher kann dein Agent nicht mehr bekommen.",
-      "maxEditor": "Du bist hier Bearbeiter ohne Veröffentlichen, daher kann dein Agent nicht mehr bekommen."
+      "maxEditor": "Du bist hier Bearbeiter ohne Veröffentlichen, daher kann dein Agent nicht mehr bekommen.",
+      "spacesFailed": "Die Bereiche, in denen du auswählen kannst, konnten nicht geladen werden.",
+      "foldersFailed": "Die Ordner in diesem Bereich konnten nicht geladen werden."
     },
     "add": {
       "everything": "Alles, was dort mit dir geteilt ist",
@@ -870,7 +870,10 @@
     "intro": "Was jede Version von WikiStow geändert hat, die neueste zuerst. Dies ist Version {{version}}.",
     "releases": "Versionen",
     "find": "Eine Version oder Änderung finden",
-    "noun": "Versionen",
+    "releaseCount_one": "{{count, number}} Version",
+    "releaseCount_other": "{{count, number}} Versionen",
+    "releaseCountMatched_one": "{{matched, number}} von {{count, number}} Version",
+    "releaseCountMatched_other": "{{matched, number}} von {{count, number}} Versionen",
     "placeholder": "Tippe eine Version, ein Datum oder ein Wort",
     "more_one": "(und {{count}} weitere)",
     "more_other": "(und {{count}} weitere)",

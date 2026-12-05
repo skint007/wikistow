@@ -4,15 +4,31 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Features
+
+- WikiStow is available in ten more languages: Spanish, French, German, Portuguese (Brazil), Italian, Chinese (Simplified), Japanese, Korean, Russian and Norwegian Bokmål. Pick one in Settings → Appearance → Language, or leave it on System to follow your device. They are translated by machine: if you read one well, Help improve it beside the picker says how.
+
 ### Changes
 
 #### App
 
 - Settings → Appearance has a Language setting, kept with your account. System follows your device. Dates and sort order follow it. The app is ready to be translated: its text moves into catalogs area by area, and the new languages appear once they're complete. (#928)
+- The app's frame, command palette, search, sign-in, Administration and error messages are translated. The palette still finds commands by their English names. (#934)
+- The sign-in, setup, vault, Administration, Trash, sharing, agents and page screens are translated. (#933)
+- Settings, the AI assistant, agents, clipping and What's new are translated. (#936)
+- Reading a page is translated: properties, query tables, history, the table of contents, the page's cover pickers, and the move, copy, publish, public link, unpublish, delete and detach dialogs. (#938)
+- The page editors, live editing, merging and Find on page are translated. (#939)
+- Sharing, keys and the vault, folders and comments are translated. (#935)
+- Plugins and the plugin workshop are translated: Settings' Installed, Catalog, This server and Build and test, the approval and plugin dialogs, and the workshop. (#937)
+- The ten languages are listed in Settings → Appearance → Language, and System picks one from your device's languages. The agent setup guide's steps, the History button, the counts under What's new's and the property name's search, the reset-password form's checks, and the messages for a lost connection and a library plugin that couldn't be installed are translated too. (#940)
 
 #### Desktop
 
 - The desktop app's own menus follow the language the app shows. (#928)
+- The web clipper shows its text in the browser's language, in any of the app's eleven. (#931)
+- The desktop app's own refusals that the web clipper shows, such as “You signed out of WikiStow.”, follow the language the app shows. (#932, #940)
 
 #### Server
 

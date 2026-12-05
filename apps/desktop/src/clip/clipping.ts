@@ -25,6 +25,7 @@ import {
 } from './manifests.ts';
 import type { Message, Reply } from '@wikistow/contracts/clip-protocol';
 import { PROTOCOLS } from './protocol.ts';
+import type { Words } from '../words.ts';
 
 /** How long an `open` keeps telling the extension of each change, at most. */
 const OPEN_WATCH_MS = 10 * 60_000;
@@ -50,6 +51,8 @@ export type ClippingOptions = {
   show: () => void;
   /** The user agent images are fetched with. */
   userAgent: string;
+  /** The clip refusals' text, in the language the pages show (`clipDesk`). */
+  words?: () => Words['clip'];
   registry?: Registry;
   /** How the image fetcher looks names up; the system's by default. */
   resolve?: Resolve;
@@ -114,6 +117,7 @@ export function desktopClipping(options: ClippingOptions) {
   const desk = clipDesk({
     session: options.session,
     show: options.show,
+    ...(options.words && { words: options.words }),
     fetcher: imageFetcher({
       userAgent: options.userAgent,
       ...(options.resolve && { resolve: options.resolve }),

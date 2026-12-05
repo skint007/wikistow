@@ -54,7 +54,7 @@
       "contacts-rollback": "Puede que el servidor esté fallando o bajo ataque, así que no se compartió nada. Envió una copia de tus contactos más antigua que la que esta app ya vio. Inténtalo más tarde y, si sigue pasando, avisa a quien administre tu servidor.",
       "contacts-fork": "Puede que el servidor esté fallando o bajo ataque, así que no se compartió nada. Envió una copia de tus contactos que no sigue a la que esta app vio. No compartas nada desde este dispositivo hasta que quien administre tu servidor lo haya revisado.",
       "bad-key": "Alguien implicado tiene una clave que esta app no puede usar, así que no se compartió nada con esa persona.",
-      "fingerprint-mismatch": "Las huellas digitales no coinciden, así que no cambió nada.",
+      "fingerprint-mismatch": "Las huellas no coinciden, así que no cambió nada.",
       "malformed": "Algo implicado no tiene un formato que esta app acepte, como una cuenta sin un nombre utilizable, así que no cambió nada."
     },
     "generic": "Algo salió mal, así que no cambió nada. Inténtalo de nuevo.",
@@ -96,7 +96,7 @@
     "sealing": "Sellando claves: {{records}} de {{total}}",
     "title": "¿Añadir de nuevo a <name/> como propietario?",
     "about": "<name/> reemplazó sus claves. Hasta que un propietario vuelva a añadirla, nadie en <space/> abre lo que comparta allí con sus nuevas claves, y esta app no comparte nada nuevo allí.",
-    "check": "Comprueba con esa persona, por teléfono o en persona, que la huella digital de su nueva clave es:",
+    "check": "Comprueba con esa persona, por teléfono o en persona, que la huella de su nueva clave es:",
     "warning": "Si no reemplazó sus claves, no la añadas: puede que otra persona tenga su clave antigua. En su lugar, puedes quitarla como propietario. Así cada carpeta compartida recibe claves nuevas sin ella, salvo que ya haya dado claves a una carpeta con su nueva clave, que esta app no puede abrir: en ese caso solo funciona volver a añadirla.",
     "removeInstead": "Quitarla en su lugar",
     "add": "Añadir de nuevo"
@@ -136,7 +136,7 @@
     "changedTitle": "La clave de <name/> cambió",
     "declinedAbout": "Ya rechazaste esta clave antes, así que no se comparte nada con ella.",
     "changedAbout": "El servidor ahora da una clave distinta de la que esta app vio antes.",
-    "why": "Eso pasa cuando alguien vuelve a configurar su bóveda, o cuando otra persona intenta leer lo que compartes. Pregunta a <name/> por teléfono o en persona si la nueva huella digital de abajo es suya.",
+    "why": "Eso pasa cuando alguien vuelve a configurar su bóveda, o cuando otra persona intenta leer lo que compartes. Pregunta a <name/> por teléfono o en persona si la nueva huella de abajo es suya.",
     "keyYouHad": "Clave que tenías",
     "newKey": "Clave nueva",
     "untilConfirm": "Hasta que confirmes, no se comparte nada con esta clave.",
@@ -351,7 +351,7 @@
   },
   "follow": {
     "title": "<name/> reemplazó sus claves",
-    "about": "Su nueva clave está firmada con la clave que tenías de esa persona, así que esta app pasó a usarla. Nadie la ha comparado todavía: si puedes, comprueba la nueva huella digital con <name/> por teléfono o en persona.",
+    "about": "Su nueva clave está firmada con la clave que tenías de esa persona, así que esta app pasó a usarla. Nadie la ha comparado todavía: si puedes, comprueba la nueva huella con <name/> por teléfono o en persona.",
     "notThem": "¿No es esa persona?",
     "ok": "Aceptar",
     "declineTitle": "¿Rechazar la nueva clave de <name/>?",
@@ -372,9 +372,9 @@
     "openPeople": "Abrir las personas del espacio",
     "done": "Listo",
     "review": "Revisar",
-    "toCheck_one": "{{count}} huella digital nueva por comprobar",
-    "toCheck_other": "{{count}} huellas digitales nuevas por comprobar",
-    "toCheck_many": "{{count}} huellas digitales nuevas por comprobar",
+    "toCheck_one": "{{count}} huella nueva por comprobar",
+    "toCheck_other": "{{count}} huellas nuevas por comprobar",
+    "toCheck_many": "{{count}} huellas nuevas por comprobar",
     "peopleLabel": "Personas que reemplazaron sus claves",
     "details": "Detalles"
   },

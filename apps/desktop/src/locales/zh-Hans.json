@@ -20,5 +20,16 @@
     "copy": "复制",
     "paste": "粘贴",
     "selectAll": "全选"
+  },
+  "clip": {
+    "signedOut": "你已退出登录 WikiStow。",
+    "notImage": "该截图不是 PNG 或 JPEG 图片。",
+    "signInFirst": "请先登录 WikiStow。",
+    "savingAnother": "WikiStow 仍在保存另一个剪藏。",
+    "tooManyClips": "剪藏太多了。请等一分钟后重试。",
+    "unlockToChoose": "解锁 WikiStow 后才能选择文件夹。",
+    "tooManySearches": "搜索次数太多。请等一分钟后重试。",
+    "noAnswer": "WikiStow 没有响应。",
+    "notClippedHere": "只能显示 WikiStow 打开后剪藏的页面。"
   }
 }

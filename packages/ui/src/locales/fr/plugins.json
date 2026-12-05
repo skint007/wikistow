@@ -364,7 +364,10 @@
     "locked": "Déverrouillez d’abord votre coffre.",
     "gone": "La version installée n’est plus dans la bibliothèque.",
     "badPath": "{{name}} ne peut pas être envoyé : les noms de fichiers et de dossiers d’un plugin de bibliothèque n’utilisent que des lettres, des chiffres, _, . et -.",
-    "noManifest": "Ce dossier n’a pas de {{manifest}} lisible. Choisissez le dossier d’un plugin compilé (son dist)."
+    "noManifest": "Ce dossier n’a pas de {{manifest}} lisible. Choisissez le dossier d’un plugin compilé (son dist).",
+    "notHere": "Il n’est pas sur cet ordinateur, et la version que vous avez approuvée n’est plus dans la bibliothèque.",
+    "mismatch": "Ses fichiers sur le serveur ne correspondent pas à la version que vous avez approuvée, il n’a donc pas été installé.",
+    "notDownloaded": "Il n’a pas pu être téléchargé depuis le serveur."
   },
   "trashNotice": {
     "later_one": "Une page suivra dès que vous serez de nouveau en ligne.",

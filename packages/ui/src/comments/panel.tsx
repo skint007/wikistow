@@ -34,7 +34,7 @@ import { historyQuery, treeQuery } from '../data/queries';
 import { errorMessage, stopMessage } from '../errors';
 import { useOwnerStanding } from '../sharing/owner-standing';
 import { peopleQuery } from '../sharing/people';
-import { NEEDS_CONNECTION, useNeedsConnection } from '../shell/availability';
+import { needsConnection, useNeedsConnection } from '../shell/availability';
 import { isApple } from '../shell/search-model';
 import { PLAIN, useClient } from '../vault/store';
 import { formatLocale, useT } from '../i18n';
@@ -237,7 +237,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
       </header>
       <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-3">
         {needs.offline ? (
-          <p className="p-1 text-sm text-muted-foreground">{NEEDS_CONNECTION}</p>
+          <p className="p-1 text-sm text-muted-foreground">{needsConnection()}</p>
         ) : gone ? (
           <p className="p-1 text-sm text-muted-foreground">
             {/* A server from before comments, or a page unpublished or deleted meanwhile (decision 11). */}

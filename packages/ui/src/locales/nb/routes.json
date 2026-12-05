@@ -15,7 +15,11 @@
     "passwordShort": "Bruk minst 12 tegn",
     "passwordsDiffer": "Passordene er ikke like",
     "backToSignIn": "Tilbake til pålogging",
-    "signIn": "Logg på"
+    "signIn": "Logg på",
+    "nameEmpty": "Skriv inn navnet ditt",
+    "nameLong": "Bruk høyst 100 tegn",
+    "nameUnsafe": "Et navn kan ikke inneholde kontrolltegn eller tegn for tekstretning",
+    "passwordLong": "Bruk høyst 256 tegn"
   },
   "register": {
     "title": "Opprett en konto",

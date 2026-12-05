@@ -145,7 +145,8 @@
       "draft-limit": "Hai già 10 bozze di plugin. Eliminane una, poi riprova.",
       "vault-exists": "Questo account ha configurato la sua cassaforte altrove nel frattempo. Ricarica, poi sbloccala.",
       "stale-vault-version": "La tua cassaforte è cambiata altrove nel frattempo, quindi non è cambiato nulla. Riprova.",
-      "unreadable-response": "Il server ha inviato una risposta che questa app non sa leggere. Riprova tra un momento."
+      "unreadable-response": "Il server ha inviato una risposta che questa app non sa leggere. Riprova tra un momento.",
+      "network": "Questa app non è riuscita a raggiungere il server. Controlla la connessione e riprova."
     },
     "stopped": {
       "unaccepted-owner": "Questa app non ha accettato tutti i proprietari di questo spazio, quindi non ha sigillato nulla. Se qualcuno ti ha reso proprietario, conferma prima chi ti ha aggiunto; altrimenti controlla i proprietari dello spazio.",
