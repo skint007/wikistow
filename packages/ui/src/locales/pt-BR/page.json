@@ -496,7 +496,7 @@
     "publishedIn_one": "Ela está publicada em outro espaço",
     "publishedIn_other": "Ela está publicada em {{count, number}} outros espaços",
     "blocked": "<place/>, num lugar onde você não pode publicar",
-    "copiesNote": "Despublicar aqui não as altera. Para que uma deixe de ser atualizada a partir desta página, encerre-a em “Publicada em …” perto do topo da página.",
+    "copiesNote": "Despublicar aqui não as altera. Para que uma deixe de ser atualizada a partir desta página, encerre-a em “Publicada em … outros espaços” perto do topo da página.",
     "keep": {
       "copy": "Você e os outros editores mantêm todas as versões. Os leitores podem vê-la de novo quando a origem dela for publicada nela de novo (enquanto ela ainda for a cópia daquela página aqui), ou quando alguém a desvincular e publicar. Aí os leitores veem só o que for publicado a partir de então.",
       "page": "Você e os outros editores mantêm o rascunho e todas as versões. Se você publicá-la de novo, os leitores veem só o que você publicar a partir de então."

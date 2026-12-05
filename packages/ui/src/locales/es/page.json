@@ -109,8 +109,8 @@
       "moved": "Esta app no pudo saber si el movimiento terminó, así que puede que ya esté ahí y ya no esté aquí. Revisa el destino antes de moverlo de nuevo."
     },
     "publishedElsewhere": {
-      "copied": "Algunas páginas de su interior se publicaron aquí desde otras páginas, así que no se copió nada. Alguien que pueda publicar cada una la desvincula primero, con Desvincular para editar…",
-      "moved": "Algunas páginas de su interior se publicaron aquí desde otras páginas, así que no se movió nada. Alguien que pueda publicar cada una la desvincula primero, con Desvincular para editar…"
+      "copied": "Algunas páginas de su interior se publicaron aquí desde otras páginas, así que no se copió nada. Alguien que pueda publicar cada una la separa primero, con Separar para editar…",
+      "moved": "Algunas páginas de su interior se publicaron aquí desde otras páginas, así que no se movió nada. Alguien que pueda publicar cada una la separa primero, con Separar para editar…"
     },
     "nothingToCopy": {
       "copied": "Algunas páginas de su interior no tienen ni borrador ni versión publicada, así que no se copió nada. Alguien que pueda publicar cada una publica o restaura primero una versión.",
@@ -149,9 +149,9 @@
       "not-found": "Esta página ya no está, o ya no puedes verla."
     },
     "detach": {
-      "stale-head": "Esta página se desvinculó o cambió mientras tanto, así que no cambió nada. Vuelve a mirarla.",
+      "stale-head": "Esta página se separó o cambió mientras tanto, así que no cambió nada. Vuelve a mirarla.",
       "permission-version": "Quién tiene acceso a esta página cambió desde que la abriste, así que no cambió nada. Vuelve a mirarla.",
-      "forbidden": "Solo alguien que pueda publicar aquí puede desvincular esta página.",
+      "forbidden": "Solo alguien que pueda publicar aquí puede separar esta página.",
       "not-found": "Esta página ya no se publica desde otra página."
     },
     "uploadBusy": "El servidor está ocupado con otras subidas, así que esta no se envió. Espera un momento y vuelve a intentarlo.",
@@ -257,7 +257,7 @@
       "copy": "Detenido. No se copió nada.",
       "move": "Detenido. No se movió nada."
     },
-    "toDetach": "Páginas que hay que desvincular primero",
+    "toDetach": "Páginas que hay que separar primero",
     "nothingToCopy": "Páginas sin nada que copiar",
     "stop": "Detener",
     "back": "Atrás",
@@ -496,9 +496,9 @@
     "publishedIn_one": "Está publicada en otro espacio",
     "publishedIn_other": "Está publicada en {{count, number}} espacios más",
     "blocked": "<place/>, en un lugar donde no puedes publicar",
-    "copiesNote": "Despublicarla aquí no las cambia. Para que una deje de actualizarse desde esta página, termínala desde «Publicada en …» cerca de la parte superior de la página.",
+    "copiesNote": "Despublicarla aquí no las cambia. Para que una deje de actualizarse desde esta página, termínala desde «Publicada en … espacios más» cerca de la parte superior de la página.",
     "keep": {
-      "copy": "Los editores, tú incluido, conservan todas las versiones. Los lectores pueden volver a verla cuando su origen se publique de nuevo en ella (mientras siga siendo aquí la copia de esa página), o cuando alguien la desvincule y la publique. Entonces los lectores solo ven lo que se publique a partir de ese momento.",
+      "copy": "Los editores, tú incluido, conservan todas las versiones. Los lectores pueden volver a verla cuando su origen se publique de nuevo en ella (mientras siga siendo aquí la copia de esa página), o cuando alguien la separe y la publique. Entonces los lectores solo ven lo que se publique a partir de ese momento.",
       "page": "Los editores, tú incluido, conservan el borrador y todas las versiones. Si vuelves a publicarla, los lectores solo ven lo que publiques a partir de ese momento."
     },
     "cancel": "Cancelar",
@@ -517,11 +517,11 @@
     "button": "Mover a la papelera"
   },
   "detach": {
-    "title": "¿Desvincular «<name/>» de su origen?",
+    "title": "¿Separar «<name/>» de su origen?",
     "description": "Se convierte aquí en una página propia, que los editores, tú incluido, pueden cambiar.",
     "note": "Su borrador empieza desde su última versión publicada. Ya nadie puede publicar en ella desde la página de la que vino; volver a publicar esa página aquí crea una página nueva. Los lectores siguen viendo lo que está publicado ahora, todavía con la indicación de dónde vino, hasta que alguien publique el borrador.",
     "cancel": "Cancelar",
-    "button": "Desvincular"
+    "button": "Separar"
   },
   "history": {
     "change": {
@@ -677,7 +677,7 @@
     "unpublishedHint": "Los lectores no pueden ver esta página. Publícala para volver a mostrársela.",
     "notYet": "Aún no publicada",
     "notYetHint": "Los lectores no pueden ver esta página hasta que se publique.",
-    "unpublishedCopyHint": "Los lectores no pueden ver esta copia. Vuelve a verse cuando su origen se publica de nuevo en ella, mientras siga siendo la copia de esa página, o cuando se desvincula y se publica.",
+    "unpublishedCopyHint": "Los lectores no pueden ver esta copia. Vuelve a verse cuando su origen se publica de nuevo en ella, mientras siga siendo la copia de esa página, o cuando se separa y se publica.",
     "draftChanges": "El borrador tiene cambios"
   },
   "diagram": {

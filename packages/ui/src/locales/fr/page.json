@@ -496,7 +496,7 @@
     "publishedIn_one": "Elle est publiée dans un autre espace",
     "publishedIn_other": "Elle est publiée dans {{count, number}} autres espaces",
     "blocked": "<place/>, à un endroit où vous ne pouvez pas publier",
-    "copiesNote": "La dépublier ici ne les change pas. Pour qu’une copie ne soit plus mise à jour depuis cette page, mettez-y fin depuis « Publiée dans … » en haut de la page.",
+    "copiesNote": "La dépublier ici ne les change pas. Pour qu’une copie ne soit plus mise à jour depuis cette page, mettez-y fin depuis « Publiée dans … autres espaces » en haut de la page.",
     "keep": {
       "copy": "Vous et les autres éditeurs gardez toutes les versions. Les lecteurs pourront la revoir lorsque sa source y sera publiée à nouveau (tant qu’elle reste ici la copie de cette page), ou lorsque quelqu’un la détachera et la publiera. Les lecteurs ne verront alors que ce qui sera publié à partir de ce moment.",
       "page": "Vous et les autres éditeurs gardez le brouillon et toutes les versions. Si vous la publiez à nouveau, les lecteurs ne verront que ce que vous publierez à partir de ce moment."

@@ -486,7 +486,7 @@
     "publishedIn_one": "Den er publisert i et annet område",
     "publishedIn_other": "Den er publisert i {{count, number}} andre områder",
     "blocked": "<place/>, et sted der du ikke kan publisere",
-    "copiesNote": "Å avpublisere her endrer dem ikke. For å hindre at én av dem oppdateres fra denne siden, avslutt den fra «Publisert i …» øverst på siden.",
+    "copiesNote": "Å avpublisere her endrer dem ikke. For å hindre at én av dem oppdateres fra denne siden, avslutt den fra «Publisert i … andre områder» øverst på siden.",
     "keep": {
       "copy": "Du og de andre redaktørene beholder alle versjoner. Leserne kan se den igjen når kilden publiseres til den igjen (mens den fortsatt er kopien av den siden her), eller når noen kobler den fra og publiserer den. Leserne ser da bare det som publiseres fra da av.",
       "page": "Du og de andre redaktørene beholder utkastet og alle versjoner. Hvis du publiserer den igjen, ser leserne bare det du publiserer fra da av."

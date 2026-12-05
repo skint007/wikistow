@@ -161,7 +161,7 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | reader (of a page) | lector | lecteur | Leser | leitor | lettore | 读者 | 閲覧者 | 독자 | читатель | leser |
 | unpublish | despublicar | dépublier | Veröffentlichung aufheben | despublicar | annullare la pubblicazione | 取消发布 | 公開を取り消す | 게시 취소 | снять с публикации | avpublisere |
 | public link | enlace público | lien public | öffentlicher Link | link público | link pubblico | 公开链接 | 公開リンク | 공개 링크 | публичная ссылка | offentlig lenke |
-| detach (a published copy) | desvincular | détacher | lösen | desvincular | scollegare | 解除关联 | 切り離す | 분리 | отсоединить | koble fra |
+| detach (a published copy) | separar | détacher | lösen | desvincular | scollegare | 分离 | 切り離す | 분리 | отвязать | koble fra |
 | property | propiedad | propriété | Eigenschaft | propriedade | proprietà | 属性 | プロパティ | 속성 | свойство | egenskap |
 | attachment | adjunto | pièce jointe | Anhang | anexo | allegato | 附件 | 添付ファイル | 첨부 파일 | вложение | vedlegg |
 
