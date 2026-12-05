@@ -342,7 +342,9 @@ export function PendingOwnerWork() {
             )}
             {unchecked > 0 && (
               <p className="text-muted-foreground">
-                {t('pending.unchecked', { count: unchecked })}
+                {unchecked === 1
+                  ? t('pending.uncheckedOne')
+                  : t('pending.unchecked', { count: unchecked })}
               </p>
             )}
           </div>

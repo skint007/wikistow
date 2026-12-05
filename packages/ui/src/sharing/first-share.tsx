@@ -239,7 +239,9 @@ function ConfirmShare({
         )}
         {unreadable > 0 && (
           <p role="alert" className="text-sm text-destructive">
-            {t('firstShare.unreadable', { count: unreadable })}
+            {unreadable === 1
+              ? t('firstShare.unreadableOne')
+              : t('firstShare.unreadable', { count: unreadable })}
           </p>
         )}
         <p className="text-xs text-muted-foreground">

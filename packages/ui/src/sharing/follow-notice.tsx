@@ -325,7 +325,13 @@ function DeclinedWarnings({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t('follow.declinedTitle', { name })}</DialogTitle>
+        <DialogTitle>
+          <Trans
+            t={t}
+            i18nKey="follow.declinedTitle"
+            components={{ name: <Named text={name} /> }}
+          />
+        </DialogTitle>
         <DialogDescription>
           {spaces.length > 0 ? t('follow.declinedAboutSpaces') : t('follow.declinedAbout')}
         </DialogDescription>
@@ -357,13 +363,19 @@ function DeclinedWarnings({
                 ) : (
                   t('follow.firstSeen')
                 )}{' '}
-                {space.stillOwner === false
-                  ? t('follow.noLongerOwner', { name })
-                  : space.owner === true
-                    ? t('follow.youCanRemove', { name })
-                    : space.owner === false
-                      ? t('follow.askOwners', { name })
-                      : t('follow.ifOwner', { name })}
+                <Trans
+                  t={t}
+                  i18nKey={
+                    space.stillOwner === false
+                      ? 'follow.noLongerOwner'
+                      : space.owner === true
+                        ? 'follow.youCanRemove'
+                        : space.owner === false
+                          ? 'follow.askOwners'
+                          : 'follow.ifOwner'
+                  }
+                  components={{ name: <Named text={name} /> }}
+                />
               </p>
               {space.owner !== false && space.stillOwner !== false && (
                 <Link

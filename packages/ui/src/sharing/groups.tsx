@@ -13,7 +13,7 @@ import { ACCESS_LABELS, accessOf } from './model';
 import { nameOf, shareNameById } from './names';
 import { describePerson, peopleQuery } from './people';
 import { NewMark } from './new-mark';
-import { sharingT } from './text';
+import { Nodes, sharingT } from './text';
 import { ErrorLine, useAction } from '@/components/use-action';
 
 type SpaceGroups = groupOperations.SpaceGroups;
@@ -115,11 +115,13 @@ export function ChangeReview({
                                   ? 'groups.review.stillWaits'
                                   : 'groups.review.access'
                           }
-                          values={{
-                            access: ACCESS_LABELS[accessOf(now.access)],
-                            sources: sourcesText(after, now.sources),
+                          values={{ access: ACCESS_LABELS[accessOf(now.access)] }}
+                          components={{
+                            warn: <span className="text-destructive" />,
+                            // Group names, drawn as a component: as a value, Trans
+                            // would read any {{…}} in a name as a placeholder.
+                            sources: <Nodes nodes={sourcesText(after, now.sources)} />,
                           }}
-                          components={{ warn: <span className="text-destructive" /> }}
                         />
                       </span>
                     ) : (

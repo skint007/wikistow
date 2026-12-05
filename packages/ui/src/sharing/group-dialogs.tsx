@@ -39,7 +39,7 @@ import { PersonFinder } from './person-finder';
 import { RotationConfirm } from './rotation-confirm';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { sharingMessage } from './messages';
-import { Named, sharingT } from './text';
+import { Named, Nodes, sharingT } from './text';
 
 /** What the owner is doing to a group, in its dialog. */
 export type GroupAction =
@@ -508,8 +508,10 @@ function AddAgent({
           <Trans
             t={t}
             i18nKey="groupDialog.agentConfirmFailed"
-            values={{ message: agentMessage(error) }}
-            components={{ agent: <Named text={label} /> }}
+            components={{
+              agent: <Named text={label} />,
+              message: <Nodes nodes={agentMessage(error)} />,
+            }}
           />,
         );
         return;

@@ -3,7 +3,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
+import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -74,11 +74,12 @@ export function StopSharing({
     (caught: unknown) =>
       endingMessage(caught, (nodeId) => {
         const page = tree?.pages.find((p) => p.id === nodeId);
-        if (page) return t('stop.errors.unreadablePage', { title: pageTitle(page.title) });
+        if (page)
+          return t('stop.errors.unreadablePage', { title: plainText(pageTitle(page.title)) });
         const folder = tree?.folders.find((f) => f.id === nodeId);
         return folder
           ? t('stop.errors.unreadableFolder', {
-              name: nameOf(folder.metadata) ?? t('stop.unnamedFolder'),
+              name: plainText(nameOf(folder.metadata) ?? t('stop.unnamedFolder')),
             })
           : null;
       }),
@@ -190,9 +191,12 @@ export function StopSharing({
               <Trans
                 t={t}
                 {...(agents === 0
-                  ? { i18nKey: 'stop.lose', count: losing.length }
+                  ? { i18nKey: losing.length === 1 ? 'stop.loseOne' : 'stop.loseMany' }
                   : agents === 1
-                    ? { i18nKey: 'stop.loseWithAgent', count: losing.length }
+                    ? {
+                        i18nKey:
+                          losing.length === 1 ? 'stop.loseWithAgentOne' : 'stop.loseWithAgentMany',
+                      }
                     : losing.length === 1
                       ? { i18nKey: 'stop.loseOneWithAgents', count: agents }
                       : { i18nKey: 'stop.loseManyWithAgents', count: agents })}
@@ -209,8 +213,9 @@ export function StopSharing({
             <p>
               <Trans
                 t={t}
-                i18nKey="stop.linksEnd"
-                count={ending.length}
+                // The list is the subject, so its verb agrees with one or several,
+                // whatever plural form the count would take.
+                i18nKey={ending.length === 1 ? 'stop.linksEndOne' : 'stop.linksEndMany'}
                 components={{
                   pages: (
                     <Nodes
