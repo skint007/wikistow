@@ -3,7 +3,6 @@ import {
   hasOwnOrder,
   positionsFor,
   orderOperations,
-  shownTitle,
   type ClientContext,
   type FolderId,
   type PageId,
@@ -37,7 +36,9 @@ export const treeLabels = {
     folder.metadata?.opened.kind === 'current'
       ? folder.metadata.opened.metadata.name
       : shellText('sidebar.unreadableFolder'),
-  page: (page: Tree['pages'][number]) => shownTitle(page.title),
+  // As the sidebar names an untitled page, in the language shown.
+  page: (page: Tree['pages'][number]) =>
+    page.title?.trim() ? page.title : shellText('sidebar.untitled'),
 };
 
 /** The folders and pages in `parentId`, or at the top, in the order the sidebar lists them. */

@@ -9,7 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, ChevronRight, CloudUpload, FolderPlus, Plus } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { submitData } from '@/components/form/submit';
 import { IconImage } from '@/components/icon-image';
 import { SymbolIcon } from '@/components/symbol-icon';
@@ -337,6 +337,8 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
     [tree, expanded, filter, language],
   );
   // Each folder's children in order, sorted once for each tree, for every row's menu.
+  // A drop place worked out in another language's order is pointed at again.
+  useEffect(() => setDragging((current) => current && { ...current, over: null }), [language]);
   // Again in another language too: names an unreadable folder by it, which can move it.
   const orderIn = useMemo(
     () => (tree && language ? orderOfTree(tree) : () => []),
