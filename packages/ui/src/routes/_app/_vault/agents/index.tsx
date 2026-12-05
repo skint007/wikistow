@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { BookOpen, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { AddAgentDialog } from '../../../../agents/add-agent-dialog';
 import { AgentCard, type ListedAgent } from '../../../../agents/agent-card';
@@ -12,6 +13,7 @@ import { sharesItHeld } from '../../../../agents/model';
 import { RevokeDialog } from '../../../../agents/revoke-dialog';
 import { aiStatusQuery } from '../../../../ai/session';
 import { agentGroupsQuery, agentsQuery } from '../../../../data/queries';
+import { useT } from '../../../../i18n';
 import { RotateKeysDialog } from '../../../../sharing/rotate-keys-dialog';
 import { useClient } from '../../../../vault/store';
 import { ErrorLine } from '@/components/use-action';
@@ -27,6 +29,7 @@ type ShareRef = { spaceId: SpaceId; shareId: ShareId };
  * and revoking it all happen here; only a person manages their agents.
  */
 function Agents() {
+  const { t } = useT('routes');
   const ctx = useClient();
   const { data: agents, error } = useQuery(agentsQuery(ctx));
   const { data: ai } = useQuery(aiStatusQuery);
@@ -51,50 +54,49 @@ function Agents() {
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="grid gap-3">
           <div className="grid gap-1">
-            <h1 className="text-[32px] leading-tight font-extrabold">Agents</h1>
-            <p className="text-sm text-muted-foreground">
-              Command-line tools, and assistants in the page chat, that read and write here for you,
-              each with its own keys. An agent never does more than you can, and only where you let
-              it.
-            </p>
+            <h1 className="text-[32px] leading-tight font-extrabold">{t('agents.title')}</h1>
+            <p className="text-sm text-muted-foreground">{t('agents.description')}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" asChild>
               <Link to="/agents/guide">
-                <BookOpen strokeWidth={1.75} /> Setup guide
+                <BookOpen strokeWidth={1.75} /> {t('agents.setupGuide')}
               </Link>
             </Button>
             {/* A chat assistant needs the server's AI, so it's offered only then. */}
             {ai?.enabled && (
               <Button variant="secondary" onClick={() => setAdding('app')}>
-                <Plus strokeWidth={1.75} /> Add a chat assistant
+                <Plus strokeWidth={1.75} /> {t('agents.addChat')}
               </Button>
             )}
             <Button onClick={() => setAdding('cli')}>
-              <Plus strokeWidth={1.75} /> Add an agent
+              <Plus strokeWidth={1.75} /> {t('agents.add')}
             </Button>
           </div>
         </header>
         <ErrorLine error={error && agentMessage(error)} />
         {!agents && !error && (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading your agents…
+            {t('agents.loading')}
           </p>
         )}
         {sorted?.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No agents yet. An agent is a program, like an AI assistant, that reads and writes the
-            pages you share with it.{' '}
-            <Link
-              to="/agents/guide"
-              className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-current"
-            >
-              Read the setup guide
-            </Link>{' '}
-            to add your first one.
+            <Trans
+              t={t}
+              i18nKey="agents.empty"
+              components={{
+                1: (
+                  <Link
+                    to="/agents/guide"
+                    className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-current"
+                  />
+                ),
+              }}
+            />
           </p>
         )}
-        <ul aria-label="Your agents" className="grid gap-3">
+        <ul aria-label={t('agents.list')} className="grid gap-3">
           {sorted?.map((agent) => (
             <AgentCard
               key={agent.agentId}

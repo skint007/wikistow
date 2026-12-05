@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Crown, Share, UserPlus, UsersRound } from 'lucide-react';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -28,6 +29,7 @@ import {
   spaceKeysQuery,
   treeQuery,
 } from '../../../../../data/queries';
+import { useT } from '../../../../../i18n';
 import { groupName, peopleIn } from '../../../../../sharing/groups';
 import { MoreMenu, PersonRow } from '../../../../../sharing/access-panel';
 import { useKeyReview } from '../../../../../sharing/key-change';
@@ -57,6 +59,7 @@ export const Route = createFileRoute('/_app/_vault/s/$spaceId/members')({ compon
  * transfer, remove an owner) with anything still to finish.
  */
 function Members() {
+  const { t } = useT('routes');
   const { spaceId } = Route.useParams();
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
@@ -110,10 +113,19 @@ function Members() {
     <section className="h-full min-h-0 overflow-y-auto rounded-card bg-card shadow-card">
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="grid gap-1">
-          <h1 className="text-[32px] leading-tight font-extrabold">Members and owners</h1>
+          <h1 className="text-[32px] leading-tight font-extrabold">{t('members.title')}</h1>
           <p className="text-sm text-muted-foreground">
-            <Name>{nameOf(tree?.space?.metadata) ?? 'This space'}</Name>: who owns it, and who each
-            shared folder is shared with.
+            <Trans
+              t={t}
+              i18nKey="members.about"
+              components={{
+                name: (
+                  <>
+                    <Name>{nameOf(tree?.space?.metadata) ?? t('members.thisSpace')}</Name>
+                  </>
+                ),
+              }}
+            />
           </p>
           {owner && (
             <p className="text-sm">
@@ -122,26 +134,21 @@ function Members() {
                 params={{ spaceId }}
                 className="inline-flex items-center gap-1.5 font-bold text-primary-ink hover:underline"
               >
-                <UsersRound className="size-4" strokeWidth={1.75} /> Groups
+                <UsersRound className="size-4" strokeWidth={1.75} /> {t('members.groups')}
               </Link>
-              <span className="text-muted-foreground">: people you share folders with as one.</span>
+              <span className="text-muted-foreground">{t('members.groupsNote')}</span>
             </p>
           )}
         </header>
         {tree && standing === null && (
-          <p className="text-sm text-muted-foreground">
-            Only the space’s owners see who has access.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('members.ownersOnly')}</p>
         )}
         {standing === 'unconfirmed' && (
           <div className="grid gap-2 rounded-control bg-muted p-3 text-sm">
-            <p>
-              You’re an owner of this space, but you haven’t confirmed who added you yet. Until you
-              do, you can’t share it or manage who has access.
-            </p>
+            <p>{t('members.unconfirmed')}</p>
             <div>
               <Button size="sm" onClick={() => askAgain(ctx, spaceId)}>
-                Confirm who added you
+                {t('members.confirm')}
               </Button>
             </div>
           </div>
@@ -158,13 +165,13 @@ function Members() {
           <section aria-labelledby="owners-heading" className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="owners-heading" className="flex-1 text-xl font-extrabold">
-                Owners
+                {t('members.owners')}
               </h2>
               <Button size="sm" variant="secondary" onClick={() => setAction({ kind: 'add' })}>
-                <UserPlus strokeWidth={1.75} /> Add co-owner
+                <UserPlus strokeWidth={1.75} /> {t('members.addCoOwner')}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => setAction({ kind: 'transfer' })}>
-                <Crown strokeWidth={1.75} /> Transfer
+                <Crown strokeWidth={1.75} /> {t('members.transfer')}
               </Button>
             </div>
             <ul className="grid gap-1">
@@ -176,7 +183,7 @@ function Members() {
                       variant="outline"
                       onClick={() => setAction({ kind: 'remove', ownerId: id, retry: false })}
                     >
-                      {id === self ? 'Leave' : 'Remove'}
+                      {id === self ? t('members.leave') : t('members.remove')}
                     </Button>
                   )}
                 </PersonRow>
@@ -188,20 +195,17 @@ function Members() {
           <section aria-labelledby="shares-heading" className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="shares-heading" className="flex-1 text-xl font-extrabold">
-                Shared folders
+                {t('members.sharedFolders')}
               </h2>
               {/* Not a space whose own name failed its checks: nothing can be shared under it. */}
               {shares.data.length === 0 && tree?.space?.metadata !== null && (
                 <Button size="sm" variant="secondary" onClick={() => setSharing({ rootId: null })}>
-                  <Share strokeWidth={1.75} /> Share space
+                  <Share strokeWidth={1.75} /> {t('members.shareSpace')}
                 </Button>
               )}
             </div>
             {shares.data.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                Nothing is shared yet: only the owners can open this space. Share the space or a
-                folder from its menu.
-              </p>
+              <p className="text-sm text-muted-foreground">{t('members.nothingShared')}</p>
             )}
             <ul className="grid gap-3">
               {shares.data.map((share) => (
@@ -210,7 +214,10 @@ function Members() {
                     <span className="flex-1 truncate font-extrabold">
                       <Name>{shareName(tree, share.rootId)}</Name>
                       {share.rootId === null && (
-                        <span className="font-normal text-muted-foreground"> (whole space)</span>
+                        <span className="font-normal text-muted-foreground">
+                          {' '}
+                          {t('members.wholeSpace')}
+                        </span>
                       )}
                     </span>
                     <Button
@@ -218,10 +225,12 @@ function Members() {
                       variant="outline"
                       onClick={() => setSharing({ rootId: share.rootId })}
                     >
-                      Manage
+                      {t('members.manage')}
                     </Button>
                     <MoreMenu
-                      label={`More for ${plainText(shareName(tree, share.rootId))}`}
+                      label={t('members.moreFor', {
+                        name: plainText(shareName(tree, share.rootId)),
+                      })}
                       disabled={false}
                     >
                       <DropdownMenuItem
@@ -230,7 +239,9 @@ function Members() {
                           setStopping({ shareId: share.shareId, rootId: share.rootId })
                         }
                       >
-                        {share.rootId === null ? 'Stop sharing space' : 'Stop sharing'}
+                        {share.rootId === null
+                          ? t('members.stopSharingSpace')
+                          : t('members.stopSharing')}
                       </DropdownMenuItem>
                     </MoreMenu>
                   </div>
@@ -242,7 +253,7 @@ function Members() {
                             <li key={group.groupId} className="flex justify-between gap-2">
                               <span className="truncate">
                                 <Name>{groupName(group)}</Name>{' '}
-                                <span className="text-muted-foreground">(group)</span>
+                                <span className="text-muted-foreground">{t('members.group')}</span>
                               </span>
                               <span className="text-muted-foreground">
                                 {ACCESS_LABELS[accessOf(held)]}
@@ -256,7 +267,10 @@ function Members() {
                         <span className="truncate">
                           <Name>{person(identityId).name}</Name>
                           {waiting && (
-                            <span className="text-muted-foreground"> (waiting for keys)</span>
+                            <span className="text-muted-foreground">
+                              {' '}
+                              {t('members.waitingForKeys')}
+                            </span>
                           )}
                         </span>
                         <span className="text-muted-foreground">{ACCESS_LABELS[access]}</span>
@@ -266,7 +280,7 @@ function Members() {
                       share.agents.length === 0 &&
                       !groups.data?.groups.some((g) =>
                         g.shares.some((s) => s.shareId === share.shareId),
-                      ) && <li className="text-muted-foreground">Only the owners.</li>}
+                      ) && <li className="text-muted-foreground">{t('members.onlyOwners')}</li>}
                     {share.agents.map((agent) => (
                       <li key={agent.agentId} className="flex justify-between gap-2">
                         <span className="truncate">
@@ -280,11 +294,20 @@ function Members() {
                           />{' '}
                           {/* As the Share dialog says it. */}
                           <span className="text-muted-foreground">
-                            via{' '}
                             {person(agent.personId).self ? (
-                              'you'
+                              t('members.viaYou')
                             ) : (
-                              <Name>{person(agent.personId).name}</Name>
+                              <Trans
+                                t={t}
+                                i18nKey="members.via"
+                                components={{
+                                  name: (
+                                    <>
+                                      <Name>{person(agent.personId).name}</Name>
+                                    </>
+                                  ),
+                                }}
+                              />
                             )}
                           </span>
                         </span>
@@ -297,16 +320,14 @@ function Members() {
                   {share.formerAgents.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 rounded-control bg-muted p-2 text-sm">
                       <span className="flex-1">
-                        {share.formerAgents.length === 1
-                          ? 'An agent that no longer has access still holds this folder’s keys.'
-                          : `${share.formerAgents.length} agents that no longer have access still hold this folder’s keys.`}
+                        {t('members.formerAgents', { count: share.formerAgents.length })}
                       </span>
                       <Button
                         size="xs"
                         variant="outline"
                         onClick={() => setRotating(share.shareId)}
                       >
-                        Rotate keys
+                        {t('members.rotateKeys')}
                       </Button>
                     </div>
                   )}
@@ -318,13 +339,13 @@ function Members() {
         {owner && memberIds.length > 0 && (
           <section aria-labelledby="people-heading" className="grid gap-2">
             <h2 id="people-heading" className="text-xl font-extrabold">
-              People
+              {t('members.people')}
             </h2>
             <ul className="grid gap-1">
               {[...new Set(memberIds)].map((id) => (
                 <PersonRow key={id} person={person(id)}>
                   <Button size="sm" variant="outline" onClick={() => setRemoving(id)}>
-                    Remove from every folder
+                    {t('members.removeEverywhere')}
                   </Button>
                 </PersonRow>
               ))}
@@ -376,6 +397,7 @@ function RemoveEverywhereDialog({
   ownerIds: ReadonlySet<string>;
   onClose: () => void;
 }) {
+  const { t } = useT('routes');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -390,16 +412,24 @@ function RemoveEverywhereDialog({
           <div className="grid gap-4" hidden={panel !== null}>
             <DialogHeader>
               <DialogTitle>
-                Remove <Name>{name}</Name> from every folder
+                <Trans
+                  t={t}
+                  i18nKey="members.removeTitle"
+                  components={{
+                    name: (
+                      <>
+                        <Name>{name}</Name>
+                      </>
+                    ),
+                  }}
+                />
               </DialogTitle>
-              <DialogDescription>
-                Every folder they’re in gets new keys without them.
-              </DialogDescription>
+              <DialogDescription>{t('members.removeDescription')}</DialogDescription>
             </DialogHeader>
             {identityId && (
               <RotationConfirm
-                title="Who keeps access"
-                confirmLabel="Remove everywhere"
+                title={t('members.whoKeeps')}
+                confirmLabel={t('members.removeConfirm')}
                 none={<NotInAnyShare name={name} />}
                 // Someone only in groups, holding no keys, still leaves them.
                 confirmNone

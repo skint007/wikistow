@@ -8,14 +8,16 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { authClient } from '../auth/client';
 import { errorMessage, unwrap } from '../errors';
+import { useT } from '../i18n';
 
 export const Route = createFileRoute('/forgot-password')({ component: ForgotPassword });
 
 function ForgotPassword() {
+  const { t } = useT('routes');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
-    resolver: zodResolver(z.object({ email: z.string().trim().email('Enter your email address') })),
+    resolver: zodResolver(z.object({ email: z.string().trim().email(t('form.emailInvalid')) })),
     defaultValues: { email: '' },
   });
   const { errors, isSubmitting } = form.formState;
@@ -31,19 +33,14 @@ function ForgotPassword() {
   });
 
   return (
-    <AuthCard
-      title="Reset your password"
-      description="Your vault passphrase is separate and stays the same."
-    >
+    <AuthCard title={t('forgotPassword.title')} description={t('forgotPassword.description')}>
       {sent ? (
-        <FormMessage tone="notice">
-          If that address has an account, a reset link is on its way. It expires in 30 minutes.
-        </FormMessage>
+        <FormMessage tone="notice">{t('forgotPassword.sent')}</FormMessage>
       ) : (
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <Field
             id="email"
-            label="Email"
+            label={t('form.email')}
             type="email"
             autoComplete="email"
             error={errors.email?.message}
@@ -51,10 +48,10 @@ function ForgotPassword() {
           />
           {error && <FormMessage>{error}</FormMessage>}
           <Button type="submit" disabled={isSubmitting}>
-            Send reset link
+            {t('forgotPassword.send')}
           </Button>
           <Link to="/sign-in" className="text-sm quiet-link">
-            Back to sign in
+            {t('form.backToSignIn')}
           </Link>
         </form>
       )}

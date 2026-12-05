@@ -7,6 +7,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { MessageSquare } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useMemo, type ReactNode } from 'react';
 import { Name, plainText } from '@/components/name';
 import { AgentName, agentPersonName } from '../../../agents/agent-name';
@@ -15,6 +16,7 @@ import { shownAuthor } from '../../../comments/model';
 import { newCommentsQuery } from '../../../comments/queries';
 import { spacesQuery, treeQuery } from '../../../data/queries';
 import { errorMessage } from '../../../errors';
+import { useT } from '../../../i18n';
 import { peopleQuery } from '../../../sharing/people';
 import { NEEDS_CONNECTION, useNeedsConnection } from '../../../shell/availability';
 import { pageTitle } from '../../../shell/sidebar';
@@ -30,12 +32,12 @@ const spaceName = (metadata: { opened: OpenedMetadata } | null | undefined) =>
   metadata?.opened.kind === 'current' ? metadata.opened.metadata.name : null;
 
 /** A comment's first line, as its row shows it. */
-function firstLine(comment: Row['latest']): string {
+function firstLine(comment: Row['latest'], t: TFunction<'routes'>): string {
   const { state } = comment;
   if (state.kind === 'opened') return state.payload.text.trim().split('\n')[0] ?? '';
-  if (state.kind === 'newer-format') return 'Update the app to read this comment.';
-  if (state.kind === 'unreadable') return 'This comment can’t be opened.';
-  return 'Comment deleted';
+  if (state.kind === 'newer-format') return t('comments.newerFormat');
+  if (state.kind === 'unreadable') return t('comments.unreadable');
+  return t('comments.deleted');
 }
 
 /**
@@ -45,6 +47,7 @@ function firstLine(comment: Row['latest']): string {
  * the thread's audience; opening it marks the page's comments seen.
  */
 function NewComments() {
+  const { t } = useT('routes');
   const ctx = useClient();
   const needs = useNeedsConnection();
   const { data: rows, error } = useQuery({ ...newCommentsQuery(ctx), enabled: !needs.offline });
@@ -68,7 +71,7 @@ function NewComments() {
     enabled: authors.length > 0,
   });
   const nameOf = (id: IdentityId | null) => {
-    if (id === null) return 'Someone';
+    if (id === null) return t('comments.someone');
     const agent = agents?.get(id);
     if (agent) {
       const person = agent.personId && people?.get(agent.personId);
@@ -89,16 +92,13 @@ function NewComments() {
     <section className="h-full min-h-0 overflow-y-auto rounded-card bg-card shadow-card">
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="grid gap-1">
-          <h1 className="text-[32px] leading-tight font-extrabold">New comments</h1>
-          <p className="text-sm text-muted-foreground">
-            Comments you haven’t seen on threads you started or replied to, and new threads on pages
-            you can edit.
-          </p>
+          <h1 className="text-[32px] leading-tight font-extrabold">{t('comments.title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('comments.description')}</p>
         </header>
         {needs.offline && <p className="text-sm text-muted-foreground">{NEEDS_CONNECTION}</p>}
         <ErrorLine error={error && errorMessage(error)} />
         {rows?.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nothing new. You’re up to date.</p>
+          <p className="text-sm text-muted-foreground">{t('comments.empty')}</p>
         )}
         {[...bySpace].map(([spaceId, inSpace]) => (
           <SpaceRows
@@ -125,10 +125,11 @@ function SpaceRows({
   ownName: string | null;
   nameOf: (id: IdentityId | null) => ReactNode;
 }) {
+  const { t } = useT('routes');
   const ctx = useClient();
   // A space shared only in part has no name this person can open: its tree's, if any.
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
-  const name = spaceName(tree?.space?.metadata) ?? ownName ?? 'Shared with you';
+  const name = spaceName(tree?.space?.metadata) ?? ownName ?? t('comments.sharedWithYou');
   return (
     <section aria-label={plainText(name)} className="grid gap-2">
       <h2 className="truncate text-lg font-extrabold">
@@ -153,15 +154,17 @@ function SpaceRows({
                     <Name>{pageTitle(row.title)}</Name>
                   </span>
                   {row.count > 1 && (
-                    <span className="shrink-0 text-xs text-subtle-foreground">{row.count} new</span>
+                    <span className="shrink-0 text-xs text-subtle-foreground">
+                      {t('comments.new', { count: row.count })}
+                    </span>
                   )}
                 </span>
                 <span className="truncate text-xs text-subtle-foreground">
                   {nameOf(shownAuthor(row.latest))} · {ago(row.latest.createdAt, new Date())}
-                  {row.audience === 'draft' && ' · Editors'}
+                  {row.audience === 'draft' && ` · ${t('comments.editors')}`}
                 </span>
                 <span className="truncate text-sm text-muted-foreground">
-                  {firstLine(row.latest)}
+                  {firstLine(row.latest, t)}
                 </span>
               </span>
             </Link>

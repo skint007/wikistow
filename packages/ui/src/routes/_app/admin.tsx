@@ -1,5 +1,6 @@
 import { createFileRoute, Link, Outlet, redirect } from '@tanstack/react-router';
 import { meQuery } from '../../api';
+import { useT } from '../../i18n';
 
 export const Route = createFileRoute('/_app/admin')({
   beforeLoad: async ({ context }) => {
@@ -10,20 +11,21 @@ export const Route = createFileRoute('/_app/admin')({
 });
 
 function Admin() {
+  const { t } = useT('routes');
   const tab =
     'rounded-row px-3 py-1.5 text-sm font-bold text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none';
   const active = { className: 'bg-primary-soft text-primary-ink' };
   return (
     <div className="mx-auto grid h-full max-w-4xl content-start gap-3.5 overflow-y-auto">
-      <nav aria-label="Administration" className="flex gap-1">
+      <nav aria-label={t('admin.nav')} className="flex gap-1">
         <Link to="/admin" className={tab} activeProps={active} activeOptions={{ exact: true }}>
-          Accounts
+          {t('admin.accountsTab')}
         </Link>
         <Link to="/admin/invitations" className={tab} activeProps={active}>
-          Invitations
+          {t('admin.invitationsTab')}
         </Link>
         <Link to="/admin/settings" className={tab} activeProps={active}>
-          Settings
+          {t('admin.settingsTab')}
         </Link>
       </nav>
       <Outlet />

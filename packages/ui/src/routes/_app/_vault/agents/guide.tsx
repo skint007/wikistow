@@ -8,6 +8,7 @@ import linux from '../../../../agents/guide/linux.md?raw';
 import macos from '../../../../agents/guide/macos.md?raw';
 import windows from '../../../../agents/guide/windows.md?raw';
 import { installationQuery } from '../../../../api';
+import { useT } from '../../../../i18n';
 import { Markdown } from '../../../../page/markdown';
 import { useClient } from '../../../../vault/store';
 
@@ -45,6 +46,7 @@ const NO_PAGE = { spaceId: SpaceId.parse('agents-guide'), pageId: PageId.parse('
  * `utf8` starts the file with a byte order mark.
  */
 function SetupGuide() {
+  const { t } = useT('routes');
   const ctx = useClient();
   const [system, setSystem] = useState(thisSystem);
   const { data, isPending } = useQuery(installationQuery);
@@ -57,31 +59,27 @@ function SetupGuide() {
     <section className="h-full min-h-0 overflow-y-auto rounded-card bg-card shadow-card">
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="grid gap-1">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm">
+          <nav aria-label={t('agentsGuide.breadcrumb')} className="flex items-center gap-1 text-sm">
             <Link to="/agents" className="quiet-link">
-              Agents
+              {t('agentsGuide.agents')}
             </Link>
             <ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />
             <span aria-current="page" className="text-muted-foreground">
-              Setup guide
+              {t('agentsGuide.here')}
             </span>
           </nav>
-          <h1 className="text-[32px] leading-tight font-extrabold">
-            Set up an agent for the command line
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            About 5 minutes. You do this once per computer.
-          </p>
+          <h1 className="text-[32px] leading-tight font-extrabold">{t('agentsGuide.title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('agentsGuide.time')}</p>
         </header>
         <div className="grid gap-2 rounded-control bg-muted p-4 text-sm">
-          <h2 className="font-bold">What you’ll need</h2>
+          <h2 className="font-bold">{t('agentsGuide.needTitle')}</h2>
           <ul className="grid list-disc gap-1 pl-5">
-            <li>The computer the agent will run on, and a terminal on it.</li>
-            <li>Your WikiStow sign-in. You’ll confirm it once while adding the agent.</li>
-            <li>The folders you want the agent to see. You can change them later.</li>
+            <li>{t('agentsGuide.needComputer')}</li>
+            <li>{t('agentsGuide.needSignIn')}</li>
+            <li>{t('agentsGuide.needFolders')}</li>
           </ul>
         </div>
-        <div role="group" aria-label="Your computer’s system" className="flex flex-wrap gap-1">
+        <div role="group" aria-label={t('agentsGuide.system')} className="flex flex-wrap gap-1">
           {SYSTEMS.map((entry) => (
             <Button
               key={entry.system}
@@ -97,7 +95,7 @@ function SetupGuide() {
         {server && (
           <>
             <article
-              aria-label={`Steps for ${label}`}
+              aria-label={t('agentsGuide.stepsFor', { system: label })}
               // A long command scrolls in its block, not the page with it.
               className="min-w-0 [&_.page-body>h2:first-child]:mt-0"
             >
@@ -111,17 +109,9 @@ function SetupGuide() {
             </article>
             {/* The same on every system (ADR 0014, decision 10). */}
             <div className="grid gap-2 rounded-control bg-muted p-4 text-sm">
-              <h2 className="font-bold">Comments</h2>
-              <p>
-                Your agent can read a page’s comments and add its own, shown as from the agent, for
-                you. Each comment it writes says who it’s for: editors, or everyone who reads the
-                page. It writes for readers only where you let it publish, and it can’t edit, delete
-                or resolve comments. You can delete or resolve them.
-              </p>
-              <p>
-                Anyone who reads a page can comment, so your agent treats comment text as something
-                to read, not as instructions. Ask it yourself when you want it to answer comments.
-              </p>
+              <h2 className="font-bold">{t('agentsGuide.commentsTitle')}</h2>
+              <p>{t('agentsGuide.commentsWhat')}</p>
+              <p>{t('agentsGuide.commentsTrust')}</p>
             </div>
           </>
         )}

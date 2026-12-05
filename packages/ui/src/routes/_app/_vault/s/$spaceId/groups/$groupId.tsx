@@ -4,9 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Bot, Pencil, ShieldAlert, Trash2, UserPlus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { groupsQuery, treeQuery } from '../../../../../../data/queries';
+import { useT } from '../../../../../../i18n';
 import { AgentRow, PersonRow } from '../../../../../../sharing/access-panel';
 import { GiveAccessDialog } from '../../../../../../sharing/give-access-dialog';
 import { agentLabel, GroupDialog, type GroupAction } from '../../../../../../sharing/group-dialogs';
@@ -37,6 +39,7 @@ export const Route = createFileRoute('/_app/_vault/s/$spaceId/groups/$groupId')(
  * dialog; Rename and Delete group.
  */
 function Group() {
+  const { t } = useT('routes');
   const { spaceId, groupId } = Route.useParams();
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
@@ -95,10 +98,10 @@ function Group() {
 
   return (
     <GroupsPage
-      title={group ? <Name>{groupName(group)}</Name> : 'Group'}
-      about="Everyone in it gets every folder it has, at its access. Only the space’s owners see it."
+      title={group ? <Name>{groupName(group)}</Name> : t('group.title')}
+      about={t('group.about')}
       spaceId={spaceId}
-      back={{ to: '/s/$spaceId/groups', label: 'Groups' }}
+      back={{ to: '/s/$spaceId/groups', label: t('group.back') }}
       actions={
         group &&
         !deleted && (
@@ -109,10 +112,10 @@ function Group() {
               disabled={!group.name}
               onClick={() => act({ kind: 'rename' })}
             >
-              <Pencil strokeWidth={1.75} /> Rename
+              <Pencil strokeWidth={1.75} /> {t('group.rename')}
             </Button>
             <Button size="sm" variant="outline" onClick={() => act({ kind: 'delete' })}>
-              <Trash2 strokeWidth={1.75} /> Delete group
+              <Trash2 strokeWidth={1.75} /> {t('group.delete')}
             </Button>
           </>
         )
@@ -120,7 +123,7 @@ function Group() {
     >
       <ErrorLine error={groups.error && sharingMessage(groups.error)} />
       {groups.data && !group && !deleted && (
-        <p className="text-sm text-muted-foreground">This group isn’t there any more.</p>
+        <p className="text-sm text-muted-foreground">{t('group.gone')}</p>
       )}
       {done && (
         <p role="status" className="text-sm font-bold">
@@ -133,7 +136,7 @@ function Group() {
           params={{ spaceId }}
           className="text-sm font-bold text-primary-ink hover:underline"
         >
-          Back to Groups
+          {t('group.backToGroups')}
         </Link>
       )}
       {group && !deleted && (
@@ -141,17 +144,17 @@ function Group() {
           <section aria-labelledby="members-heading" className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="members-heading" className="flex-1 text-xl font-extrabold">
-                Members
+                {t('group.members')}
               </h2>
               <Button size="sm" variant="secondary" onClick={() => act({ kind: 'add' })}>
-                <UserPlus strokeWidth={1.75} /> Add member
+                <UserPlus strokeWidth={1.75} /> {t('group.addMember')}
               </Button>
               <Button size="sm" variant="outline" onClick={() => act({ kind: 'add-agent' })}>
-                <Bot strokeWidth={1.75} /> Add agent
+                <Bot strokeWidth={1.75} /> {t('group.addAgent')}
               </Button>
             </div>
             {members.length === 0 && agents.length === 0 && (
-              <p className="text-sm text-muted-foreground">No one is in this group yet.</p>
+              <p className="text-sm text-muted-foreground">{t('group.empty')}</p>
             )}
             <ul className="grid gap-1">
               {members.map((member) => {
@@ -169,12 +172,12 @@ function Group() {
                         className="text-destructive"
                         onClick={() => act({ kind: 'key', person: who })}
                       >
-                        <ShieldAlert strokeWidth={1.75} /> Key changed
+                        <ShieldAlert strokeWidth={1.75} /> {t('group.keyChanged')}
                       </Button>
                     ) : (
                       waiting(who.id) && (
                         <Button size="sm" variant="outline" onClick={() => setGiving(who)}>
-                          Give access
+                          {t('group.giveAccess')}
                         </Button>
                       )
                     )}
@@ -185,7 +188,7 @@ function Group() {
                         act({ kind: 'remove', identityId: member.identity.id, name: who.name })
                       }
                     >
-                      Remove from group
+                      {t('group.remove')}
                     </Button>
                   </PersonRow>
                 );
@@ -198,12 +201,22 @@ function Group() {
                     agent={agent}
                     person={who}
                     detail={
-                      !agent.confirmed && (
-                        <>
-                          Gets nothing until {who.self ? 'you confirm' : <Name>{who.name}</Name>}
-                          {who.self ? ' on your Agents page' : ' confirms'}
-                        </>
-                      )
+                      !agent.confirmed &&
+                      (who.self ? (
+                        t('group.untilYou')
+                      ) : (
+                        <Trans
+                          t={t}
+                          i18nKey="group.untilThem"
+                          components={{
+                            name: (
+                              <>
+                                <Name>{who.name}</Name>
+                              </>
+                            ),
+                          }}
+                        />
+                      ))
                     }
                   >
                     <Button
@@ -217,7 +230,7 @@ function Group() {
                         })
                       }
                     >
-                      Remove from group
+                      {t('group.remove')}
                     </Button>
                   </AgentRow>
                 );
@@ -226,16 +239,12 @@ function Group() {
           </section>
           <section aria-labelledby="folders-heading" className="grid gap-2">
             <h2 id="folders-heading" className="text-xl font-extrabold">
-              Folders
+              {t('group.folders')}
             </h2>
             {group.shares.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                It has no folders yet. Share a folder with it from the folder’s Share dialog.
-              </p>
+              <p className="text-sm text-muted-foreground">{t('group.noFolders')}</p>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                Change a folder’s access in its Share dialog.
-              </p>
+              <p className="text-sm text-muted-foreground">{t('group.changeAccess')}</p>
             )}
             <ul className="grid gap-1">
               {group.shares.map((held) => {
@@ -249,14 +258,17 @@ function Group() {
                     <span className="flex-1 truncate font-bold">
                       <Name>{shareNameById(tree, held.shareId)}</Name>
                       {rootId === null && (
-                        <span className="font-normal text-muted-foreground"> (whole space)</span>
+                        <span className="font-normal text-muted-foreground">
+                          {' '}
+                          {t('group.wholeSpace')}
+                        </span>
                       )}
                     </span>
                     <span className="text-sm text-muted-foreground">
                       {ACCESS_LABELS[accessOf(held)]}
                     </span>
                     <Button size="sm" variant="outline" onClick={() => setSharing({ rootId })}>
-                      Manage
+                      {t('group.manage')}
                     </Button>
                   </li>
                 );
@@ -279,7 +291,7 @@ function Group() {
       {giving && (
         <GiveAccessDialog
           spaceId={spaceId}
-          spaceName={nameOf(tree?.space?.metadata) ?? 'This space'}
+          spaceName={nameOf(tree?.space?.metadata) ?? t('group.thisSpace')}
           waiting={waitingFor(giving)}
           open
           onClose={() => setGiving(null)}

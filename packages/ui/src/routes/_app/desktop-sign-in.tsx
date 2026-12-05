@@ -2,12 +2,14 @@ import { desktopRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { z } from 'zod';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { useAction } from '@/components/use-action';
 import { api, meQuery } from '../../api';
 import { useReauth } from '../../auth/reauth';
+import { useT } from '../../i18n';
 
 /**
  * Where the desktop app sends the system browser to sign in
@@ -27,6 +29,7 @@ export const Route = createFileRoute('/_app/desktop-sign-in')({
 });
 
 function DesktopSignIn() {
+  const { t } = useT('routes');
   const { challenge, app = 'stable' } = Route.useSearch();
   const appName = app === 'beta' ? 'WikiStow Beta' : 'WikiStow';
   const { data: me } = useQuery(meQuery);
@@ -36,10 +39,8 @@ function DesktopSignIn() {
 
   if (!challenge) {
     return (
-      <AuthCard title="Sign in to the desktop app">
-        <FormMessage>
-          This link is incomplete. Start signing in from the WikiStow desktop app again.
-        </FormMessage>
+      <AuthCard title={t('desktopSignIn.title')}>
+        <FormMessage>{t('desktopSignIn.incomplete')}</FormMessage>
       </AuthCard>
     );
   }
@@ -57,36 +58,35 @@ function DesktopSignIn() {
   if (link) {
     return (
       <AuthCard
-        title="Back to the desktop app"
-        description={`Your browser should have opened ${appName}. You can close this tab.`}
+        title={t('desktopSignIn.backTitle')}
+        description={t('desktopSignIn.backDescription', { app: appName })}
       >
         <div className="grid gap-2 text-sm">
           <a href={link} data-testid="desktop-link" className="text-primary underline">
-            Open {appName}
+            {t('desktopSignIn.open', { app: appName })}
           </a>
-          <p className="text-muted-foreground">
-            Never share this link. It signs whoever started the sign-in into your account.
-          </p>
+          <p className="text-muted-foreground">{t('desktopSignIn.neverShare')}</p>
         </div>
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard
-      title="Sign in to the desktop app?"
-      description="Continue only if you just started signing in from the WikiStow desktop app on this computer."
-    >
+    <AuthCard title={t('desktopSignIn.askTitle')} description={t('desktopSignIn.askDescription')}>
       <div className="grid gap-4">
         {me && (
           <p className="text-sm">
-            This signs the app in as <strong>{me.account.email}</strong>. If someone sent you here,
-            stop: they would get into your account.
+            <Trans
+              t={t}
+              i18nKey="desktopSignIn.signsInAs"
+              values={{ email: me.account.email }}
+              components={{ strong: <strong /> }}
+            />
           </p>
         )}
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="button" disabled={busy} onClick={() => void approve(challenge)}>
-          {busy ? 'Signing in…' : 'Sign in to the desktop app'}
+          {busy ? t('desktopSignIn.signingIn') : t('desktopSignIn.approve')}
         </Button>
       </div>
     </AuthCard>

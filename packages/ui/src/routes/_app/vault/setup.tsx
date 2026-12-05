@@ -15,6 +15,7 @@ import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
+import { i18n, useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
@@ -42,12 +43,13 @@ const fieldText = (form: FormData, name: string) => {
  * keys and Settings' passphrase change; `idPrefix` keeps two in one page apart.
  */
 export function PassphraseFields({ idPrefix = '' }: { idPrefix?: string }) {
+  const { t } = useT('routes');
   return (
     <>
       <Field
         id={`${idPrefix}passphrase`}
         name="passphrase"
-        label="Vault passphrase"
+        label={t('vaultSetup.passphrase')}
         type="password"
         autoComplete="new-password"
         minLength={MIN_PASSPHRASE}
@@ -57,7 +59,7 @@ export function PassphraseFields({ idPrefix = '' }: { idPrefix?: string }) {
       <Field
         id={`${idPrefix}passphrase-repeat`}
         name="passphrase-repeat"
-        label="Repeat passphrase"
+        label={t('vaultSetup.repeat')}
         type="password"
         autoComplete="new-password"
         required
@@ -65,7 +67,7 @@ export function PassphraseFields({ idPrefix = '' }: { idPrefix?: string }) {
       <Field
         id={`${idPrefix}account-password`}
         name="account-password"
-        label="Account password"
+        label={t('vaultSetup.accountPassword')}
         type="password"
         autoComplete="current-password"
         required
@@ -101,6 +103,7 @@ function Setup() {
 }
 
 function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault) => void }) {
+  const { t } = useT('routes');
   const { data: me } = useQuery(meQuery);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,15 +128,12 @@ function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault
     }
   }
   return (
-    <AuthCard
-      title="Set up your vault"
-      description="Your pages are encrypted on this device. Choose a passphrase that is not your account password: the server never sees it, and nobody can reset it for you. Your account password is asked for to make sure the two differ."
-    >
+    <AuthCard title={t('vaultSetup.title')} description={t('vaultSetup.description')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
         <PassphraseFields />
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={busy}>
-          {busy ? 'Creating your keys…' : 'Create vault'}
+          {busy ? t('vaultSetup.creating') : t('vaultSetup.create')}
         </Button>
       </form>
     </AuthCard>
@@ -148,6 +148,7 @@ function pickGroups(count: number): [number, number] {
 }
 
 function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
+  const { t } = useT('routes');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const groups = prepared.recoveryKey.split('-');
@@ -159,7 +160,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
   async function submit(form: FormData) {
     const typed = asked.map((index) => fieldText(form, `group-${index}`).trim().toLowerCase());
     if (typed.some((value, i) => value !== groups[asked[i] ?? -1])) {
-      return setError('Those groups don’t match. Check the key you saved.');
+      return setError(t('vaultSetup.groupsDiffer'));
     }
     setBusy(true);
     setError(null);
@@ -167,7 +168,11 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
       // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
       await keepChangedWrapper(await registerVault(api, prepared));
       const ctx = await startSession(prepared.vault);
-      await spaceOperations.createSpace(ctx, { name: 'Personal', emoji: '🏠' });
+      // Named in the language shown; it is the person's own name from then on.
+      await spaceOperations.createSpace(ctx, {
+        name: i18n.t('space.personal', { ns: 'routes' }),
+        emoji: '🏠',
+      });
       vaultStore.unlock(ctx, prepared.vault);
       // The keys this device last unlocked with (section 4.6).
       await keepAnchor(prepared.vault.identity.public).catch(() => {});
@@ -181,10 +186,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
   }
 
   return (
-    <AuthCard
-      title="Save your recovery key"
-      description="If you forget your passphrase, this key is the only way back in. Write it down or store it in a password manager. It won’t be shown again."
-    >
+    <AuthCard title={t('vaultSetup.saveTitle')} description={t('vaultSetup.saveDescription')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
         <p
           data-testid="recovery-key"
@@ -192,14 +194,14 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         >
           {shown}
         </p>
-        <p className="text-sm">To confirm you saved it, type two of its groups.</p>
+        <p className="text-sm">{t('vaultSetup.confirmHint')}</p>
         <div className="grid grid-cols-2 gap-3">
           {asked.map((index) => (
             <Field
               key={index}
               id={`group-${index}`}
               name={`group-${index}`}
-              label={`Group ${index + 1}`}
+              label={t('vaultSetup.group', { number: index + 1 })}
               spellCheck={false}
               required
             />
@@ -207,7 +209,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         </div>
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={busy}>
-          I saved it
+          {t('vaultSetup.saved')}
         </Button>
       </form>
     </AuthCard>

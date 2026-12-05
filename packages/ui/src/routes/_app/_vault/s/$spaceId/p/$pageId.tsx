@@ -22,6 +22,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router';
 import { Check, Globe, Image, MoreHorizontal, Pencil, Share, Unlink } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { Trans } from 'react-i18next';
 import { z } from 'zod';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -81,6 +82,7 @@ import { keptStore } from '../../../../../../data/kept-store';
 import { useDeviceSwitch } from '../../../../../../shell/device-switch';
 import { PLAIN } from '../../../../../../vault/store';
 import { errorMessage, pageOpenMessage } from '../../../../../../errors';
+import { useT } from '../../../../../../i18n';
 import { decryptedQuery } from '../../../../../../page/attachments';
 import { PageFind } from '../../../../../../page/find/find-bar';
 import { pageText } from '../../../../../../page/find/page-text';
@@ -171,6 +173,7 @@ export const Route = createFileRoute('/_app/_vault/s/$spaceId/p/$pageId')({
 });
 
 function PageView() {
+  const { t } = useT('routes');
   const { spaceId, pageId } = Route.useParams();
   const search = Route.useSearch();
   const ctx = useClient();
@@ -302,7 +305,7 @@ function PageView() {
   if (!model.found)
     return (
       <PageCard>
-        <Missing message="This page has not been published yet." />
+        <Missing message={t('page.notPublished')} />
       </PageCard>
     );
 
@@ -324,7 +327,7 @@ function PageView() {
     return (
       <PageCard>
         <p role="status" className="p-8 text-center text-sm text-muted-foreground">
-          Saving your changes before the draft opens…
+          {t('page.savingFirst')}
         </p>
       </PageCard>
     );
@@ -407,6 +410,7 @@ function PageBody({
   /** The page's changes made while reading, which outlast this view. */
   reading: ReadingQueue;
 }) {
+  const { t } = useT('routes');
   const ctx = useClient();
   const navigate = useNavigate();
   const router = useRouter();
@@ -633,7 +637,7 @@ function PageBody({
         const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', draftHead, {
           fresh: true,
         });
-        if (draft.opened.kind !== 'current') throw new Error('Update the app to publish this page');
+        if (draft.opened.kind !== 'current') throw new Error(t('page.updateToPublish'));
         check(draft.opened.payload);
         return pageOperations.publishPage(ctx, page, {
           read: readWikilinks,
@@ -679,7 +683,7 @@ function PageBody({
     if (availability.offline || (waiting !== 'none' && !live)) {
       await editor.current?.flush();
       const { draftHead } = info.heads;
-      if (!draftHead) throw new Error('There is no draft to publish');
+      if (!draftHead) throw new Error(t('page.noDraft'));
       await pageWriter(ctx).publish({ page, title: payload?.title ?? '', draftHead });
       return;
     }
@@ -999,65 +1003,74 @@ function PageBody({
     void act(() => runCommand(command, page, coverEnv));
   };
   const pluginEntries = usePluginPaletteEntries(pluginShown, setActionError);
+  const changeEmojiTitle = icon
+    ? t('page.changeImage')
+    : symbol
+      ? t('page.changeIcon')
+      : t('page.changeEmoji');
   const pageEntries: (Omit<PaletteEntry, 'satisfies'> | false)[] = [
     model.actions.edit && {
       command: editPage,
-      title: 'Edit page',
+      title: t('page.editPage'),
       run: () => void act(() => runCommand(editPage, page, commandEnv)),
     },
-    model.actions.done && { command: finishEditing, title: 'Done editing', run: () => void done() },
+    model.actions.done && {
+      command: finishEditing,
+      title: t('page.doneEditing'),
+      run: () => void done(),
+    },
     model.actions.publish && {
       command: publishPage,
-      title: 'Publish',
+      title: t('page.publish'),
       waiting: waitsFor(publishKind),
       run: () => void publish(),
     },
-    { command: findOnPage, title: 'Find on page', keys: 'Mod-f', run: () => find.open() },
+    { command: findOnPage, title: t('page.find'), keys: 'Mod-f', run: () => find.open() },
     {
       command: openComments,
-      title: 'Comments',
+      title: t('page.comments'),
       waiting: needs.offline ? NEEDS_CONNECTION : null,
       run: () => commentsStore.open(),
     },
     editingCover && {
       command: changeBanner,
-      title: 'Change banner',
+      title: t('page.changeBanner'),
       run: () => coverFromPalette(changeBanner),
     },
     editingCover && {
       command: changeEmoji,
-      title: icon ? 'Change image' : symbol ? 'Change icon' : 'Change emoji',
+      title: changeEmojiTitle,
       run: () => coverFromPalette(changeEmoji),
     },
     canEdit && {
       command: moveNode,
-      title: 'Move to…',
+      title: t('page.moveTo'),
       waiting: waitsFor('move'),
       run: () => setMoving('move'),
     },
     canEdit && {
       command: copyNode,
-      title: 'Copy to…',
+      title: t('page.copyTo'),
       waiting: waitsFor('copy'),
       run: () => setMoving('copy'),
     },
     canEdit &&
       info.canPublish && {
         command: publishElsewhere,
-        title: 'Publish to another space…',
+        title: t('page.publishElsewhere'),
         waiting: waitsFor('publish-elsewhere'),
         run: () => setPublishing(true),
       },
     !!publishedHead &&
       info.canPublish && {
         command: unpublishPage,
-        title: 'Unpublish…',
+        title: t('page.unpublish'),
         waiting: waitsFor('server'),
         run: () => setUnpublishing(true),
       },
     model.actions.detach && {
       command: detachPage,
-      title: 'Detach to edit…',
+      title: t('page.detach'),
       waiting: needs.offline ? NEEDS_CONNECTION : null,
       run: () => setDetaching(true),
     },
@@ -1084,7 +1097,7 @@ function PageBody({
               {/* On phones: only the folder, and History and Share as icons, to fit one row. */}
               <nav
                 ref={crumbsNav}
-                aria-label="Breadcrumbs"
+                aria-label={t('page.breadcrumbs')}
                 tabIndex={-1}
                 className="min-w-0 flex-1 truncate font-bold outline-none"
               >
@@ -1110,7 +1123,8 @@ function PageBody({
               <PagePlugins shown={pluginShown} onOpenPanel={setPanel} />
               {shareable && (
                 <Button variant="ghost" size="sm" {...needs.click(() => setSharing(true))}>
-                  <Share strokeWidth={1.75} /> <span className="max-[899px]:sr-only">Share</span>
+                  <Share strokeWidth={1.75} />{' '}
+                  <span className="max-[899px]:sr-only">{t('page.share')}</span>
                 </Button>
               )}
               {model.actions.edit && (
@@ -1119,7 +1133,7 @@ function PageBody({
                   // Drafts are saved on this device offline (ADR 0009, decision 7).
                   onClick={() => void act(() => runCommand(editPage, page, commandEnv))}
                 >
-                  <Pencil strokeWidth={1.75} /> Edit
+                  <Pencil strokeWidth={1.75} /> {t('page.edit')}
                 </Button>
               )}
               {editingCover && (
@@ -1138,12 +1152,12 @@ function PageBody({
                     void act(() => runCommand(changeBanner, page, coverEnv));
                   }}
                 >
-                  <Image strokeWidth={1.75} /> Banner
+                  <Image strokeWidth={1.75} /> {t('page.banner')}
                 </Button>
               )}
               {model.actions.done && (
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => void done()}>
-                  Done
+                  {t('page.done')}
                 </Button>
               )}
               {model.actions.publish && (
@@ -1153,19 +1167,19 @@ function PageBody({
                   {...(editingToo && { title: editingToo, 'aria-description': editingToo })}
                   {...here.click(publishKind, () => void publish())}
                 >
-                  <Check strokeWidth={1.75} /> Publish
+                  <Check strokeWidth={1.75} /> {t('page.publish')}
                 </Button>
               )}
               {model.actions.detach && (
                 <Button size="sm" variant="secondary" {...needs.click(() => setDetaching(true))}>
-                  <Unlink strokeWidth={1.75} /> Detach to edit…
+                  <Unlink strokeWidth={1.75} /> {t('page.detach')}
                 </Button>
               )}
               {/* Everyone has it, for Find on page, which phones have no key for. */}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   ref={menuButton}
-                  aria-label="Page actions"
+                  aria-label={t('page.actions')}
                   className="grid size-8 place-items-center rounded-control hover:tint active:tint-strong"
                 >
                   <MoreHorizontal className="size-4" strokeWidth={1.75} />
@@ -1190,7 +1204,7 @@ function PageBody({
                       );
                     }}
                   >
-                    Find on page
+                    {t('page.find')}
                   </DropdownMenuItem>
                   {/* On phones the toolbar has no room for Banner. */}
                   {editingCover && (
@@ -1199,13 +1213,13 @@ function PageBody({
                         className="min-[900px]:hidden"
                         onSelect={() => openFromMenu(changeBanner)}
                       >
-                        Change banner
+                        {t('page.changeBanner')}
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         className="min-[900px]:hidden"
                         onSelect={() => openFromMenu(changeEmoji)}
                       >
-                        {icon ? 'Change image' : symbol ? 'Change icon' : 'Change emoji'}
+                        {changeEmojiTitle}
                       </DropdownMenuItem>
                     </>
                   )}
@@ -1219,17 +1233,17 @@ function PageBody({
                         ),
                       )}
                     >
-                      Rename…
+                      {t('page.rename')}
                     </DropdownMenuItem>
                   )}
                   {canEdit && (
                     <DropdownMenuItem {...here.select('move', () => setMoving('move'))}>
-                      Move to…
+                      {t('page.moveTo')}
                     </DropdownMenuItem>
                   )}
                   {canEdit && (
                     <DropdownMenuItem {...here.select('copy', () => setMoving('copy'))}>
-                      Copy to…
+                      {t('page.copyTo')}
                     </DropdownMenuItem>
                   )}
                   {/* Only someone who can publish a page publishes it elsewhere (section 13). */}
@@ -1237,17 +1251,17 @@ function PageBody({
                     <DropdownMenuItem
                       {...here.select('publish-elsewhere', () => setPublishing(true))}
                     >
-                      Publish to another space…
+                      {t('page.publishElsewhere')}
                     </DropdownMenuItem>
                   )}
                   {publishedHead && info.canPublish && (
                     <DropdownMenuItem {...here.select('server', onShareLink)}>
-                      Share public link…
+                      {t('page.shareLink')}
                     </DropdownMenuItem>
                   )}
                   {publishedHead && info.canPublish && (
                     <DropdownMenuItem {...here.select('server', () => setUnpublishing(true))}>
-                      Unpublish…
+                      {t('page.unpublish')}
                     </DropdownMenuItem>
                   )}
                   {mayDelete(standing, availability.offline) && (
@@ -1255,7 +1269,7 @@ function PageBody({
                       variant="destructive"
                       {...here.select('delete', () => setDeleting(true))}
                     >
-                      Delete page
+                      {t('page.delete')}
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
@@ -1265,7 +1279,7 @@ function PageBody({
           {editingCover && shown && (
             <PopoverContent
               align="end"
-              aria-label="Banner"
+              aria-label={t('page.banner')}
               onInteractOutside={(event) => {
                 // The Banner button toggles the popover itself.
                 if (event.target instanceof Node && bannerButton.current?.contains(event.target))
@@ -1297,7 +1311,7 @@ function PageBody({
               current: iconUrl ?? null,
               onPick: coverEditor.uploadIcon,
               onRemove: coverEditor.removeIcon,
-              working: 'Encrypting…',
+              working: t('page.encrypting'),
               spaceId: page.spaceId,
             }}
             open={picker === 'emoji'}
@@ -1326,7 +1340,7 @@ function PageBody({
         <Pills pills={model.pills} older={model.older} onSwitch={(view) => void go(view)}>
           {ticksOnly && change && publishWaiting && (
             <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground">
-              What you ticked waits to be sent
+              {t('page.tickedWaits')}
               {/* Once it is being sent, its draft may have landed already. */}
               {!change.sending && !publishWaiting.sending && (
                 <button
@@ -1342,14 +1356,14 @@ function PageBody({
                     })
                   }
                 >
-                  Undo
+                  {t('page.undo')}
                 </button>
               )}
             </span>
           )}
           {publishWaiting && !ticksOnly && (
             <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground">
-              Publish waits to be sent
+              {t('page.publishWaits')}
               <button
                 type="button"
                 className="underline underline-offset-2 hover:text-foreground"
@@ -1359,16 +1373,16 @@ function PageBody({
                   })
                 }
               >
-                Cancel
+                {t('page.cancel')}
               </button>
             </span>
           )}
           {listedAt && (
             <span
-              data-hint="When this device last heard from the server about this space"
+              data-hint={t('page.asOfHint')}
               className="rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground"
             >
-              As of {asOf(new Date(listedAt))}
+              {t('page.asOf', { when: asOf(new Date(listedAt)) })}
             </span>
           )}
           {provenance && (
@@ -1376,10 +1390,20 @@ function PageBody({
               <span aria-hidden>↗</span>
               {sourceTitle ? (
                 <span>
-                  Published from “<Name>{sourceTitle}</Name>”
+                  <Trans
+                    t={t}
+                    i18nKey="page.publishedFrom"
+                    components={{
+                      name: (
+                        <>
+                          <Name>{sourceTitle}</Name>
+                        </>
+                      ),
+                    }}
+                  />
                 </span>
               ) : (
-                <span>Published from another page</span>
+                <span>{t('page.publishedFromOther')}</span>
               )}
             </span>
           )}
@@ -1392,9 +1416,7 @@ function PageBody({
               className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground hover:underline active:tint-strong"
             >
               <span aria-hidden>⇉</span>
-              <span>
-                Published in {copies.length} other {copies.length === 1 ? 'space' : 'spaces'} ›
-              </span>
+              <span>{t('page.publishedIn', { count: copies.length })}</span>
             </button>
           )}
           {publisher && copiesUnknown && !needs.offline && (
@@ -1415,9 +1437,7 @@ function PageBody({
                 }
                 className="rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground hover:underline active:tint-strong"
               >
-                {checkingCopies
-                  ? 'Checking where else it’s published…'
-                  : 'Couldn’t check where else it’s published. Try again ›'}
+                {checkingCopies ? t('page.checkingCopies') : t('page.copiesFailed')}
               </button>
             </span>
           )}
@@ -1430,15 +1450,15 @@ function PageBody({
                 className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground hover:underline active:tint-strong"
               >
                 <Globe aria-hidden className="size-3.5" strokeWidth={2} />
-                <span>Public link ›</span>
+                <span>{t('page.publicLinkOpen')}</span>
               </button>
             ) : (
               <span
-                data-hint="Anyone with the link can read this page"
+                data-hint={t('page.publicLinkHint')}
                 className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground"
               >
                 <Globe aria-hidden className="size-3.5" strokeWidth={2} />
-                <span>Public link</span>
+                <span>{t('page.publicLink')}</span>
               </span>
             ))}
           {/* Editors only: the server tells readers of no draft. */}
@@ -1446,14 +1466,28 @@ function PageBody({
             <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground">
               <span aria-hidden>🤖</span>
               <span>
-                <span className="sr-only">Draft edited by </span>
-                <AgentName
-                  ctx={ctx}
-                  agentId={info.agentEdit.agentId}
-                  serverName={info.agentEdit.agentName}
-                  person={agentPersonName(ctx, info.agentEdit.personId, info.agentEdit.personName)}
-                  brief
-                  told
+                <Trans
+                  t={t}
+                  i18nKey="page.draftEditedBy"
+                  components={{
+                    hidden: <span className="sr-only" />,
+                    agent: (
+                      <>
+                        <AgentName
+                          ctx={ctx}
+                          agentId={info.agentEdit.agentId}
+                          serverName={info.agentEdit.agentName}
+                          person={agentPersonName(
+                            ctx,
+                            info.agentEdit.personId,
+                            info.agentEdit.personName,
+                          )}
+                          brief
+                          told
+                        />
+                      </>
+                    ),
+                  }}
                 />{' '}
                 · {ago(info.agentEdit.at, new Date())}
               </span>
@@ -1463,26 +1497,35 @@ function PageBody({
         <ReadingNotices state={queued} />
         {movedTo !== null && (
           <p role="note" className="text-sm text-muted-foreground">
-            This page moved to {movedTo ? <Name>{movedTo}</Name> : 'another space'}.
+            {movedTo ? (
+              <Trans
+                t={t}
+                i18nKey="page.movedTo"
+                components={{
+                  name: (
+                    <>
+                      <Name>{movedTo}</Name>
+                    </>
+                  ),
+                }}
+              />
+            ) : (
+              t('page.movedToOther')
+            )}
           </p>
         )}
         {model.view === 'published' && change && (
           <p role="note" className="text-sm text-muted-foreground">
-            Changed on this device, not saved yet.
+            {t('page.changedHere')}
           </p>
         )}
         {canEdit && provenance && info.heads.draftHead === null && !model.actions.detach && (
-          <p className="text-sm text-muted-foreground">
-            This page is a copy of another page, published to it from there. Someone who can publish
-            here can detach it, so it can be edited here.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('page.copyNote')}</p>
         )}
         {/* A page made offline has no version to fail to open, though one read
               of the queue from before it was made may have tried. */}
         {error && !change?.newPage && <Missing message={errorMessage(error)} />}
-        {opened?.kind === 'newer-format' && (
-          <Missing message="This version was written by a newer version of WikiStow. Update to open it." />
-        )}
+        {opened?.kind === 'newer-format' && <Missing message={t('page.newerFormat')} />}
         {model.view === 'draft' && draftFrom && (
           <DraftEditor
             ref={editor}
@@ -1700,6 +1743,7 @@ function Pills({
   /** Pills that tell, or open more about the page, after the ones that switch the view. */
   children?: React.ReactNode;
 }) {
+  const { t } = useT('routes');
   const style = (pill: Pill) =>
     pill.kind === 'published'
       ? 'bg-status-published text-status-published-foreground'
@@ -1707,7 +1751,7 @@ function Pills({
   return (
     <div className="flex flex-wrap gap-2 text-[12.5px] font-bold">
       {pills.map((pill) => {
-        const label = pill.kind === 'published' && older ? 'Older version' : pill.label;
+        const label = pill.kind === 'published' && older ? t('page.olderVersion') : pill.label;
         if (pill.kind === 'not-published' || ('current' in pill && pill.current && !older)) {
           return (
             <span
@@ -1736,7 +1780,7 @@ function Pills({
             )}
           >
             {pill.kind === 'published' ? '✓' : '✎'}{' '}
-            {pill.kind === 'published' && older ? 'Latest version' : pill.label} ›
+            {pill.kind === 'published' && older ? t('page.latestVersion') : pill.label} ›
           </button>
         );
       })}
@@ -1772,11 +1816,12 @@ function listedTitle(
 }
 
 function Missing({ message }: { message: string }) {
+  const { t } = useT('routes');
   return (
     <div className="grid gap-2 p-8 text-center">
       <p className="text-sm text-muted-foreground">{message}</p>
       <Link to="/" className="text-sm font-bold text-primary">
-        Go home
+        {t('page.goHome')}
       </Link>
     </div>
   );

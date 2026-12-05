@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
+import { Trans } from 'react-i18next';
 import { accountRoutes } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -7,6 +8,7 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../api';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 
 export const Route = createFileRoute('/confirm-email')({
   // Query values arrive JSON-parsed, so an all-digit token would be a number.
@@ -16,11 +18,14 @@ export const Route = createFileRoute('/confirm-email')({
   component: ConfirmEmail,
 });
 
-const home = (
-  <Link to="/" className="text-sm font-bold text-primary">
-    Go to WikiStow
-  </Link>
-);
+function Home() {
+  const { t } = useT('routes');
+  return (
+    <Link to="/" className="text-sm font-bold text-primary">
+      {t('confirmEmail.goToApp')}
+    </Link>
+  );
+}
 
 /**
  * The link mailed to a new address (Settings → Email). Opening the page
@@ -29,6 +34,7 @@ const home = (
  * also for someone who uses the desktop app.
  */
 function ConfirmEmail() {
+  const { t } = useT('routes');
   const { token } = Route.useSearch();
   const confirm = useMutation({
     mutationFn: (token: string) => api.call(accountRoutes.confirmEmailChange, { body: { token } }),
@@ -38,42 +44,43 @@ function ConfirmEmail() {
   if (!token || failed === 'email-link-invalid')
     return (
       <AuthCard
-        title="This link has expired"
-        description="It was already used, or it’s too old. Ask for a new one in Settings."
+        title={t('confirmEmail.expiredTitle')}
+        description={t('confirmEmail.expiredDescription')}
       >
-        {home}
+        <Home />
       </AuthCard>
     );
   if (failed === 'email-taken')
     return (
       <AuthCard
-        title="This address can’t be used"
-        description="Another WikiStow account uses it, so nothing changed."
+        title={t('confirmEmail.takenTitle')}
+        description={t('confirmEmail.takenDescription')}
       >
-        {home}
+        <Home />
       </AuthCard>
     );
   if (confirm.data)
     return (
-      <AuthCard title="Your email is changed">
+      <AuthCard title={t('confirmEmail.doneTitle')}>
         <div className="grid gap-4">
           <FormMessage tone="notice">
-            Your account now uses <strong>{confirm.data.email}</strong>. Sign in with it from now
-            on.
+            <Trans
+              t={t}
+              i18nKey="confirmEmail.done"
+              values={{ email: confirm.data.email }}
+              components={{ strong: <strong /> }}
+            />
           </FormMessage>
-          {home}
+          <Home />
         </div>
       </AuthCard>
     );
   return (
-    <AuthCard
-      title="Confirm your new email"
-      description="Your WikiStow account will sign in with this address and get its mail here."
-    >
+    <AuthCard title={t('confirmEmail.title')} description={t('confirmEmail.description')}>
       <div className="grid gap-4">
         {confirm.error && <FormMessage>{errorMessage(confirm.error)}</FormMessage>}
         <Button disabled={confirm.isPending} onClick={() => confirm.mutate(token)}>
-          Confirm email
+          {t('confirmEmail.confirm')}
         </Button>
       </div>
     </AuthCard>

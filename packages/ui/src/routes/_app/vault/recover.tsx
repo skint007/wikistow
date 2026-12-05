@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
 import { desktop } from '../../../desktop';
+import { useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import {
   judgeOpened,
@@ -34,6 +35,7 @@ function Recover() {
 }
 
 function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void }) {
+  const { t } = useT('routes');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(form: FormData) {
@@ -67,22 +69,19 @@ function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void })
     }
   }
   return (
-    <AuthCard
-      title="Recover your vault"
-      description="Enter the recovery key you saved when you set up the vault."
-    >
+    <AuthCard title={t('vaultRecover.title')} description={t('vaultRecover.description')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
         <Field
           id="recovery-key"
           name="recovery-key"
-          label="Recovery key"
+          label={t('vaultRecover.recoveryKey')}
           spellCheck={false}
           required
           autoFocus
         />
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={busy}>
-          {busy ? 'Opening…' : 'Continue'}
+          {busy ? t('vaultRecover.opening') : t('vaultRecover.continue')}
         </Button>
       </form>
     </AuthCard>
@@ -90,6 +89,7 @@ function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void })
 }
 
 function NewPassphrase({ vault }: { vault: UnlockedVault }) {
+  const { t } = useT('routes');
   const navigate = useNavigate();
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
@@ -122,15 +122,12 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
     }
   }
   return (
-    <AuthCard
-      title="Choose a new passphrase"
-      description="Not your account password: it’s asked for to make sure the two differ. Your recovery key still works too. Saving it signs you out on your other devices."
-    >
+    <AuthCard title={t('vaultRecover.newTitle')} description={t('vaultRecover.newDescription')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
         <PassphraseFields />
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Save passphrase'}
+          {busy ? t('vaultRecover.saving') : t('vaultRecover.save')}
         </Button>
       </form>
     </AuthCard>

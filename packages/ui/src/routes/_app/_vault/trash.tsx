@@ -4,7 +4,9 @@ import { pageRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { FileText, Folder } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,6 +21,7 @@ import { ErrorLine, useAction } from '@/components/use-action';
 import { contentChanged } from '../../../data/content-changed';
 import { spacesQuery, trashQuery } from '../../../data/queries';
 import { errorMessage } from '../../../errors';
+import { useT } from '../../../i18n';
 import { PLAIN, useClient } from '../../../vault/store';
 import { day } from '../../../lib/format';
 
@@ -28,12 +31,12 @@ type Entry = trashOperations.TrashEntry;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // What can't be restored, in this app's words.
-function restoreMessage(error: unknown, entries: readonly Entry[]) {
+function restoreMessage(error: unknown, entries: readonly Entry[], t: TFunction<'routes'>) {
   if (error instanceof ApiError && error.code === 'region-mismatch') {
     const folder = entries.find((entry) => entry.nodeId === error.detail.nodeIds?.[0]);
     if (folder)
-      return `Restore “${folder.title ?? 'that folder'}” first: it held the shared folder this was in.`;
-    return 'Who can see where it was changed since it was deleted, so it can’t go back there.';
+      return t('trash.restoreFolderFirst', { title: folder.title ?? t('trash.thatFolder') });
+    return t('trash.regionChanged');
   }
   return errorMessage(error);
 }
@@ -44,11 +47,12 @@ function restoreMessage(error: unknown, entries: readonly Entry[]) {
  * deleted for good, and a space's trash, or all of it, emptied.
  */
 function Trash() {
+  const { t } = useT('routes');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const { data: entries, error: readError } = useQuery(trashQuery(ctx));
   const { data: spaces } = useQuery(spacesQuery(ctx));
-  const { busy, error, run } = useAction((caught) => restoreMessage(caught, entries ?? []));
+  const { busy, error, run } = useAction((caught) => restoreMessage(caught, entries ?? [], t));
   const [done, setDone] = useState<string | null>(null);
   // What Delete for good or Empty trash asks about first.
   const [asking, setAsking] = useState<
@@ -57,7 +61,7 @@ function Trash() {
 
   const spaceName = (spaceId: SpaceId) => {
     const metadata = spaces?.find((space) => space.id === spaceId)?.metadata;
-    return metadata?.opened.kind === 'current' ? metadata.opened.metadata.name : 'A space';
+    return metadata?.opened.kind === 'current' ? metadata.opened.metadata.name : t('trash.aSpace');
   };
   const bySpace = Map.groupBy(entries ?? [], (entry) => entry.spaceId);
 
@@ -78,17 +82,17 @@ function Trash() {
   const restore = (entry: Entry) =>
     act(async () => {
       await trashOperations.restoreTrash(ctx, entry.trashId);
-      return `Restored “${entry.title ?? 'it'}”.`;
+      return t('trash.restored', { title: entry.title ?? t('trash.it') });
     }, [entry.spaceId]);
   const purge = (entry: Entry) =>
     act(async () => {
       await trashOperations.purgeTrash(ctx, entry.trashId);
-      return `Deleted “${entry.title ?? 'it'}” for good.`;
+      return t('trash.purged', { title: entry.title ?? t('trash.it') });
     }, []);
   const empty = (spaceId: SpaceId | null) =>
     act(async () => {
       const removed = await trashOperations.emptyTrash(ctx, spaceId);
-      return removed === 1 ? 'Deleted 1 item for good.' : `Deleted ${removed} items for good.`;
+      return t('trash.emptied', { count: removed });
     }, []);
 
   return (
@@ -96,10 +100,9 @@ function Trash() {
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="flex flex-wrap items-end gap-3">
           <div className="grid flex-1 gap-1">
-            <h1 className="text-[32px] leading-tight font-extrabold">Trash</h1>
+            <h1 className="text-[32px] leading-tight font-extrabold">{t('trash.title')}</h1>
             <p className="text-sm text-muted-foreground">
-              What was deleted in the spaces you own. Each item is deleted for good after{' '}
-              {pageRoutes.TRASH_DAYS} days.
+              {t('trash.description', { days: pageRoutes.TRASH_DAYS })}
             </p>
           </div>
           {bySpace.size > 0 && (
@@ -108,7 +111,7 @@ function Trash() {
               disabled={busy}
               onClick={() => setAsking({ kind: 'space', spaceId: null })}
             >
-              Empty trash
+              {t('trash.empty')}
             </Button>
           )}
         </header>
@@ -120,7 +123,7 @@ function Trash() {
           </p>
         )}
         {entries?.length === 0 && (
-          <p className="text-sm text-muted-foreground">The trash is empty.</p>
+          <p className="text-sm text-muted-foreground">{t('trash.isEmpty')}</p>
         )}
         {[...bySpace].map(([spaceId, inSpace]) => (
           <section key={spaceId} aria-label={plainText(spaceName(spaceId))} className="grid gap-3">
@@ -135,7 +138,7 @@ function Trash() {
                   disabled={busy}
                   onClick={() => setAsking({ kind: 'space', spaceId })}
                 >
-                  Empty this space’s trash
+                  {t('trash.emptySpace')}
                 </Button>
               )}
             </div>
@@ -158,22 +161,35 @@ function Trash() {
           <DialogHeader>
             <DialogTitle>
               {asking?.kind === 'item' ? (
-                <>
-                  Delete “<Name>{asking.entry.title ?? 'this'}</Name>” for good?
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="trash.purgeTitle"
+                  components={{
+                    name: (
+                      <>
+                        <Name>{asking.entry.title ?? t('trash.this')}</Name>
+                      </>
+                    ),
+                  }}
+                />
               ) : asking?.spaceId ? (
-                <>
-                  Empty the trash of “<Name>{spaceName(asking.spaceId)}</Name>”?
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="trash.emptySpaceTitle"
+                  components={{
+                    name: (
+                      <>
+                        <Name>{spaceName(asking.spaceId)}</Name>
+                      </>
+                    ),
+                  }}
+                />
               ) : (
-                'Empty the trash?'
+                t('trash.emptyAllTitle')
               )}
             </DialogTitle>
             <DialogDescription>
-              {asking?.kind === 'item'
-                ? 'It is deleted with everything that was in it, every version and attachment.'
-                : 'Everything in it is deleted, with every version and attachment.'}{' '}
-              It can’t be undone.
+              {asking?.kind === 'item' ? t('trash.purgeBody') : t('trash.emptyBody')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -187,7 +203,7 @@ function Trash() {
                 else if (now) void empty(now.spaceId);
               }}
             >
-              Delete for good
+              {t('trash.deleteForGood')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -207,9 +223,14 @@ function TrashRow({
   onRestore: () => void;
   onPurge: () => void;
 }) {
+  const { t } = useT('routes');
   const Icon = entry.kind === 'folder' ? Folder : FileText;
   const deleted = Date.parse(entry.deletedAt);
-  const title = entry.title ?? (entry.kind === 'folder' ? 'A folder' : 'A page');
+  const title = entry.title ?? (entry.kind === 'folder' ? t('trash.aFolder') : t('trash.aPage'));
+  const dates = {
+    date: day(deleted),
+    until: day(deleted + pageRoutes.TRASH_DAYS * DAY_MS),
+  };
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-control border p-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-tile bg-muted text-lg">
@@ -220,22 +241,30 @@ function TrashRow({
           <Name>{title}</Name>
         </span>
         <span className="text-sm text-muted-foreground">
-          Deleted
-          {entry.deletedBy && (
-            <>
-              {' '}
-              by <Name>{entry.deletedBy}</Name>
-            </>
-          )}{' '}
-          on {day(deleted)}. Kept until {day(deleted + pageRoutes.TRASH_DAYS * DAY_MS)}.
+          {entry.deletedBy ? (
+            <Trans
+              t={t}
+              i18nKey="trash.deletedBy"
+              values={dates}
+              components={{
+                name: (
+                  <>
+                    <Name>{entry.deletedBy}</Name>
+                  </>
+                ),
+              }}
+            />
+          ) : (
+            t('trash.deletedOn', dates)
+          )}
         </span>
       </span>
       <span className="ml-auto flex shrink-0 gap-2">
         <Button variant="outline" size="sm" disabled={busy} onClick={onRestore}>
-          Restore
+          {t('trash.restore')}
         </Button>
         <Button variant="ghost" size="sm" disabled={busy} onClick={onPurge}>
-          Delete for good
+          {t('trash.deleteForGood')}
         </Button>
       </span>
     </li>

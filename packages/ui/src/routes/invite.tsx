@@ -5,14 +5,15 @@ import { useState } from 'react';
 import { AccountForm } from '@/components/form/account-form';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { api } from '../api';
+import { useT } from '../i18n';
 
 export const Route = createFileRoute('/invite')({ component: Invite });
 
 const PROBLEMS = {
-  expired: 'This invitation has expired. Ask for a new one.',
-  used: 'This invitation has already been used. Sign in instead.',
-  revoked: 'This invitation was withdrawn.',
-  'not-found': 'This invitation link is not valid.',
+  expired: 'invite.expired',
+  used: 'invite.used',
+  revoked: 'invite.revoked',
+  'not-found': 'invite.notFound',
 } as const;
 
 /**
@@ -30,6 +31,7 @@ function readToken(): string | null {
 }
 
 function Invite() {
+  const { t } = useT('routes');
   const [token] = useState(readToken);
   const { data, isError } = useQuery({
     queryKey: ['invitation', token],
@@ -38,23 +40,24 @@ function Invite() {
   });
 
   if (!token || isError || data?.status === 'not-found')
-    return <Problem message={PROBLEMS['not-found']} />;
-  if (!data) return <AuthCard title="Join WikiStow">{null}</AuthCard>;
-  if (data.status !== 'valid') return <Problem message={PROBLEMS[data.status]} />;
+    return <Problem message={t(PROBLEMS['not-found'])} />;
+  if (!data) return <AuthCard title={t('invite.title')}>{null}</AuthCard>;
+  if (data.status !== 'valid') return <Problem message={t(PROBLEMS[data.status])} />;
   return (
-    <AuthCard title="Join WikiStow" description="You’ve been invited. Create your account.">
+    <AuthCard title={t('invite.title')} description={t('invite.description')}>
       <AccountForm token={token} email={data.email} />
     </AuthCard>
   );
 }
 
 function Problem({ message }: { message: string }) {
+  const { t } = useT('routes');
   return (
-    <AuthCard title="Can’t use this invitation">
+    <AuthCard title={t('invite.problemTitle')}>
       <div className="grid gap-4">
         <FormMessage>{message}</FormMessage>
         <Link to="/sign-in" className="text-sm font-bold text-primary">
-          Go to sign in
+          {t('invite.goToSignIn')}
         </Link>
       </div>
     </AuthCard>

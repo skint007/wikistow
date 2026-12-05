@@ -13,6 +13,7 @@ import { safeRedirect } from '@/lib/redirect';
 import { meQuery } from '../../../api';
 import { useWaitingClips } from '../../../clip/clip-receiver';
 import { desktop } from '../../../desktop';
+import { useT } from '../../../i18n';
 import { tabSafeMode } from '../../../plugins/safe-mode';
 import { isApple } from '../../../shell/search-model';
 import { vaultMessage } from '../../../vault/messages';
@@ -40,6 +41,7 @@ export const Route = createFileRoute('/_app/vault/unlock')({
 });
 
 function Unlock() {
+  const { t } = useT('routes');
   const { redirect } = Route.useSearch();
   const navigate = useNavigate();
   const { data: me } = useQuery(meQuery);
@@ -151,22 +153,13 @@ function Unlock() {
     );
   }
   return (
-    <AuthCard
-      title="Unlock your vault"
-      description="Your pages are encrypted with keys only your passphrase opens."
-    >
+    <AuthCard title={t('vaultUnlock.title')} description={t('vaultUnlock.description')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
-        {keys?.kind === 'substituted' && (
-          <FormMessage>
-            The server shows keys for you that don’t follow from the ones this device last unlocked
-            with. That may be an attack. Tell whoever runs your server, and compare your key’s
-            fingerprint with the people you share with before you share anything new.
-          </FormMessage>
-        )}
+        {keys?.kind === 'substituted' && <FormMessage>{t('vaultUnlock.substituted')}</FormMessage>}
         <Field
           id="passphrase"
           name="passphrase"
-          label="Vault passphrase"
+          label={t('vaultSetup.passphrase')}
           type="password"
           autoComplete="off"
           required
@@ -174,7 +167,7 @@ function Unlock() {
         />
         {clips > 0 && (
           <p role="status" className="text-sm text-muted-foreground">
-            {clips === 1 ? '1 clip waits' : `${clips} clips wait`} to be saved from your browser.
+            {t('vaultUnlock.clipsWait', { count: clips })}
           </p>
         )}
         {canRemember && (
@@ -182,27 +175,29 @@ function Unlock() {
             <div className="flex items-center gap-3">
               <Switch id="remember" checked={remember} onCheckedChange={setRemember} />
               <Label htmlFor="remember">
-                {desktop ? 'Remember on this computer' : 'Remember on this browser'}
+                {desktop ? t('vaultUnlock.rememberComputer') : t('vaultUnlock.rememberBrowser')}
               </Label>
             </div>
             <p className="text-sm text-muted-foreground">
               {desktop
-                ? `Unlocks when WikiStow starts, until you lock it or sign out. Your ${isApple() ? 'Keychain' : 'system’s secret store'} keeps the key.`
-                : 'Unlocks on later visits, until you lock it or sign out. Anyone who can use this browser profile can read your vault.'}
+                ? isApple()
+                  ? t('vaultUnlock.rememberKeychain')
+                  : t('vaultUnlock.rememberSecretStore')
+                : t('vaultUnlock.rememberBrowserNote')}
             </p>
           </div>
         )}
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={busy}>
-          {busy ? 'Unlocking…' : 'Unlock'}
+          {busy ? t('vaultUnlock.unlocking') : t('vaultUnlock.unlock')}
         </Button>
         {!desktop && (
           <Button type="submit" name="plugins" value="off" variant="outline" disabled={busy}>
-            Open without plugins
+            {t('vaultUnlock.withoutPlugins')}
           </Button>
         )}
         <Link to="/vault/recover" className="text-sm quiet-link">
-          Use your recovery key instead
+          {t('vaultUnlock.useRecoveryKey')}
         </Link>
       </form>
     </AuthCard>
@@ -216,20 +211,18 @@ function Unlock() {
  * person knows which.
  */
 function DidYouReplace({ onDid, onDidnt }: { onDid: () => void; onDidnt: () => void }) {
+  const { t } = useT('routes');
   return (
     <AuthCard
-      title="Did you replace your keys?"
-      description="Your account’s keys were replaced since this device last unlocked. Only you can know whether that was you, on another device."
+      title={t('vaultUnlock.replacedTitle')}
+      description={t('vaultUnlock.replacedDescription')}
     >
       <div className="grid gap-3">
-        <Button onClick={onDid}>I did this</Button>
+        <Button onClick={onDid}>{t('vaultUnlock.didIt')}</Button>
         <Button variant="outline" onClick={onDidnt}>
-          I didn’t
+          {t('vaultUnlock.didntDoIt')}
         </Button>
-        <p className="text-sm text-muted-foreground">
-          If you did, unlock with the passphrase you chose then. This device keeps what it had until
-          you do.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('vaultUnlock.didItNote')}</p>
       </div>
     </AuthCard>
   );
@@ -241,25 +234,20 @@ function DidYouReplace({ onDid, onDidnt }: { onDid: () => void; onDidnt: () => v
  * nothing more is signed or sealed with them here.
  */
 function NotThem({ onDid }: { onDid: () => void }) {
+  const { t } = useT('routes');
   return (
     <AuthCard
-      title="Someone else holds your keys"
-      description="Whoever replaced your keys had your earlier ones. People you share with now see their keys as yours."
+      title={t('vaultUnlock.notThemTitle')}
+      description={t('vaultUnlock.notThemDescription')}
     >
       <div className="grid gap-3 text-sm">
-        <p>
-          Warn the people you share with in person, not through WikiStow, so they stop sharing with
-          those keys. Your agents follow the new keys too.
-        </p>
-        <p>
-          Change your account password, which signs everyone out and ends every agent’s access, and
-          tell whoever runs your server. This device signs and seals nothing more with your keys.
-        </p>
+        <p>{t('vaultUnlock.warnPeople')}</p>
+        <p>{t('vaultUnlock.changePasswordNote')}</p>
         <Link to="/settings" hash="password" className="quiet-link">
-          Change your password
+          {t('vaultUnlock.changePassword')}
         </Link>
         <Button variant="outline" onClick={onDid}>
-          It was me after all
+          {t('vaultUnlock.wasMe')}
         </Button>
       </div>
     </AuthCard>
