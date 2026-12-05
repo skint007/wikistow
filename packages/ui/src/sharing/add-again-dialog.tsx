@@ -1,7 +1,8 @@
 import { CryptoError, fingerprint, type DirectoryEntry, type SpaceId } from '@wikistow/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Name, plainText } from '@/components/name';
+import { Trans } from 'react-i18next';
+import { plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,9 +15,11 @@ import {
 import { runCommand } from '../commands/command';
 import { addCoOwner } from '../commands/sharing-commands';
 import { refreshAccess } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { sharingMessage } from './messages';
 import { useOwnerRequirements } from './owner-standing';
+import { Named } from './text';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 
 /**
@@ -45,6 +48,7 @@ export function AddAgainDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const satisfies = useOwnerRequirements(spaceId);
@@ -52,7 +56,7 @@ export function AddAgainDialog({
   // their new key: their own app moves it when they finish (section 4.6).
   const { busy, error, run } = useAction((caught) =>
     caught instanceof CryptoError && caught.code === 'key-version'
-      ? `A shared folder here still uses keys ${plainText(name)}’s old key made. Ask them to finish replacing their keys in Settings, restoring it first if it’s in the trash, then add them again.`
+      ? t('addAgain.oldKeyFolder', { name: plainText(name) })
       : sharingMessage(caught),
   );
   const { locked, hold } = useHoldOpen();
@@ -65,7 +69,8 @@ export function AddAgainDialog({
         {
           satisfies,
           ctx,
-          onProgress: ({ records, total }) => setProgress(`Sealing keys: ${records} of ${total}`),
+          onProgress: ({ records, total }) =>
+            setProgress(t('addAgain.sealing', { records, total })),
         },
       );
       await refreshAccess(queryClient, ctx);
@@ -77,26 +82,21 @@ export function AddAgainDialog({
         <HoldOpen value={hold}>
           <DialogHeader>
             <DialogTitle>
-              Add <Name>{name}</Name> again as an owner?
+              <Trans t={t} i18nKey="addAgain.title" components={{ name: <Named text={name} /> }} />
             </DialogTitle>
             <DialogDescription>
-              <Name>{name}</Name> replaced their keys. Until an owner adds them again, nobody in{' '}
-              <Name>{spaceName}</Name> opens what they share there with their new keys, and this app
-              shares nothing new there.
+              <Trans
+                t={t}
+                i18nKey="addAgain.about"
+                components={{ name: <Named text={name} />, space: <Named text={spaceName} /> }}
+              />
             </DialogDescription>
           </DialogHeader>
-          <p className="text-sm">
-            Check with them, by phone or in person, that their new key’s fingerprint is:
-          </p>
+          <p className="text-sm">{t('addAgain.check')}</p>
           <p className="font-mono text-sm break-all" data-testid="add-again-fingerprint">
             {fingerprint(owner.identity)}
           </p>
-          <p className="text-sm">
-            If they didn’t replace their keys, don’t add them: someone else may hold their old key.
-            You can remove them as an owner instead. Every shared folder then gets new keys without
-            them, unless they already gave a folder keys with their new key, which this app can’t
-            open: then only adding them again works.
-          </p>
+          <p className="text-sm">{t('addAgain.warning')}</p>
           {progress && busy && (
             <p role="status" className="text-sm font-bold">
               {progress}
@@ -105,13 +105,13 @@ export function AddAgainDialog({
           <ErrorLine error={error} />
           <DialogFooter>
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              Not now
+              {t('common.notNow')}
             </Button>
             <Button variant="outline" disabled={busy} onClick={onRemove}>
-              Remove them instead
+              {t('addAgain.removeInstead')}
             </Button>
             <Button disabled={busy} onClick={() => void add()}>
-              Add again
+              {t('addAgain.add')}
             </Button>
           </DialogFooter>
         </HoldOpen>

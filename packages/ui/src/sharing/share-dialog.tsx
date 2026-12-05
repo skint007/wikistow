@@ -1,7 +1,7 @@
 import type { FolderId, ShareId, SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Name } from '@/components/name';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { sharesQuery, spaceKeysQuery, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { AccessPanel } from './access-panel';
 import { FirstShare } from './first-share';
@@ -18,6 +19,7 @@ import { useKeyReview } from './key-change';
 import { sharingMessage } from './messages';
 import { shareTarget } from './model';
 import { shareName } from './names';
+import { Named } from './text';
 import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
@@ -38,6 +40,7 @@ export function ShareDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   // The folder shown: a folder inside a share switches to that share.
   const [shown, setShown] = useState(rootId);
@@ -80,7 +83,8 @@ export function ShareDialog({
         </p>
       );
     }
-    if (!target || !keys.data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+    if (!target || !keys.data)
+      return <p className="text-sm text-muted-foreground">{t('shareDialog.loading')}</p>;
     switch (target.kind) {
       case 'new':
         return (
@@ -115,37 +119,33 @@ export function ShareDialog({
         return (
           <div className="grid gap-3">
             <p className="text-sm">
-              {target.kind === 'inside' ? (
-                target.share.rootId === null ? (
-                  <>
-                    The whole space is shared, so “<Name>{name}</Name>” is shared with everyone in
-                    it.
-                  </>
-                ) : (
-                  <>
-                    “<Name>{name}</Name>” is inside “<Name>{other}</Name>”, which is shared, so it’s
-                    shared with everyone there.
-                  </>
-                )
-              ) : held > 1 ? (
-                <>
-                  {held} folders inside “<Name>{name}</Name>” are shared already, “
-                  <Name>{other}</Name>” among them.
-                </>
-              ) : (
-                <>
-                  “<Name>{other}</Name>”, inside “<Name>{name}</Name>”, is shared already.
-                </>
-              )}{' '}
+              <Trans
+                t={t}
+                i18nKey={
+                  target.kind === 'inside'
+                    ? target.share.rootId === null
+                      ? 'shareDialog.insideSpace'
+                      : 'shareDialog.insideFolder'
+                    : held > 1
+                      ? 'shareDialog.holdsMany'
+                      : 'shareDialog.holdsOne'
+                }
+                {...(held > 1 ? { count: held } : {})}
+                components={{ name: <Named text={name} />, other: <Named text={other} /> }}
+              />{' '}
               {target.kind === 'inside'
-                ? 'Shares don’t nest, so it can be shared on its own only once that one stops being shared.'
+                ? t('shareDialog.noNestInside')
                 : held > 1
-                  ? `Shares don’t nest, so ${shown === null ? 'the whole space' : 'this folder'} can be shared once those stop being shared.`
-                  : `Shares don’t nest, so ${shown === null ? 'the whole space' : 'this folder'} can be shared once that one stops being shared.`}
+                  ? shown === null
+                    ? t('shareDialog.noNestSpaceMany')
+                    : t('shareDialog.noNestFolderMany')
+                  : shown === null
+                    ? t('shareDialog.noNestSpaceOne')
+                    : t('shareDialog.noNestFolderOne')}
             </p>
             <div>
               <Button variant="secondary" onClick={() => setShown(target.share.rootId)}>
-                Open its sharing
+                {t('shareDialog.openIts')}
               </Button>
             </div>
           </div>
@@ -163,12 +163,14 @@ export function ShareDialog({
           <div className="grid gap-4" hidden={panel !== null}>
             <DialogHeader>
               <DialogTitle>
-                Share “<Name>{name}</Name>”
+                <Trans
+                  t={t}
+                  i18nKey="shareDialog.title"
+                  components={{ name: <Named text={name} /> }}
+                />
               </DialogTitle>
               <DialogDescription>
-                {shown === null
-                  ? 'Everyone you add gets the whole space: every folder and page in it.'
-                  : 'Everyone you add gets this folder and everything in it, never the folders above it.'}
+                {shown === null ? t('shareDialog.aboutSpace') : t('shareDialog.aboutFolder')}
               </DialogDescription>
             </DialogHeader>
             {open && ended && (ended.alone || target?.kind !== 'shared') && (

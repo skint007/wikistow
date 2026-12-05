@@ -2,6 +2,7 @@ import { commentOperations, type ClientContext, type PageId, type Region } from 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { treeQuery } from '../data/queries';
 import { PLAIN } from '../vault/store';
+import { sharingT } from '../sharing/text';
 
 const regionKey = (region: Region) => (region.kind === 'owner' ? 'owner' : region.shareId);
 
@@ -24,7 +25,7 @@ export const pageCommentsQuery = (
   queryOptions({
     queryKey: [PLAIN, 'comments', pageId, region && regionKey(region)],
     queryFn: () => {
-      if (!region) throw new Error('The page is still opening');
+      if (!region) throw new Error(sharingT()('comments.stillOpening'));
       return commentOperations.pageComments(ctx, { spaceId, pageId, region, version });
     },
     enabled: region !== null && !offline,

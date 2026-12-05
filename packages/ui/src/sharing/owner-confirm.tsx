@@ -1,5 +1,6 @@
 import { fingerprint, type SpaceId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +24,8 @@ import { putOffConfirming, usePutOff } from './owner-standing';
 import { NewMark } from './new-mark';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { dayTime } from '../lib/format';
+import { useT } from '../i18n';
+import { Named } from './text';
 
 /**
  * A new owner's first look at a space (protocol section 6.5): "<label>
@@ -33,6 +36,7 @@ import { dayTime } from '../lib/format';
  * the next unlock, or until the person asks for it again (`askAgain`).
  */
 export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const { data: spaces } = useQuery(spacesQuery(ctx));
@@ -58,18 +62,16 @@ export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
         <DialogContent>
           <div className="grid gap-4">
             <DialogHeader>
-              <DialogTitle>This app couldn’t check who made you an owner</DialogTitle>
-              <DialogDescription>
-                Until it can, you can’t share this space or manage who has access.
-              </DialogDescription>
+              <DialogTitle>{t('ownerConfirm.checkFailed')}</DialogTitle>
+              <DialogDescription>{t('ownerConfirm.checkFailedAbout')}</DialogDescription>
             </DialogHeader>
             <ErrorLine error={sharingMessage(check.error)} />
             <DialogFooter>
               <Button variant="ghost" onClick={close}>
-                Not now
+                {t('common.notNow')}
               </Button>
               <Button disabled={check.isFetching} onClick={() => void check.refetch()}>
-                Try again
+                {t('common.tryAgain')}
               </Button>
             </DialogFooter>
           </div>
@@ -87,59 +89,66 @@ export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
         <div className="grid gap-4">
           <DialogHeader>
             <DialogTitle>
-              <Name>{who.name}</Name> added you as an owner of{' '}
               {spaceName ? (
-                <>
-                  “<Name>{spaceName}</Name>”
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="ownerConfirm.title"
+                  components={{
+                    name: <Named text={who.name} />,
+                    space: <Named text={spaceName} />,
+                  }}
+                />
               ) : (
-                'a space'
+                <Trans
+                  t={t}
+                  i18nKey="ownerConfirm.titleNoSpace"
+                  components={{ name: <Named text={who.name} /> }}
+                />
               )}
             </DialogTitle>
             <DialogDescription>
-              Confirm only if you expected it. Once you do, this app trusts <Name>{who.name}</Name>{' '}
-              and the owners they trust here, and you can share and manage the space.
+              <Trans
+                t={t}
+                i18nKey="ownerConfirm.about"
+                components={{ name: <Named text={who.name} /> }}
+              />
             </DialogDescription>
           </DialogHeader>
           <dl className="grid gap-2 rounded-control bg-muted p-3 text-sm">
             {who.email && (
               <div>
-                <dt className="font-bold">Email</dt>
+                <dt className="font-bold">{t('common.email')}</dt>
                 <dd>
                   <Name>{who.email}</Name>
                 </dd>
               </div>
             )}
             <div>
-              <dt className="font-bold">Their key</dt>
+              <dt className="font-bold">{t('ownerConfirm.theirKey')}</dt>
               <dd className="font-mono break-all">{fingerprint(adder)}</dd>
             </div>
             <div>
-              <dt className="font-bold">In your contacts</dt>
+              <dt className="font-bold">{t('ownerConfirm.inContacts')}</dt>
               <dd>
                 {who.pinned ? (
-                  <>
-                    Since {dayTime(who.pinned.at)}
-                    {who.pinned.checked
-                      ? ', with a key you confirmed.'
-                      : ', from the first time this app saw them, unchecked.'}
-                  </>
+                  who.pinned.checked ? (
+                    t('ownerConfirm.sinceChecked', { when: dayTime(who.pinned.at) })
+                  ) : (
+                    t('ownerConfirm.sinceUnchecked', { when: dayTime(who.pinned.at) })
+                  )
                 ) : (
                   <>
-                    <NewMark /> This app has never seen them before.
+                    <NewMark /> {t('ownerConfirm.neverSeen')}
                   </>
                 )}
               </dd>
             </div>
           </dl>
-          <p className="text-sm text-muted-foreground">
-            Not now puts this off. Until you confirm, you can’t share this space or manage who has
-            access. You’ll be asked again the next time you unlock, or from the space’s heading.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('ownerConfirm.later')}</p>
           <ErrorLine error={error} />
           <DialogFooter>
             <Button variant="ghost" disabled={busy} onClick={close}>
-              Not now
+              {t('common.notNow')}
             </Button>
             <Button
               disabled={busy}
@@ -154,7 +163,7 @@ export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
                 })
               }
             >
-              Confirm
+              {t('ownerConfirm.confirm')}
             </Button>
           </DialogFooter>
         </div>

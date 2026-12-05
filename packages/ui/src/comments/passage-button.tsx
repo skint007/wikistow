@@ -7,12 +7,13 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useNeedsConnection } from '../shell/availability';
 import { useClient } from '../vault/store';
+import { useT } from '../i18n';
 import { quoteOf } from './model';
 import {
   clearUnderlines,
   pointAt,
   selectedIn,
-  TOO_LONG_TO_QUOTE,
+  tooLongToQuote,
   underline,
   type Passages,
 } from './passages';
@@ -48,6 +49,7 @@ export function PassageButton({
   passages: Passages | null;
   onComment: (quote: QuoteText) => Promise<void>;
 }) {
+  const { t } = useT('sharing');
   const [shown, setShown] = useState<Shown | null>(null);
   const [busy, setBusy] = useState(false);
   const pressing = useRef(false);
@@ -111,13 +113,13 @@ export function PassageButton({
       <Button
         size="sm"
         className="shadow-card"
-        aria-label="Comment on the selection"
+        aria-label={t('comments.onSelection')}
         disabled={busy}
         // Dimmed, it says why on hover, as `disabled` wouldn't let it.
         {...(tooLong && {
           'aria-disabled': true,
-          'data-hint': TOO_LONG_TO_QUOTE,
-          'aria-description': TOO_LONG_TO_QUOTE,
+          'data-hint': tooLongToQuote(),
+          'aria-description': tooLongToQuote(),
         })}
         // The selection stays as it is while the button is pressed.
         onPointerDown={(event) => {
@@ -134,7 +136,7 @@ export function PassageButton({
           });
         }}
       >
-        <MessageSquare strokeWidth={1.75} /> Comment
+        <MessageSquare strokeWidth={1.75} /> {t('comments.comment')}
       </Button>
     </div>,
     document.body,

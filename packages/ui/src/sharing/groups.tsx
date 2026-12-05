@@ -1,16 +1,19 @@
 import { groupOperations, isAgentId, type ShareId, type SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { isStale, sharingMessage } from './messages';
 import { ACCESS_LABELS, accessOf } from './model';
 import { nameOf, shareNameById } from './names';
 import { describePerson, peopleQuery } from './people';
 import { NewMark } from './new-mark';
+import { sharingT } from './text';
 import { ErrorLine, useAction } from '@/components/use-action';
 
 type SpaceGroups = groupOperations.SpaceGroups;
@@ -18,7 +21,7 @@ type GroupChange = groupOperations.GroupChange;
 
 /** What a group is called, to its space's owners. */
 export const groupName = (group: groupOperations.Group): string =>
-  nameOf(group.name) ?? 'Unreadable group';
+  nameOf(group.name) ?? sharingT()('groups.unreadable');
 
 /** A group's people. Its agents are left to their person (section 9.4). */
 export const peopleIn = (group: groupOperations.Group) =>
@@ -29,18 +32,17 @@ export const peopleIn = (group: groupOperations.Group) =>
  * it: "direct", "via Family", or with each access when there are several.
  */
 export function sourcesText(state: SpaceGroups, sources: groupOperations.AccessSource[]): string {
+  const t = sharingT();
   const from = (source: groupOperations.AccessSource) => {
-    if (source.kind === 'direct') return 'direct';
+    if (source.kind === 'direct') return t('groups.direct');
     const group = state.groups.find((g) => g.groupId === source.groupId);
-    return `via ${group ? groupName(group) : 'a group'}`;
+    return group ? t('groups.via', { group: groupName(group) }) : t('groups.viaAGroup');
   };
   if (sources.length === 1 && sources[0]) return from(sources[0]);
-  return sources.map((s) => `${ACCESS_LABELS[accessOf(s)]} ${from(s)}`).join(' · ');
+  return sources
+    .map((s) => t('groups.accessFrom', { access: ACCESS_LABELS[accessOf(s)], from: from(s) }))
+    .join(' · ');
 }
-
-/** Readers get every publication kept, editors every draft too (protocol section 7.3). */
-export const HISTORY_NOTICE =
-  'Readers get every published version kept there, older ones included, and the comments for readers, but no drafts. Editors also get every draft and every comment.';
 
 /**
  * What a change leaves each of `personIds` with in each of `shareIds`, by
@@ -59,6 +61,7 @@ export function ChangeReview({
   shareIds: readonly ShareId[];
   personIds: readonly string[];
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
   const { data: people } = useQuery(peopleQuery(ctx, personIds));
@@ -99,17 +102,28 @@ export function ChangeReview({
                     </span>
                     {now ? (
                       <span className="text-muted-foreground">
-                        {ACCESS_LABELS[accessOf(now.access)]} · {sourcesText(after, now.sources)}
-                        {sealed && ', gets the keys now'}
-                        {now.waiting && !sealed && !waits && ', still waits for keys'}
-                        {waits && (
-                          <span className="text-destructive">
-                            , waits: their key changed and you haven’t confirmed it
-                          </span>
-                        )}
+                        <Trans
+                          t={t}
+                          i18nKey={
+                            waits
+                              ? sealed
+                                ? 'groups.review.sealedWaits'
+                                : 'groups.review.waits'
+                              : sealed
+                                ? 'groups.review.sealed'
+                                : now.waiting
+                                  ? 'groups.review.stillWaits'
+                                  : 'groups.review.access'
+                          }
+                          values={{
+                            access: ACCESS_LABELS[accessOf(now.access)],
+                            sources: sourcesText(after, now.sources),
+                          }}
+                          components={{ warn: <span className="text-destructive" /> }}
+                        />
                       </span>
                     ) : (
-                      <span className="text-destructive">No access</span>
+                      <span className="text-destructive">{t('groups.review.noAccess')}</span>
                     )}
                   </li>
                 );
@@ -146,6 +160,7 @@ export function GrantConfirm({
   onCancel: () => void;
   onDone: () => Promise<void> | void;
 }) {
+  const { t } = useT('sharing');
   const [change, setChange] = useState<GroupChange | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -163,7 +178,7 @@ export function GrantConfirm({
       } catch (caught) {
         if (!isStale(caught)) throw caught;
         setChange(await make());
-        setNotice('Access changed meanwhile. Check the list again, then confirm again.');
+        setNotice(t('groups.grant.changed'));
         return;
       } finally {
         setSending(false);
@@ -179,20 +194,22 @@ export function GrantConfirm({
           {notice}
         </p>
       )}
-      {!change && !error && <p className="text-sm text-muted-foreground">Working it out…</p>}
+      {!change && !error && (
+        <p className="text-sm text-muted-foreground">{t('groups.grant.working')}</p>
+      )}
       {change && review(change)}
       {change && change.seals.length > 0 && (
-        <p className="rounded-control bg-muted p-3 text-sm">{HISTORY_NOTICE}</p>
+        <p className="rounded-control bg-muted p-3 text-sm">{t('groups.historyNotice')}</p>
       )}
       {sending && (
         <p role="status" className="text-sm font-bold">
-          Sealing keys… Keep this open until it’s done.
+          {t('groups.grant.sealing')}
         </p>
       )}
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button disabled={busy || !change} onClick={() => change && void confirm(change)}>
           {confirmLabel}
@@ -207,9 +224,10 @@ export function GrantConfirm({
  * app has sealed to them yet (section 7.9): they can't open those folders.
  */
 export function WaitingMark() {
+  const { t } = useT('sharing');
   return (
     <span className="inline-block rounded-full bg-muted px-1.5 text-[11px] font-bold whitespace-nowrap text-muted-foreground inset-ring inset-ring-foreground/15">
-      Waiting for keys
+      {t('groups.waitingMark')}
     </span>
   );
 }

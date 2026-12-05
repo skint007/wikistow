@@ -1,14 +1,22 @@
 /** Who can do what in a share, and where shares sit in a tree. Pure, so it is table-tested. */
 
 import { idsUp } from '../lib/folder-paths';
+import { sharingT } from './text';
 
 /** What the Share dialog offers: a reader, an editor, or an editor who can also publish. */
 export type Access = 'reader' | 'editor' | 'publisher';
 
-export const ACCESS_LABELS: Record<Access, string> = {
-  reader: 'Reader',
-  editor: 'Editor',
-  publisher: 'Editor + publish',
+/** Each kind of access by name, in the language shown when read. */
+export const ACCESS_LABELS: Readonly<Record<Access, string>> = {
+  get reader() {
+    return sharingT()('access.reader');
+  },
+  get editor() {
+    return sharingT()('access.editor');
+  },
+  get publisher() {
+    return sharingT()('access.publisher');
+  },
 };
 
 export const isAccess = (value: string): value is Access => Object.hasOwn(ACCESS_LABELS, value);
@@ -44,14 +52,12 @@ export function accessChange(from: Access, to: Access): AccessChange {
 }
 
 /**
- * What a new member receives along with access (section 7.3), after their
- * name: a share keeps its history, and every key version goes to them.
+ * The key of what a new member receives along with access (section 7.3),
+ * a sentence about `<name/>`: a share keeps its history, and every key
+ * version goes to them.
  */
-export function historyNotice(access: Access): string {
-  return access === 'reader'
-    ? 'will get every published version kept here, older ones included, and the comments for readers, but no drafts.'
-    : 'will get every published version and every draft kept here, older ones included, and every comment.';
-}
+export const historyNotice = (access: Access) =>
+  access === 'reader' ? 'model.historyReader' : 'model.historyEditor';
 
 /** A share as the tree lists it: a folder, or the whole space for a null root. */
 export type ShareRef = { rootId: string | null };

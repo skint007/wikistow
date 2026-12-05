@@ -1,11 +1,13 @@
 import { ownerOperations, type IdentityId, type SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
 import { spaceKeysQuery } from '../data/queries';
 import { useClient } from '../vault/store';
 import { peopleQuery } from './people';
+import { Named } from './text';
 
 /**
  * Ownership work this app has started and must finish (protocol section
@@ -22,13 +24,14 @@ export function OwnerTasks({
   onRetryRemoval: (ownerId: IdentityId) => void;
   onRenew: (previousOwner: IdentityId) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const { data: keys } = useQuery(spaceKeysQuery(ctx, spaceId));
   const removing = keys ? ownerOperations.removalPending(ctx, keys) : [];
   const handedBy = keys ? ownerOperations.transferPending(ctx, keys) : null;
   const ids = [...removing.map((o) => o.id), ...(handedBy ? [handedBy.id] : [])];
   const { data: people } = useQuery({ ...peopleQuery(ctx, ids), enabled: ids.length > 0 });
-  const name = (id: string) => people?.get(id)?.name ?? 'An owner';
+  const name = (id: string) => people?.get(id)?.name ?? t('ownerTasks.anOwner');
 
   return (
     <>
@@ -40,12 +43,16 @@ export function OwnerTasks({
         >
           <p className="flex items-center gap-2 font-bold">
             <TriangleAlert className="size-4" strokeWidth={1.75} />
-            Removing <Name>{name(owner.id)}</Name> as an owner hasn’t finished.
+            <Trans
+              t={t}
+              i18nKey="ownerTasks.removing"
+              components={{ name: <Named text={name(owner.id)} /> }}
+            />
           </p>
-          <p>Other owner actions in this space wait until it does.</p>
+          <p>{t('ownerTasks.removingWait')}</p>
           <div>
             <Button size="sm" onClick={() => onRetryRemoval(owner.id)}>
-              Finish removing
+              {t('ownerTasks.finishRemoving')}
             </Button>
           </div>
         </div>
@@ -57,15 +64,16 @@ export function OwnerTasks({
         >
           <p className="flex items-center gap-2 font-bold">
             <TriangleAlert className="size-4" strokeWidth={1.75} />
-            <Name>{name(handedBy.id)}</Name> handed this space to you.
+            <Trans
+              t={t}
+              i18nKey="ownerTasks.handed"
+              components={{ name: <Named text={name(handedBy.id)} /> }}
+            />
           </p>
-          <p>
-            They still know the keys of its shared folders. Renew them, so they can’t read what’s
-            saved from now on.
-          </p>
+          <p>{t('ownerTasks.handedAbout')}</p>
           <div>
             <Button size="sm" onClick={() => onRenew(handedBy.id)}>
-              Renew keys
+              {t('ownerTasks.renew')}
             </Button>
           </div>
         </div>

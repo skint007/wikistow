@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Name } from '@/components/name';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
+import { useT } from '../i18n';
 import type { KeyOutcome } from './key-change';
 import { isStale, sharingMessage } from './messages';
 import type { Person } from './people';
 import { RotationReview, type LabelledPlan, type Ticks } from './rotation-review';
+import { Named } from './text';
 import type { RotationOffer } from '@wikistow/client';
 import { ErrorLine, useAction } from '@/components/use-action';
 
@@ -25,7 +27,7 @@ export function RotationConfirm<T>({
   title,
   intro,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   none,
   confirmNone = false,
   make,
@@ -59,6 +61,7 @@ export function RotationConfirm<T>({
   onDone: () => Promise<void> | void;
   plain?: boolean;
 }) {
+  const { t } = useT('sharing');
   const [made, setMade] = useState<{ value: T } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -81,7 +84,7 @@ export function RotationConfirm<T>({
       } catch (caught) {
         if (!isStale(caught)) throw caught;
         setMade({ value: await make() });
-        setNotice('Access changed meanwhile. Check who keeps it now, then confirm again.');
+        setNotice(t('rotationConfirm.changed'));
         return;
       } finally {
         setSending(false);
@@ -100,7 +103,7 @@ export function RotationConfirm<T>({
         </p>
       )}
       {!made && !error && (
-        <p className="text-sm text-muted-foreground">Working out who keeps access…</p>
+        <p className="text-sm text-muted-foreground">{t('rotationConfirm.working')}</p>
       )}
       {made && summary?.(made.value)}
       {made && plans.length === 0 && <p className="text-sm text-muted-foreground">{none}</p>}
@@ -113,21 +116,20 @@ export function RotationConfirm<T>({
           {...(onTick ? { onTick, ...(ticks ? { ticks } : {}) } : {})}
           onReviewKey={(person) =>
             void review(person).then(
-              (outcome) =>
-                outcome === 'confirmed' && remake('Key confirmed. Check the list again.'),
+              (outcome) => outcome === 'confirmed' && remake(t('rotationConfirm.keyConfirmed')),
             )
           }
         />
       )}
       {sending && (
         <p role="status" className="text-sm font-bold">
-          Changing keys… Keep this open until it’s done.
+          {t('rotationConfirm.changing')}
         </p>
       )}
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>
-          {cancelLabel}
+          {cancelLabel ?? t('common.cancel')}
         </Button>
         <Button
           variant="destructive"
@@ -145,9 +147,13 @@ export function RotationConfirm<T>({
  * Why "Remove from every folder" has no keys to change. Only the server says
  * which shares someone holds keys to, so this says so.
  */
-export const NotInAnyShare = ({ name }: { name: string }) => (
-  <>
-    <Name>{name}</Name> holds the keys to no shared folder here, as far as the server says, so no
-    keys change. They still leave every group and folder in this space.
-  </>
-);
+export function NotInAnyShare({ name }: { name: string }) {
+  const { t } = useT('sharing');
+  return (
+    <Trans
+      t={t}
+      i18nKey="rotationConfirm.notInAnyShare"
+      components={{ name: <Named text={name} /> }}
+    />
+  );
+}

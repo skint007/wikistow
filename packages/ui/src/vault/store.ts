@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
 import { forgetInTab, rememberInTab } from './tab-unlock';
+import { sharingT } from '../sharing/text';
 
 /**
  * Query keys for anything decrypted start with this, so locking can drop
@@ -145,7 +146,7 @@ export const vaultStore = {
    * no URL, so nothing decrypted outlives the lock.
    */
   objectUrl(bytes: Uint8Array, mediaType: string, decryptedIn: number): string {
-    if (decryptedIn !== epoch) throw new Error('The vault locked while this was decrypted');
+    if (decryptedIn !== epoch) throw new Error(sharingT()('vault.errors.lockedWhileDecrypting'));
     const blob = new Blob([new Uint8Array(bytes)], { type: mediaType });
     const url = URL.createObjectURL(blob);
     blobUrls.set(url, blob);

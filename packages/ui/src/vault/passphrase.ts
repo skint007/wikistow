@@ -1,5 +1,6 @@
 import { MIN_PASSPHRASE } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { sharingT } from '../sharing/text';
 
 type Fields = { passphrase: string; repeat: string; accountPassword: string };
 
@@ -14,13 +15,13 @@ export function checkPassphrase({
   accountPassword,
 }: Fields): { value: string } | { error: string } {
   if (passphrase.length < MIN_PASSPHRASE)
-    return { error: `Use at least ${MIN_PASSPHRASE} characters.` };
-  if (passphrase !== repeat) return { error: 'The passphrases don’t match.' };
-  if (!accountPassword) return { error: 'Enter your account password, to check they differ.' };
+    return { error: sharingT()('vault.passphrase.tooShort', { count: MIN_PASSPHRASE }) };
+  if (passphrase !== repeat) return { error: sharingT()('vault.passphrase.mismatch') };
+  if (!accountPassword) return { error: sharingT()('vault.passphrase.needPassword') };
   // Spacing and capitals aside, it's still the same secret.
   const normal = (secret: string) => secret.trim().toLowerCase();
   if (normal(passphrase) === normal(accountPassword))
-    return { error: 'Choose a passphrase that is not your account password.' };
+    return { error: sharingT()('vault.passphrase.samePassword') };
   return { value: passphrase };
 }
 
@@ -41,7 +42,7 @@ export async function confirmPassphrase(
     await verifyPassword(fields.accountPassword);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'wrong-password')
-      return { error: 'That isn’t your account password. Check it and try again.' };
+      return { error: sharingT()('vault.passphrase.wrongPassword') };
     throw error;
   }
   return checked;

@@ -1,6 +1,6 @@
 import { sharingOperations, type ShareId, type SpaceId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Name } from '@/components/name';
+import { Trans } from 'react-i18next';
 import {
   Dialog,
   DialogContent,
@@ -11,11 +11,13 @@ import {
 import { runCommand } from '../commands/command';
 import { rotateShare } from '../commands/sharing-commands';
 import { refreshAccess, spaceKeysQuery, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { useKeyReview } from './key-change';
 import { shareNameById } from './names';
 import { useOwnerRequirements } from './owner-standing';
 import { RotationConfirm } from './rotation-confirm';
+import { Named } from './text';
 import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
@@ -36,6 +38,7 @@ export function RotateKeysDialog({
   onClose: () => void;
   onDone?: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -52,19 +55,19 @@ export function RotateKeysDialog({
           <div className="grid gap-4" hidden={panel !== null}>
             <DialogHeader>
               <DialogTitle>
-                New keys for “<Name>{label}</Name>”
+                <Trans
+                  t={t}
+                  i18nKey="rotateKeys.title"
+                  components={{ name: <Named text={label} /> }}
+                />
               </DialogTitle>
-              <DialogDescription>
-                An agent still holds keys to this folder that it shouldn’t keep. With new keys, it
-                can’t read anything saved from now on that its access doesn’t allow. What it could
-                already read, it keeps.
-              </DialogDescription>
+              <DialogDescription>{t('rotateKeys.about')}</DialogDescription>
             </DialogHeader>
             {shareId && (
               <RotationConfirm
-                title="Who keeps access"
-                confirmLabel="Rotate keys"
-                none="Nothing here needs new keys."
+                title={t('common.whoKeeps')}
+                confirmLabel={t('common.rotateKeys')}
+                none={t('rotateKeys.none')}
                 make={() => sharingOperations.planShareRotation(ctx, { spaceId, shareId })}
                 plansOf={(planned) => [{ label, plan: planned.plan }]}
                 apply={(planned) => runCommand(rotateShare, { planned }, { satisfies, ctx })}

@@ -22,6 +22,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { AlertTriangle, Columns3, List, Table2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -59,7 +60,8 @@ import {
 } from './folder-model';
 import { useCellEdits, type CellEdits, type SaveProperty } from './use-cell-edits';
 import { useNotKept, useOffline } from '../data/connection';
-import { count } from '../lib/format';
+import { useT } from '../i18n';
+import { Named } from '../sharing/text';
 
 // A folder's own view (ADR 0006, decision 8; ui-design, Folder view): the
 // pages directly in it as a list or a table of their properties, from the
@@ -68,10 +70,11 @@ import { count } from '../lib/format';
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 type TreePage = Tree['pages'][number];
 
+// Each layout's name is `folder.layouts.<layout>` in the catalog.
 const LAYOUTS = [
-  { layout: 'list', label: 'List', Icon: List },
-  { layout: 'table', label: 'Table', Icon: Table2 },
-] as const satisfies readonly { layout: FolderLayout; label: string; Icon: unknown }[];
+  { layout: 'list', Icon: List },
+  { layout: 'table', Icon: Table2 },
+] as const satisfies readonly { layout: FolderLayout; Icon: unknown }[];
 
 export function FolderView({
   spaceId,
@@ -86,6 +89,7 @@ export function FolderView({
   /** Opened by its address before a move brought it to this space: it says so. */
   movedHere?: boolean;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
   const { index, progress, error, updating, retry } = usePageIndex(ctx);
@@ -138,11 +142,9 @@ export function FolderView({
     return (
       <FolderCard>
         <div className="grid gap-2 p-8 text-center">
-          <p className="text-sm text-muted-foreground">
-            This folder isn’t here. It may have moved, or no longer be shared with you.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('folder.missing')}</p>
           <Link to="/s/$spaceId" params={{ spaceId }} className="text-sm font-bold text-primary">
-            Back to the space
+            {t('folder.backToSpace')}
           </Link>
         </div>
       </FolderCard>
@@ -152,10 +154,10 @@ export function FolderView({
   const { name, emoji, tint } =
     opened?.kind === 'current'
       ? { name: opened.metadata.name, ...folderLook(opened.metadata) }
-      : { name: 'Unreadable folder', emoji: '⚠️', tint: 'orange' };
+      : { name: t('names.unreadableFolder'), emoji: '⚠️', tint: 'orange' };
   const role = shareCovering(tree, folderId)?.role ?? tree.space?.role;
   const canEdit = role === 'editor' || role === 'owner';
-  const crumbs = crumbsOf(tree, folder.parentId);
+  const crumbs = crumbsOf(tree, folder.parentId, t('folder.space'));
   const shownColumns = columns.filter((column) => !column.hidden);
   const pagesHere = tree.pages.filter((p) => p.parentId === folderId).length;
   const spaceName =
@@ -166,7 +168,7 @@ export function FolderView({
       <header className="grid gap-4 px-11 pt-9 pb-5 max-[899px]:px-[18px] max-[899px]:pt-6">
         {crumbs.length > 0 && (
           <nav
-            aria-label="Breadcrumbs"
+            aria-label={t('folder.breadcrumbs')}
             className="truncate text-sm font-bold text-subtle-foreground"
           >
             {crumbs.map((crumb, i) => (
@@ -188,7 +190,9 @@ export function FolderView({
             <h1 className="truncate text-[32px] leading-tight font-extrabold">
               <Name>{name}</Name>
             </h1>
-            <p className="text-sm text-muted-foreground">{count(pagesHere, 'page')}</p>
+            <p className="text-sm text-muted-foreground">
+              {t('folder.pages', { count: pagesHere })}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             {layout === 'table' && columns.length > 0 && (
@@ -201,10 +205,10 @@ export function FolderView({
             )}
             <div
               role="group"
-              aria-label="Show as"
+              aria-label={t('folder.showAs')}
               className="inline-flex rounded-control border border-input p-0.5 text-sm"
             >
-              {LAYOUTS.map(({ layout: each, label, Icon }) => (
+              {LAYOUTS.map(({ layout: each, Icon }) => (
                 <button
                   key={each}
                   type="button"
@@ -216,7 +220,7 @@ export function FolderView({
                   )}
                 >
                   <Icon aria-hidden className="size-4" strokeWidth={1.75} />
-                  {label}
+                  {t(`folder.layouts.${each}`)}
                 </button>
               ))}
             </div>
@@ -224,7 +228,15 @@ export function FolderView({
         </div>
         {movedHere && (
           <p role="note" className="text-sm text-muted-foreground">
-            This folder moved to {spaceName ? <Name>{spaceName}</Name> : 'another space'}.
+            {spaceName ? (
+              <Trans
+                t={t}
+                i18nKey="folder.movedTo"
+                components={{ space: <Named text={spaceName} /> }}
+              />
+            ) : (
+              t('folder.movedElsewhere')
+            )}
           </p>
         )}
       </header>
@@ -239,10 +251,11 @@ export function FolderView({
         {index &&
           (entries.length === 0 ? (
             <Empty>
-              {pagesHere === 0
-                ? 'No pages in this folder yet.'
-                : 'None of the pages in this folder could be opened.'}
-              {pagesHere === 0 && canEdit && ' Make one with New page here in the folder’s menu.'}
+              {pagesHere > 0
+                ? t('folder.noneOpened')
+                : canEdit
+                  ? t('folder.emptyCanEdit')
+                  : t('folder.empty')}
             </Empty>
           ) : layout === 'list' ? (
             <PageList
@@ -267,10 +280,7 @@ export function FolderView({
                 edits={edits}
               />
               {keys.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  None of these pages has properties yet. Properties added to them show here as
-                  columns.
-                </p>
+                <p className="text-sm text-muted-foreground">{t('folder.noProperties')}</p>
               )}
             </>
           ))}
@@ -280,7 +290,7 @@ export function FolderView({
 }
 
 /** The space's name, when this person holds the space, then each folder's down to `parentId`. */
-function crumbsOf(tree: Tree, parentId: FolderId | null): string[] {
+function crumbsOf(tree: Tree, parentId: FolderId | null, unreadableSpace: string): string[] {
   const names = folderPath(
     foldersById(
       tree.folders.map((f) => ({ id: f.id, parentId: f.parentId, name: nameOf(f.metadata) })),
@@ -288,15 +298,16 @@ function crumbsOf(tree: Tree, parentId: FolderId | null): string[] {
     parentId,
   );
   const space = tree.space?.metadata?.opened;
-  if (tree.space) names.unshift(space?.kind === 'current' ? space.metadata.name : 'Space');
+  if (tree.space) names.unshift(space?.kind === 'current' ? space.metadata.name : unreadableSpace);
   return names;
 }
 
 /** The folder's card, as a page's is, scrolling within the window. */
 export function FolderCard({ children }: { children: ReactNode }) {
+  const { t } = useT('sharing');
   return (
     <section
-      aria-label="Folder"
+      aria-label={t('folder.label')}
       data-region="folder"
       className="@container relative flex h-full min-h-0 flex-col overflow-y-auto rounded-card bg-card shadow-card"
     >
@@ -331,6 +342,7 @@ function IndexStatus({
   error: Error | null;
   onRetry: () => void;
 }) {
+  const { t } = useT('sharing');
   const total = progress?.total ?? 0;
   const done = progress?.pages ?? 0;
   return (
@@ -346,18 +358,15 @@ function IndexStatus({
             strokeWidth={1.75}
           />
           <span className="min-w-0 flex-1">
-            Couldn’t read the pages for this folder. {errorMessage(error)}
+            {t('folder.indexFailed', { message: errorMessage(error) })}
           </span>
           <Button size="sm" variant="secondary" onClick={onRetry}>
-            Try again
+            {t('common.tryAgain')}
           </Button>
         </p>
       ) : building ? (
         <div className="grid gap-2 rounded-control bg-muted px-4 py-4 text-sm">
-          <span>
-            Reading your pages to list this folder’s…
-            {total > 0 && ` ${done} of ${total}`}
-          </span>
+          <span>{total > 0 ? t('folder.readingCount', { done, total }) : t('folder.reading')}</span>
           <span className="h-1.5 overflow-hidden rounded-full bg-background" aria-hidden>
             <span
               className="block h-full rounded-full bg-primary transition-[width]"
@@ -366,7 +375,7 @@ function IndexStatus({
           </span>
         </div>
       ) : updating ? (
-        <span className="text-xs text-muted-foreground">Updating…</span>
+        <span className="text-xs text-muted-foreground">{t('folder.updating')}</span>
       ) : null}
     </div>
   );
@@ -380,18 +389,21 @@ function ColumnsMenu({
   columns: Column[];
   onChange: (key: string, hide: boolean) => void;
 }) {
+  const { t } = useT('sharing');
   const hidden = columns.filter((column) => column.hidden).length;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm">
           <Columns3 strokeWidth={1.75} />
-          Columns
-          {hidden > 0 && <span className="text-muted-foreground">({hidden} hidden)</span>}
+          {t('folder.columns')}
+          {hidden > 0 && (
+            <span className="text-muted-foreground">{t('folder.hidden', { count: hidden })}</span>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-        <DropdownMenuLabel>Show columns</DropdownMenuLabel>
+        <DropdownMenuLabel>{t('folder.showColumns')}</DropdownMenuLabel>
         {columns.map((column) => (
           <DropdownMenuCheckboxItem
             key={column.key}
@@ -442,6 +454,7 @@ function TitleLink({
   treePage: TreePage | undefined;
   className?: string;
 }) {
+  const { t } = useT('sharing');
   return (
     <span className={cn('flex min-w-0 items-center gap-2', className)}>
       <PageRowIcon
@@ -459,20 +472,20 @@ function TitleLink({
       </Link>
       {entry.draft && (
         <span
-          data-hint="Shows the draft. Readers see the published version."
-          aria-description="Shows the draft. Readers see the published version."
+          data-hint={t('folder.draftHint')}
+          aria-description={t('folder.draftHint')}
           className="shrink-0 rounded-full bg-status-draft px-2 py-px text-[11.5px] font-bold text-status-draft-foreground"
         >
-          ✎ Draft
+          {t('folder.draft')}
         </span>
       )}
       {entry.unpublished && (
         <span
-          data-hint="Readers here see no version of this copy."
-          aria-description="Readers here see no version of this copy."
+          data-hint={t('folder.unpublishedHint')}
+          aria-description={t('folder.unpublishedHint')}
           className="shrink-0 rounded-full bg-muted px-2 py-px text-[11.5px] font-bold text-subtle-foreground"
         >
-          Not published here
+          {t('folder.unpublished')}
         </span>
       )}
     </span>
@@ -689,6 +702,7 @@ function PageRow({
   onOpened: (cell: OpenCell | null) => void;
   refocus: RefObject<Refocus | null>;
 }) {
+  const { t } = useT('sharing');
   const row = useRef<HTMLTableRowElement>(null);
   const editable = editsDraft(canEdit, treePage);
   // A cell's edit saves the page's draft: offline, the table only reads (ADR 0009, decision 8).
@@ -789,7 +803,10 @@ function PageRow({
               <ValueField
                 tagSearch={tagProperties(properties.properties).includes(property)}
                 property={property}
-                label={`${column.label} of ${pageTitle(entry.title)}`}
+                label={t('folder.cellLabel', {
+                  column: column.label,
+                  page: pageTitle(entry.title),
+                })}
                 scope={scope}
                 opened={opened?.id === id}
                 onOpened={(open, keyboard) => {
@@ -818,11 +835,7 @@ function PageRow({
                 }}
               />
             ) : (
-              <OpensPage
-                spaceId={spaceId}
-                pageId={entry.pageId}
-                why="This value can’t be changed in the table."
-              >
+              <OpensPage spaceId={spaceId} pageId={entry.pageId} why={t('folder.cantChange')}>
                 <PropertyValueView property={property} scope={{ ...scope, editor: true }} />
               </OpensPage>
             );
@@ -838,8 +851,8 @@ function PageRow({
                 onDismiss={() => edits.dismiss(entry.pageId, column.key)}
               >
                 {problem.kind === 'conflict'
-                  ? 'Not saved. This page changed since the table read it.'
-                  : `Not saved. ${problem.message}`}
+                  ? t('folder.conflict')
+                  : t('folder.notSaved', { message: problem.message })}
               </CellNote>
             )}
           </td>
@@ -875,8 +888,9 @@ function OpensPage({
   why: string;
   children: ReactNode;
 }) {
+  const { t } = useT('sharing');
   const navigate = useNavigate();
-  const hint = `${why} Opens the page.`;
+  const hint = t('folder.opensPage', { why });
   return (
     <button
       type="button"
@@ -910,6 +924,7 @@ function CellNote({
   onDismiss: () => void;
   children: ReactNode;
 }) {
+  const { t } = useT('sharing');
   return (
     <p
       role="alert"
@@ -925,13 +940,13 @@ function CellNote({
             search={{ view: 'draft' }}
             className="font-bold underline underline-offset-2"
           >
-            Open the draft
+            {t('folder.openDraft')}
           </Link>
         )}
       </span>
       <button
         type="button"
-        aria-label="Dismiss"
+        aria-label={t('pending.dismiss')}
         onClick={onDismiss}
         className="grid size-4 shrink-0 place-items-center rounded-full hover:tint"
       >

@@ -2,23 +2,26 @@ import { groupOperations, sharingOperations, type FolderId, type SpaceId } from 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Folder } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { runCommand } from '../commands/command';
 import { createShare } from '../commands/sharing-commands';
 import { groupsQuery, refreshAccess } from '../data/queries';
+import { useT } from '../i18n';
 import { pageTitle } from '../shell/sidebar';
 import { PLAIN, useClient } from '../vault/store';
 import { useOwnerRequirements } from './owner-standing';
 import type { KeyOutcome } from './key-change';
 import { sharingMessage } from './messages';
-import { groupName, HISTORY_NOTICE, peopleIn } from './groups';
+import { groupName, peopleIn } from './groups';
 import { ACCESS_LABELS, grantOf, historyNotice, type Access } from './model';
 import { nameOf } from './names';
 import { describePerson, type Person } from './people';
 import { PersonFinder, type Found } from './person-finder';
 import { NewMark } from './new-mark';
+import { Named } from './text';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
 
@@ -46,13 +49,14 @@ export function FirstShare({
   ownerIds: ReadonlySet<string>;
   review: (person: Person) => Promise<KeyOutcome>;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const { data: groups } = useQuery(groupsQuery(ctx, spaceId));
   const [chosen, setChosen] = useState<Chosen | null>(null);
   if (!chosen) {
     return (
       <PersonFinder
-        submitLabel="Next"
+        submitLabel={t('firstShare.next')}
         review={review}
         groups={
           groups?.groups
@@ -66,9 +70,11 @@ export function FirstShare({
         }}
         exclude={(person) =>
           ownerIds.has(person.id) ? (
-            <>
-              <Name>{person.name}</Name> owns this space and has access already.
-            </>
+            <Trans
+              t={t}
+              i18nKey="firstShare.ownsAlready"
+              components={{ name: <Named text={person.name} /> }}
+            />
           ) : null
         }
         onFound={(found) => setChosen({ kind: 'person', found })}
@@ -90,16 +96,13 @@ export function FirstShare({
  * they would wait for keys: their key changed and nobody confirmed it.
  */
 function GroupPeople({ spaceId, group }: { spaceId: SpaceId; group: groupOperations.Group }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   // Loaded again as it shows, since sharing seals to the group's people as they are then.
   const { data } = useQuery({ ...groupsQuery(ctx, spaceId), refetchOnMount: 'always' });
   const members = peopleIn(data?.groups.find((g) => g.groupId === group.groupId) ?? group);
   if (members.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No one is in it yet. Everyone you add to it later gets this folder.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t('firstShare.emptyGroup')}</p>;
   }
   return (
     <ul className="grid gap-1 text-sm">
@@ -118,11 +121,7 @@ function GroupPeople({ spaceId, group }: { spaceId: SpaceId; group: groupOperati
                 </span>
               )}
             </span>
-            {waits && (
-              <span className="text-destructive">
-                Waits: their key changed and you haven’t confirmed it
-              </span>
-            )}
+            {waits && <span className="text-destructive">{t('firstShare.waitsKey')}</span>}
           </li>
         );
       })}
@@ -141,6 +140,7 @@ function ConfirmShare({
   chosen: Chosen;
   onBack: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -187,75 +187,85 @@ function ConfirmShare({
       {chosen.kind === 'person' ? (
         <>
           <p className="text-sm">
-            Share with{' '}
-            <strong>
-              <Name>{chosen.found.person.name}</Name>
-            </strong>
-            {chosen.found.person.email && (
-              <span className="text-muted-foreground">
-                {' '}
-                (<Name>{chosen.found.person.email}</Name>)
-              </span>
-            )}{' '}
-            as <strong>{ACCESS_LABELS[access]}</strong>.{' '}
+            <Trans
+              t={t}
+              i18nKey={
+                chosen.found.person.email ? 'firstShare.withPersonEmail' : 'firstShare.withPerson'
+              }
+              values={{ access: ACCESS_LABELS[access] }}
+              components={{
+                strong: <strong />,
+                muted: <span className="text-muted-foreground" />,
+                name: <Named text={chosen.found.person.name} />,
+                email: <Named text={chosen.found.person.email ?? ''} />,
+              }}
+            />{' '}
             {chosen.found.person.status === 'new' && <NewMark />}
           </p>
           <p className="rounded-control bg-muted p-3 text-sm">
-            <Name>{chosen.found.person.name}</Name> {historyNotice(access)}
+            <Trans
+              t={t}
+              i18nKey={historyNotice(access)}
+              components={{ name: <Named text={chosen.found.person.name} /> }}
+            />
           </p>
         </>
       ) : (
         <>
           <p className="text-sm">
-            Share with the group{' '}
-            <strong>
-              <Name>{groupName(chosen.group)}</Name>
-            </strong>{' '}
-            as <strong>{ACCESS_LABELS[access]}</strong>.
+            <Trans
+              t={t}
+              i18nKey="firstShare.withGroup"
+              values={{ access: ACCESS_LABELS[access] }}
+              components={{ strong: <strong />, name: <Named text={groupName(chosen.group)} /> }}
+            />
           </p>
-          <section aria-label="Who gets it" className="grid gap-2">
-            <h3 className="text-sm font-bold text-subtle-foreground">Who gets it</h3>
+          <section aria-label={t('firstShare.whoGets')} className="grid gap-2">
+            <h3 className="text-sm font-bold text-subtle-foreground">{t('firstShare.whoGets')}</h3>
             <GroupPeople spaceId={spaceId} group={chosen.group} />
           </section>
-          <p className="rounded-control bg-muted p-3 text-sm">{HISTORY_NOTICE}</p>
+          <p className="rounded-control bg-muted p-3 text-sm">{t('groups.historyNotice')}</p>
         </>
       )}
-      <section aria-label="What will be shared" className="grid gap-2">
-        <h3 className="text-sm font-bold text-subtle-foreground">What will be shared</h3>
+      <section aria-label={t('firstShare.what')} className="grid gap-2">
+        <h3 className="text-sm font-bold text-subtle-foreground">{t('firstShare.what')}</h3>
         {preview.error && <ErrorLine error={sharingMessage(preview.error)} />}
         {preview.data ? (
           <PreviewTree preview={preview.data} />
         ) : (
-          !preview.error && <p className="text-sm text-muted-foreground">Listing…</p>
+          !preview.error && (
+            <p className="text-sm text-muted-foreground">{t('firstShare.listing')}</p>
+          )
         )}
         {unreadable > 0 && (
           <p role="alert" className="text-sm text-destructive">
-            This app can’t read {unreadable === 1 ? 'one item' : `${unreadable} items`} here, so it
-            won’t share this folder: you’d be sharing something you can’t check. Delete or move{' '}
-            {unreadable === 1 ? 'it' : 'them'} first.
+            {t('firstShare.unreadable', { count: unreadable })}
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Check this list: anything in it becomes readable to <Name>{whom}</Name>. Owners of the
-          space always have access.
+          <Trans
+            t={t}
+            i18nKey="firstShare.checkList"
+            components={{ name: <Named text={whom} /> }}
+          />
         </p>
       </section>
       {records !== null && (
         <p role="status" className="text-sm font-bold">
-          Sharing… {records} {records === 1 ? 'version' : 'versions'} done
+          {t('firstShare.sharing', { count: records })}
         </p>
       )}
       <ErrorLine error={error} />
       <UnreadableCommentFix failure={failure} spaceId={spaceId} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onBack}>
-          Back
+          {t('firstShare.back')}
         </Button>
         <Button
           disabled={busy || !preview.data || unreadable > 0}
           onClick={() => preview.data && void share(preview.data)}
         >
-          Share
+          {t('firstShare.share')}
         </Button>
       </DialogFooter>
     </div>
@@ -269,6 +279,7 @@ const unreadableIn = ({ folders, pages }: Preview) =>
 
 /** The previewed folders and pages, nested as the server's tree has them. */
 export function PreviewTree({ preview }: { preview: Preview }) {
+  const { t } = useT('sharing');
   const { rootId, folders, pages } = preview;
   const walk = (parentId: string | null, depth: number): ReactNode[] => [
     ...folders
@@ -297,7 +308,9 @@ export function PreviewTree({ preview }: { preview: Preview }) {
         </li>
       )}
       {items}
-      {!root && items.length === 0 && <li className="text-muted-foreground">Nothing yet.</li>}
+      {!root && items.length === 0 && (
+        <li className="text-muted-foreground">{t('firstShare.nothingYet')}</li>
+      )}
     </ul>
   );
 }
@@ -311,6 +324,7 @@ function Item({
   kind: 'folder' | 'page';
   name: string | null;
 }) {
+  const { t } = useT('sharing');
   const Icon = kind === 'folder' ? Folder : FileText;
   return (
     <span className="flex items-center gap-1.5" style={{ paddingLeft: `${depth * 16}px` }}>
@@ -319,7 +333,7 @@ function Item({
         <Name>{name}</Name>
       ) : (
         <span className="font-bold text-destructive">
-          {kind === 'folder' ? 'Unreadable folder' : 'Unreadable page'}
+          {kind === 'folder' ? t('names.unreadableFolder') : t('firstShare.unreadablePage')}
         </span>
       )}
     </span>

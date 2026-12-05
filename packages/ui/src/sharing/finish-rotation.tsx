@@ -6,6 +6,7 @@ import {
 } from '@wikistow/client';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import {
   Dialog,
@@ -25,7 +26,8 @@ import { RotationConfirm } from './rotation-confirm';
 import type { LabelledPlan } from './rotation-review';
 import { useTicks } from './ticks';
 import { HoldOpen, useHoldOpen } from '@/components/use-action';
-import { listedNodes } from '../lib/format';
+import { useT } from '../i18n';
+import { listedIn, Nodes, sharingT } from './text';
 
 /**
  * What is left of moving this person's shares to the keys they replaced
@@ -52,10 +54,15 @@ async function failedNames(
   const out: string[] = [];
   for (const { spaceId, failed } of finishing) {
     if (failed.length === 0) continue;
-    const space = nameOf(spaces.find((s) => s.id === spaceId)?.metadata ?? null) ?? 'A space';
+    const space =
+      nameOf(spaces.find((s) => s.id === spaceId)?.metadata ?? null) ?? sharingT()('finish.aSpace');
     const tree = await queryClient.fetchQuery(treeQuery(ctx, spaceId)).catch(() => undefined);
     for (const { shareId } of failed) {
-      out.push(shareId === null ? space : `${space}: ${shareNameById(tree, shareId)}`);
+      out.push(
+        shareId === null
+          ? space
+          : sharingT()('finish.where', { space, folder: shareNameById(tree, shareId) }),
+      );
     }
   }
   return out;
@@ -74,10 +81,15 @@ async function labelled(
   const out: Labelled[] = [];
   for (const { spaceId, rotations } of finishing) {
     const tree = await queryClient.fetchQuery(treeQuery(ctx, spaceId)).catch(() => undefined);
-    const space = nameOf(spaces.find((s) => s.id === spaceId)?.metadata ?? null) ?? 'A space';
+    const space =
+      nameOf(spaces.find((s) => s.id === spaceId)?.metadata ?? null) ?? sharingT()('finish.aSpace');
     for (const planned of rotations) {
       const folder = shareNameById(tree, planned.plan.shareId);
-      out.push({ spaceId, label: `${space}: ${folder}`, plan: planned.plan });
+      out.push({
+        spaceId,
+        label: sharingT()('finish.where', { space, folder }),
+        plan: planned.plan,
+      });
     }
   }
   return out;
@@ -91,6 +103,7 @@ async function labelled(
  * every share in turn. Shown again at each unlock until it is done.
  */
 export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const { panel, review, labels } = useKeyReview(open);
@@ -145,35 +158,31 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
           {panel}
           <div className="grid gap-4" hidden={panel !== null}>
             <DialogHeader>
-              <DialogTitle>Finish replacing your keys</DialogTitle>
-              <DialogDescription>
-                Your shared folders still use keys your old key opens. New keys for each one mean
-                whoever may hold your old key can’t read what’s saved from now on.
-              </DialogDescription>
+              <DialogTitle>{t('finish.title')}</DialogTitle>
+              <DialogDescription>{t('finish.about')}</DialogDescription>
             </DialogHeader>
             {open && (
               <RotationConfirm
-                title="Who keeps access"
-                intro={
-                  <p className="text-sm">
-                    Some people got access only from your old key. Tick the ones you gave it to:
-                    they get the new keys. Anyone left unticked waits, keeping what they could
-                    already read, until you give them access. In a space you own with others, nobody
-                    else opens the new keys, or saves there, until another owner adds you again. In
-                    a space you own alone, nobody else ever does: copy it into a new space to share
-                    it again.
-                  </p>
-                }
-                confirmLabel="Rotate keys"
-                none="No shared folder here is left to move."
+                title={t('common.whoKeeps')}
+                intro={<p className="text-sm">{t('finish.intro')}</p>}
+                confirmLabel={t('common.rotateKeys')}
+                none={t('finish.none')}
                 make={make}
                 plansOf={(made) => made.plans}
                 summary={({ failed }) =>
                   failed.length > 0 && (
                     <p className="text-sm text-destructive">
-                      This app couldn’t work out new keys for{' '}
-                      {listedNodes(failed.map((name, i) => <Name key={i}>{name}</Name>))}. It tries
-                      again each time you unlock.
+                      <Trans
+                        t={t}
+                        i18nKey="finish.failed"
+                        components={{
+                          names: (
+                            <Nodes
+                              nodes={listedIn(failed.map((name, i) => <Name key={i}>{name}</Name>))}
+                            />
+                          ),
+                        }}
+                      />
                     </p>
                   )
                 }

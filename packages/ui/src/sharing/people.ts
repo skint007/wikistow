@@ -14,6 +14,7 @@ import {
 import { peopleRoutes, type accountRoutes } from '@wikistow/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { PLAIN } from '../vault/store';
+import { sharingT } from './text';
 
 /** Someone a sharing dialog shows, named the way the protocol allows (section 8.2). */
 export type Person = {
@@ -58,7 +59,7 @@ type Viewer = {
 
 // Someone shown by fingerprint, as section 8.2 asks when there is no usable name.
 const byFingerprint = (identity: PublicIdentity) =>
-  `Unnamed contact ${fingerprint(identity).slice(0, 14)}…`;
+  sharingT()('people.unnamed', { fingerprint: fingerprint(identity).slice(0, 14) });
 
 /**
  * How `entry` compares with this app's pins. A pinned person is named only
@@ -99,10 +100,10 @@ export function describePerson(
         : checked.kind;
   const shownKey = pin?.identity ?? entry?.identity ?? null;
   const name = self
-    ? 'You'
+    ? sharingT()('people.you')
     : (label?.name ??
       listed?.name ??
-      (shownKey ? byFingerprint(shownKey) : 'Someone this app doesn’t know'));
+      (shownKey ? byFingerprint(shownKey) : sharingT()('people.unknown')));
   return {
     id,
     name,

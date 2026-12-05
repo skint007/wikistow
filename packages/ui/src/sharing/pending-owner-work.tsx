@@ -16,6 +16,7 @@ import { Link } from '@tanstack/react-router';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { cn } from '@/lib/utils';
 import { agentMessage } from '../agents/messages';
@@ -25,6 +26,7 @@ import { runCommand } from '../commands/command';
 import { requirementsHere } from '../commands/ui-commands';
 import { useOffline } from '../data/connection';
 import { fetchLatest, invalidateAfresh, spacesQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useSessionConfirmed } from '../vault/confirm';
 import { PLAIN, useClient } from '../vault/store';
 import { AddAgainDialog } from './add-again-dialog';
@@ -35,6 +37,7 @@ import { OwnerDialog } from './owner-dialog';
 import { nameOf } from './names';
 import { askAgain } from './owner-standing';
 import { peopleQuery } from './people';
+import { Named } from './text';
 
 type Work =
   | 'confirm-owner'
@@ -44,14 +47,7 @@ type Work =
   | 'give-access'
   | 'add-again';
 
-const WORK: Record<Work, string> = {
-  'confirm-owner': 'confirm who made you an owner',
-  'finish-removal': 'finish removing an owner',
-  'renew-keys': 'renew the keys you were handed',
-  'rotate-for-agents': 'give new keys to a folder an agent kept the keys of',
-  'give-access': 'people wait for their keys',
-  'add-again': 'an owner replaced their keys and waits to be added again',
-};
+// Each kind of work is `pending.work.<kind>` in the catalog.
 
 /**
  * What each owned space still waits on from this person (protocol sections
@@ -199,6 +195,7 @@ const agentWorkQuery = (ctx: ClientContext) =>
  * on the page.
  */
 export function PendingOwnerWork() {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const queryClient = useQueryClient();
   // A vault opened offline waits for the server, and for what that unlock
@@ -238,11 +235,11 @@ export function PendingOwnerWork() {
   const spaces = data?.spaces ?? [];
   const unchecked = data?.unchecked ?? 0;
   const agentNote = agents?.failed
-    ? `Your agents didn’t get the newest keys. ${agents.failed}`
+    ? t('pending.agentsFailed', { message: agents.failed })
     : agents && agents.offRecord > 0
-      ? 'The server lists access for your agents that your own record doesn’t. Check it on the Agents page.'
+      ? t('pending.agentsOffRecord')
       : agents && agents.toConfirm > 0
-        ? 'An owner put one of your agents in a group. Confirm or decline it on the Agents page.'
+        ? t('pending.agentsToConfirm')
         : null;
   const shown =
     !dismissed && (spaces.length > 0 || unchecked > 0 || agentNote !== null || toFinish > 0);
@@ -252,22 +249,22 @@ export function PendingOwnerWork() {
     <div aria-live="polite">
       {shown && (
         <aside
-          aria-label="Waiting for you"
+          aria-label={t('pending.title')}
           className="fixed right-4 bottom-4 z-40 grid max-w-sm gap-2 rounded-card bg-card p-4 text-sm shadow-card max-[899px]:left-4 max-[899px]:max-w-none max-[899px]:p-3"
         >
           <div className="flex items-center gap-2">
-            <h2 className="flex-1 font-extrabold">Waiting for you</h2>
+            <h2 className="flex-1 font-extrabold">{t('pending.title')}</h2>
             <button
               type="button"
               aria-expanded={unfolded}
               onClick={() => setUnfolded((open) => !open)}
               className="rounded-control px-2 py-1 text-xs font-bold text-primary-ink underline decoration-current/40 underline-offset-2 hover:tint active:tint-strong min-[900px]:hidden"
             >
-              {unfolded ? 'Hide' : 'Show'}
+              {unfolded ? t('pending.hide') : t('pending.show')}
             </button>
             <button
               type="button"
-              aria-label="Dismiss"
+              aria-label={t('pending.dismiss')}
               onClick={() => setDismissed(true)}
               className="grid size-7 place-items-center rounded-control hover:tint active:tint-strong"
             >
@@ -277,19 +274,14 @@ export function PendingOwnerWork() {
           <div className={cn('grid gap-1', !unfolded && 'max-[899px]:hidden')}>
             {toFinish > 0 && (
               <p className="flex flex-wrap items-baseline gap-x-1">
-                <span>
-                  Your new keys:{' '}
-                  {toFinish === 1
-                    ? 'a shared folder still uses keys your old key opens.'
-                    : `${toFinish} shared folders still use keys your old key opens.`}
-                </span>
+                <span>{t('pending.toFinish', { count: toFinish })}</span>
                 <Button
                   size="xs"
                   variant="outline"
                   className="ml-auto"
                   onClick={() => setFinishOpen(true)}
                 >
-                  Finish
+                  {t('pending.finish')}
                 </Button>
               </p>
             )}
@@ -303,9 +295,13 @@ export function PendingOwnerWork() {
                     onClick={() => work.includes('confirm-owner') && askAgain(ctx, spaceId)}
                     className="font-bold text-primary-ink hover:underline"
                   >
-                    <Name>{name ?? 'A space'}</Name>
+                    <Name>{name ?? t('pending.aSpace')}</Name>
                   </Link>
-                  <span>: {work.map((w) => WORK[w]).join(', ')}.</span>
+                  <span>
+                    {t('pending.workList', {
+                      work: work.map((w) => t(`pending.work.${w}`)).join(t('pending.separator')),
+                    })}
+                  </span>
                   {addAgain.map((owner) => (
                     <Button
                       key={owner.identity.id}
@@ -314,7 +310,13 @@ export function PendingOwnerWork() {
                       className="ml-auto"
                       onClick={() => setAdding({ spaceId, name, owner })}
                     >
-                      Add <Name>{people?.get(owner.identity.id)?.name ?? owner.name}</Name> again
+                      <Trans
+                        t={t}
+                        i18nKey="pending.addAgain"
+                        components={{
+                          name: <Named text={people?.get(owner.identity.id)?.name ?? owner.name} />,
+                        }}
+                      />
                     </Button>
                   ))}
                   {work.includes('give-access') && (
@@ -324,7 +326,7 @@ export function PendingOwnerWork() {
                       className="ml-auto"
                       onClick={() => setGiving({ spaceId, name })}
                     >
-                      Give access
+                      {t('pending.giveAccess')}
                     </Button>
                   )}
                 </li>
@@ -333,17 +335,14 @@ export function PendingOwnerWork() {
             {agentNote && (
               <p>
                 <Link to="/agents" className="font-bold text-primary-ink hover:underline">
-                  Agents
+                  {t('pending.agents')}
                 </Link>
-                : {agentNote}
+                {t('pending.agentsNote', { note: agentNote })}
               </p>
             )}
             {unchecked > 0 && (
               <p className="text-muted-foreground">
-                {unchecked === 1
-                  ? 'One space couldn’t be checked.'
-                  : `${unchecked} spaces couldn’t be checked.`}{' '}
-                Try opening it again later.
+                {t('pending.unchecked', { count: unchecked })}
               </p>
             )}
           </div>
@@ -354,7 +353,7 @@ export function PendingOwnerWork() {
       {adding && (
         <AddAgainDialog
           spaceId={adding.spaceId}
-          spaceName={adding.name ?? 'This space'}
+          spaceName={adding.name ?? t('names.thisSpace')}
           owner={adding.owner}
           name={people?.get(adding.owner.identity.id)?.name ?? adding.owner.name}
           onRemove={() => {
@@ -382,7 +381,7 @@ export function PendingOwnerWork() {
       {giving && (
         <GiveAccessDialog
           spaceId={giving.spaceId}
-          spaceName={giving.name ?? 'This space'}
+          spaceName={giving.name ?? t('names.thisSpace')}
           waiting={givingIn?.waiting ?? []}
           open
           onClose={() => setGiving(null)}
