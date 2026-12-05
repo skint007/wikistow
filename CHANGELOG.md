@@ -4,6 +4,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.38.0-beta.1 - 2026-12-05
+
 ### Highlights
 
 #### Features
@@ -14,7 +16,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- Settings → Appearance has a Language setting, kept with your account. System follows your device. Dates and sort order follow it. The app is ready to be translated: its text moves into catalogs area by area, and the new languages appear once they're complete. (#928)
+- Settings → Appearance has a Language setting, kept with your account. System follows your device. Dates and sort order follow it. (#928)
 - The app's frame, command palette, search, sign-in, Administration and error messages are translated. The palette still finds commands by their English names. (#934)
 - The sign-in, setup, vault, Administration, Trash, sharing, agents and page screens are translated. (#933)
 - Settings, the AI assistant, agents, clipping and What's new are translated. (#936)
