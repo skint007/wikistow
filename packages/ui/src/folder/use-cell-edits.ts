@@ -15,6 +15,7 @@ import { lineBreakOf } from '../page/editor/surface';
 import { readWikilinks } from '../page/page-reader';
 import { joinPage } from '../page/properties';
 import { useClient } from '../vault/store';
+import { sharingT } from '../sharing/text';
 import { cellProblem, nextOwnWrite, type CellProblem, type OwnWrite } from './folder-model';
 
 /** A cell's edit: the page, the version it read and builds on, and the value set. */
@@ -96,7 +97,7 @@ export function useCellEdits(spaceId: SpaceId, save?: SaveProperty) {
             ? current
             : new Map(current).set(id, {
                 kind: 'failed',
-                message: 'An earlier change to this page wasn’t saved, so this one wasn’t either.',
+                message: sharingT()('folder.earlierFailed'),
               }),
         );
         return null;

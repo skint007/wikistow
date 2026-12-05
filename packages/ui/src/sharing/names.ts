@@ -1,4 +1,5 @@
 import type { spaceOperations } from '@wikistow/client';
+import { sharingT } from './text';
 
 export type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
@@ -9,8 +10,11 @@ export const nameOf = (
 
 /** What a share is called: its root folder's name, or the space's for a space share. */
 export function shareName(tree: Tree | undefined, rootId: string | null): string {
-  if (rootId === null) return nameOf(tree?.space?.metadata) ?? 'This space';
-  return nameOf(tree?.folders.find((f) => f.id === rootId)?.metadata) ?? 'Unreadable folder';
+  if (rootId === null) return nameOf(tree?.space?.metadata) ?? sharingT()('names.thisSpace');
+  return (
+    nameOf(tree?.folders.find((f) => f.id === rootId)?.metadata) ??
+    sharingT()('names.unreadableFolder')
+  );
 }
 
 /** What the share with this ID is called, from the shares the tree lists. */

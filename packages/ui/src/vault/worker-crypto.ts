@@ -1,5 +1,6 @@
 import type { VaultCrypto } from '@wikistow/client';
 import type { VaultRequest, VaultResponse } from './worker-protocol';
+import { sharingT } from '../sharing/text';
 
 /** A vault step failed in the worker; `code` is the CryptoError code, if any. */
 export class VaultWorkerError extends Error {
@@ -28,7 +29,8 @@ function inWorker<K extends Op>(op: K, input: Parameters<VaultCrypto[K]>[0]): Pr
       if (response.ok) resolve(response.result as Result<K>);
       else reject(new VaultWorkerError(response.code, response.message));
     };
-    worker.onerror = () => reject(new VaultWorkerError('unexpected', 'The vault worker failed'));
+    worker.onerror = () =>
+      reject(new VaultWorkerError('unexpected', sharingT()('vault.errors.workerFailed')));
   }).finally(() => worker.terminate());
 }
 

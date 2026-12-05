@@ -1,28 +1,20 @@
 import type { RotationOffer, RotationPlan } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
+import { Trans } from 'react-i18next';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { sharesQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { ACCESS_LABELS, accessOf } from './model';
 import { describePerson, peopleQuery, type Person } from './people';
 import { NewMark } from './new-mark';
 import { raisable, tickedRole } from './ticks';
+import { Named } from './text';
 
-const LEFT_OUT: Record<RotationPlan['leftOut'][number]['reason'], string> = {
-  'left-out': 'Loses access',
-  'key-changed': 'Left out: their key changed and you haven’t confirmed it',
-  'no-envelope': 'Waits: no owner you accept gave them these keys. Give them access later.',
-  'unknown-key': 'Left out: this app can’t check their key, so add them again',
-  'old-key': 'Waits: only earlier keys of an owner gave them access',
-  'replaced-keys': 'Waits: they replaced their keys',
-};
-
-// What ticking an offer does, by why it is offered.
-const TICK: Record<RotationOffer['reason'], string> = {
-  'old-key': 'Keep their access',
-  'replaced-keys': 'Give them access at their new key',
-};
+// Why someone is left out, `rotationReview.leftOut.<reason>`, and what
+// ticking an offer does, `rotationReview.tick.<reason>`, by why it is offered.
+type LeftOutReason = RotationPlan['leftOut'][number]['reason'];
 
 /** One share's rotation, with the name the owner knows the share by. */
 export type LabelledPlan = { label: string; plan: RotationPlan };
@@ -59,6 +51,7 @@ export function RotationReview({
   /** Only who keeps access, without saying what new keys do, for a change asked in plain words. */
   plain?: boolean;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const ids = plans.flatMap(({ plan }) => [
     ...plan.remaining.map((r) => r.identity.id),
@@ -85,15 +78,15 @@ export function RotationReview({
       {!plain && (
         <p className="text-sm text-muted-foreground">
           {plans.length > 1 ? (
-            'Each folder above gets new keys.'
+            t('rotationReview.eachGetsNew')
           ) : (
-            <>
-              “<Name>{plans[0]?.label ?? ''}</Name>” gets new keys.
-            </>
+            <Trans
+              t={t}
+              i18nKey="rotationReview.oneGetsNew"
+              components={{ name: <Named text={plans[0]?.label ?? ''} /> }}
+            />
           )}{' '}
-          Anyone who loses access keeps what they could already read, but nothing saved from now on.
-          Agents reach a folder only through their person, so the agents of anyone who loses access
-          lose it too; the others get the new keys from their own people’s apps.
+          {t('rotationReview.losing')}
         </p>
       )}
     </div>
@@ -120,6 +113,8 @@ function ShareReview({
   ticked?: ReadonlyMap<string, 'reader' | 'editor'>;
   onTick?: (shareId: string, offer: RotationOffer, role: 'reader' | 'editor' | null) => void;
 }) {
+  const { t } = useT('sharing');
+  const leftOut = (reason: LeftOutReason) => t(`rotationReview.leftOut.${reason}`);
   const ctx = useClient();
   // Publish rights don't change in a rotation; the share's list says who has them.
   const { data: shares } = useQuery(sharesQuery(ctx, plan.spaceId));
@@ -134,7 +129,7 @@ function ShareReview({
         </h3>
       )}
       <p className="text-sm font-bold text-subtle-foreground">
-        Keeps access ({plan.remaining.length})
+        {t('rotationReview.keeps', { n: plan.remaining.length })}
       </p>
       <ul className="grid gap-1 text-sm">
         {plan.remaining.map(({ identity, role }) => {
@@ -159,11 +154,11 @@ function ShareReview({
               </span>
               <span className="shrink-0 text-muted-foreground">
                 {ownerIds.has(identity.id)
-                  ? 'Owner'
+                  ? t('rotationReview.owner')
                   : role === 'reader'
                     ? plan.demoted.includes(identity.id)
-                      ? 'Becomes a reader'
-                      : 'Reader'
+                      ? t('rotationReview.becomesReader')
+                      : ACCESS_LABELS.reader
                     : ACCESS_LABELS[accessOf({ role, canPublish: canPublish(identity.id) })]}
               </span>
             </li>
@@ -196,9 +191,9 @@ function ShareReview({
                     <span className={tickedAs ? 'text-muted-foreground' : 'text-destructive'}>
                       {tickedAs
                         ? tickedAs === 'editor'
-                          ? 'Keeps access, as an editor'
-                          : 'Keeps access, as a reader'
-                        : LEFT_OUT[reason]}
+                          ? t('rotationReview.keepsEditor')
+                          : t('rotationReview.keepsReader')
+                        : leftOut(reason)}
                     </span>
                   </span>
                   <label className="flex items-center gap-2">
@@ -206,12 +201,14 @@ function ShareReview({
                       type="checkbox"
                       checked={tickedAs !== null}
                       disabled={busy}
-                      aria-label={`${TICK[offer.reason]}: ${plainText(left.name)}`}
+                      aria-label={t(`rotationReview.tickFor.${offer.reason}`, {
+                        name: plainText(left.name),
+                      })}
                       onChange={(event) =>
                         onTick(plan.shareId, offer, event.target.checked ? ticksAs : null)
                       }
                     />
-                    {TICK[offer.reason]}
+                    {t(`rotationReview.tick.${offer.reason}`)}
                   </label>
                   {tickedAs && raises && (
                     <label className="flex items-center gap-2 pl-6">
@@ -219,12 +216,12 @@ function ShareReview({
                         type="checkbox"
                         checked={tickedAs === 'editor'}
                         disabled={busy}
-                        aria-label={`As an editor: ${plainText(left.name)}`}
+                        aria-label={t('rotationReview.asEditorFor', { name: plainText(left.name) })}
                         onChange={(event) =>
                           onTick(plan.shareId, offer, event.target.checked ? 'editor' : 'reader')
                         }
                       />
-                      As an editor
+                      {t('rotationReview.asEditor')}
                     </label>
                   )}
                 </li>
@@ -243,7 +240,7 @@ function ShareReview({
                   )}
                 </span>
                 <span className="flex items-center gap-2 text-destructive">
-                  {LEFT_OUT[reason]}
+                  {leftOut(reason)}
                   {reason === 'key-changed' && onReviewKey && left.entry && (
                     <Button
                       size="xs"
@@ -251,7 +248,7 @@ function ShareReview({
                       disabled={busy}
                       onClick={() => onReviewKey(left)}
                     >
-                      Review key
+                      {t('rotationReview.reviewKey')}
                     </Button>
                   )}
                 </span>

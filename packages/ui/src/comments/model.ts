@@ -1,4 +1,5 @@
 import type { Audience, commentOperations, IdentityId } from '@wikistow/client';
+import { sharingT } from '../sharing/text';
 
 type Thread = commentOperations.ShownThread;
 type Comment = commentOperations.ShownComment;
@@ -22,10 +23,8 @@ export const audienceOfView = (view: Viewer['view']): Audience =>
   view === 'published' ? 'published' : 'draft';
 
 /** What a box says it writes to, so nobody has to choose (decision 1). */
-export const boxLabel = (audience: Audience, kind: 'comment' | 'reply') => {
-  const to = audience === 'published' ? 'everyone who reads this page' : 'editors';
-  return `${kind === 'comment' ? 'Comment' : 'Reply'} for ${to}`;
-};
+export const boxLabel = (audience: Audience, kind: 'comment' | 'reply') =>
+  sharingT()(`comments.box.${kind}${audience === 'published' ? 'Readers' : 'Editors'}` as const);
 
 /** Whether this person can start a thread here: for readers only while the page is published. */
 export const canComment = (viewer: Viewer) =>
@@ -132,4 +131,4 @@ export function commentsBadge(
 
 /** "3 open", as the button's name says it. */
 export const countLabel = (count: number) =>
-  count === 0 ? 'Comments' : `Comments, ${count} open${count === 1 ? ' thread' : ' threads'}`;
+  count === 0 ? sharingT()('comments.button') : sharingT()('comments.openThreads', { count });

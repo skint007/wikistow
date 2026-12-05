@@ -7,8 +7,8 @@ import {
 } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { submitData } from '@/components/form/submit';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -27,6 +27,7 @@ import { runCommand } from '../commands/command';
 import { createGroup, renameGroup, sendGroupChange } from '../commands/sharing-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { groupsQuery, refreshAccess, spaceKeysQuery, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { AgentRow } from './access-panel';
 import { ChangeReview, GrantConfirm, groupName, peopleIn } from './groups';
@@ -38,6 +39,7 @@ import { PersonFinder } from './person-finder';
 import { RotationConfirm } from './rotation-confirm';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { sharingMessage } from './messages';
+import { Named, Nodes, sharingT } from './text';
 
 /** What the owner is doing to a group, in its dialog. */
 export type GroupAction =
@@ -69,6 +71,7 @@ export function GroupDialog({
   onClose: () => void;
   onDone: (message: ReactNode, deleted?: boolean) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -113,10 +116,11 @@ export function GroupDialog({
             onClose={(outcome) => {
               if (outcome === 'confirmed') {
                 void finish(
-                  <>
-                    Key confirmed. <Name>{action.person.name}</Name> waits for keys until you give
-                    them access.
-                  </>,
+                  <Trans
+                    t={t}
+                    i18nKey="groupDialog.keyConfirmed"
+                    components={{ name: <Named text={action.person.name} /> }}
+                  />,
                 );
               } else onClose();
             }}
@@ -139,9 +143,11 @@ export function GroupDialog({
                 env,
               );
               await finish(
-                <>
-                  Renamed to <Name>{next}</Name>.
-                </>,
+                <Trans
+                  t={t}
+                  i18nKey="groupDialog.renamed"
+                  components={{ name: <Named text={next} /> }}
+                />,
               );
             }}
           />
@@ -159,25 +165,21 @@ export function GroupDialog({
         return (
           <RotationConfirm
             title={
-              <>
-                Remove <Name>{action.name}</Name> from <Name>{name}</Name>?
-              </>
+              <Trans
+                t={t}
+                i18nKey="groupDialog.removeQuestion"
+                components={{ name: <Named text={action.name} />, group: <Named text={name} /> }}
+              />
             }
             intro={
               theirAgents.length > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  {theirAgents.length === 1
-                    ? 'Their agent leaves the group with them.'
-                    : `Their ${theirAgents.length} agents leave the group with them.`}
+                  {t('groupDialog.theirAgents', { count: theirAgents.length })}
                 </p>
               )
             }
-            confirmLabel="Remove from group"
-            none={
-              agent
-                ? 'No keys change: its person hadn’t confirmed it, the group has no folders, or it keeps them some other way.'
-                : 'No keys change: the group has no folders, or they keep the same access some other way.'
-            }
+            confirmLabel={t('groupDialog.removeFromGroup')}
+            none={agent ? t('groupDialog.removeNoneAgent') : t('groupDialog.removeNone')}
             confirmNone
             make={() =>
               groupOperations.planRemoveMember(ctx, {
@@ -208,9 +210,11 @@ export function GroupDialog({
             onCancel={onClose}
             onDone={() =>
               finish(
-                <>
-                  <Name>{action.name}</Name> is out of the group.
-                </>,
+                <Trans
+                  t={t}
+                  i18nKey="groupDialog.removed"
+                  components={{ name: <Named text={action.name} /> }}
+                />,
               )
             }
           />
@@ -220,18 +224,15 @@ export function GroupDialog({
         return (
           <RotationConfirm
             title={
-              <>
-                Delete <Name>{name}</Name>?
-              </>
+              <Trans
+                t={t}
+                i18nKey="groupDialog.deleteQuestion"
+                components={{ name: <Named text={name} /> }}
+              />
             }
-            intro={
-              <p className="text-sm text-muted-foreground">
-                It comes off every folder it has. Its people keep only what they have directly or
-                through another group.
-              </p>
-            }
-            confirmLabel="Delete group"
-            none="No keys change: the group has no folders, or everyone in it keeps the same access some other way."
+            intro={<p className="text-sm text-muted-foreground">{t('groupDialog.deleteIntro')}</p>}
+            confirmLabel={t('groupDialog.titles.delete')}
+            none={t('groupDialog.deleteNone')}
             confirmNone
             make={() => groupOperations.planDeleteGroup(ctx, { spaceId, groupId })}
             plansOf={({ rotations }) =>
@@ -253,9 +254,11 @@ export function GroupDialog({
             onCancel={onClose}
             onDone={() =>
               finish(
-                <>
-                  <Name>{name}</Name> is deleted.
-                </>,
+                <Trans
+                  t={t}
+                  i18nKey="groupDialog.deleted"
+                  components={{ name: <Named text={name} /> }}
+                />,
                 true,
               )
             }
@@ -266,14 +269,14 @@ export function GroupDialog({
 
   const title =
     action?.kind === 'add'
-      ? 'Add member'
+      ? t('groupDialog.titles.add')
       : action?.kind === 'add-agent'
-        ? 'Add agent'
+        ? t('groupDialog.titles.addAgent')
         : action?.kind === 'rename'
-          ? 'Rename group'
+          ? t('groupDialog.titles.rename')
           : action?.kind === 'delete'
-            ? 'Delete group'
-            : 'Remove from group';
+            ? t('groupDialog.titles.delete')
+            : t('groupDialog.removeFromGroup');
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -294,7 +297,11 @@ export function GroupDialog({
                 <DialogHeader>
                   <DialogTitle>{title}</DialogTitle>
                   <DialogDescription>
-                    <Name>{name}</Name>: only the space’s owners see this group and its name.
+                    <Trans
+                      t={t}
+                      i18nKey="groupDialog.about"
+                      components={{ name: <Named text={name} /> }}
+                    />
                   </DialogDescription>
                 </DialogHeader>
                 {open && body()}
@@ -308,12 +315,15 @@ export function GroupDialog({
 }
 
 // What the person, or each of the group's people, keeps in each folder.
-const Keeps = ({ children }: { children: ReactNode }) => (
-  <section aria-label="What each keeps" className="grid gap-2">
-    <h3 className="text-sm font-bold text-subtle-foreground">Each folder afterwards</h3>
-    {children}
-  </section>
-);
+function Keeps({ children }: { children: ReactNode }) {
+  const { t } = useT('sharing');
+  return (
+    <section aria-label={t('groupDialog.keepsLabel')} className="grid gap-2">
+      <h3 className="text-sm font-bold text-subtle-foreground">{t('groupDialog.keeps')}</h3>
+      {children}
+    </section>
+  );
+}
 
 /**
  * Add someone to a group: pick or find them by email, then look over the
@@ -331,6 +341,7 @@ function AddMember({
   review: Parameters<typeof PersonFinder>[0]['review'];
   onDone: (message: ReactNode) => Promise<void>;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const { data: keys } = useQuery(spaceKeysQuery(ctx, spaceId));
@@ -340,18 +351,21 @@ function AddMember({
     return (
       <PersonFinder
         withAccess={false}
-        submitLabel="Next"
+        submitLabel={t('firstShare.next')}
         review={review}
         exclude={(person) =>
           keys?.listed.some((o) => o.identity.id === person.id) ? (
-            <>
-              <Name>{person.name}</Name> owns this space, and owners aren’t in groups: they have
-              every folder already.
-            </>
+            <Trans
+              t={t}
+              i18nKey="groupDialog.ownerNotInGroups"
+              components={{ name: <Named text={person.name} /> }}
+            />
           ) : group.members.some((m) => m.identity.id === person.id) ? (
-            <>
-              <Name>{person.name}</Name> is in this group already.
-            </>
+            <Trans
+              t={t}
+              i18nKey="groupDialog.inAlready"
+              components={{ name: <Named text={person.name} /> }}
+            />
           ) : null
         }
         onFound={({ person }) => setFound(person)}
@@ -362,11 +376,16 @@ function AddMember({
   return (
     <GrantConfirm
       title={
-        <>
-          Add <Name>{found.name}</Name> to <Name>{groupName(group)}</Name>?
-        </>
+        <Trans
+          t={t}
+          i18nKey="groupDialog.addQuestion"
+          components={{
+            name: <Named text={found.name} />,
+            group: <Named text={groupName(group)} />,
+          }}
+        />
       }
-      confirmLabel="Add to group"
+      confirmLabel={t('groupDialog.addToGroup')}
       make={() => groupOperations.planAddMember(ctx, { spaceId, groupId, person })}
       review={(change) => {
         // The folders the group has now, as the plan seals them.
@@ -374,13 +393,12 @@ function AddMember({
           (s) => s.shareId,
         );
         return shareIds.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            The group has no folders yet, so nothing is shared with them now. They get every folder
-            the group is given later.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('groupDialog.noFolders')}</p>
         ) : (
-          <section aria-label="What they get" className="grid gap-2">
-            <h3 className="text-sm font-bold text-subtle-foreground">What they get</h3>
+          <section aria-label={t('groupDialog.whatTheyGet')} className="grid gap-2">
+            <h3 className="text-sm font-bold text-subtle-foreground">
+              {t('groupDialog.whatTheyGet')}
+            </h3>
             <ChangeReview
               spaceId={spaceId}
               change={change}
@@ -394,9 +412,11 @@ function AddMember({
       onCancel={() => setFound(null)}
       onDone={() =>
         onDone(
-          <>
-            <Name>{found.name}</Name> is in the group now.
-          </>,
+          <Trans
+            t={t}
+            i18nKey="groupDialog.added"
+            components={{ name: <Named text={found.name} /> }}
+          />,
         )
       }
     />
@@ -410,7 +430,8 @@ function AddMember({
 export const agentLabel = (
   ctx: Pick<ClientContext, 'contacts'>,
   agent: groupOperations.GroupAgent,
-) => ownAgentName(ctx, agent.agentId) ?? `“${agent.name}”`;
+) =>
+  ownAgentName(ctx, agent.agentId) ?? sharingT()('groupDialog.agentQuoted', { name: agent.name });
 
 /**
  * Add an agent to a group (section 7.8): this owner's own agents, and
@@ -430,6 +451,7 @@ function AddAgent({
   onCancel: () => void;
   onDone: (message: ReactNode) => Promise<void>;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const { data: state } = useQuery(groupsQuery(ctx, spaceId));
@@ -466,10 +488,11 @@ function AddAgent({
       if (agent.personId !== me) {
         const who = person(agent.personId);
         await onDone(
-          <>
-            <Name>{label}</Name> is in the group. It gets its folders once <Name>{who.name}</Name>{' '}
-            confirms on their Agents page.
-          </>,
+          <Trans
+            t={t}
+            i18nKey="groupDialog.agentAdded"
+            components={{ agent: <Named text={label} />, name: <Named text={who.name} /> }}
+          />,
         );
         return;
       }
@@ -482,36 +505,37 @@ function AddAgent({
       } catch (error) {
         // It is in the group either way; the page shows where it stands.
         await onDone(
-          <>
-            <Name>{label}</Name> is in the group, but confirming it didn’t finish:{' '}
-            {agentMessage(error)} Confirm it on your Agents page.
-          </>,
+          <Trans
+            t={t}
+            i18nKey="groupDialog.agentConfirmFailed"
+            components={{
+              agent: <Named text={label} />,
+              message: <Nodes nodes={agentMessage(error)} />,
+            }}
+          />,
         );
         return;
       }
       await onDone(
-        <>
-          <Name>{label}</Name> is in the group, with its folders.
-        </>,
+        <Trans
+          t={t}
+          i18nKey="groupDialog.ownAgentAdded"
+          components={{ agent: <Named text={label} /> }}
+        />,
       );
     });
 
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-muted-foreground">
-        An agent works for its person, and gets the group’s folders only once they confirm on their
-        Agents page, never more than they can do there. Yours are confirmed as you add them.
-      </p>
+      <p className="text-sm text-muted-foreground">{t('groupDialog.agentAbout')}</p>
       {state && candidates.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No agents to add. You can add your own, and those of the people in this group.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('groupDialog.noAgents')}</p>
       )}
-      <ul aria-label="Agents" className="grid gap-1">
+      <ul aria-label={t('groupDialog.agents')} className="grid gap-1">
         {candidates.map((agent) => (
           <AgentRow key={agent.agentId} agent={agent} person={person(agent.personId)}>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void add(agent)}>
-              Add
+              {t('groupDialog.add')}
             </Button>
           </AgentRow>
         ))}
@@ -519,7 +543,7 @@ function AddAgent({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('common.cancel')}
         </Button>
       </DialogFooter>
     </div>
@@ -536,6 +560,7 @@ function RenameGroup({
   onCancel: () => void;
   rename: (name: string) => Promise<void>;
 }) {
+  const { t } = useT('sharing');
   const { busy, error, run } = useAction(sharingMessage);
   return (
     <form
@@ -546,7 +571,7 @@ function RenameGroup({
       className="grid gap-4"
     >
       <div className="grid gap-2">
-        <Label htmlFor="group-name">Name</Label>
+        <Label htmlFor="group-name">{t('groupDialog.name')}</Label>
         <Input
           id="group-name"
           name="name"
@@ -559,10 +584,10 @@ function RenameGroup({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="submit" disabled={busy}>
-          Rename
+          {t('groupDialog.rename')}
         </Button>
       </DialogFooter>
     </form>
@@ -607,6 +632,7 @@ export function NewGroupDialog({
 }
 
 function NewGroupForm({ create }: { create: (name: string) => Promise<void> }) {
+  const { t } = useT('sharing');
   const { busy, error, run } = useAction(sharingMessage);
   return (
     <form
@@ -617,20 +643,17 @@ function NewGroupForm({ create }: { create: (name: string) => Promise<void> }) {
       className="grid gap-4"
     >
       <DialogHeader>
-        <DialogTitle>New group</DialogTitle>
-        <DialogDescription>
-          Its name is encrypted, and only the space’s owners see it. Add people, then share folders
-          with it.
-        </DialogDescription>
+        <DialogTitle>{t('groupDialog.newTitle')}</DialogTitle>
+        <DialogDescription>{t('groupDialog.newAbout')}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor="new-group-name">Name</Label>
+        <Label htmlFor="new-group-name">{t('groupDialog.name')}</Label>
         <Input id="new-group-name" name="name" required autoFocus maxLength={200} />
       </div>
       <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
-          Create group
+          {t('groupDialog.create')}
         </Button>
       </DialogFooter>
     </form>

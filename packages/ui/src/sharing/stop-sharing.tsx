@@ -1,8 +1,9 @@
 import { endingOperations, type ShareId, type SpaceId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useCallback, useState, type ReactNode } from 'react';
-import { Name } from '@/components/name';
+import { useCallback, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
+import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
 import { runCommand } from '../commands/command';
 import { endShare } from '../commands/sharing-commands';
 import { groupsQuery, refreshAccess, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { pageTitle } from '../shell/sidebar';
 import { PLAIN, useClient } from '../vault/store';
 import { groupName } from './groups';
@@ -22,22 +24,24 @@ import { sharingMessage } from './messages';
 import { nameOf, shareName } from './names';
 import { useOwnerRequirements } from './owner-standing';
 import { describePerson, peopleQuery } from './people';
+import { Named, listedIn, Nodes, sharingT } from './text';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
-import { listedNodes } from '../lib/format';
 
 // An ending's own words for the refusals that mean something else here.
-// `nameOf` names a page or folder this app can't open, which stops it.
-const endingMessage = (error: unknown, nameOf: (nodeId: string) => string | null = () => null) =>
-  error instanceof endingOperations.UnreadableInShare
-    ? `This app can’t open ${nameOf(error.nodeId) ?? 'something in the trash from this folder'}, so nothing changed. Delete it for good, then try again.`
+// `unreadable` says which page or folder this app can't open, which stops it.
+function endingMessage(error: unknown, unreadable: (nodeId: string) => string | null = () => null) {
+  const t = sharingT();
+  return error instanceof endingOperations.UnreadableInShare
+    ? (unreadable(error.nodeId) ?? t('stop.errors.unreadable'))
     : error instanceof ApiError && error.code === 'payload-too-large'
-      ? 'This folder is too big to stop sharing in one go.'
+      ? t('stop.errors.tooBig')
       : error instanceof ApiError && error.code === 'forbidden'
-        ? 'Only an owner can stop sharing, and not while the folder is in the trash.'
+        ? t('stop.errors.forbidden')
         : error instanceof ApiError && error.code === 'stale-head'
-          ? 'Someone kept saving here meanwhile, so nothing changed. Try again.'
+          ? t('stop.errors.staleHead')
           : sharingMessage(error);
+}
 
 /**
  * Stop sharing a folder or the space (protocol section 6.9): who loses
@@ -61,6 +65,7 @@ export function StopSharing({
   onCancel: () => void;
   onEnded: (message: ReactNode) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -69,11 +74,16 @@ export function StopSharing({
     (caught: unknown) =>
       endingMessage(caught, (nodeId) => {
         const page = tree?.pages.find((p) => p.id === nodeId);
-        if (page) return `“${pageTitle(page.title)}”`;
+        if (page)
+          return t('stop.errors.unreadablePage', { title: plainText(pageTitle(page.title)) });
         const folder = tree?.folders.find((f) => f.id === nodeId);
-        return folder ? `the folder “${nameOf(folder.metadata) ?? 'Unnamed folder'}”` : null;
+        return folder
+          ? t('stop.errors.unreadableFolder', {
+              name: plainText(nameOf(folder.metadata) ?? t('stop.unnamedFolder')),
+            })
+          : null;
       }),
-    [tree],
+    [tree, t],
   );
   const { busy, error, failure, setError, run } = useAction(describe);
   const [records, setRecords] = useState<number | null>(null);
@@ -98,10 +108,16 @@ export function StopSharing({
         ...preview.data.groups.map((groupId, i) => {
           const group = groups.data?.groups.find((g) => g.groupId === groupId);
           return (
-            <Fragment key={groupId}>
-              {i === 0 && preview.data?.people.length === 0 ? 'The' : 'the'} group{' '}
-              <Name>{group ? groupName(group) : 'Unnamed group'}</Name>
-            </Fragment>
+            <Trans
+              key={groupId}
+              t={t}
+              i18nKey={
+                i === 0 && preview.data?.people.length === 0 ? 'stop.groupFirst' : 'stop.group'
+              }
+              components={{
+                name: <Named text={group ? groupName(group) : t('stop.unnamedGroup')} />,
+              }}
+            />
           );
         }),
       ]
@@ -142,17 +158,12 @@ export function StopSharing({
       // Said before the access lists refresh, which take this step away.
       onEnded(
         <>
-          Done. Only the space’s owners can open{' '}
           {space ? (
-            'the space'
+            t('stop.doneSpace')
           ) : (
-            <>
-              “<Name>{name}</Name>”
-            </>
-          )}{' '}
-          now.
-          {fromTrash &&
-            ` Some of what was deleted from it is in the trash. Restore anything you want back before sharing ${space ? 'the space again' : 'the folder above'}.`}
+            <Trans t={t} i18nKey="stop.doneFolder" components={{ name: <Named text={name} /> }} />
+          )}
+          {fromTrash && ` ${space ? t('stop.trashSpace') : t('stop.trashFolder')}`}
         </>,
       );
       await refreshAccess(queryClient, ctx);
@@ -163,48 +174,65 @@ export function StopSharing({
       {heading && (
         <h3 className="font-extrabold">
           {space ? (
-            'Stop sharing the space?'
+            t('stop.titleSpace')
           ) : (
-            <>
-              Stop sharing “<Name>{name}</Name>”?
-            </>
+            <Trans t={t} i18nKey="stop.titleFolder" components={{ name: <Named text={name} /> }} />
           )}
         </h3>
       )}
       {preview.error && <ErrorLine error={endingMessage(preview.error)} />}
       {!preview.data && !preview.error && (
-        <p className="text-sm text-muted-foreground">Looking at who has access…</p>
+        <p className="text-sm text-muted-foreground">{t('stop.looking')}</p>
       )}
       {preview.data && (
-        <section aria-label="What stopping sharing does" className="grid gap-2 text-sm">
+        <section aria-label={t('stop.whatItDoes')} className="grid gap-2 text-sm">
           <p>
             {losing.length > 0 ? (
-              <>
-                {listedNodes(losing)}
-                {agents > 0 &&
-                  (agents === 1 ? ', with an agent,' : `, with ${agents} agents,`)}{' '}
-                {losing.length === 1 ? 'loses' : 'lose'} access.
-              </>
+              <Trans
+                t={t}
+                {...(agents === 0
+                  ? { i18nKey: losing.length === 1 ? 'stop.loseOne' : 'stop.loseMany' }
+                  : agents === 1
+                    ? {
+                        i18nKey:
+                          losing.length === 1 ? 'stop.loseWithAgentOne' : 'stop.loseWithAgentMany',
+                      }
+                    : losing.length === 1
+                      ? { i18nKey: 'stop.loseOneWithAgents', count: agents }
+                      : { i18nKey: 'stop.loseManyWithAgents', count: agents })}
+                components={{ who: <Nodes nodes={listedIn(losing)} /> }}
+              />
             ) : agents > 0 ? (
-              <>{agents === 1 ? 'An agent loses' : `${agents} agents lose`} access.</>
+              t('stop.agentsLose', { count: agents })
             ) : (
-              'Only the owners have access, so nobody loses it.'
+              t('stop.nobodyLoses')
             )}{' '}
-            {(losing.length > 0 || agents > 0) &&
-              `They keep what they already read or downloaded. Nothing saved from now on reaches them${staying ? ', except through the public links that stay' : ''}.`}
+            {(losing.length > 0 || agents > 0) && (staying ? t('stop.keepLinks') : t('stop.keep'))}
           </p>
           {ending.length > 0 && (
             <p>
-              {ending.length === 1 ? 'The public link of ' : 'The public links of '}
-              {listedNodes(ending.map((l) => <Name key={l.pageId}>{title(l.pageId)}</Name>))}{' '}
-              {ending.length === 1 ? 'ends' : 'end'}.
+              <Trans
+                t={t}
+                // The list is the subject, so its verb agrees with one or several,
+                // whatever plural form the count would take.
+                i18nKey={ending.length === 1 ? 'stop.linksEndOne' : 'stop.linksEndMany'}
+                components={{
+                  pages: (
+                    <Nodes
+                      nodes={listedIn(
+                        ending.map((l) => <Name key={l.pageId}>{title(l.pageId)}</Name>),
+                      )}
+                    />
+                  ),
+                }}
+              />
             </p>
           )}
         </section>
       )}
       {records !== null && (
         <p role="status" className="text-sm font-bold">
-          Stopping… {records} {records === 1 ? 'version' : 'versions'} done
+          {t('stop.stopping', { count: records })}
         </p>
       )}
       <ErrorLine error={error} />
@@ -218,14 +246,14 @@ export function StopSharing({
             onCancel();
           }}
         >
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           variant="destructive"
           disabled={busy || !preview.data || preview.isFetching}
           onClick={() => preview.data && void stop(preview.data)}
         >
-          Stop sharing
+          {t('stop.stop')}
         </Button>
       </DialogFooter>
     </div>
@@ -242,6 +270,7 @@ export function StopSharingDialog({
   share: { shareId: ShareId; rootId: string | null } | null;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
   const { locked, hold } = useHoldOpen();
@@ -257,16 +286,16 @@ export function StopSharingDialog({
           <DialogHeader>
             <DialogTitle>
               {share?.rootId === null ? (
-                'Stop sharing the space?'
+                t('stop.titleSpace')
               ) : (
-                <>
-                  Stop sharing “<Name>{shareName(tree, share?.rootId ?? null)}</Name>”?
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="stop.titleFolder"
+                  components={{ name: <Named text={shareName(tree, share?.rootId ?? null)} /> }}
+                />
               )}
             </DialogTitle>
-            <DialogDescription className="sr-only">
-              Who loses access, and what ends.
-            </DialogDescription>
+            <DialogDescription className="sr-only">{t('stop.about')}</DialogDescription>
           </DialogHeader>
           {done ? (
             <>
@@ -274,7 +303,7 @@ export function StopSharingDialog({
                 {done}
               </p>
               <DialogFooter>
-                <Button onClick={close}>Close</Button>
+                <Button onClick={close}>{t('common.close')}</Button>
               </DialogFooter>
             </>
           ) : (

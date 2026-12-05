@@ -11,6 +11,7 @@ import type { GroupId } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, KeyRound, MoreHorizontal, ShieldAlert, Users } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Avatar } from '@/components/avatar';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,7 @@ import {
   setPublishRights,
 } from '../commands/sharing-commands';
 import { groupsQuery, refreshAccess, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useOwnerRequirements } from './owner-standing';
 import { useClient } from '../vault/store';
 import { followsQuery, showFollow } from './follow-notice';
@@ -59,6 +61,7 @@ import { NewMark } from './new-mark';
 import { NotInAnyShare, RotationConfirm } from './rotation-confirm';
 import { StopSharing } from './stop-sharing';
 import { useTicks, withTicks } from './ticks';
+import { Named } from './text';
 import { ErrorLine, useAction } from '@/components/use-action';
 
 export type ListedShare = Awaited<ReturnType<typeof sharingOperations.listShares>>[number];
@@ -131,6 +134,7 @@ export function AccessPanel({
   review: (person: Person) => Promise<KeyOutcome>;
   onEnded: (message: ReactNode) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -191,7 +195,7 @@ export function AccessPanel({
       kind: 'rotation',
       title,
       confirmLabel,
-      none: 'Nothing here needs new keys.',
+      none: t('rotateKeys.none'),
       make: async () => [
         {
           label,
@@ -203,7 +207,7 @@ export function AccessPanel({
     });
 
   const rotatedOrNot = (change: GroupChange) =>
-    change.rotations.length > 0 ? 'Done. The folder has new keys.' : 'Done. No keys changed.';
+    change.rotations.length > 0 ? t('panel.doneNewKeys') : t('panel.doneNoKeys');
 
   // Drop someone's direct grant: what they keep through groups stays.
   const removeHere = (p: PersonAccess) => {
@@ -211,21 +215,15 @@ export function AccessPanel({
     const keeps = p.sources.some((s) => s.kind === 'group');
     ask({
       kind: 'take',
-      title: keeps ? (
-        <>
-          Remove <Name>{name}</Name>’s direct access to “<Name>{label}</Name>”?
-        </>
-      ) : (
-        <>
-          Remove <Name>{name}</Name> from “<Name>{label}</Name>”?
-        </>
+      title: (
+        <Trans
+          t={t}
+          i18nKey={keeps ? 'panel.removeDirectQuestion' : 'panel.removeQuestion'}
+          components={{ name: <Named text={name} />, folder: <Named text={label} /> }}
+        />
       ),
-      confirmLabel: 'Remove',
-      none: (
-        <>
-          Their groups keep <Name>{name}</Name>’s access as it is, so no keys change.
-        </>
-      ),
+      confirmLabel: t('panel.remove'),
+      none: <Trans t={t} i18nKey="panel.groupsKeep" components={{ name: <Named text={name} /> }} />,
       make: () =>
         groupOperations.planRemoveDirectGrant(ctx, {
           spaceId,
@@ -242,18 +240,18 @@ export function AccessPanel({
     ask({
       kind: 'take',
       title: (
-        <>
-          Remove <Name>{name}</Name> from every folder in this space?
-        </>
+        <Trans
+          t={t}
+          i18nKey="panel.removeEverywhereQuestion"
+          components={{ name: <Named text={name} /> }}
+        />
       ),
-      confirmLabel: 'Remove everywhere',
+      confirmLabel: t('panel.removeEverywhere'),
       none: <NotInAnyShare name={name} />,
       make: () => groupOperations.planRemovalEverywhere(ctx, { spaceId, identityId }),
       showing: () => ({ shareIds: [], personIds: [] }),
       done: () => (
-        <>
-          <Name>{name}</Name> has no access in this space now.
-        </>
+        <Trans t={t} i18nKey="panel.noAccessNow" components={{ name: <Named text={name} /> }} />
       ),
     });
   };
@@ -282,23 +280,28 @@ export function AccessPanel({
             env,
           );
           await finish(
-            <>
-              <Name>{who.name}</Name>{' '}
-              {after.canPublish
-                ? change.canPublish
-                  ? 'can now publish.'
-                  : 'can still publish through a group.'
-                : 'can no longer publish.'}
-            </>,
+            <Trans
+              t={t}
+              i18nKey={
+                after.canPublish
+                  ? change.canPublish
+                    ? 'panel.canPublish'
+                    : 'panel.stillPublishes'
+                  : 'panel.cannotPublish'
+              }
+              components={{ name: <Named text={who.name} /> }}
+            />,
           );
         });
       case 'promote':
         // Draft keys they already hold through a group reveal nothing new.
         if (holdsDrafts) {
           return grant(
-            <>
-              <Name>{who.name}</Name> is an editor directly now.
-            </>,
+            <Trans
+              t={t}
+              i18nKey="panel.editorDirect"
+              components={{ name: <Named text={who.name} /> }}
+            />,
           );
         }
         return ask({ kind: 'promote', identityId: p.identityId, person: who, access: to });
@@ -307,22 +310,28 @@ export function AccessPanel({
         if (after.role === 'editor' || !holdsDrafts) {
           return grant(
             after.role === 'editor' ? (
-              <>
-                <Name>{who.name}</Name> is a reader directly now, and keeps{' '}
-                {ACCESS_LABELS[accessOf(after)]} through a group.
-              </>
+              <Trans
+                t={t}
+                i18nKey="panel.readerDirectKeeps"
+                values={{ access: ACCESS_LABELS[accessOf(after)] }}
+                components={{ name: <Named text={who.name} /> }}
+              />
             ) : (
-              <>
-                <Name>{who.name}</Name> is a reader now.
-              </>
+              <Trans
+                t={t}
+                i18nKey="panel.readerNow"
+                components={{ name: <Named text={who.name} /> }}
+              />
             ),
           );
         }
         return rotateHere(
-          <>
-            Make <Name>{who.name}</Name> a reader of “<Name>{label}</Name>”?
-          </>,
-          'Make reader',
+          <Trans
+            t={t}
+            i18nKey="panel.makeReaderQuestion"
+            components={{ name: <Named text={who.name} />, folder: <Named text={label} /> }}
+          />,
+          t('panel.makeReader'),
           { demote: [p.identityId] },
         );
     }
@@ -343,18 +352,24 @@ export function AccessPanel({
       ask({
         kind: 'rotation',
         title: (
-          <>
-            Rotate keys and give <Name>{who.name}</Name> access?
-          </>
+          <Trans
+            t={t}
+            i18nKey="giveAccess.rekeyTitle"
+            components={{ name: <Named text={who.name} /> }}
+          />
         ),
         // In plain words, as Give access asks it (#771).
         plainIntro: (
           <p className="text-sm">
-            <Name>{who.name}</Name> replaced their keys and needs to be given access again.
+            <Trans
+              t={t}
+              i18nKey="giveAccess.rekeyAbout"
+              components={{ name: <Named text={who.name} /> }}
+            />
           </p>
         ),
-        confirmLabel: 'Give access',
-        none: 'They wait for no folder here now.',
+        confirmLabel: t('giveAccess.give'),
+        none: t('giveAccess.waitNone'),
         make: async () =>
           (await rotatedShareOperations.planRekey(ctx, { spaceId, person: entry })).map(
             (planned) => ({ label: shareNameById(tree, planned.plan.shareId), planned }),
@@ -375,20 +390,20 @@ export function AccessPanel({
     ask({
       kind: 'give',
       title: (
-        <>
-          Give <Name>{who.name}</Name> their keys?
-        </>
+        <Trans
+          t={t}
+          i18nKey="giveAccess.giveTitle"
+          components={{ name: <Named text={who.name} /> }}
+        />
       ),
-      confirmLabel: 'Give access',
+      confirmLabel: t('giveAccess.give'),
       make: () => groupOperations.planGiveAccess(ctx, { spaceId, person: entry }),
       showing: (change) => ({
         shareIds: change.seals.flatMap((s) => s.shares.map((h) => h.shareId)),
         personIds: [who.id],
       }),
       done: (
-        <>
-          <Name>{who.name}</Name> has their keys now.
-        </>
+        <Trans t={t} i18nKey="giveAccess.given" components={{ name: <Named text={who.name} /> }} />
       ),
     });
   };
@@ -406,18 +421,19 @@ export function AccessPanel({
     ask({
       kind: 'give',
       title: (
-        <>
-          Share “<Name>{label}</Name>” with <Name>{name}</Name> as {ACCESS_LABELS[to]}?
-        </>
+        <Trans
+          t={t}
+          i18nKey="panel.shareWithGroupQuestion"
+          values={{ access: ACCESS_LABELS[to] }}
+          components={{ folder: <Named text={label} />, name: <Named text={name} /> }}
+        />
       ),
-      confirmLabel: 'Share',
+      confirmLabel: t('firstShare.share'),
       make: () =>
         groupOperations.planShareGroup(ctx, { spaceId, shareId, groupId, access: grantOf(to) }),
       showing: (change) => ({ shareIds: [shareId], personIds: membersOf(change, groupId) }),
       done: (
-        <>
-          <Name>{name}</Name> has access now.
-        </>
+        <Trans t={t} i18nKey="panel.hasAccessNow" components={{ name: <Named text={name} /> }} />
       ),
     });
   };
@@ -441,39 +457,42 @@ export function AccessPanel({
         return run(async () => {
           await sendGroupChange(await make(), env);
           await finish(
-            <>
-              <Name>{name}</Name>{' '}
-              {change.canPublish ? 'can now publish.' : 'can no longer publish.'}
-            </>,
+            <Trans
+              t={t}
+              i18nKey={change.canPublish ? 'panel.canPublish' : 'panel.cannotPublish'}
+              components={{ name: <Named text={name} /> }}
+            />,
           );
         });
       case 'promote':
         return ask({
           kind: 'give',
           title: (
-            <>
-              Let <Name>{name}</Name> edit “<Name>{label}</Name>”?
-            </>
+            <Trans
+              t={t}
+              i18nKey="panel.letEditQuestion"
+              components={{ name: <Named text={name} />, folder: <Named text={label} /> }}
+            />
           ),
-          confirmLabel: 'Let them edit',
+          confirmLabel: t('panel.letEdit'),
           make,
           showing,
           done: (
-            <>
-              <Name>{name}</Name> can edit now.
-            </>
+            <Trans t={t} i18nKey="panel.canEditNow" components={{ name: <Named text={name} /> }} />
           ),
         });
       case 'demote':
         return ask({
           kind: 'take',
           title: (
-            <>
-              Make <Name>{name}</Name> readers of “<Name>{label}</Name>”?
-            </>
+            <Trans
+              t={t}
+              i18nKey="panel.makeReadersQuestion"
+              components={{ name: <Named text={name} />, folder: <Named text={label} /> }}
+            />
           ),
-          confirmLabel: 'Make readers',
-          none: 'Everyone in it keeps what they have through other access, so no keys change.',
+          confirmLabel: t('panel.makeReaders'),
+          none: t('panel.makeReadersNone'),
           make,
           showing,
           done: rotatedOrNot,
@@ -488,12 +507,14 @@ export function AccessPanel({
     ask({
       kind: 'take',
       title: (
-        <>
-          Remove <Name>{name}</Name> from “<Name>{label}</Name>”?
-        </>
+        <Trans
+          t={t}
+          i18nKey="panel.removeQuestion"
+          components={{ name: <Named text={name} />, folder: <Named text={label} /> }}
+        />
       ),
-      confirmLabel: 'Remove',
-      none: 'Everyone in it keeps their access some other way, so no keys change.',
+      confirmLabel: t('panel.remove'),
+      none: t('panel.removeGroupNone'),
       make: () => groupOperations.planRemoveShareGroup(ctx, { spaceId, shareId, groupId }),
       showing: (change) => ({ shareIds: [shareId], personIds: membersOf(change, groupId) }),
       done: rotatedOrNot,
@@ -543,7 +564,7 @@ export function AccessPanel({
         ownerIds={ownerIds}
         review={reviewKey}
         onCancel={() => setPending(null)}
-        onDone={() => finish('Done. The folder has new keys.')}
+        onDone={() => finish(t('panel.doneNewKeys'))}
       />
     );
   }
@@ -570,7 +591,7 @@ export function AccessPanel({
         ownerIds={ownerIds}
         review={reviewKey}
         onCancel={() => setPending(null)}
-        onDone={() => finish(sent.current ? pending.done(sent.current) : 'Done.')}
+        onDone={() => finish(sent.current ? pending.done(sent.current) : t('panel.done'))}
       />
     );
   }
@@ -584,9 +605,7 @@ export function AccessPanel({
         review={(change) => {
           const shown = pending.showing(change);
           return shown.personIds.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No one is in it yet. Everyone you add to it later gets this folder.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('firstShare.emptyGroup')}</p>
           ) : (
             <ChangeReview spaceId={spaceId} change={change} {...shown} />
           );
@@ -612,9 +631,11 @@ export function AccessPanel({
     return (
       <div className="grid gap-4">
         <h3 className="font-extrabold">
-          {pending.kind === 'add' ? 'Add ' : 'Let '}
-          <Name>{who.name}</Name>
-          {pending.kind === 'add' ? ' to ' : ' edit '}“<Name>{label}</Name>”?
+          <Trans
+            t={t}
+            i18nKey={pending.kind === 'add' ? 'panel.addQuestion' : 'panel.letEditQuestion'}
+            components={{ name: <Named text={who.name} />, folder: <Named text={label} /> }}
+          />
         </h3>
         {(who.email || who.status === 'new') && (
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -623,20 +644,22 @@ export function AccessPanel({
           </p>
         )}
         <p className="rounded-control bg-muted p-3 text-sm">
-          <Name>{who.name}</Name>{' '}
-          {viaGroup
-            ? `has ${ACCESS_LABELS[accessOf(viaGroup.access)]} through a group already, and keeps it. This gives them access of their own as well.`
-            : historyNotice(to)}
+          <Trans
+            t={t}
+            i18nKey={viaGroup ? 'panel.viaGroupAlready' : historyNotice(to)}
+            values={viaGroup ? { access: ACCESS_LABELS[accessOf(viaGroup.access)] } : {}}
+            components={{ name: <Named text={who.name} /> }}
+          />
         </p>
         {busy && (
           <p role="status" className="text-sm font-bold">
-            Sealing keys… Keep this open until it’s done.
+            {t('groups.grant.sealing')}
           </p>
         )}
         <ErrorLine error={error} />
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             disabled={busy}
@@ -644,14 +667,15 @@ export function AccessPanel({
               void seal(
                 who,
                 to,
-                <>
-                  <Name>{who.name}</Name>{' '}
-                  {pending.kind === 'add' ? 'has access now.' : 'can edit now.'}
-                </>,
+                <Trans
+                  t={t}
+                  i18nKey={pending.kind === 'add' ? 'panel.hasAccessNow' : 'panel.canEditNow'}
+                  components={{ name: <Named text={who.name} /> }}
+                />,
               )
             }
           >
-            {pending.kind === 'add' ? 'Add' : 'Let them edit'}
+            {pending.kind === 'add' ? t('panel.add') : t('panel.letEdit')}
           </Button>
         </DialogFooter>
       </div>
@@ -661,12 +685,12 @@ export function AccessPanel({
   const listed = access?.people ?? [];
   return (
     <div className="grid gap-4">
-      <section aria-label="People with access" className="grid gap-1">
-        <h3 className="text-sm font-bold text-subtle-foreground">People with access</h3>
+      <section aria-label={t('panel.peopleWithAccess')} className="grid gap-1">
+        <h3 className="text-sm font-bold text-subtle-foreground">{t('panel.peopleWithAccess')}</h3>
         <ul className="grid gap-1">
           {owners.map((id) => (
             <PersonRow key={id} person={person(id)}>
-              <span className="text-sm text-muted-foreground">Owner</span>
+              <span className="text-sm text-muted-foreground">{t('rotationReview.owner')}</span>
             </PersonRow>
           ))}
           {state &&
@@ -678,17 +702,20 @@ export function AccessPanel({
               >
                 <AccessSelect
                   id={`access-group-${group.groupId}`}
-                  label={`Access for ${plainText(groupName(group))}`}
+                  label={t('panel.accessFor', { name: plainText(groupName(group)) })}
                   value={accessOf(held)}
                   disabled={busy}
                   onChange={(to) => void changeGroup(group.groupId, accessOf(held), to)}
                 />
-                <MoreMenu label={`More for ${plainText(groupName(group))}`} disabled={busy}>
+                <MoreMenu
+                  label={t('panel.moreFor', { name: plainText(groupName(group)) })}
+                  disabled={busy}
+                >
                   <DropdownMenuItem
                     variant="destructive"
                     onSelect={() => removeGroup(group.groupId)}
                   >
-                    Remove from this folder
+                    {t('panel.removeFromFolder')}
                   </DropdownMenuItem>
                 </MoreMenu>
               </GroupRow>
@@ -721,7 +748,7 @@ export function AccessPanel({
                       className="text-destructive"
                       onClick={() => void reviewKey(who)}
                     >
-                      <ShieldAlert strokeWidth={1.75} /> Key changed
+                      <ShieldAlert strokeWidth={1.75} /> {t('giveAccess.keyChanged')}
                     </Button>
                   )}
                   {followed.has(p.identityId) && !keyChanged && (
@@ -730,7 +757,7 @@ export function AccessPanel({
                       variant="outline"
                       onClick={() => showFollow(IdentityId.parse(p.identityId))}
                     >
-                      <KeyRound strokeWidth={1.75} /> Replaced their keys
+                      <KeyRound strokeWidth={1.75} /> {t('giveAccess.replaced')}
                     </Button>
                   )}
                   {p.waiting && !keyChanged && (
@@ -740,13 +767,13 @@ export function AccessPanel({
                       disabled={busy}
                       onClick={() => giveAccess(who)}
                     >
-                      {replacedKeys(who) ? 'Rotate keys and give access' : 'Give access'}
+                      {replacedKeys(who) ? t('giveAccess.rotateAndGive') : t('giveAccess.give')}
                     </Button>
                   )}
                   {direct ? (
                     <AccessSelect
                       id={`access-${p.identityId}`}
-                      label={`Access for ${plainText(who.name)}`}
+                      label={t('panel.accessFor', { name: plainText(who.name) })}
                       value={accessOf(direct)}
                       // Changing it would seal their keys: Give access shows what it gives first.
                       disabled={busy || p.waiting}
@@ -757,33 +784,37 @@ export function AccessPanel({
                       {ACCESS_LABELS[accessOf(p.access)]}
                     </span>
                   )}
-                  <MoreMenu label={`More for ${plainText(who.name)}`} disabled={busy}>
+                  <MoreMenu
+                    label={t('panel.moreFor', { name: plainText(who.name) })}
+                    disabled={busy}
+                  >
                     {direct && (
                       <DropdownMenuItem variant="destructive" onSelect={() => removeHere(p)}>
-                        {p.sources.length > 1 ? 'Remove direct access' : 'Remove from this folder'}
+                        {p.sources.length > 1
+                          ? t('panel.removeDirect')
+                          : t('panel.removeFromFolder')}
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuItem
                       variant="destructive"
                       onSelect={() => removeEverywhereFor(p.identityId)}
                     >
-                      Remove from every folder in this space
+                      {t('panel.removeFromEvery')}
                     </DropdownMenuItem>
                   </MoreMenu>
                 </PersonRow>
               );
             })}
         </ul>
-        {!state && !groups.error && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {!state && !groups.error && (
+          <p className="text-sm text-muted-foreground">{t('shareDialog.loading')}</p>
+        )}
         {groups.error && <ErrorLine error={sharingMessage(groups.error)} />}
       </section>
       {(share.agents.length > 0 || share.formerAgents.length > 0) && (
-        <section aria-label="Agents" className="grid gap-1">
-          <h3 className="text-sm font-bold text-subtle-foreground">Agents</h3>
-          <p className="text-xs text-muted-foreground">
-            An agent reaches this folder only through the person it works for, never with more
-            access than they have. Remove that person, and their agents lose access too.
-          </p>
+        <section aria-label={t('panel.agents')} className="grid gap-1">
+          <h3 className="text-sm font-bold text-subtle-foreground">{t('panel.agents')}</h3>
+          <p className="text-xs text-muted-foreground">{t('panel.agentsAbout')}</p>
           <ul className="grid gap-1">
             {share.agents.map((agent) => (
               <AgentRow key={agent.agentId} agent={agent} person={person(agent.personId)}>
@@ -794,22 +825,24 @@ export function AccessPanel({
             ))}
             {share.formerAgents.map((agent) => (
               <AgentRow key={agent.agentId} agent={agent} person={person(agent.personId)}>
-                <span className="text-xs text-destructive">No access, but holds the keys</span>
+                <span className="text-xs text-destructive">{t('panel.holdsKeys')}</span>
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={busy}
                   onClick={() =>
                     rotateHere(
-                      <>
-                        New keys for “<Name>{label}</Name>”?
-                      </>,
-                      'Rotate keys',
+                      <Trans
+                        t={t}
+                        i18nKey="panel.newKeysQuestion"
+                        components={{ name: <Named text={label} /> }}
+                      />,
+                      t('common.rotateKeys'),
                       {},
                     )
                   }
                 >
-                  Rotate keys
+                  {t('common.rotateKeys')}
                 </Button>
               </AgentRow>
             ))}
@@ -824,7 +857,7 @@ export function AccessPanel({
           disabled={busy}
           onClick={() => ask({ kind: 'stop' })}
         >
-          {share.rootId === null ? 'Stop sharing space' : 'Stop sharing'}
+          {share.rootId === null ? t('panel.stopSpace') : t('stop.stop')}
         </Button>
       </div>
       {done && (
@@ -833,10 +866,10 @@ export function AccessPanel({
         </p>
       )}
       <ErrorLine error={error} />
-      <section aria-label="Add someone" className="grid gap-2">
-        <h3 className="text-sm font-bold text-subtle-foreground">Add someone</h3>
+      <section aria-label={t('panel.addSomeone')} className="grid gap-2">
+        <h3 className="text-sm font-bold text-subtle-foreground">{t('panel.addSomeone')}</h3>
         <PersonFinder
-          submitLabel="Add"
+          submitLabel={t('panel.add')}
           review={reviewKey}
           groups={
             state?.groups
@@ -850,18 +883,23 @@ export function AccessPanel({
           onGroup={shareWithGroup}
           exclude={(found) =>
             ownerIds.has(found.id) ? (
-              <>
-                <Name>{found.name}</Name> owns this space and has access already.
-              </>
+              <Trans
+                t={t}
+                i18nKey="firstShare.ownsAlready"
+                components={{ name: <Named text={found.name} /> }}
+              />
             ) : listed.some((p) => p.identityId === found.id && p.waiting) ? (
-              <>
-                <Name>{found.name}</Name> waits for keys here. Use Give access in the list above
-                first.
-              </>
+              <Trans
+                t={t}
+                i18nKey="panel.waitsHere"
+                components={{ name: <Named text={found.name} /> }}
+              />
             ) : listed.some((p) => p.identityId === found.id && p.sources[0]?.kind === 'direct') ? (
-              <>
-                <Name>{found.name}</Name> has access already. Change it in the list above.
-              </>
+              <Trans
+                t={t}
+                i18nKey="panel.hasAlready"
+                components={{ name: <Named text={found.name} /> }}
+              />
             ) : null
           }
           onFound={(found) => ask({ kind: 'add', found })}
@@ -908,6 +946,7 @@ function GroupRow({
   members: readonly Person[];
   children: ReactNode;
 }) {
+  const { t } = useT('sharing');
   return (
     <li className="flex flex-wrap items-start gap-2 rounded-row py-1">
       <span
@@ -920,7 +959,7 @@ function GroupRow({
         <summary className="cursor-pointer truncate text-sm font-bold">
           <Name>{name}</Name>{' '}
           <span className="font-normal text-muted-foreground">
-            group · {members.length === 1 ? '1 person' : `${members.length} people`}
+            {t('panel.groupPeople', { count: members.length })}
           </span>
         </summary>
         <ul className="mt-1 grid gap-0.5 text-xs text-muted-foreground">
@@ -929,7 +968,7 @@ function GroupRow({
               <Name>{m.name}</Name>
             </li>
           ))}
-          {members.length === 0 && <li>No one yet.</li>}
+          {members.length === 0 && <li>{t('panel.noOneYet')}</li>}
         </ul>
       </details>
       <span className="flex items-center gap-2">{children}</span>
@@ -952,6 +991,7 @@ export function AgentRow({
   detail?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-row py-1">
@@ -972,7 +1012,15 @@ export function AgentRow({
           />
         </span>
         <span className="truncate text-xs text-muted-foreground">
-          via {person.self ? 'you' : <Name>{person.name}</Name>}
+          {person.self ? (
+            t('panel.viaYou')
+          ) : (
+            <Trans
+              t={t}
+              i18nKey="panel.viaPerson"
+              components={{ name: <Named text={person.name} /> }}
+            />
+          )}
         </span>
         {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
       </span>

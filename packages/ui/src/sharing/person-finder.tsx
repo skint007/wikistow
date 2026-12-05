@@ -8,6 +8,7 @@ import type { GroupId } from '@wikistow/contracts';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ShieldAlert, Users } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Avatar } from '@/components/avatar';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -15,23 +16,25 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Picker } from '@/components/ui/picker';
 import { PLAIN, useClient } from '../vault/store';
+import { formatLocale, useT } from '../i18n';
 import { needsKeyReview, type KeyOutcome } from './key-change';
 import { sharingMessage } from './messages';
 import { ACCESS_LABELS, isAccess, type Access } from './model';
 import { NewMark } from './new-mark';
 import { describePerson, type Person } from './people';
+import { Named } from './text';
 import { ErrorLine } from '@/components/use-action';
 
 /** A person picked from the list or found by exact email, whose key may be sealed to. */
 export type Found = { person: Person & { entry: Lookup }; access: Access };
 
-/** The access choice, named `label`, by default "Access". */
+/** The access choice, named `label`, by default "Access" in the language shown. */
 export function AccessSelect({
   id,
   value,
   onChange,
   disabled,
-  label = 'Access',
+  label,
   allowed,
 }: {
   id: string;
@@ -42,6 +45,7 @@ export function AccessSelect({
   /** Only these choices, as for an agent, which never gets more than its person. */
   allowed?: readonly Access[];
 }) {
+  const { t } = useT('sharing');
   const options = Object.entries(ACCESS_LABELS).flatMap(([access, text]) =>
     isAccess(access) && (!allowed || allowed.includes(access))
       ? [{ value: access, label: text }]
@@ -50,7 +54,7 @@ export function AccessSelect({
   return (
     <Picker
       id={id}
-      label={label}
+      label={label ?? t('finder.access')}
       value={value}
       options={options}
       disabled={disabled}
@@ -106,6 +110,7 @@ export function PersonFinder({
   review: (person: Person) => Promise<KeyOutcome>;
   onFound: (found: Found) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const id = useId();
   const listing = useQuery(serverPeopleQuery(ctx));
@@ -118,11 +123,9 @@ export function PersonFinder({
 
   // Why `person` can't be picked here, or null if they can.
   const refusal = (person: Person): ReactNode => {
-    if (person.self) return 'That’s you.';
+    if (person.self) return t('finder.self');
     if (person.nameless) {
-      return person.pinnedKey
-        ? 'Your contacts have no usable name for this person, so they can’t be chosen here.'
-        : 'Their account has no name this app can show safely, so they can’t be chosen here.';
+      return person.pinnedKey ? t('finder.namelessPinned') : t('finder.nameless');
     }
     return exclude?.(person) ?? null;
   };
@@ -131,7 +134,7 @@ export function PersonFinder({
   const people = (listing.data?.people ?? [])
     .map((lookup) => describePerson(ctx, lookup.identity.id, lookup, lookup.foundBy))
     .filter((person) => holds(person.name, typed) || holds(person.email, typed))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name, formatLocale()));
   const withoutVault = (listing.data?.withoutVault ?? []).filter(
     (account) => holds(account.name, typed) || holds(account.email, typed),
   );
@@ -152,9 +155,11 @@ export function PersonFinder({
     if (needsKeyReview(person)) {
       if ((await review(person)) !== 'confirmed') {
         setError(
-          <>
-            Nothing was shared with <Name>{person.name}</Name>’s new key.
-          </>,
+          <Trans
+            t={t}
+            i18nKey="finder.notShared"
+            components={{ name: <Named text={person.name} /> }}
+          />,
         );
         return;
       }
@@ -201,7 +206,7 @@ export function PersonFinder({
         if (listed) return listed;
         const lookup = await sharingOperations.findPerson(ctx, text);
         if (!lookup) {
-          setError('No one with a vault uses that email. They need to set up their vault first.');
+          setError(t('finder.noEmail'));
         }
         return lookup;
       }
@@ -209,12 +214,12 @@ export function PersonFinder({
       if (only?.entry && more.length === 0 && offered.length === 0) return only.entry;
       setError(
         only || group
-          ? 'Pick one from the list.'
+          ? t('finder.pickOne')
           : withoutVault.length > 0
-            ? 'They haven’t set up their vault yet, so they can’t be chosen.'
+            ? t('finder.noVault')
             : listing.data
-              ? 'No one here matches that. Check the name, or type their whole email.'
-              : 'Type their whole email.',
+              ? t('finder.noMatch')
+              : t('finder.typeEmail'),
       );
       return null;
     });
@@ -223,7 +228,7 @@ export function PersonFinder({
   return (
     <form onSubmit={submit} className="grid gap-2">
       <Label htmlFor={`${id}-query`}>
-        {onGroup && groups.length > 0 ? 'Name, email or group' : 'Name or email'}
+        {onGroup && groups.length > 0 ? t('finder.labelGroups') : t('finder.label')}
       </Label>
       <div className="flex flex-wrap gap-2">
         <Input
@@ -231,16 +236,16 @@ export function PersonFinder({
           name="query"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Name or name@example.com"
+          placeholder={t('finder.placeholder')}
           className="min-w-48 flex-1"
         />
         {withAccess && <AccessSelect id={`${id}-access`} value={access} onChange={setAccess} />}
         <Button type="submit" disabled={busy}>
-          {busy ? 'Looking…' : submitLabel}
+          {busy ? t('finder.looking') : submitLabel}
         </Button>
       </div>
       {offered.length > 0 && (
-        <ul aria-label="Groups" className="flex flex-wrap gap-2">
+        <ul aria-label={t('finder.groups')} className="flex flex-wrap gap-2">
           {offered.map((group) => (
             <li key={group.groupId}>
               <Button
@@ -252,7 +257,7 @@ export function PersonFinder({
               >
                 <Users strokeWidth={1.75} /> <Name>{group.name}</Name>
                 <span className="text-muted-foreground">
-                  {group.people === 1 ? '1 person' : `${group.people} people`}
+                  {t('finder.people', { count: group.people })}
                 </span>
               </Button>
             </li>
@@ -260,12 +265,10 @@ export function PersonFinder({
         </ul>
       )}
       {listing.isError ? (
-        <p className="text-xs text-muted-foreground">
-          The list of people couldn’t load. Type their whole email instead.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('finder.listFailed')}</p>
       ) : (
         (people.length > 0 || withoutVault.length > 0) && (
-          <ul aria-label="People" className="grid max-h-64 gap-0.5 overflow-y-auto">
+          <ul aria-label={t('finder.peopleList')} className="grid max-h-64 gap-0.5 overflow-y-auto">
             {people.map((person) => {
               const why = refusal(person);
               const entry = person.entry;
@@ -279,7 +282,8 @@ export function PersonFinder({
                     marks={
                       needsKeyReview(person) ? (
                         <span className="inline-flex items-center gap-1 text-xs font-bold text-destructive">
-                          <ShieldAlert strokeWidth={1.75} className="size-3.5" /> Key changed
+                          <ShieldAlert strokeWidth={1.75} className="size-3.5" />{' '}
+                          {t('finder.keyChanged')}
                         </span>
                       ) : person.status === 'new' ? (
                         <NewMark />
@@ -296,7 +300,7 @@ export function PersonFinder({
                   name={account.name}
                   email={account.email}
                   disabled
-                  reason="Hasn’t set up their vault yet"
+                  reason={t('finder.noVaultYet')}
                 />
               </li>
             ))}

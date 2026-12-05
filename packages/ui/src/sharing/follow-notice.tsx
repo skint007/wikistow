@@ -6,6 +6,7 @@ import {
   type IdentityId,
 } from '@wikistow/client';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trans } from 'react-i18next';
 import { Link } from '@tanstack/react-router';
 import { KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
@@ -26,7 +27,8 @@ import { describePerson } from './people';
 import { Explanation, FormRow } from '../settings/rows';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { sharingMessage } from './messages';
-import { listedNodes } from '../lib/format';
+import { useT } from '../i18n';
+import { Named, listedIn, Nodes } from './text';
 
 // The follow someone asked to see again, from where that person appears.
 let asked: IdentityId | null = null;
@@ -114,6 +116,7 @@ function FollowDialog({
    */
   onDone: (seen: FollowedEntry | null) => void;
 }) {
+  const { t } = useT('sharing');
   const queryClient = useQueryClient();
   const { busy, error, run } = useAction(sharingMessage);
   const [step, setStep] = useState<'notice' | 'decline'>('notice');
@@ -215,25 +218,27 @@ function FollowDialog({
               >
                 <KeyRound className="size-5" strokeWidth={1.75} />
                 <span>
-                  <Name>{name}</Name> replaced their keys
+                  <Trans
+                    t={t}
+                    i18nKey="follow.title"
+                    components={{ name: <Named text={name} /> }}
+                  />
                 </span>
               </DialogTitle>
               <DialogDescription>
-                Their new key is signed with the key you had for them, so this app moved to it.
-                Nobody has compared it yet: if you can, check the new fingerprint with{' '}
-                <Name>{name}</Name> by phone or in person.
+                <Trans t={t} i18nKey="follow.about" components={{ name: <Named text={name} /> }} />
               </DialogDescription>
             </DialogHeader>
             <dl className="grid gap-2 rounded-control bg-muted p-3 text-sm">
               <div>
-                <dt className="font-bold">Key you had</dt>
+                <dt className="font-bold">{t('keyChange.keyYouHad')}</dt>
                 <dd className="font-mono break-all" data-testid="earlier-fingerprint">
                   {fingerprint(follow.from.identity)}
                 </dd>
               </div>
               {current && (
                 <div>
-                  <dt className="font-bold">New key</dt>
+                  <dt className="font-bold">{t('keyChange.newKey')}</dt>
                   <dd className="font-mono break-all" data-testid="new-fingerprint">
                     {fingerprint(current)}
                   </dd>
@@ -243,10 +248,10 @@ function FollowDialog({
             <ErrorLine error={error} />
             <DialogFooter>
               <Button variant="outline" disabled={busy} {...onceArmed(() => setStep('decline'))}>
-                Not them?
+                {t('follow.notThem')}
               </Button>
               <Button disabled={busy} {...onceArmed(() => close(true))}>
-                OK
+                {t('follow.ok')}
               </Button>
             </DialogFooter>
           </>
@@ -256,24 +261,28 @@ function FollowDialog({
               <DialogTitle className="flex items-center gap-2">
                 <ShieldAlert className="size-5 text-destructive" strokeWidth={1.75} />
                 <span>
-                  Decline <Name>{name}</Name>’s new key?
+                  <Trans
+                    t={t}
+                    i18nKey="follow.declineTitle"
+                    components={{ name: <Named text={name} /> }}
+                  />
                 </span>
               </DialogTitle>
               <DialogDescription>
-                If <Name>{name}</Name> didn’t replace their keys, someone else holds their old key
-                and made the new one. Declining goes back to the key you had, and from then on this
-                app shares nothing new with either key until you confirm one with{' '}
-                <Name>{name}</Name>. What they could already open, they still can, until an owner
-                gives those folders new keys. No device of yours follows this change again.
+                <Trans
+                  t={t}
+                  i18nKey="follow.declineAbout"
+                  components={{ name: <Named text={name} /> }}
+                />
               </DialogDescription>
             </DialogHeader>
             <ErrorLine error={error} />
             <DialogFooter>
               <Button variant="ghost" disabled={busy} onClick={() => setStep('notice')}>
-                Back
+                {t('follow.back')}
               </Button>
               <Button variant="destructive" disabled={busy} onClick={() => void decline()}>
-                Decline new key
+                {t('keyChange.decline')}
               </Button>
             </DialogFooter>
           </>
@@ -308,22 +317,27 @@ function DeclinedWarnings({
   ctx: ClientContext;
   onDone: () => void;
 }) {
+  const { t } = useT('sharing');
   const spaceNames = useSpaceNames();
   const spaceName = (spaceId: string) =>
-    spaceNames.find((space) => space.spaceId === spaceId)?.name ?? 'A space this app can’t name';
+    spaceNames.find((space) => space.spaceId === spaceId)?.name ?? t('follow.unnamedSpace');
   const nameOf = (id: string) => describePerson(ctx, id, null).name;
   return (
     <>
       <DialogHeader>
-        <DialogTitle>You declined {name}’s new key</DialogTitle>
+        <DialogTitle>
+          <Trans
+            t={t}
+            i18nKey="follow.declinedTitle"
+            components={{ name: <Named text={name} /> }}
+          />
+        </DialogTitle>
         <DialogDescription>
-          This app shares nothing new with either of their keys now.
-          {spaces.length > 0 &&
-            ' But in the spaces below an owner accepted the key you declined, so it may read what anyone saves there, until an owner removes that person. People and owners it brought in, whom other owners accepted, may stay.'}
+          {spaces.length > 0 ? t('follow.declinedAboutSpaces') : t('follow.declinedAbout')}
         </DialogDescription>
       </DialogHeader>
       {spaces.length > 0 && (
-        <ul className="grid gap-3 text-sm" aria-label="Spaces where an owner accepted the key">
+        <ul className="grid gap-3 text-sm" aria-label={t('follow.spacesLabel')}>
           {spaces.map((space) => (
             <li key={space.spaceId} className="grid gap-1 rounded-control bg-muted p-3">
               <p className="font-bold">
@@ -331,22 +345,37 @@ function DeclinedWarnings({
               </p>
               <p>
                 {!space.known ? (
-                  'The server didn’t say which owner accepted it; try again later to see.'
+                  t('follow.unknownAdder')
                 ) : space.addedBy.length > 0 ? (
-                  <>
-                    Accepted by{' '}
-                    {listedNodes(space.addedBy.map((by) => <Name key={by}>{nameOf(by)}</Name>))}.
-                  </>
+                  <Trans
+                    t={t}
+                    i18nKey="follow.acceptedBy"
+                    components={{
+                      names: (
+                        <Nodes
+                          nodes={listedIn(
+                            space.addedBy.map((by) => <Name key={by}>{nameOf(by)}</Name>),
+                          )}
+                        />
+                      ),
+                    }}
+                  />
                 ) : (
-                  'This app took that key as the space’s owner when it first saw the space.'
+                  t('follow.firstSeen')
                 )}{' '}
-                {space.stillOwner === false
-                  ? `${name} was an owner there when this app accepted the key; the server no longer lists them as one.`
-                  : space.owner === true
-                    ? `As an owner, you can remove ${name} as an owner there, and then leave the space if another owner stays.`
-                    : space.owner === false
-                      ? `Ask one of its owners to remove ${name}.`
-                      : `If you’re an owner there, you can remove ${name} as an owner; if not, ask one of its owners to.`}
+                <Trans
+                  t={t}
+                  i18nKey={
+                    space.stillOwner === false
+                      ? 'follow.noLongerOwner'
+                      : space.owner === true
+                        ? 'follow.youCanRemove'
+                        : space.owner === false
+                          ? 'follow.askOwners'
+                          : 'follow.ifOwner'
+                  }
+                  components={{ name: <Named text={name} /> }}
+                />
               </p>
               {space.owner !== false && space.stillOwner !== false && (
                 <Link
@@ -355,7 +384,7 @@ function DeclinedWarnings({
                   className="text-primary underline"
                   onClick={onDone}
                 >
-                  Open the space’s people
+                  {t('follow.openPeople')}
                 </Link>
               )}
             </li>
@@ -363,7 +392,7 @@ function DeclinedWarnings({
         </ul>
       )}
       <DialogFooter>
-        <Button onClick={onDone}>Done</Button>
+        <Button onClick={onDone}>{t('follow.done')}</Button>
       </DialogFooter>
     </>
   );
@@ -390,6 +419,7 @@ const NO_FOLLOWS: readonly FollowedEntry[] = [];
  * keys, and **Not them?**). The contact's details, wherever they share.
  */
 export function ReplacedKeysRow() {
+  const { t } = useT('sharing');
   const vault = useVault();
   const follows = useUncheckedFollows();
   if (vault.status !== 'unlocked' || follows.length === 0) return null;
@@ -397,26 +427,22 @@ export function ReplacedKeysRow() {
   return (
     <FormRow
       id="replaced-keys"
-      label="Review"
-      close="Close"
+      label={t('follow.review')}
+      close={t('common.close')}
       // Looking is the device's own; what a decline sends says so itself.
       offline
-      state={
-        follows.length === 1
-          ? '1 new fingerprint to check'
-          : `${follows.length} new fingerprints to check`
-      }
+      state={t('follow.toCheck', { count: follows.length })}
     >
       <div className="grid gap-3">
         <Explanation of="replaced-keys" />
-        <ul className="grid gap-2" aria-label="People who replaced their keys">
+        <ul className="grid gap-2" aria-label={t('follow.peopleLabel')}>
           {follows.map((entry) => {
             const id = entry.from.identity.id;
             return (
               <li key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <Name>{describePerson(ctx, id, null).name}</Name>
                 <Button size="xs" variant="outline" onClick={() => showFollow(id)}>
-                  Details
+                  {t('follow.details')}
                 </Button>
               </li>
             );

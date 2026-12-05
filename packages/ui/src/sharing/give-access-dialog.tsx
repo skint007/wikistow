@@ -2,7 +2,7 @@ import { groupOperations, rotatedShareOperations, type SpaceId } from '@wikistow
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Name } from '@/components/name';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,6 +14,7 @@ import {
 import { runCommand } from '../commands/command';
 import { rekeyMember, sendGroupChange } from '../commands/sharing-commands';
 import { refreshAccess, spaceKeysQuery, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { PersonRow } from './access-panel';
 import { ChangeReview, GrantConfirm } from './groups';
@@ -24,6 +25,7 @@ import { useOwnerRequirements } from './owner-standing';
 import { RotationConfirm } from './rotation-confirm';
 import { useTicks, withTicks } from './ticks';
 import { describePerson, peopleQuery, type Person } from './people';
+import { Named } from './text';
 import { HoldOpen, useHoldOpen } from '@/components/use-action';
 
 /**
@@ -46,6 +48,7 @@ export function GiveAccessDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -74,11 +77,13 @@ export function GiveAccessDialog({
     return (
       <GrantConfirm
         title={
-          <>
-            Give <Name>{who.name}</Name> their keys?
-          </>
+          <Trans
+            t={t}
+            i18nKey="giveAccess.giveTitle"
+            components={{ name: <Named text={who.name} /> }}
+          />
         }
-        confirmLabel="Give access"
+        confirmLabel={t('giveAccess.give')}
         make={() => groupOperations.planGiveAccess(ctx, { spaceId, person: entry })}
         review={(change) => (
           <ChangeReview
@@ -93,9 +98,11 @@ export function GiveAccessDialog({
         onDone={async () => {
           setGiving(null);
           setDone(
-            <>
-              <Name>{who.name}</Name> has their keys now.
-            </>,
+            <Trans
+              t={t}
+              i18nKey="giveAccess.given"
+              components={{ name: <Named text={who.name} /> }}
+            />,
           );
           await refreshAccess(queryClient, ctx);
         }}
@@ -110,8 +117,8 @@ export function GiveAccessDialog({
     return (
       <RotationConfirm
         plain
-        confirmLabel="Give access"
-        none="They wait for no folder here now."
+        confirmLabel={t('giveAccess.give')}
+        none={t('giveAccess.waitNone')}
         make={() => rotatedShareOperations.planRekey(ctx, { spaceId, person: entry })}
         plansOf={(plans) =>
           plans.map(({ plan }) => ({ label: shareNameById(tree, plan.shareId), plan }))
@@ -131,9 +138,11 @@ export function GiveAccessDialog({
         onDone={async () => {
           setRekeying(null);
           setDone(
-            <>
-              <Name>{who.name}</Name> has their keys now, at their new key.
-            </>,
+            <Trans
+              t={t}
+              i18nKey="giveAccess.givenNewKey"
+              components={{ name: <Named text={who.name} /> }}
+            />,
           );
           await refreshAccess(queryClient, ctx);
         }}
@@ -151,11 +160,13 @@ export function GiveAccessDialog({
               <RekeyHeader name={rekeying.name} />
             ) : (
               <DialogHeader>
-                <DialogTitle>Give access</DialogTitle>
+                <DialogTitle>{t('giveAccess.title')}</DialogTitle>
                 <DialogDescription>
-                  In <Name>{spaceName}</Name>, these people have access through a group or a share,
-                  but no owner’s app has sealed the keys to them yet. Until then they can’t open
-                  those folders.
+                  <Trans
+                    t={t}
+                    i18nKey="giveAccess.about"
+                    components={{ space: <Named text={spaceName} /> }}
+                  />
                 </DialogDescription>
               </DialogHeader>
             )}
@@ -171,7 +182,7 @@ export function GiveAccessDialog({
                   </p>
                 )}
                 {waiting.length === 0 && (
-                  <p className="text-sm text-muted-foreground">No one is waiting here now.</p>
+                  <p className="text-sm text-muted-foreground">{t('giveAccess.noneWaiting')}</p>
                 )}
                 <ul className="grid gap-3">
                   {waiting.map((w) => {
@@ -186,17 +197,24 @@ export function GiveAccessDialog({
                           ...(replaced && !keyChanged
                             ? [
                                 <span key="replaced" className="block font-bold">
-                                  Replaced their keys
+                                  {t('giveAccess.replaced')}
                                 </span>,
                               ]
                             : []),
                           ...w.shares.map((share) => (
                             <span key={share.shareId} className="block">
-                              <Name>{shareNameById(tree, share.shareId)}</Name>:{' '}
-                              {ACCESS_LABELS[accessOf(share)]}
-                              {share.holds?.role === 'reader' && share.role === 'editor'
-                                ? ', has the reader’s keys'
-                                : ''}
+                              <Trans
+                                t={t}
+                                i18nKey={
+                                  share.holds?.role === 'reader' && share.role === 'editor'
+                                    ? 'giveAccess.shareReaderKeys'
+                                    : 'giveAccess.share'
+                                }
+                                values={{ access: ACCESS_LABELS[accessOf(share)] }}
+                                components={{
+                                  folder: <Named text={shareNameById(tree, share.shareId)} />,
+                                }}
+                              />
                             </span>
                           )),
                         ]}
@@ -210,7 +228,7 @@ export function GiveAccessDialog({
                               void review(who).then(() => refreshAccess(queryClient, ctx))
                             }
                           >
-                            <ShieldAlert strokeWidth={1.75} /> Key changed
+                            <ShieldAlert strokeWidth={1.75} /> {t('giveAccess.keyChanged')}
                           </Button>
                         ) : replaced ? (
                           <Button
@@ -221,7 +239,7 @@ export function GiveAccessDialog({
                               setRekeying(who);
                             }}
                           >
-                            Rotate keys and give access
+                            {t('giveAccess.rotateAndGive')}
                           </Button>
                         ) : (
                           <Button
@@ -231,7 +249,7 @@ export function GiveAccessDialog({
                               setGiving(who);
                             }}
                           >
-                            Give access
+                            {t('giveAccess.give')}
                           </Button>
                         )}
                       </PersonRow>
@@ -252,13 +270,14 @@ export function GiveAccessDialog({
  * new keys are what the review below them shows.
  */
 export function RekeyHeader({ name }: { name: string }) {
+  const { t } = useT('sharing');
   return (
     <DialogHeader>
       <DialogTitle>
-        Rotate keys and give <Name>{name}</Name> access?
+        <Trans t={t} i18nKey="giveAccess.rekeyTitle" components={{ name: <Named text={name} /> }} />
       </DialogTitle>
       <DialogDescription>
-        <Name>{name}</Name> replaced their keys and needs to be given access again.
+        <Trans t={t} i18nKey="giveAccess.rekeyAbout" components={{ name: <Named text={name} /> }} />
       </DialogDescription>
     </DialogHeader>
   );

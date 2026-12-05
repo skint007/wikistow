@@ -2,6 +2,7 @@ import { fingerprint } from '@wikistow/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -9,10 +10,12 @@ import { runCommand } from '../commands/command';
 import { confirmKey, declineKey } from '../commands/sharing-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess } from '../data/queries';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import type { Person } from './people';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { sharingMessage } from './messages';
+import { Named } from './text';
 
 /** Whether sharing with `person` waits on the key-change warning. */
 export const needsKeyReview = (person: Person) =>
@@ -38,6 +41,7 @@ export function KeyChangePanel({
   /** `confirmed` once the new key is pinned; otherwise nothing changed that can be shared with. */
   onClose: (outcome: KeyOutcome) => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const { busy, error, run } = useAction(sharingMessage);
@@ -67,29 +71,27 @@ export function KeyChangePanel({
           className="flex items-center gap-2 pr-6 text-lg leading-none font-extrabold outline-none"
         >
           <ShieldAlert className="size-5 text-destructive" strokeWidth={1.75} />
-          {declined ? (
-            <span>
-              You declined <Name>{person.name}</Name>’s key
-            </span>
-          ) : (
-            <span>
-              <Name>{person.name}</Name>’s key changed
-            </span>
-          )}
+          <span>
+            <Trans
+              t={t}
+              i18nKey={declined ? 'keyChange.declinedTitle' : 'keyChange.changedTitle'}
+              components={{ name: <Named text={person.name} /> }}
+            />
+          </span>
         </h2>
         <p id={`${headingId}-about`} className="text-sm text-muted-foreground">
-          {declined
-            ? 'You turned this key down before, so nothing is shared with it.'
-            : 'The server now gives a different key than the one this app saw before.'}{' '}
-          That happens when someone sets up their vault again, or when someone else is trying to
-          read what you share. Ask <Name>{person.name}</Name> by phone or in person whether the new
-          fingerprint below is theirs.
+          {declined ? t('keyChange.declinedAbout') : t('keyChange.changedAbout')}{' '}
+          <Trans
+            t={t}
+            i18nKey="keyChange.why"
+            components={{ name: <Named text={person.name} /> }}
+          />
         </p>
       </DialogHeader>
       <dl className="grid gap-2 rounded-control bg-muted p-3 text-sm">
         {person.email && (
           <div>
-            <dt className="font-bold">Email</dt>
+            <dt className="font-bold">{t('common.email')}</dt>
             <dd>
               <Name>{person.email}</Name>
             </dd>
@@ -97,34 +99,32 @@ export function KeyChangePanel({
         )}
         {person.pinnedKey && !declined && (
           <div>
-            <dt className="font-bold">Key you had</dt>
+            <dt className="font-bold">{t('keyChange.keyYouHad')}</dt>
             <dd className="font-mono break-all">{fingerprint(person.pinnedKey)}</dd>
           </div>
         )}
         {entry && (
           <div>
-            <dt className="font-bold">New key</dt>
+            <dt className="font-bold">{t('keyChange.newKey')}</dt>
             <dd className="font-mono break-all" data-testid="new-fingerprint">
               {fingerprint(entry.identity)}
             </dd>
           </div>
         )}
       </dl>
-      <p className="text-sm text-muted-foreground">
-        Until you confirm, nothing is shared with this key.
-      </p>
+      <p className="text-sm text-muted-foreground">{t('keyChange.untilConfirm')}</p>
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={() => onClose('cancelled')}>
-          Not now
+          {t('common.notNow')}
         </Button>
         {!declined && (
           <Button variant="outline" disabled={busy} onClick={() => void decide('declined')}>
-            Decline new key
+            {t('keyChange.decline')}
           </Button>
         )}
         <Button disabled={busy} onClick={() => void decide('confirmed')}>
-          Confirm new key
+          {t('keyChange.confirm')}
         </Button>
       </DialogFooter>
     </section>

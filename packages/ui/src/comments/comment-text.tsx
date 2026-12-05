@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { linkHint } from '../desktop';
 import { BodyLink } from '../page/body-link';
 import { wikilinkView } from '../page/wikilink-model';
+import { useT } from '../i18n';
 
 // The app's own address of a page, which a wikilink becomes.
 const IN_APP = /^\/s\/[^/]+\/p\/[^/#]+(?:#.*)?$/;
@@ -84,9 +85,15 @@ const labelled = (prefix: string) => () => (tree: HastRoot) => {
   walk(tree);
 };
 
+/** An image in a comment, as its words, or the catalog's word for an image without any. */
+function ImageWords({ alt }: { alt: string | undefined }) {
+  const { t } = useT('sharing');
+  return <span className="text-muted-foreground">[{alt || t('comments.markdown.image')}]</span>;
+}
+
 const components: Components = {
   // Nothing in a comment loads: an image shows as its words.
-  img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
+  img: ({ alt }) => <ImageWords alt={alt} />,
   a: ({ href, title, children, node, ...rest }) => {
     if (!href) return <span>{children}</span>;
     // A footnote and its way back, in this text: scroll there, keeping the IDs they go between.
@@ -144,6 +151,7 @@ export function MarkdownReading({
   const tree = useMemo(() => resolved(readComment(text), links), [text, links]);
   // Footnote IDs of their own, so `[^1]` in two texts on screen goes to its own note.
   const prefix = `user-content-${useId().replace(/[^\w-]/g, '')}-`;
+  const { t } = useT('sharing');
   return (
     <div
       className={cn(
@@ -153,7 +161,15 @@ export function MarkdownReading({
     >
       <ReactMarkdown
         remarkPlugins={[[readTree, tree]]}
-        remarkRehypeOptions={{ clobberPrefix: prefix }}
+        remarkRehypeOptions={{
+          clobberPrefix: prefix,
+          footnoteLabel: t('comments.markdown.footnotes'),
+          // As mdast-util-to-hast numbers them: "1", or "1-2" for a second reference.
+          footnoteBackLabel: (reference, again) =>
+            t('comments.markdown.backToReference', {
+              n: `${reference + 1}${again > 1 ? `-${again}` : ''}`,
+            }),
+        }}
         rehypePlugins={[labelled(prefix)]}
         urlTransform={defaultUrlTransform}
         components={components}

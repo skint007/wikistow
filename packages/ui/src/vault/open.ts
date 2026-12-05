@@ -23,6 +23,7 @@ import { desktop } from '../desktop';
 import { forgetKeptUnlock, vaultStore } from './store';
 import { forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
 import { workerVaultCrypto } from './worker-crypto';
+import { sharingT } from '../sharing/text';
 
 /**
  * Where this device keeps its contacts record and No going back marks
@@ -100,7 +101,7 @@ export async function unlockWith(
   const lockedSince = () => vaultStore.epoch() !== started;
   const refused = () => {
     vaultStore.dropStaged();
-    return new Error('The vault was locked while it opened');
+    return new Error(sharingT()('vault.errors.lockedWhileOpening'));
   };
   const content = await keptContent();
   // A wrapper of the same keyring, as after a passphrase change elsewhere,

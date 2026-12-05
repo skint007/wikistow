@@ -3,6 +3,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +19,7 @@ import { Label } from '@/components/ui/label';
 import { runCommand } from '../commands/command';
 import { addCoOwner, deleteSpace, finishTransfer, removeOwner } from '../commands/sharing-commands';
 import { refreshAccess, spaceAccessQuery, spaceKeysQuery, treeQuery } from '../data/queries';
+import { useT } from '../i18n';
 import { groupName, peopleIn } from './groups';
 import { sharingMessage } from './messages';
 import { useOwnerRequirements } from './owner-standing';
@@ -29,6 +31,7 @@ import { PersonFinder, type Found } from './person-finder';
 import { NewMark } from './new-mark';
 import { RotationConfirm } from './rotation-confirm';
 import { useTicks, withTicks } from './ticks';
+import { Named, sharingT } from './text';
 import { ErrorLine, useAction, HoldOpen, useHoldOpen } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
 
@@ -60,6 +63,7 @@ export function OwnerDialog({
   onAction: (action: OwnerAction) => void;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const { panel, review, labels } = useKeyReview(action !== null);
   const { locked, hold } = useHoldOpen();
   const self = useClient().identity.public.id;
@@ -67,18 +71,18 @@ export function OwnerDialog({
   const title = !action
     ? ''
     : action.kind === 'add'
-      ? 'Add a co-owner'
+      ? t('ownerDialog.titles.add')
       : action.kind === 'transfer'
-        ? 'Transfer this space'
+        ? t('ownerDialog.titles.transfer')
         : action.kind === 'renew'
-          ? 'Renew this space’s keys'
+          ? t('ownerDialog.titles.renew')
           : action.kind === 'delete'
-            ? 'Delete this space'
+            ? t('ownerDialog.titles.delete')
             : leaving
-              ? 'Leave this space'
+              ? t('ownerDialog.titles.leave')
               : action.retry
-                ? 'Finish removing an owner'
-                : 'Remove an owner';
+                ? t('ownerDialog.titles.finishRemoving')
+                : t('ownerDialog.titles.remove');
   return (
     <Dialog open={action !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent dialogClassName="sm:max-w-xl" {...labels} locked={locked}>
@@ -89,14 +93,14 @@ export function OwnerDialog({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {leaving
-                  ? 'Every shared folder gets new keys without you. You keep what you could already read.'
+                  ? t('ownerDialog.about.leave')
                   : action?.kind === 'remove'
-                    ? 'Every shared folder gets new keys without them. They keep what they could already read.'
+                    ? t('ownerDialog.about.remove')
                     : action?.kind === 'renew'
-                      ? 'Every shared folder gets new keys, so the previous owner can’t read what’s saved from now on.'
+                      ? t('ownerDialog.about.renew')
                       : action?.kind === 'delete'
-                        ? 'Everything in it is deleted for good, for everyone: every page, folder and attachment, and all their history. It can’t be undone.'
-                        : 'An owner holds every key in the space: every folder, page and draft, shared or not.'}
+                        ? t('ownerDialog.about.delete')
+                        : t('ownerDialog.about.add')}
               </DialogDescription>
             </DialogHeader>
             {action?.kind === 'remove' ? (
@@ -146,6 +150,7 @@ function AddOwner({
   review: (person: Person) => Promise<KeyOutcome>;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -159,13 +164,15 @@ function AddOwner({
     return (
       <PersonFinder
         withAccess={false}
-        submitLabel="Next"
+        submitLabel={t('firstShare.next')}
         review={review}
         exclude={(person) =>
           keys?.listed.some((o) => o.identity.id === person.id) ? (
-            <>
-              <Name>{person.name}</Name> is an owner already.
-            </>
+            <Trans
+              t={t}
+              i18nKey="ownerDialog.add.already"
+              components={{ name: <Named text={person.name} /> }}
+            />
           ) : null
         }
         onFound={setFound}
@@ -180,12 +187,14 @@ function AddOwner({
         ownerId={ctx.identity.public.id}
         intro={
           <p className="text-sm">
-            <Name>{person.name}</Name> is an owner now. Next you leave: check who keeps each shared
-            folder, then confirm. If you stop here, you both stay owners, and you can leave later
-            from Members and owners.
+            <Trans
+              t={t}
+              i18nKey="ownerDialog.add.ownerNow"
+              components={{ name: <Named text={person.name} /> }}
+            />
           </p>
         }
-        cancelLabel="Stay an owner for now"
+        cancelLabel={t('ownerDialog.add.stay')}
         review={review}
         onClose={onClose}
       />
@@ -214,46 +223,59 @@ function AddOwner({
   return (
     <div className="grid gap-4">
       <p className="text-sm">
-        {transfer ? 'Hand this space to ' : 'Make '}
-        <strong>
-          <Name>{person.name}</Name>
-        </strong>
-        {person.email && (
-          <span className="text-muted-foreground">
-            {' '}
-            (<Name>{person.email}</Name>)
-          </span>
-        )}
-        {transfer ? '.' : ' an owner.'} {person.status === 'new' && <NewMark />}
+        <Trans
+          t={t}
+          i18nKey={
+            transfer
+              ? person.email
+                ? 'ownerDialog.add.handEmail'
+                : 'ownerDialog.add.hand'
+              : person.email
+                ? 'ownerDialog.add.makeEmail'
+                : 'ownerDialog.add.make'
+          }
+          components={{
+            strong: <strong />,
+            muted: <span className="text-muted-foreground" />,
+            name: <Named text={person.name} />,
+            email: <Named text={person.email ?? ''} />,
+          }}
+        />{' '}
+        {person.status === 'new' && <NewMark />}
       </p>
       <ul className="grid list-disc gap-1 rounded-control bg-muted p-3 pl-7 text-sm">
         <li>
-          <Name>{person.name}</Name> gets every key in this space, including every draft and every
-          page that isn’t shared.
+          <Trans
+            t={t}
+            i18nKey="ownerDialog.add.everyKey"
+            components={{ name: <Named text={person.name} /> }}
+          />
         </li>
-        <li>They can share, remove people, and add or remove owners.</li>
-        <li>The first time they open the space, they’re asked to confirm that you added them.</li>
+        <li>{t('ownerDialog.add.canShare')}</li>
+        <li>{t('ownerDialog.add.confirmFirst')}</li>
         {transfer && (
           <li>
-            Then you leave: you see who keeps each shared folder before anything changes. You stop
-            being an owner, and lose access unless someone shares a folder with you.{' '}
-            <Name>{person.name}</Name>’s app then offers to renew the keys of every shared folder.
+            <Trans
+              t={t}
+              i18nKey="ownerDialog.add.thenLeave"
+              components={{ name: <Named text={person.name} /> }}
+            />
           </li>
         )}
       </ul>
       {records !== null && (
         <p role="status" className="text-sm font-bold">
-          Sealing keys… {records} {records === 1 ? 'version' : 'versions'} done
+          {t('ownerDialog.add.sealing', { count: records })}
         </p>
       )}
       <ErrorLine error={error} />
       <UnreadableCommentFix failure={failure} spaceId={spaceId} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={() => setFound(null)}>
-          Back
+          {t('firstShare.back')}
         </Button>
         <Button disabled={busy} onClick={() => void go()}>
-          {transfer ? 'Add them, then review leaving' : 'Make owner'}
+          {transfer ? t('ownerDialog.add.addThenLeave') : t('ownerDialog.add.makeOwner')}
         </Button>
       </DialogFooter>
     </div>
@@ -275,6 +297,7 @@ function RemoveOwner({
   review: (person: Person) => Promise<KeyOutcome>;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -292,33 +315,36 @@ function RemoveOwner({
         leaving ? (
           // Inside the Transfer dialog it is the step's question; on its own the dialog asks it.
           intro ? (
-            'Leave this space?'
+            t('ownerDialog.remove.leaveQuestion')
           ) : (
-            'Who keeps access'
+            t('common.whoKeeps')
           )
         ) : (
-          <>
-            Remove <Name>{who.name}</Name> as an owner?
-          </>
+          <Trans
+            t={t}
+            i18nKey="ownerDialog.remove.question"
+            components={{ name: <Named text={who.name} /> }}
+          />
         )
       }
       intro={
         intro ?? (
           <p className="text-sm">
             {leaving ? (
-              'You stop being an owner. You lose access to the space, unless someone shares a folder with you.'
+              t('ownerDialog.remove.leaveIntro')
             ) : (
-              <>
-                <Name>{who.name}</Name> stops being an owner. Their agents lose access to the space
-                too.
-              </>
+              <Trans
+                t={t}
+                i18nKey="ownerDialog.remove.intro"
+                components={{ name: <Named text={who.name} /> }}
+              />
             )}
           </p>
         )
       }
-      confirmLabel={leaving ? 'Leave' : 'Remove owner'}
+      confirmLabel={leaving ? t('ownerDialog.remove.leave') : t('ownerDialog.remove.remove')}
       {...(cancelLabel ? { cancelLabel } : {})}
-      none="Nothing in this space is shared, so no keys change."
+      none={t('ownerDialog.remove.none')}
       confirmNone
       make={() => ownerOperations.planOwnerRemoval(ctx, { spaceId, ownerId })}
       plansOf={(removal) =>
@@ -373,6 +399,7 @@ function RenewKeys({
   review: (person: Person) => Promise<KeyOutcome>;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -380,9 +407,9 @@ function RenewKeys({
   const { data: keys } = useQuery(spaceKeysQuery(ctx, spaceId));
   return (
     <RotationConfirm
-      title="Who keeps access"
-      confirmLabel="Renew keys"
-      none="Every shared folder already has keys you made, so no keys change."
+      title={t('common.whoKeeps')}
+      confirmLabel={t('ownerTasks.renew')}
+      none={t('ownerDialog.renewNone')}
       confirmNone
       make={() => ownerOperations.planTransferRenewal(ctx, { spaceId, previousOwner })}
       plansOf={(renewal) =>
@@ -403,9 +430,9 @@ function RenewKeys({
 // A delete's own refusals; the rest read as any owner action's do.
 const deleteMessage = (error: unknown) =>
   error instanceof ApiError && error.code === 'rate-limited'
-    ? 'The server is busy with this space, so nothing was deleted. Wait a moment and try again.'
+    ? sharingT()('ownerDialog.delete.busy')
     : error instanceof ApiError && error.code === 'not-found'
-      ? 'This space isn’t there any more.'
+      ? sharingT()('ownerDialog.delete.gone')
       : sharingMessage(error);
 
 /**
@@ -423,6 +450,7 @@ function DeleteSpace({
   onAction: (action: OwnerAction) => void;
   onClose: () => void;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const satisfies = useOwnerRequirements(spaceId);
   const queryClient = useQueryClient();
@@ -452,6 +480,8 @@ function DeleteSpace({
   const [typed, setTyped] = useState('');
   const { busy, error, run } = useAction(deleteMessage);
   const shared = coOwners.length + members.length + sharedGroups.length > 0;
+  // What to type when the space's name can't be read.
+  const word = t('ownerDialog.delete.word');
 
   const go = () =>
     run(async () => {
@@ -484,18 +514,18 @@ function DeleteSpace({
       {shared && (
         <>
           <div className="grid gap-1.5">
-            <p className="text-sm font-bold">Who loses access</p>
+            <p className="text-sm font-bold">{t('ownerDialog.delete.whoLoses')}</p>
             <ul className="grid list-disc gap-1 rounded-control bg-muted p-3 pl-7 text-sm">
               {coOwners.map((id) => (
                 <li key={id}>
                   <Name>{nameOfPerson(id)}</Name>{' '}
-                  <span className="text-muted-foreground">(owner)</span>
+                  <span className="text-muted-foreground">{t('ownerDialog.delete.owner')}</span>
                 </li>
               ))}
               {sharedGroups.map((group) => (
                 <li key={group.groupId}>
                   <Name>{groupName(group)}</Name>{' '}
-                  <span className="text-muted-foreground">(group)</span>
+                  <span className="text-muted-foreground">{t('ownerDialog.delete.group')}</span>
                 </li>
               ))}
               {members.map((id) => (
@@ -503,14 +533,14 @@ function DeleteSpace({
                   <Name>{nameOfPerson(id)}</Name>
                 </li>
               ))}
-              {agents && <li>Agents people gave access to its folders</li>}
+              {agents && <li>{t('ownerDialog.delete.agents')}</li>}
             </ul>
           </div>
           <div className="grid gap-2 rounded-control border p-3 text-sm">
             <p>
               {coOwners.length > 0
-                ? 'To let them keep their pages, leave the space instead. The other owners keep it. Or transfer it to someone.'
-                : 'To let them keep their pages, transfer the space to someone instead.'}
+                ? t('ownerDialog.delete.leaveOrTransfer')
+                : t('ownerDialog.delete.transferInstead')}
             </p>
             <div className="flex flex-wrap gap-2">
               {coOwners.length > 0 && (
@@ -521,7 +551,7 @@ function DeleteSpace({
                   disabled={busy}
                   onClick={() => onAction({ kind: 'remove', ownerId: self, retry: false })}
                 >
-                  Leave instead
+                  {t('ownerDialog.delete.leaveButton')}
                 </Button>
               )}
               <Button
@@ -531,7 +561,7 @@ function DeleteSpace({
                 disabled={busy}
                 onClick={() => onAction({ kind: 'transfer' })}
               >
-                Transfer instead
+                {t('ownerDialog.delete.transferButton')}
               </Button>
             </div>
           </div>
@@ -539,19 +569,22 @@ function DeleteSpace({
       )}
       <div className="grid gap-1.5">
         <Label htmlFor="delete-space-name">
-          {name === null ? (
-            <span>
-              Type <strong>delete</strong> to confirm
-            </span>
-          ) : (
-            <span>
-              Type the space’s name,{' '}
-              <strong>
-                <Name>{name}</Name>
-              </strong>
-              , to confirm
-            </span>
-          )}
+          <span>
+            {name === null ? (
+              <Trans
+                t={t}
+                i18nKey="ownerDialog.delete.typeWord"
+                values={{ word }}
+                components={{ strong: <strong /> }}
+              />
+            ) : (
+              <Trans
+                t={t}
+                i18nKey="ownerDialog.delete.typeName"
+                components={{ strong: <strong />, name: <Named text={name} /> }}
+              />
+            )}
+          </span>
         </Label>
         <Input
           id="delete-space-name"
@@ -563,7 +596,7 @@ function DeleteSpace({
       <ErrorLine error={error ?? (access.error ? sharingMessage(access.error) : null)} />
       <DialogFooter>
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           type="submit"
@@ -573,10 +606,10 @@ function DeleteSpace({
             access.isFetching ||
             access.isError ||
             !keys ||
-            typed.trim() !== (name ?? 'delete').trim()
+            typed.trim() !== (name ?? word).trim()
           }
         >
-          Delete for good
+          {t('ownerDialog.delete.confirm')}
         </Button>
       </DialogFooter>
     </form>

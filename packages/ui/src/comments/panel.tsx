@@ -37,6 +37,8 @@ import { peopleQuery } from '../sharing/people';
 import { NEEDS_CONNECTION, useNeedsConnection } from '../shell/availability';
 import { isApple } from '../shell/search-model';
 import { PLAIN, useClient } from '../vault/store';
+import { formatLocale, useT } from '../i18n';
+import { sharingT } from '../sharing/text';
 import { CommentText } from './comment-text';
 import {
   audienceOfView,
@@ -81,6 +83,7 @@ export function useCommentsColumn(): boolean {
  * otherwise a sheet from the right, the whole width on phones.
  */
 export function CommentsColumn() {
+  const { t } = useT('sharing');
   const { open, page } = useCommentsStore();
   const wide = useWide();
   if (!open || !page) return null;
@@ -95,7 +98,7 @@ export function CommentsColumn() {
         className="h-full p-0"
         showCloseButton={false}
       >
-        <DialogTitle className="sr-only">Comments</DialogTitle>
+        <DialogTitle className="sr-only">{t('comments.button')}</DialogTitle>
         <CommentsPanel key={`${page.pageId} ${page.view}`} page={page} onClose={close} />
       </DialogContent>
     </Dialog>
@@ -104,20 +107,22 @@ export function CommentsColumn() {
 
 // What a refusal means here, in the panel's words.
 function commentMessage(error: unknown): string {
+  const t = sharingT();
   if (error instanceof CryptoError) {
-    return stopMessage(error) ?? 'Something went wrong, so nothing was sent. Try again.';
+    return stopMessage(error) ?? t('comments.errors.generic');
   }
   if (error instanceof ApiError) {
-    if (error.code === 'stale-head') return 'It changed meanwhile. Look again, then try again.';
+    if (error.code === 'stale-head') return t('comments.errors.staleHead');
     if (error.code === 'forbidden' || error.code === 'not-found')
-      return 'You can’t do that here now. The page or your access may have changed.';
-    if (error.code === 'payload-too-large') return 'That comment is too long.';
+      return t('comments.errors.forbidden');
+    if (error.code === 'payload-too-large') return t('comments.errors.tooLarge');
   }
   return errorMessage(error);
 }
 
 /** The page's threads, a box for a new comment, and New comments. */
 function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => void }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const needs = useNeedsConnection();
@@ -210,20 +215,20 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
 
   return (
     <aside
-      aria-label="Comments"
+      aria-label={t('comments.button')}
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-card bg-card shadow-card"
     >
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <MessageSquare className="size-4 text-primary" strokeWidth={1.75} />
         <h2 className="flex-1 font-extrabold">
-          Comments
+          {t('comments.button')}
           {count !== null && count > 0 && (
             <span className="font-bold text-subtle-foreground"> · {count}</span>
           )}
         </h2>
         <button
           type="button"
-          aria-label="Close comments"
+          aria-label={t('comments.close')}
           onClick={onClose}
           className="grid size-8 place-items-center rounded-control hover:tint active:tint-strong"
         >
@@ -236,8 +241,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
         ) : gone ? (
           <p className="p-1 text-sm text-muted-foreground">
             {/* A server from before comments, or a page unpublished or deleted meanwhile (decision 11). */}
-            This page’s comments can’t be shown. If you can still read the page, this server needs
-            an update for comments.
+            {t('comments.gone')}
           </p>
         ) : (
           <>
@@ -246,7 +250,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
                 key={newKey}
                 unsent={newKey}
                 label={boxLabel(audienceOfView(page.view), 'comment')}
-                action="Comment"
+                action={t('comments.comment')}
                 rows={2}
                 focus={composing}
                 autoFocus={quote !== null}
@@ -256,8 +260,8 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
                       <QuoteShown quote={quote} className="flex-1" />
                       <button
                         type="button"
-                        aria-label="Comment on the page instead"
-                        data-hint="Comment on the page instead"
+                        aria-label={t('comments.onPageInstead')}
+                        data-hint={t('comments.onPageInstead')}
                         onClick={() => commentsStore.dropQuote(newKey)}
                         className="grid size-6 shrink-0 place-items-center rounded-control hover:tint active:tint-strong"
                       >
@@ -267,7 +271,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
                   )
                 }
                 send={async (text) => {
-                  if (!region) throw new Error('The page is still opening');
+                  if (!region) throw new Error(t('comments.stillOpening'));
                   setDropped(false);
                   let withoutQuote = false;
                   await commentOperations.addComment(
@@ -289,12 +293,12 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
             )}
             {dropped && (
               <p role="status" className="text-sm text-muted-foreground">
-                Sent without its passage: readers can’t see the version it was chosen in now.
+                {t('comments.sentWithoutPassage')}
               </p>
             )}
             {!gone && <ErrorLine error={query.error && commentMessage(query.error)} />}
             {threads?.length === 0 && (
-              <p className="p-1 text-sm text-muted-foreground">No comments yet.</p>
+              <p className="p-1 text-sm text-muted-foreground">{t('comments.none')}</p>
             )}
             {open.map((thread) => (
               <ThreadCard
@@ -315,7 +319,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
                   className={cn('size-4 transition-transform', unfolded && 'rotate-90')}
                   strokeWidth={1.75}
                 />
-                {resolved.length} resolved
+                {t('comments.resolved', { count: resolved.length })}
               </button>
             )}
             {unfolded &&
@@ -333,7 +337,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
           to="/comments"
           className="justify-self-start px-1 text-sm font-bold text-primary hover:underline"
         >
-          New comments ›
+          {t('comments.newComments')}
         </Link>
       </div>
     </aside>
@@ -420,6 +424,7 @@ function ThreadQuote({
   page: CommentsPage;
   passages: Passages | null;
 }) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const wide = useWide();
   const gone = at === null;
@@ -435,7 +440,7 @@ function ThreadQuote({
       <QuoteShown quote={quote} />
       {gone && (
         <p className="text-xs text-subtle-foreground">
-          This passage isn’t in the page now.
+          {t('comments.passageGone')}
           {made && (
             <>
               {' '}
@@ -445,7 +450,7 @@ function ThreadQuote({
                 search={{ view: 'published', rev: made.revisionId }}
                 className="font-bold text-primary hover:underline"
               >
-                Made on version {made.publishedSeq}
+                {t('comments.madeOn', { version: made.publishedSeq })}
               </Link>
             </>
           )}
@@ -466,7 +471,7 @@ function ThreadQuote({
           }}
           className="justify-self-start rounded-control px-1 text-sm font-bold text-subtle-foreground hover:text-foreground hover:underline"
         >
-          Show
+          {t('comments.show')}
         </button>
       )}
     </div>
@@ -483,6 +488,7 @@ function ThreadCard({
   /** Where its passage is in the page on screen, if it has one (`found`). */
   at: number | null | undefined;
 } & Shared) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const { page, viewer, passages, onChanged } = shared;
   const quote = quoteOf(thread);
@@ -498,7 +504,7 @@ function ThreadCard({
   return (
     <article
       id={threadElementId(thread.thread)}
-      aria-label="Thread"
+      aria-label={t('comments.thread')}
       className={cn(
         'grid gap-2 rounded-control border bg-background/60 p-3',
         thread.resolved && 'opacity-80',
@@ -510,16 +516,14 @@ function ThreadCard({
             <span
               className="rounded-full bg-muted px-2 py-0.5 text-subtle-foreground"
               data-hint={
-                pill === 'Editors'
-                  ? 'Only editors see this thread'
-                  : 'Everyone who reads this page sees this thread'
+                pill === 'Editors' ? t('comments.pill.editorsHint') : t('comments.pill.readersHint')
               }
             >
-              {pill}
+              {pill === 'Editors' ? t('comments.pill.editors') : t('comments.pill.readers')}
             </span>
           )}
           {thread.beforeUnpublish && (
-            <span className="text-subtle-foreground">From before the page was unpublished</span>
+            <span className="text-subtle-foreground">{t('comments.beforeUnpublish')}</span>
           )}
         </div>
       )}
@@ -554,12 +558,12 @@ function ThreadCard({
           <CommentBox
             unsent={unsentKey(page, `reply ${thread.thread}`)}
             label={boxLabel(thread.audience, 'reply')}
-            action="Reply"
+            action={t('comments.reply')}
             rows={1}
             autoFocus
             onCancel={() => setReplying(false)}
             send={async (text) => {
-              if (!page.region) throw new Error('The page is still opening');
+              if (!page.region) throw new Error(t('comments.stillOpening'));
               await commentOperations.addComment(
                 ctx,
                 {
@@ -585,7 +589,7 @@ function ThreadCard({
             onClick={() => setReplying(true)}
             className="justify-self-start rounded-control px-1 text-sm font-bold text-subtle-foreground hover:text-foreground hover:underline"
           >
-            Reply…
+            {t('comments.replyOpen')}
           </button>
         ))}
     </article>
@@ -607,6 +611,7 @@ function CommentItem({
   audience: Audience;
   resolve: { resolved: boolean; onResolve: (resolved: boolean) => void } | null;
 } & Shared) {
+  const { t } = useT('sharing');
   const ctx = useClient();
   const [editing, setEditing] = useState(false);
   const { error, run } = useAction(commentMessage);
@@ -624,18 +629,22 @@ function CommentItem({
     <div className="grid gap-1">
       <div className="flex items-center gap-1.5 text-xs text-subtle-foreground">
         <span className="min-w-0 truncate font-bold text-foreground">
-          {author === null ? 'Comment deleted' : signed === null ? 'Someone' : names(signed)}
+          {author === null
+            ? t('comments.deleted')
+            : signed === null
+              ? t('comments.someone')
+              : names(signed)}
         </span>
         {author !== null && <span>· {ago(comment.createdAt, new Date())}</span>}
         {(state.kind === 'opened' || state.kind === 'newer-format') && state.edited && (
-          <span>· edited</span>
+          <span>{t('comments.edited')}</span>
         )}
         <span className="flex-1" />
         {resolve && (
           <button
             type="button"
-            aria-label={resolve.resolved ? 'Open again' : 'Resolve'}
-            data-hint={resolve.resolved ? 'Open again' : 'Resolve'}
+            aria-label={resolve.resolved ? t('comments.openAgain') : t('comments.resolve')}
+            data-hint={resolve.resolved ? t('comments.openAgain') : t('comments.resolve')}
             onClick={() => resolve.onResolve(!resolve.resolved)}
             className="grid size-6 place-items-center rounded-control hover:tint active:tint-strong"
           >
@@ -649,18 +658,20 @@ function CommentItem({
         {(mayEdit || mayDelete) && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              aria-label="Comment actions"
+              aria-label={t('comments.actions')}
               className="grid size-6 place-items-center rounded-control hover:tint active:tint-strong"
             >
               <MoreHorizontal className="size-3.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {mayEdit && (
-                <DropdownMenuItem onSelect={() => setEditing(true)}>Edit</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setEditing(true)}>
+                  {t('comments.edit')}
+                </DropdownMenuItem>
               )}
               {mayDelete && (
                 <DropdownMenuItem variant="destructive" onSelect={() => void remove()}>
-                  Delete
+                  {t('comments.delete')}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -673,7 +684,7 @@ function CommentItem({
             unsent={unsentKey(page, `edit ${comment.commentId}`)}
             initial={state.payload.text}
             label={boxLabel(audience, 'comment')}
-            action="Save"
+            action={t('comments.save')}
             rows={2}
             autoFocus
             onCancel={() => setEditing(false)}
@@ -697,10 +708,10 @@ function CommentItem({
           />
         ))}
       {state.kind === 'newer-format' && (
-        <p className="text-sm text-muted-foreground">Update the app to read this comment.</p>
+        <p className="text-sm text-muted-foreground">{t('comments.newerFormat')}</p>
       )}
       {state.kind === 'unreadable' && (
-        <p className="text-sm text-muted-foreground">This comment can’t be opened.</p>
+        <p className="text-sm text-muted-foreground">{t('comments.unreadableComment')}</p>
       )}
       <ErrorLine error={error} />
     </div>
@@ -738,6 +749,7 @@ function CommentBox({
   onCancel?: () => void;
   send: (text: string) => Promise<void>;
 }) {
+  const { t } = useT('sharing');
   const [text, setText] = useState(() => commentsStore.unsent(unsent) || initial);
   const box = useRef<HTMLTextAreaElement>(null);
   const focused = useRef(focus);
@@ -762,9 +774,7 @@ function CommentBox({
   const submit = async () => {
     if (empty || busy) return;
     if (scalarCount(text) > MAX_COMMENT_TEXT) {
-      setError(
-        `That’s too long: a comment holds at most ${MAX_COMMENT_TEXT.toLocaleString()} characters.`,
-      );
+      setError(t('comments.tooLongText', { max: MAX_COMMENT_TEXT.toLocaleString(formatLocale()) }));
       return;
     }
     await run(async () => {
@@ -810,7 +820,7 @@ function CommentBox({
       <div className="flex justify-end gap-2">
         {onCancel && (
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         )}
         <Button type="submit" size="sm" disabled={empty || busy}>
