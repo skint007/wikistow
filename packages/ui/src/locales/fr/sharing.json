@@ -600,7 +600,8 @@
     "notSaved": "Non enregistré. {{message}}",
     "opensPage": "{{why}} Ouvre la page.",
     "openDraft": "Ouvrir le brouillon",
-    "earlierFailed": "Une modification précédente de cette page n’a pas été enregistrée, celle-ci non plus."
+    "earlierFailed": "Une modification précédente de cette page n’a pas été enregistrée, celle-ci non plus.",
+    "titleColumn": "Titre"
   },
   "comments": {
     "box": {

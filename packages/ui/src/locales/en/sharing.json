@@ -583,7 +583,8 @@
     "notSaved": "Not saved. {{message}}",
     "opensPage": "{{why}} Opens the page.",
     "openDraft": "Open the draft",
-    "earlierFailed": "An earlier change to this page wasn’t saved, so this one wasn’t either."
+    "earlierFailed": "An earlier change to this page wasn’t saved, so this one wasn’t either.",
+    "titleColumn": "Title"
   },
   "comments": {
     "box": {

@@ -600,7 +600,8 @@
     "notSaved": "No se guardó. {{message}}",
     "opensPage": "{{why}} Abre la página.",
     "openDraft": "Abrir el borrador",
-    "earlierFailed": "Un cambio anterior en esta página no se guardó, así que este tampoco."
+    "earlierFailed": "Un cambio anterior en esta página no se guardó, así que este tampoco.",
+    "titleColumn": "Título"
   },
   "comments": {
     "box": {

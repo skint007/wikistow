@@ -600,7 +600,8 @@
     "notSaved": "Non salvato. {{message}}",
     "opensPage": "{{why}} Apre la pagina.",
     "openDraft": "Apri la bozza",
-    "earlierFailed": "Una modifica precedente a questa pagina non è stata salvata, quindi nemmeno questa."
+    "earlierFailed": "Una modifica precedente a questa pagina non è stata salvata, quindi nemmeno questa.",
+    "titleColumn": "Titolo"
   },
   "comments": {
     "box": {

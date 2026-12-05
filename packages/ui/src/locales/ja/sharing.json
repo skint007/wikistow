@@ -566,7 +566,8 @@
     "notSaved": "保存されていません。{{message}}",
     "opensPage": "{{why}} ページを開きます。",
     "openDraft": "下書きを開く",
-    "earlierFailed": "このページへの前の変更が保存されなかったため、この変更も保存されませんでした。"
+    "earlierFailed": "このページへの前の変更が保存されなかったため、この変更も保存されませんでした。",
+    "titleColumn": "タイトル"
   },
   "comments": {
     "box": {

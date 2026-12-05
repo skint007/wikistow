@@ -600,7 +600,8 @@
     "notSaved": "Não salvo. {{message}}",
     "opensPage": "{{why}} Abre a página.",
     "openDraft": "Abrir o rascunho",
-    "earlierFailed": "Uma alteração anterior nesta página não foi salva, então esta também não."
+    "earlierFailed": "Uma alteração anterior nesta página não foi salva, então esta também não.",
+    "titleColumn": "Título"
   },
   "comments": {
     "box": {

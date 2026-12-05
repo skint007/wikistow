@@ -583,7 +583,8 @@
     "notSaved": "Ikke lagret. {{message}}",
     "opensPage": "{{why}} Åpner siden.",
     "openDraft": "Åpne utkastet",
-    "earlierFailed": "En tidligere endring på denne siden ble ikke lagret, så denne ble heller ikke det."
+    "earlierFailed": "En tidligere endring på denne siden ble ikke lagret, så denne ble heller ikke det.",
+    "titleColumn": "Tittel"
   },
   "comments": {
     "box": {

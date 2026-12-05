@@ -583,7 +583,8 @@
     "notSaved": "Nicht gespeichert. {{message}}",
     "opensPage": "{{why}} Öffnet die Seite.",
     "openDraft": "Entwurf öffnen",
-    "earlierFailed": "Eine frühere Änderung an dieser Seite wurde nicht gespeichert, daher diese auch nicht."
+    "earlierFailed": "Eine frühere Änderung an dieser Seite wurde nicht gespeichert, daher diese auch nicht.",
+    "titleColumn": "Titel"
   },
   "comments": {
     "box": {

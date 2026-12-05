@@ -566,7 +566,8 @@
     "notSaved": "未保存。{{message}}",
     "opensPage": "{{why}} 将打开页面。",
     "openDraft": "打开草稿",
-    "earlierFailed": "此页面之前的一次更改未保存，因此这次也未保存。"
+    "earlierFailed": "此页面之前的一次更改未保存，因此这次也未保存。",
+    "titleColumn": "标题"
   },
   "comments": {
     "box": {

@@ -614,6 +614,7 @@ type OpenCell = { id: string; pageId: PageId; version: RowVersion };
  */
 function PropertyTable({ edits, ...listed }: Listed & { edits: CellEdits }) {
   const { entries, columns, tree } = listed;
+  const { t } = useT('sharing');
   // One field open at a time.
   const [opened, setOpened] = useState<OpenCell | null>(null);
   // The cell that had the focus when its value was set, and the control in
@@ -625,7 +626,7 @@ function PropertyTable({ edits, ...listed }: Listed & { edits: CellEdits }) {
         <thead>
           <tr className="bg-table-head text-left">
             <th scope="col" className="sticky left-0 z-[1] bg-table-head px-3 py-2 font-bold">
-              Title
+              {t('folder.titleColumn')}
             </th>
             {columns.map((column) => (
               <ColumnHead key={column.key} column={column} entries={entries} />
