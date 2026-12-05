@@ -76,7 +76,7 @@
     "generic": "出了点问题。请重试。",
     "notKept": "此内容没有保存在此设备上，恢复在线后才能显示。",
     "pageNotFound": "此页面不存在，或者没有与你共享。",
-    "pageNotKeptEveryPage": "此页面没有保存在此设备上。要离线保留所有页面，请在设置的“{{setting}}”中选择所有页面。",
+    "pageNotKeptEveryPage": "此页面没有保存在此设备上。要离线保留所有页面，请在设置中更改“{{setting}}”。",
     "pageNotKept": "此页面还没有保存在此设备上，恢复在线后即可打开。",
     "auth": {
       "account-suspended": "此账户已被停用。请联系管理员寻求帮助。",
@@ -105,7 +105,7 @@
       "setup-link-invalid": "此链接已过期或已被使用。请索取新的链接。",
       "email-link-invalid": "此链接已过期或已被使用。请在设置中索取新的链接。",
       "handoff-invalid": "此次登录已过期。请从桌面应用重新开始。",
-      "mail-off": "此服务器还无法发送电子邮件，因此没有发送任何内容。管理员可以在“管理 → 设置”中设置邮件。",
+      "mail-off": "此服务器还无法发送电子邮件，因此没有发送任何内容。管理员可以在“{{administration}} → {{adminSettings}}”中设置邮件。",
       "network": "此应用无法连接服务器。请检查网络连接后重试。",
       "two-factor-locked": "错误的验证码太多。请等 15 分钟后重试。",
       "ACCOUNT_TEMPORARILY_LOCKED": "错误的验证码太多。请等 15 分钟后重试。",

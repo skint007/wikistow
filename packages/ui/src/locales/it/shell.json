@@ -78,7 +78,7 @@
     "generic": "Qualcosa è andato storto. Riprova.",
     "notKept": "Questo non è conservato su questo dispositivo, quindi non si può mostrare finché non torni online.",
     "pageNotFound": "Questa pagina non esiste, oppure non è stata condivisa con te.",
-    "pageNotKeptEveryPage": "Questa pagina non è conservata su questo dispositivo. Per tenere ogni pagina offline, scegli tutte le pagine in «{{setting}}», nelle Impostazioni.",
+    "pageNotKeptEveryPage": "Questa pagina non è conservata su questo dispositivo. Per tenere ogni pagina offline, cambia «{{setting}}» nelle Impostazioni.",
     "pageNotKept": "Questa pagina non è ancora conservata su questo dispositivo, quindi si aprirà quando torni online.",
     "auth": {
       "account-suspended": "Questo account è sospeso. Chiedi aiuto a un amministratore.",
@@ -107,7 +107,7 @@
       "setup-link-invalid": "Questo link è scaduto o è già stato usato. Chiedine uno nuovo.",
       "email-link-invalid": "Questo link è scaduto o è già stato usato. Chiedine uno nuovo nelle Impostazioni.",
       "handoff-invalid": "Questo accesso è scaduto. Ricomincia dall’app desktop.",
-      "mail-off": "Questo server non può ancora inviare email, quindi non è stato inviato nulla. Il suo amministratore può configurare la posta in Amministrazione → Impostazioni.",
+      "mail-off": "Questo server non può ancora inviare email, quindi non è stato inviato nulla. Il suo amministratore può configurare la posta in {{administration}} → {{adminSettings}}.",
       "network": "Questa app non è riuscita a raggiungere il server. Controlla la connessione e riprova.",
       "two-factor-locked": "Troppi codici sbagliati. Aspetta 15 minuti e riprova.",
       "ACCOUNT_TEMPORARILY_LOCKED": "Troppi codici sbagliati. Aspetta 15 minuti e riprova.",

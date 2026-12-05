@@ -34,10 +34,16 @@ const CODES: Record<Group, ReadonlySet<string>> = {
 function textOf(group: Group, code: string): string | undefined {
   if (!CODES[group].has(code)) return undefined;
   // The key is made from a code, which the catalog's types can't follow.
-  return shellText(`errors.${group}.${code}` as 'errors.generic');
+  return shellText(`errors.${group}.${code}` as 'errors.generic', places());
 }
 
 const generic = () => shellText('errors.generic');
+
+/** Places in the app a message sends people to, as their screens name them. */
+const places = () => ({
+  administration: i18n.t('admin.nav', { ns: 'routes' }),
+  adminSettings: i18n.t('admin.settingsTab', { ns: 'routes' }),
+});
 
 /**
  * This app's own message for an error code, or for an error carrying one

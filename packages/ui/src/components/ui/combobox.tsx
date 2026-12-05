@@ -111,11 +111,6 @@ function countLine(matched: number | null, all: number, counted: Counted) {
   return (matched ?? all) > SHOWN ? shellText('combobox.first', { line, shown: SHOWN }) : line;
 }
 
-const optionsCounted: Counted = (count, matched) =>
-  matched === null
-    ? shellText('combobox.options', { count })
-    : shellText('combobox.optionsMatched', { count, matched });
-
 export function Combobox({
   id,
   value,
@@ -330,7 +325,10 @@ export function Combobox({
                 options.length,
                 counted ??
                   (noun === undefined
-                    ? optionsCounted
+                    ? (count, matched) =>
+                        matched === null
+                          ? t('combobox.options', { count })
+                          : t('combobox.optionsMatched', { count, matched })
                     : (count, matched) => {
                         const all = `${count.toLocaleString(formatLocale())} ${noun}`;
                         return matched === null

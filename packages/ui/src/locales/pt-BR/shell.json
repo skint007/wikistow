@@ -78,7 +78,7 @@
     "generic": "Algo deu errado. Tente de novo.",
     "notKept": "Isto não está guardado neste dispositivo, então só pode ser mostrado quando você voltar a ficar online.",
     "pageNotFound": "Esta página não existe ou não foi compartilhada com você.",
-    "pageNotKeptEveryPage": "Esta página não está guardada neste dispositivo. Para manter todas as páginas offline, escolha todas as páginas em “{{setting}}”, nas Configurações.",
+    "pageNotKeptEveryPage": "Esta página não está guardada neste dispositivo. Para manter todas as páginas offline, altere “{{setting}}” nas Configurações.",
     "pageNotKept": "Esta página ainda não está guardada neste dispositivo, então ela abre quando você voltar a ficar online.",
     "auth": {
       "account-suspended": "Esta conta está suspensa. Peça ajuda a um administrador.",
@@ -107,7 +107,7 @@
       "setup-link-invalid": "Este link expirou ou já foi usado. Peça um novo.",
       "email-link-invalid": "Este link expirou ou já foi usado. Peça um novo nas Configurações.",
       "handoff-invalid": "Este login expirou. Comece de novo pelo app para desktop.",
-      "mail-off": "Este servidor ainda não consegue enviar e-mails, então nada foi enviado. O administrador pode configurar o e-mail em Administração → Configurações.",
+      "mail-off": "Este servidor ainda não consegue enviar e-mails, então nada foi enviado. O administrador pode configurar o e-mail em {{administration}} → {{adminSettings}}.",
       "network": "Este app não conseguiu falar com o servidor. Verifique sua conexão e tente de novo.",
       "two-factor-locked": "Códigos errados demais. Espere 15 minutos e tente de novo.",
       "ACCOUNT_TEMPORARILY_LOCKED": "Códigos errados demais. Espere 15 minutos e tente de novo.",

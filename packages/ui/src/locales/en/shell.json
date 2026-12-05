@@ -77,7 +77,7 @@
     "generic": "Something went wrong. Try again.",
     "notKept": "This isn’t kept on this device, so it can’t be shown until you’re back online.",
     "pageNotFound": "This page doesn’t exist, or it hasn’t been shared with you.",
-    "pageNotKeptEveryPage": "This page isn’t kept on this device. To keep every page for offline, choose Every page for {{setting}} in Settings.",
+    "pageNotKeptEveryPage": "This page isn’t kept on this device. To keep every page for offline, change {{setting}} in Settings.",
     "pageNotKept": "This page isn’t kept on this device yet, so it opens once you’re back online.",
     "auth": {
       "account-suspended": "This account is suspended. Ask an administrator for help.",
@@ -106,7 +106,7 @@
       "setup-link-invalid": "This link has expired or was already used. Ask for a new one.",
       "email-link-invalid": "This link has expired or was already used. Ask for a new one in Settings.",
       "handoff-invalid": "This sign-in has expired. Start it again from the desktop app.",
-      "mail-off": "This server can’t send email yet, so nothing was sent. Its administrator can set up mail in Administration → Settings.",
+      "mail-off": "This server can’t send email yet, so nothing was sent. Its administrator can set up mail in {{administration}} → {{adminSettings}}.",
       "network": "This app couldn’t reach the server. Check your connection and try again.",
       "two-factor-locked": "Too many wrong codes. Wait 15 minutes and try again.",
       "ACCOUNT_TEMPORARILY_LOCKED": "Too many wrong codes. Wait 15 minutes and try again.",

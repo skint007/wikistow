@@ -77,7 +77,7 @@
     "generic": "Etwas ist schiefgegangen. Versuch es noch einmal.",
     "notKept": "Das ist nicht auf diesem Gerät gespeichert und kann erst angezeigt werden, wenn du wieder online bist.",
     "pageNotFound": "Diese Seite gibt es nicht, oder sie wurde nicht mit dir geteilt.",
-    "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, wähle in den Einstellungen bei „{{setting}}“ alle Seiten.",
+    "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, ändere in den Einstellungen „{{setting}}“.",
     "pageNotKept": "Diese Seite ist noch nicht auf diesem Gerät gespeichert. Sie öffnet sich, sobald du wieder online bist.",
     "auth": {
       "account-suspended": "Dieses Konto ist gesperrt. Bitte eine Person aus der Verwaltung um Hilfe.",
@@ -106,7 +106,7 @@
       "setup-link-invalid": "Dieser Link ist abgelaufen oder wurde schon verwendet. Bitte um einen neuen.",
       "email-link-invalid": "Dieser Link ist abgelaufen oder wurde schon verwendet. Fordere in den Einstellungen einen neuen an.",
       "handoff-invalid": "Diese Anmeldung ist abgelaufen. Starte sie noch einmal in der Desktop-App.",
-      "mail-off": "Dieser Server kann noch keine E-Mails senden, deshalb wurde nichts gesendet. Die Verwaltung kann E-Mail unter Verwaltung → Einstellungen einrichten.",
+      "mail-off": "Dieser Server kann noch keine E-Mails senden, deshalb wurde nichts gesendet. Die Verwaltung kann E-Mail unter {{administration}} → {{adminSettings}} einrichten.",
       "network": "Diese App hat den Server nicht erreicht. Prüfe deine Verbindung und versuch es noch einmal.",
       "two-factor-locked": "Zu viele falsche Codes. Warte 15 Minuten und versuch es noch einmal.",
       "ACCOUNT_TEMPORARILY_LOCKED": "Zu viele falsche Codes. Warte 15 Minuten und versuch es noch einmal.",

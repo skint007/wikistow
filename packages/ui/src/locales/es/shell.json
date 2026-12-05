@@ -78,7 +78,7 @@
     "generic": "Algo salió mal. Inténtalo de nuevo.",
     "notKept": "Esto no está guardado en este dispositivo, así que no se puede mostrar hasta que vuelvas a estar en línea.",
     "pageNotFound": "Esta página no existe o no se ha compartido contigo.",
-    "pageNotKeptEveryPage": "Esta página no está guardada en este dispositivo. Para tener todas las páginas sin conexión, elige todas las páginas en «{{setting}}», en Ajustes.",
+    "pageNotKeptEveryPage": "Esta página no está guardada en este dispositivo. Para tener todas las páginas sin conexión, cambia «{{setting}}» en Ajustes.",
     "pageNotKept": "Esta página aún no está guardada en este dispositivo, así que se abrirá cuando vuelvas a estar en línea.",
     "auth": {
       "account-suspended": "Esta cuenta está suspendida. Pide ayuda a un administrador.",
@@ -107,7 +107,7 @@
       "setup-link-invalid": "Este enlace caducó o ya se usó. Pide uno nuevo.",
       "email-link-invalid": "Este enlace caducó o ya se usó. Pide uno nuevo en Ajustes.",
       "handoff-invalid": "Este inicio de sesión caducó. Vuelve a empezar desde la app de escritorio.",
-      "mail-off": "Este servidor aún no puede enviar correos, así que no se envió nada. Su administrador puede configurar el correo en Administración → Ajustes.",
+      "mail-off": "Este servidor aún no puede enviar correos, así que no se envió nada. Su administrador puede configurar el correo en {{administration}} → {{adminSettings}}.",
       "network": "Esta app no pudo contactar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
       "two-factor-locked": "Demasiados códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.",
       "ACCOUNT_TEMPORARILY_LOCKED": "Demasiados códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.",

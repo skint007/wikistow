@@ -78,7 +78,7 @@
     "generic": "Un problème est survenu. Réessayez.",
     "notKept": "Ceci n’est pas conservé sur cet appareil : il ne pourra s’afficher qu’une fois de retour en ligne.",
     "pageNotFound": "Cette page n’existe pas, ou elle n’a pas été partagée avec vous.",
-    "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, choisissez toutes les pages pour « {{setting}} » dans les Paramètres.",
+    "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, modifiez « {{setting}} » dans les Paramètres.",
     "pageNotKept": "Cette page n’est pas encore conservée sur cet appareil : elle s’ouvrira une fois de retour en ligne.",
     "auth": {
       "account-suspended": "Ce compte est suspendu. Demandez de l’aide à un administrateur.",
@@ -107,7 +107,7 @@
       "setup-link-invalid": "Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau.",
       "email-link-invalid": "Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau dans les Paramètres.",
       "handoff-invalid": "Cette connexion a expiré. Recommencez depuis l’app de bureau.",
-      "mail-off": "Ce serveur ne peut pas encore envoyer d’e-mails : rien n’a été envoyé. Son administrateur peut configurer l’e-mail dans Administration → Paramètres.",
+      "mail-off": "Ce serveur ne peut pas encore envoyer d’e-mails : rien n’a été envoyé. Son administrateur peut configurer l’e-mail dans {{administration}} → {{adminSettings}}.",
       "network": "Cette app n’a pas pu joindre le serveur. Vérifiez votre connexion et réessayez.",
       "two-factor-locked": "Trop de codes erronés. Attendez 15 minutes et réessayez.",
       "ACCOUNT_TEMPORARILY_LOCKED": "Trop de codes erronés. Attendez 15 minutes et réessayez.",

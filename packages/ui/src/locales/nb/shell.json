@@ -77,7 +77,7 @@
     "generic": "Noe gikk galt. Prøv igjen.",
     "notKept": "Dette er ikke lagret på denne enheten, så det kan ikke vises før du er tilkoblet igjen.",
     "pageNotFound": "Denne siden finnes ikke, eller den er ikke delt med deg.",
-    "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, velg alle sider under «{{setting}}» i Innstillinger.",
+    "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, endre «{{setting}}» i Innstillinger.",
     "pageNotKept": "Denne siden er ikke lagret på denne enheten ennå, så den åpnes når du er tilkoblet igjen.",
     "auth": {
       "account-suspended": "Denne kontoen er suspendert. Be en administrator om hjelp.",
@@ -106,7 +106,7 @@
       "setup-link-invalid": "Denne lenken har utløpt eller er allerede brukt. Be om en ny.",
       "email-link-invalid": "Denne lenken har utløpt eller er allerede brukt. Be om en ny i Innstillinger.",
       "handoff-invalid": "Denne påloggingen har utløpt. Start på nytt fra skrivebordsappen.",
-      "mail-off": "Denne serveren kan ikke sende e-post ennå, så ingenting ble sendt. Administratoren kan sette opp e-post under Administrasjon → Innstillinger.",
+      "mail-off": "Denne serveren kan ikke sende e-post ennå, så ingenting ble sendt. Administratoren kan sette opp e-post under {{administration}} → {{adminSettings}}.",
       "network": "Denne appen fikk ikke kontakt med serveren. Sjekk tilkoblingen og prøv igjen.",
       "two-factor-locked": "For mange feil koder. Vent 15 minutter og prøv igjen.",
       "ACCOUNT_TEMPORARILY_LOCKED": "For mange feil koder. Vent 15 minutter og prøv igjen.",
