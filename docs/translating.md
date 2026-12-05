@@ -34,6 +34,7 @@ Each language's text is a set of JSON files, its catalogs:
 | --- | --- |
 | The app (web and desktop) | `packages/ui/src/locales/<code>/<namespace>.json`, one namespace per area of the app, such as `settings` |
 | The desktop app's own menus | `apps/desktop/src/locales/<code>.json` |
+| The web clipper | `apps/clipper/src/_locales/<code>/messages.json`, the browser's own format, in folders named as Chrome names the languages (`pt_BR`, `zh_CN`). It follows the browser's language |
 | The list of languages | `packages/ui/src/locales/languages.json` |
 
 English (`en`) is the source. Every other language has the same keys, each with its own text:
@@ -64,6 +65,17 @@ The app's namespaces, each the text of one area:
 Text used in two areas is written in each, so each area's catalog stands alone.
 
 A key a language doesn't have shows English. The app loads only the catalogs of the language it shows.
+
+The web clipper's catalogs are each a list of messages. A message's `description` says where it shows, and its `$NAME$` placeholders, each defined under `placeholders`, stay as English has them. Its counts are messages named `_one`, `_other` and the other plural forms, as the app's are, and each form keeps `$COUNT$`. Every listed language has one, with all its messages, as the browser shows any language the extension has. Its `language` message is the language's code, which picks the plural forms. Its name, **WikiStow Web Clipper**, stays as it is. Its store listings' text in each language is in [web-clipper-store-listing-languages.md](web-clipper-store-listing-languages.md).
+
+```json
+{
+  "savedTo": {
+    "message": "Lagret i $PATH$",
+    "placeholders": { "path": { "content": "$1", "example": "Personal / Recipes" } }
+  }
+}
+```
 
 ## Improving a language
 
@@ -123,6 +135,8 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | agent | agente | agent | Agent | agente | agente | 智能体 | エージェント | 에이전트 | агент | agent |
 | comment | comentario | commentaire | Kommentar | comentário | commento | 评论 | コメント | 댓글 | комментарий | kommentar |
 | Trash | Papelera | Corbeille | Papierkorb | Lixeira | Cestino | 回收站 | ゴミ箱 | 휴지통 | Корзина | Papirkurv |
+| clip (what the web clipper saves) | recorte | extrait | Clip | recorte | ritaglio | 剪藏 | クリップ | 클립 | фрагмент | klipp |
+| screenshot | captura de pantalla | capture d’écran | Screenshot | captura de tela | screenshot | 截图 | スクリーンショット | 스크린샷 | снимок экрана | skjermbilde |
 
 ## Adding text
 
@@ -167,7 +181,7 @@ Write dates with `day`, `dayTime` and `time` from `packages/ui/src/lib/format.ts
 
 1. Add its BCP 47 code to `LANGUAGES` in `packages/contracts/src/routes/accounts.ts`.
 2. Add it to `packages/ui/src/locales/languages.json`, with its own name, `"machine"` as it is, and `"shipped": false`.
-3. Add its catalogs: a folder in `packages/ui/src/locales/`, and a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`.
+3. Add its catalogs: a folder in `packages/ui/src/locales/`, and a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`. The web clipper's, a folder in `apps/clipper/src/_locales/` under Chrome's name for the language (`clipperFolder` in `scripts/locales.ts`), comes with the language, whole, its `language` message the language's code: the browser shows it as soon as the extension has it.
 4. If devices name it by other tags, add them to `ALIASES` in `packages/ui/src/i18n/languages.ts`.
 5. Add a column to the [glossary](#glossary) and a row to the address table under [Style](#style).
 6. Once `node scripts/locales.ts check --complete` passes and screens look right in it, set `"shipped": true`.

@@ -20,6 +20,11 @@ import {
   type View,
 } from '../messages.ts';
 import { MAX_NOTE, MAX_QUERY, MAX_TITLE, parseTags, type Folder } from '../protocol.ts';
+import { counted, language, translatePage, words } from '../words.ts';
+
+// The page's own text in the browser's language, before anything else draws.
+document.documentElement.lang = language();
+translatePage();
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -120,32 +125,24 @@ function showNotice(text: string, action: string | null = null) {
 function render() {
   install.hidden = true;
   notice.hidden = true;
-  if (!view) return showNotice('Looking for WikiStow…');
+  if (!view) return showNotice(words('lookingForApp'));
   if (view.app === 'missing') {
     form.hidden = true;
-    showNotice('Clipping needs the WikiStow desktop app on this computer.');
+    showNotice(words('appMissing'));
     install.hidden = false;
     return;
   }
   if (view.app === 'version') {
     form.hidden = true;
-    return showNotice(
-      view.update === 'app'
-        ? 'This WikiStow is too old for the extension. Update WikiStow to clip.'
-        : 'This WikiStow is newer than the extension. Update the extension to clip.',
-    );
+    return showNotice(words(view.update === 'app' ? 'appTooOld' : 'extensionTooOld'));
   }
   form.hidden = tabId === undefined;
-  if (view.app === 'closed') showNotice(openFailed ?? 'WikiStow is closed.', 'Open WikiStow');
-  else if (view.app === 'starting') showNotice('Opening WikiStow…');
-  else if (view.app === 'signed-out')
-    showNotice('Sign in to WikiStow first.', 'Switch to WikiStow');
+  if (view.app === 'closed') showNotice(openFailed ?? words('appClosed'), words('openApp'));
+  else if (view.app === 'starting') showNotice(words('appStarting'));
+  else if (view.app === 'signed-out') showNotice(words('signedOut'), words('switchToApp'));
   else if (view.app === 'locked') {
-    showNotice(
-      chosen ? 'Switch to WikiStow to unlock.' : 'Unlock WikiStow to choose a folder.',
-      'Switch to WikiStow',
-    );
-  } else if (view.offline) showNotice('Offline: saved once WikiStow is back online.');
+    showNotice(words(chosen ? 'lockedChosen' : 'lockedNoFolder'), words('switchToApp'));
+  } else if (view.offline) showNotice(words('offline'));
   renderFolders();
   renderForm();
 }
@@ -185,7 +182,7 @@ function renderFolders() {
       });
       const path = document.createElement('span');
       // Text only: a folder's name is the person's, never markup.
-      path.textContent = folder.path || 'The space’s top';
+      path.textContent = folder.path || words('spaceTop');
       label.append(input, path);
       return label;
     }),
@@ -194,21 +191,17 @@ function renderFolders() {
   if (!ready && !chosen) {
     note =
       view?.app === 'signed-out'
-        ? 'Sign in to WikiStow to choose a folder.'
+        ? words('folderSignedOut')
         : view?.app === 'locked'
           ? null
-          : 'Open WikiStow to choose a folder.';
+          : words('folderClosed');
   } else if (ready && searchError) note = searchError;
   else if (ready && shown.length === 0) {
-    note = search.value.trim()
-      ? 'No folder you can add pages to matches.'
-      : 'Type to find a folder.';
+    note = words(search.value.trim() ? 'noFolderMatches' : 'typeToFind');
   }
   folderNote.hidden = note === null;
   folderNote.textContent = note ?? '';
 }
-
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 function renderClip() {
   result.hidden = clip === null;
@@ -218,40 +211,32 @@ function renderClip() {
   if (!clip) return;
   switch (clip.phase) {
     case 'choosing':
-      resultText.textContent = 'Drag over the page to choose the area. Esc cancels.';
+      resultText.textContent = words('choosing');
       // Out of the way, for the person to drag on the page.
       if (saving) window.close();
       break;
     case 'sending':
-      resultText.textContent = 'Sending to WikiStow…';
+      resultText.textContent = words('sending');
       break;
     case 'waiting':
-      resultText.textContent =
-        clip.waits === 'starting'
-          ? 'Opening WikiStow… The clip saves once it’s open.'
-          : 'Switch to WikiStow to unlock. The clip saves once it’s unlocked.';
+      resultText.textContent = words(clip.waits === 'starting' ? 'waitingStart' : 'waitingUnlock');
       break;
     case 'still-waiting':
-      resultText.textContent =
+      resultText.textContent = words(
         clip.waits === 'starting'
-          ? 'Still waiting in WikiStow. It saves the clip once it’s open.'
+          ? 'stillWaitingStart'
           : clip.waits === 'unlock'
-            ? 'Still waiting in WikiStow. It saves the clip once it’s unlocked.'
-            : 'Still waiting in WikiStow, which is saving the clip.';
+            ? 'stillWaitingUnlock'
+            : 'stillWaitingSave',
+      );
       break;
     case 'saved': {
       const { saved } = clip;
-      resultText.textContent = saved.path ? `Saved to ${saved.path}` : 'Saved to WikiStow';
+      resultText.textContent = saved.path ? words('savedTo', saved.path) : words('savedToApp');
       openDraft.hidden = false;
       const details: string[] = [];
-      if (!saved.faithful)
-        details.push('Some of it may look different from the site. Check the draft.');
-      if (saved.images.skipped > 0) {
-        const count = saved.images.skipped;
-        details.push(
-          `${count} ${plural(count, 'image', 'images')} couldn’t be saved, and ${plural(count, 'links', 'link')} to the site instead.`,
-        );
-      }
+      if (!saved.faithful) details.push(words('notFaithful'));
+      if (saved.images.skipped > 0) details.push(counted('imagesSkipped', saved.images.skipped));
       resultDetail.hidden = details.length === 0;
       resultDetail.textContent = details.join(' ');
       break;
@@ -283,12 +268,13 @@ async function findFolders(query: string) {
   if (asked !== searched) return;
   if ('error' in found) {
     offered = [];
-    searchError =
+    searchError = words(
       found.error === 'locked'
-        ? 'Unlock WikiStow to choose a folder.'
+        ? 'lockedNoFolder'
         : found.error === 'busy'
-          ? 'That’s a lot of searches. Wait a moment, then type again.'
-          : 'WikiStow didn’t answer. Try again.';
+          ? 'searchBusy'
+          : 'searchFailed',
+    );
   } else {
     searchError = null;
     offered = query.trim() ? found.matches : found.recent;
@@ -337,7 +323,7 @@ openDraft.addEventListener('click', async () => {
   const { shown } = await call('show', { spaceId: clip.saved.spaceId, pageId: clip.saved.pageId });
   if (shown) return window.close();
   resultDetail.hidden = false;
-  resultDetail.textContent = 'WikiStow can open only a page clipped since it opened.';
+  resultDetail.textContent = words('cantOpenPage');
 });
 
 search.addEventListener('input', () => {

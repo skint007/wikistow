@@ -1,0 +1,281 @@
+{
+  "language": {
+    "message": "ru"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "Сохраняйте ссылки, выделенный текст, статьи, страницы целиком и снимки экрана как черновики в настольном приложении WikiStow."
+  },
+  "actionTitle": {
+    "message": "Отправить в WikiStow"
+  },
+  "commandOpen": {
+    "message": "Открыть окно расширения"
+  },
+  "commandSend": {
+    "message": "Отправить выделенное, а если его нет — ссылку, в WikiStow"
+  },
+  "menuLink": {
+    "message": "Отправить ссылку в WikiStow"
+  },
+  "menuSelection": {
+    "message": "Отправить выделенное в WikiStow"
+  },
+  "popupHeading": {
+    "message": "Отправить в WikiStow"
+  },
+  "installLink": {
+    "message": "Как его установить"
+  },
+  "openDraft": {
+    "message": "Открыть в WikiStow"
+  },
+  "modeLegend": {
+    "message": "Режим"
+  },
+  "modeLink": {
+    "message": "Ссылка"
+  },
+  "modeSelection": {
+    "message": "Выделенное"
+  },
+  "modeArticle": {
+    "message": "Статья"
+  },
+  "modePage": {
+    "message": "Вся страница"
+  },
+  "screenshotGroup": {
+    "message": "Снимок экрана"
+  },
+  "modeVisible": {
+    "message": "Видимая область"
+  },
+  "modeArea": {
+    "message": "Выбрать область"
+  },
+  "titleLabel": {
+    "message": "Заголовок"
+  },
+  "noteLabel": {
+    "message": "Заметка"
+  },
+  "tagsLabel": {
+    "message": "Теги"
+  },
+  "tagsPlaceholder": {
+    "message": "Через запятую"
+  },
+  "folderLegend": {
+    "message": "Папка"
+  },
+  "folderSearch": {
+    "message": "Найти папку"
+  },
+  "save": {
+    "message": "Сохранить в WikiStow"
+  },
+  "hostSummary": {
+    "message": "Какое приложение WikiStow"
+  },
+  "hostHint": {
+    "message": "Для тех, у кого есть и стабильная версия, и бета."
+  },
+  "hostAuto": {
+    "message": "То, что открыто"
+  },
+  "lookingForApp": {
+    "message": "Ищем WikiStow…"
+  },
+  "appMissing": {
+    "message": "Чтобы сохранять фрагменты, нужно настольное приложение WikiStow на этом компьютере."
+  },
+  "appTooOld": {
+    "message": "Эта версия WikiStow слишком старая для расширения. Обновите WikiStow, чтобы сохранять фрагменты."
+  },
+  "extensionTooOld": {
+    "message": "Эта версия WikiStow новее расширения. Обновите расширение, чтобы сохранять фрагменты."
+  },
+  "updateEither": {
+    "message": "Обновите WikiStow или расширение, чтобы сохранять фрагменты."
+  },
+  "appClosed": {
+    "message": "WikiStow закрыт."
+  },
+  "openApp": {
+    "message": "Открыть WikiStow"
+  },
+  "appStarting": {
+    "message": "Открываем WikiStow…"
+  },
+  "signedOut": {
+    "message": "Сначала войдите в WikiStow."
+  },
+  "switchToApp": {
+    "message": "Перейти в WikiStow"
+  },
+  "lockedChosen": {
+    "message": "Перейдите в WikiStow, чтобы разблокировать его."
+  },
+  "lockedNoFolder": {
+    "message": "Разблокируйте WikiStow, чтобы выбрать папку."
+  },
+  "offline": {
+    "message": "Нет сети: сохранится, когда WikiStow снова будет в сети."
+  },
+  "spaceTop": {
+    "message": "Верхний уровень пространства"
+  },
+  "folderSignedOut": {
+    "message": "Войдите в WikiStow, чтобы выбрать папку."
+  },
+  "folderClosed": {
+    "message": "Откройте WikiStow, чтобы выбрать папку."
+  },
+  "noFolderMatches": {
+    "message": "Нет подходящих папок, в которые вы можете добавлять страницы."
+  },
+  "typeToFind": {
+    "message": "Начните вводить, чтобы найти папку."
+  },
+  "searchBusy": {
+    "message": "Слишком много запросов. Подождите немного и введите снова."
+  },
+  "searchFailed": {
+    "message": "WikiStow не ответил. Попробуйте ещё раз."
+  },
+  "choosing": {
+    "message": "Выделите мышью область на странице. Esc — отмена."
+  },
+  "sending": {
+    "message": "Отправляем в WikiStow…"
+  },
+  "waitingStart": {
+    "message": "Открываем WikiStow… Фрагмент сохранится, когда приложение откроется."
+  },
+  "waitingUnlock": {
+    "message": "Перейдите в WikiStow, чтобы разблокировать его. Фрагмент сохранится после разблокировки."
+  },
+  "stillWaitingStart": {
+    "message": "Всё ещё ждём WikiStow. Он сохранит фрагмент, когда откроется."
+  },
+  "stillWaitingUnlock": {
+    "message": "Всё ещё ждём WikiStow. Он сохранит фрагмент после разблокировки."
+  },
+  "stillWaitingSave": {
+    "message": "Всё ещё ждём WikiStow: он сохраняет фрагмент."
+  },
+  "savedTo": {
+    "message": "Сохранено в $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "Сохранено в WikiStow"
+  },
+  "notFaithful": {
+    "message": "Что-то может выглядеть не так, как на сайте. Проверьте черновик."
+  },
+  "imagesSkipped_one": {
+    "message": "Не удалось сохранить изображений: $COUNT$. Вместо них — ссылки на сайт.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "imagesSkipped_few": {
+    "message": "Не удалось сохранить изображений: $COUNT$. Вместо них — ссылки на сайт.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "imagesSkipped_many": {
+    "message": "Не удалось сохранить изображений: $COUNT$. Вместо них — ссылки на сайт.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "imagesSkipped_other": {
+    "message": "Не удалось сохранить изображений: $COUNT$. Вместо них — ссылки на сайт.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow может открыть только страницу, сохранённую после его запуска."
+  },
+  "openFailed": {
+    "message": "WikiStow не открылся."
+  },
+  "didntOpen": {
+    "message": "WikiStow не открылся. Откройте его и попробуйте ещё раз."
+  },
+  "tooLong": {
+    "message": "Слишком длинно для сохранения. Попробуйте «Статья» или выделите часть и сохраните выделенное."
+  },
+  "noShot": {
+    "message": "WikiStow не может сделать снимок экрана этой страницы."
+  },
+  "switchTab": {
+    "message": "Перейдите на ту вкладку и попробуйте ещё раз."
+  },
+  "shotTooLargeArea": {
+    "message": "Снимок экрана слишком большой для сохранения. Выберите область поменьше."
+  },
+  "shotTooLarge": {
+    "message": "Снимок экрана слишком большой для сохранения. Попробуйте «Выбрать область»."
+  },
+  "zoomed": {
+    "message": "Верните странице обычный масштаб жестом щипка, затем выберите область."
+  },
+  "areaBlocked": {
+    "message": "Эта страница помешала работе «Выбрать область». Попробуйте «Видимая область»."
+  },
+  "stillLoading": {
+    "message": "Страница ещё загружается. Попробуйте снова, когда она загрузится, или выберите «Ссылка»."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow не может сохранить текст, выделенный в этой части страницы. Попробуйте «Ссылка»."
+  },
+  "cantClip": {
+    "message": "WikiStow не может сохранить эту страницу. Попробуйте «Ссылка»."
+  },
+  "noAddress": {
+    "message": "WikiStow не может прочитать адрес этой вкладки."
+  },
+  "addressTooLong": {
+    "message": "Адрес этой вкладки слишком длинный для сохранения."
+  },
+  "selectFirst": {
+    "message": "Сначала выделите часть страницы или выберите другой режим."
+  },
+  "saveFailed": {
+    "message": "WikiStow не смог сохранить фрагмент."
+  },
+  "connectionClosed": {
+    "message": "Соединение с WikiStow закрылось до того, как фрагмент был сохранён."
+  },
+  "noFolderYet": {
+    "message": "Сначала выберите здесь папку. Потом меню и сочетание клавиш будут отправлять в неё."
+  },
+  "areaHint": {
+    "message": "Выделите мышью часть страницы, которую хотите сохранить в WikiStow. Esc — отмена."
+  }
+}

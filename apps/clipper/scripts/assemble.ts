@@ -1,7 +1,8 @@
 // Lays out each browser's build around the scripts `vp pack` made
-// (vite.config.ts): its manifest, the scripts, the popup's page and the
-// icons, in dist/chrome and dist/firefox, each zipped beside it as the
-// stores take it. And dist/chrome-test, for the tests alone, and
+// (vite.config.ts): its manifest, the scripts, the popup's page, the
+// icons and the text in each language (src/_locales), in dist/chrome and
+// dist/firefox, each zipped beside it as the stores take it. And
+// dist/chrome-test, for the tests alone, and
 // dist/chrome-keyed when asked (scripts/builds.ts, which says how).
 //
 //   node scripts/assemble.ts
@@ -32,6 +33,8 @@ for (const build of builds(version, process.env)) {
   await cp(join(root, 'src', 'popup', 'popup.html'), join(out, 'popup.html'));
   await cp(join(root, 'src', 'popup', 'popup.css'), join(out, 'popup.css'));
   await cp(join(root, 'icons'), join(out, 'icons'), { recursive: true });
+  // The text in each language, which the manifest's `__MSG_…__` and src/words.ts read.
+  await cp(join(root, 'src', '_locales'), join(out, '_locales'), { recursive: true });
   // The extension's licence, and Readability's, which capture.js bundles.
   await cp(join(root, '..', '..', 'LICENSE'), join(out, 'LICENSE'));
   await cp(join(root, 'THIRD-PARTY-NOTICES.txt'), join(out, 'THIRD-PARTY-NOTICES.txt'));

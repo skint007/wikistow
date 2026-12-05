@@ -14,7 +14,9 @@ The first version of each is uploaded by hand, **before any release whose deskto
 | Support email | Scott's support address |
 | Privacy policy | https://github.com/skint007/wikistow/blob/main/docs/web-clipper-privacy.md |
 | Licence | MIT |
-| Language | English |
+| Language | English, with the ten other languages the extension speaks |
+
+The extension's name and short description come from its manifest in the browser's language (`apps/clipper/src/_locales`). The long description and the captions in those languages are in [the listings in other languages](web-clipper-store-listing-languages.md), to paste into each dashboard's listing for that language.
 
 ### Short description
 
@@ -129,7 +131,7 @@ This add-on's first uploads went in **On your own**, so it has unlisted versions
 | Source code | **Yes**: upload `wikistow-clipper-<version>-source.zip`. Its README says how to build it, with Node 26 and pnpm rather than the reviewers' Node 24 and npm ([source code submission](https://extensionworkshop.com/documentation/publish/source-code-submission/)) |
 | Name | WikiStow Web Clipper |
 | Add-on URL | `https://addons.mozilla.org/firefox/addon/wikistow-clipper/` |
-| Summary | The short description above |
+| Summary | The short description above, and in each other language its `extensionDescription` ([other languages](web-clipper-store-listing-languages.md)) |
 | Description | The long description above |
 | Categories | **Bookmarks** alone. At most two, but Mozilla refuses **Other** beside another, and none fits a clipper well ([categories](https://mozilla.github.io/addons-server/topics/api/categories.html)) |
 | Tags | None: Mozilla's fixed list has none for notes or clipping |

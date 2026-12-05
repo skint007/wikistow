@@ -1,0 +1,254 @@
+{
+  "language": {
+    "message": "zh-Hans"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "将链接、选中内容、文章、整个页面和截图作为草稿保存到你的 WikiStow 桌面应用。"
+  },
+  "actionTitle": {
+    "message": "剪藏到 WikiStow"
+  },
+  "commandOpen": {
+    "message": "打开剪藏工具"
+  },
+  "commandSend": {
+    "message": "将选中内容（没有时为链接）发送到 WikiStow"
+  },
+  "menuLink": {
+    "message": "将链接发送到 WikiStow"
+  },
+  "menuSelection": {
+    "message": "将选中内容发送到 WikiStow"
+  },
+  "popupHeading": {
+    "message": "剪藏到 WikiStow"
+  },
+  "installLink": {
+    "message": "如何安装"
+  },
+  "openDraft": {
+    "message": "在 WikiStow 中打开"
+  },
+  "modeLegend": {
+    "message": "模式"
+  },
+  "modeLink": {
+    "message": "链接"
+  },
+  "modeSelection": {
+    "message": "选中内容"
+  },
+  "modeArticle": {
+    "message": "文章"
+  },
+  "modePage": {
+    "message": "整个页面"
+  },
+  "screenshotGroup": {
+    "message": "截图"
+  },
+  "modeVisible": {
+    "message": "可见区域"
+  },
+  "modeArea": {
+    "message": "选择区域"
+  },
+  "titleLabel": {
+    "message": "标题"
+  },
+  "noteLabel": {
+    "message": "备注"
+  },
+  "tagsLabel": {
+    "message": "标签"
+  },
+  "tagsPlaceholder": {
+    "message": "用逗号分隔"
+  },
+  "folderLegend": {
+    "message": "文件夹"
+  },
+  "folderSearch": {
+    "message": "查找文件夹"
+  },
+  "save": {
+    "message": "保存到 WikiStow"
+  },
+  "hostSummary": {
+    "message": "使用哪个 WikiStow 应用"
+  },
+  "hostHint": {
+    "message": "适用于同时使用稳定版和测试版的情况。"
+  },
+  "hostAuto": {
+    "message": "当前打开的那个"
+  },
+  "lookingForApp": {
+    "message": "正在查找 WikiStow…"
+  },
+  "appMissing": {
+    "message": "剪藏需要这台电脑上的 WikiStow 桌面应用。"
+  },
+  "appTooOld": {
+    "message": "这个 WikiStow 版本太旧，与扩展不兼容。请更新 WikiStow 后再剪藏。"
+  },
+  "extensionTooOld": {
+    "message": "这个 WikiStow 比扩展新。请更新扩展后再剪藏。"
+  },
+  "updateEither": {
+    "message": "请更新 WikiStow 或扩展后再剪藏。"
+  },
+  "appClosed": {
+    "message": "WikiStow 已关闭。"
+  },
+  "openApp": {
+    "message": "打开 WikiStow"
+  },
+  "appStarting": {
+    "message": "正在打开 WikiStow…"
+  },
+  "signedOut": {
+    "message": "请先登录 WikiStow。"
+  },
+  "switchToApp": {
+    "message": "切换到 WikiStow"
+  },
+  "lockedChosen": {
+    "message": "切换到 WikiStow 进行解锁。"
+  },
+  "lockedNoFolder": {
+    "message": "解锁 WikiStow 后才能选择文件夹。"
+  },
+  "offline": {
+    "message": "离线：WikiStow 恢复在线后会保存。"
+  },
+  "spaceTop": {
+    "message": "空间顶层"
+  },
+  "folderSignedOut": {
+    "message": "登录 WikiStow 后才能选择文件夹。"
+  },
+  "folderClosed": {
+    "message": "打开 WikiStow 后才能选择文件夹。"
+  },
+  "noFolderMatches": {
+    "message": "没有匹配的文件夹可供你添加页面。"
+  },
+  "typeToFind": {
+    "message": "输入以查找文件夹。"
+  },
+  "searchBusy": {
+    "message": "搜索太频繁了。请稍等片刻再输入。"
+  },
+  "searchFailed": {
+    "message": "WikiStow 没有响应。请重试。"
+  },
+  "choosing": {
+    "message": "在页面上拖动以选择区域。按 Esc 取消。"
+  },
+  "sending": {
+    "message": "正在发送到 WikiStow…"
+  },
+  "waitingStart": {
+    "message": "正在打开 WikiStow… 打开后会保存剪藏。"
+  },
+  "waitingUnlock": {
+    "message": "切换到 WikiStow 进行解锁。解锁后会保存剪藏。"
+  },
+  "stillWaitingStart": {
+    "message": "仍在等待 WikiStow。它打开后会保存剪藏。"
+  },
+  "stillWaitingUnlock": {
+    "message": "仍在等待 WikiStow。它解锁后会保存剪藏。"
+  },
+  "stillWaitingSave": {
+    "message": "仍在等待 WikiStow，它正在保存剪藏。"
+  },
+  "savedTo": {
+    "message": "已保存到 $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "已保存到 WikiStow"
+  },
+  "notFaithful": {
+    "message": "部分内容可能和网站上看起来不一样。请检查草稿。"
+  },
+  "imagesSkipped_other": {
+    "message": "有 $COUNT$ 张图片无法保存，已改为链接到网站。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow 只能打开它启动后剪藏的页面。"
+  },
+  "openFailed": {
+    "message": "WikiStow 没有打开。"
+  },
+  "didntOpen": {
+    "message": "WikiStow 没有打开。请打开它，然后重试。"
+  },
+  "tooLong": {
+    "message": "内容太长，无法剪藏。试试“文章”，或选中其中一部分，剪藏选中内容。"
+  },
+  "noShot": {
+    "message": "WikiStow 无法为此页面截图。"
+  },
+  "switchTab": {
+    "message": "请切换到那个标签页，然后重试。"
+  },
+  "shotTooLargeArea": {
+    "message": "截图太大，无法剪藏。请选择更小的区域。"
+  },
+  "shotTooLarge": {
+    "message": "截图太大，无法剪藏。试试“选择区域”。"
+  },
+  "zoomed": {
+    "message": "请用双指把页面缩放回正常大小，然后选择区域。"
+  },
+  "areaBlocked": {
+    "message": "此页面阻止了“选择区域”。试试“可见区域”。"
+  },
+  "stillLoading": {
+    "message": "此页面仍在加载。请等加载完成后重试，或试试“链接”。"
+  },
+  "frameUnreachable": {
+    "message": "WikiStow 无法剪藏页面这一部分中选中的文字。试试“链接”。"
+  },
+  "cantClip": {
+    "message": "WikiStow 无法剪藏此页面。试试“链接”。"
+  },
+  "noAddress": {
+    "message": "WikiStow 无法读取此标签页的地址。"
+  },
+  "addressTooLong": {
+    "message": "此标签页的地址太长，无法剪藏。"
+  },
+  "selectFirst": {
+    "message": "请先选中页面的一部分，或选择其他模式。"
+  },
+  "saveFailed": {
+    "message": "WikiStow 无法保存剪藏。"
+  },
+  "connectionClosed": {
+    "message": "剪藏保存之前，与 WikiStow 的连接已断开。"
+  },
+  "noFolderYet": {
+    "message": "请先在这里选择一个文件夹。之后，菜单和快捷键会发送到这个文件夹。"
+  },
+  "areaHint": {
+    "message": "拖动选择要剪藏到 WikiStow 的部分。按 Esc 取消。"
+  }
+}

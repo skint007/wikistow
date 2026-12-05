@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <title>Clip to WikiStow</title>
+    <title data-i18n="popupHeading">Clip to WikiStow</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <main>
       <header>
         <img src="icons/icon-32.png" alt="" width="20" height="20" />
-        <h1>Clip to WikiStow</h1>
+        <h1 data-i18n="popupHeading">Clip to WikiStow</h1>
       </header>
 
       <section id="notice" class="notice" hidden>
@@ -22,6 +22,7 @@
           target="_blank"
           rel="noreferrer"
           hidden
+          data-i18n="installLink"
           >How to install it</a
         >
       </section>
@@ -29,63 +30,106 @@
       <section id="result" class="result" hidden>
         <p id="result-text" role="status"></p>
         <p id="result-detail" class="muted" hidden></p>
-        <button id="open-draft" type="button" class="secondary" hidden>Open in WikiStow</button>
+        <button id="open-draft" type="button" class="secondary" hidden data-i18n="openDraft">
+          Open in WikiStow
+        </button>
       </section>
 
       <form id="form" hidden>
         <fieldset class="modes">
-          <legend>Mode</legend>
+          <legend data-i18n="modeLegend">Mode</legend>
           <div class="segments">
-            <label><input type="radio" name="mode" value="link" /><span>Link</span></label>
             <label
-              ><input type="radio" name="mode" value="selection" /><span>Selection</span></label
+              ><input type="radio" name="mode" value="link" /><span data-i18n="modeLink"
+                >Link</span
+              ></label
             >
-            <label><input type="radio" name="mode" value="article" /><span>Article</span></label>
-            <label><input type="radio" name="mode" value="page" /><span>Whole page</span></label>
+            <label
+              ><input type="radio" name="mode" value="selection" /><span data-i18n="modeSelection"
+                >Selection</span
+              ></label
+            >
+            <label
+              ><input type="radio" name="mode" value="article" /><span data-i18n="modeArticle"
+                >Article</span
+              ></label
+            >
+            <label
+              ><input type="radio" name="mode" value="page" /><span data-i18n="modePage"
+                >Whole page</span
+              ></label
+            >
           </div>
-          <div class="segments" role="group" aria-label="Screenshot">
+          <div
+            class="segments"
+            role="group"
+            aria-label="Screenshot"
+            data-i18n-label="screenshotGroup"
+          >
             <label
-              ><input type="radio" name="mode" value="visible" /><span>Visible area</span></label
+              ><input type="radio" name="mode" value="visible" /><span data-i18n="modeVisible"
+                >Visible area</span
+              ></label
             >
             <label
-              ><input type="radio" name="mode" value="area" /><span>Choose an area</span></label
+              ><input type="radio" name="mode" value="area" /><span data-i18n="modeArea"
+                >Choose an area</span
+              ></label
             >
           </div>
         </fieldset>
 
         <label class="field">
-          <span>Title</span>
+          <span data-i18n="titleLabel">Title</span>
           <input id="title" autocomplete="off" />
         </label>
         <label id="note-field" class="field">
-          <span>Note</span>
+          <span data-i18n="noteLabel">Note</span>
           <textarea id="note" rows="3"></textarea>
         </label>
         <label class="field">
-          <span>Tags</span>
-          <input id="tags" placeholder="Separated by commas" autocomplete="off" />
+          <span data-i18n="tagsLabel">Tags</span>
+          <input
+            id="tags"
+            placeholder="Separated by commas"
+            data-i18n-placeholder="tagsPlaceholder"
+            autocomplete="off"
+          />
         </label>
 
         <fieldset class="field">
-          <legend>Folder</legend>
+          <legend data-i18n="folderLegend">Folder</legend>
           <input
             id="folder-search"
             type="search"
             placeholder="Find a folder"
             aria-label="Find a folder"
+            data-i18n-placeholder="folderSearch"
+            data-i18n-label="folderSearch"
             autocomplete="off"
           />
-          <div id="folders" class="folders" role="radiogroup" aria-label="Folder"></div>
+          <div
+            id="folders"
+            class="folders"
+            role="radiogroup"
+            aria-label="Folder"
+            data-i18n-label="folderLegend"
+          ></div>
           <p id="folder-note" class="muted" hidden></p>
         </fieldset>
 
-        <button id="save" type="submit" class="primary">Save to WikiStow</button>
+        <button id="save" type="submit" class="primary" data-i18n="save">Save to WikiStow</button>
       </form>
 
       <details id="settings">
-        <summary>Which WikiStow app</summary>
-        <p class="muted">For someone who runs both the stable app and the beta.</p>
-        <label><input type="radio" name="host" value="auto" /> Whichever is open</label>
+        <summary data-i18n="hostSummary">Which WikiStow app</summary>
+        <p class="muted" data-i18n="hostHint">
+          For someone who runs both the stable app and the beta.
+        </p>
+        <label
+          ><input type="radio" name="host" value="auto" />
+          <span data-i18n="hostAuto">Whichever is open</span></label
+        >
         <label><input type="radio" name="host" value="stable" /> WikiStow</label>
         <label><input type="radio" name="host" value="beta" /> WikiStow Beta</label>
       </details>

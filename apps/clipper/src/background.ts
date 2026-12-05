@@ -22,6 +22,7 @@ import {
   type ViewSize,
 } from './shot.ts';
 import { ask, converse, find, HostGone, TimedOut, type Found } from './host.ts';
+import { words } from './words.ts';
 import {
   POPUP_PORT,
   type Call,
@@ -156,7 +157,7 @@ async function open(signal: AbortSignal): Promise<Calls['open']['result']> {
         if (answer.id !== message.id) return false;
         if (answer.type === 'error') {
           openSent = null;
-          failed = answer.message ?? 'WikiStow didn’t open.';
+          failed = answer.message ?? words('openFailed');
           return true;
         }
         if (answer.type !== 'status') return false;
@@ -313,9 +314,6 @@ function setClip(next: ClipView) {
 
 const fail = (code: Failure, message: string) => setClip({ phase: 'failed', code, message });
 
-const TOO_LONG =
-  'This is too long to clip. Try Article, or select part of it and clip the selection.';
-
 /** Why a screenshot couldn't be taken, in the popup's words. */
 class NoShot extends Error {
   readonly code: Failure;
@@ -325,17 +323,15 @@ class NoShot extends Error {
   }
 }
 
-const NO_SHOT = 'WikiStow can’t take a screenshot of this page.';
-
 /**
  * The browser's own screenshot of the tab's visible area, as a PNG data
  * URL, which `activeTab` allows for the tab the person clicked in.
  */
 async function visibleArea(tab: chrome.tabs.Tab): Promise<string> {
-  const away = new NoShot('capture', 'Switch to that tab, then try again.');
+  const away = new NoShot('capture', words('switchTab'));
   if (!tab.active) throw away;
   const url = await api.tabs.captureVisibleTab(tab.windowId, { format: 'png' }).catch(() => '');
-  if (!url.startsWith('data:image/png;base64,')) throw new NoShot('capture', NO_SHOT);
+  if (!url.startsWith('data:image/png;base64,')) throw new NoShot('capture', words('noShot'));
   // Of the window's tab shown: one switched to, or moved, meanwhile isn't this one.
   if (tab.id !== undefined) {
     const now = await api.tabs.get(tab.id);
@@ -354,16 +350,11 @@ type Part = { area: Area; view: ViewSize; shot: string | null };
  */
 async function screenshot(tab: chrome.tabs.Tab, part: Part | null): Promise<string> {
   let png = dataBytes(part?.shot ?? (await visibleArea(tab)), 'image/png');
-  if (!png) throw new NoShot('capture', NO_SHOT);
+  if (!png) throw new NoShot('capture', words('noShot'));
   if (part) png = await cropPng(png, part.area, part.view);
   const shot = base64(png);
   if (shot.length > MAX_SCREENSHOT_CHARS) {
-    throw new NoShot(
-      'too-long',
-      part
-        ? 'This screenshot is too large to clip. Choose a smaller area.'
-        : 'This screenshot is too large to clip. Try Choose an area.',
-    );
+    throw new NoShot('too-long', words(part ? 'shotTooLargeArea' : 'shotTooLarge'));
   }
   return shot;
 }
@@ -464,9 +455,9 @@ async function choose(tabId: number, form: Form) {
   if ((await choosing())?.nonce !== nonce) return;
   await forgetChoice();
   if (started === 'zoomed') {
-    return fail('capture', 'Pinch the page back to its usual size, then choose an area.');
+    return fail('capture', words('zoomed'));
   }
-  fail('capture', NO_SHOT);
+  fail('capture', words('noShot'));
 }
 
 /** The tab the overlay's message came from: its page's top frame, never one of the extension's own. */
@@ -511,7 +502,7 @@ async function areaChosen(message: AreaMessage, tabId: number) {
   const kept = areaShot?.nonce === was.nonce && areaShot.press === message.press ? areaShot : null;
   await forgetChoice();
   if (message.blocked) {
-    return fail('capture', 'This page stopped Choose an area from working. Try Visible area.');
+    return fail('capture', words('areaBlocked'));
   }
   if (!message.area || Date.now() > was.until) return clearClip();
   // Cut from a screenshot of a tab the same size only: one resized since
@@ -585,11 +576,13 @@ async function send(tabId: number, form: Form, part: Part | null = null, frameId
         if (form.mode !== 'link') {
           return fail(
             'capture',
-            error instanceof StillLoading
-              ? 'This page is still loading. Try again once it has, or try Link.'
-              : form.mode === 'selection' && frameId !== 0
-                ? 'WikiStow can’t clip text selected in this part of the page. Try Link.'
-                : 'WikiStow can’t clip this page. Try Link.',
+            words(
+              error instanceof StillLoading
+                ? 'stillLoading'
+                : form.mode === 'selection' && frameId !== 0
+                  ? 'frameUnreachable'
+                  : 'cantClip',
+            ),
           );
         }
         captured = NOTHING;
@@ -609,24 +602,23 @@ async function send(tabId: number, form: Form, part: Part | null = null, frameId
       folder: { spaceId: form.folder.spaceId, folderId: form.folder.folderId },
       ...(shot === undefined ? {} : { screenshot: shot }),
     } satisfies Clip;
-    if (!clip.url) return fail('capture', 'WikiStow can’t read this tab’s address.');
-    if (clip.url.length > MAX_URL)
-      return fail('too-long', 'This tab’s address is too long to clip.');
+    if (!clip.url) return fail('capture', words('noAddress'));
+    if (clip.url.length > MAX_URL) return fail('too-long', words('addressTooLong'));
     if (form.mode === 'selection' && !clip.html.trim()) {
-      return fail('capture', 'Select some of the page first, or choose another mode.');
+      return fail('capture', words('selectFirst'));
     }
     if (clip.html.length > MAX_CLIP_CHARS || clip.text.length > MAX_CLIP_CHARS) {
-      return fail('too-long', TOO_LONG);
+      return fail('too-long', words('tooLong'));
     }
     const message = envelope({ type: 'clip', ...clip });
-    if (!fits(message)) return fail('too-long', TOO_LONG);
+    if (!fits(message)) return fail('too-long', words('tooLong'));
 
     const at = await find(await pin());
     sendingTo = at?.host ?? null;
     push({ push: 'view', view: viewOf(learn(at)) });
-    if (!at) return fail('missing', 'Clipping needs the WikiStow desktop app on this computer.');
-    if (!speaks(at.status)) return fail('version', 'Update WikiStow or the extension to clip.');
-    if (at.status.app === 'signed-out') return fail('signed-out', 'Sign in to WikiStow first.');
+    if (!at) return fail('missing', words('appMissing'));
+    if (!speaks(at.status)) return fail('version', words('updateEither'));
+    if (at.status.app === 'signed-out') return fail('signed-out', words('signedOut'));
     const opening = at.status.app === 'closed' ? envelope({ type: 'open' }) : null;
     if (opening) {
       openSent = { host: at.host, at: Date.now() };
@@ -660,12 +652,12 @@ async function send(tabId: number, form: Form, part: Part | null = null, frameId
               setClip({ phase: 'saved', saved: answer });
               return true;
             case 'error':
-              fail(answer.code, answer.message ?? 'WikiStow couldn’t save the clip.');
+              fail(answer.code, answer.message ?? words('saveFailed'));
               return true;
             case 'status':
               // The helper answered for a closed app: it didn't open in time.
               openSent = null;
-              fail('closed', 'WikiStow didn’t open. Open it, then try again.');
+              fail('closed', words('didntOpen'));
               return true;
             default:
               return false;
@@ -679,12 +671,12 @@ async function send(tabId: number, form: Form, part: Part | null = null, frameId
         return setClip({ phase: 'still-waiting', waits });
       }
       if (error instanceof HostGone && !error.answered) {
-        return fail('missing', 'Clipping needs the WikiStow desktop app on this computer.');
+        return fail('missing', words('appMissing'));
       }
-      return fail('failed', 'The connection to WikiStow closed before the clip was saved.');
+      return fail('failed', words('connectionClosed'));
     }
   } catch {
-    fail('failed', 'WikiStow couldn’t save the clip.');
+    fail('failed', words('saveFailed'));
   } finally {
     sending = false;
     sendingTo = null;
@@ -801,8 +793,7 @@ async function quick(tab: chrome.tabs.Tab | undefined, mode: 'link' | 'either', 
       ? api.action.openPopup()
       : null;
   opened?.catch(() => {});
-  const noFolder = () =>
-    fail('no-folder', 'Choose a folder here first. Then the menu and the shortcut send to it.');
+  const noFolder = () => fail('no-folder', words('noFolderYet'));
   if (lastFolder === null) return opened!.catch(noFolder);
   const tabId = tab?.id ?? (await api.tabs.query({ active: true, currentWindow: true }))[0]?.id;
   lastFolder ??= (await session()).lastFolder ?? null;
@@ -849,16 +840,19 @@ const menus = api.contextMenus as
   | undefined;
 const commands = api.commands as typeof chrome.commands | undefined;
 
-api.runtime.onInstalled.addListener(() => {
+/**
+ * The context menu's items, in the browser's language: made again as the
+ * browser starts too, as the browser keeps them, in the language they were
+ * made in, and its language changes only with a restart.
+ */
+function makeMenus() {
   void menus?.removeAll().then(() => {
-    menus.create({ id: MENU.link, title: 'Send link to WikiStow', contexts: ['page'] });
-    menus.create({
-      id: MENU.selection,
-      title: 'Send selection to WikiStow',
-      contexts: ['selection'],
-    });
+    menus.create({ id: MENU.link, title: words('menuLink'), contexts: ['page'] });
+    menus.create({ id: MENU.selection, title: words('menuSelection'), contexts: ['selection'] });
   });
-});
+}
+api.runtime.onInstalled.addListener(makeMenus);
+api.runtime.onStartup.addListener(makeMenus);
 menus?.onClicked.addListener((info, tab) => void menuClicked(info, tab));
 // Firefox wakes its background to show the context menu, before the click,
 // so the last folder is read by then, and a click sends without the popup.
