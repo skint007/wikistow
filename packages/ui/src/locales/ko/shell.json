@@ -76,7 +76,7 @@
     "generic": "문제가 생겼습니다. 다시 시도하세요.",
     "notKept": "이 항목은 이 기기에 보관되어 있지 않아 다시 온라인이 될 때까지 표시할 수 없습니다.",
     "pageNotFound": "이 페이지는 없거나 공유되지 않았습니다.",
-    "pageNotKeptEveryPage": "이 페이지는 이 기기에 보관되어 있지 않습니다. 모든 페이지를 오프라인용으로 보관하려면 설정의 오프라인용으로 보관에서 모든 페이지를 선택하세요.",
+    "pageNotKeptEveryPage": "이 페이지는 이 기기에 보관되어 있지 않습니다. 모든 페이지를 오프라인용으로 보관하려면 설정의 ‘{{setting}}’에서 모든 페이지를 선택하세요.",
     "pageNotKept": "이 페이지는 아직 이 기기에 보관되지 않았습니다. 다시 온라인이 되면 열립니다.",
     "auth": {
       "account-suspended": "이 계정은 정지되었습니다. 관리자에게 도움을 요청하세요.",
@@ -335,7 +335,7 @@
     "stoppedAll": "가져오기를 중지했습니다. 다시 가져오면 마무리됩니다. 이미 가져온 것은 그대로 남습니다.",
     "stopped_other": "가져오기를 중지했습니다. 페이지 {{count, number}}개가 아직 빈 초안입니다. 다시 가져오면 완성됩니다. 이미 가져온 것은 그대로 남습니다.",
     "done": {
-      "made": "{{pages}}, {{folders}}, {{attachments}}을(를) 가져왔습니다.",
+      "made": "{{pages}}, {{folders}}, {{attachments}}를 가져왔습니다.",
       "pages_other": "페이지 {{count, number}}개",
       "folders_other": "폴더 {{count, number}}개",
       "attachments_other": "첨부 파일 {{count, number}}개",
@@ -435,7 +435,7 @@
     },
     "tryAgain": "다시 시도",
     "signOutHere": "이 컴퓨터에서 로그아웃",
-    "signOutHereNote": "이곳의 세션, 기억된 잠금 해제, 이 서버를 잊어서 다른 서버에 로그인할 수 있게 합니다. 페이지는 서버에 남고, 세션도 만료되거나 브라우저의 설정 → 로그인 → 데스크톱 앱에서 로그아웃할 때까지 남습니다."
+    "signOutHereNote": "이곳의 세션, 기억된 잠금 해제, 이 서버를 잊어서 다른 서버에 로그인할 수 있게 합니다. 페이지는 서버에 남고, 세션도 만료되거나 브라우저의 설정 → {{section}} → {{row}}에서 로그아웃할 때까지 남습니다."
   },
   "offline": {
     "pill": "오프라인",
@@ -528,8 +528,8 @@
   },
   "combobox": {
     "options_other": "옵션 {{count, number}}개",
-    "matched": "{{all}} 중 {{matched, number}}개",
-    "first": "{{line}}, 처음 {{shown, number}}개를 표시합니다. 입력해서 좁혀 보세요."
+    "first": "{{line}}, 처음 {{shown, number}}개를 표시합니다. 입력해서 좁혀 보세요.",
+    "optionsMatched_other": "옵션 {{count, number}}개 중 {{matched, number}}개"
   },
   "passwordInput": {
     "show": {
@@ -585,7 +585,8 @@
         "rate-limited": "제공자가 바쁘거나 요청을 제한하고 있습니다. 1분 뒤에 다시 시도하세요.",
         "unavailable": "제공자에게서 응답을 받지 못했습니다. 기본 URL을 확인하세요.",
         "failed": "제공자가 응답하지 못했습니다."
-      }
+      },
+      "modelsMatched_other": "모델 {{count, number}}개 중 {{matched, number}}개"
     }
   },
   "reauth": {
@@ -616,7 +617,8 @@
     "name": "이름",
     "password": "비밀번호",
     "repeat": "비밀번호 다시 입력",
-    "create": "계정 만들기"
+    "create": "계정 만들기",
+    "passwordLong": "256자 이하로 입력하세요"
   },
   "avatar": {
     "wrongType": "JPEG, PNG, GIF 또는 SVG 이미지를 선택하세요.",
@@ -625,7 +627,7 @@
     "saved": "아바타를 저장했습니다.",
     "unsupported": "이 서버는 아직 아바타를 지원하지 않습니다.",
     "removed": "아바타를 삭제했습니다. 대신 이니셜이 표시됩니다.",
-    "previewing": "{{file}} 미리 보는 중입니다. 저장하면 어디서나 사용됩니다. 링크가 있는 사람은 누구나 볼 수 있습니다.",
+    "previewing": "<1/> 미리 보는 중입니다. 저장하면 어디서나 사용됩니다. 링크가 있는 사람은 누구나 볼 수 있습니다.",
     "picture": "내 사진",
     "initial": "색 바탕에 이니셜",
     "formats": "JPEG, PNG, GIF 또는 SVG 파일로, 최대 {{limit}}까지 가능합니다.",

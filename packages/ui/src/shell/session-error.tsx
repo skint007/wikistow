@@ -66,7 +66,7 @@ export function SessionError({ error }: ErrorComponentProps) {
  * only the server can end its session cookie.
  */
 export function SignOutHere({ signOutHere }: { signOutHere: () => Promise<void> }) {
-  const { t } = useT('shell');
+  const { t, i18n } = useT('shell');
   const [leaving, setLeaving] = useState(false);
   return (
     <div className="grid gap-2">
@@ -81,7 +81,13 @@ export function SignOutHere({ signOutHere }: { signOutHere: () => Promise<void> 
       >
         {t('sessionError.signOutHere')}
       </Button>
-      <p className="text-xs text-muted-foreground">{t('sessionError.signOutHereNote')}</p>
+      <p className="text-xs text-muted-foreground">
+        {t('sessionError.signOutHereNote', {
+          // As Settings names them, in the language it shows.
+          section: i18n.t('sections.sign-in.title', { ns: 'settings' }),
+          row: i18n.t('rows.desktop-apps.name', { ns: 'settings' }),
+        })}
+      </p>
     </div>
   );
 }

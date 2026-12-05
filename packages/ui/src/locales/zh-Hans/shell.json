@@ -76,7 +76,7 @@
     "generic": "出了点问题。请重试。",
     "notKept": "此内容没有保存在此设备上，恢复在线后才能显示。",
     "pageNotFound": "此页面不存在，或者没有与你共享。",
-    "pageNotKeptEveryPage": "此页面没有保存在此设备上。要离线保留所有页面，请在设置的“离线保留”中选择“所有页面”。",
+    "pageNotKeptEveryPage": "此页面没有保存在此设备上。要离线保留所有页面，请在设置的“{{setting}}”中选择所有页面。",
     "pageNotKept": "此页面还没有保存在此设备上，恢复在线后即可打开。",
     "auth": {
       "account-suspended": "此账户已被停用。请联系管理员寻求帮助。",
@@ -435,7 +435,7 @@
     },
     "tryAgain": "重试",
     "signOutHere": "在此电脑上退出登录",
-    "signOutHereNote": "在这里忘记你的会话、记住的解锁和此服务器，这样你就可以登录到另一个服务器。你的页面仍保留在服务器上，会话也会保留，直到它过期，或你在浏览器的“设置 → 登录 → 桌面应用”中将其退出。"
+    "signOutHereNote": "在这里忘记你的会话、记住的解锁和此服务器，这样你就可以登录到另一个服务器。你的页面仍保留在服务器上，会话也会保留，直到它过期，或你在浏览器的“设置 → {{section}} → {{row}}”中将其退出。"
   },
   "offline": {
     "pill": "离线",
@@ -528,8 +528,8 @@
   },
   "combobox": {
     "options_other": "{{count, number}} 个选项",
-    "matched": "{{matched, number}} / {{all}}",
-    "first": "{{line}}，显示前 {{shown, number}} 个。输入以缩小范围。"
+    "first": "{{line}}，显示前 {{shown, number}} 个。输入以缩小范围。",
+    "optionsMatched_other": "{{count, number}} 个选项中的 {{matched, number}} 个"
   },
   "passwordInput": {
     "show": {
@@ -585,7 +585,8 @@
         "rate-limited": "提供商繁忙或正在限制请求。请一分钟后重试。",
         "unavailable": "无法从提供商获得回应。请检查基础 URL。",
         "failed": "提供商无法回应。"
-      }
+      },
+      "modelsMatched_other": "{{count, number}} 个模型中的 {{matched, number}} 个"
     }
   },
   "reauth": {
@@ -616,7 +617,8 @@
     "name": "你的名字",
     "password": "密码",
     "repeat": "再次输入密码",
-    "create": "创建账户"
+    "create": "创建账户",
+    "passwordLong": "最多使用 256 个字符"
   },
   "avatar": {
     "wrongType": "请选择 JPEG、PNG、GIF 或 SVG 图片。",
@@ -625,7 +627,7 @@
     "saved": "头像已保存。",
     "unsupported": "此服务器还不支持头像。",
     "removed": "头像已移除。现在会显示你的首字母。",
-    "previewing": "正在预览 {{file}}。保存后即可在所有地方使用：任何拥有其链接的人都能看到它。",
+    "previewing": "正在预览 <1/>。保存后即可在所有地方使用：任何拥有其链接的人都能看到它。",
     "picture": "你的图片",
     "initial": "彩色背景上的首字母",
     "formats": "可以是 JPEG、PNG、GIF 或 SVG，最大 {{limit}}。",

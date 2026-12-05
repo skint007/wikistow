@@ -78,7 +78,7 @@
     "generic": "Algo deu errado. Tente de novo.",
     "notKept": "Isto não está guardado neste dispositivo, então só pode ser mostrado quando você voltar a ficar online.",
     "pageNotFound": "Esta página não existe ou não foi compartilhada com você.",
-    "pageNotKeptEveryPage": "Esta página não está guardada neste dispositivo. Para manter todas as páginas offline, escolha Todas as páginas em Manter offline, nas Configurações.",
+    "pageNotKeptEveryPage": "Esta página não está guardada neste dispositivo. Para manter todas as páginas offline, escolha todas as páginas em “{{setting}}”, nas Configurações.",
     "pageNotKept": "Esta página ainda não está guardada neste dispositivo, então ela abre quando você voltar a ficar online.",
     "auth": {
       "account-suspended": "Esta conta está suspensa. Peça ajuda a um administrador.",
@@ -481,7 +481,7 @@
     },
     "tryAgain": "Tentar de novo",
     "signOutHere": "Sair neste computador",
-    "signOutHereNote": "Esquece aqui sua sessão, o desbloqueio lembrado e este servidor, para você poder entrar em outro. Suas páginas continuam no servidor, e a sessão também, até expirar ou até você encerrá-la em um navegador em Configurações → Login → Apps para desktop."
+    "signOutHereNote": "Esquece aqui sua sessão, o desbloqueio lembrado e este servidor, para você poder entrar em outro. Suas páginas continuam no servidor, e a sessão também, até expirar ou até você encerrá-la em um navegador em Configurações → {{section}} → {{row}}."
   },
   "offline": {
     "pill": "Offline",
@@ -511,7 +511,7 @@
   },
   "loadFailed": {
     "trying": "Tentando de novo…",
-    "held": "Tenta de novo quando você voltar a ficar online.",
+    "held": "A tentativa será repetida quando você voltar a ficar online.",
     "tryAgain": "Tentar de novo"
   },
   "template": {
@@ -578,8 +578,10 @@
     "options_one": "{{count, number}} opção",
     "options_other": "{{count, number}} opções",
     "options_many": "{{count, number}} opções",
-    "matched": "{{matched, number}} de {{all}}",
-    "first": "{{line}}, mostrando as primeiras {{shown, number}}. Digite para filtrar."
+    "first": "{{line}}, mostrando os primeiros {{shown, number}} resultados. Digite para filtrar.",
+    "optionsMatched_one": "{{matched, number}} de {{count, number}} opção",
+    "optionsMatched_other": "{{matched, number}} de {{count, number}} opções",
+    "optionsMatched_many": "{{matched, number}} de {{count, number}} opções"
   },
   "passwordInput": {
     "show": {
@@ -637,7 +639,10 @@
         "rate-limited": "O provedor está ocupado ou limitando solicitações. Tente de novo em um minuto.",
         "unavailable": "Não veio resposta do provedor. Confira a URL base.",
         "failed": "O provedor não conseguiu responder."
-      }
+      },
+      "modelsMatched_one": "{{matched, number}} de {{count, number}} modelo",
+      "modelsMatched_other": "{{matched, number}} de {{count, number}} modelos",
+      "modelsMatched_many": "{{matched, number}} de {{count, number}} modelos"
     }
   },
   "reauth": {
@@ -668,7 +673,8 @@
     "name": "Seu nome",
     "password": "Senha",
     "repeat": "Repita a senha",
-    "create": "Criar conta"
+    "create": "Criar conta",
+    "passwordLong": "Use no máximo 256 caracteres"
   },
   "avatar": {
     "wrongType": "Escolha uma imagem JPEG, PNG, GIF ou SVG.",
@@ -677,7 +683,7 @@
     "saved": "Avatar salvo.",
     "unsupported": "Este servidor ainda não suporta avatares.",
     "removed": "Avatar removido. Suas iniciais aparecem no lugar.",
-    "previewing": "Prévia de {{file}}. Salve para usar em todo lugar: qualquer pessoa com o link pode ver.",
+    "previewing": "Prévia de <1/>. Salve para usar em todo lugar: qualquer pessoa com o link pode ver.",
     "picture": "Sua foto",
     "initial": "Sua inicial sobre uma cor",
     "formats": "Pode ser JPEG, PNG, GIF ou SVG, de até {{limit}}.",

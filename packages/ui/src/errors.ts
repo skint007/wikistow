@@ -1,5 +1,6 @@
 import { CryptoError, keptOperations } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { i18n } from './i18n';
 import { shellText } from './lib/shell-text';
 import english from './locales/en/shell.json';
 
@@ -92,7 +93,10 @@ export function pageOpenMessage(
   // Offline, a page not kept here (ADR 0009, decision 4).
   if (error instanceof keptOperations.NotKept) {
     return everyPageWouldKeep
-      ? shellText('errors.pageNotKeptEveryPage')
+      ? shellText('errors.pageNotKeptEveryPage', {
+          // As Settings names it, in the language it shows.
+          setting: i18n.t('rows.keep-for-offline.name', { ns: 'settings' }),
+        })
       : shellText('errors.pageNotKept');
   }
   return errorMessage(error);

@@ -299,7 +299,7 @@ type Dragging = {
  * (`space.sidebar`), given the tree again as it changes.
  */
 export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?: () => void }) {
-  const { t } = useT('shell');
+  const { t, i18n } = useT('shell');
   const ctx = useClient();
   const { data: tree, dataUpdatedAt } = useQuery(treeQuery(ctx, spaceId));
   const { data: links } = useQuery(publicLinksQuery(ctx, spaceId));
@@ -330,9 +330,11 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
   const [focused, setFocused] = useState<string | null>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
 
+  // Again in another language: rows without a title or a readable name are named in it.
+  const language = i18n.language;
   const rows = useMemo(
-    () => (tree ? visibleRows(tree, expanded, filter) : []),
-    [tree, expanded, filter],
+    () => (tree && language ? visibleRows(tree, expanded, filter) : []),
+    [tree, expanded, filter, language],
   );
   // Each folder's children in order, sorted once for each tree, for every row's menu.
   const orderIn = useMemo(() => (tree ? orderOfTree(tree) : () => []), [tree]);

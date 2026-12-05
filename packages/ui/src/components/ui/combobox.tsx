@@ -99,16 +99,22 @@ function placeFor(
  * `onPick` hears of an option picked, after `onChange`; `field` goes on the
  * text field, its key and blur handlers after the list's own.
  */
+/** How many options there are (`all`), and how many match what was typed (`matched`, null while nothing was). */
+type Counted = (all: number, matched: number | null) => string;
+
 /**
- * What the list says above its options: how many (`counted`), how many of
- * those match what was typed (`matched`, null while nothing was), and,
- * past `SHOWN`, that only the first are listed.
+ * What the list says above its options: how many, and how many of those
+ * match (`counted`), and, past `SHOWN`, that only the first are listed.
  */
-function countLine(matched: number | null, all: number, counted: (count: number) => string) {
-  const line =
-    matched === null ? counted(all) : shellText('combobox.matched', { matched, all: counted(all) });
+function countLine(matched: number | null, all: number, counted: Counted) {
+  const line = counted(all, matched);
   return (matched ?? all) > SHOWN ? shellText('combobox.first', { line, shown: SHOWN }) : line;
 }
+
+const optionsCounted: Counted = (count, matched) =>
+  matched === null
+    ? shellText('combobox.options', { count })
+    : shellText('combobox.optionsMatched', { count, matched });
 
 export function Combobox({
   id,
@@ -133,10 +139,10 @@ export function Combobox({
   onFocus?: () => void;
   placeholder?: string;
   /**
-   * How many options there are, in the language shown, with what they are:
-   * "340 models", which the count says alone or as "12 of 340 models".
+   * How many options there are, and how many match, as whole sentences in
+   * the language shown: "340 models", or "12 of 340 models".
    */
-  counted?: (count: number) => string;
+  counted?: Counted;
   /** What the options are, in English, for an area whose text hasn't moved yet: "models". */
   noun?: string;
   onPick?: (value: string) => void;
@@ -324,8 +330,13 @@ export function Combobox({
                 options.length,
                 counted ??
                   (noun === undefined
-                    ? (count) => t('combobox.options', { count })
-                    : (count) => `${count.toLocaleString(formatLocale())} ${noun}`),
+                    ? optionsCounted
+                    : (count, matched) => {
+                        const all = `${count.toLocaleString(formatLocale())} ${noun}`;
+                        return matched === null
+                          ? all
+                          : `${matched.toLocaleString(formatLocale())} of ${all}`;
+                      }),
               )}
             </p>
             {shown.length > 0 && (

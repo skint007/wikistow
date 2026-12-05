@@ -77,7 +77,7 @@
     "generic": "Etwas ist schiefgegangen. Versuch es noch einmal.",
     "notKept": "Das ist nicht auf diesem Gerät gespeichert und kann erst angezeigt werden, wenn du wieder online bist.",
     "pageNotFound": "Diese Seite gibt es nicht, oder sie wurde nicht mit dir geteilt.",
-    "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, wähle in den Einstellungen bei „Offline behalten“ die Option „Alle Seiten“.",
+    "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, wähle in den Einstellungen bei „{{setting}}“ alle Seiten.",
     "pageNotKept": "Diese Seite ist noch nicht auf diesem Gerät gespeichert. Sie öffnet sich, sobald du wieder online bist.",
     "auth": {
       "account-suspended": "Dieses Konto ist gesperrt. Bitte eine Person aus der Verwaltung um Hilfe.",
@@ -458,7 +458,7 @@
     },
     "tryAgain": "Noch einmal versuchen",
     "signOutHere": "Auf diesem Computer abmelden",
-    "signOutHereNote": "Vergisst hier deine Sitzung, die gemerkte Entsperrung und diesen Server, damit du dich bei einem anderen anmelden kannst. Deine Seiten bleiben auf dem Server, und die Sitzung auch, bis sie abläuft oder du sie in einem Browser unter Einstellungen → Anmeldung → Desktop-Apps abmeldest."
+    "signOutHereNote": "Vergisst hier deine Sitzung, die gemerkte Entsperrung und diesen Server, damit du dich bei einem anderen anmelden kannst. Deine Seiten bleiben auf dem Server, und die Sitzung auch, bis sie abläuft oder du sie in einem Browser unter Einstellungen → {{section}} → {{row}} abmeldest."
   },
   "offline": {
     "pill": "Offline",
@@ -553,8 +553,9 @@
   "combobox": {
     "options_one": "{{count, number}} Option",
     "options_other": "{{count, number}} Optionen",
-    "matched": "{{matched, number}} von {{all}}",
-    "first": "{{line}}, die ersten {{shown, number}} werden angezeigt. Tippe, um einzugrenzen."
+    "first": "{{line}}, die ersten {{shown, number}} werden angezeigt. Tippe, um einzugrenzen.",
+    "optionsMatched_one": "{{matched, number}} von {{count, number}} Option",
+    "optionsMatched_other": "{{matched, number}} von {{count, number}} Optionen"
   },
   "passwordInput": {
     "show": {
@@ -611,7 +612,9 @@
         "rate-limited": "Der Anbieter ist ausgelastet oder begrenzt Anfragen. Versuch es in einer Minute noch einmal.",
         "unavailable": "Vom Anbieter kam keine Antwort. Prüfe die Basis-URL.",
         "failed": "Der Anbieter konnte nicht antworten."
-      }
+      },
+      "modelsMatched_one": "{{matched, number}} von {{count, number}} Modell",
+      "modelsMatched_other": "{{matched, number}} von {{count, number}} Modellen"
     }
   },
   "reauth": {
@@ -642,7 +645,8 @@
     "name": "Dein Name",
     "password": "Passwort",
     "repeat": "Passwort wiederholen",
-    "create": "Konto erstellen"
+    "create": "Konto erstellen",
+    "passwordLong": "Verwende höchstens 256 Zeichen"
   },
   "avatar": {
     "wrongType": "Wähle ein JPEG-, PNG-, GIF- oder SVG-Bild.",
@@ -651,7 +655,7 @@
     "saved": "Avatar gespeichert.",
     "unsupported": "Dieser Server unterstützt noch keine Avatare.",
     "removed": "Avatar entfernt. Stattdessen werden deine Initialen angezeigt.",
-    "previewing": "Vorschau von {{file}}. Speichere es, um es überall zu verwenden: Jeder mit dem Link kann es sehen.",
+    "previewing": "Vorschau von <1/>. Speichere es, um es überall zu verwenden: Jeder mit dem Link kann es sehen.",
     "picture": "Dein Bild",
     "initial": "Dein Anfangsbuchstabe auf einer Farbe",
     "formats": "Es kann ein JPEG, PNG, GIF oder SVG sein, bis zu {{limit}}.",

@@ -28,3 +28,10 @@ it('marks the title shown when it matches as well as the English one', () => {
   const entries = [entry('vault.lock', 'Lock the vault', 'Lock vault')];
   expect(paletteRows(entries, 'lock', [])[0]?.title.highlights).toEqual([{ start: 0, end: 4 }]);
 });
+
+it('keeps the marks in the title shown when the English one scores higher', () => {
+  const entries = [entry('space.export', 'Exporter l’espace…', 'Export space…')];
+  const [row] = paletteRows(entries, 'space', []);
+  expect(row?.entry.command.id).toBe('space.export');
+  expect(row?.title.highlights.length).toBeGreaterThan(0);
+});

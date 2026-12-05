@@ -78,7 +78,7 @@
     "generic": "Un problème est survenu. Réessayez.",
     "notKept": "Ceci n’est pas conservé sur cet appareil : il ne pourra s’afficher qu’une fois de retour en ligne.",
     "pageNotFound": "Cette page n’existe pas, ou elle n’a pas été partagée avec vous.",
-    "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, choisissez Toutes les pages pour Garder hors ligne dans les Paramètres.",
+    "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, choisissez toutes les pages pour « {{setting}} » dans les Paramètres.",
     "pageNotKept": "Cette page n’est pas encore conservée sur cet appareil : elle s’ouvrira une fois de retour en ligne.",
     "auth": {
       "account-suspended": "Ce compte est suspendu. Demandez de l’aide à un administrateur.",
@@ -481,7 +481,7 @@
     },
     "tryAgain": "Réessayer",
     "signOutHere": "Se déconnecter sur cet ordinateur",
-    "signOutHereNote": "Oublie ici votre session, le déverrouillage mémorisé et ce serveur, pour que vous puissiez vous connecter à un autre. Vos pages restent sur le serveur, et la session aussi jusqu’à son expiration, ou jusqu’à ce que vous la fermiez dans un navigateur sous Paramètres → Connexion → Apps de bureau."
+    "signOutHereNote": "Cette action efface de cet ordinateur votre session, le déverrouillage mémorisé et ce serveur, pour que vous puissiez vous connecter à un autre. Vos pages restent sur le serveur, et la session aussi jusqu’à son expiration, ou jusqu’à ce que vous la fermiez dans un navigateur sous Paramètres → {{section}} → {{row}}."
   },
   "offline": {
     "pill": "Hors ligne",
@@ -578,8 +578,10 @@
     "options_one": "{{count, number}} option",
     "options_other": "{{count, number}} options",
     "options_many": "{{count, number}} options",
-    "matched": "{{matched, number}} sur {{all}}",
-    "first": "{{line}}, les {{shown, number}} premières affichées. Tapez pour affiner."
+    "first": "{{line}}, seuls les {{shown, number}} premiers résultats sont affichés. Tapez pour affiner.",
+    "optionsMatched_one": "{{matched, number}} sur {{count, number}} option",
+    "optionsMatched_other": "{{matched, number}} sur {{count, number}} options",
+    "optionsMatched_many": "{{matched, number}} sur {{count, number}} options"
   },
   "passwordInput": {
     "show": {
@@ -637,7 +639,10 @@
         "rate-limited": "Le fournisseur est occupé ou limite les requêtes. Réessayez dans une minute.",
         "unavailable": "Aucune réponse du fournisseur. Vérifiez l’URL de base.",
         "failed": "Le fournisseur n’a pas pu répondre."
-      }
+      },
+      "modelsMatched_one": "{{matched, number}} sur {{count, number}} modèle",
+      "modelsMatched_other": "{{matched, number}} sur {{count, number}} modèles",
+      "modelsMatched_many": "{{matched, number}} sur {{count, number}} modèles"
     }
   },
   "reauth": {
@@ -668,7 +673,8 @@
     "name": "Votre nom",
     "password": "Mot de passe",
     "repeat": "Répétez le mot de passe",
-    "create": "Créer le compte"
+    "create": "Créer le compte",
+    "passwordLong": "Utilisez au plus 256 caractères"
   },
   "avatar": {
     "wrongType": "Choisissez une image JPEG, PNG, GIF ou SVG.",
@@ -677,7 +683,7 @@
     "saved": "Avatar enregistré.",
     "unsupported": "Ce serveur ne prend pas encore en charge les avatars.",
     "removed": "Avatar supprimé. Vos initiales s’affichent à la place.",
-    "previewing": "Aperçu de {{file}}. Enregistrez-le pour l’utiliser partout : toute personne ayant son lien peut le voir.",
+    "previewing": "Aperçu de <1/>. Enregistrez-le pour l’utiliser partout : toute personne ayant son lien peut le voir.",
     "picture": "Votre photo",
     "initial": "Votre initiale sur une couleur",
     "formats": "Il peut s’agir d’un JPEG, PNG, GIF ou SVG, jusqu’à {{limit}}.",

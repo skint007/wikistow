@@ -78,7 +78,7 @@
     "generic": "Qualcosa è andato storto. Riprova.",
     "notKept": "Questo non è conservato su questo dispositivo, quindi non si può mostrare finché non torni online.",
     "pageNotFound": "Questa pagina non esiste, oppure non è stata condivisa con te.",
-    "pageNotKeptEveryPage": "Questa pagina non è conservata su questo dispositivo. Per tenere ogni pagina offline, scegli Tutte le pagine in Conserva offline, nelle Impostazioni.",
+    "pageNotKeptEveryPage": "Questa pagina non è conservata su questo dispositivo. Per tenere ogni pagina offline, scegli tutte le pagine in «{{setting}}», nelle Impostazioni.",
     "pageNotKept": "Questa pagina non è ancora conservata su questo dispositivo, quindi si aprirà quando torni online.",
     "auth": {
       "account-suspended": "Questo account è sospeso. Chiedi aiuto a un amministratore.",
@@ -259,9 +259,9 @@
     "results_other": "{{count}} pagine",
     "results_many": "{{count}} pagine",
     "onlyMeaning": "Nessuna pagina con queste parole · {{meaning}} per significato",
-    "withMeaning_one": "{{count}} pagina con queste parole · altre {{meaning}} per significato",
-    "withMeaning_other": "{{count}} pagine con queste parole · altre {{meaning}} per significato",
-    "withMeaning_many": "{{count}} pagine con queste parole · altre {{meaning}} per significato",
+    "withMeaning_one": "{{count}} pagina con queste parole · per significato: {{meaning}}",
+    "withMeaning_other": "{{count}} pagine con queste parole · per significato: {{meaning}}",
+    "withMeaning_many": "{{count}} pagine con queste parole · per significato: {{meaning}}",
     "noCommands": "Nessun comando corrisponde.",
     "commands_one": "{{count}} comando",
     "commands_other": "{{count}} comandi",
@@ -481,7 +481,7 @@
     },
     "tryAgain": "Riprova",
     "signOutHere": "Esci su questo computer",
-    "signOutHereNote": "Dimentica qui la tua sessione, lo sblocco ricordato e questo server, così puoi accedere a un altro. Le tue pagine restano sul server, e anche la sessione finché non scade o finché non la chiudi in un browser in Impostazioni → Accesso → App desktop."
+    "signOutHereNote": "Dimentica qui la tua sessione, lo sblocco ricordato e questo server, così puoi accedere a un altro. Le tue pagine restano sul server, e anche la sessione finché non scade o finché non la chiudi in un browser in Impostazioni → {{section}} → {{row}}."
   },
   "offline": {
     "pill": "Offline",
@@ -511,7 +511,7 @@
   },
   "loadFailed": {
     "trying": "Nuovo tentativo…",
-    "held": "Riprova quando torni online.",
+    "held": "Il caricamento riprenderà quando torni online.",
     "tryAgain": "Riprova"
   },
   "template": {
@@ -578,8 +578,10 @@
     "options_one": "{{count, number}} opzione",
     "options_other": "{{count, number}} opzioni",
     "options_many": "{{count, number}} opzioni",
-    "matched": "{{matched, number}} di {{all}}",
-    "first": "{{line}}, sono mostrate le prime {{shown, number}}. Digita per restringere."
+    "first": "{{line}}, sono mostrati i primi {{shown, number}} risultati. Digita per restringere.",
+    "optionsMatched_one": "{{matched, number}} di {{count, number}} opzione",
+    "optionsMatched_other": "{{matched, number}} di {{count, number}} opzioni",
+    "optionsMatched_many": "{{matched, number}} di {{count, number}} opzioni"
   },
   "passwordInput": {
     "show": {
@@ -637,7 +639,10 @@
         "rate-limited": "Il provider è occupato o sta limitando le richieste. Riprova tra un minuto.",
         "unavailable": "Nessuna risposta dal provider. Controlla l’URL di base.",
         "failed": "Il provider non è riuscito a rispondere."
-      }
+      },
+      "modelsMatched_one": "{{matched, number}} di {{count, number}} modello",
+      "modelsMatched_other": "{{matched, number}} di {{count, number}} modelli",
+      "modelsMatched_many": "{{matched, number}} di {{count, number}} modelli"
     }
   },
   "reauth": {
@@ -668,7 +673,8 @@
     "name": "Il tuo nome",
     "password": "Password",
     "repeat": "Ripeti la password",
-    "create": "Crea account"
+    "create": "Crea account",
+    "passwordLong": "Usa al massimo 256 caratteri"
   },
   "avatar": {
     "wrongType": "Scegli un’immagine JPEG, PNG, GIF o SVG.",
@@ -677,7 +683,7 @@
     "saved": "Avatar salvato.",
     "unsupported": "Questo server non supporta ancora gli avatar.",
     "removed": "Avatar rimosso. Al suo posto vengono mostrate le tue iniziali.",
-    "previewing": "Anteprima di {{file}}. Salvalo per usarlo ovunque: chiunque abbia il suo link può vederlo.",
+    "previewing": "Anteprima di <1/>. Salvalo per usarlo ovunque: chiunque abbia il suo link può vederlo.",
     "picture": "La tua immagine",
     "initial": "La tua iniziale su un colore",
     "formats": "Può essere un JPEG, PNG, GIF o SVG, fino a {{limit}}.",

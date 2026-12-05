@@ -77,7 +77,7 @@
     "generic": "Noe gikk galt. Prøv igjen.",
     "notKept": "Dette er ikke lagret på denne enheten, så det kan ikke vises før du er tilkoblet igjen.",
     "pageNotFound": "Denne siden finnes ikke, eller den er ikke delt med deg.",
-    "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, velg Alle sider under Behold frakoblet i Innstillinger.",
+    "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, velg alle sider under «{{setting}}» i Innstillinger.",
     "pageNotKept": "Denne siden er ikke lagret på denne enheten ennå, så den åpnes når du er tilkoblet igjen.",
     "auth": {
       "account-suspended": "Denne kontoen er suspendert. Be en administrator om hjelp.",
@@ -458,7 +458,7 @@
     },
     "tryAgain": "Prøv igjen",
     "signOutHere": "Logg av på denne datamaskinen",
-    "signOutHereNote": "Glemmer økten din, den lagrede opplåsingen og denne serveren her, så du kan logge på en annen. Sidene dine blir på serveren, og det gjør økten også til den utløper, eller du logger den av i en nettleser under Innstillinger → Pålogging → Skrivebordsapper."
+    "signOutHereNote": "Glemmer økten din, den lagrede opplåsingen og denne serveren her, så du kan logge på en annen. Sidene dine blir på serveren, og det gjør økten også til den utløper, eller du logger den av i en nettleser under Innstillinger → {{section}} → {{row}}."
   },
   "offline": {
     "pill": "Frakoblet",
@@ -553,8 +553,9 @@
   "combobox": {
     "options_one": "{{count, number}} alternativ",
     "options_other": "{{count, number}} alternativer",
-    "matched": "{{matched, number}} av {{all}}",
-    "first": "{{line}}, viser de første {{shown, number}}. Skriv for å snevre inn."
+    "first": "{{line}}, viser de første {{shown, number}}. Skriv for å snevre inn.",
+    "optionsMatched_one": "{{matched, number}} av {{count, number}} alternativ",
+    "optionsMatched_other": "{{matched, number}} av {{count, number}} alternativer"
   },
   "passwordInput": {
     "show": {
@@ -611,7 +612,9 @@
         "rate-limited": "Leverandøren er opptatt eller begrenser forespørsler. Prøv igjen om ett minutt.",
         "unavailable": "Fikk ikke svar fra leverandøren. Sjekk grunnadressen.",
         "failed": "Leverandøren kunne ikke svare."
-      }
+      },
+      "modelsMatched_one": "{{matched, number}} av {{count, number}} modell",
+      "modelsMatched_other": "{{matched, number}} av {{count, number}} modeller"
     }
   },
   "reauth": {
@@ -642,7 +645,8 @@
     "name": "Navnet ditt",
     "password": "Passord",
     "repeat": "Gjenta passordet",
-    "create": "Opprett konto"
+    "create": "Opprett konto",
+    "passwordLong": "Bruk høyst 256 tegn"
   },
   "avatar": {
     "wrongType": "Velg et JPEG-, PNG-, GIF- eller SVG-bilde.",
@@ -651,7 +655,7 @@
     "saved": "Avataren er lagret.",
     "unsupported": "Denne serveren støtter ikke avatarer ennå.",
     "removed": "Avataren er fjernet. Initialene dine vises i stedet.",
-    "previewing": "Forhåndsviser {{file}}. Lagre det for å bruke det overalt: alle med lenken kan se det.",
+    "previewing": "Forhåndsviser <1/>. Lagre det for å bruke det overalt: alle med lenken kan se det.",
     "picture": "Bildet ditt",
     "initial": "Forbokstaven din på en farge",
     "formats": "Det kan være JPEG, PNG, GIF eller SVG, opptil {{limit}}.",

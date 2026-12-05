@@ -77,7 +77,7 @@
     "generic": "Something went wrong. Try again.",
     "notKept": "This isn’t kept on this device, so it can’t be shown until you’re back online.",
     "pageNotFound": "This page doesn’t exist, or it hasn’t been shared with you.",
-    "pageNotKeptEveryPage": "This page isn’t kept on this device. To keep every page for offline, choose Every page for Keep for offline in Settings.",
+    "pageNotKeptEveryPage": "This page isn’t kept on this device. To keep every page for offline, choose Every page for {{setting}} in Settings.",
     "pageNotKept": "This page isn’t kept on this device yet, so it opens once you’re back online.",
     "auth": {
       "account-suspended": "This account is suspended. Ask an administrator for help.",
@@ -458,7 +458,7 @@
     },
     "tryAgain": "Try again",
     "signOutHere": "Sign out on this computer",
-    "signOutHereNote": "Forgets your session, remembered unlock and this server here, so you can sign in to another. Your pages stay on the server, and so does the session until it expires, or you sign it out in a browser under Settings → Sign-in → Desktop apps."
+    "signOutHereNote": "Forgets your session, remembered unlock and this server here, so you can sign in to another. Your pages stay on the server, and so does the session until it expires, or you sign it out in a browser under Settings → {{section}} → {{row}}."
   },
   "offline": {
     "pill": "Offline",
@@ -553,8 +553,9 @@
   "combobox": {
     "options_one": "{{count, number}} option",
     "options_other": "{{count, number}} options",
-    "matched": "{{matched, number}} of {{all}}",
-    "first": "{{line}}, showing the first {{shown, number}}. Type to narrow them."
+    "first": "{{line}}, showing the first {{shown, number}}. Type to narrow them.",
+    "optionsMatched_one": "{{matched, number}} of {{count, number}} option",
+    "optionsMatched_other": "{{matched, number}} of {{count, number}} options"
   },
   "passwordInput": {
     "show": {
@@ -611,7 +612,9 @@
         "rate-limited": "The provider is busy or limiting requests. Try again in a minute.",
         "unavailable": "Couldn’t get an answer from the provider. Check the base URL.",
         "failed": "The provider couldn’t answer."
-      }
+      },
+      "modelsMatched_one": "{{matched, number}} of {{count, number}} model",
+      "modelsMatched_other": "{{matched, number}} of {{count, number}} models"
     }
   },
   "reauth": {
@@ -642,7 +645,8 @@
     "name": "Your name",
     "password": "Password",
     "repeat": "Repeat password",
-    "create": "Create account"
+    "create": "Create account",
+    "passwordLong": "Use at most 256 characters"
   },
   "avatar": {
     "wrongType": "Choose a JPEG, PNG, GIF or SVG image.",
@@ -651,7 +655,7 @@
     "saved": "Avatar saved.",
     "unsupported": "This server doesn’t support avatars yet.",
     "removed": "Avatar removed. Your initials show instead.",
-    "previewing": "Previewing {{file}}. Save it to use it everywhere: anyone with its link can see it.",
+    "previewing": "Previewing <1/>. Save it to use it everywhere: anyone with its link can see it.",
     "picture": "Your picture",
     "initial": "Your initial on a colour",
     "formats": "It can be a JPEG, PNG, GIF or SVG, up to {{limit}}.",

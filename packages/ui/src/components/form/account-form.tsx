@@ -19,6 +19,7 @@ type FormKey =
   | 'nameLong'
   | 'nameUnsafe'
   | 'passwordShort'
+  | 'passwordLong'
   | 'mismatch';
 const said = (key: FormKey) => ({ error: (): string => shellText(`accountForm.${key}`) });
 
@@ -38,7 +39,7 @@ export const AccountDetails = z
       .max(100, said('nameLong'))
       .refine(isPlainText, said('nameUnsafe')),
     email: Address,
-    password: z.string().min(12, said('passwordShort')).max(256),
+    password: z.string().min(12, said('passwordShort')).max(256, said('passwordLong')),
     confirm: z.string(),
   })
   .refine((v) => v.password === v.confirm, {

@@ -235,7 +235,11 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
                     : undefined
                 }
                 onFocus={() => listModels()}
-                counted={(count) => t('admin.ai.models', { count })}
+                counted={(count, matched) =>
+                  matched === null
+                    ? t('admin.ai.models', { count })
+                    : t('admin.ai.modelsMatched', { count, matched })
+                }
                 status={
                   <p className="text-sm text-muted-foreground">
                     {modelStatus ?? t('admin.ai.toolCalls')}

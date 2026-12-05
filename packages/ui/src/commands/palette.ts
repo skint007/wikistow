@@ -117,7 +117,7 @@ function titleMatch(query: string, entry: PaletteEntry): ReturnType<typeof fuzzy
       ? null
       : fuzzyMatch(query, entry.english);
   if (!english || (shown && shown.score >= english.score)) return shown;
-  return { score: english.score, highlights: [] };
+  return { score: english.score, highlights: shown?.highlights ?? [] };
 }
 
 const collator = perLocale((locale) => new Intl.Collator(locale, { sensitivity: 'base' }));

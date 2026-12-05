@@ -11,6 +11,8 @@ import { errorMessage } from '../errors';
 import { SettingRow, useKeptInSettings } from '../settings/rows';
 import { useSettingsText } from '../settings/text';
 import { PLAIN } from '../vault/store';
+import { Trans } from 'react-i18next';
+import { NameTag } from '@/components/name';
 import { useT } from '../i18n';
 import { shellText } from '../lib/shell-text';
 import { bytes } from '../lib/format';
@@ -200,12 +202,18 @@ export function AvatarSettings() {
       }
       id="avatar"
       state={
-        chosen
-          ? // Said here, where the person is about to save it, not only behind the info button.
-            t('avatar.previewing', { file: chosen.name })
-          : me.account.avatar
-            ? t('avatar.picture')
-            : t('avatar.initial')
+        chosen ? (
+          // Said here, where the person is about to save it, not only behind the info button.
+          <Trans
+            t={t}
+            i18nKey="avatar.previewing"
+            components={{ 1: <NameTag text={chosen.name} /> }}
+          />
+        ) : me.account.avatar ? (
+          t('avatar.picture')
+        ) : (
+          t('avatar.initial')
+        )
       }
       info={`${settingText('avatar').explanation} ${t('avatar.formats', { limit: LIMIT })}`}
       action={
