@@ -337,7 +337,11 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
     [tree, expanded, filter, language],
   );
   // Each folder's children in order, sorted once for each tree, for every row's menu.
-  const orderIn = useMemo(() => (tree ? orderOfTree(tree) : () => []), [tree]);
+  // Again in another language too: names an unreadable folder by it, which can move it.
+  const orderIn = useMemo(
+    () => (tree && language ? orderOfTree(tree) : () => []),
+    [tree, language],
+  );
   // While filtering, every folder shows open, and the kept state waits
   // unchanged for the filter to clear. Saving drops folders the tree no
   // longer has, deleted or out of reach.
