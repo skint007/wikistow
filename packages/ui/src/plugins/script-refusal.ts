@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { i18n } from '../i18n';
 
 // Apart from the worker host, which reaches the app's pages, so a unit test can read it.
@@ -11,8 +12,8 @@ import { i18n } from '../i18n';
 export function refusal(
   data: unknown,
   issues: readonly { code: string; path: readonly PropertyKey[]; message: string }[],
+  t: TFunction<'plugins', 'refusal'> = i18n.getFixedT(null, 'plugins', 'refusal'),
 ): string {
-  const t = i18n.getFixedT(null, 'plugins', 'refusal');
   const [issue] = issues;
   if (!issue) return t('message');
   const [top, part, field] = issue.path;

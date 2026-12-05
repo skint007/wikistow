@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useT } from '../i18n';
+import { DrewNothing } from './drew-nothing';
 import type { PluginRuntime } from './runtime';
 import { usePluginRuntime } from './runtime';
 
@@ -53,7 +54,7 @@ export function drawView<Props>(
     undo = view(element, props);
     // Drawn into the element, or into a shadow root it attached there.
     if (fallBack && !element.hasChildNodes() && !element.shadowRoot?.hasChildNodes())
-      throw new Error('it drew nothing');
+      throw new DrewNothing();
   } catch (error) {
     runtime.viewFailed(pluginId, error);
     if (fallBack) {

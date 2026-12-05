@@ -210,9 +210,9 @@
     "write": "la lecture et la modification des brouillons dans les pages que vous choisissez"
   },
   "installed": {
-    "note_one": "{{count}} plugin, {{on}} activé. Cliquez sur l’un d’eux pour ses pages, raccourcis et paramètres.",
-    "note_other": "{{count}} plugins, {{on}} activés. Cliquez sur l’un d’eux pour ses pages, raccourcis et paramètres.",
-    "note_many": "{{count}} plugins, {{on}} activés. Cliquez sur l’un d’eux pour ses pages, raccourcis et paramètres.",
+    "note_one": "{{count}} plugin. Activés : {{on}}. Cliquez sur l’un d’eux pour ses pages, raccourcis et paramètres.",
+    "note_other": "{{count}} plugins. Activés : {{on}}. Cliquez sur l’un d’eux pour ses pages, raccourcis et paramètres.",
+    "note_many": "{{count}} plugins. Activés : {{on}}. Cliquez sur l’un d’eux pour ses pages, raccourcis et paramètres.",
     "filter": "Filtrer les installés",
     "list": "Plugins installés",
     "noMatch": "Aucun plugin installé ne correspond.",
@@ -511,7 +511,8 @@
     "noInline": "Son manifeste ne revendique aucun code en ligne {{type}}.",
     "noDefinition": "Son fichier d’interface n’a pas d’export par défaut definePlugin(…)",
     "startFailed": "Il n’a pas pu démarrer : {{message}}",
-    "viewFailed": "Une vue a échoué : {{message}}"
+    "viewFailed": "Une vue a échoué : {{message}}",
+    "drewNothing": "Une vue a échoué : elle n’a rien affiché"
   },
   "facts": {
     "kind": "Type",

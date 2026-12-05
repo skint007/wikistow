@@ -311,6 +311,8 @@ export class Workshop {
     };
     this.preview = createRuntime(versions, {
       session: vaultSession,
+      // Its problems are the assistant's to read, through its report.
+      english: true,
       pages: (caller) => this.samples.pages(caller),
       handle: (caller, shown) => this.samples.handle(caller, shown),
       // Nothing it changes is shown outside the preview.

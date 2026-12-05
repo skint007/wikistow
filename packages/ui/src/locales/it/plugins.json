@@ -210,9 +210,9 @@
     "write": "leggere e modificare le bozze nelle pagine che scegli"
   },
   "installed": {
-    "note_one": "{{count}} plugin, {{on}} attivo. Fai clic su uno per le sue pagine, scorciatoie e impostazioni.",
-    "note_other": "{{count}} plugin, {{on}} attivi. Fai clic su uno per le sue pagine, scorciatoie e impostazioni.",
-    "note_many": "{{count}} plugin, {{on}} attivi. Fai clic su uno per le sue pagine, scorciatoie e impostazioni.",
+    "note_one": "{{count}} plugin. Attivi: {{on}}. Fai clic su uno per le sue pagine, scorciatoie e impostazioni.",
+    "note_other": "{{count}} plugin. Attivi: {{on}}. Fai clic su uno per le sue pagine, scorciatoie e impostazioni.",
+    "note_many": "{{count}} plugin. Attivi: {{on}}. Fai clic su uno per le sue pagine, scorciatoie e impostazioni.",
     "filter": "Filtra installati",
     "list": "Plugin installati",
     "noMatch": "Nessun plugin installato corrisponde.",
@@ -511,7 +511,8 @@
     "noInline": "Il suo manifest non rivendica alcun codice in linea {{type}}.",
     "noDefinition": "Il suo file di interfaccia non ha un export predefinito con definePlugin(…)",
     "startFailed": "Non è riuscito ad avviarsi: {{message}}",
-    "viewFailed": "Una vista non è riuscita: {{message}}"
+    "viewFailed": "Una vista non è riuscita: {{message}}",
+    "drewNothing": "Una vista non è riuscita: non ha disegnato nulla"
   },
   "facts": {
     "kind": "Tipo",

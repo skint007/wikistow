@@ -495,7 +495,8 @@
     "noInline": "Manifestet gjør ikke krav på noen innebygd kode {{type}}.",
     "noDefinition": "Grensesnittfilen har ingen standardeksport med definePlugin(…)",
     "startFailed": "Det kunne ikke starte: {{message}}",
-    "viewFailed": "En visning mislyktes: {{message}}"
+    "viewFailed": "En visning mislyktes: {{message}}",
+    "drewNothing": "En visning mislyktes: den tegnet ingenting"
   },
   "facts": {
     "kind": "Type",

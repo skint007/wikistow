@@ -479,7 +479,8 @@
     "noInline": "マニフェストがインラインコード {{type}} を宣言していません。",
     "noDefinition": "UI ファイルに definePlugin(…) のデフォルトエクスポートがありません",
     "startFailed": "起動に失敗しました: {{message}}",
-    "viewFailed": "ビューが失敗しました: {{message}}"
+    "viewFailed": "ビューが失敗しました: {{message}}",
+    "drewNothing": "ビューが失敗しました: 何も表示しませんでした"
   },
   "facts": {
     "kind": "種類",

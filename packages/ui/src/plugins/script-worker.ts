@@ -18,14 +18,12 @@ import {
 } from '@wikistow/plugin-sdk/protocol';
 import { pluginError, type HostPages } from './pages';
 import { refusal } from './script-refusal';
+import type { TFunction } from 'i18next';
 import { i18n } from '../i18n';
 import type { EventOf } from './registry';
 
 /** What a script reaches of its settings: `host.settings` but its `on`, which it listens for as an event. */
 export type ScriptSettings = Omit<PluginSettings, 'on'>;
-
-/** What the app says of a script going wrong, in the language shown. */
-const said = i18n.getFixedT(null, 'plugins', 'script');
 
 /** How long a script's command or event handler may take, from asking to its answer, and its activation. */
 export const SCRIPT_BUDGET_MS = 10_000;
@@ -129,6 +127,8 @@ type Invocation = {
  * `FAILURES_ALLOWED` of those in five minutes it stays stopped.
  */
 export class ScriptWorker {
+  readonly #said: TFunction<'plugins', 'script'>;
+  readonly #refusalText: TFunction<'plugins', 'refusal'>;
   readonly #launch: LaunchScript;
   readonly #registry: ScriptRegistry;
   readonly #calls: Calls;
@@ -161,7 +161,11 @@ export class ScriptWorker {
     pages: HostPages,
     settings: ScriptSettings,
     registry: ScriptRegistry,
+    /** Its problems in this language, or null for the one shown (`PluginReach.english`). */
+    language: 'en' | null = null,
   ) {
+    this.#said = i18n.getFixedT(language, 'plugins', 'script');
+    this.#refusalText = i18n.getFixedT(language, 'plugins', 'refusal');
     this.#launch = launch;
     this.#registry = registry;
     this.#calls = {
@@ -212,16 +216,17 @@ export class ScriptWorker {
       message: (data) => {
         if (this.#worker !== worker) return;
         const message = WorkerMessage.safeParse(data);
-        if (!message.success) return this.#fail(refusal(data, message.error.issues));
+        if (!message.success)
+          return this.#fail(refusal(data, message.error.issues, this.#refusalText));
         this.#receive(worker, message.data);
       },
       error: (message) => {
         if (this.#worker === worker)
-          this.#fail(message ? said('failed', { message }) : said('didNotLoad'));
+          this.#fail(message ? this.#said('failed', { message }) : this.#said('didNotLoad'));
       },
       lost: () => {
         if (this.#worker !== worker) return;
-        this.#end(new PluginError('failed', said('sandboxStopped')));
+        this.#end(new PluginError('failed', this.#said('sandboxStopped')));
         this.start();
       },
     });
@@ -239,7 +244,7 @@ export class ScriptWorker {
     this.#startEnds = Date.now() + this.#startLeft;
     this.#starting = setTimeout(() => {
       if (this.#worker !== worker) return;
-      this.#fail(said('slowStart', { count: SCRIPT_BUDGET_MS / 1000 }));
+      this.#fail(this.#said('slowStart', { count: SCRIPT_BUDGET_MS / 1000 }));
     }, this.#startLeft);
   }
 
@@ -299,14 +304,14 @@ export class ScriptWorker {
     if (!worker) {
       return Promise.reject(
         this.#stopped
-          ? new PluginError('failed', said('stopped'))
-          : new PluginError('unloaded', said('notRunning')),
+          ? new PluginError('failed', this.#said('stopped'))
+          : new PluginError('unloaded', this.#said('notRunning')),
       );
     }
     const invocation = this.#next++;
     return new Promise<Outputs | undefined>((resolve, reject) => {
       const seconds = budget / 1000;
-      const overrun = () => this.#fail(said('slow', { count: seconds }), 'timeout');
+      const overrun = () => this.#fail(this.#said('slow', { count: seconds }), 'timeout');
       const waiting: Invocation = {
         resolve,
         reject,
@@ -366,7 +371,7 @@ export class ScriptWorker {
         // Starting it again would fail the same way.
         this.#stopped = true;
         this.#end(new PluginError('failed', message.message));
-        this.#registry.problem(said('failedToStart', { message: message.message }), true);
+        this.#registry.problem(this.#said('failedToStart', { message: message.message }), true);
         return;
       case 'register': {
         const { id, title } = message.command;
@@ -466,7 +471,10 @@ export class ScriptWorker {
     this.#end(new PluginError(code, reason));
     if (this.#failures.length >= FAILURES_ALLOWED) {
       this.#stopped = true;
-      this.#registry.problem(said('tooManyFailures', { count: FAILURES_ALLOWED, reason }), true);
+      this.#registry.problem(
+        this.#said('tooManyFailures', { count: FAILURES_ALLOWED, reason }),
+        true,
+      );
       return;
     }
     this.#registry.problem(reason, false);

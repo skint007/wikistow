@@ -210,9 +210,9 @@
     "write": "leer y cambiar borradores en las páginas que elijas"
   },
   "installed": {
-    "note_one": "{{count}} plugin, {{on}} activado. Haz clic en uno para ver sus páginas, atajos y ajustes.",
-    "note_other": "{{count}} plugins, {{on}} activados. Haz clic en uno para ver sus páginas, atajos y ajustes.",
-    "note_many": "{{count}} plugins, {{on}} activados. Haz clic en uno para ver sus páginas, atajos y ajustes.",
+    "note_one": "{{count}} plugin. Activados: {{on}}. Haz clic en uno para ver sus páginas, atajos y ajustes.",
+    "note_other": "{{count}} plugins. Activados: {{on}}. Haz clic en uno para ver sus páginas, atajos y ajustes.",
+    "note_many": "{{count}} plugins. Activados: {{on}}. Haz clic en uno para ver sus páginas, atajos y ajustes.",
     "filter": "Filtrar instalados",
     "list": "Plugins instalados",
     "noMatch": "Ningún plugin instalado coincide.",
@@ -511,7 +511,8 @@
     "noInline": "Su manifiesto no reclama ningún código en línea {{type}}.",
     "noDefinition": "Su archivo de interfaz no tiene una exportación predeterminada con definePlugin(…)",
     "startFailed": "No pudo arrancar: {{message}}",
-    "viewFailed": "Una vista falló: {{message}}"
+    "viewFailed": "Una vista falló: {{message}}",
+    "drewNothing": "Una vista falló: no dibujó nada"
   },
   "facts": {
     "kind": "Tipo",

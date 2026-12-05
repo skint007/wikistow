@@ -210,9 +210,9 @@
     "write": "ler e mudar rascunhos nas páginas que você escolher"
   },
   "installed": {
-    "note_one": "{{count}} plugin, {{on}} ligado. Clique em um para ver páginas, atalhos e configurações.",
-    "note_other": "{{count}} plugins, {{on}} ligados. Clique em um para ver páginas, atalhos e configurações.",
-    "note_many": "{{count}} plugins, {{on}} ligados. Clique em um para ver páginas, atalhos e configurações.",
+    "note_one": "{{count}} plugin. Ligados: {{on}}. Clique em um para ver páginas, atalhos e configurações.",
+    "note_other": "{{count}} plugins. Ligados: {{on}}. Clique em um para ver páginas, atalhos e configurações.",
+    "note_many": "{{count}} plugins. Ligados: {{on}}. Clique em um para ver páginas, atalhos e configurações.",
     "filter": "Filtrar instalados",
     "list": "Plugins instalados",
     "noMatch": "Nenhum plugin instalado corresponde.",
@@ -306,7 +306,7 @@
     "whoSees": "Quem vê",
     "sharedNote": "Todos neste servidor podem vê-lo na biblioteca e instalá-lo.",
     "onlyMeNote": "Só você o vê na biblioteca. Quem já o instalou continua com ele e suas atualizações.",
-    "plainText": "Os arquivos ficam em texto puro no servidor.",
+    "plainText": "Os arquivos ficam no servidor sem criptografia.",
     "installs": "Isso o instala para você, em todos os seus dispositivos. Só a conta que enviou {{id}} primeiro pode adicionar versões dele."
   },
   "refusal": {
@@ -511,7 +511,8 @@
     "noInline": "O manifesto não reivindica nenhum código embutido {{type}}.",
     "noDefinition": "O arquivo de interface não tem exportação padrão com definePlugin(…)",
     "startFailed": "Não conseguiu iniciar: {{message}}",
-    "viewFailed": "Uma visualização falhou: {{message}}"
+    "viewFailed": "Uma visualização falhou: {{message}}",
+    "drewNothing": "Uma visualização falhou: não desenhou nada"
   },
   "facts": {
     "kind": "Tipo",
@@ -721,7 +722,7 @@
   },
   "workshop": {
     "disclosure": "Na oficina, suas mensagens, os arquivos do plugin, as páginas de exemplo e o que a pré-visualização mostra passam pelo seu servidor WikiStow até o provedor de IA em <1/>. Nenhuma das suas páginas vai, a menos que você a copie para a pré-visualização.",
-    "disclosureKept": "Os arquivos do plugin são salvos como rascunho no seu servidor WikiStow conforme o assistente os escreve, e a conversa, as versões e as páginas de exemplo ficam guardadas com ele, para você continuar de qualquer dispositivo. Como os plugins da biblioteca, eles ficam em texto puro no servidor. Uma página que você copia para a pré-visualização não fica guardada: a conversa só anota que você copiou uma. O que o assistente escreve fica guardado, então, se ele repetir parte de uma cópia, essa parte fica.",
+    "disclosureKept": "Os arquivos do plugin são salvos como rascunho no seu servidor WikiStow conforme o assistente os escreve, e a conversa, as versões e as páginas de exemplo ficam guardadas com ele, para você continuar de qualquer dispositivo. Como os plugins da biblioteca, eles ficam no servidor sem criptografia. Uma página que você copia para a pré-visualização não fica guardada: a conversa só anota que você copiou uma. O que o assistente escreve fica guardado, então, se ele repetir parte de uma cópia, essa parte fica.",
     "title": "Oficina de plugins",
     "provider": "{{model}} em {{host}}",
     "openPreview": "Abrir a pré-visualização",

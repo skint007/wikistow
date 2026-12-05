@@ -495,7 +495,8 @@
     "noInline": "Its manifest claims no inline code {{type}}.",
     "noDefinition": "Its ui file has no definePlugin(…) default export",
     "startFailed": "It failed to start: {{message}}",
-    "viewFailed": "A view failed: {{message}}"
+    "viewFailed": "A view failed: {{message}}",
+    "drewNothing": "A view failed: it drew nothing"
   },
   "facts": {
     "kind": "Kind",

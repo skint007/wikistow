@@ -495,7 +495,8 @@
     "noInline": "Sein Manifest beansprucht keinen Inline-Code {{type}}.",
     "noDefinition": "Seine UI-Datei hat keinen Standardexport mit definePlugin(…)",
     "startFailed": "Es konnte nicht starten: {{message}}",
-    "viewFailed": "Eine Ansicht ist fehlgeschlagen: {{message}}"
+    "viewFailed": "Eine Ansicht ist fehlgeschlagen: {{message}}",
+    "drewNothing": "Eine Ansicht ist fehlgeschlagen: Sie hat nichts gezeichnet"
   },
   "facts": {
     "kind": "Art",
