@@ -165,8 +165,9 @@ function ReleaseFinder({ onPick }: { onPick: (version: string, words: string[]) 
   const { t, i18n: shown } = useT('settings');
   const [text, setText] = useState('');
   const query = text.trim().toLowerCase();
-  // The language too: the dates and "and 2 more" are its words.
-  const choices = useMemo(() => choicesFor(query), [query, shown.language]);
+  // The language and the format locale too: "and 2 more" is the one's words, the dates the other's.
+  const dates = formatLocale();
+  const choices = useMemo(() => choicesFor(query), [query, shown.language, dates]);
   const pick = (version: string) => {
     setText('');
     const release = byVersion.get(version);
