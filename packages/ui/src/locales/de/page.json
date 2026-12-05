@@ -287,7 +287,7 @@
       "publicLink": "den öffentlichen Link von „<name/>“",
       "publicLinkMany_one": "{{count}} öffentlichen Link",
       "publicLinkMany_other": "{{count}} öffentliche Links",
-      "publication": "Aktualisierungen von „<name/>“, veröffentlicht in <space/>",
+      "publication": "Aktualisierungen der in <space/> veröffentlichten Seite „<name/>“",
       "publicationMany_one": "Aktualisierungen von {{count}} Seite, veröffentlicht in anderen Bereichen",
       "publicationMany_other": "Aktualisierungen von {{count}} Seiten, veröffentlicht in anderen Bereichen",
       "unpublished": "die veröffentlichte Version von „<name/>“",
