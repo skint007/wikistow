@@ -7,6 +7,9 @@ import {
   matchFrom,
   stepped,
 } from '../src/page/find/match.ts';
+import { i18n } from '../src/i18n';
+
+const t = i18n.getFixedT('en', 'editor');
 
 const anyCase = (text: string) => ({ text, matchCase: false });
 
@@ -61,11 +64,11 @@ describe('Find on page matching', () => {
   });
 
   it('says where it is among the matches', () => {
-    expect(foundText({ count: 0, current: null }, '')).toBe('');
-    expect(foundText({ count: 0, current: null }, 'x')).toBe('No matches');
-    expect(foundText({ count: 12, current: 2 }, 'x')).toBe('3 of 12');
-    expect(foundText({ count: 1, current: null }, 'x')).toBe('1 match');
-    expect(foundText({ count: 4, current: null }, 'x')).toBe('4 matches');
+    expect(foundText(t, { count: 0, current: null }, '')).toBe('');
+    expect(foundText(t, { count: 0, current: null }, 'x')).toBe('No matches');
+    expect(foundText(t, { count: 12, current: 2 }, 'x')).toBe('3 of 12');
+    expect(foundText(t, { count: 1, current: null }, 'x')).toBe('1 match');
+    expect(foundText(t, { count: 4, current: null }, 'x')).toBe('4 matches');
   });
 
   it('opens with Cmd+F on Apple systems and Ctrl+F elsewhere, with no other key held', () => {

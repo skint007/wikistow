@@ -6,6 +6,7 @@ import {
   type LinkablePage,
   type PlacedWikilink,
 } from '@wikistow/client';
+import { said } from './said';
 
 // What the editors work out about wikilinks, against the pages the person
 // can open and the link table the next save starts from.
@@ -19,7 +20,7 @@ export type LinkScope = {
 
 /** Where a page sits, to tell it from others with its title. */
 export const folderPath = (page: LinkablePage) =>
-  page.folders.length === 0 ? 'Top level' : page.folders.join(' / ');
+  page.folders.length === 0 ? said('links.topLevel') : page.folders.join(' / ');
 
 /** One page to offer after `[[`. */
 export type TitleOption = {

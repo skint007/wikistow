@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ComponentType } from 'react';
 import type { EditorSurfaceProps } from './surface';
+import { useT } from '../../i18n';
 
 // CodeMirror is a large download only editors need, so it loads with the
 // first draft opened rather than with the app. Once loaded, it's shown at
@@ -17,6 +18,7 @@ export const preloadSourceEditor = () => void load();
 
 /** The page's Markdown source, editable once the editor has loaded and shown as it is until then. */
 export function SourceEditor(props: EditorSurfaceProps) {
+  const { t } = useT('editor');
   // Which, as it's first shown: changing it would make the editor anew.
   const [Ready] = useState(() => loaded);
   if (Ready) return <Ready {...props} />;
@@ -25,7 +27,7 @@ export function SourceEditor(props: EditorSurfaceProps) {
       fallback={
         <textarea
           readOnly
-          aria-label="Page source (loading)"
+          aria-label={t('editor.sourceLoading')}
           aria-busy
           value={props.initial}
           className="h-full w-full resize-none rounded-control border border-input bg-background p-4 font-mono text-sm leading-relaxed text-muted-foreground outline-none"

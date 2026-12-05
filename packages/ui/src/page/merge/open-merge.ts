@@ -14,6 +14,7 @@ import { revisionQuery } from '../../data/queries';
 import { peopleQuery } from '../../sharing/people';
 import type { DraftSession, MergedOver } from '../draft-session';
 import type { Theirs } from './merge-model';
+import { said } from '../editor/said';
 
 /** A merge ready to show, and what a save goes on top of. */
 export type OpenedMerge = {
@@ -28,8 +29,8 @@ export type OpenedMerge = {
 /** Thrown when there is nothing to merge, or theirs can't be read here. */
 export class CantMerge extends Error {}
 
-const NOTHING = 'There’s nothing to merge with now.';
-const NEWER = 'The other version was written by a newer version of WikiStow. Update to merge it.';
+const NOTHING = () => said('merge.nothing');
+const NEWER = () => said('merge.newer');
 
 /**
  * A merge with the draft someone else saved. The base is the draft the
@@ -43,7 +44,7 @@ export async function openOnlineMerge(
   queryClient: QueryClient,
 ): Promise<OpenedMerge> {
   const versions = await session.mergeVersions();
-  if (!versions) throw new CantMerge(NOTHING);
+  if (!versions) throw new CantMerge(NOTHING());
   const open = (revisionId: RevisionId) =>
     queryClient.fetchQuery(revisionQuery(ctx, page, 'draft', revisionId));
   // Typing put back from a live session merges from the base kept beside it.
@@ -53,7 +54,7 @@ export async function openOnlineMerge(
     open(versions.theirs),
   ]);
   const basePayload = kept ?? (base?.opened.kind === 'current' ? base.opened.payload : null);
-  if (!basePayload || theirs.opened.kind !== 'current') throw new CantMerge(NEWER);
+  if (!basePayload || theirs.opened.kind !== 'current') throw new CantMerge(NEWER());
   // From a kept base, both sides adding at one place is the person's to settle:
   // what they typed may be in theirs already, so both are never kept unasked.
   const theirsPayload = theirs.opened.payload;
@@ -85,7 +86,7 @@ export async function openWindowMerge(
       attachments: [...yours.attachments, ...theirs.payload.attachments],
     };
   const landed = await queryClient.fetchQuery(revisionQuery(ctx, page, 'draft', theirs.revisionId));
-  if (landed.opened.kind !== 'current') throw new CantMerge(NEWER);
+  if (landed.opened.kind !== 'current') throw new CantMerge(NEWER());
   return {
     merge: pageMerge.mergePayloads(base, yours, landed.opened.payload),
     theirs: { kind: 'window' },

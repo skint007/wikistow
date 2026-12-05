@@ -1,0 +1,474 @@
+{
+  "toolbar": {
+    "label": "Formatierung",
+    "textStyle": "Textstil",
+    "textStyleOf": "Textstil: {{style}}",
+    "styles": {
+      "text": "Text",
+      "heading": "Überschrift {{level}}",
+      "code": "Code"
+    },
+    "lineBreak": "Zeilenumbruch",
+    "formats": {
+      "bold": "Fett",
+      "italic": "Kursiv",
+      "code": "Inline-Code",
+      "strike": "Durchgestrichen",
+      "highlight": "Hervorheben",
+      "quote": "Zitat",
+      "codeBlock": "Codeblock",
+      "bulletList": "Aufzählung",
+      "orderedList": "Nummerierte Liste",
+      "taskList": "Checkliste"
+    },
+    "link": {
+      "button": "Link",
+      "link": "Link bearbeiten",
+      "selection": "Link hinzufügen",
+      "cursor": "Link einfügen",
+      "text": "Text",
+      "textPlaceholder": "Als Link angezeigt",
+      "to": "Link zu",
+      "remove": "Link entfernen",
+      "cancel": "Abbrechen",
+      "save": "Speichern",
+      "add": "Link hinzufügen"
+    },
+    "quoteType": "Zitatart",
+    "quoteTypeOf": "Zitatart: {{kind}}",
+    "colors": {
+      "menu": "Hervorhebung und Textfarbe",
+      "highlight": "Hervorhebung",
+      "noHighlight": "Keine Hervorhebung",
+      "text": "Textfarbe",
+      "default": "Standard",
+      "red": "Rot",
+      "orange": "Orange",
+      "yellow": "Gelb",
+      "green": "Grün",
+      "blue": "Blau",
+      "purple": "Lila"
+    },
+    "comment": {
+      "label": "Auswahl kommentieren",
+      "button": "Kommentieren",
+      "none": "Markiere Text, um ihn zu kommentieren",
+      "tooLong_one": "Markiere höchstens {{count, number}} Zeichen, um es zu kommentieren",
+      "tooLong_other": "Markiere höchstens {{count, number}} Zeichen, um sie zu kommentieren"
+    },
+    "attachment": {
+      "insert": "Anhang einfügen",
+      "heading": "Anhänge dieser Seite",
+      "none": "Noch keine Anhänge",
+      "upload": "Datei hochladen…",
+      "uploadInput": "Hochladen und einfügen",
+      "image": "Bild, {{size}}",
+      "file": "Datei, {{size}}",
+      "typed": "{{type}}, {{size}}"
+    },
+    "table": {
+      "insert": "Tabelle einfügen",
+      "size": "Tabellengröße",
+      "sizeNote": "Jede Tabelle hat zusätzlich eine Kopfzeile",
+      "cell": "{{columns}} mal {{rows}}",
+      "chosen": "{{columns}} × {{rows}} und eine Kopfzeile"
+    }
+  },
+  "quoteKinds": {
+    "quote": "Zitat",
+    "note": "Hinweis",
+    "tip": "Tipp",
+    "important": "Wichtig",
+    "warning": "Warnung",
+    "caution": "Vorsicht"
+  },
+  "tableBar": {
+    "label": "Tabelle",
+    "row": "Zeile",
+    "rowActions": "Zeilenaktionen",
+    "column": "Spalte",
+    "columnActions": "Spaltenaktionen",
+    "align": "Ausrichten",
+    "alignColumn": "Spalte ausrichten",
+    "alignment": "Spaltenausrichtung",
+    "deleteTable": "Tabelle löschen",
+    "changes": {
+      "rowAbove": "Zeile darüber einfügen",
+      "rowBelow": "Zeile darunter einfügen",
+      "rowUp": "Zeile nach oben",
+      "rowDown": "Zeile nach unten",
+      "deleteRow": "Zeile löschen",
+      "columnLeft": "Spalte links einfügen",
+      "columnRight": "Spalte rechts einfügen",
+      "columnLeftward": "Spalte nach links",
+      "columnRightward": "Spalte nach rechts",
+      "deleteColumn": "Spalte löschen"
+    },
+    "alignments": {
+      "left": "Links",
+      "center": "Mitte",
+      "right": "Rechts",
+      "none": "Keine"
+    }
+  },
+  "views": {
+    "imageNotLoaded": "Bild nicht geladen",
+    "imageNotLoadedAlt": "Bild nicht geladen: {{alt}}",
+    "decrypting": "{{name}} wird entschlüsselt…",
+    "codeLanguage": "Programmiersprache",
+    "withoutPlugin": "so gezeigt, wie es geschrieben ist, ohne das Plugin {{plugin}}",
+    "quoteType": "Zitatart",
+    "done": "Erledigt",
+    "hiddenFootnote": "Für Lesende nicht sichtbar",
+    "math": "Formel, als TeX",
+    "mathBlock": "Formelblock, als TeX"
+  },
+  "links": {
+    "noPage": "Noch keine Seite hat diesen Titel",
+    "choose": "Wählen, welche Seite „{{target}}“ meint",
+    "change": "Ändern, welche Seite „{{target}}“ meint",
+    "chooseHint": "Mehr als eine Seite hat diesen Titel. Wählen, welche Seite „{{target}}“ meint (Alt+Enter).",
+    "changeHint": "Mehr als eine Seite hat diesen Titel. Ändern, welche Seite „{{target}}“ meint (Alt+Enter).",
+    "createPage": "Seite „{{title}}“ erstellen",
+    "newPage": "Neue Seite",
+    "topLevel": "Oberste Ebene",
+    "notCreated": "„{{title}}“ wurde nicht erstellt. {{error}}",
+    "chooser": {
+      "title": "Welche „<1/>“?",
+      "description": "Mehr als eine Seite hat diesen Titel. Links auf dieser Seite, die so geschrieben sind, führen zu der, die du wählst.",
+      "blocked": "Nicht alle, die diese Seite öffnen können, können jene öffnen."
+    }
+  },
+  "completion": {
+    "link": "Link zu",
+    "property": "Eigenschaft"
+  },
+  "references": {
+    "noProperty": "Keine Eigenschaft hat diesen Namen",
+    "noPage": "Keine Seite hat diesen Titel"
+  },
+  "phrases": {
+    "controlCharacter": "Steuerzeichen",
+    "selectionDeleted": "Auswahl gelöscht",
+    "completions": "Vorschläge"
+  },
+  "editor": {
+    "label": "Editor",
+    "modes": {
+      "source": "Quelltext",
+      "split": "Geteilt",
+      "visual": "Visuell"
+    },
+    "addProperties": "Eigenschaften hinzufügen",
+    "page": "Seite",
+    "pageLoading": "Seite (wird geladen)",
+    "source": "Quelltext der Seite",
+    "sourceLoading": "Quelltext der Seite (wird geladen)",
+    "unfaithful": "Der visuelle Editor konnte deine letzte Änderung nicht genau schreiben, deshalb ist diese Seite im Quelltextmodus. Prüfe den Text unten.",
+    "cantShowBy": "{{name}} hat etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
+    "cantShowOthers": "Andere haben etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
+    "heldBy": "Die visuelle Seite pausiert. {{name}} hat etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
+    "heldOthers": "Die visuelle Seite pausiert. Andere haben etwas hinzugefügt, das der visuelle Editor nicht zeigen kann.",
+    "held": "Die visuelle Seite pausiert.",
+    "someone": "Jemand"
+  },
+  "fidelity": {
+    "source": {
+      "comments": "Diese Seite bleibt im Quelltextmodus, weil der visuelle Editor ihre Kommentare verändern würde.",
+      "tags": "Diese Seite bleibt im Quelltextmodus, weil der visuelle Editor ihre Tags verändern würde.",
+      "referenceLinks": "Diese Seite bleibt im Quelltextmodus, weil der visuelle Editor ihre Referenzlinks verändern würde.",
+      "formatting": "Diese Seite bleibt im Quelltextmodus, weil der visuelle Editor ihre Formatierung verändern würde.",
+      "calloutMarker": "Diese Seite bleibt im Quelltextmodus, weil der visuelle Editor nur Callouts bearbeitet, deren Markierung allein in ihrer Zeile steht, und diese Seite {{line}} enthält.",
+      "calloutType": "Diese Seite bleibt im Quelltextmodus, weil der visuelle Editor nur die Callouts Note, Tip, Important, Warning und Caution bearbeitet, und diese Seite {{marker}} enthält.",
+      "slow": "Diese Seite bleibt im Quelltextmodus, weil sie zu lange zum Lesen braucht, um formatiert angezeigt zu werden.",
+      "slowPart": "Diese Seite bleibt im Quelltextmodus, weil ein Teil von ihr zu lange zum Lesen braucht, um formatiert bearbeitet zu werden.",
+      "nested": "Diese Seite bleibt im Quelltextmodus, weil sie zu tief verschachtelt ist, um formatiert angezeigt zu werden.",
+      "notLoaded": "Der visuelle Editor konnte nicht geladen werden. Versuche es erneut."
+    },
+    "held": {
+      "comments": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil der visuelle Editor seine Kommentare verändern würde.",
+      "tags": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil der visuelle Editor seine Tags verändern würde.",
+      "referenceLinks": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil der visuelle Editor seine Referenzlinks verändern würde.",
+      "formatting": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil der visuelle Editor seine Formatierung verändern würde.",
+      "calloutMarker": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil der visuelle Editor nur Callouts bearbeitet, deren Markierung allein in ihrer Zeile steht, und diese Seite {{line}} enthält.",
+      "calloutType": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil der visuelle Editor nur die Callouts Note, Tip, Important, Warning und Caution bearbeitet, und diese Seite {{marker}} enthält.",
+      "slow": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil er zu lange zum Lesen braucht, um formatiert angezeigt zu werden.",
+      "slowPart": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil ein Teil davon zu lange zum Lesen braucht, um formatiert bearbeitet zu werden.",
+      "nested": "Die visuelle Seite pausiert. Sie kann den Quelltext nicht so zeigen, wie er geschrieben ist, weil er zu tief verschachtelt ist, um formatiert angezeigt zu werden.",
+      "notLoaded": "Die visuelle Seite pausiert. Der visuelle Editor konnte nicht geladen werden. Versuche es erneut."
+    }
+  },
+  "find": {
+    "label": "Auf der Seite suchen",
+    "previous": "Vorheriger Treffer",
+    "previousHint": "Vorheriger Treffer (Umschalt+Enter)",
+    "next": "Nächster Treffer",
+    "nextHint": "Nächster Treffer (Enter)",
+    "matchCase": "Groß-/Kleinschreibung beachten",
+    "close": "Suche schließen",
+    "closeHint": "Schließen (Esc)",
+    "replaceWith": "Ersetzen durch",
+    "replace": "Ersetzen",
+    "replaceAll": "Alle ersetzen",
+    "replaced_one": "{{count}} ersetzt",
+    "replaced_other": "{{count}} ersetzt",
+    "none": "Keine Treffer",
+    "matches_one": "{{count, number}} Treffer",
+    "matches_other": "{{count, number}} Treffer",
+    "at": "{{current, number}} von {{total, number}}"
+  },
+  "draft": {
+    "status": {
+      "saved": "Alle Änderungen gespeichert",
+      "pending": "Ungespeicherte Änderungen",
+      "saving": "Wird gespeichert…",
+      "conflict": "Nicht gespeichert: Jemand anderes hat diesen Entwurf geändert",
+      "too-large": "Nicht gespeichert: zu groß",
+      "error": "Nicht gespeichert",
+      "onDevice": "Auf diesem Gerät gespeichert"
+    },
+    "saveFailed": "Deine letzten Änderungen konnten nicht gespeichert werden.",
+    "saveFailedWhy": "Deine letzten Änderungen konnten nicht gespeichert werden. {{why}}",
+    "tooLarge": "{{why}} Deine Änderungen sind nicht gespeichert. Kürze die Seite, dann werden sie gespeichert.",
+    "conflictDevice": "Du hast diese Seite in einem anderen Fenster gespeichert, während du sie hier bearbeitet hast. Deine Änderungen hier sind noch nicht gespeichert.",
+    "conflictMine": "Jemand anderes hat diesen Entwurf gespeichert, während du ihn bearbeitet hast. Deine Änderungen sind noch nicht gespeichert.",
+    "conflictNewer": "Jemand anderes hat eine neuere Version dieses Entwurfs gespeichert.",
+    "merging": "Wird zusammengeführt…",
+    "merge": "Zusammenführen…",
+    "saveMine": "Meine darüber speichern",
+    "discardMine": "Meine verwerfen und ihre ansehen",
+    "tryAgain": "Erneut versuchen",
+    "title": "Titel",
+    "untitled": "Ohne Titel",
+    "attachments": "Anhänge",
+    "encrypting": "Wird verschlüsselt…",
+    "attach": "Dateien anhängen",
+    "noAttachments": "Keine. Dateien werden verschlüsselt, bevor sie dieses Gerät verlassen.",
+    "remove": "{{name}} entfernen",
+    "conflictError": "Jemand anderes hat diesen Entwurf geändert. Wähle zuerst, welchen du behältst.",
+    "uploading": "Dateien werden noch hochgeladen. Veröffentliche, sobald sie da sind.",
+    "notSaved": "Der Entwurf konnte nicht gespeichert werden",
+    "tooLargeFirst": "{{why}} Kürze die Seite zuerst.",
+    "pageTooLarge": {
+      "markdown": "Das Markdown dieser Seite ist {{size}} groß, mehr als die {{limit}}, die eine Seite fassen kann.",
+      "payload": "Diese Seite ist mit ihren Links und ihrer Anhangsliste {{size}} groß, mehr als die {{limit}}, die eine Seite fassen kann."
+    },
+    "fileNotAdded": "Die Datei konnte gerade nicht hinzugefügt werden. Versuche es erneut.",
+    "fileLinkLost": "Die Datei wurde hinzugefügt, aber die Live-Bearbeitung endete, bevor ihr Link eingefügt wurde.",
+    "imageNotAdded": "Das Bild konnte gerade nicht hinzugefügt werden. Versuche es erneut.",
+    "lockUploading": "Eine Datei wird noch auf diese Seite hochgeladen. Trotzdem sperren und sie weglassen?",
+    "lockUnsaved": "Deine letzten Änderungen an dieser Seite sind nicht gespeichert. Trotzdem sperren und sie verlieren?",
+    "leaveUnsaved": "Deine letzten Änderungen an dieser Seite sind nicht gespeichert. Trotzdem verlassen und sie verlieren?",
+    "ownEditUnsaved": "Deine eigene Bearbeitung dieser Seite ist noch nicht gespeichert. Speichere sie oder kläre sie zuerst im Editor."
+  },
+  "live": {
+    "someone": "Jemand",
+    "editing_one": "{{names}} bearbeitet",
+    "editing_other": "{{names}} bearbeiten",
+    "editingToo_one": "{{names}} bearbeitet auch",
+    "editingToo_other": "{{names}} bearbeiten auch",
+    "left": "{{why}} Deine Änderungen werden wie zuvor gespeichert.",
+    "updateApp": "Aktualisiere die App, um mit anderen zu bearbeiten. Deine Änderungen werden wie zuvor gespeichert.",
+    "failing": {
+      "mine": {
+        "me": "Deine Speichervorgänge schlagen fehl; diese App speichert.",
+        "other": "Deine Speichervorgänge schlagen fehl; die App von {{saver}} speichert.",
+        "none": "Deine Speichervorgänge schlagen fehl; noch kann niemand sonst speichern."
+      },
+      "theirs": {
+        "me": "Die Speichervorgänge von {{name}} schlagen fehl; diese App speichert.",
+        "other": "Die Speichervorgänge von {{name}} schlagen fehl; die App von {{saver}} speichert.",
+        "none": "Die Speichervorgänge von {{name}} schlagen fehl; noch kann niemand sonst speichern."
+      }
+    },
+    "ended": {
+      "access": "Wer diese Seite bearbeiten darf, hat sich geändert, deshalb beginnt die Live-Bearbeitung neu.",
+      "ended": "Die Live-Sitzung ist beendet.",
+      "stopped": "Live-Bearbeitung beendet: {{why}}.",
+      "left": "Du hast die Live-Bearbeitung verlassen."
+    },
+    "caughtUp": {
+      "saved": "Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte.",
+      "overlapped_one": "Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte. Ein Teil davon überschnitt sich mit späteren Änderungen, die behalten wurden.",
+      "overlapped_other": "Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte. {{count}} Teile davon überschnitten sich mit späteren Änderungen, die behalten wurden.",
+      "cant": "Eine beendete Live-Sitzung hat Änderungen ungespeichert gelassen, und sie konnten nicht übernommen werden: {{why}}.",
+      "lost": "Eine beendete Live-Sitzung hat Änderungen ungespeichert gelassen, und sie lassen sich nicht wiederherstellen."
+    },
+    "offlinePublish": "Deine Veröffentlichung von offline wurde nicht gesendet, weil andere diese Seite bearbeiten. Veröffentliche erneut, wenn sie fertig ist.",
+    "who": {
+      "you": "Du",
+      "yourAgent": "Dein Agent",
+      "agentOf": "Der Agent von {{name}}",
+      "agent": "Ein Agent",
+      "someone": "Jemand"
+    },
+    "notes": {
+      "label": "Änderungen, die auf Prüfung warten",
+      "review": "Prüfen",
+      "dismiss": "Verwerfen",
+      "carriedYou_one": "Eine von außerhalb der Live-Seite gespeicherte Änderung wartet auf Prüfung, von dir behalten.",
+      "carriedYou_other": "{{count}} von außerhalb der Live-Seite gespeicherte Änderungen warten auf Prüfung, von dir behalten.",
+      "carried_one": "Eine von außerhalb der Live-Seite gespeicherte Änderung wartet auf Prüfung, behalten von: {{who}}.",
+      "carried_other": "{{count}} von außerhalb der Live-Seite gespeicherte Änderungen warten auf Prüfung, behalten von: {{who}}.",
+      "outside_one": "{{who}} hat diese Seite von außerhalb geändert, während du sie bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
+      "outside_other": "{{who}} hat diese Seite von außerhalb geändert, während du sie bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
+      "outsideYou_one": "Du hast diese Seite von außerhalb geändert, während du sie hier bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
+      "outsideYou_other": "Du hast diese Seite von außerhalb geändert, während du sie hier bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
+      "cantReview": "Diese Änderung kann hier nicht geprüft werden.",
+      "noOverlap": "Davon überschneidet sich nichts mehr mit der Seite.",
+      "cantOpen": "Diese Änderung konnte gerade nicht geöffnet werden.",
+      "changedMeanwhile": "Diese Teile haben sich inzwischen geändert. Prüfe sie erneut."
+    }
+  },
+  "merge": {
+    "heading": {
+      "you": {
+        "person": "Deine Änderungen mit denen von {{name}} zusammenführen",
+        "self": "Deine Änderungen mit deiner anderen Version zusammenführen",
+        "live": "Deine Änderungen mit der Live-Seite zusammenführen",
+        "window": "Deine Änderungen mit deinem anderen Fenster zusammenführen",
+        "unknown": "Deine Änderungen mit der anderen Version zusammenführen"
+      },
+      "assistant": {
+        "person": "Änderungen von {{assistant}} mit denen von {{name}} zusammenführen",
+        "self": "Änderungen von {{assistant}} mit deiner anderen Version zusammenführen",
+        "live": "Änderungen von {{assistant}} mit der Live-Seite zusammenführen",
+        "window": "Änderungen von {{assistant}} mit deinem anderen Fenster zusammenführen",
+        "unknown": "Änderungen von {{assistant}} mit der anderen Version zusammenführen"
+      }
+    },
+    "reviewHeading": {
+      "person": "Änderungen von {{name}} prüfen",
+      "self": "Änderungen deiner anderen Version prüfen",
+      "live": "Änderungen der Live-Seite prüfen",
+      "window": "Änderungen deines anderen Fensters prüfen",
+      "unknown": "Änderungen der anderen Version prüfen",
+      "yourAgent": "Änderungen deines Agenten prüfen",
+      "agentOf": "Änderungen des Agenten von {{name}} prüfen",
+      "agent": "Änderungen eines Agenten prüfen",
+      "someone": "Änderungen von jemandem prüfen"
+    },
+    "steps": "Schritte",
+    "choose": "Auswählen",
+    "review": "Prüfen",
+    "summary": {
+      "both": {
+        "you": {
+          "person": "{{yours}} deiner Änderungen und {{theirs}} von {{name}} kombiniert.",
+          "self": "{{yours}} deiner Änderungen und {{theirs}} deiner anderen Version kombiniert.",
+          "live": "{{yours}} deiner Änderungen und {{theirs}} der Live-Seite kombiniert.",
+          "window": "{{yours}} deiner Änderungen und {{theirs}} deines anderen Fensters kombiniert.",
+          "unknown": "{{yours}} deiner Änderungen und {{theirs}} der anderen Version kombiniert."
+        },
+        "assistant": {
+          "person": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} von {{name}} kombiniert.",
+          "self": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} deiner anderen Version kombiniert.",
+          "live": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} der Live-Seite kombiniert.",
+          "window": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} deines anderen Fensters kombiniert.",
+          "unknown": "{{yours}} der Änderungen von {{assistant}} und {{theirs}} der anderen Version kombiniert."
+        }
+      },
+      "yours": {
+        "you": "{{yours}} deiner Änderungen kombiniert.",
+        "assistant": "{{yours}} der Änderungen von {{assistant}} kombiniert."
+      },
+      "theirs": {
+        "person": "{{theirs}} der Änderungen von {{name}} kombiniert.",
+        "self": "{{theirs}} der Änderungen deiner anderen Version kombiniert.",
+        "live": "{{theirs}} der Änderungen der Live-Seite kombiniert.",
+        "window": "{{theirs}} der Änderungen deines anderen Fensters kombiniert.",
+        "unknown": "{{theirs}} der Änderungen der anderen Version kombiniert."
+      },
+      "places": {
+        "you_one": "Ihr habt beide {{count, number}} Stelle geändert.",
+        "you_other": "Ihr habt beide {{count, number}} Stellen geändert.",
+        "assistant_one": "Beide haben {{count, number}} Stelle geändert.",
+        "assistant_other": "Beide haben {{count, number}} Stellen geändert."
+      }
+    },
+    "unfit": "Einige Änderungen passten nicht dorthin, wo sie hingehörten. Wähle, was jeweils stehen soll.",
+    "reviewIntro": "Diese Änderungen überschnitten sich mit deinen, und die Live-Seite hat deine behalten. Wähle, was jeder Teil sagen soll.",
+    "number": "{{number}} von {{total}}",
+    "chosen": "{{chosen}} von {{total}} ausgewählt",
+    "cancel": "Abbrechen",
+    "apply": "Übernehmen",
+    "reviewDraft": "Zusammengeführten Entwurf prüfen",
+    "save": "Zusammengeführten Entwurf speichern",
+    "back": "Zurück",
+    "overlapUnfit": "Das passte nicht dorthin, wo es hingehörte.",
+    "livePage": "Die Live-Seite",
+    "keepLive": "Die der Live-Seite behalten",
+    "useBoth": "Beide verwenden",
+    "edit": "Bearbeiten…",
+    "edited": "Bearbeitet",
+    "editPlace": "{{place}} bearbeiten",
+    "none": "Keine",
+    "nothingHere": "Hier steht nichts",
+    "banner": "Banner",
+    "icon": "Symbol",
+    "changes": "Änderungen",
+    "unchanged_one": "⋯ {{count}} unveränderte Zeile",
+    "unchanged_other": "⋯ {{count}} unveränderte Zeilen",
+    "side": {
+      "you": "Deine",
+      "assistant": "Von {{assistant}}",
+      "person": "Von {{name}}",
+      "self": "Andere Version",
+      "live": "Die Live-Seite",
+      "window": "Anderes Fenster",
+      "unknown": "Andere Version",
+      "yourAgent": "Von deinem Agenten",
+      "agentOf": "Vom Agenten von {{name}}",
+      "agent": "Von einem Agenten",
+      "someone": "Von jemandem"
+    },
+    "use": {
+      "you": "Deine verwenden",
+      "assistant": "Die von {{assistant}} verwenden",
+      "person": "Die von {{name}} verwenden",
+      "self": "Andere Version verwenden",
+      "live": "Die der Live-Seite verwenden",
+      "window": "Anderes Fenster verwenden",
+      "unknown": "Andere Version verwenden",
+      "yourAgent": "Die deines Agenten verwenden",
+      "agentOf": "Die des Agenten von {{name}} verwenden",
+      "agent": "Die eines Agenten verwenden",
+      "someone": "Die von jemandem verwenden"
+    },
+    "saving": {
+      "changes": {
+        "person": "Speichern nimmt diese Änderungen am Entwurf von {{name}} vor.",
+        "self": "Speichern nimmt diese Änderungen an deiner anderen Version vor.",
+        "live": "Speichern nimmt diese Änderungen an der Live-Seite vor.",
+        "window": "Speichern nimmt diese Änderungen am Entwurf deines anderen Fensters vor.",
+        "unknown": "Speichern nimmt diese Änderungen an der anderen Version vor."
+      },
+      "nothing": {
+        "person": "Speichern ändert nichts am Entwurf von {{name}}.",
+        "self": "Speichern ändert nichts an deiner anderen Version.",
+        "live": "Speichern ändert nichts an der Live-Seite.",
+        "window": "Speichern ändert nichts am Entwurf deines anderen Fensters.",
+        "unknown": "Speichern ändert nichts an der anderen Version."
+      }
+    },
+    "place": {
+      "title": "Titel",
+      "properties": "Eigenschaften",
+      "banner": "Banner",
+      "icon": "Symbol",
+      "data": "Daten",
+      "dataOf": "Daten {{namespace}}"
+    },
+    "field": {
+      "title": "Titel: {{title}}",
+      "banner": "Banner: deines",
+      "icon": "Symbol: deines",
+      "added": "Anhänge: {{added}} hinzugefügt",
+      "removed": "Anhänge: {{removed}} entfernt",
+      "addedRemoved": "Anhänge: {{added}} hinzugefügt, {{removed}} entfernt",
+      "data": "Daten {{namespace}}: deine"
+    },
+    "nothing": "Gerade gibt es nichts zum Zusammenführen.",
+    "newer": "Die andere Version wurde von einer neueren Version von WikiStow geschrieben. Aktualisiere, um sie zusammenzuführen."
+  }
+}

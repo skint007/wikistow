@@ -74,8 +74,8 @@ export type LiveSource = {
    * not yet in it goes in first (the visual editor's).
    */
   onBeforeRemote?(listener: (senderId: string | null) => void): () => void;
-  /** The name a person is shown by, as their caret is. */
-  nameOf?(id: string): string;
+  /** The name a person is shown by, as their caret is; null for a person not named yet. */
+  nameOf?(id: string): string | null;
   /** Whether the session still takes the person's changes: not once it has been left. */
   active?(): boolean;
 };

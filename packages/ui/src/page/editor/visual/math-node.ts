@@ -7,6 +7,7 @@ import { $inputRule, $node, $prose, $view } from '@milkdown/kit/utils';
 import type { ElementContent } from 'hast';
 import { find, html } from 'property-information';
 import { composingKey } from '@/lib/composing';
+import { onLanguage, said } from '../said';
 
 // Math in the visual editor: each block (`$$`) or inline math (`$…$`) an
 // atom holding its TeX, written back as math (`mathToMarkdownExtension`).
@@ -107,6 +108,9 @@ class MathView implements NodeView {
   readonly #getPos: () => number | undefined;
   #field: HTMLTextAreaElement | null = null;
   #gone = false;
+  // The field's label, in the language shown as it changes.
+  readonly #unlabel = onLanguage(() => this.#field?.setAttribute('aria-label', this.#label()));
+  readonly #label = () => said(this.#display ? 'views.mathBlock' : 'views.math');
 
   constructor(node: Node, view: EditorView, getPos: () => number | undefined) {
     this.#display = node.type.name === 'math_block';
@@ -146,7 +150,7 @@ class MathView implements NodeView {
     const field = document.createElement('textarea');
     field.value = String(this.#node.attrs.value);
     field.spellcheck = false;
-    field.setAttribute('aria-label', this.#display ? 'Math block, as TeX' : 'Math, as TeX');
+    field.setAttribute('aria-label', this.#label());
     field.className = this.#display
       ? 'math-source block w-full resize-y rounded-control border border-border bg-background px-3 py-2 font-mono text-sm'
       : 'math-source resize-none overflow-hidden rounded-row border border-border bg-background px-1 align-middle font-mono text-[0.9em]';
@@ -222,6 +226,7 @@ class MathView implements NodeView {
 
   destroy() {
     this.#gone = true;
+    this.#unlabel();
     views.delete(this.dom);
   }
 }

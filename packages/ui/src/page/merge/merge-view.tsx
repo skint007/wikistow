@@ -21,16 +21,18 @@ import {
   fieldLine,
   foldSame,
   keptChoices,
+  mergeKind,
   offerOf,
   overlapPlace,
   summaryOf,
-  theirsWords,
-  yoursWords,
+  theirsValues,
+  yoursValues,
   type Choice,
   type Choices,
   type Theirs,
   type Yours,
 } from './merge-model';
+import { useT } from '../../i18n';
 
 type Merge = pageMerge.Merge;
 type Overlap = pageMerge.Overlap;
@@ -82,8 +84,8 @@ export function MergeView({
   onCancel: () => void;
   review?: ReviewMode;
 }) {
-  const words = theirsWords(theirs);
-  const mine = yoursWords(yours);
+  const { t } = useT('editor');
+  const named = { ...theirsValues(theirs), ...yoursValues(yours) };
   // With nothing to choose, straight to the review.
   const [state, setState] = useState(() => {
     const resolved = merged.overlaps.length === 0 ? pageMerge.resolve(merged, {}) : null;
@@ -130,10 +132,13 @@ export function MergeView({
           className="text-xl font-extrabold outline-none"
         >
           {reviewMode
-            ? `Review ${words.whose} changes`
-            : `Merge ${mine.changes} with ${words.with}`}
+            ? t(`merge.reviewHeading.${theirs.kind}`, named)
+            : t(`merge.heading.${yours.kind}.${mergeKind(theirs)}`, named)}
         </h2>
-        <ol aria-label="Steps" className={cn('flex gap-2 text-sm', reviewMode && 'hidden')}>
+        <ol
+          aria-label={t('merge.steps')}
+          className={cn('flex gap-2 text-sm', reviewMode && 'hidden')}
+        >
           {(['choose', 'review'] as const).map((name, index) => (
             <li
               key={name}
@@ -143,7 +148,7 @@ export function MergeView({
                 step === name ? 'bg-primary-soft font-bold text-primary-ink' : 'bg-muted',
               )}
             >
-              {index + 1} · {name === 'choose' ? 'Choose' : 'Review'}
+              {index + 1} · {t(`merge.${name}`)}
             </li>
           ))}
         </ol>
@@ -151,8 +156,8 @@ export function MergeView({
       {review ? (
         <ReviewStep
           review={review.review}
-          summary={merge.overlaps.length === 0 ? summaryOf(merge, theirs, yours) : null}
-          draft={words.draft}
+          summary={merge.overlaps.length === 0 ? summaryOf(t, merge, theirs, yours) : null}
+          theirs={theirs}
           onBack={merge.overlaps.length > 0 ? () => setState({ ...state, review: null }) : null}
           onCancel={onCancel}
           onSave={() => onSave(review.payload)}
@@ -161,17 +166,17 @@ export function MergeView({
         <>
           <p className="text-sm text-muted-foreground">
             {state.unfit
-              ? 'Some changes didn’t fit where they went. Choose what each should say.'
+              ? t('merge.unfit')
               : reviewMode
-                ? `These changes overlapped yours, and the live page kept yours. Choose what each part should say.`
-                : summaryOf(merge, theirs, yours)}
+                ? t('merge.reviewIntro')
+                : summaryOf(t, merge, theirs, yours)}
           </p>
           <ol className="grid gap-3">
             {merge.overlaps.map((overlap, index) => (
               <OverlapCard
                 key={overlap.id}
                 overlap={overlap}
-                number={`${index + 1} of ${merge.overlaps.length}`}
+                number={t('merge.number', { number: index + 1, total: merge.overlaps.length })}
                 theirs={theirs}
                 yours={yours}
                 pictures={pictures}
@@ -183,14 +188,14 @@ export function MergeView({
           </ol>
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             <p className="text-sm text-muted-foreground">
-              {chosen} of {merge.overlaps.length} chosen
+              {t('merge.chosen', { chosen, total: merge.overlaps.length })}
             </p>
             <div className="ml-auto flex gap-2">
               <Button variant="outline" onClick={onCancel}>
-                Cancel
+                {t('merge.cancel')}
               </Button>
               <Button disabled={chosen < merge.overlaps.length} onClick={toReview}>
-                {reviewMode ? 'Apply' : 'Review merged draft'}
+                {reviewMode ? t('merge.apply') : t('merge.reviewDraft')}
               </Button>
             </div>
           </div>
@@ -221,11 +226,11 @@ function OverlapCard({
   choice: Choice | undefined;
   onChoose: (choice: Choice) => void;
 }) {
-  const words = theirsWords(theirs);
-  const mine = yoursWords(yours);
+  const { t } = useT('editor');
+  const named = { ...theirsValues(theirs), ...yoursValues(yours) };
   // What was typed in Edit…, kept while another choice is tried.
   const [edited, setEdited] = useState<string | null>(null);
-  const place = overlapPlace(overlap);
+  const place = overlapPlace(t, overlap);
   const label = [place, number].filter(Boolean).join(' · ');
   const unfit = overlap.part === 'body' && !overlap.fits;
   const offered = (offer: pageMerge.Offer) => overlap.offers.includes(offer);
@@ -244,21 +249,21 @@ function OverlapCard({
   return (
     <li aria-label={label} className="grid gap-2 rounded-control border p-3">
       <p className="text-sm text-muted-foreground">{label}</p>
-      {unfit && <p className="text-sm">This didn’t fit where it went.</p>}
+      {unfit && <p className="text-sm">{t('merge.overlapUnfit')}</p>}
       {overlap.part === 'body' && overlap.before !== null && (
         <p className={cn(MONO, 'text-muted-foreground')}>{overlap.before}</p>
       )}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Side title={live ? 'The live page' : mine.side}>
+        <Side title={live ? t('merge.livePage') : t(`merge.side.${yours.kind}`, named)}>
           <Value overlap={overlap} side="yours" pictures={pictures} />
         </Side>
-        <Side title={words.side}>
+        <Side title={t(`merge.side.${theirs.kind}`, named)}>
           <Value overlap={overlap} side="theirs" pictures={pictures} />
         </Side>
       </div>
       {editing && (
         <textarea
-          aria-label={`Edit ${label}`}
+          aria-label={t('merge.editPlace', { place: label })}
           value={typeof choice === 'object' ? choice.edit : ''}
           spellCheck={false}
           onChange={(event) => {
@@ -272,10 +277,16 @@ function OverlapCard({
         />
       )}
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-        {button('yours', live ? 'Keep the live page’s' : mine.use, () => 'yours')}
-        {button('theirs', words.use, () => 'theirs')}
-        {button('both', 'Use both', () => 'both')}
-        {button('edit', editing ? 'Edited' : 'Edit…', () => ({ edit: edited ?? draft }))}
+        {button(
+          'yours',
+          live ? t('merge.keepLive') : t(`merge.use.${yours.kind}`, named),
+          () => 'yours',
+        )}
+        {button('theirs', t(`merge.use.${theirs.kind}`, named), () => 'theirs')}
+        {button('both', t('merge.useBoth'), () => 'both')}
+        {button('edit', editing ? t('merge.edited') : t('merge.edit'), () => ({
+          edit: edited ?? draft,
+        }))}
       </div>
     </li>
   );
@@ -323,6 +334,7 @@ function Value({
   side: 'yours' | 'theirs';
   pictures: MergePictures;
 }) {
+  const { t } = useT('editor');
   switch (overlap.part) {
     case 'banner':
     case 'icon':
@@ -330,14 +342,14 @@ function Value({
     case 'data':
       return (
         <p className={MONO}>
-          {overlap[side] === null ? 'None' : JSON.stringify(overlap[side], null, 1)}
+          {overlap[side] === null ? t('merge.none') : JSON.stringify(overlap[side], null, 1)}
         </p>
       );
     default:
       return (
         <p className={MONO}>
           {overlap[side] === '' ? (
-            <span className="font-sans text-muted-foreground">Nothing here</span>
+            <span className="font-sans text-muted-foreground">{t('merge.nothingHere')}</span>
           ) : (
             <Marked marks={pageMerge.wordMarks(overlap.base, overlap[side])} />
           )}
@@ -375,6 +387,7 @@ function CoverValue({
   value: Json | null;
   pictures: MergePictures;
 }) {
+  const { t } = useT('editor');
   const banner = part === 'banner' ? Banner.safeParse(value) : null;
   const icon = part === 'icon' && isObject(value) ? value : null;
   const image = banner?.success
@@ -390,16 +403,21 @@ function CoverValue({
     return (
       <div
         role="img"
-        aria-label="Banner"
+        aria-label={t('merge.banner')}
         className="bg-cover-band h-12 w-full max-w-48 rounded-row"
         style={coverStyle(banner.data, url)}
       />
     );
   const emoji = icon && PageEmoji.safeParse(icon.emoji).data;
   const symbol = icon && CoverSymbol.safeParse(icon.symbol).data?.name;
-  if (!emoji && !symbol && !image) return <p className="text-sm text-muted-foreground">None</p>;
+  if (!emoji && !symbol && !image)
+    return <p className="text-sm text-muted-foreground">{t('merge.none')}</p>;
   return (
-    <span role="img" aria-label="Icon" className="grid size-10 place-items-center text-2xl">
+    <span
+      role="img"
+      aria-label={t('merge.icon')}
+      className="grid size-10 place-items-center text-2xl"
+    >
       <Picture image={url ?? null} symbol={symbol ?? null} emoji={emoji ?? null} />
     </span>
   );
@@ -416,31 +434,33 @@ const isObject = (value: Json | null): value is Record<string, Json> =>
 function ReviewStep({
   review,
   summary,
-  draft,
+  theirs,
   onBack,
   onCancel,
   onSave,
 }: {
   review: Review;
   summary: string | null;
-  draft: string;
+  theirs: Theirs;
   onBack: (() => void) | null;
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const { t } = useT('editor');
   const { lines, fields } = review;
   const changes = lines.some((line) => line.kind !== 'same') || fields.length > 0;
   return (
     <>
       <p className="text-sm text-muted-foreground">
         {summary && `${summary} `}
-        {changes
-          ? `Saving makes these changes to ${draft}.`
-          : `Saving changes nothing in ${draft}.`}
+        {t(
+          `merge.saving.${changes ? 'changes' : 'nothing'}.${mergeKind(theirs)}`,
+          theirsValues(theirs),
+        )}
       </p>
       {changes && (
         <ol
-          aria-label="Changes"
+          aria-label={t('merge.changes')}
           className="grid grid-cols-1 overflow-hidden rounded-control border bg-card text-[13px]"
         >
           {lines.map((line, index) => (
@@ -457,7 +477,7 @@ function ReviewStep({
         <ul className="grid gap-1 text-sm">
           {fields.map((field) => (
             <li key={field.part === 'data' ? `data:${field.namespace}` : field.part}>
-              {fieldLine(field)}
+              {fieldLine(t, field)}
             </li>
           ))}
         </ul>
@@ -465,13 +485,13 @@ function ReviewStep({
       <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
         {onBack && (
           <Button variant="outline" onClick={onBack}>
-            Back
+            {t('merge.back')}
           </Button>
         )}
         <Button variant="outline" onClick={onCancel}>
-          Cancel
+          {t('merge.cancel')}
         </Button>
-        <Button onClick={onSave}>Save merged draft</Button>
+        <Button onClick={onSave}>{t('merge.save')}</Button>
       </div>
     </>
   );
@@ -486,6 +506,7 @@ function ReviewRow({
   first: boolean;
   last: boolean;
 }) {
+  const { t } = useT('editor');
   const [open, setOpen] = useState(false);
   const row = (sign: string, children: ReactNode, className?: string) => (
     <li className={cn('flex gap-3 px-3 py-0.5', className)}>
@@ -527,7 +548,7 @@ function ReviewRow({
                   onClick={() => setOpen(true)}
                   className="w-full px-3 py-0.5 text-left text-xs text-muted-foreground hover:tint"
                 >
-                  ⋯ {folded.length} unchanged {folded.length === 1 ? 'line' : 'lines'}
+                  {t('merge.unchanged', { count: folded.length })}
                 </button>
               </li>
             ))}

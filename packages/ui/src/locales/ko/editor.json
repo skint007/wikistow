@@ -1,0 +1,461 @@
+{
+  "toolbar": {
+    "label": "서식",
+    "textStyle": "텍스트 스타일",
+    "textStyleOf": "텍스트 스타일: {{style}}",
+    "styles": {
+      "text": "본문",
+      "heading": "제목 {{level}}",
+      "code": "코드"
+    },
+    "lineBreak": "줄바꿈",
+    "formats": {
+      "bold": "굵게",
+      "italic": "기울임꼴",
+      "code": "인라인 코드",
+      "strike": "취소선",
+      "highlight": "강조 표시",
+      "quote": "인용",
+      "codeBlock": "코드 블록",
+      "bulletList": "글머리 기호 목록",
+      "orderedList": "번호 매기기 목록",
+      "taskList": "체크리스트"
+    },
+    "link": {
+      "button": "링크",
+      "link": "링크 편집",
+      "selection": "링크 추가",
+      "cursor": "링크 삽입",
+      "text": "텍스트",
+      "textPlaceholder": "링크로 표시할 텍스트",
+      "to": "링크 대상",
+      "remove": "링크 제거",
+      "cancel": "취소",
+      "save": "저장",
+      "add": "링크 추가"
+    },
+    "quoteType": "인용 유형",
+    "quoteTypeOf": "인용 유형: {{kind}}",
+    "colors": {
+      "menu": "강조 표시 및 글자 색",
+      "highlight": "강조 표시",
+      "noHighlight": "강조 표시 없음",
+      "text": "글자 색",
+      "default": "기본값",
+      "red": "빨간색",
+      "orange": "주황색",
+      "yellow": "노란색",
+      "green": "초록색",
+      "blue": "파란색",
+      "purple": "보라색"
+    },
+    "comment": {
+      "label": "선택한 부분에 댓글 달기",
+      "button": "댓글",
+      "none": "텍스트를 선택하면 댓글을 달 수 있습니다",
+      "tooLong_other": "댓글을 달려면 {{count, number}}자 이하로 선택하세요"
+    },
+    "attachment": {
+      "insert": "첨부 파일 삽입",
+      "heading": "이 페이지의 첨부 파일",
+      "none": "아직 첨부 파일이 없습니다",
+      "upload": "파일 업로드…",
+      "uploadInput": "업로드하고 삽입",
+      "image": "이미지, {{size}}",
+      "file": "파일, {{size}}",
+      "typed": "{{type}}, {{size}}"
+    },
+    "table": {
+      "insert": "표 삽입",
+      "size": "표 크기",
+      "sizeNote": "모든 표에는 머리글 행도 하나 있습니다",
+      "cell": "{{columns}} × {{rows}}",
+      "chosen": "{{columns}} × {{rows}}, 머리글 행 포함"
+    }
+  },
+  "quoteKinds": {
+    "quote": "인용",
+    "note": "참고",
+    "tip": "팁",
+    "important": "중요",
+    "warning": "경고",
+    "caution": "주의"
+  },
+  "tableBar": {
+    "label": "표",
+    "row": "행",
+    "rowActions": "행 작업",
+    "column": "열",
+    "columnActions": "열 작업",
+    "align": "정렬",
+    "alignColumn": "열 정렬",
+    "alignment": "열 정렬",
+    "deleteTable": "표 삭제",
+    "changes": {
+      "rowAbove": "위에 행 삽입",
+      "rowBelow": "아래에 행 삽입",
+      "rowUp": "행을 위로 이동",
+      "rowDown": "행을 아래로 이동",
+      "deleteRow": "행 삭제",
+      "columnLeft": "왼쪽에 열 삽입",
+      "columnRight": "오른쪽에 열 삽입",
+      "columnLeftward": "열을 왼쪽으로 이동",
+      "columnRightward": "열을 오른쪽으로 이동",
+      "deleteColumn": "열 삭제"
+    },
+    "alignments": {
+      "left": "왼쪽",
+      "center": "가운데",
+      "right": "오른쪽",
+      "none": "없음"
+    }
+  },
+  "views": {
+    "imageNotLoaded": "이미지를 불러오지 못했습니다",
+    "imageNotLoadedAlt": "이미지를 불러오지 못했습니다: {{alt}}",
+    "decrypting": "{{name}} 복호화 중…",
+    "codeLanguage": "코드 언어",
+    "withoutPlugin": "{{plugin}} 플러그인 없이 작성된 그대로 표시됨",
+    "quoteType": "인용 유형",
+    "done": "완료",
+    "hiddenFootnote": "독자에게 표시되지 않음",
+    "math": "수식, TeX",
+    "mathBlock": "수식 블록, TeX"
+  },
+  "links": {
+    "noPage": "아직 이 제목의 페이지가 없습니다",
+    "choose": "“{{target}}”이(가) 가리키는 페이지 선택",
+    "change": "“{{target}}”이(가) 가리키는 페이지 변경",
+    "chooseHint": "이 제목의 페이지가 여러 개 있습니다. “{{target}}”이(가) 가리키는 페이지 선택 (Alt+Enter).",
+    "changeHint": "이 제목의 페이지가 여러 개 있습니다. “{{target}}”이(가) 가리키는 페이지 변경 (Alt+Enter).",
+    "createPage": "“{{title}}” 페이지 만들기",
+    "newPage": "새 페이지",
+    "topLevel": "최상위",
+    "notCreated": "“{{title}}”을(를) 만들지 못했습니다. {{error}}",
+    "chooser": {
+      "title": "어느 “<1/>”인가요?",
+      "description": "이 제목의 페이지가 여러 개 있습니다. 이 페이지에서 이렇게 쓴 링크는 선택한 페이지로 이동합니다.",
+      "blocked": "이 페이지를 열 수 있는 모든 사람이 그 페이지를 열 수 있는 것은 아닙니다."
+    }
+  },
+  "completion": {
+    "link": "링크 대상",
+    "property": "속성"
+  },
+  "references": {
+    "noProperty": "이 이름의 속성이 없습니다",
+    "noPage": "이 제목의 페이지가 없습니다"
+  },
+  "phrases": {
+    "controlCharacter": "제어 문자",
+    "selectionDeleted": "선택한 내용이 삭제됨",
+    "completions": "제안"
+  },
+  "editor": {
+    "label": "편집기",
+    "modes": {
+      "source": "소스",
+      "split": "분할",
+      "visual": "비주얼"
+    },
+    "addProperties": "속성 추가",
+    "page": "페이지",
+    "pageLoading": "페이지 (불러오는 중)",
+    "source": "페이지 소스",
+    "sourceLoading": "페이지 소스 (불러오는 중)",
+    "unfaithful": "비주얼 편집기가 마지막 변경을 정확히 쓰지 못해서 이 페이지는 소스 모드입니다. 아래 텍스트를 확인하세요.",
+    "cantShowBy": "{{name}} 님이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
+    "cantShowOthers": "다른 사람이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
+    "heldBy": "비주얼 쪽이 일시 중지되었습니다. {{name}} 님이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
+    "heldOthers": "비주얼 쪽이 일시 중지되었습니다. 다른 사람이 비주얼 편집기가 표시할 수 없는 내용을 추가했습니다.",
+    "held": "비주얼 쪽이 일시 중지되었습니다.",
+    "someone": "누군가"
+  },
+  "fidelity": {
+    "source": {
+      "comments": "비주얼 편집기가 주석을 바꾸게 되므로 이 페이지는 소스 모드로 유지됩니다.",
+      "tags": "비주얼 편집기가 태그를 바꾸게 되므로 이 페이지는 소스 모드로 유지됩니다.",
+      "referenceLinks": "비주얼 편집기가 참조 링크를 바꾸게 되므로 이 페이지는 소스 모드로 유지됩니다.",
+      "formatting": "비주얼 편집기가 서식을 바꾸게 되므로 이 페이지는 소스 모드로 유지됩니다.",
+      "calloutMarker": "비주얼 편집기는 표시자가 한 줄에 단독으로 있는 콜아웃만 편집하는데 이 페이지에는 {{line}}이(가) 있으므로 소스 모드로 유지됩니다.",
+      "calloutType": "비주얼 편집기는 Note, Tip, Important, Warning, Caution 콜아웃만 편집하는데 이 페이지에는 {{marker}}이(가) 있으므로 소스 모드로 유지됩니다.",
+      "slow": "읽는 데 너무 오래 걸려 서식을 적용해 표시할 수 없으므로 이 페이지는 소스 모드로 유지됩니다.",
+      "slowPart": "일부를 읽는 데 너무 오래 걸려 서식을 적용해 편집할 수 없으므로 이 페이지는 소스 모드로 유지됩니다.",
+      "nested": "중첩이 너무 깊어 서식을 적용해 표시할 수 없으므로 이 페이지는 소스 모드로 유지됩니다.",
+      "notLoaded": "비주얼 편집기를 불러오지 못했습니다. 다시 시도하세요."
+    },
+    "held": {
+      "comments": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기가 주석을 바꾸게 되므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "tags": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기가 태그를 바꾸게 되므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "referenceLinks": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기가 참조 링크를 바꾸게 되므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "formatting": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기가 서식을 바꾸게 되므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "calloutMarker": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기는 표시자가 한 줄에 단독으로 있는 콜아웃만 편집하는데 이 페이지에는 {{line}}이(가) 있으므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "calloutType": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기는 Note, Tip, Important, Warning, Caution 콜아웃만 편집하는데 이 페이지에는 {{marker}}이(가) 있으므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "slow": "비주얼 쪽이 일시 중지되었습니다. 읽는 데 너무 오래 걸려 서식을 적용해 표시할 수 없으므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "slowPart": "비주얼 쪽이 일시 중지되었습니다. 일부를 읽는 데 너무 오래 걸려 서식을 적용해 편집할 수 없으므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "nested": "비주얼 쪽이 일시 중지되었습니다. 중첩이 너무 깊어 서식을 적용해 표시할 수 없으므로 소스를 작성된 그대로 표시할 수 없습니다.",
+      "notLoaded": "비주얼 쪽이 일시 중지되었습니다. 비주얼 편집기를 불러오지 못했습니다. 다시 시도하세요."
+    }
+  },
+  "find": {
+    "label": "페이지에서 찾기",
+    "previous": "이전 결과",
+    "previousHint": "이전 결과 (Shift+Enter)",
+    "next": "다음 결과",
+    "nextHint": "다음 결과 (Enter)",
+    "matchCase": "대소문자 구분",
+    "close": "찾기 닫기",
+    "closeHint": "닫기 (Esc)",
+    "replaceWith": "바꿀 내용",
+    "replace": "바꾸기",
+    "replaceAll": "모두 바꾸기",
+    "replaced_other": "{{count}}개 바꿈",
+    "none": "결과 없음",
+    "matches_other": "결과 {{count, number}}개",
+    "at": "{{current, number}} / {{total, number}}"
+  },
+  "draft": {
+    "status": {
+      "saved": "모든 변경 사항이 저장됨",
+      "pending": "저장되지 않은 변경 사항",
+      "saving": "저장 중…",
+      "conflict": "저장되지 않음: 다른 사람이 이 초안을 변경함",
+      "too-large": "저장되지 않음: 너무 큼",
+      "error": "저장되지 않음",
+      "onDevice": "이 기기에 저장됨"
+    },
+    "saveFailed": "마지막 변경 사항을 저장하지 못했습니다.",
+    "saveFailedWhy": "마지막 변경 사항을 저장하지 못했습니다. {{why}}",
+    "tooLarge": "{{why}} 변경 사항이 저장되지 않았습니다. 더 짧게 줄이면 저장됩니다.",
+    "conflictDevice": "여기서 편집하는 동안 다른 창에서 이 페이지를 저장했습니다. 여기서 한 변경 사항은 아직 저장되지 않았습니다.",
+    "conflictMine": "편집하는 동안 다른 사람이 이 초안을 저장했습니다. 변경 사항은 아직 저장되지 않았습니다.",
+    "conflictNewer": "다른 사람이 이 초안의 최신 버전을 저장했습니다.",
+    "merging": "병합 중…",
+    "merge": "병합…",
+    "saveMine": "내 것으로 덮어써 저장",
+    "discardMine": "내 것을 버리고 상대 것 보기",
+    "tryAgain": "다시 시도",
+    "title": "제목",
+    "untitled": "제목 없음",
+    "attachments": "첨부 파일",
+    "encrypting": "암호화 중…",
+    "attach": "파일 첨부",
+    "noAttachments": "없음. 파일은 이 기기를 떠나기 전에 암호화됩니다.",
+    "remove": "{{name}} 제거",
+    "conflictError": "다른 사람이 이 초안을 변경했습니다. 먼저 어느 쪽을 유지할지 선택하세요.",
+    "uploading": "파일을 아직 업로드하고 있습니다. 업로드가 끝나면 게시하세요.",
+    "notSaved": "초안을 저장하지 못했습니다",
+    "tooLargeFirst": "{{why}} 먼저 더 짧게 줄이세요.",
+    "pageTooLarge": {
+      "markdown": "이 페이지의 Markdown은 {{size}}로, 페이지에 담을 수 있는 {{limit}}를 넘습니다.",
+      "payload": "이 페이지는 링크와 첨부 파일 목록을 포함해 {{size}}로, 페이지에 담을 수 있는 {{limit}}를 넘습니다."
+    },
+    "fileNotAdded": "지금은 파일을 추가하지 못했습니다. 다시 시도하세요.",
+    "fileLinkLost": "파일은 추가되었지만 링크가 들어가기 전에 실시간 편집이 멈췄습니다.",
+    "imageNotAdded": "지금은 이미지를 추가하지 못했습니다. 다시 시도하세요.",
+    "lockUploading": "이 페이지에 파일을 아직 업로드하고 있습니다. 그래도 잠그고 파일을 빼시겠습니까?",
+    "lockUnsaved": "이 페이지의 최근 변경 사항이 저장되지 않았습니다. 그래도 잠그고 변경 사항을 잃으시겠습니까?",
+    "leaveUnsaved": "이 페이지의 최근 변경 사항이 저장되지 않았습니다. 그래도 나가서 변경 사항을 잃으시겠습니까?",
+    "ownEditUnsaved": "이 페이지에 대한 내 편집이 아직 저장되지 않았습니다. 먼저 편집기에서 저장하거나 해결하세요."
+  },
+  "live": {
+    "someone": "누군가",
+    "editing_other": "{{names}} 님이 편집 중",
+    "editingToo_other": "{{names}} 님도 편집 중",
+    "left": "{{why}} 변경 사항은 전처럼 저장됩니다.",
+    "updateApp": "다른 사람과 함께 편집하려면 앱을 업데이트하세요. 변경 사항은 전처럼 저장됩니다.",
+    "failing": {
+      "mine": {
+        "me": "내 저장이 실패하고 있습니다. 이 앱이 저장하고 있습니다.",
+        "other": "내 저장이 실패하고 있습니다. {{saver}} 님의 앱이 저장하고 있습니다.",
+        "none": "내 저장이 실패하고 있습니다. 아직 다른 누구도 저장할 수 없습니다."
+      },
+      "theirs": {
+        "me": "{{name}} 님의 저장이 실패하고 있습니다. 이 앱이 저장하고 있습니다.",
+        "other": "{{name}} 님의 저장이 실패하고 있습니다. {{saver}} 님의 앱이 저장하고 있습니다.",
+        "none": "{{name}} 님의 저장이 실패하고 있습니다. 아직 다른 누구도 저장할 수 없습니다."
+      }
+    },
+    "ended": {
+      "access": "이 페이지를 편집할 수 있는 사람이 바뀌어 실시간 편집을 다시 시작합니다.",
+      "ended": "실시간 세션이 끝났습니다.",
+      "stopped": "실시간 편집이 멈췄습니다: {{why}}.",
+      "left": "실시간 편집에서 나왔습니다."
+    },
+    "caughtUp": {
+      "saved": "끝난 실시간 세션에서 저장되지 않은 내용을 저장했습니다.",
+      "overlapped_other": "끝난 실시간 세션에서 저장되지 않은 내용을 저장했습니다. 그중 {{count}}개 부분이 이후 변경 사항과 겹쳐서 이후 변경 사항을 유지했습니다.",
+      "cant": "끝난 실시간 세션에 저장되지 않은 변경 사항이 남았는데 반영하지 못했습니다: {{why}}.",
+      "lost": "끝난 실시간 세션에 저장되지 않은 변경 사항이 남았는데 복구할 수 없습니다."
+    },
+    "offlinePublish": "다른 사람이 이 페이지를 편집하고 있어서 오프라인에서 한 게시가 전송되지 않았습니다. 준비되면 다시 게시하세요.",
+    "who": {
+      "you": "나",
+      "yourAgent": "내 에이전트",
+      "agentOf": "{{name}} 님의 에이전트",
+      "agent": "에이전트",
+      "someone": "누군가"
+    },
+    "notes": {
+      "label": "검토를 기다리는 변경 사항",
+      "review": "검토",
+      "dismiss": "닫기",
+      "carriedYou_other": "실시간 페이지 밖에서 저장된 변경 사항 {{count}}개가 검토를 기다립니다(내가 유지함).",
+      "carried_other": "실시간 페이지 밖에서 저장된 변경 사항 {{count}}개가 검토를 기다립니다(유지한 사람: {{who}}).",
+      "outside_other": "이 페이지를 편집하는 동안 외부에서 변경이 있었습니다(변경한 사람: {{who}}). 그중 {{count}}개가 편집 중이던 내용과 겹칩니다.",
+      "outsideYou_other": "여기서 편집하는 동안 외부에서 이 페이지를 변경했고, 변경 사항 {{count}}개가 편집 중이던 내용과 겹칩니다.",
+      "cantReview": "이 변경 사항은 여기서 검토할 수 없습니다.",
+      "noOverlap": "이제 페이지와 겹치는 부분이 없습니다.",
+      "cantOpen": "지금은 이 변경 사항을 열지 못했습니다.",
+      "changedMeanwhile": "그사이 해당 부분이 바뀌었습니다. 다시 검토하세요."
+    }
+  },
+  "merge": {
+    "heading": {
+      "you": {
+        "person": "내 변경 사항을 {{name}} 님의 변경 사항과 병합",
+        "self": "내 변경 사항을 다른 버전과 병합",
+        "live": "내 변경 사항을 실시간 페이지와 병합",
+        "window": "내 변경 사항을 다른 창과 병합",
+        "unknown": "내 변경 사항을 다른 버전과 병합"
+      },
+      "assistant": {
+        "person": "{{assistant}}의 변경 사항을 {{name}} 님의 변경 사항과 병합",
+        "self": "{{assistant}}의 변경 사항을 다른 버전과 병합",
+        "live": "{{assistant}}의 변경 사항을 실시간 페이지와 병합",
+        "window": "{{assistant}}의 변경 사항을 다른 창과 병합",
+        "unknown": "{{assistant}}의 변경 사항을 다른 버전과 병합"
+      }
+    },
+    "reviewHeading": {
+      "person": "{{name}} 님의 변경 사항 검토",
+      "self": "다른 버전의 변경 사항 검토",
+      "live": "실시간 페이지의 변경 사항 검토",
+      "window": "다른 창의 변경 사항 검토",
+      "unknown": "다른 버전의 변경 사항 검토",
+      "yourAgent": "내 에이전트의 변경 사항 검토",
+      "agentOf": "{{name}} 님의 에이전트의 변경 사항 검토",
+      "agent": "에이전트의 변경 사항 검토",
+      "someone": "다른 사람의 변경 사항 검토"
+    },
+    "steps": "단계",
+    "choose": "선택",
+    "review": "검토",
+    "summary": {
+      "both": {
+        "you": {
+          "person": "내 변경 사항 {{yours}}개와 {{name}} 님의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "self": "내 변경 사항 {{yours}}개와 다른 버전의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "live": "내 변경 사항 {{yours}}개와 실시간 페이지의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "window": "내 변경 사항 {{yours}}개와 다른 창의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "unknown": "내 변경 사항 {{yours}}개와 다른 버전의 변경 사항 {{theirs}}개를 합쳤습니다."
+        },
+        "assistant": {
+          "person": "{{assistant}}의 변경 사항 {{yours}}개와 {{name}} 님의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "self": "{{assistant}}의 변경 사항 {{yours}}개와 다른 버전의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "live": "{{assistant}}의 변경 사항 {{yours}}개와 실시간 페이지의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "window": "{{assistant}}의 변경 사항 {{yours}}개와 다른 창의 변경 사항 {{theirs}}개를 합쳤습니다.",
+          "unknown": "{{assistant}}의 변경 사항 {{yours}}개와 다른 버전의 변경 사항 {{theirs}}개를 합쳤습니다."
+        }
+      },
+      "yours": {
+        "you": "내 변경 사항 {{yours}}개를 합쳤습니다.",
+        "assistant": "{{assistant}}의 변경 사항 {{yours}}개를 합쳤습니다."
+      },
+      "theirs": {
+        "person": "{{name}} 님의 변경 사항 {{theirs}}개를 합쳤습니다.",
+        "self": "다른 버전의 변경 사항 {{theirs}}개를 합쳤습니다.",
+        "live": "실시간 페이지의 변경 사항 {{theirs}}개를 합쳤습니다.",
+        "window": "다른 창의 변경 사항 {{theirs}}개를 합쳤습니다.",
+        "unknown": "다른 버전의 변경 사항 {{theirs}}개를 합쳤습니다."
+      },
+      "places": {
+        "you_other": "양쪽 모두 {{count, number}}곳을 변경했습니다.",
+        "assistant_other": "양쪽 모두 {{count, number}}곳을 변경했습니다."
+      }
+    },
+    "unfit": "일부 변경 사항이 원래 자리에 들어가지 않았습니다. 각각 어떤 내용이어야 할지 선택하세요.",
+    "reviewIntro": "이 변경 사항은 내 변경 사항과 겹쳤고, 실시간 페이지에는 내 것이 유지되었습니다. 각 부분이 어떤 내용이어야 할지 선택하세요.",
+    "number": "{{number}} / {{total}}",
+    "chosen": "{{total}}개 중 {{chosen}}개 선택됨",
+    "cancel": "취소",
+    "apply": "적용",
+    "reviewDraft": "병합된 초안 검토",
+    "save": "병합된 초안 저장",
+    "back": "뒤로",
+    "overlapUnfit": "이 부분은 원래 자리에 들어가지 않았습니다.",
+    "livePage": "실시간 페이지",
+    "keepLive": "실시간 페이지의 것 유지",
+    "useBoth": "둘 다 사용",
+    "edit": "편집…",
+    "edited": "편집됨",
+    "editPlace": "{{place}} 편집",
+    "none": "없음",
+    "nothingHere": "내용 없음",
+    "banner": "배너",
+    "icon": "아이콘",
+    "changes": "변경 사항",
+    "unchanged_other": "⋯ 변경되지 않은 줄 {{count}}개",
+    "side": {
+      "you": "내 것",
+      "assistant": "{{assistant}}의 것",
+      "person": "{{name}} 님의 것",
+      "self": "다른 버전",
+      "live": "실시간 페이지",
+      "window": "다른 창",
+      "unknown": "다른 버전",
+      "yourAgent": "내 에이전트의 것",
+      "agentOf": "{{name}} 님의 에이전트의 것",
+      "agent": "에이전트의 것",
+      "someone": "다른 사람의 것"
+    },
+    "use": {
+      "you": "내 것 사용",
+      "assistant": "{{assistant}}의 것 사용",
+      "person": "{{name}} 님의 것 사용",
+      "self": "다른 버전 사용",
+      "live": "실시간 페이지의 것 사용",
+      "window": "다른 창의 것 사용",
+      "unknown": "다른 버전 사용",
+      "yourAgent": "내 에이전트의 것 사용",
+      "agentOf": "{{name}} 님의 에이전트의 것 사용",
+      "agent": "에이전트의 것 사용",
+      "someone": "다른 사람의 것 사용"
+    },
+    "saving": {
+      "changes": {
+        "person": "저장하면 {{name}} 님의 초안에 이 변경 사항이 적용됩니다.",
+        "self": "저장하면 다른 버전에 이 변경 사항이 적용됩니다.",
+        "live": "저장하면 실시간 페이지에 이 변경 사항이 적용됩니다.",
+        "window": "저장하면 다른 창의 초안에 이 변경 사항이 적용됩니다.",
+        "unknown": "저장하면 다른 버전에 이 변경 사항이 적용됩니다."
+      },
+      "nothing": {
+        "person": "저장해도 {{name}} 님의 초안은 바뀌지 않습니다.",
+        "self": "저장해도 다른 버전은 바뀌지 않습니다.",
+        "live": "저장해도 실시간 페이지는 바뀌지 않습니다.",
+        "window": "저장해도 다른 창의 초안은 바뀌지 않습니다.",
+        "unknown": "저장해도 다른 버전은 바뀌지 않습니다."
+      }
+    },
+    "place": {
+      "title": "제목",
+      "properties": "속성",
+      "banner": "배너",
+      "icon": "아이콘",
+      "data": "데이터",
+      "dataOf": "데이터 {{namespace}}"
+    },
+    "field": {
+      "title": "제목: {{title}}",
+      "banner": "배너: 내 것",
+      "icon": "아이콘: 내 것",
+      "added": "첨부 파일: {{added}}개 추가",
+      "removed": "첨부 파일: {{removed}}개 제거",
+      "addedRemoved": "첨부 파일: {{added}}개 추가, {{removed}}개 제거",
+      "data": "데이터 {{namespace}}: 내 것"
+    },
+    "nothing": "지금은 병합할 것이 없습니다.",
+    "newer": "다른 버전은 최신 버전의 WikiStow로 작성되었습니다. 병합하려면 업데이트하세요."
+  }
+}

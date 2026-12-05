@@ -1,7 +1,7 @@
 // The merge view's words and bookkeeping (ADR 0013, decisions 6 and 7),
 // apart from drawing it.
 import type { pageMerge } from '@wikistow/client';
-import { count } from '../../lib/format';
+import type { TFunction } from 'i18next';
 
 type Merge = pageMerge.Merge;
 type Overlap = pageMerge.Overlap;
@@ -20,93 +20,77 @@ export type Theirs =
   | { kind: 'self' }
   | { kind: 'window' }
   | { kind: 'live' }
-  | { kind: 'unknown' };
+  | { kind: 'unknown' }
+  /** Who wrote a live note's draft, as only Review names them (`NoteBy`). */
+  | { kind: 'yourAgent' }
+  | { kind: 'agentOf'; name: string }
+  | { kind: 'agent' }
+  | { kind: 'someone' };
+
+/**
+ * Theirs as the merge's own sentences name it, which a live note's writer
+ * never reaches (Review says only its heading, sides and choices): else
+ * "the other version".
+ */
+export const mergeKind = (theirs: Theirs) =>
+  theirs.kind === 'yourAgent' ||
+  theirs.kind === 'agentOf' ||
+  theirs.kind === 'agent' ||
+  theirs.kind === 'someone'
+    ? 'unknown'
+    : theirs.kind;
 
 /** Whose the side being merged in is: the person's own, or a chat assistant's edit they approved. */
 export type Yours = { kind: 'you' } | { kind: 'assistant'; name: string };
 
-/** How the merge view names yours, in each place it does. */
-export function yoursWords(yours: Yours) {
-  if (yours.kind === 'you') return { changes: 'your changes', side: 'Yours', use: 'Use yours' };
-  const whose = `${yours.name}’s`;
-  return { changes: `${whose} changes`, side: whose, use: `Use ${whose}` };
-}
+/**
+ * How the merge view names each side: the values its sentences take, and
+ * whose they are, which picks the sentence (`merge.*` keys by side).
+ */
+export const yoursValues = (yours: Yours) =>
+  yours.kind === 'assistant' ? { assistant: yours.name } : {};
 
-/** How the merge view names theirs, in each place it does. */
-export function theirsWords(theirs: Theirs) {
-  switch (theirs.kind) {
-    case 'person': {
-      const whose = `${theirs.name}’s`;
-      return { with: whose, whose, side: whose, use: `Use ${whose}`, draft: `${whose} draft` };
-    }
-    case 'self':
-      return {
-        with: 'your other version',
-        whose: 'your other version’s',
-        side: 'Other version',
-        use: 'Use other version',
-        draft: 'your other version',
-      };
-    case 'live':
-      return {
-        with: 'the live page',
-        whose: 'the live page’s',
-        side: 'The live page',
-        use: 'Use the live page’s',
-        draft: 'the live page',
-      };
-    case 'window':
-      return {
-        with: 'your other window',
-        whose: 'your other window’s',
-        side: 'Other window',
-        use: 'Use other window',
-        draft: 'your other window’s draft',
-      };
-    case 'unknown':
-      return {
-        with: 'the other version',
-        whose: 'the other version’s',
-        side: 'Other version',
-        use: 'Use other version',
-        draft: 'the other version',
-      };
-  }
-}
+export const theirsValues = (theirs: Theirs) =>
+  theirs.kind === 'person' || theirs.kind === 'agentOf' ? { name: theirs.name } : {};
 
 /** "4 of your changes and 3 of Sam’s combined. You both changed 2 places." */
-export function summaryOf(merge: Merge, theirs: Theirs, mine: Yours = { kind: 'you' }): string {
+export function summaryOf(
+  t: TFunction<'editor'>,
+  merge: Merge,
+  theirs: Theirs,
+  mine: Yours = { kind: 'you' },
+): string {
   const { yours, theirs: other } = merge.combined;
-  const { whose } = theirsWords(theirs);
-  const { changes } = yoursWords(mine);
+  const values = { ...theirsValues(theirs), ...yoursValues(mine), yours, theirs: other };
   const parts: string[] = [];
-  if (yours > 0 && other > 0)
-    parts.push(`${yours} of ${changes} and ${other} of ${whose} combined.`);
-  else if (yours > 0) parts.push(`${yours} of ${changes} combined.`);
-  else if (other > 0) parts.push(`${other} of ${whose} changes combined.`);
+  const kind = mergeKind(theirs);
+  if (yours > 0 && other > 0) parts.push(t(`merge.summary.both.${mine.kind}.${kind}`, values));
+  else if (yours > 0) parts.push(t(`merge.summary.yours.${mine.kind}`, values));
+  else if (other > 0) parts.push(t(`merge.summary.theirs.${kind}`, values));
   const places = merge.overlaps.length;
-  const both = mine.kind === 'you' ? 'You both' : 'Both';
-  if (places > 0) parts.push(`${both} changed ${count(places, 'place')}.`);
+  if (places > 0) parts.push(t(`merge.summary.places.${mine.kind}`, { count: places }));
   return parts.join(' ');
 }
 
 /** What an overlap is about, for its heading: the heading it sits under, or the field. */
-export function overlapPlace(overlap: Overlap): string | null {
+export function overlapPlace(t: TFunction<'editor'>, overlap: Overlap): string | null {
   switch (overlap.part) {
     case 'body':
       return overlap.under;
     case 'title':
-      return 'Title';
+      return t('merge.place.title');
     case 'property':
       return overlap.key;
     case 'frontmatter':
-      return 'Properties';
+      return t('merge.place.properties');
     case 'banner':
-      return 'Banner';
+      return t('merge.place.banner');
     case 'icon':
-      return 'Icon';
+      return t('merge.place.icon');
     case 'data':
-      return `Data ${overlap.namespace ?? ''}`.trim();
+      return overlap.namespace
+        ? t('merge.place.dataOf', { namespace: overlap.namespace })
+        : t('merge.place.data');
   }
 }
 
@@ -124,23 +108,21 @@ export function keptChoices(merge: Merge, choices: Choices): Record<string, Choi
 }
 
 /** One line under the review for what else the merge changes in theirs. */
-export function fieldLine(field: pageMerge.ReviewField): string {
+export function fieldLine(t: TFunction<'editor'>, field: pageMerge.ReviewField): string {
   switch (field.part) {
     case 'title':
-      return `Title: ${field.to}`;
+      return t('merge.field.title', { title: field.to });
     case 'banner':
-      return 'Banner: yours';
+      return t('merge.field.banner');
     case 'icon':
-      return 'Icon: yours';
+      return t('merge.field.icon');
     case 'attachments': {
-      const parts = [
-        field.added > 0 && `${field.added} added`,
-        field.removed > 0 && `${field.removed} taken out`,
-      ].filter((part) => typeof part === 'string');
-      return `Attachments: ${parts.join(', ')}`;
+      const { added, removed } = field;
+      if (added > 0 && removed > 0) return t('merge.field.addedRemoved', { added, removed });
+      return added > 0 ? t('merge.field.added', { added }) : t('merge.field.removed', { removed });
     }
     case 'data':
-      return `Data ${field.namespace}: yours`;
+      return t('merge.field.data', { namespace: field.namespace });
   }
 }
 

@@ -1,0 +1,461 @@
+{
+  "toolbar": {
+    "label": "格式",
+    "textStyle": "文本样式",
+    "textStyleOf": "文本样式：{{style}}",
+    "styles": {
+      "text": "正文",
+      "heading": "标题 {{level}}",
+      "code": "代码"
+    },
+    "lineBreak": "换行",
+    "formats": {
+      "bold": "粗体",
+      "italic": "斜体",
+      "code": "行内代码",
+      "strike": "删除线",
+      "highlight": "高亮",
+      "quote": "引用",
+      "codeBlock": "代码块",
+      "bulletList": "项目符号列表",
+      "orderedList": "编号列表",
+      "taskList": "清单"
+    },
+    "link": {
+      "button": "链接",
+      "link": "编辑链接",
+      "selection": "添加链接",
+      "cursor": "插入链接",
+      "text": "文本",
+      "textPlaceholder": "作为链接显示",
+      "to": "链接到",
+      "remove": "移除链接",
+      "cancel": "取消",
+      "save": "保存",
+      "add": "添加链接"
+    },
+    "quoteType": "引用类型",
+    "quoteTypeOf": "引用类型：{{kind}}",
+    "colors": {
+      "menu": "高亮和文字颜色",
+      "highlight": "高亮",
+      "noHighlight": "无高亮",
+      "text": "文字颜色",
+      "default": "默认",
+      "red": "红色",
+      "orange": "橙色",
+      "yellow": "黄色",
+      "green": "绿色",
+      "blue": "蓝色",
+      "purple": "紫色"
+    },
+    "comment": {
+      "label": "评论所选内容",
+      "button": "评论",
+      "none": "选中文本即可评论",
+      "tooLong_other": "最多选中 {{count, number}} 个字符才能评论"
+    },
+    "attachment": {
+      "insert": "插入附件",
+      "heading": "此页面的附件",
+      "none": "还没有附件",
+      "upload": "上传文件…",
+      "uploadInput": "上传并插入",
+      "image": "图片，{{size}}",
+      "file": "文件，{{size}}",
+      "typed": "{{type}}，{{size}}"
+    },
+    "table": {
+      "insert": "插入表格",
+      "size": "表格大小",
+      "sizeNote": "每个表格另有一行表头",
+      "cell": "{{columns}} × {{rows}}",
+      "chosen": "{{columns}} × {{rows}}，另加一行表头"
+    }
+  },
+  "quoteKinds": {
+    "quote": "引用",
+    "note": "注意",
+    "tip": "提示",
+    "important": "重要",
+    "warning": "警告",
+    "caution": "小心"
+  },
+  "tableBar": {
+    "label": "表格",
+    "row": "行",
+    "rowActions": "行操作",
+    "column": "列",
+    "columnActions": "列操作",
+    "align": "对齐",
+    "alignColumn": "对齐列",
+    "alignment": "列对齐方式",
+    "deleteTable": "删除表格",
+    "changes": {
+      "rowAbove": "在上方插入行",
+      "rowBelow": "在下方插入行",
+      "rowUp": "上移行",
+      "rowDown": "下移行",
+      "deleteRow": "删除行",
+      "columnLeft": "在左侧插入列",
+      "columnRight": "在右侧插入列",
+      "columnLeftward": "左移列",
+      "columnRightward": "右移列",
+      "deleteColumn": "删除列"
+    },
+    "alignments": {
+      "left": "左对齐",
+      "center": "居中",
+      "right": "右对齐",
+      "none": "无"
+    }
+  },
+  "views": {
+    "imageNotLoaded": "图片未加载",
+    "imageNotLoadedAlt": "图片未加载：{{alt}}",
+    "decrypting": "正在解密 {{name}}…",
+    "codeLanguage": "代码语言",
+    "withoutPlugin": "按原文显示，未使用 {{plugin}} 插件",
+    "quoteType": "引用类型",
+    "done": "完成",
+    "hiddenFootnote": "读者看不到",
+    "math": "公式，TeX 格式",
+    "mathBlock": "公式块，TeX 格式"
+  },
+  "links": {
+    "noPage": "还没有页面使用这个标题",
+    "choose": "选择“{{target}}”指的是哪个页面",
+    "change": "更改“{{target}}”指的是哪个页面",
+    "chooseHint": "有多个页面使用这个标题。选择“{{target}}”指的是哪个页面（Alt+Enter）。",
+    "changeHint": "有多个页面使用这个标题。更改“{{target}}”指的是哪个页面（Alt+Enter）。",
+    "createPage": "创建页面“{{title}}”",
+    "newPage": "新页面",
+    "topLevel": "顶层",
+    "notCreated": "未能创建“{{title}}”。{{error}}",
+    "chooser": {
+      "title": "哪个“<1/>”？",
+      "description": "有多个页面使用这个标题。此页面上这样写的链接会指向你选择的那个。",
+      "blocked": "并非所有能打开此页面的人都能打开链接指向的页面。"
+    }
+  },
+  "completion": {
+    "link": "链接到",
+    "property": "属性"
+  },
+  "references": {
+    "noProperty": "没有使用此名称的属性",
+    "noPage": "没有使用此标题的页面"
+  },
+  "phrases": {
+    "controlCharacter": "控制字符",
+    "selectionDeleted": "所选内容已删除",
+    "completions": "建议"
+  },
+  "editor": {
+    "label": "编辑器",
+    "modes": {
+      "source": "源码",
+      "split": "分栏",
+      "visual": "可视化"
+    },
+    "addProperties": "添加属性",
+    "page": "页面",
+    "pageLoading": "页面（加载中）",
+    "source": "页面源码",
+    "sourceLoading": "页面源码（加载中）",
+    "unfaithful": "可视化编辑器无法准确写出你上一次的更改，所以此页面处于源码模式。请检查下面的文本。",
+    "cantShowBy": "{{name}} 添加了可视化编辑器无法显示的内容。",
+    "cantShowOthers": "其他人添加了可视化编辑器无法显示的内容。",
+    "heldBy": "可视化一侧已暂停。{{name}} 添加了可视化编辑器无法显示的内容。",
+    "heldOthers": "可视化一侧已暂停。其他人添加了可视化编辑器无法显示的内容。",
+    "held": "可视化一侧已暂停。",
+    "someone": "某人"
+  },
+  "fidelity": {
+    "source": {
+      "comments": "此页面保持源码模式，因为可视化编辑器会改动它的注释。",
+      "tags": "此页面保持源码模式，因为可视化编辑器会改动它的标签。",
+      "referenceLinks": "此页面保持源码模式，因为可视化编辑器会改动它的引用式链接。",
+      "formatting": "此页面保持源码模式，因为可视化编辑器会改动它的格式。",
+      "calloutMarker": "此页面保持源码模式，因为可视化编辑器只编辑标记单独占一行的标注框，而此页面有 {{line}}。",
+      "calloutType": "此页面保持源码模式，因为可视化编辑器只编辑 Note、Tip、Important、Warning 和 Caution 标注框，而此页面有 {{marker}}。",
+      "slow": "此页面保持源码模式，因为读取它太慢，无法按格式显示。",
+      "slowPart": "此页面保持源码模式，因为其中一部分读取太慢，无法按格式编辑。",
+      "nested": "此页面保持源码模式，因为它嵌套太深，无法按格式显示。",
+      "notLoaded": "无法加载可视化编辑器。请重试。"
+    },
+    "held": {
+      "comments": "可视化一侧已暂停。它无法按原样显示源码，因为可视化编辑器会改动它的注释。",
+      "tags": "可视化一侧已暂停。它无法按原样显示源码，因为可视化编辑器会改动它的标签。",
+      "referenceLinks": "可视化一侧已暂停。它无法按原样显示源码，因为可视化编辑器会改动它的引用式链接。",
+      "formatting": "可视化一侧已暂停。它无法按原样显示源码，因为可视化编辑器会改动它的格式。",
+      "calloutMarker": "可视化一侧已暂停。它无法按原样显示源码，因为可视化编辑器只编辑标记单独占一行的标注框，而此页面有 {{line}}。",
+      "calloutType": "可视化一侧已暂停。它无法按原样显示源码，因为可视化编辑器只编辑 Note、Tip、Important、Warning 和 Caution 标注框，而此页面有 {{marker}}。",
+      "slow": "可视化一侧已暂停。它无法按原样显示源码，因为读取源码太慢，无法按格式显示。",
+      "slowPart": "可视化一侧已暂停。它无法按原样显示源码，因为其中一部分读取太慢，无法按格式编辑。",
+      "nested": "可视化一侧已暂停。它无法按原样显示源码，因为源码嵌套太深，无法按格式显示。",
+      "notLoaded": "可视化一侧已暂停。无法加载可视化编辑器。请重试。"
+    }
+  },
+  "find": {
+    "label": "在页面中查找",
+    "previous": "上一个匹配",
+    "previousHint": "上一个匹配（Shift+Enter）",
+    "next": "下一个匹配",
+    "nextHint": "下一个匹配（Enter）",
+    "matchCase": "区分大小写",
+    "close": "关闭查找",
+    "closeHint": "关闭（Esc）",
+    "replaceWith": "替换为",
+    "replace": "替换",
+    "replaceAll": "全部替换",
+    "replaced_other": "已替换 {{count}} 处",
+    "none": "无匹配",
+    "matches_other": "{{count, number}} 个匹配",
+    "at": "第 {{current, number}} 个，共 {{total, number}} 个"
+  },
+  "draft": {
+    "status": {
+      "saved": "所有更改已保存",
+      "pending": "有未保存的更改",
+      "saving": "正在保存…",
+      "conflict": "未保存：其他人更改了此草稿",
+      "too-large": "未保存：太大",
+      "error": "未保存",
+      "onDevice": "已保存在此设备上"
+    },
+    "saveFailed": "你最近的更改无法保存。",
+    "saveFailedWhy": "你最近的更改无法保存。{{why}}",
+    "tooLarge": "{{why}} 你的更改尚未保存。缩短内容后就会保存。",
+    "conflictDevice": "你在这里编辑时，在另一个窗口保存了此页面。你在这里的更改尚未保存。",
+    "conflictMine": "你编辑时，其他人保存了此草稿。你的更改尚未保存。",
+    "conflictNewer": "其他人保存了此草稿的较新版本。",
+    "merging": "正在合并…",
+    "merge": "合并…",
+    "saveMine": "用我的覆盖保存",
+    "discardMine": "放弃我的，查看对方的",
+    "tryAgain": "重试",
+    "title": "标题",
+    "untitled": "无标题",
+    "attachments": "附件",
+    "encrypting": "正在加密…",
+    "attach": "附加文件",
+    "noAttachments": "无。文件在离开此设备前会先加密。",
+    "remove": "移除 {{name}}",
+    "conflictError": "其他人更改了此草稿。请先选择保留哪一个。",
+    "uploading": "文件仍在上传。上传完成后再发布。",
+    "notSaved": "草稿无法保存",
+    "tooLargeFirst": "{{why}} 请先缩短内容。",
+    "pageTooLarge": {
+      "markdown": "此页面的 Markdown 有 {{size}}，超过了页面可容纳的 {{limit}}。",
+      "payload": "此页面连同链接和附件列表有 {{size}}，超过了页面可容纳的 {{limit}}。"
+    },
+    "fileNotAdded": "暂时无法添加文件。请重试。",
+    "fileLinkLost": "文件已添加，但实时编辑在插入其链接前就停止了。",
+    "imageNotAdded": "暂时无法添加图片。请重试。",
+    "lockUploading": "仍有文件正在上传到此页面。仍要锁定并舍弃它吗？",
+    "lockUnsaved": "你对此页面的最新更改尚未保存。仍要锁定并丢失这些更改吗？",
+    "leaveUnsaved": "你对此页面的最新更改尚未保存。仍要离开并丢失这些更改吗？",
+    "ownEditUnsaved": "你自己对此页面的编辑尚未保存。请先在编辑器中保存或处理它。"
+  },
+  "live": {
+    "someone": "某人",
+    "editing_other": "{{names}} 正在编辑",
+    "editingToo_other": "{{names}} 也在编辑",
+    "left": "{{why}} 你的更改会像以前一样保存。",
+    "updateApp": "更新应用后才能与他人一起编辑。你的更改会像以前一样保存。",
+    "failing": {
+      "mine": {
+        "me": "你的保存一直失败；由此应用负责保存。",
+        "other": "你的保存一直失败；由 {{saver}} 的应用负责保存。",
+        "none": "你的保存一直失败；暂时没有其他人能保存。"
+      },
+      "theirs": {
+        "me": "{{name}} 的保存一直失败；由此应用负责保存。",
+        "other": "{{name}} 的保存一直失败；由 {{saver}} 的应用负责保存。",
+        "none": "{{name}} 的保存一直失败；暂时没有其他人能保存。"
+      }
+    },
+    "ended": {
+      "access": "能编辑此页面的人有变化，所以实时编辑重新开始。",
+      "ended": "实时会话已结束。",
+      "stopped": "实时编辑已停止：{{why}}。",
+      "left": "你已退出实时编辑。"
+    },
+    "caughtUp": {
+      "saved": "已保存一个已结束的实时会话留下的未保存内容。",
+      "overlapped_other": "已保存一个已结束的实时会话留下的未保存内容。其中 {{count}} 部分与之后的更改重叠，已保留之后的更改。",
+      "cant": "一个已结束的实时会话留下了未保存的更改，而且无法放入：{{why}}。",
+      "lost": "一个已结束的实时会话留下了未保存的更改，而且无法恢复。"
+    },
+    "offlinePublish": "你离线时的发布没有发送，因为其他人正在编辑此页面。准备好后请再次发布。",
+    "who": {
+      "you": "你",
+      "yourAgent": "你的智能体",
+      "agentOf": "{{name}} 的智能体",
+      "agent": "某个智能体",
+      "someone": "某人"
+    },
+    "notes": {
+      "label": "等待审阅的更改",
+      "review": "审阅",
+      "dismiss": "忽略",
+      "carriedYou_other": "在实时页面之外保存的 {{count}} 处更改正在等待审阅，由你保留。",
+      "carried_other": "在实时页面之外保存的 {{count}} 处更改正在等待审阅，由 {{who}} 保留。",
+      "outside_other": "{{who}} 在你编辑时从外部更改了此页面，有 {{count}} 处更改与你的重叠。",
+      "outsideYou_other": "你在这里编辑时从外部更改了此页面，有 {{count}} 处更改与你的重叠。",
+      "cantReview": "无法在这里审阅该更改。",
+      "noOverlap": "其中已没有内容与页面重叠。",
+      "cantOpen": "暂时无法打开该更改。",
+      "changedMeanwhile": "这些部分在此期间已更改。请重新审阅。"
+    }
+  },
+  "merge": {
+    "heading": {
+      "you": {
+        "person": "将你的更改与 {{name}} 的合并",
+        "self": "将你的更改与你的另一个版本合并",
+        "live": "将你的更改与实时页面合并",
+        "window": "将你的更改与你的另一个窗口合并",
+        "unknown": "将你的更改与另一个版本合并"
+      },
+      "assistant": {
+        "person": "将 {{assistant}} 的更改与 {{name}} 的合并",
+        "self": "将 {{assistant}} 的更改与你的另一个版本合并",
+        "live": "将 {{assistant}} 的更改与实时页面合并",
+        "window": "将 {{assistant}} 的更改与你的另一个窗口合并",
+        "unknown": "将 {{assistant}} 的更改与另一个版本合并"
+      }
+    },
+    "reviewHeading": {
+      "person": "审阅 {{name}} 的更改",
+      "self": "审阅你另一个版本的更改",
+      "live": "审阅实时页面的更改",
+      "window": "审阅你另一个窗口的更改",
+      "unknown": "审阅另一个版本的更改",
+      "yourAgent": "审阅你的智能体的更改",
+      "agentOf": "审阅 {{name}} 的智能体的更改",
+      "agent": "审阅某个智能体的更改",
+      "someone": "审阅他人的更改"
+    },
+    "steps": "步骤",
+    "choose": "选择",
+    "review": "审阅",
+    "summary": {
+      "both": {
+        "you": {
+          "person": "已合并你的 {{yours}} 处更改和 {{name}} 的 {{theirs}} 处更改。",
+          "self": "已合并你的 {{yours}} 处更改和你另一个版本的 {{theirs}} 处更改。",
+          "live": "已合并你的 {{yours}} 处更改和实时页面的 {{theirs}} 处更改。",
+          "window": "已合并你的 {{yours}} 处更改和你另一个窗口的 {{theirs}} 处更改。",
+          "unknown": "已合并你的 {{yours}} 处更改和另一个版本的 {{theirs}} 处更改。"
+        },
+        "assistant": {
+          "person": "已合并 {{assistant}} 的 {{yours}} 处更改和 {{name}} 的 {{theirs}} 处更改。",
+          "self": "已合并 {{assistant}} 的 {{yours}} 处更改和你另一个版本的 {{theirs}} 处更改。",
+          "live": "已合并 {{assistant}} 的 {{yours}} 处更改和实时页面的 {{theirs}} 处更改。",
+          "window": "已合并 {{assistant}} 的 {{yours}} 处更改和你另一个窗口的 {{theirs}} 处更改。",
+          "unknown": "已合并 {{assistant}} 的 {{yours}} 处更改和另一个版本的 {{theirs}} 处更改。"
+        }
+      },
+      "yours": {
+        "you": "已合并你的 {{yours}} 处更改。",
+        "assistant": "已合并 {{assistant}} 的 {{yours}} 处更改。"
+      },
+      "theirs": {
+        "person": "已合并 {{name}} 的 {{theirs}} 处更改。",
+        "self": "已合并你另一个版本的 {{theirs}} 处更改。",
+        "live": "已合并实时页面的 {{theirs}} 处更改。",
+        "window": "已合并你另一个窗口的 {{theirs}} 处更改。",
+        "unknown": "已合并另一个版本的 {{theirs}} 处更改。"
+      },
+      "places": {
+        "you_other": "你们都改动了 {{count, number}} 处。",
+        "assistant_other": "双方都改动了 {{count, number}} 处。"
+      }
+    },
+    "unfit": "有些更改放不进原来的位置。请选择每处应写什么。",
+    "reviewIntro": "这些更改与你的重叠，实时页面保留了你的。请选择每个部分应写什么。",
+    "number": "{{number}} / {{total}}",
+    "chosen": "已选 {{chosen}} / {{total}}",
+    "cancel": "取消",
+    "apply": "应用",
+    "reviewDraft": "审阅合并后的草稿",
+    "save": "保存合并后的草稿",
+    "back": "返回",
+    "overlapUnfit": "这处放不进原来的位置。",
+    "livePage": "实时页面",
+    "keepLive": "保留实时页面的",
+    "useBoth": "两者都用",
+    "edit": "编辑…",
+    "edited": "已编辑",
+    "editPlace": "编辑 {{place}}",
+    "none": "无",
+    "nothingHere": "此处为空",
+    "banner": "横幅",
+    "icon": "图标",
+    "changes": "更改",
+    "unchanged_other": "⋯ {{count}} 行未更改",
+    "side": {
+      "you": "你的",
+      "assistant": "{{assistant}} 的",
+      "person": "{{name}} 的",
+      "self": "另一个版本",
+      "live": "实时页面",
+      "window": "另一个窗口",
+      "unknown": "另一个版本",
+      "yourAgent": "你的智能体的",
+      "agentOf": "{{name}} 的智能体的",
+      "agent": "某个智能体的",
+      "someone": "他人的"
+    },
+    "use": {
+      "you": "用你的",
+      "assistant": "用 {{assistant}} 的",
+      "person": "用 {{name}} 的",
+      "self": "用另一个版本",
+      "live": "用实时页面的",
+      "window": "用另一个窗口的",
+      "unknown": "用另一个版本",
+      "yourAgent": "用你的智能体的",
+      "agentOf": "用 {{name}} 的智能体的",
+      "agent": "用某个智能体的",
+      "someone": "用他人的"
+    },
+    "saving": {
+      "changes": {
+        "person": "保存会对 {{name}} 的草稿做出这些更改。",
+        "self": "保存会对你的另一个版本做出这些更改。",
+        "live": "保存会对实时页面做出这些更改。",
+        "window": "保存会对你另一个窗口的草稿做出这些更改。",
+        "unknown": "保存会对另一个版本做出这些更改。"
+      },
+      "nothing": {
+        "person": "保存不会更改 {{name}} 的草稿。",
+        "self": "保存不会更改你的另一个版本。",
+        "live": "保存不会更改实时页面。",
+        "window": "保存不会更改你另一个窗口的草稿。",
+        "unknown": "保存不会更改另一个版本。"
+      }
+    },
+    "place": {
+      "title": "标题",
+      "properties": "属性",
+      "banner": "横幅",
+      "icon": "图标",
+      "data": "数据",
+      "dataOf": "数据 {{namespace}}"
+    },
+    "field": {
+      "title": "标题：{{title}}",
+      "banner": "横幅：你的",
+      "icon": "图标：你的",
+      "added": "附件：添加 {{added}} 个",
+      "removed": "附件：移除 {{removed}} 个",
+      "addedRemoved": "附件：添加 {{added}} 个，移除 {{removed}} 个",
+      "data": "数据 {{namespace}}：你的"
+    },
+    "nothing": "现在没有可合并的内容。",
+    "newer": "另一个版本是由较新版本的 WikiStow 写的。请更新后再合并。"
+  }
+}

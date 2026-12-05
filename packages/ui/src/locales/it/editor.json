@@ -1,0 +1,487 @@
+{
+  "toolbar": {
+    "label": "Formattazione",
+    "textStyle": "Stile del testo",
+    "textStyleOf": "Stile del testo: {{style}}",
+    "styles": {
+      "text": "Testo",
+      "heading": "Titolo {{level}}",
+      "code": "Codice"
+    },
+    "lineBreak": "A capo",
+    "formats": {
+      "bold": "Grassetto",
+      "italic": "Corsivo",
+      "code": "Codice in linea",
+      "strike": "Barrato",
+      "highlight": "Evidenzia",
+      "quote": "Citazione",
+      "codeBlock": "Blocco di codice",
+      "bulletList": "Elenco puntato",
+      "orderedList": "Elenco numerato",
+      "taskList": "Elenco di attività"
+    },
+    "link": {
+      "button": "Link",
+      "link": "Modifica link",
+      "selection": "Aggiungi link",
+      "cursor": "Inserisci link",
+      "text": "Testo",
+      "textPlaceholder": "Mostrato come link",
+      "to": "Link a",
+      "remove": "Rimuovi link",
+      "cancel": "Annulla",
+      "save": "Salva",
+      "add": "Aggiungi link"
+    },
+    "quoteType": "Tipo di citazione",
+    "quoteTypeOf": "Tipo di citazione: {{kind}}",
+    "colors": {
+      "menu": "Evidenziazione e colore del testo",
+      "highlight": "Evidenziazione",
+      "noHighlight": "Nessuna evidenziazione",
+      "text": "Colore del testo",
+      "default": "Predefinito",
+      "red": "Rosso",
+      "orange": "Arancione",
+      "yellow": "Giallo",
+      "green": "Verde",
+      "blue": "Blu",
+      "purple": "Viola"
+    },
+    "comment": {
+      "label": "Commenta la selezione",
+      "button": "Commenta",
+      "none": "Seleziona del testo per commentarlo",
+      "tooLong_one": "Seleziona al massimo {{count, number}} carattere per commentarlo",
+      "tooLong_other": "Seleziona al massimo {{count, number}} caratteri per commentarli",
+      "tooLong_many": "Seleziona al massimo {{count, number}} caratteri per commentarli"
+    },
+    "attachment": {
+      "insert": "Inserisci allegato",
+      "heading": "Allegati di questa pagina",
+      "none": "Ancora nessun allegato",
+      "upload": "Carica un file…",
+      "uploadInput": "Carica e inserisci",
+      "image": "Immagine, {{size}}",
+      "file": "File, {{size}}",
+      "typed": "{{type}}, {{size}}"
+    },
+    "table": {
+      "insert": "Inserisci tabella",
+      "size": "Dimensioni della tabella",
+      "sizeNote": "Ogni tabella ha anche una riga di intestazione",
+      "cell": "{{columns}} per {{rows}}",
+      "chosen": "{{columns}} × {{rows}}, più una riga di intestazione"
+    }
+  },
+  "quoteKinds": {
+    "quote": "Citazione",
+    "note": "Nota",
+    "tip": "Suggerimento",
+    "important": "Importante",
+    "warning": "Avviso",
+    "caution": "Attenzione"
+  },
+  "tableBar": {
+    "label": "Tabella",
+    "row": "Riga",
+    "rowActions": "Azioni sulla riga",
+    "column": "Colonna",
+    "columnActions": "Azioni sulla colonna",
+    "align": "Allinea",
+    "alignColumn": "Allinea colonna",
+    "alignment": "Allineamento della colonna",
+    "deleteTable": "Elimina tabella",
+    "changes": {
+      "rowAbove": "Inserisci riga sopra",
+      "rowBelow": "Inserisci riga sotto",
+      "rowUp": "Sposta riga su",
+      "rowDown": "Sposta riga giù",
+      "deleteRow": "Elimina riga",
+      "columnLeft": "Inserisci colonna a sinistra",
+      "columnRight": "Inserisci colonna a destra",
+      "columnLeftward": "Sposta colonna a sinistra",
+      "columnRightward": "Sposta colonna a destra",
+      "deleteColumn": "Elimina colonna"
+    },
+    "alignments": {
+      "left": "Sinistra",
+      "center": "Centro",
+      "right": "Destra",
+      "none": "Nessuno"
+    }
+  },
+  "views": {
+    "imageNotLoaded": "Immagine non caricata",
+    "imageNotLoadedAlt": "Immagine non caricata: {{alt}}",
+    "decrypting": "Decifratura di {{name}}…",
+    "codeLanguage": "Linguaggio del codice",
+    "withoutPlugin": "mostrato come scritto, senza il plugin {{plugin}}",
+    "quoteType": "Tipo di citazione",
+    "done": "Fatto",
+    "hiddenFootnote": "Non mostrato ai lettori",
+    "math": "Formula, in TeX",
+    "mathBlock": "Blocco di formula, in TeX"
+  },
+  "links": {
+    "noPage": "Nessuna pagina ha ancora questo titolo",
+    "choose": "Scegli a quale pagina si riferisce «{{target}}»",
+    "change": "Cambia a quale pagina si riferisce «{{target}}»",
+    "chooseHint": "Più pagine hanno questo titolo. Scegli a quale pagina si riferisce «{{target}}» (Alt+Invio).",
+    "changeHint": "Più pagine hanno questo titolo. Cambia a quale pagina si riferisce «{{target}}» (Alt+Invio).",
+    "createPage": "Crea la pagina «{{title}}»",
+    "newPage": "Nuova pagina",
+    "topLevel": "Livello principale",
+    "notCreated": "«{{title}}» non è stata creata. {{error}}",
+    "chooser": {
+      "title": "Quale «<1/>»?",
+      "description": "Più pagine hanno questo titolo. I link di questa pagina scritti così portano a quella che scegli.",
+      "blocked": "Non tutti quelli che possono aprire questa pagina possono aprire quella."
+    }
+  },
+  "completion": {
+    "link": "Link a",
+    "property": "Proprietà"
+  },
+  "references": {
+    "noProperty": "Nessuna proprietà ha questo nome",
+    "noPage": "Nessuna pagina ha questo titolo"
+  },
+  "phrases": {
+    "controlCharacter": "Carattere di controllo",
+    "selectionDeleted": "Selezione eliminata",
+    "completions": "Suggerimenti"
+  },
+  "editor": {
+    "label": "Editor",
+    "modes": {
+      "source": "Sorgente",
+      "split": "Diviso",
+      "visual": "Visuale"
+    },
+    "addProperties": "Aggiungi proprietà",
+    "page": "Pagina",
+    "pageLoading": "Pagina (caricamento)",
+    "source": "Sorgente della pagina",
+    "sourceLoading": "Sorgente della pagina (caricamento)",
+    "unfaithful": "L’editor visuale non è riuscito a scrivere esattamente la tua ultima modifica, quindi questa pagina è in modalità sorgente. Controlla il testo qui sotto.",
+    "cantShowBy": "{{name}} ha aggiunto qualcosa che l’editor visuale non può mostrare.",
+    "cantShowOthers": "Altri hanno aggiunto qualcosa che l’editor visuale non può mostrare.",
+    "heldBy": "Il lato visuale è in pausa. {{name}} ha aggiunto qualcosa che l’editor visuale non può mostrare.",
+    "heldOthers": "Il lato visuale è in pausa. Altri hanno aggiunto qualcosa che l’editor visuale non può mostrare.",
+    "held": "Il lato visuale è in pausa.",
+    "someone": "Qualcuno"
+  },
+  "fidelity": {
+    "source": {
+      "comments": "Questa pagina resta in modalità sorgente, perché l’editor visuale ne cambierebbe i commenti.",
+      "tags": "Questa pagina resta in modalità sorgente, perché l’editor visuale ne cambierebbe i tag.",
+      "referenceLinks": "Questa pagina resta in modalità sorgente, perché l’editor visuale ne cambierebbe i link di riferimento.",
+      "formatting": "Questa pagina resta in modalità sorgente, perché l’editor visuale ne cambierebbe la formattazione.",
+      "calloutMarker": "Questa pagina resta in modalità sorgente, perché l’editor visuale modifica solo i riquadri con il marcatore da solo sulla sua riga, e questa pagina ha {{line}}.",
+      "calloutType": "Questa pagina resta in modalità sorgente, perché l’editor visuale modifica solo i riquadri Note, Tip, Important, Warning e Caution, e questa pagina ha {{marker}}.",
+      "slow": "Questa pagina resta in modalità sorgente, perché richiede troppo tempo per essere letta e mostrata formattata.",
+      "slowPart": "Questa pagina resta in modalità sorgente, perché una sua parte richiede troppo tempo per essere letta e modificata formattata.",
+      "nested": "Questa pagina resta in modalità sorgente, perché è annidata troppo in profondità per essere mostrata formattata.",
+      "notLoaded": "Non è stato possibile caricare l’editor visuale. Riprova."
+    },
+    "held": {
+      "comments": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché l’editor visuale ne cambierebbe i commenti.",
+      "tags": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché l’editor visuale ne cambierebbe i tag.",
+      "referenceLinks": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché l’editor visuale ne cambierebbe i link di riferimento.",
+      "formatting": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché l’editor visuale ne cambierebbe la formattazione.",
+      "calloutMarker": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché l’editor visuale modifica solo i riquadri con il marcatore da solo sulla sua riga, e questa pagina ha {{line}}.",
+      "calloutType": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché l’editor visuale modifica solo i riquadri Note, Tip, Important, Warning e Caution, e questa pagina ha {{marker}}.",
+      "slow": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché richiede troppo tempo per essere letto e mostrato formattato.",
+      "slowPart": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché una sua parte richiede troppo tempo per essere letta e modificata formattata.",
+      "nested": "Il lato visuale è in pausa. Non può mostrare il sorgente così com’è scritto, perché è annidato troppo in profondità per essere mostrato formattato.",
+      "notLoaded": "Il lato visuale è in pausa. Non è stato possibile caricare l’editor visuale. Riprova."
+    }
+  },
+  "find": {
+    "label": "Trova nella pagina",
+    "previous": "Risultato precedente",
+    "previousHint": "Risultato precedente (Maiusc+Invio)",
+    "next": "Risultato successivo",
+    "nextHint": "Risultato successivo (Invio)",
+    "matchCase": "Maiuscole/minuscole",
+    "close": "Chiudi la ricerca",
+    "closeHint": "Chiudi (Esc)",
+    "replaceWith": "Sostituisci con",
+    "replace": "Sostituisci",
+    "replaceAll": "Sostituisci tutto",
+    "replaced_one": "{{count}} sostituito",
+    "replaced_other": "{{count}} sostituiti",
+    "replaced_many": "{{count}} sostituiti",
+    "none": "Nessun risultato",
+    "matches_one": "{{count, number}} risultato",
+    "matches_other": "{{count, number}} risultati",
+    "matches_many": "{{count, number}} risultati",
+    "at": "{{current, number}} di {{total, number}}"
+  },
+  "draft": {
+    "status": {
+      "saved": "Tutte le modifiche salvate",
+      "pending": "Modifiche non salvate",
+      "saving": "Salvataggio…",
+      "conflict": "Non salvato: qualcun altro ha modificato questa bozza",
+      "too-large": "Non salvato: troppo grande",
+      "error": "Non salvato",
+      "onDevice": "Salvato su questo dispositivo"
+    },
+    "saveFailed": "Non è stato possibile salvare le tue ultime modifiche.",
+    "saveFailedWhy": "Non è stato possibile salvare le tue ultime modifiche. {{why}}",
+    "tooLarge": "{{why}} Le tue modifiche non sono salvate. Accorciala e lo saranno.",
+    "conflictDevice": "Hai salvato questa pagina in un’altra finestra mentre la modificavi qui. Le tue modifiche qui non sono ancora salvate.",
+    "conflictMine": "Qualcun altro ha salvato questa bozza mentre la modificavi. Le tue modifiche non sono ancora salvate.",
+    "conflictNewer": "Qualcun altro ha salvato una versione più recente di questa bozza.",
+    "merging": "Unione in corso…",
+    "merge": "Unisci…",
+    "saveMine": "Salva la mia sopra",
+    "discardMine": "Scarta la mia e vedi l’altra",
+    "tryAgain": "Riprova",
+    "title": "Titolo",
+    "untitled": "Senza titolo",
+    "attachments": "Allegati",
+    "encrypting": "Cifratura…",
+    "attach": "Allega file",
+    "noAttachments": "Nessuno. I file vengono cifrati prima di lasciare questo dispositivo.",
+    "remove": "Rimuovi {{name}}",
+    "conflictError": "Qualcun altro ha modificato questa bozza. Scegli prima quale tenere.",
+    "uploading": "Alcuni file sono ancora in caricamento. Pubblica quando sono arrivati.",
+    "notSaved": "Non è stato possibile salvare la bozza",
+    "tooLargeFirst": "{{why}} Prima accorciala.",
+    "pageTooLarge": {
+      "markdown": "Il Markdown di questa pagina occupa {{size}}, più dei {{limit}} che una pagina può contenere.",
+      "payload": "Questa pagina, con i suoi link e l’elenco degli allegati, occupa {{size}}, più dei {{limit}} che una pagina può contenere."
+    },
+    "fileNotAdded": "Non è stato possibile aggiungere il file in questo momento. Riprova.",
+    "fileLinkLost": "Il file è stato aggiunto, ma la modifica dal vivo si è interrotta prima che ne venisse inserito il link.",
+    "imageNotAdded": "Non è stato possibile aggiungere l’immagine in questo momento. Riprova.",
+    "lockUploading": "Un file è ancora in caricamento su questa pagina. Bloccare comunque e lasciarlo fuori?",
+    "lockUnsaved": "Le tue ultime modifiche a questa pagina non sono salvate. Bloccare comunque e perderle?",
+    "leaveUnsaved": "Le tue ultime modifiche a questa pagina non sono salvate. Uscire comunque e perderle?",
+    "ownEditUnsaved": "La tua modifica a questa pagina non è ancora salvata. Salvala o risolvila prima nell’editor."
+  },
+  "live": {
+    "someone": "Qualcuno",
+    "editing_one": "{{names}} sta modificando",
+    "editing_other": "{{names}} stanno modificando",
+    "editing_many": "{{names}} stanno modificando",
+    "editingToo_one": "Anche {{names}} sta modificando",
+    "editingToo_other": "Anche {{names}} stanno modificando",
+    "editingToo_many": "Anche {{names}} stanno modificando",
+    "left": "{{why}} Le tue modifiche si salvano come prima.",
+    "updateApp": "Aggiorna l’app per modificare insieme ad altri. Le tue modifiche si salvano come prima.",
+    "failing": {
+      "mine": {
+        "me": "I tuoi salvataggi non riescono; sta salvando questa app.",
+        "other": "I tuoi salvataggi non riescono; sta salvando l’app di {{saver}}.",
+        "none": "I tuoi salvataggi non riescono; nessun altro può ancora salvare."
+      },
+      "theirs": {
+        "me": "I salvataggi di {{name}} non riescono; sta salvando questa app.",
+        "other": "I salvataggi di {{name}} non riescono; sta salvando l’app di {{saver}}.",
+        "none": "I salvataggi di {{name}} non riescono; nessun altro può ancora salvare."
+      }
+    },
+    "ended": {
+      "access": "Sono cambiati coloro che possono modificare questa pagina, quindi la modifica dal vivo ricomincia.",
+      "ended": "La sessione dal vivo è terminata.",
+      "stopped": "Modifica dal vivo interrotta: {{why}}.",
+      "left": "Hai lasciato la modifica dal vivo."
+    },
+    "caughtUp": {
+      "saved": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato.",
+      "overlapped_one": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato. Una parte si sovrapponeva a modifiche successive, che sono state mantenute.",
+      "overlapped_other": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato. {{count}} parti si sovrapponevano a modifiche successive, che sono state mantenute.",
+      "overlapped_many": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato. {{count}} parti si sovrapponevano a modifiche successive, che sono state mantenute.",
+      "cant": "Una sessione dal vivo terminata ha lasciato modifiche non salvate, e non è stato possibile inserirle: {{why}}.",
+      "lost": "Una sessione dal vivo terminata ha lasciato modifiche non salvate, e non si possono recuperare."
+    },
+    "offlinePublish": "La tua pubblicazione offline non è stata inviata, perché altri stanno modificando questa pagina. Pubblica di nuovo quando è pronta.",
+    "who": {
+      "you": "Tu",
+      "yourAgent": "Il tuo agente",
+      "agentOf": "L’agente di {{name}}",
+      "agent": "Un agente",
+      "someone": "Qualcuno"
+    },
+    "notes": {
+      "label": "Modifiche in attesa di revisione",
+      "review": "Rivedi",
+      "dismiss": "Ignora",
+      "carriedYou_one": "Una modifica salvata fuori dalla pagina dal vivo attende la revisione, tenuta da te.",
+      "carriedYou_other": "{{count}} modifiche salvate fuori dalla pagina dal vivo attendono la revisione, tenute da te.",
+      "carriedYou_many": "{{count}} modifiche salvate fuori dalla pagina dal vivo attendono la revisione, tenute da te.",
+      "carried_one": "Una modifica salvata fuori dalla pagina dal vivo attende la revisione, tenuta da: {{who}}.",
+      "carried_other": "{{count}} modifiche salvate fuori dalla pagina dal vivo attendono la revisione, tenute da: {{who}}.",
+      "carried_many": "{{count}} modifiche salvate fuori dalla pagina dal vivo attendono la revisione, tenute da: {{who}}.",
+      "outside_one": "{{who}} ha modificato questa pagina dall’esterno mentre la modificavi, e 1 modifica si sovrappone alle tue.",
+      "outside_other": "{{who}} ha modificato questa pagina dall’esterno mentre la modificavi, e {{count}} modifiche si sovrappongono alle tue.",
+      "outside_many": "{{who}} ha modificato questa pagina dall’esterno mentre la modificavi, e {{count}} modifiche si sovrappongono alle tue.",
+      "outsideYou_one": "Hai modificato questa pagina dall’esterno mentre la modificavi qui, e 1 modifica si sovrappone alle tue.",
+      "outsideYou_other": "Hai modificato questa pagina dall’esterno mentre la modificavi qui, e {{count}} modifiche si sovrappongono alle tue.",
+      "outsideYou_many": "Hai modificato questa pagina dall’esterno mentre la modificavi qui, e {{count}} modifiche si sovrappongono alle tue.",
+      "cantReview": "Questa modifica non può essere rivista qui.",
+      "noOverlap": "Niente di tutto ciò si sovrappone più alla pagina.",
+      "cantOpen": "Non è stato possibile aprire questa modifica in questo momento.",
+      "changedMeanwhile": "Quelle parti sono cambiate nel frattempo. Rivedile di nuovo."
+    }
+  },
+  "merge": {
+    "heading": {
+      "you": {
+        "person": "Unisci le tue modifiche con quelle di {{name}}",
+        "self": "Unisci le tue modifiche con la tua altra versione",
+        "live": "Unisci le tue modifiche con la pagina dal vivo",
+        "window": "Unisci le tue modifiche con la tua altra finestra",
+        "unknown": "Unisci le tue modifiche con l’altra versione"
+      },
+      "assistant": {
+        "person": "Unisci le modifiche di {{assistant}} con quelle di {{name}}",
+        "self": "Unisci le modifiche di {{assistant}} con la tua altra versione",
+        "live": "Unisci le modifiche di {{assistant}} con la pagina dal vivo",
+        "window": "Unisci le modifiche di {{assistant}} con la tua altra finestra",
+        "unknown": "Unisci le modifiche di {{assistant}} con l’altra versione"
+      }
+    },
+    "reviewHeading": {
+      "person": "Rivedi le modifiche di {{name}}",
+      "self": "Rivedi le modifiche della tua altra versione",
+      "live": "Rivedi le modifiche della pagina dal vivo",
+      "window": "Rivedi le modifiche della tua altra finestra",
+      "unknown": "Rivedi le modifiche dell’altra versione",
+      "yourAgent": "Rivedi le modifiche del tuo agente",
+      "agentOf": "Rivedi le modifiche dell’agente di {{name}}",
+      "agent": "Rivedi le modifiche di un agente",
+      "someone": "Rivedi le modifiche di qualcuno"
+    },
+    "steps": "Passaggi",
+    "choose": "Scegli",
+    "review": "Rivedi",
+    "summary": {
+      "both": {
+        "you": {
+          "person": "{{yours}} delle tue modifiche e {{theirs}} di quelle di {{name}} combinate.",
+          "self": "{{yours}} delle tue modifiche e {{theirs}} di quelle della tua altra versione combinate.",
+          "live": "{{yours}} delle tue modifiche e {{theirs}} di quelle della pagina dal vivo combinate.",
+          "window": "{{yours}} delle tue modifiche e {{theirs}} di quelle della tua altra finestra combinate.",
+          "unknown": "{{yours}} delle tue modifiche e {{theirs}} di quelle dell’altra versione combinate."
+        },
+        "assistant": {
+          "person": "{{yours}} delle modifiche di {{assistant}} e {{theirs}} di quelle di {{name}} combinate.",
+          "self": "{{yours}} delle modifiche di {{assistant}} e {{theirs}} di quelle della tua altra versione combinate.",
+          "live": "{{yours}} delle modifiche di {{assistant}} e {{theirs}} di quelle della pagina dal vivo combinate.",
+          "window": "{{yours}} delle modifiche di {{assistant}} e {{theirs}} di quelle della tua altra finestra combinate.",
+          "unknown": "{{yours}} delle modifiche di {{assistant}} e {{theirs}} di quelle dell’altra versione combinate."
+        }
+      },
+      "yours": {
+        "you": "{{yours}} delle tue modifiche combinate.",
+        "assistant": "{{yours}} delle modifiche di {{assistant}} combinate."
+      },
+      "theirs": {
+        "person": "{{theirs}} delle modifiche di {{name}} combinate.",
+        "self": "{{theirs}} delle modifiche della tua altra versione combinate.",
+        "live": "{{theirs}} delle modifiche della pagina dal vivo combinate.",
+        "window": "{{theirs}} delle modifiche della tua altra finestra combinate.",
+        "unknown": "{{theirs}} delle modifiche dell’altra versione combinate."
+      },
+      "places": {
+        "you_one": "Avete modificato entrambi {{count, number}} punto.",
+        "you_other": "Avete modificato entrambi {{count, number}} punti.",
+        "you_many": "Avete modificato entrambi {{count, number}} punti.",
+        "assistant_one": "Entrambi hanno modificato {{count, number}} punto.",
+        "assistant_other": "Entrambi hanno modificato {{count, number}} punti.",
+        "assistant_many": "Entrambi hanno modificato {{count, number}} punti."
+      }
+    },
+    "unfit": "Alcune modifiche non si adattavano a dove andavano. Scegli cosa deve dire ciascuna.",
+    "reviewIntro": "Queste modifiche si sovrapponevano alle tue, e la pagina dal vivo ha tenuto le tue. Scegli cosa deve dire ciascuna parte.",
+    "number": "{{number}} di {{total}}",
+    "chosen": "{{chosen}} di {{total}} scelti",
+    "cancel": "Annulla",
+    "apply": "Applica",
+    "reviewDraft": "Rivedi la bozza unita",
+    "save": "Salva la bozza unita",
+    "back": "Indietro",
+    "overlapUnfit": "Questo non si adattava a dove andava.",
+    "livePage": "La pagina dal vivo",
+    "keepLive": "Tieni quella della pagina dal vivo",
+    "useBoth": "Usa entrambe",
+    "edit": "Modifica…",
+    "edited": "Modificato",
+    "editPlace": "Modifica {{place}}",
+    "none": "Nessuno",
+    "nothingHere": "Qui non c’è niente",
+    "banner": "Banner",
+    "icon": "Icona",
+    "changes": "Modifiche",
+    "unchanged_one": "⋯ {{count}} riga invariata",
+    "unchanged_other": "⋯ {{count}} righe invariate",
+    "unchanged_many": "⋯ {{count}} righe invariate",
+    "side": {
+      "you": "La tua",
+      "assistant": "Quella di {{assistant}}",
+      "person": "Quella di {{name}}",
+      "self": "Altra versione",
+      "live": "La pagina dal vivo",
+      "window": "Altra finestra",
+      "unknown": "Altra versione",
+      "yourAgent": "Quella del tuo agente",
+      "agentOf": "Quella dell’agente di {{name}}",
+      "agent": "Quella di un agente",
+      "someone": "Quella di qualcuno"
+    },
+    "use": {
+      "you": "Usa la tua",
+      "assistant": "Usa quella di {{assistant}}",
+      "person": "Usa quella di {{name}}",
+      "self": "Usa l’altra versione",
+      "live": "Usa quella della pagina dal vivo",
+      "window": "Usa l’altra finestra",
+      "unknown": "Usa l’altra versione",
+      "yourAgent": "Usa quella del tuo agente",
+      "agentOf": "Usa quella dell’agente di {{name}}",
+      "agent": "Usa quella di un agente",
+      "someone": "Usa quella di qualcuno"
+    },
+    "saving": {
+      "changes": {
+        "person": "Salvando apporti queste modifiche alla bozza di {{name}}.",
+        "self": "Salvando apporti queste modifiche alla tua altra versione.",
+        "live": "Salvando apporti queste modifiche alla pagina dal vivo.",
+        "window": "Salvando apporti queste modifiche alla bozza della tua altra finestra.",
+        "unknown": "Salvando apporti queste modifiche all’altra versione."
+      },
+      "nothing": {
+        "person": "Salvando non cambi nulla nella bozza di {{name}}.",
+        "self": "Salvando non cambi nulla nella tua altra versione.",
+        "live": "Salvando non cambi nulla nella pagina dal vivo.",
+        "window": "Salvando non cambi nulla nella bozza della tua altra finestra.",
+        "unknown": "Salvando non cambi nulla nell’altra versione."
+      }
+    },
+    "place": {
+      "title": "Titolo",
+      "properties": "Proprietà",
+      "banner": "Banner",
+      "icon": "Icona",
+      "data": "Dati",
+      "dataOf": "Dati {{namespace}}"
+    },
+    "field": {
+      "title": "Titolo: {{title}}",
+      "banner": "Banner: il tuo",
+      "icon": "Icona: la tua",
+      "added": "Allegati aggiunti: {{added}}",
+      "removed": "Allegati rimossi: {{removed}}",
+      "addedRemoved": "Allegati aggiunti: {{added}}; rimossi: {{removed}}",
+      "data": "Dati {{namespace}}: i tuoi"
+    },
+    "nothing": "Al momento non c’è niente da unire.",
+    "newer": "L’altra versione è stata scritta da una versione più recente di WikiStow. Aggiorna per unirla."
+  }
+}

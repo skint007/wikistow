@@ -1,4 +1,11 @@
-import { COLORS, type AttachmentRef, type ColorName, type QuoteText } from '@wikistow/client';
+import {
+  COLORS,
+  MAX_QUOTE,
+  type AttachmentRef,
+  type ColorName,
+  type QuoteText,
+} from '@wikistow/client';
+import type { TFunction } from 'i18next';
 import { Plugin, PluginKey, type Command, type EditorState } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
@@ -54,6 +61,7 @@ import { cn } from '@/lib/utils';
 import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
 import { isApple } from '@/shell/search-model';
 import { ALERT_ICONS, QUOTE_KINDS } from '../../alert-title';
+import { useT } from '../../../i18n';
 import {
   FORMATS,
   heading,
@@ -75,7 +83,6 @@ import {
   removeLink,
   setLink,
 } from './links';
-import { TOO_LONG_TO_QUOTE } from '../../../comments/passages';
 import { colorAt, setColor, type ColorShown } from './highlight-marks';
 import { quoteIn, textSelected } from './passages';
 import type { Upload } from './plugins';
@@ -87,14 +94,25 @@ let bars = 0;
 // How often, at most, Comment reads what the selection quotes.
 const READ_MS = 120;
 
-const headingLabel = (level: number) => (level === 0 ? 'Text' : `Heading ${level}`);
+/** A text style: text (0), a heading's level, or code. */
+type Style = number | 'code';
+
+const styleLabel = (t: TFunction<'editor'>, style: Style) =>
+  style === 'code'
+    ? t('toolbar.styles.code')
+    : style === 0
+      ? t('toolbar.styles.text')
+      : t('toolbar.styles.heading', { level: style });
 const LEVELS = HEADINGS.map((level) => ({ level, format: heading(level) }));
+// Every style the text style menu's button can show: text, each heading
+// level Markdown has (the menu offers fewer), and code.
+const STYLES: readonly Style[] = [0, 1, 2, 3, 4, 5, 6, 'code'];
 
 const toQuote = quoteAs(null);
 
 /** What the toolbar shows: the text style, and whether each format is on and applies. */
 type Status = {
-  style: string;
+  style: Style;
   level: number | null;
   formats: Record<FormatName, { active: boolean; applies: boolean }>;
   headings: boolean[];
@@ -118,12 +136,12 @@ type Status = {
 
 function statusOf(state: EditorState, passage: Status['passage']): Status {
   const block = state.selection.$from.parent;
-  const style =
+  const style: Style =
     block.type.name === 'heading'
-      ? headingLabel(Number(block.attrs['level']))
+      ? Number(block.attrs['level'])
       : block.type.spec.code
-        ? 'Code'
-        : headingLabel(0);
+        ? 'code'
+        : 0;
   const level = LEVELS.find(({ format }) => format.active(state))?.level ?? null;
   const formats = Object.fromEntries(
     Object.entries(FORMATS).map(([name, format]) => [
@@ -381,21 +399,21 @@ export class FormatWatch {
   );
 }
 
-const BUTTONS: { name: FormatName; label: string; icon: LucideIcon }[][] = [
+const BUTTONS: { name: FormatName; icon: LucideIcon }[][] = [
   [
-    { name: 'bold', label: 'Bold', icon: Bold },
-    { name: 'italic', label: 'Italic', icon: Italic },
-    { name: 'code', label: 'Inline code', icon: Code },
-    { name: 'highlight', label: 'Highlight', icon: Highlighter },
+    { name: 'bold', icon: Bold },
+    { name: 'italic', icon: Italic },
+    { name: 'code', icon: Code },
+    { name: 'highlight', icon: Highlighter },
   ],
   [
-    { name: 'quote', label: 'Quote', icon: TextQuote },
-    { name: 'codeBlock', label: 'Code block', icon: SquareCode },
+    { name: 'quote', icon: TextQuote },
+    { name: 'codeBlock', icon: SquareCode },
   ],
   [
-    { name: 'bulletList', label: 'Bulleted list', icon: List },
-    { name: 'orderedList', label: 'Numbered list', icon: ListOrdered },
-    { name: 'taskList', label: 'Checklist', icon: ListChecks },
+    { name: 'bulletList', icon: List },
+    { name: 'orderedList', icon: ListOrdered },
+    { name: 'taskList', icon: ListChecks },
   ],
 ];
 
@@ -444,20 +462,40 @@ const TextStyle = memo(
     ...focus
   }: Roving & {
     watch: FormatWatch;
-    style: string;
+    style: Style;
     level: number | null;
     headings: readonly boolean[];
   }) {
+    const { t } = useT('editor');
     const backToText = useBackToText(watch);
+    const label = styleLabel(t, style);
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
           {...roving('heading', focus)}
-          aria-label={`Text style: ${style}`}
-          data-hint="Text style"
-          className={cn(CONTROL, 'w-28 justify-between px-2 text-sm')}
+          aria-label={t('toolbar.textStyleOf', { style: label })}
+          data-hint={t('toolbar.textStyle')}
+          className={cn(CONTROL, 'max-w-44 min-w-28 justify-between px-2 text-sm')}
         >
-          <span className="truncate">{style}</span>
+          {/* As wide as the longest style in the language shown, so it keeps its width as
+              the style changes: every label in one cell, all but the style's unseen. Placed
+              by inline style, as the layout around them hangs on it. */}
+          <span className="min-w-0" style={{ display: 'inline-grid' }}>
+            {STYLES.map((each) => (
+              <span
+                key={each}
+                aria-hidden={each !== style}
+                data-style={each === style ? 'shown' : undefined}
+                className="truncate text-start"
+                style={{
+                  gridArea: '1 / 1',
+                  visibility: each === style ? undefined : 'hidden',
+                }}
+              >
+                {styleLabel(t, each)}
+              </span>
+            ))}
+          </span>
           <ChevronDown className="size-3.5" strokeWidth={1.75} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" {...backToText}>
@@ -469,7 +507,7 @@ const TextStyle = memo(
                 disabled={!headings[i]}
                 onSelect={() => watch.run(format.run)}
               >
-                {headingLabel(option)}
+                {styleLabel(t, option)}
                 <DropdownMenuShortcut>
                   {shortcutLabel(headingShortcut(option))}
                 </DropdownMenuShortcut>
@@ -479,7 +517,7 @@ const TextStyle = memo(
           <DropdownMenuSeparator />
           {/* Not an item, so arrow keys pass it by: the key works in the text. */}
           <div className="flex items-center gap-4 px-2 py-1.5 text-sm text-muted-foreground">
-            Line break
+            {t('toolbar.lineBreak')}
             <DropdownMenuShortcut>{LINE_BREAK_KEYS}</DropdownMenuShortcut>
           </div>
         </DropdownMenuContent>
@@ -496,7 +534,6 @@ const TextStyle = memo(
 const FormatButton = memo(function FormatButton({
   watch,
   name,
-  label,
   icon: Icon,
   active,
   applies,
@@ -505,12 +542,13 @@ const FormatButton = memo(function FormatButton({
 }: Roving & {
   watch: FormatWatch;
   name: FormatName;
-  label: string;
   icon: LucideIcon;
   active: boolean;
   applies: boolean;
   className?: string | undefined;
 }) {
+  const { t } = useT('editor');
+  const label = t(`toolbar.formats.${name}`);
   return (
     <button
       type="button"
@@ -532,8 +570,6 @@ const FormatButton = memo(function FormatButton({
   );
 });
 
-const LINK_LABEL = { link: 'Edit link', selection: 'Add link', cursor: 'Insert link' } as const;
-
 /**
  * The link control: pressed in a link, it opens a form to send the link
  * elsewhere or take it off, its text kept; on selected text, to link it;
@@ -550,6 +586,7 @@ const LinkControl = memo(function LinkControl({
   const [target, setTarget] = useState<LinkTarget | null>(null);
   const [text, setText] = useState('');
   const [href, setHref] = useState('');
+  const { t } = useT('editor');
   const backToText = useBackToText(watch);
 
   const onOpenChange = (open: boolean) => {
@@ -576,8 +613,8 @@ const LinkControl = memo(function LinkControl({
         <button
           type="button"
           {...roving('link', focus)}
-          aria-label="Link"
-          data-hint="Link"
+          aria-label={t('toolbar.link.button')}
+          data-hint={t('toolbar.link.button')}
           aria-pressed={active}
           aria-disabled={!applies}
           onMouseDown={(event) => event.preventDefault()}
@@ -590,24 +627,24 @@ const LinkControl = memo(function LinkControl({
       <PopoverContent
         align="start"
         className="w-80"
-        aria-label={target ? LINK_LABEL[target.kind] : undefined}
+        aria-label={target ? t(`toolbar.link.${target.kind}`) : undefined}
         // Back to the text, its selection as it was, not the control.
         {...backToText}
       >
         <form onSubmit={submit} className="grid gap-3">
           {target?.kind === 'cursor' && (
             <div className="grid gap-1.5">
-              <Label htmlFor={`${watch.id}-link-text`}>Text</Label>
+              <Label htmlFor={`${watch.id}-link-text`}>{t('toolbar.link.text')}</Label>
               <Input
                 id={`${watch.id}-link-text`}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                placeholder="Shown as the link"
+                placeholder={t('toolbar.link.textPlaceholder')}
               />
             </div>
           )}
           <div className="grid gap-1.5">
-            <Label htmlFor={`${watch.id}-link-href`}>Link to</Label>
+            <Label htmlFor={`${watch.id}-link-href`}>{t('toolbar.link.to')}</Label>
             <Input
               id={`${watch.id}-link-href`}
               value={href}
@@ -619,7 +656,7 @@ const LinkControl = memo(function LinkControl({
           <div className="flex items-center gap-2">
             {target?.kind === 'link' && target.removable && (
               <Button type="button" variant="outline" size="sm" onClick={() => done(removeLink)}>
-                Remove link
+                {t('toolbar.link.remove')}
               </Button>
             )}
             <Button
@@ -629,10 +666,10 @@ const LinkControl = memo(function LinkControl({
               className="ml-auto"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t('toolbar.link.cancel')}
             </Button>
             <Button type="submit" size="sm" disabled={!href.trim()}>
-              {target?.kind === 'link' ? 'Save' : 'Add link'}
+              {target?.kind === 'link' ? t('toolbar.link.save') : t('toolbar.link.add')}
             </Button>
           </div>
         </form>
@@ -650,13 +687,18 @@ const QuoteKindMenu = memo(function QuoteKindMenu({
   ...focus
 }: Roving & { watch: FormatWatch; kind: QuoteKind | undefined; applies: boolean }) {
   const current = QUOTE_KINDS.find((option) => option.kind === kind);
+  const { t } = useT('editor');
   const backToText = useBackToText(watch);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         {...roving('quoteKind', focus)}
-        aria-label={current ? `Quote type: ${current.label}` : 'Quote type'}
-        data-hint="Quote type"
+        aria-label={
+          current
+            ? t('toolbar.quoteTypeOf', { kind: t(`quoteKinds.${current.kind ?? 'quote'}`) })
+            : t('toolbar.quoteType')
+        }
+        data-hint={t('toolbar.quoteType')}
         className={cn(CONTROL, 'w-4 rounded-l-none')}
       >
         <ChevronDown className="size-3.5" strokeWidth={1.75} />
@@ -671,7 +713,7 @@ const QuoteKindMenu = memo(function QuoteKindMenu({
               onSelect={() => watch.run(quoteAs(option).run)}
             >
               <Icon strokeWidth={1.75} />
-              {label}
+              {t(`quoteKinds.${option ?? 'quote'}`)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -679,15 +721,6 @@ const QuoteKindMenu = memo(function QuoteKindMenu({
     </DropdownMenu>
   );
 });
-
-const COLOR_LABELS: Record<ColorName, string> = {
-  red: 'Red',
-  orange: 'Orange',
-  yellow: 'Yellow',
-  green: 'Green',
-  blue: 'Blue',
-  purple: 'Purple',
-};
 
 // Each colour's swatch, as a highlight's background and as text: whole
 // class names, which Tailwind finds here.
@@ -734,13 +767,15 @@ const ColorMenu = memo(function ColorMenu({
   texts,
   ...focus
 }: Roving & { watch: FormatWatch } & Status['colors']) {
+  const { t } = useT('editor');
   const backToText = useBackToText(watch);
+  const colorLabel = (color: ColorName) => t(`toolbar.colors.${color}`);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         {...roving('colors', focus)}
-        aria-label="Highlight and text colour"
-        data-hint="Highlight and text colour"
+        aria-label={t('toolbar.colors.menu')}
+        data-hint={t('toolbar.colors.menu')}
         className={cn(CONTROL, 'w-4 rounded-l-none')}
       >
         <ChevronDown className="size-3.5" strokeWidth={1.75} />
@@ -751,15 +786,15 @@ const ColorMenu = memo(function ColorMenu({
         className="grid w-auto grid-cols-[auto_auto] gap-x-1"
         {...backToText}
       >
-        <DropdownMenuRadioGroup aria-label="Highlight" value={highlight ?? ''}>
-          <DropdownMenuLabel>Highlight</DropdownMenuLabel>
+        <DropdownMenuRadioGroup aria-label={t('toolbar.colors.highlight')} value={highlight ?? ''}>
+          <DropdownMenuLabel>{t('toolbar.colors.highlight')}</DropdownMenuLabel>
           <DropdownMenuRadioItem
             value="plain"
             disabled={!highlights}
             onSelect={() => watch.run(setColor('highlight', 'plain'))}
           >
             <Swatch className={HIGHLIGHT_SWATCHES.plain} />
-            Highlight
+            {t('toolbar.colors.highlight')}
             <DropdownMenuShortcut>{shortcutLabel(SHORTCUTS.highlight)}</DropdownMenuShortcut>
           </DropdownMenuRadioItem>
           {COLORS.map((color) => (
@@ -770,7 +805,7 @@ const ColorMenu = memo(function ColorMenu({
               onSelect={() => watch.run(setColor('highlight', color))}
             >
               <Swatch className={HIGHLIGHT_SWATCHES[color]} />
-              {COLOR_LABELS[color]}
+              {colorLabel(color)}
             </DropdownMenuRadioItem>
           ))}
           <DropdownMenuRadioItem
@@ -779,18 +814,18 @@ const ColorMenu = memo(function ColorMenu({
             onSelect={() => watch.run(setColor('highlight', null))}
           >
             <Swatch className="border border-border" />
-            No highlight
+            {t('toolbar.colors.noHighlight')}
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
-        <DropdownMenuRadioGroup aria-label="Text colour" value={text ?? ''}>
-          <DropdownMenuLabel>Text colour</DropdownMenuLabel>
+        <DropdownMenuRadioGroup aria-label={t('toolbar.colors.text')} value={text ?? ''}>
+          <DropdownMenuLabel>{t('toolbar.colors.text')}</DropdownMenuLabel>
           <DropdownMenuRadioItem
             value="none"
             disabled={!texts}
             onSelect={() => watch.run(setColor('text', null))}
           >
             <Swatch className="text-foreground after:content-['A']" />
-            Default
+            {t('toolbar.colors.default')}
           </DropdownMenuRadioItem>
           {COLORS.map((color) => (
             <DropdownMenuRadioItem
@@ -800,7 +835,7 @@ const ColorMenu = memo(function ColorMenu({
               onSelect={() => watch.run(setColor('text', color))}
             >
               <Swatch className={cn(TEXT_SWATCHES[color], "after:content-['A']")} />
-              {COLOR_LABELS[color]}
+              {colorLabel(color)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -808,12 +843,6 @@ const ColorMenu = memo(function ColorMenu({
     </DropdownMenu>
   );
 });
-
-const PASSAGE_HINT = {
-  text: 'Comment on the selection',
-  'too-long': TOO_LONG_TO_QUOTE,
-  none: 'Select text to comment on it',
-} as const;
 
 /**
  * **Comment** (ADR 0014, decision 13): it opens the comments panel with
@@ -830,14 +859,20 @@ const CommentControl = memo(function CommentControl({
   passage: Status['passage'];
   onComment: (quote: QuoteText) => Promise<void>;
 }) {
+  const { t } = useT('editor');
   const [busy, setBusy] = useState(false);
   const applies = passage === 'text' && !busy;
-  const hint = PASSAGE_HINT[passage];
+  const hint =
+    passage === 'text'
+      ? t('toolbar.comment.label')
+      : passage === 'too-long'
+        ? t('toolbar.comment.tooLong', { count: MAX_QUOTE })
+        : t('toolbar.comment.none');
   return (
     <button
       type="button"
       {...roving('comment', focus)}
-      aria-label="Comment on the selection"
+      aria-label={t('toolbar.comment.label')}
       data-hint={hint}
       {...(passage !== 'text' && { 'aria-description': hint })}
       // Not `disabled`, which would drop the focus as the selection moves.
@@ -854,18 +889,20 @@ const CommentControl = memo(function CommentControl({
       className={cn(CONTROL, 'px-2 text-sm')}
     >
       <MessageSquare className="size-4" strokeWidth={1.75} />
-      <span className="max-sm:sr-only">Comment</span>
+      <span className="max-sm:sr-only">{t('toolbar.comment.button')}</span>
     </button>
   );
 });
 
 // What tells attachments apart in the picker, beside their names: their
 // kind and size.
-function described(ref: AttachmentRef) {
-  const kind = ref.mediaType.startsWith('image/')
-    ? 'Image'
-    : (/\.(\w{1,8})$/.exec(ref.name)?.[1]?.toUpperCase() ?? 'File');
-  return `${kind}, ${bytes(ref.size)}`;
+function described(t: TFunction<'editor'>, ref: AttachmentRef) {
+  const size = bytes(ref.size);
+  if (ref.mediaType.startsWith('image/')) return t('toolbar.attachment.image', { size });
+  const type = /\.(\w{1,8})$/.exec(ref.name)?.[1]?.toUpperCase();
+  return type
+    ? t('toolbar.attachment.typed', { type, size })
+    : t('toolbar.attachment.file', { size });
 }
 
 /**
@@ -882,6 +919,7 @@ const AttachmentControl = memo(function AttachmentControl({
 }: Roving & { watch: FormatWatch; attachments: readonly AttachmentRef[]; applies: boolean }) {
   const [open, setOpen] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const { t } = useT('editor');
   const backToText = useBackToText(watch);
   const onOpenChange = (next: boolean) => {
     if (next && !applies) return;
@@ -893,17 +931,17 @@ const AttachmentControl = memo(function AttachmentControl({
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger
           {...roving('attachment', focus)}
-          aria-label="Insert attachment"
-          data-hint="Insert attachment"
+          aria-label={t('toolbar.attachment.insert')}
+          data-hint={t('toolbar.attachment.insert')}
           aria-disabled={!applies}
           className={cn(CONTROL, 'w-8')}
         >
           <Paperclip className="size-4" strokeWidth={1.75} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-72" {...backToText}>
-          <DropdownMenuLabel>This page's attachments</DropdownMenuLabel>
+          <DropdownMenuLabel>{t('toolbar.attachment.heading')}</DropdownMenuLabel>
           {attachments.length === 0 && (
-            <DropdownMenuItem disabled>No attachments yet</DropdownMenuItem>
+            <DropdownMenuItem disabled>{t('toolbar.attachment.none')}</DropdownMenuItem>
           )}
           {attachments.map((ref) => {
             const Icon = ref.mediaType.startsWith('image/') ? FileImage : FileText;
@@ -914,7 +952,7 @@ const AttachmentControl = memo(function AttachmentControl({
                   <span className="truncate">
                     <Name>{ref.name}</Name>
                   </span>
-                  <span className="text-xs text-muted-foreground">{described(ref)}</span>
+                  <span className="text-xs text-muted-foreground">{described(t, ref)}</span>
                 </span>
               </DropdownMenuItem>
             );
@@ -922,7 +960,7 @@ const AttachmentControl = memo(function AttachmentControl({
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => file.current?.click()}>
             <FileUp strokeWidth={1.75} />
-            Upload a file…
+            {t('toolbar.attachment.upload')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -931,7 +969,7 @@ const AttachmentControl = memo(function AttachmentControl({
         type="file"
         multiple
         hidden
-        aria-label="Upload and insert"
+        aria-label={t('toolbar.attachment.uploadInput')}
         onChange={(event) => {
           watch.upload(Array.from(event.target.files ?? []));
           event.target.value = '';
@@ -954,6 +992,7 @@ const TableControl = memo(function TableControl({
 }: Roving & { watch: FormatWatch; applies: boolean }) {
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState({ columns: 3, rows: 2 });
+  const { t } = useT('editor');
   const backToText = useBackToText(watch);
   const grid = useRef<HTMLDivElement>(null);
   const onOpenChange = (next: boolean) => {
@@ -992,15 +1031,15 @@ const TableControl = memo(function TableControl({
     event.preventDefault();
     moveTo(to[0] ?? 1, to[1] ?? 1);
   };
-  const described = `${size.columns} × ${size.rows}, and a header row`;
+  const described = t('toolbar.table.chosen', size);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
           {...roving('table', focus)}
-          aria-label="Insert table"
-          data-hint="Insert table"
+          aria-label={t('toolbar.table.insert')}
+          data-hint={t('toolbar.table.insert')}
           aria-disabled={!applies}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => !applies && event.preventDefault()}
@@ -1012,7 +1051,7 @@ const TableControl = memo(function TableControl({
       <PopoverContent
         align="start"
         className="w-auto p-3"
-        aria-label="Insert table"
+        aria-label={t('toolbar.table.insert')}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           moveTo(size.columns, size.rows);
@@ -1022,8 +1061,8 @@ const TableControl = memo(function TableControl({
         <div
           ref={grid}
           role="grid"
-          aria-label="Table size"
-          aria-description="Each table has a header row too"
+          aria-label={t('toolbar.table.size')}
+          aria-description={t('toolbar.table.sizeNote')}
           onKeyDown={onKeyDown}
           // MOST_COLUMNS of them.
           className="grid grid-cols-[repeat(8,1.5rem)] gap-0.5"
@@ -1052,7 +1091,7 @@ const TableControl = memo(function TableControl({
                     type="button"
                     role="gridcell"
                     data-size={`${columns}x${rows}`}
-                    aria-label={`${columns} by ${rows}`}
+                    aria-label={t('toolbar.table.cell', { columns, rows })}
                     aria-selected={here}
                     tabIndex={here ? 0 : -1}
                     onPointerEnter={() => setSize({ columns, rows })}
@@ -1100,6 +1139,7 @@ export function FormatToolbar({
   onComment?: ((quote: QuoteText) => Promise<void>) | null | undefined;
   plugins?: ReactNode;
 }) {
+  const { t } = useT('editor');
   const status = useSyncExternalStore(watch.subscribe, watch.status);
   const commenting = Boolean(onComment);
   useLayoutEffect(() => {
@@ -1137,14 +1177,14 @@ export function FormatToolbar({
       ref={bar}
       id={watch.id}
       role="toolbar"
-      aria-label="Formatting"
+      aria-label={t('toolbar.label')}
       aria-controls="page-visual"
       onKeyDown={onKeyDown}
       className="flex shrink-0 flex-wrap items-center gap-0.5 border-b border-input px-1.5 py-1"
     >
       <TextStyle
         watch={watch}
-        style={status?.style ?? headingLabel(0)}
+        style={status?.style ?? 0}
         level={status?.level ?? null}
         headings={status?.headings ?? []}
         tabbable={current === 'heading'}

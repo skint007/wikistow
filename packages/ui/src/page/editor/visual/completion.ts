@@ -18,6 +18,7 @@ import {
   TYPING_REFERENCE,
 } from '../property-completions';
 import type { LinkAssist } from '../surface';
+import { said } from '../said';
 
 // What an atom (a link, an image, a line break) reads as in the text before the cursor.
 const ATOM = '￼';
@@ -178,7 +179,7 @@ export class LinkCompletion {
       const { left, top, bottom } = view.coordsAtPos(
         typing.kind === 'reference' ? typing.from - typing.prefix.length : typing.from,
       );
-      const label = typing.kind === 'link' ? 'Link to' : 'Property';
+      const label = typing.kind === 'link' ? said('completion.link') : said('completion.property');
       this.#show({ id: this.id, label, options, active: 0, at: { left, top, bottom } });
     });
   }

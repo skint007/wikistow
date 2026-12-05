@@ -15,7 +15,9 @@ import {
   keymap,
 } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import type { TFunction } from 'i18next';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { useT } from '../../../i18n';
 import type { Found } from '../../find/match';
 import { textEdits } from '../../link-renames';
 import { lineBreakFor, type EditorSurfaceProps } from '../surface';
@@ -56,7 +58,11 @@ export default function CodeMirrorSurface({
   live,
   ref,
 }: EditorSurfaceProps) {
+  const { t } = useT('editor');
   const host = useRef<HTMLDivElement>(null);
+  // CodeMirror's own words and the editor's label, in the language shown.
+  const [words] = useState(() => new Compartment());
+  const wordsNow = useRef(t);
   // The binding to a live session's `body`, which comes and goes with the session.
   const [binding] = useState(() => new Compartment());
   const bound = useRef(live ?? null);
@@ -86,6 +92,7 @@ export default function CodeMirrorSurface({
       state: EditorState.create({
         doc: text.current,
         extensions: extensions({
+          words: words.of(wordsIn(wordsNow.current)),
           binding: binding.of(bound.current ? liveBinding(bound.current) : []),
           // A line ending the other way stays part of its line, shown as a
           // special character, and is kept byte for byte.
@@ -107,6 +114,14 @@ export default function CodeMirrorSurface({
       view.current = null;
     };
   }, []);
+
+  // The language shown changed.
+  useEffect(() => {
+    if (wordsNow.current === t) return;
+    wordsNow.current = t;
+    // Its words, and the marks it drew itself, as the choose-a-page buttons.
+    view.current?.dispatch({ effects: [words.reconfigure(wordsIn(t)), recheckLinks.of(null)] });
+  }, [t, words]);
 
   // A live session joined or left.
   useEffect(() => {
@@ -206,13 +221,25 @@ export default function CodeMirrorSurface({
   );
 }
 
+/** CodeMirror's phrases (`EditorState.phrases`) and the editor's label, in the language `t` writes. */
+const wordsIn = (t: TFunction<'editor'>): Extension => [
+  EditorState.phrases.of({
+    'Control character': t('phrases.controlCharacter'),
+    'Selection deleted': t('phrases.selectionDeleted'),
+    Completions: t('phrases.completions'),
+  }),
+  EditorView.contentAttributes.of({ 'aria-label': t('editor.source') }),
+];
+
 function extensions({
+  words,
   binding,
   lineBreak,
   latest,
   finding,
   changed,
 }: {
+  words: Extension;
   binding: Extension;
   lineBreak: string;
   latest: () => Pick<EditorSurfaceProps, 'links' | 'onFiles' | 'properties' | 'otherPages'>;
@@ -222,6 +249,7 @@ function extensions({
   const assist = () => latest().links;
   return [
     EditorState.lineSeparator.of(lineBreak),
+    words,
     // Before the listener below: a live session's `body` hears of an edit first.
     binding,
     EditorView.clipboardInputFilter.of((text, state) => withLineBreaks(text, state.lineBreak)),
@@ -258,7 +286,6 @@ function extensions({
     ]),
     EditorView.contentAttributes.of({
       id: 'page-source',
-      'aria-label': 'Page source',
       spellcheck: 'true',
     }),
     EditorView.updateListener.of((update) => {

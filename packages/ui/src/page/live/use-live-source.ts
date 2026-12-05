@@ -91,7 +91,7 @@ export function useLiveSource(
         participant.onBeforeRemote((senderId) =>
           listener(senderId === ctx.identity.public.id ? null : senderId),
         ),
-      nameOf: (id) => names.current?.get(id)?.name ?? 'Someone',
+      nameOf: (id) => names.current?.get(id)?.name ?? null,
       active: () => participant.status().state.kind === 'live',
     };
   }, [participant, pageId, ctx]);

@@ -29,7 +29,16 @@ import { alerts } from './alerts';
 import { selectedMarkdown } from './at-cursor';
 import { loadSyntaxNodes, visualEditor, visualPlugins } from './config';
 import { planBlocks, replaceIn, replacement, same, type Taken } from './blocks';
-import { BLOCK_TIMED, checkFidelity, endsInLine, fidelityOf, withLf } from './fidelity';
+import {
+  BLOCK_TIMED,
+  checkFidelity,
+  endsInLine,
+  fidelityOf,
+  withLf,
+  type Reason,
+} from './fidelity';
+import { languageShown, said } from '../said';
+import { useT } from '../../../i18n';
 import { lineBreakFor } from '../surface';
 import { inText, spansOf, type Span } from './sources';
 import { visualFind, visualFindable } from './find';
@@ -209,7 +218,7 @@ export type VisualSurfaceProps = EditorSurfaceProps & {
    * elsewhere, as the other pane of split), and why, as a page that opens
    * so would say.
    */
-  onCantShow?: (by: readonly (string | null)[], reason: string) => void;
+  onCantShow?: (by: readonly (string | null)[], reason: Reason | null) => void;
   /** In a live session, it shows `body` again after it couldn't. */
   onCanShow?: () => void;
   /**
@@ -315,6 +324,22 @@ function Surface({
     setProperty: () => latest.current.setProperty ?? null,
     propertyViews: new Set(),
   }));
+  // The language shown changed: what the editor drew itself is said again in
+  // it, in place, keeping the document, selection, history and any field
+  // being typed in. Its label and footnote notes go with this transaction;
+  // views it redraws as links change (`live`) draw again; the rest relabel
+  // themselves (`onLanguage`).
+  const { t } = useT('editor');
+  const shownIn = useRef(t);
+  useEffect(() => {
+    if (shownIn.current === t) return;
+    shownIn.current = t;
+    editor.current?.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.dispatch(view.state.tr.setMeta(languageShown, true));
+    });
+    for (const view of host.live) view.redraw();
+  }, [t, host]);
   // References show the values the frontmatter, and the index for other pages', have now,
   // and plugin blocks the properties.
   useEffect(() => {
@@ -847,14 +872,15 @@ function Surface({
         liveBars(bars),
       ].flat(),
       view: {
-        attributes: {
+        // Read as the view updates, so its label follows the language shown.
+        attributes: () => ({
           id: 'page-visual',
           role: 'textbox',
           'aria-multiline': 'true',
-          'aria-label': 'Page',
+          'aria-label': said('editor.page'),
           spellcheck: 'true',
           class: 'page-body min-h-full px-4 py-3 outline-none',
-        },
+        }),
       },
     }).config((ctx) => ctx.set(defaultValueCtx, withLf(given)));
     next.onStatusChange((status) => {

@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { folderPath } from './link-model';
+import { Trans } from 'react-i18next';
+import { useT } from '../../i18n';
 
 /**
  * Ask which page an ambiguous link means: every page with its title, by
@@ -32,17 +34,20 @@ export function LinkChooser({
   onPick: (pageId: string) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useT('editor');
   return (
     <Dialog open={link !== null} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Which “<Name>{link?.target ?? ''}</Name>”?
+            <Trans
+              t={t}
+              i18nKey="links.chooser.title"
+              // The name in a slot of its own, never read as part of the sentence.
+              components={{ 1: <Name>{link?.target ?? ''}</Name> }}
+            />
           </DialogTitle>
-          <DialogDescription>
-            More than one page has this title. Links on this page written this way go to the one you
-            choose.
-          </DialogDescription>
+          <DialogDescription>{t('links.chooser.description')}</DialogDescription>
         </DialogHeader>
         <ul className="grid gap-1.5">
           {candidates.map((page) => {
@@ -72,7 +77,7 @@ export function LinkChooser({
                     </span>
                     {blocked && (
                       <span className="text-xs text-muted-foreground">
-                        Not everyone who can open this page can open it.
+                        {t('links.chooser.blocked')}
                       </span>
                     )}
                   </span>

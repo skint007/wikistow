@@ -1,0 +1,474 @@
+{
+  "toolbar": {
+    "label": "Formatering",
+    "textStyle": "Tekststil",
+    "textStyleOf": "Tekststil: {{style}}",
+    "styles": {
+      "text": "Tekst",
+      "heading": "Overskrift {{level}}",
+      "code": "Kode"
+    },
+    "lineBreak": "Linjeskift",
+    "formats": {
+      "bold": "Fet",
+      "italic": "Kursiv",
+      "code": "Innebygd kode",
+      "strike": "Gjennomstreket",
+      "highlight": "Uthev",
+      "quote": "Sitat",
+      "codeBlock": "Kodeblokk",
+      "bulletList": "Punktliste",
+      "orderedList": "Nummerert liste",
+      "taskList": "Sjekkliste"
+    },
+    "link": {
+      "button": "Lenke",
+      "link": "Rediger lenke",
+      "selection": "Legg til lenke",
+      "cursor": "Sett inn lenke",
+      "text": "Tekst",
+      "textPlaceholder": "Vises som lenken",
+      "to": "Lenke til",
+      "remove": "Fjern lenke",
+      "cancel": "Avbryt",
+      "save": "Lagre",
+      "add": "Legg til lenke"
+    },
+    "quoteType": "Sitattype",
+    "quoteTypeOf": "Sitattype: {{kind}}",
+    "colors": {
+      "menu": "Utheving og tekstfarge",
+      "highlight": "Utheving",
+      "noHighlight": "Ingen utheving",
+      "text": "Tekstfarge",
+      "default": "Standard",
+      "red": "Rød",
+      "orange": "Oransje",
+      "yellow": "Gul",
+      "green": "Grønn",
+      "blue": "Blå",
+      "purple": "Lilla"
+    },
+    "comment": {
+      "label": "Kommenter utvalget",
+      "button": "Kommenter",
+      "none": "Merk tekst for å kommentere den",
+      "tooLong_one": "Merk høyst {{count, number}} tegn for å kommentere det",
+      "tooLong_other": "Merk høyst {{count, number}} tegn for å kommentere dem"
+    },
+    "attachment": {
+      "insert": "Sett inn vedlegg",
+      "heading": "Vedleggene til denne siden",
+      "none": "Ingen vedlegg ennå",
+      "upload": "Last opp en fil…",
+      "uploadInput": "Last opp og sett inn",
+      "image": "Bilde, {{size}}",
+      "file": "Fil, {{size}}",
+      "typed": "{{type}}, {{size}}"
+    },
+    "table": {
+      "insert": "Sett inn tabell",
+      "size": "Tabellstørrelse",
+      "sizeNote": "Hver tabell har også en overskriftsrad",
+      "cell": "{{columns}} ganger {{rows}}",
+      "chosen": "{{columns}} × {{rows}}, og en overskriftsrad"
+    }
+  },
+  "quoteKinds": {
+    "quote": "Sitat",
+    "note": "Merk",
+    "tip": "Tips",
+    "important": "Viktig",
+    "warning": "Advarsel",
+    "caution": "Forsiktig"
+  },
+  "tableBar": {
+    "label": "Tabell",
+    "row": "Rad",
+    "rowActions": "Radhandlinger",
+    "column": "Kolonne",
+    "columnActions": "Kolonnehandlinger",
+    "align": "Juster",
+    "alignColumn": "Juster kolonne",
+    "alignment": "Kolonnejustering",
+    "deleteTable": "Slett tabell",
+    "changes": {
+      "rowAbove": "Sett inn rad over",
+      "rowBelow": "Sett inn rad under",
+      "rowUp": "Flytt rad opp",
+      "rowDown": "Flytt rad ned",
+      "deleteRow": "Slett rad",
+      "columnLeft": "Sett inn kolonne til venstre",
+      "columnRight": "Sett inn kolonne til høyre",
+      "columnLeftward": "Flytt kolonne til venstre",
+      "columnRightward": "Flytt kolonne til høyre",
+      "deleteColumn": "Slett kolonne"
+    },
+    "alignments": {
+      "left": "Venstre",
+      "center": "Midtstilt",
+      "right": "Høyre",
+      "none": "Ingen"
+    }
+  },
+  "views": {
+    "imageNotLoaded": "Bildet ble ikke lastet inn",
+    "imageNotLoadedAlt": "Bildet ble ikke lastet inn: {{alt}}",
+    "decrypting": "Dekrypterer {{name}}…",
+    "codeLanguage": "Kodespråk",
+    "withoutPlugin": "vist slik det er skrevet, uten programtillegget {{plugin}}",
+    "quoteType": "Sitattype",
+    "done": "Ferdig",
+    "hiddenFootnote": "Vises ikke for lesere",
+    "math": "Formel, som TeX",
+    "mathBlock": "Formelblokk, som TeX"
+  },
+  "links": {
+    "noPage": "Ingen side har denne tittelen ennå",
+    "choose": "Velg hvilken side «{{target}}» betyr",
+    "change": "Endre hvilken side «{{target}}» betyr",
+    "chooseHint": "Mer enn én side har denne tittelen. Velg hvilken side «{{target}}» betyr (Alt+Enter).",
+    "changeHint": "Mer enn én side har denne tittelen. Endre hvilken side «{{target}}» betyr (Alt+Enter).",
+    "createPage": "Opprett siden «{{title}}»",
+    "newPage": "Ny side",
+    "topLevel": "Øverste nivå",
+    "notCreated": "«{{title}}» ble ikke opprettet. {{error}}",
+    "chooser": {
+      "title": "Hvilken «<1/>»?",
+      "description": "Mer enn én side har denne tittelen. Lenker på denne siden som er skrevet slik, går til den du velger.",
+      "blocked": "Ikke alle som kan åpne denne siden, kan åpne siden lenken peker til."
+    }
+  },
+  "completion": {
+    "link": "Lenke til",
+    "property": "Egenskap"
+  },
+  "references": {
+    "noProperty": "Ingen egenskap har dette navnet",
+    "noPage": "Ingen side har denne tittelen"
+  },
+  "phrases": {
+    "controlCharacter": "Kontrolltegn",
+    "selectionDeleted": "Utvalget er slettet",
+    "completions": "Forslag"
+  },
+  "editor": {
+    "label": "Redigering",
+    "modes": {
+      "source": "Kilde",
+      "split": "Delt",
+      "visual": "Visuell"
+    },
+    "addProperties": "Legg til egenskaper",
+    "page": "Side",
+    "pageLoading": "Side (laster inn)",
+    "source": "Sidens kilde",
+    "sourceLoading": "Sidens kilde (laster inn)",
+    "unfaithful": "Den visuelle redigeringen klarte ikke å skrive den siste endringen din nøyaktig, så denne siden er i kildemodus. Sjekk teksten nedenfor.",
+    "cantShowBy": "{{name}} la til noe den visuelle redigeringen ikke kan vise.",
+    "cantShowOthers": "Andre la til noe den visuelle redigeringen ikke kan vise.",
+    "heldBy": "Den visuelle siden står på pause. {{name}} la til noe den visuelle redigeringen ikke kan vise.",
+    "heldOthers": "Den visuelle siden står på pause. Andre la til noe den visuelle redigeringen ikke kan vise.",
+    "held": "Den visuelle siden står på pause.",
+    "someone": "Noen"
+  },
+  "fidelity": {
+    "source": {
+      "comments": "Denne siden blir i kildemodus, fordi den visuelle redigeringen ville endret kommentarene.",
+      "tags": "Denne siden blir i kildemodus, fordi den visuelle redigeringen ville endret taggene.",
+      "referenceLinks": "Denne siden blir i kildemodus, fordi den visuelle redigeringen ville endret referanselenkene.",
+      "formatting": "Denne siden blir i kildemodus, fordi den visuelle redigeringen ville endret formateringen.",
+      "calloutMarker": "Denne siden blir i kildemodus, fordi den visuelle redigeringen bare redigerer infobokser med markøren alene på linjen, og denne siden har {{line}}.",
+      "calloutType": "Denne siden blir i kildemodus, fordi den visuelle redigeringen bare redigerer infoboksene Note, Tip, Important, Warning og Caution, og denne siden har {{marker}}.",
+      "slow": "Denne siden blir i kildemodus, fordi den tar for lang tid å lese til å vises formatert.",
+      "slowPart": "Denne siden blir i kildemodus, fordi en del av den tar for lang tid å lese til å redigeres formatert.",
+      "nested": "Denne siden blir i kildemodus, fordi den er nøstet for dypt til å vises formatert.",
+      "notLoaded": "Den visuelle redigeringen kunne ikke lastes inn. Prøv igjen."
+    },
+    "held": {
+      "comments": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den visuelle redigeringen ville endret kommentarene.",
+      "tags": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den visuelle redigeringen ville endret taggene.",
+      "referenceLinks": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den visuelle redigeringen ville endret referanselenkene.",
+      "formatting": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den visuelle redigeringen ville endret formateringen.",
+      "calloutMarker": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den visuelle redigeringen bare redigerer infobokser med markøren alene på linjen, og denne siden har {{line}}.",
+      "calloutType": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den visuelle redigeringen bare redigerer infoboksene Note, Tip, Important, Warning og Caution, og denne siden har {{marker}}.",
+      "slow": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den tar for lang tid å lese til å vises formatert.",
+      "slowPart": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi en del av den tar for lang tid å lese til å redigeres formatert.",
+      "nested": "Den visuelle siden står på pause. Den kan ikke vise kilden slik den er skrevet, fordi den er nøstet for dypt til å vises formatert.",
+      "notLoaded": "Den visuelle siden står på pause. Den visuelle redigeringen kunne ikke lastes inn. Prøv igjen."
+    }
+  },
+  "find": {
+    "label": "Finn på siden",
+    "previous": "Forrige treff",
+    "previousHint": "Forrige treff (Shift+Enter)",
+    "next": "Neste treff",
+    "nextHint": "Neste treff (Enter)",
+    "matchCase": "Skill mellom store og små bokstaver",
+    "close": "Lukk søket",
+    "closeHint": "Lukk (Esc)",
+    "replaceWith": "Erstatt med",
+    "replace": "Erstatt",
+    "replaceAll": "Erstatt alle",
+    "replaced_one": "Erstattet {{count}}",
+    "replaced_other": "Erstattet {{count}}",
+    "none": "Ingen treff",
+    "matches_one": "{{count, number}} treff",
+    "matches_other": "{{count, number}} treff",
+    "at": "{{current, number}} av {{total, number}}"
+  },
+  "draft": {
+    "status": {
+      "saved": "Alle endringer er lagret",
+      "pending": "Ulagrede endringer",
+      "saving": "Lagrer…",
+      "conflict": "Ikke lagret: noen andre endret dette utkastet",
+      "too-large": "Ikke lagret: for stort",
+      "error": "Ikke lagret",
+      "onDevice": "Lagret på denne enheten"
+    },
+    "saveFailed": "De siste endringene dine kunne ikke lagres.",
+    "saveFailedWhy": "De siste endringene dine kunne ikke lagres. {{why}}",
+    "tooLarge": "{{why}} Endringene dine er ikke lagret. Gjør den kortere, så blir de lagret.",
+    "conflictDevice": "Du lagret denne siden i et annet vindu mens du redigerte her. Endringene dine her er ikke lagret ennå.",
+    "conflictMine": "Noen andre lagret dette utkastet mens du redigerte. Endringene dine er ikke lagret ennå.",
+    "conflictNewer": "Noen andre lagret en nyere versjon av dette utkastet.",
+    "merging": "Slår sammen…",
+    "merge": "Slå sammen…",
+    "saveMine": "Lagre mitt over",
+    "discardMine": "Forkast mitt og se deres",
+    "tryAgain": "Prøv igjen",
+    "title": "Tittel",
+    "untitled": "Uten tittel",
+    "attachments": "Vedlegg",
+    "encrypting": "Krypterer…",
+    "attach": "Legg ved filer",
+    "noAttachments": "Ingen. Filer krypteres før de forlater denne enheten.",
+    "remove": "Fjern {{name}}",
+    "conflictError": "Noen andre endret dette utkastet. Velg først hvilket du vil beholde.",
+    "uploading": "Filer lastes fortsatt opp. Publiser når de er på plass.",
+    "notSaved": "Utkastet kunne ikke lagres",
+    "tooLargeFirst": "{{why}} Gjør den kortere først.",
+    "pageTooLarge": {
+      "markdown": "Markdown-teksten på denne siden er {{size}}, mer enn de {{limit}} en side kan romme.",
+      "payload": "Denne siden, med lenkene og vedleggslisten, er {{size}}, mer enn de {{limit}} en side kan romme."
+    },
+    "fileNotAdded": "Filen kunne ikke legges til akkurat nå. Prøv igjen.",
+    "fileLinkLost": "Filen ble lagt til, men direkteredigeringen stoppet før lenken til den kom inn.",
+    "imageNotAdded": "Bildet kunne ikke legges til akkurat nå. Prøv igjen.",
+    "lockUploading": "En fil lastes fortsatt opp til denne siden. Vil du låse likevel og utelate den?",
+    "lockUnsaved": "De siste endringene dine på denne siden er ikke lagret. Vil du låse likevel og miste dem?",
+    "leaveUnsaved": "De siste endringene dine på denne siden er ikke lagret. Vil du gå likevel og miste dem?",
+    "ownEditUnsaved": "Din egen redigering av denne siden er ikke lagret ennå. Lagre den eller løs den i redigeringen først."
+  },
+  "live": {
+    "someone": "Noen",
+    "editing_one": "{{names}} redigerer",
+    "editing_other": "{{names}} redigerer",
+    "editingToo_one": "{{names}} redigerer også",
+    "editingToo_other": "{{names}} redigerer også",
+    "left": "{{why}} Endringene dine lagres som før.",
+    "updateApp": "Oppdater appen for å redigere sammen med andre. Endringene dine lagres som før.",
+    "failing": {
+      "mine": {
+        "me": "Lagringene dine mislykkes; denne appen lagrer.",
+        "other": "Lagringene dine mislykkes; appen til {{saver}} lagrer.",
+        "none": "Lagringene dine mislykkes; ingen andre kan lagre ennå."
+      },
+      "theirs": {
+        "me": "Lagringene til {{name}} mislykkes; denne appen lagrer.",
+        "other": "Lagringene til {{name}} mislykkes; appen til {{saver}} lagrer.",
+        "none": "Lagringene til {{name}} mislykkes; ingen andre kan lagre ennå."
+      }
+    },
+    "ended": {
+      "access": "Hvem som kan redigere denne siden, er endret, så direkteredigeringen starter på nytt.",
+      "ended": "Direkteøkten er avsluttet.",
+      "stopped": "Direkteredigeringen stoppet: {{why}}.",
+      "left": "Du forlot direkteredigeringen."
+    },
+    "caughtUp": {
+      "saved": "Lagret det en avsluttet direkteøkt hadde latt være ulagret.",
+      "overlapped_one": "Lagret det en avsluttet direkteøkt hadde latt være ulagret. Én del av det overlappet senere endringer, som ble beholdt.",
+      "overlapped_other": "Lagret det en avsluttet direkteøkt hadde latt være ulagret. {{count}} deler av det overlappet senere endringer, som ble beholdt.",
+      "cant": "En avsluttet direkteøkt lot endringer være ulagret, og de kunne ikke settes inn: {{why}}.",
+      "lost": "En avsluttet direkteøkt lot endringer være ulagret, og de kan ikke gjenopprettes."
+    },
+    "offlinePublish": "Publiseringen din fra frakoblet modus ble ikke sendt, fordi andre redigerer denne siden. Publiser igjen når den er klar.",
+    "who": {
+      "you": "Du",
+      "yourAgent": "Agenten din",
+      "agentOf": "Agenten til {{name}}",
+      "agent": "En agent",
+      "someone": "Noen"
+    },
+    "notes": {
+      "label": "Endringer som venter på gjennomgang",
+      "review": "Gå gjennom",
+      "dismiss": "Avvis",
+      "carriedYou_one": "En endring lagret utenfor direktesiden venter på gjennomgang, beholdt av deg.",
+      "carriedYou_other": "{{count}} endringer lagret utenfor direktesiden venter på gjennomgang, beholdt av deg.",
+      "carried_one": "En endring lagret utenfor direktesiden venter på gjennomgang, beholdt av: {{who}}.",
+      "carried_other": "{{count}} endringer lagret utenfor direktesiden venter på gjennomgang, beholdt av: {{who}}.",
+      "outside_one": "{{who}} endret denne siden utenfra mens du redigerte, og 1 endring overlapper dine.",
+      "outside_other": "{{who}} endret denne siden utenfra mens du redigerte, og {{count}} endringer overlapper dine.",
+      "outsideYou_one": "Du endret denne siden utenfra mens du redigerte her, og 1 endring overlapper dine.",
+      "outsideYou_other": "Du endret denne siden utenfra mens du redigerte her, og {{count}} endringer overlapper dine.",
+      "cantReview": "Den endringen kan ikke gås gjennom her.",
+      "noOverlap": "Ingenting av det overlapper siden lenger.",
+      "cantOpen": "Den endringen kunne ikke åpnes akkurat nå.",
+      "changedMeanwhile": "De delene er endret i mellomtiden. Gå gjennom dem igjen."
+    }
+  },
+  "merge": {
+    "heading": {
+      "you": {
+        "person": "Slå sammen endringene dine med endringene til {{name}}",
+        "self": "Slå sammen endringene dine med den andre versjonen din",
+        "live": "Slå sammen endringene dine med direktesiden",
+        "window": "Slå sammen endringene dine med det andre vinduet ditt",
+        "unknown": "Slå sammen endringene dine med den andre versjonen"
+      },
+      "assistant": {
+        "person": "Slå sammen endringene til {{assistant}} med endringene til {{name}}",
+        "self": "Slå sammen endringene til {{assistant}} med den andre versjonen din",
+        "live": "Slå sammen endringene til {{assistant}} med direktesiden",
+        "window": "Slå sammen endringene til {{assistant}} med det andre vinduet ditt",
+        "unknown": "Slå sammen endringene til {{assistant}} med den andre versjonen"
+      }
+    },
+    "reviewHeading": {
+      "person": "Gå gjennom endringene til {{name}}",
+      "self": "Gå gjennom endringene i den andre versjonen din",
+      "live": "Gå gjennom endringene i direktesiden",
+      "window": "Gå gjennom endringene i det andre vinduet ditt",
+      "unknown": "Gå gjennom endringene i den andre versjonen",
+      "yourAgent": "Gå gjennom endringene til agenten din",
+      "agentOf": "Gå gjennom endringene til agenten til {{name}}",
+      "agent": "Gå gjennom endringene til en agent",
+      "someone": "Gå gjennom endringene til noen"
+    },
+    "steps": "Trinn",
+    "choose": "Velg",
+    "review": "Gå gjennom",
+    "summary": {
+      "both": {
+        "you": {
+          "person": "{{yours}} av endringene dine og {{theirs}} av endringene til {{name}} er kombinert.",
+          "self": "{{yours}} av endringene dine og {{theirs}} av endringene i den andre versjonen din er kombinert.",
+          "live": "{{yours}} av endringene dine og {{theirs}} av endringene i direktesiden er kombinert.",
+          "window": "{{yours}} av endringene dine og {{theirs}} av endringene i det andre vinduet ditt er kombinert.",
+          "unknown": "{{yours}} av endringene dine og {{theirs}} av endringene i den andre versjonen er kombinert."
+        },
+        "assistant": {
+          "person": "{{yours}} av endringene til {{assistant}} og {{theirs}} av endringene til {{name}} er kombinert.",
+          "self": "{{yours}} av endringene til {{assistant}} og {{theirs}} av endringene i den andre versjonen din er kombinert.",
+          "live": "{{yours}} av endringene til {{assistant}} og {{theirs}} av endringene i direktesiden er kombinert.",
+          "window": "{{yours}} av endringene til {{assistant}} og {{theirs}} av endringene i det andre vinduet ditt er kombinert.",
+          "unknown": "{{yours}} av endringene til {{assistant}} og {{theirs}} av endringene i den andre versjonen er kombinert."
+        }
+      },
+      "yours": {
+        "you": "{{yours}} av endringene dine er kombinert.",
+        "assistant": "{{yours}} av endringene til {{assistant}} er kombinert."
+      },
+      "theirs": {
+        "person": "{{theirs}} av endringene til {{name}} er kombinert.",
+        "self": "{{theirs}} av endringene i den andre versjonen din er kombinert.",
+        "live": "{{theirs}} av endringene i direktesiden er kombinert.",
+        "window": "{{theirs}} av endringene i det andre vinduet ditt er kombinert.",
+        "unknown": "{{theirs}} av endringene i den andre versjonen er kombinert."
+      },
+      "places": {
+        "you_one": "Dere endret begge {{count, number}} sted.",
+        "you_other": "Dere endret begge {{count, number}} steder.",
+        "assistant_one": "Begge endret {{count, number}} sted.",
+        "assistant_other": "Begge endret {{count, number}} steder."
+      }
+    },
+    "unfit": "Noen endringer passet ikke der de skulle. Velg hva hver av dem skal si.",
+    "reviewIntro": "Disse endringene overlappet dine, og direktesiden beholdt dine. Velg hva hver del skal si.",
+    "number": "{{number}} av {{total}}",
+    "chosen": "{{chosen}} av {{total}} valgt",
+    "cancel": "Avbryt",
+    "apply": "Bruk",
+    "reviewDraft": "Gå gjennom det sammenslåtte utkastet",
+    "save": "Lagre det sammenslåtte utkastet",
+    "back": "Tilbake",
+    "overlapUnfit": "Dette passet ikke der det skulle.",
+    "livePage": "Direktesiden",
+    "keepLive": "Behold direktesidens",
+    "useBoth": "Bruk begge",
+    "edit": "Rediger…",
+    "edited": "Redigert",
+    "editPlace": "Rediger {{place}}",
+    "none": "Ingen",
+    "nothingHere": "Ingenting her",
+    "banner": "Banner",
+    "icon": "Ikon",
+    "changes": "Endringer",
+    "unchanged_one": "⋯ {{count}} uendret linje",
+    "unchanged_other": "⋯ {{count}} uendrede linjer",
+    "side": {
+      "you": "Ditt",
+      "assistant": "Fra {{assistant}}",
+      "person": "Fra {{name}}",
+      "self": "Annen versjon",
+      "live": "Direktesiden",
+      "window": "Annet vindu",
+      "unknown": "Annen versjon",
+      "yourAgent": "Fra agenten din",
+      "agentOf": "Fra agenten til {{name}}",
+      "agent": "Fra en agent",
+      "someone": "Fra noen"
+    },
+    "use": {
+      "you": "Bruk ditt",
+      "assistant": "Bruk det fra {{assistant}}",
+      "person": "Bruk det fra {{name}}",
+      "self": "Bruk den andre versjonen",
+      "live": "Bruk direktesidens",
+      "window": "Bruk det andre vinduet",
+      "unknown": "Bruk den andre versjonen",
+      "yourAgent": "Bruk det fra agenten din",
+      "agentOf": "Bruk det fra agenten til {{name}}",
+      "agent": "Bruk det fra en agent",
+      "someone": "Bruk det fra noen"
+    },
+    "saving": {
+      "changes": {
+        "person": "Lagring gjør disse endringene i utkastet til {{name}}.",
+        "self": "Lagring gjør disse endringene i den andre versjonen din.",
+        "live": "Lagring gjør disse endringene i direktesiden.",
+        "window": "Lagring gjør disse endringene i utkastet i det andre vinduet ditt.",
+        "unknown": "Lagring gjør disse endringene i den andre versjonen."
+      },
+      "nothing": {
+        "person": "Lagring endrer ingenting i utkastet til {{name}}.",
+        "self": "Lagring endrer ingenting i den andre versjonen din.",
+        "live": "Lagring endrer ingenting i direktesiden.",
+        "window": "Lagring endrer ingenting i utkastet i det andre vinduet ditt.",
+        "unknown": "Lagring endrer ingenting i den andre versjonen."
+      }
+    },
+    "place": {
+      "title": "Tittel",
+      "properties": "Egenskaper",
+      "banner": "Banner",
+      "icon": "Ikon",
+      "data": "Data",
+      "dataOf": "Data {{namespace}}"
+    },
+    "field": {
+      "title": "Tittel: {{title}}",
+      "banner": "Banner: ditt",
+      "icon": "Ikon: ditt",
+      "added": "Vedlegg: {{added}} lagt til",
+      "removed": "Vedlegg: {{removed}} tatt ut",
+      "addedRemoved": "Vedlegg: {{added}} lagt til, {{removed}} tatt ut",
+      "data": "Data {{namespace}}: dine"
+    },
+    "nothing": "Det er ingenting å slå sammen med nå.",
+    "newer": "Den andre versjonen ble skrevet av en nyere versjon av WikiStow. Oppdater for å slå den sammen."
+  }
+}

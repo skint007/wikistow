@@ -23,6 +23,7 @@ import { DraftSession, type DraftPorts } from './draft-session';
 import type { EditorSurfaceHandle } from './editor/surface';
 import { readOpeningLinks, readWikilinks } from './page-reader';
 import { livePorts } from './live/live-ports';
+import { said } from './editor/said';
 
 /**
  * A `DraftSession` for the draft on screen, and what it shows. Locking the
@@ -93,18 +94,11 @@ export function useDraftSession({
   useEffect(
     () =>
       vaultStore.guardLock(async (ask) => {
-        if (
-          session.isUploading() &&
-          !ask('A file is still uploading to this page. Lock anyway and leave it out?')
-        )
-          return false;
+        if (session.isUploading() && !ask(said('draft.lockUploading'))) return false;
         await session.flushSaves();
         // In a live session, what can't be saved now is kept on this device, put back on the next join.
         if (session.hasUnsaved()) await session.keepOnDevice();
-        return (
-          !session.hasUnsaved() ||
-          ask('Your latest changes to this page are not saved. Lock anyway and lose them?')
-        );
+        return !session.hasUnsaved() || ask(said('draft.lockUnsaved'));
       }),
     [session],
   );
@@ -127,10 +121,7 @@ export function useDraftSession({
     // A lock already saved or asked; the vault's pages are closing.
     if (vaultStore.get().status !== 'unlocked') return false;
     await session.flush();
-    return (
-      session.hasUnsaved() &&
-      !window.confirm('Your latest changes to this page are not saved. Leave anyway and lose them?')
-    );
+    return session.hasUnsaved() && !window.confirm(said('draft.leaveUnsaved'));
   }, [session]);
   const enableBeforeUnload = useCallback(() => session.hasUnsaved() || session.isBusy(), [session]);
   useBlocker({ shouldBlockFn, enableBeforeUnload });
@@ -174,8 +165,7 @@ export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
   const session = openDrafts.get(pageId);
   if (session) {
     await session.flush().catch(() => {});
-    if (session.hasUnsaved())
-      return 'Your own edit to this page isn’t saved yet. Save it or resolve it in the editor first.';
+    if (session.hasUnsaved()) return said('draft.ownEditUnsaved');
   }
   // Not offline, nor with the page's change saved on this device only,
   // which would come back as a conflict with this change.

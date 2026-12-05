@@ -9,6 +9,7 @@ import {
   type Taking,
 } from '../src/page/editor/visual/live-binding.ts';
 import { applyTo, Mapping, ownChanges, putInto } from '../src/page/editor/visual/live-text.ts';
+import type { Reason } from '../src/page/editor/visual/reader-fidelity.ts';
 
 // The visual editor in a live session (ADR 0015 decision 3): its own edits
 // go into `body` as the blocks it changed, carried through others' changes
@@ -286,8 +287,11 @@ class FakeEditor implements BoundEditor {
   }
   check(text: string) {
     this.checks.push(text);
-    return new Promise<{ visual: boolean; reason: string | null }>((resolve) =>
-      setTimeout(() => resolve({ visual: this.visual, reason: 'raw HTML' }), this.checkMs),
+    return new Promise<{ visual: boolean; reason: Reason | null }>((resolve) =>
+      setTimeout(
+        () => resolve({ visual: this.visual, reason: { why: 'formatting' } }),
+        this.checkMs,
+      ),
     );
   }
   cantShow(by: readonly (string | null)[]) {

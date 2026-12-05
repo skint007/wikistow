@@ -13,6 +13,7 @@ import { plainText } from '../../../components/name';
 import { MarkdownWorker, READ_BUDGET_MS } from '../../markdown-worker';
 import { ambiguousAmong, type AmbiguousLink } from '../link-model';
 import type { LinkAssist } from '../surface';
+import { said } from '../said';
 
 /** Work the marks out again: the pages or link table changed. */
 export const recheckLinks = StateEffect.define<null>();
@@ -49,18 +50,24 @@ const mapped = (links: readonly PlacedWikilink[], changes: ChangeDesc): PlacedWi
 class ChooseWidget extends WidgetType {
   readonly link: AmbiguousLink;
   readonly assist: () => LinkAssist;
+  // Its label, in the language shown as it was made: one made in another draws anew.
+  readonly label: string;
 
   constructor(link: AmbiguousLink, assist: () => LinkAssist) {
     super();
     this.link = link;
     this.assist = assist;
+    this.label = said(link.chosen ? 'links.change' : 'links.choose', {
+      target: plainText(link.target),
+    });
   }
 
   override eq(other: ChooseWidget) {
     return (
       other.link.key === this.link.key &&
       other.link.target === this.link.target &&
-      other.link.chosen === this.link.chosen
+      other.link.chosen === this.link.chosen &&
+      other.label === this.label
     );
   }
 
@@ -69,10 +76,10 @@ class ChooseWidget extends WidgetType {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = chosen ? 'cm-link-choose cm-link-chosen' : 'cm-link-choose';
-    const label = `${chosen ? 'Change' : 'Choose'} which page “${plainText(target)}” means`;
-    button.setAttribute('aria-label', label);
+    const named = { target: plainText(target) };
+    button.setAttribute('aria-label', this.label);
     button.setAttribute('aria-keyshortcuts', 'Alt+Enter');
-    button.dataset.hint = `More than one page has this title. ${label} (Alt+Enter).`;
+    button.dataset.hint = said(chosen ? 'links.changeHint' : 'links.chooseHint', named);
     // Keep the cursor where it is; the click opens the chooser.
     button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('click', () => this.assist().choose({ key, target }));
