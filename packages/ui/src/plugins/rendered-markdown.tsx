@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { useNotKept } from '../data/connection';
+import { useT } from '../i18n';
 import { pageQuery, revisionQuery, treeQuery } from '../data/queries';
 import { Markdown } from '../page/markdown';
 import { useClient } from '../vault/store';
@@ -38,6 +39,7 @@ function Readable({
   pages,
   Reader,
 }: Omit<HeldDrawing, 'box' | 'key'> & { Reader: MarkdownReader }) {
+  const { t } = useT('plugins');
   const [readable, setReadable] = useState<boolean | null>(null);
   const { spaceId, pageId } = page;
   useEffect(() => {
@@ -59,7 +61,7 @@ function Readable({
   if (!readable) {
     return (
       <p role="note" className="text-sm text-muted-foreground">
-        This plugin can’t read that page.
+        {t('rendered.unreadable')}
       </p>
     );
   }

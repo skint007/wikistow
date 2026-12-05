@@ -2,13 +2,16 @@ import type { ClientContext } from '@wikistow/client';
 import type { InstalledPlugin, PluginCandidate } from '@wikistow/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
-import { THIS_DEVICE, useKeptInSettings } from '../settings/rows';
+import { useT } from '../i18n';
+import { useKeptInSettings } from '../settings/rows';
 import { useAppPlugins } from './app-plugins';
 import { Approval } from './approval';
 import { ChooseFolder } from './choose-folder';
@@ -34,12 +37,15 @@ import { TakesOver } from './takes-over';
 import { day } from '../lib/format';
 
 /** Who an entry is by, or where it is from, as the line under its name starts. */
-function byline({ from }: InstalledEntry) {
+function byline(t: TFunction<'plugins'>, { from }: InstalledEntry) {
   if (from.kind === 'catalog')
-    return from.listed.author ? `By ${from.listed.author.name}` : 'From the plugin catalog';
-  if (from.kind === 'server') return `Uploaded by ${from.owner}${from.mine ? ' (you)' : ''}`;
-  if (from.kind === 'library') return 'From the library';
-  return from.development ? 'A development folder' : 'A folder on this computer';
+    return from.listed.author
+      ? t('about.by', { name: from.listed.author.name })
+      : t('pane.fromCatalog');
+  if (from.kind === 'server')
+    return t(from.mine ? 'about.uploadedByMe' : 'about.uploadedBy', { owner: from.owner });
+  if (from.kind === 'library') return t('pane.fromLibrary');
+  return from.development ? t('pane.developmentFolder') : t('from.folder');
 }
 
 /**
@@ -72,6 +78,7 @@ export function PluginPane({
   settings?: boolean;
   onSettingsOpened?: () => void;
 }) {
+  const { t } = useT('plugins');
   const installed = useInstalled();
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
@@ -129,7 +136,7 @@ export function PluginPane({
         className="-mb-1 inline-flex min-h-9 items-center gap-1 justify-self-start rounded-row pr-2.5 pl-1 text-sm font-bold text-subtle-foreground hover:tint active:tint-strong"
       >
         <ChevronLeft className="size-4" strokeWidth={1.75} />
-        Installed
+        {t('pane.back')}
       </Link>
       {entry ? (
         <>
@@ -148,9 +155,9 @@ export function PluginPane({
             </div>
             <p className="pt-1 text-sm wrap-anywhere text-muted-foreground">
               {[
-                byline(entry),
-                entry.version && `Updated ${day(entry.version.uploadedAt)}`,
-                entry.plugin && `Version ${entry.plugin.manifest.version}`,
+                byline(t, entry),
+                entry.version && t('pane.updated', { date: day(entry.version.uploadedAt) }),
+                entry.plugin && t('pane.version', { version: entry.plugin.manifest.version }),
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -191,28 +198,26 @@ export function PluginPane({
           <div className="grid gap-2 px-1.5">
             <h2 id={headingId} className="text-[28px] leading-tight font-extrabold wrap-anywhere">
               {!installed.ctx
-                ? 'Vault locked'
+                ? t('pane.locked')
                 : installed.unknown.has(pluginId)
                   ? pluginId
-                  : 'Not installed'}
+                  : t('pane.notInstalled')}
             </h2>
             <SafeModeNotice />
             {actions.said}
             {installed.listError && <FormMessage>{errorMessage(installed.listError)}</FormMessage>}
             <p className="text-sm text-muted-foreground">
               {!installed.ctx ? (
-                'Unlock your vault to see this plugin. Which ones you installed is encrypted.'
+                t('pane.lockedNote')
               ) : installed.unknown.has(pluginId) ? (
                 // Installed, as the account's record says: the library, which failed, says what it is.
-                'You installed this plugin, but the server didn’t say what it is, so it can’t be shown now.'
-              ) : from === 'library' && other ? (
-                <>
-                  No plugin with the ID <code>{pluginId}</code> is installed from the library.
-                </>
+                t('pane.unknown')
               ) : (
-                <>
-                  No plugin with the ID <code>{pluginId}</code> is installed.
-                </>
+                <Trans
+                  t={t}
+                  i18nKey={from === 'library' && other ? 'pane.noneFromLibrary' : 'pane.noneWithId'}
+                  components={{ 1: <code>{pluginId}</code> }}
+                />
               )}
             </p>
             {/* Listed while the vault is locked too, in the desktop app. */}
@@ -224,7 +229,7 @@ export function PluginPane({
                   search={paneSearch(other)}
                   activeOptions={{ exact: true }}
                 >
-                  Open the one installed from a folder
+                  {t('pane.openFolderOne')}
                 </Link>
               </Button>
             )}
@@ -249,6 +254,7 @@ function Gone({
   actions: InstalledActions;
   onRemove: () => void;
 }) {
+  const { t } = useT('plugins');
   const newest = entry.update;
   return (
     <>
@@ -261,14 +267,13 @@ function Gone({
               aria-describedby={describes}
               onClick={() => actions.ask(libraryRequest(newest))}
             >
-              Install {newest.manifest.version}…
+              {t('notices.install', { version: newest.manifest.version })}
             </Button>
           )
         }
       >
-        The version you installed is no longer in the library, so it doesn’t load. Pages keep its
-        blocks.
-        {entry.pulled && ` The plugin catalog pulled it: ${entry.pulled}`}
+        {t('about.gone')}
+        {entry.pulled && ` ${t('about.pulledIt', { why: entry.pulled })}`}
       </Notice>
       <Replaced entry={entry} other={other} />
       <div className="flex flex-wrap gap-2 px-1.5">
@@ -280,6 +285,7 @@ function Gone({
 
 /** Says another install of the ID runs here in a library plugin's place, with the way to that one. */
 function Replaced({ entry, other }: { entry: InstalledEntry; other: InstalledEntry | null }) {
+  const { t } = useT('plugins');
   if (!entry.replaced) return null;
   return (
     <Notice
@@ -294,29 +300,28 @@ function Replaced({ entry, other }: { entry: InstalledEntry; other: InstalledEnt
               activeOptions={{ exact: true }}
               aria-describedby={describes}
             >
-              Open that one
+              {t('pane.openThatOne')}
             </Link>
           </Button>
         )
       }
     >
-      {desktop
-        ? 'A plugin installed from a folder on this computer replaces it here, until you remove that one.'
-        : 'A development folder loaded in this tab replaces it here, until you remove that one.'}
+      {desktop ? t('pane.replacedByFolder') : t('pane.replacedByDevelopment')}
     </Notice>
   );
 }
 
 function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }) {
+  const { t } = useT('plugins');
   return (
     <Button
-      aria-label={`Remove ${name}`}
+      aria-label={t('pane.removeNamed', { name })}
       size="sm"
       variant="outline"
       className="text-destructive"
       onClick={onRemove}
     >
-      Remove
+      {t('pane.remove')}
     </Button>
   );
 }
@@ -346,6 +351,7 @@ function PaneBody({
   onAsked: (() => void) | undefined;
   onRemove: () => void;
 }) {
+  const { t } = useT('plugins');
   const { store: pluginStore } = useAppPlugins();
   const { themes, safeMode } = usePlugins();
   const { manifest } = plugin;
@@ -361,11 +367,11 @@ function PaneBody({
   const onSwitch = (
     <Switch
       checked={plugin.enabled}
-      aria-label={`${manifest.name} enabled`}
+      aria-label={t('installed.enabled', { name: manifest.name })}
       onCheckedChange={enable}
     />
   );
-  const offHere = desktop ? 'on this computer' : 'in this browser';
+  const thisDevice = desktop ? t('pane.thisComputer') : t('pane.thisBrowser');
 
   return (
     <>
@@ -375,7 +381,7 @@ function PaneBody({
         </Notice>
       )}
       {entry.pulled && (
-        <Notice tone="attention">The plugin catalog pulled this version: {entry.pulled}</Notice>
+        <Notice tone="attention">{t('versions.pulled', { why: entry.pulled })}</Notice>
       )}
       <Replaced entry={entry} other={other} />
       {other?.replaced && (
@@ -389,13 +395,12 @@ function PaneBody({
                 activeOptions={{ exact: true }}
                 aria-describedby={describes}
               >
-                Open the library’s
+                {t('pane.openLibrarys')}
               </Link>
             </Button>
           )}
         >
-          You also installed {other.name} from the library. This one replaces it here, until you
-          remove this one.
+          {t('pane.alsoLibrary', { name: other.name })}
         </Notice>
       )}
       {update && (
@@ -407,33 +412,38 @@ function PaneBody({
               aria-describedby={describes}
               onClick={() => actions.ask(libraryRequest(update, manifest))}
             >
-              Update…
+              {t('notices.update')}
             </Button>
           )}
         >
-          Version {update.manifest.version} is in the{' '}
-          {entry.from.kind === 'catalog' ? 'catalog' : 'library'}.
+          {t(entry.from.kind === 'catalog' ? 'notices.newerCatalog' : 'notices.newerLibrary', {
+            version: update.manifest.version,
+          })}
         </Notice>
       )}
 
-      <PaneCard title="Runs on">
+      <PaneCard title={t('pane.runsOn')}>
         {ref.library ? (
           <>
-            <PaneLine name="Your account" note="Every device you sign in on">
+            <PaneLine name={t('pane.account')} note={t('pane.accountNote')}>
               {onSwitch}
             </PaneLine>
             {here && plugin.enabled && (
               <PaneLine
-                name={THIS_DEVICE}
+                name={thisDevice}
                 note={
                   entry.offHere
-                    ? `Off ${offHere}. Your other devices still run it.`
-                    : 'Off here leaves your other devices alone'
+                    ? desktop
+                      ? t('pane.offComputer')
+                      : t('pane.offBrowser')
+                    : t('pane.offHereNote')
                 }
               >
                 <Switch
                   checked={!entry.offHere}
-                  aria-label={`${manifest.name} on ${THIS_DEVICE.toLowerCase()}`}
+                  aria-label={t(desktop ? 'pane.onComputer' : 'pane.onBrowser', {
+                    name: manifest.name,
+                  })}
                   onCheckedChange={(on) => void actions.act(() => pluginStore.setOffHere(ref, !on))}
                 />
               </PaneLine>
@@ -441,17 +451,15 @@ function PaneBody({
           </>
         ) : plugin.development ? (
           <PaneLine
-            name={desktop ? 'This computer only' : 'This tab only'}
+            name={desktop ? t('pane.computerOnly') : t('pane.tabOnly')}
             note={
-              development && !development.keepsFolder ? (
-                <>
-                  You choose <code>{plugin.development}</code> again at each Reload
-                </>
-              ) : (
-                <>
-                  Read from <code>{plugin.development}</code> again at each Reload
-                </>
-              )
+              <Trans
+                t={t}
+                i18nKey={
+                  development && !development.keepsFolder ? 'pane.chooseAgain' : 'pane.readAgain'
+                }
+                components={{ 1: <code>{plugin.development}</code> }}
+              />
             }
           >
             <Reload
@@ -463,7 +471,7 @@ function PaneBody({
             {onSwitch}
           </PaneLine>
         ) : (
-          <PaneLine name={THIS_DEVICE} note="Installed from a folder on this computer">
+          <PaneLine name={thisDevice} note={t('pane.folderNote')}>
             {onSwitch}
           </PaneLine>
         )}
@@ -473,13 +481,11 @@ function PaneBody({
       )}
       {here && <CommandShortcuts pluginId={manifest.id} />}
       {here && !safeMode && themes.some((theme) => theme.pluginId === manifest.id) && (
-        <PaneCard title="Themes">
+        <PaneCard title={t('pane.themes')}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <p className="min-w-40 flex-1">
-              Choose one under Appearance, where you can preview it first.
-            </p>
+            <p className="min-w-40 flex-1">{t('pane.themesNote')}</p>
             <Button size="sm" variant="outline" asChild>
-              <Link to="/settings/appearance">Open Appearance</Link>
+              <Link to="/settings/appearance">{t('pane.openAppearance')}</Link>
             </Button>
           </div>
         </PaneCard>
@@ -499,7 +505,7 @@ function PaneBody({
               )
             }
           >
-            Share to library…
+            {t('pane.share')}
           </Button>
         )}
         <RemoveButton name={manifest.name} onRemove={onRemove} />
@@ -507,7 +513,7 @@ function PaneBody({
 
       <details className="px-1.5 text-sm">
         <summary className="cursor-pointer justify-self-start text-subtle-foreground">
-          About this plugin
+          {t('pane.about')}
         </summary>
         <div className="mt-3">
           {/* The facts the plugin dialog shows, the same way (`AboutPlugin`). */}
@@ -517,11 +523,11 @@ function PaneBody({
             provenance={provenance}
             hash={ref.library ? plugin.key : null}
           >
-            <Fact name="ID">
+            <Fact name={t('pane.id')}>
               <code>{manifest.id}</code>
             </Fact>
             {entry.listing && (
-              <Fact name="Versions">
+              <Fact name={t('pane.versions')}>
                 <PluginVersions plugin={entry.listing} installed={plugin.key} />
               </Fact>
             )}
@@ -544,7 +550,10 @@ function PaneBody({
             actions
               .act(async () => {
                 const shared = await uploadAndInstall(pluginStore, upload, visibility);
-                return `Shared ${shared.manifest.name} ${shared.manifest.version} to the library and installed it on all your devices.`;
+                return t('pane.shared', {
+                  name: shared.manifest.name,
+                  version: shared.manifest.version,
+                });
               })
               .then(() => {})
           }
@@ -572,6 +581,7 @@ export function Reload({
   act: InstalledActions['act'];
   onAsks: (candidate: PluginCandidate) => void;
 }) {
+  const { t } = useT('plugins');
   const { store: pluginStore } = useAppPlugins();
   const { folders, development } = pluginStore;
   const reload = (read: () => Promise<PluginCandidate | null> | undefined) =>
@@ -582,10 +592,10 @@ export function Reload({
   if (development && !development.keepsFolder)
     return (
       <ChooseFolder
-        label="Reload…"
+        label={t('pane.reloadChoose')}
         describedBy={describedBy}
-        name={`${name}’s folder`}
-        phone="Reloading needs a computer."
+        name={t('pane.folderOf', { name })}
+        phone={t('pane.reloadPhone')}
         onFolder={(files) => reload(() => development.reload(pluginId, { files })).then(() => {})}
       />
     );
@@ -598,7 +608,7 @@ export function Reload({
         void reload(() => folders?.reload(pluginId) ?? development?.reload(pluginId, null))
       }
     >
-      Reload
+      {t('pane.reload')}
     </Button>
   );
 }

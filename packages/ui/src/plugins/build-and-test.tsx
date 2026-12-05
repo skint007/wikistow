@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { aiStatusQuery } from '../ai/session';
 import { desktop } from '../desktop';
+import { useT } from '../i18n';
 import { SettingRow, SettingsCard, SettingsPage } from '../settings/rows';
 import { useAppPlugins } from './app-plugins';
 import { Approval } from './approval';
@@ -35,6 +37,7 @@ type Asked = { candidate: PluginCandidate; opens: boolean };
  *   does the same. While safe mode is on, the button turns plugins back on.
  */
 export function BuildAndTestSection() {
+  const { t } = useT('plugins');
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const { entries, ctx, safeMode } = useInstalled();
   const actions = useInstalledActions();
@@ -79,61 +82,61 @@ export function BuildAndTestSection() {
       <SettingsCard>
         {ai?.enabled && !safeMode && (
           <SettingRow
-            name="Build one with the assistant"
-            state="Describe a plugin, and the assistant writes it in the workshop"
+            name={t('build.assistant')}
+            state={t('build.assistantNote')}
             action={
               <Button size="sm" variant="outline" asChild>
-                <Link to="/workshop">Open the workshop</Link>
+                <Link to="/workshop">{t('build.openWorkshop')}</Link>
               </Button>
             }
           />
         )}
         {folders && (
           <SettingRow
-            name="Install a plugin from a folder"
-            state="A built plugin in a folder on this computer, to run on this computer only"
+            name={t('build.install')}
+            state={t('build.installNote')}
             action={
               <Button
                 size="sm"
                 variant="outline"
                 // Two rows choose a folder: this says what for.
-                aria-label="Choose folder to install…"
+                aria-label={t('build.chooseToInstall')}
                 onClick={() => void ask(() => folders.pick('install'))}
               >
-                Choose folder…
+                {t('build.choose')}
               </Button>
             }
           />
         )}
         <SettingRow
-          name="Load a development folder"
+          name={t('build.load')}
           state={
             folders
-              ? 'Runs a plugin from a folder on this computer, read again at each Reload'
+              ? t('build.loadDesktop')
               : !computer
-                ? 'Loading a development folder needs a computer.'
+                ? t('build.loadPhone')
                 : !ctx
-                  ? 'Unlock your vault to load one.'
-                  : 'Runs a plugin from a folder on this computer, in this tab only'
+                  ? t('build.loadLocked')
+                  : t('build.loadBrowser')
           }
           action={
             folders ? (
               <Button
                 size="sm"
                 variant="outline"
-                aria-label="Choose folder to load…"
+                aria-label={t('build.chooseToLoad')}
                 onClick={() => void ask(() => folders.pick('development'))}
               >
-                Choose folder…
+                {t('build.choose')}
               </Button>
             ) : (
               development &&
               computer &&
               ctx && (
                 <ChooseFolder
-                  label="Choose folder…"
-                  called="Choose folder to load…"
-                  name="Development folder"
+                  label={t('build.choose')}
+                  called={t('build.chooseToLoad')}
+                  name={t('build.developmentFolder')}
                   onFolder={async (files) => {
                     await ask(() => development.load({ files }));
                   }}
@@ -153,8 +156,8 @@ export function BuildAndTestSection() {
         />
       </SettingsCard>
       {loaded.length > 0 && (
-        <SettingsCard title={folders ? 'Loaded on this computer' : 'Loaded in this tab'}>
-          <ul aria-label="Development folders" className="divide-y divide-border">
+        <SettingsCard title={folders ? t('build.loadedComputer') : t('build.loadedTab')}>
+          <ul aria-label={t('build.developmentFolders')} className="divide-y divide-border">
             {loaded.map((entry) => (
               <LoadedRow
                 key={entry.key}
@@ -167,17 +170,17 @@ export function BuildAndTestSection() {
           </ul>
         </SettingsCard>
       )}
-      <SettingsCard title="If something breaks">
+      <SettingsCard title={t('build.breaks')}>
         <SettingRow
-          name="Open without plugins"
+          name={t('build.withoutPlugins')}
           state={
             safeMode
               ? desktop
-                ? 'Safe mode is on: no plugins are running.'
-                : 'Safe mode is on in this tab: no plugins are running.'
+                ? t('build.safeOn')
+                : t('build.safeOnTab')
               : desktop
-                ? 'Ctrl+Shift+Alt+P restarts the app without plugins'
-                : 'Ctrl+Shift+Alt+P, or ?safe-mode in the address, opens this tab without plugins'
+                ? t('build.safeKeys')
+                : t('build.safeKeysTab')
           }
           action={
             // One button either way, so the focus stays on it as safe mode comes and goes.
@@ -187,10 +190,10 @@ export function BuildAndTestSection() {
               onClick={() => void pluginRuntime.setSafeMode(!safeMode)}
             >
               {safeMode
-                ? 'Turn plugins back on'
+                ? t('safeMode.turnOn')
                 : desktop
-                  ? 'Restart without plugins'
-                  : 'Reload without plugins'}
+                  ? t('build.restart')
+                  : t('build.reloadWithout')}
             </Button>
           }
         />
@@ -234,6 +237,7 @@ function LoadedRow({
   /** The folder now asks for more than was approved. */
   onAsks: (candidate: PluginCandidate) => void;
 }) {
+  const { t } = useT('plugins');
   const name = useId();
   const badges = useId();
   const folder = useId();
@@ -262,15 +266,11 @@ function LoadedRow({
           </span>
         </div>
         <div id={folder} className="text-[13px] wrap-anywhere text-muted-foreground">
-          {keepsFolder ? (
-            <>
-              Read from <code>{development}</code> again at each Reload
-            </>
-          ) : (
-            <>
-              You choose <code>{development}</code> again at each Reload
-            </>
-          )}
+          <Trans
+            t={t}
+            i18nKey={keepsFolder ? 'pane.readAgain' : 'pane.chooseAgain'}
+            components={{ 1: <code>{development}</code> }}
+          />
         </div>
       </div>
       {/* Above the row's link, which covers the row. */}

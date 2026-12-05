@@ -3,12 +3,14 @@ import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { aiStatusQuery } from '../ai/session';
 import { meQuery } from '../api';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { useNewDraft } from '../workshop/drafts';
 import { useAppPlugins } from './app-plugins';
 import { Approval } from './approval';
@@ -83,6 +85,7 @@ export function AboutPlugin({
 }
 
 function About({ plugin }: { plugin: LibraryPlugin }) {
+  const { t } = useT('plugins');
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
   const { data: catalog, isError: catalogUnknown } = useQuery(catalogQuery);
@@ -164,11 +167,11 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
   // What they installed, or null where its version is gone and no copy runs.
   const mine = installed?.plugin?.manifest ?? null;
   const pulled = installed?.pulled;
-  const where = listed ? 'catalog' : 'library';
   const change = ai?.enabled && !safeMode && newest.files.includes(`source/${MANIFEST_FILE}`);
   const by = listed
-    ? listed.author && `By ${listed.author.name}`
-    : from.kind === 'server' && `Uploaded by ${from.owner}${from.mine ? ' (you)' : ''}`;
+    ? listed.author && t('about.by', { name: listed.author.name })
+    : from.kind === 'server' &&
+      t(from.mine ? 'about.uploadedByMe' : 'about.uploadedBy', { owner: from.owner });
 
   return (
     <>
@@ -190,11 +193,18 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
             </div>
             <DialogDescription className="pt-0.5 text-[13.5px]">
               {by && `${by} · `}
-              Updated{' '}
-              <time dateTime={newest.uploadedAt} title={day(newest.uploadedAt)}>
-                {daysAgo(Date.parse(newest.uploadedAt), Date.now())}
-              </time>{' '}
-              · Version {manifest.version}
+              <Trans
+                t={t}
+                i18nKey="about.updated"
+                values={{ version: manifest.version }}
+                components={{
+                  1: (
+                    <time dateTime={newest.uploadedAt} title={day(newest.uploadedAt)}>
+                      {daysAgo(t, Date.parse(newest.uploadedAt), Date.now())}
+                    </time>
+                  ),
+                }}
+              />
             </DialogDescription>
           </div>
           {installed ? (
@@ -208,7 +218,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
                 // The library's install, where one from a folder runs here in its place.
                 search={paneSearch(installed)}
               >
-                Manage
+                {t('about.manage')}
               </Link>
             </Button>
           ) : (
@@ -218,7 +228,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
               }}
               onClick={() => setRequest(libraryRequest(newest))}
             >
-              Install…
+              {t('about.install')}
             </Button>
           )}
         </div>
@@ -232,19 +242,16 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
           <Notice
             action={
               <Button size="sm" onClick={() => setRequest(libraryRequest(newest))}>
-                Install {manifest.version}…
+                {t('notices.install', { version: manifest.version })}
               </Button>
             }
           >
-            The version you installed is no longer in the library, so it doesn’t load. Pages keep
-            its blocks.
-            {pulled && ` The plugin catalog pulled it: ${pulled}`}
+            {t('about.gone')}
+            {pulled && ` ${t('about.pulledIt', { why: pulled })}`}
           </Notice>
         )}
         <ErrorLine error={mine && installed?.problem} />
-        {mine && pulled && (
-          <p className="text-sm">The plugin catalog pulled the version you installed: {pulled}</p>
-        )}
+        {mine && pulled && <p className="text-sm">{t('about.pulled', { why: pulled })}</p>}
         {mine && installed?.update && (
           <Notice
             action={
@@ -254,11 +261,14 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
                   installed.update && setRequest(libraryRequest(installed.update, mine))
                 }
               >
-                Update…
+                {t('notices.update')}
               </Button>
             }
           >
-            Version {installed.update.manifest.version} is in the {where}. You have {mine.version}.
+            {t(listed ? 'about.newerCatalog' : 'about.newerLibrary', {
+              version: installed.update.manifest.version,
+              mine: mine.version,
+            })}
           </Notice>
         )}
         <PluginFacts
@@ -276,14 +286,14 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
               id={`${plugin.id}-read-me`}
               className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase"
             >
-              Read me
+              {t('about.readMe')}
             </h3>
             <Readme pluginId={plugin.id} version={newest} />
           </section>
         )}
         <details className="text-sm">
           <summary className="cursor-pointer text-muted-foreground">
-            {plugin.versions.length === 1 ? '1 version' : `${plugin.versions.length} versions`}
+            {t('about.versions', { count: plugin.versions.length })}
           </summary>
           <div className="mt-2">
             <PluginVersions
@@ -310,7 +320,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
                   })()
                 }
               >
-                Change with the assistant
+                {t('about.change')}
               </Button>
             )}
             {removable && (
@@ -319,7 +329,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
                 variant="outline"
                 onClick={() => void removal.confirm(plugin, null)}
               >
-                {listed ? 'Remove from this server' : 'Remove from library'}
+                {listed ? t('about.removeFromServer') : t('about.removeFromLibrary')}
               </Button>
             )}
           </div>
@@ -334,9 +344,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
         {request && listed && <CatalogNote plugin={listed} hash={request.hash} />}
         {request && !known && (
           <p className="text-sm text-muted-foreground">
-            {catalogUnknown
-              ? 'This server couldn’t say whether it comes from the public plugin catalog.'
-              : 'Checking whether it comes from the public plugin catalog…'}
+            {catalogUnknown ? t('approval.catalogUnknown') : t('approval.catalogChecking')}
           </p>
         )}
       </Approval>

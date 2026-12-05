@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { propertyNamed, type BlockProperties } from './block-properties';
 import { boundSet, checkField, FieldControl, type Checked } from './field-control';
 import { ErrorLine } from '@/components/use-action';
+import { i18n, useT } from '../i18n';
 import { perLocale } from '../i18n/format';
 
 /*
@@ -63,7 +64,7 @@ function withField(source: string, id: string, text: string): string {
 export type ReadField = { text: string } & Checked;
 
 /** What a field bound to a list shows under it: it can't stand for one, so it only shows it. */
-export const LIST_NOTE = 'A list: change it in the page’s properties';
+export const listNote = () => i18n.t('fields.listNote', { ns: 'plugins' });
 
 /**
  * What a field bound to a property shows for the page's value, if it has
@@ -95,7 +96,7 @@ export function readFields(
   return Object.fromEntries(
     Object.entries(spec.fields).map(([field, declared]) => {
       const bound = boundText(declared, properties);
-      if (bound?.list) return [field, { text: bound.text, value: null, problem: LIST_NOTE }];
+      if (bound?.list) return [field, { text: bound.text, value: null, problem: listNote() }];
       const text =
         bound?.text ??
         written.get(field) ??
@@ -140,7 +141,10 @@ function useCalculation(calculate: Calculate, page: PageRef, values: Record<stri
           result = { outputs: await calculate(page, next) };
         } catch (error) {
           result = {
-            error: error instanceof PluginError ? error.message : 'Its calculation failed',
+            error:
+              error instanceof PluginError
+                ? error.message
+                : i18n.t('fields.calculationFailed', { ns: 'plugins' }),
           };
         }
         if (live.current) setResults(result);
@@ -172,6 +176,8 @@ export function useFields({
   properties = null,
   setProperty = null,
 }: FieldsProps) {
+  // Its problems are said in the language shown, so they change with it.
+  const { i18n: shown } = useT('plugins');
   const [first] = useState(() => readFields(spec, source, properties));
   const [texts, setTexts] = useState(() =>
     Object.fromEntries(Object.entries(first).map(([field, { text }]) => [field, text])),
@@ -236,11 +242,12 @@ export function useFields({
         Object.entries(spec.fields).map(([field, declared]) => [
           field,
           lists.has(field)
-            ? { value: null, problem: LIST_NOTE }
+            ? { value: null, problem: listNote() }
             : checkField(declared, texts[field] ?? ''),
         ]),
       ),
-    [spec, texts, lists],
+    // The language shown: its problems are said in it.
+    [spec, texts, lists, shown.language],
   );
   const values = useMemo(
     () =>
@@ -279,7 +286,8 @@ export function useFields({
       onPage.current[field] = set;
       typed.current.delete(field);
     } catch (error) {
-      const reason = error instanceof PluginError ? error.message : 'It couldn’t be set';
+      const reason =
+        error instanceof PluginError ? error.message : i18n.t('fields.notSet', { ns: 'plugins' });
       setRefused((now) => ({ ...now, [field]: reason }));
     }
   };

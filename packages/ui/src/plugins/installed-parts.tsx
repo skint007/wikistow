@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import type { Standing } from './installed';
 
 const TONES = {
@@ -110,13 +111,10 @@ export function PaneLine({
   );
 }
 
-const STANDING: Record<Standing, { label: string; className: string }> = {
-  installed: { label: 'Installed', className: 'bg-primary-soft text-primary-ink' },
-  update: { label: 'Update', className: 'bg-status-draft text-status-draft-foreground' },
-  attention: {
-    label: 'Needs attention',
-    className: 'bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] text-destructive',
-  },
+const STANDING: Record<Standing, string> = {
+  installed: 'bg-primary-soft text-primary-ink',
+  update: 'bg-status-draft text-status-draft-foreground',
+  attention: 'bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] text-destructive',
 };
 
 /**
@@ -125,7 +123,8 @@ const STANDING: Record<Standing, { label: string; className: string }> = {
  * Needs attention.
  */
 export function StandingBadge({ standing }: { standing: Standing }) {
-  const { label, className } = STANDING[standing];
+  const { t } = useT('plugins');
+  const className = STANDING[standing];
   return (
     <span
       className={cn(
@@ -133,7 +132,7 @@ export function StandingBadge({ standing }: { standing: Standing }) {
         className,
       )}
     >
-      {label}
+      {t(`standing.${standing}`)}
     </span>
   );
 }

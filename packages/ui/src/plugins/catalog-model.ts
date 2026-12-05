@@ -3,6 +3,7 @@
 // counted and sorted. Kept apart from what draws it, so a catalog of
 // hundreds is filtered from text prepared once, not read again at each key.
 import type { pluginRoutes } from '@wikistow/contracts';
+import type { TFunction } from 'i18next';
 import {
   trustLevel,
   type Device,
@@ -10,7 +11,7 @@ import {
   type TrustLevel,
 } from '@wikistow/plugin-sdk/manifest';
 import type { FromCatalog } from './catalog-note';
-import { deviceTags, worksOn } from './devices';
+import { deviceTagLine, worksOn } from './devices';
 import type { LibraryPlugin, LibraryVersion } from './library';
 import { perLocale } from '../i18n/format';
 
@@ -122,15 +123,14 @@ const dayOf = (time: number) => {
  * "today", "yesterday", "5 days ago", then weeks, months and years. A time
  * ahead of this device's clock is today.
  */
-export function daysAgo(time: number, now: number): string {
+export function daysAgo(t: TFunction<'plugins'>, time: number, now: number): string {
   const days = Math.round((dayOf(now) - dayOf(time)) / DAY_MS);
-  if (!(days > 0)) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 14) return `${days} days ago`;
-  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
-  if (days < 365) return `${Math.round(days / 30)} months ago`;
-  const years = Math.floor(days / 365);
-  return years === 1 ? '1 year ago' : `${years} years ago`;
+  if (!(days > 0)) return t('ago.today');
+  if (days === 1) return t('ago.yesterday');
+  if (days < 14) return t('ago.days', { count: days });
+  if (days < 60) return t('ago.weeks', { count: Math.round(days / 7) });
+  if (days < 365) return t('ago.months', { count: Math.round(days / 30) });
+  return t('ago.years', { count: Math.floor(days / 365) });
 }
 
 /**
@@ -138,5 +138,9 @@ export function daysAgo(time: number, now: number): string {
  * as the card's label adds them: "Desktop app only". Null where it works
  * here, or doesn't say.
  */
-export const forOtherDevices = (manifest: Manifest, device: Device): string | null =>
-  manifest.platforms?.[device] === 'none' ? deviceTags(manifest.platforms).join(', ') : null;
+export const forOtherDevices = (
+  t: TFunction<'plugins'>,
+  manifest: Manifest,
+  device: Device,
+): string | null =>
+  manifest.platforms?.[device] === 'none' ? deviceTagLine(t, manifest.platforms) : null;

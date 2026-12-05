@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import { pluginRoutes } from '@wikistow/contracts';
 import { api } from '../api';
+import { useT } from '../i18n';
 import { BodyLink } from '../page/body-link';
 import type { LibraryVersion } from './library';
 
@@ -60,6 +61,7 @@ const components: Components = {
  * at most 64 K characters of it.
  */
 export function Readme({ pluginId, version }: { pluginId: string; version: LibraryVersion }) {
+  const { t } = useT('plugins');
   const path = readmeOf(version);
   const { data, error } = useQuery({
     queryKey: ['plugin-readme', pluginId, version.hash],
@@ -81,12 +83,10 @@ export function Readme({ pluginId, version }: { pluginId: string; version: Libra
   }, [text]);
   if (path === null) return null;
   if (error || data?.readme === null) {
-    return <p className="text-sm text-muted-foreground">The README couldn’t be read.</p>;
+    return <p className="text-sm text-muted-foreground">{t('readme.unread')}</p>;
   }
-  if (!tree) return <p className="text-sm text-muted-foreground">Reading…</p>;
-  const cut = data?.cut && (
-    <p className="text-sm text-muted-foreground">The rest is too long to show here.</p>
-  );
+  if (!tree) return <p className="text-sm text-muted-foreground">{t('readme.reading')}</p>;
+  const cut = data?.cut && <p className="text-sm text-muted-foreground">{t('readme.cut')}</p>;
   if (tree === 'deep') {
     return (
       <div className="grid gap-2">

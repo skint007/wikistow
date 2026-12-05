@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { page, userEvent } from 'vite-plus/test/browser/context';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vite-plus/test';
 import { aiStatusQuery } from '../src/ai/session.ts';
+import { i18n } from '../src/i18n/index.ts';
 import { meQuery } from '../src/api.ts';
 import { AppPluginsContext, type AppPlugins } from '../src/plugins/app-plugins.ts';
 import {
@@ -378,7 +379,7 @@ async function type(box: HTMLElement, text: string) {
 it('says how long ago by the calendar’s days', () => {
   const now = new Date(2026, 10, 29, 9).getTime();
   const ago = (days: number, hour = 9) =>
-    daysAgo(new Date(2026, 10, 29 - days, hour).getTime(), now);
+    daysAgo(i18n.getFixedT('en', 'plugins'), new Date(2026, 10, 29 - days, hour).getTime(), now);
   expect(ago(0, 1)).toBe('today');
   // Ahead of this device's clock.
   expect(ago(-2)).toBe('today');

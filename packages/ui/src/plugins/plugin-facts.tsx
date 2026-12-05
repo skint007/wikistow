@@ -1,6 +1,7 @@
-import { ON_DEVICE, trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
+import { trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InfoButton } from '../settings/rows';
@@ -8,11 +9,8 @@ import { CatalogNote } from './catalog-note';
 import { DeviceTags, useDevice, Warning } from './devices';
 import { pulledWhy, type InstalledFrom } from './installed';
 import { catalogQuery, type LibraryPlugin, type LibraryVersion } from './library';
-import { ACCESS, LEVELS } from './approval';
+import { useT } from '../i18n';
 import { bytes, day } from '../lib/format';
-
-/** `text` as a sentence of its own: "Reading the pages you choose." */
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 
 /**
  * What a plugin is, as the plugin dialog (`AboutPlugin`) and an installed
@@ -37,26 +35,26 @@ export function PluginFacts({
   hash: string | null;
   children?: ReactNode;
 }) {
+  const { t } = useT('plugins');
   const device = useDevice();
   const kind = trustLevel(manifest);
-  const level = LEVELS[kind];
   return (
     <dl className="grid gap-2.5">
-      <Fact name="Kind" about="About this kind" info={level.trust}>
-        <Badge variant="secondary">{level.label}</Badge>
+      <Fact name={t('facts.kind')} about={t('facts.aboutKind')} info={t(`levels.${kind}.trust`)}>
+        <Badge variant="secondary">{t(`levels.${kind}.label`)}</Badge>
       </Fact>
-      {kind !== 'theme' && <Fact name="Asks for">{sentence(ACCESS[manifest.access])}</Fact>}
+      {kind !== 'theme' && (
+        <Fact name={t('facts.asksFor')}>{t(`facts.asks.${manifest.access}`)}</Fact>
+      )}
       <Fact
-        name="Works on"
+        name={t('facts.worksOn')}
         under={
           <>
             {manifest.platforms?.note && (
               <p className="text-[13px] text-muted-foreground">{manifest.platforms.note}</p>
             )}
             {manifest.platforms?.[device] === 'none' && (
-              <Warning>
-                It says it doesn’t work {ON_DEVICE[device]}, which is what you’re using.
-              </Warning>
+              <Warning>{t(`facts.notHere.${device}`)}</Warning>
             )}
           </>
         }
@@ -79,47 +77,55 @@ function From({
   provenance: 'known' | 'checking' | 'unavailable';
   hash: string | null;
 }) {
-  const about = 'About where it’s from';
+  const { t } = useT('plugins');
+  const about = t('facts.aboutFrom');
+  const name = t('facts.from');
   if (from.kind === 'catalog')
     return (
       <Fact
-        name="From"
+        name={name}
         about={about}
         info={<CatalogNote plugin={from.listed} {...(hash !== null && { hash })} />}
       >
-        <strong>{from.listed.author?.login ? `@${from.listed.author.login}` : 'Catalog'}</strong>
+        <strong>
+          {from.listed.author?.login ? `@${from.listed.author.login}` : t('facts.catalog')}
+        </strong>
       </Fact>
     );
   if (from.kind === 'server')
     return (
       <Fact
-        name="From"
+        name={name}
         about={about}
-        info={`This server’s library, not the public plugin catalog. Uploaded by ${from.owner}${from.mine ? ' (you)' : ''}.${from.onlyMe ? ' Only you see it in the library.' : ''}`}
+        info={`${t(from.mine ? 'facts.serverMine' : 'facts.server', { owner: from.owner })}${from.onlyMe ? ` ${t('facts.onlyYou')}` : ''}`}
       >
-        <strong>This server</strong>
+        <strong>{t('facts.thisServer')}</strong>
       </Fact>
     );
   if (from.kind === 'library')
     return (
-      <Fact name="From">
+      <Fact name={name}>
         {/* Known, it is one the library no longer lists, which says nothing more of it. */}
-        This server’s library.
+        {t('facts.library')}
         {provenance === 'unavailable'
-          ? ' This server couldn’t say whether it comes from the public plugin catalog.'
+          ? ` ${t('approval.catalogUnknown')}`
           : provenance === 'checking'
-            ? ' Checking whether it comes from the public plugin catalog…'
+            ? ` ${t('approval.catalogChecking')}`
             : ''}
       </Fact>
     );
   return (
-    <Fact name="From">
+    <Fact name={name}>
       {from.development ? (
         <span>
-          The development folder <code>{from.development}</code>, read again at each Reload.
+          <Trans
+            t={t}
+            i18nKey="facts.development"
+            components={{ 1: <code>{from.development}</code> }}
+          />
         </span>
       ) : (
-        'A folder on this computer.'
+        t('facts.folder')
       )}
     </Fact>
   );
@@ -195,27 +201,31 @@ export function PluginVersions({
   onRemove?: ((version: LibraryVersion) => void) | null;
 }) {
   // What the library shows was asked for with the vault open, as this is.
+  const { t } = useT('plugins');
   const { data: catalog } = useQuery(catalogQuery);
   const name = plugin.versions[0]?.manifest.name ?? plugin.id;
   return (
-    <ul className="grid gap-2" aria-label={`${name} versions`}>
+    <ul className="grid gap-2" aria-label={t('versions.label', { name })}>
       {plugin.versions.map((version) => {
         const pulled = pulledWhy(catalog, plugin.id, version.hash);
         return (
           <li key={version.hash} className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <span>
-                {version.manifest.version}, {day(version.uploadedAt)}, {bytes(version.size)}
-                {version.hash === installed && ', the one you installed'}
+                {t(version.hash === installed ? 'versions.lineInstalled' : 'versions.line', {
+                  version: version.manifest.version,
+                  date: day(version.uploadedAt),
+                  size: bytes(version.size),
+                })}
               </span>
               {onRemove && plugin.versions.length > 1 && (
                 <Button size="sm" variant="outline" onClick={() => onRemove(version)}>
-                  Remove version
+                  {t('versions.remove')}
                 </Button>
               )}
             </div>
             <code className="text-xs break-all text-muted-foreground">{version.hash}</code>
-            {pulled && <p>The plugin catalog pulled this version: {pulled}</p>}
+            {pulled && <p>{t('versions.pulled', { why: pulled })}</p>}
           </li>
         );
       })}

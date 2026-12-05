@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,11 +17,11 @@ import { SettingsPage, useKeptInSettings } from '../settings/rows';
 import { useVault } from '../vault/store';
 import { AboutPlugin } from './about-plugin';
 import { useAppPlugins } from './app-plugins';
-import { Approval, LEVELS } from './approval';
+import { Approval } from './approval';
 import { daysAgo, forOtherDevices } from './catalog-model';
 import { CatalogConflicts } from './catalog-note';
 import { ChooseFolder, folderFiles } from './choose-folder';
-import { ConfirmUpload, VISIBILITY } from './confirm-upload';
+import { ConfirmUpload, visibilities } from './confirm-upload';
 import { useDevice } from './devices';
 import { installedOf, matches, standingOf, type Standing } from './installed';
 import { StandingBadge } from './installed-parts';
@@ -38,6 +39,7 @@ import {
 } from './library';
 import { usePlugins } from './runtime';
 import type { LibraryRequest } from './store';
+import { useT } from '../i18n';
 import { perLocale } from '../i18n/format';
 
 type Visibility = pluginRoutes.PluginVisibility;
@@ -73,18 +75,18 @@ const NONE_PLACED: ReadonlySet<string> = new Set();
  * encrypted contacts record, so the section shows only while the vault is open.
  */
 export function ThisServerSection() {
+  const { t } = useT('plugins');
   const vault = useVault();
   if (vault.status === 'unlocked') return <ThisServer ctx={vault.ctx} />;
   return (
     <SettingsPage id="this-server">
-      <p className={NOTE}>
-        Unlock your vault to see the plugins on this server. Which ones you installed is encrypted.
-      </p>
+      <p className={NOTE}>{t('server.locked')}</p>
     </SettingsPage>
   );
 }
 
 function ThisServer({ ctx }: { ctx: ClientContext }) {
+  const { t } = useT('plugins');
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const queryClient = useQueryClient();
   const {
@@ -221,8 +223,8 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
           {uploads && uploads.length > 0 && (
             <Input
               type="search"
-              aria-label="Filter this server"
-              placeholder="Filter this server"
+              aria-label={t('server.filter')}
+              placeholder={t('server.filter')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               // On the pane's own background, not in a card: the card's colour sets it off.
@@ -232,11 +234,11 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
           )}
           {pluginStore.folders ? (
             <p className="order-last basis-full text-sm text-muted-foreground">
-              To add one from this computer, open a plugin you installed from a folder under{' '}
-              <Link to="/settings/installed" className="quiet-link">
-                Installed
-              </Link>{' '}
-              and choose Share to library…
+              <Trans
+                t={t}
+                i18nKey="server.desktopNote"
+                components={{ 1: <Link to="/settings/installed" className="quiet-link" /> }}
+              />
             </p>
           ) : (
             // The button pressed, for the focus to come back to.
@@ -251,9 +253,9 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
               }}
             >
               <ChooseFolder
-                label="Upload a plugin folder…"
-                name="Plugin folder"
-                phone="Uploading a plugin needs a computer."
+                label={t('server.upload')}
+                name={t('server.folder')}
+                phone={t('server.phone')}
                 onFolder={(chosen) =>
                   act(async () =>
                     setUpload(await readUpload(await readFolder(folderFiles(chosen)))),
@@ -273,8 +275,8 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
           failed={catalogUnknown}
           asking={asking}
           onAgain={() => void askAgain()}
-          waiting="Asking this server which plugins come from the public plugin catalog. Until it answers, only the plugins you uploaded are listed here."
-          couldnt="This server couldn’t say which plugins come from the public plugin catalog, so only the plugins you uploaded are listed here."
+          waiting={t('server.waiting')}
+          couldnt={t('server.couldnt')}
         />
       ) : (
         withheld && (
@@ -282,24 +284,22 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
             failed={catalogUnknown}
             asking={asking}
             onAgain={() => void askAgain()}
-            waiting="Asking this server which of its newer plugins come from the public plugin catalog. Until it answers, some that people uploaded may be missing here."
-            couldnt="This server couldn’t say just now which plugins come from the public plugin catalog, so some that people uploaded may be missing here."
+            waiting={t('server.waitingNewer')}
+            couldnt={t('server.couldntNewer')}
           />
         )
       )}
       {me?.account.role === 'admin' && <CatalogConflicts catalog={catalog} />}
-      {!library && !listError && <p className={NOTE}>Reading…</p>}
+      {!library && !listError && <p className={NOTE}>{t('server.reading')}</p>}
       {/* Not while a plugin is withheld: somebody may have. */}
-      {catalog && uploads?.length === 0 && !withheld && (
-        <p className={NOTE}>Nobody on this server has uploaded a plugin yet.</p>
-      )}
+      {catalog && uploads?.length === 0 && !withheld && <p className={NOTE}>{t('server.empty')}</p>}
       {uploads && uploads.length > 0 && shown?.length === 0 && (
-        <p className={NOTE}>No plugin on this server matches.</p>
+        <p className={NOTE}>{t('server.noMatch')}</p>
       )}
       {shown && shown.length > 0 && (
         <ul
           ref={list}
-          aria-label="Plugins on this server"
+          aria-label={t('server.list')}
           className="divide-y divide-border rounded-card bg-card shadow-card"
         >
           {shown.map((plugin) => {
@@ -311,9 +311,11 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
                 standing={installed && standingOf(installed)}
                 visibility={onlyMe?.has(plugin.id) ? 'private' : 'shared'}
                 elsewhere={
-                  plugin.versions[0] ? forOtherDevices(plugin.versions[0].manifest, device) : null
+                  plugin.versions[0]
+                    ? forOtherDevices(t, plugin.versions[0].manifest, device)
+                    : null
                 }
-                updated={daysAgo(Date.parse(plugin.versions[0]?.uploadedAt ?? ''), now)}
+                updated={daysAgo(t, Date.parse(plugin.versions[0]?.uploadedAt ?? ''), now)}
                 onOpen={setOpen}
                 onInstall={(button) => {
                   const [newest] = plugin.versions;
@@ -347,7 +349,7 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
         onUpload={(chosen, visibility) =>
           act(async () => {
             const { manifest } = await uploadAndInstall(pluginStore, chosen, visibility);
-            return `Uploaded and installed ${manifest.name} ${manifest.version}.`;
+            return t('server.uploaded', { name: manifest.name, version: manifest.version });
           })
         }
       />
@@ -378,6 +380,7 @@ function CatalogWait({
   /** What to say where the server couldn't answer. */
   couldnt: string;
 }) {
+  const { t } = useT('plugins');
   const [retried, setRetried] = useState(false);
   if (!failed && !retried) return <p className={NOTE}>{waiting}</p>;
   return (
@@ -395,7 +398,7 @@ function CatalogWait({
           onAgain();
         }}
       >
-        Try again
+        {t('catalog.tryAgain')}
       </Button>
     </div>
   );
@@ -430,6 +433,7 @@ function ServerRow({
   onInstall: (button: HTMLElement) => void;
   onVisibility: (visibility: Visibility) => void;
 }) {
+  const { t } = useT('plugins');
   const name = useId();
   const badges = useId();
   const rest = useId();
@@ -460,28 +464,33 @@ function ServerRow({
             {manifest.name}
           </button>
           <span id={badges} className="contents">
-            <Badge variant="secondary">{LEVELS[trustLevel(manifest)].label}</Badge>
+            <Badge variant="secondary">{t(`levels.${trustLevel(manifest)}.label`)}</Badge>
             {standing && <StandingBadge standing={standing} />}
           </span>
         </div>
         <div id={rest} className="line-clamp-2 text-[13px] wrap-anywhere text-muted-foreground">
-          Uploaded by {plugin.owner.name}
-          {plugin.mine && ' (you)'} · Updated{' '}
           {/* No hint with the date: the row's button lies over it, so a pointer never reaches it. */}
-          <time dateTime={newest.uploadedAt}>{updated}</time>
+          <Trans
+            t={t}
+            i18nKey={plugin.mine ? 'server.rowMine' : 'server.row'}
+            components={{
+              1: <time dateTime={newest.uploadedAt}>{updated}</time>,
+              2: <>{plugin.owner.name}</>,
+            }}
+          />
           {elsewhere && ` · ${elsewhere}`}
           {manifest.description && ` · ${manifest.description}`}
         </div>
       </div>
       {plugin.mine && (
         <Picker
-          label="Who sees it"
+          label={t('upload.whoSees')}
           // Read with the plugin it is for, as Install… is.
           aria-describedby={name}
           // Above the row's button, which covers the row.
           className="relative h-8 w-auto"
           value={visibility}
-          options={VISIBILITY}
+          options={visibilities(t)}
           onChange={onVisibility}
         />
       )}
@@ -492,7 +501,7 @@ function ServerRow({
           className="relative"
           onClick={(event) => onInstall(event.currentTarget)}
         >
-          Install…
+          {t('about.install')}
         </Button>
       )}
       <ChevronRight

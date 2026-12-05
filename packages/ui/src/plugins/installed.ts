@@ -1,6 +1,7 @@
 import type { ClientContext, PluginApproval } from '@wikistow/client';
 import { libraryInstall, type InstalledPlugin, type pluginRoutes } from '@wikistow/contracts';
 import { skipToken, useQuery, type UseQueryOptions } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { desktop } from '../desktop';
 import { useVault } from '../vault/store';
@@ -286,22 +287,25 @@ export function installedOf(
 }
 
 /** An entry's one line of where it came from, as the list says it. */
-export function fromLine({ from, replaced, offHere, plugin }: InstalledEntry) {
+export function fromLine(
+  t: TFunction<'plugins'>,
+  { from, replaced, offHere, plugin }: InstalledEntry,
+) {
   const parts: string[] = [];
   if (from.kind === 'catalog')
-    parts.push('Catalog', ...(from.listed.author ? [`by ${from.listed.author.name}`] : []));
-  else if (from.kind === 'server')
-    parts.push(from.onlyMe ? 'This server, only you' : 'This server');
-  else if (from.kind === 'library') parts.push('Library');
-  else if (from.development)
-    parts.push(desktop ? 'Development folder, this computer' : 'Development folder, this tab');
-  else parts.push('A folder on this computer');
-  if (replaced)
     parts.push(
-      desktop ? 'a folder install replaces it here' : 'a development folder replaces it here',
+      t('from.catalog'),
+      ...(from.listed.author ? [t('from.by', { name: from.listed.author.name })] : []),
     );
+  else if (from.kind === 'server')
+    parts.push(from.onlyMe ? t('from.serverOnlyYou') : t('from.server'));
+  else if (from.kind === 'library') parts.push(t('from.library'));
+  else if (from.development)
+    parts.push(desktop ? t('from.developmentComputer') : t('from.developmentTab'));
+  else parts.push(t('from.folder'));
+  if (replaced) parts.push(desktop ? t('from.replacedByFolder') : t('from.replacedByDevelopment'));
   if (offHere && plugin?.enabled)
-    parts.push(desktop ? 'off on this computer' : 'off in this browser');
+    parts.push(desktop ? t('from.offComputer') : t('from.offBrowser'));
   return parts.join(' · ');
 }
 

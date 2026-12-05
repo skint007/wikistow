@@ -55,6 +55,10 @@ import { inFrame } from './script-frame';
 import { ScriptWorker, type LaunchScript } from './script-worker';
 import { refOf, type AnyPluginStore, type PluginRef } from './store';
 import { bytes } from '../lib/format';
+import { i18n } from '../i18n';
+
+/** What the runtime says went wrong with a plugin, in the language shown. */
+const said = i18n.getFixedT(null, 'plugins', 'runtime');
 
 /** The page a command runs on or a panel shows, as the page view knows it. */
 export type ShownPage = {
@@ -289,11 +293,11 @@ export type PluginCode = {
 /** The files the app serves for each plugin, with its script in the sandboxed frame. */
 export const servedCode: PluginCode = {
   app: (plugin) => {
-    if (!plugin.manifest.ui) return Promise.reject(new Error('It has no ui file'));
+    if (!plugin.manifest.ui) return Promise.reject(new Error(said('noUi')));
     return import(/* @vite-ignore */ fileUrl(plugin, plugin.manifest.ui));
   },
   script: (plugin) => {
-    if (!plugin.manifest.script) throw new Error('It has no script');
+    if (!plugin.manifest.script) throw new Error(said('noScript'));
     return inFrame(fileUrl(plugin, plugin.manifest.script), plugin.manifest.id);
   },
 };
@@ -488,7 +492,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
               problem(
                 entry,
                 part,
-                `Its ${told.event} handler failed: ${pluginError(error).message}`,
+                said('handlerFailed', { event: told.event, message: pluginError(error).message }),
               );
             }
           }),
@@ -781,7 +785,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
         block(spec, calculate) {
           if (!live()) return () => {};
           if (!claims(spec.type)) {
-            problem(entry, 'script', `Its manifest claims no block ${spec.type}.`);
+            problem(entry, 'script', said('noBlock', { type: spec.type }));
             return () => {};
           }
           return registry.addBlock({
@@ -806,7 +810,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
         inline(spec) {
           if (!live()) return () => {};
           if (!manifest.inline?.includes(spec.type)) {
-            problem(entry, 'script', `Its manifest claims no inline code ${spec.type}.`);
+            problem(entry, 'script', said('noInline', { type: spec.type }));
             return () => {};
           }
           return registry.addInline({ type: spec.type, view: inlineFieldView(spec.field) });
@@ -828,13 +832,13 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
           typeof module === 'object' && module !== null && 'default' in module
             ? module.default
             : null;
-        if (!isAppPlugin(definition))
-          throw new Error('Its ui file has no definePlugin(…) default export');
+        if (!isAppPlugin(definition)) throw new Error(said('noDefinition'));
         if (!live()) return;
         active.app = definition;
         await definition.activate(host);
       } catch (error) {
-        if (live()) problem(entry, 'app', `It failed to start: ${pluginError(error).message}`);
+        if (live())
+          problem(entry, 'app', said('startFailed', { message: pluginError(error).message }));
       }
     }
     if (live()) emit();
@@ -1006,7 +1010,8 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
     /** One of a plugin's views failed where it is drawn: said beside the plugin until it starts again. */
     viewFailed(pluginId: string, error: unknown) {
       const entry = loaded.get(pluginId);
-      if (entry?.active) problem(entry, 'app', `A view failed: ${pluginError(error).message}`);
+      if (entry?.active)
+        problem(entry, 'app', said('viewFailed', { message: pluginError(error).message }));
     },
     /**
      * What a script's block shows for `source` on `page`: its fields as its

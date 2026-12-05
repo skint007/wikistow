@@ -1,1 +1,915 @@
-{}
+{
+  "devices": {
+    "tag": {
+      "desktop": "Desktop app",
+      "browser": "Browser",
+      "phone": "Phone"
+    },
+    "partial": {
+      "desktop": "Desktop app partial",
+      "browser": "Browser partial",
+      "phone": "Phone partial"
+    },
+    "only": {
+      "desktop": "Desktop app only",
+      "browser": "Browser only",
+      "phone": "Phone only"
+    },
+    "onlyPartial": {
+      "desktop": "Desktop app partial only",
+      "browser": "Browser partial only",
+      "phone": "Phone partial only"
+    },
+    "tags": {
+      "notStated": "Devices not stated",
+      "all": "All devices",
+      "none": "No devices"
+    },
+    "onComputer": "On a computer",
+    "sentence": {
+      "unstated": "It doesn’t say which devices it works on.",
+      "allFull": "It says it works fully on every device.",
+      "list": "It says it works {{list}}."
+    },
+    "works": {
+      "fully": {
+        "desktop": "fully in the desktop app",
+        "browser": "fully in a computer’s browser",
+        "phone": "fully on a phone"
+      },
+      "partly": {
+        "desktop": "partly in the desktop app",
+        "browser": "partly in a computer’s browser",
+        "phone": "partly on a phone"
+      },
+      "not": {
+        "desktop": "not in the desktop app",
+        "browser": "not in a computer’s browser",
+        "phone": "not on a phone"
+      }
+    },
+    "notHere": {
+      "desktop": "It says it doesn’t work in the desktop app, which is what you’re using. You can still go ahead.",
+      "browser": "It says it doesn’t work in a computer’s browser, which is what you’re using. You can still go ahead.",
+      "phone": "It says it doesn’t work on a phone, which is what you’re using. You can still go ahead."
+    }
+  },
+  "ago": {
+    "today": "today",
+    "yesterday": "yesterday",
+    "days_one": "{{count}} day ago",
+    "days_other": "{{count}} days ago",
+    "weeks_one": "{{count}} week ago",
+    "weeks_other": "{{count}} weeks ago",
+    "months_one": "{{count}} month ago",
+    "months_other": "{{count}} months ago",
+    "years_one": "1 year ago",
+    "years_other": "{{count}} years ago"
+  },
+  "standing": {
+    "installed": "Installed",
+    "update": "Update",
+    "attention": "Needs attention"
+  },
+  "settingsDialog": {
+    "notSaved": "A setting wasn’t saved: {{error}}",
+    "open": "Settings",
+    "title": "{{name}} settings",
+    "note": "Each change is saved as you make it."
+  },
+  "inline": {
+    "namesNone": "Names no property",
+    "notAName": "Not a property’s name"
+  },
+  "safeMode": {
+    "banner": "<1>Safe mode:</1> plugins are off.",
+    "manage": "Manage plugins",
+    "turnOn": "Turn plugins back on",
+    "notice": "Safe mode: no plugins are running."
+  },
+  "catalogNote": {
+    "byLogin": "From the public plugin catalog, by {{name}} (@{{login}}).",
+    "by": "From the public plugin catalog, by {{name}}.",
+    "noAuthor": "From the public plugin catalog; this server doesn’t know its author.",
+    "signedBy": "{{name}} (@{{login}}) signed this version, and this server checked its files against that signature before adding it.",
+    "signedUnknown": "This server checked its files against its author’s signature before adding it, but didn’t keep who signed it.",
+    "source": "Its source, {{repo}}",
+    "noSource": "This server doesn’t know where its source is.",
+    "conflicts": "The public plugin catalog also lists {{ids}}. This server’s own plugin of that ID was here first, so the catalog’s isn’t followed here."
+  },
+  "readme": {
+    "unread": "The README couldn’t be read.",
+    "reading": "Reading…",
+    "cut": "The rest is too long to show here."
+  },
+  "replaceable": {
+    "rail": {
+      "title": "The rail",
+      "part": "the rail"
+    },
+    "space": {
+      "sidebar": {
+        "title": "A space’s page tree",
+        "part": "a space’s page tree"
+      },
+      "home": {
+        "title": "A space’s home page",
+        "part": "a space’s home page"
+      }
+    },
+    "folder": {
+      "view": {
+        "title": "A folder’s page",
+        "part": "a folder’s page"
+      }
+    },
+    "page": {
+      "reader": {
+        "title": "A page’s text as read",
+        "part": "a page’s text as read"
+      }
+    },
+    "search": {
+      "results": {
+        "title": "The search results",
+        "part": "the search results"
+      }
+    }
+  },
+  "takesOver": {
+    "title": "Takes over",
+    "failed": "Something went wrong.",
+    "tooMany_one": "{{name}} already has {{count}} part of the app given back.",
+    "tooMany_other": "{{name}} already has {{count}} parts of the app given back.",
+    "partDrawn": "{{part}}: {{name}} draws it.",
+    "partOwn": "{{part}}: the app’s own.",
+    "fenceDrawn": "<1/> blocks: <2/> draws them.",
+    "fenceCode": "<1/> blocks: shown as code.",
+    "alsoClaimed": "Also claimed by {{names}}.",
+    "useOwn": "Use the app’s own",
+    "showCode": "Show as code",
+    "use": "Use {{name}}"
+  },
+  "claims": {
+    "partTwo": "<3/> both replace {{part}}. <2/> draws it.",
+    "partMany": "<3/> all replace {{part}}. <2/> draws it.",
+    "fenceTwo": "<3/> both draw <1/> code blocks. <2/> draws them.",
+    "fenceMany": "<3/> all draw <1/> code blocks. <2/> draws them."
+  },
+  "fields": {
+    "notBoolean": "Not true or false",
+    "chooseOne": "Choose one",
+    "notAChoice": "Not one of its choices",
+    "enterDate": "Enter a date",
+    "notDate": "Not a date",
+    "enterNumber": "Enter a number",
+    "notNumber": "Not a number",
+    "atLeast": "At least {{min}}",
+    "atMost": "At most {{max}}",
+    "steps": "In steps of {{step}} from {{from}}",
+    "listNote": "A list: change it in the page’s properties",
+    "calculationFailed": "Its calculation failed",
+    "notSet": "It couldn’t be set"
+  },
+  "from": {
+    "catalog": "Catalog",
+    "by": "by {{name}}",
+    "serverOnlyYou": "This server, only you",
+    "server": "This server",
+    "library": "Library",
+    "developmentComputer": "Development folder, this computer",
+    "developmentTab": "Development folder, this tab",
+    "folder": "A folder on this computer",
+    "replacedByFolder": "a folder install replaces it here",
+    "replacedByDevelopment": "a development folder replaces it here",
+    "offComputer": "off on this computer",
+    "offBrowser": "off in this browser"
+  },
+  "levels": {
+    "theme": {
+      "label": "Theme",
+      "trust": "It changes how WikiStow looks, and can hide or restyle anything in it. It runs no code."
+    },
+    "script": {
+      "label": "Script",
+      "trust": "Its code runs in a sandbox of its own, with no network. It reaches only the pages you give it in Page access, and its work is time-limited."
+    },
+    "app": {
+      "label": "App",
+      "trust": "Its code runs inside WikiStow with WikiStow’s own trust: it can read everything this window shows and use your account on the server. Page access limits what it asks for, but it isn’t a sandbox. Install it only if you trust whoever made it."
+    }
+  },
+  "access": {
+    "none": "no pages",
+    "read": "reading the pages you choose",
+    "write": "reading and changing drafts in the pages you choose"
+  },
+  "installed": {
+    "note_one": "{{count}} plugin, {{on}} on. Click one for its pages, shortcuts and settings.",
+    "note_other": "{{count}} plugins, {{on}} on. Click one for its pages, shortcuts and settings.",
+    "filter": "Filter installed",
+    "list": "Installed plugins",
+    "noMatch": "No installed plugin matches.",
+    "none": "No plugins are installed.",
+    "lockedLibrary": "Unlock your vault to see the plugins you installed from the library. Which ones you installed is encrypted.",
+    "locked": "Unlock your vault to see your plugins. Which ones you installed is encrypted.",
+    "safeModeDesktop": "If a plugin breaks the app, Ctrl+Shift+Alt+P restarts it without plugins.",
+    "safeModeBrowser": "If a plugin breaks the app, Ctrl+Shift+Alt+P, or ?safe-mode in the address, opens this tab without plugins.",
+    "enabled": "{{name}} enabled"
+  },
+  "notices": {
+    "label": "Plugin notices",
+    "details": "Details",
+    "update": "Update…",
+    "install": "Install {{version}}…",
+    "remove": "Remove",
+    "newerCatalog": "Version {{version}} is in the catalog.",
+    "newerLibrary": "Version {{version}} is in the library.",
+    "needs": "<1/> needs attention.",
+    "needsPulled": "<1/> needs attention. The plugin catalog pulled the version you installed: <2/>",
+    "noLoad": "<1/> doesn’t load. The version you installed is no longer in the library.",
+    "noLoadPulled": "<1/> doesn’t load. The plugin catalog pulled the version you installed: <2/>",
+    "updateCatalog": "<1/> {{version}} is in the catalog.",
+    "updateLibrary": "<1/> {{version}} is in the library.",
+    "replacedByFolder": "<1/> from the library doesn’t run here. A plugin installed from a folder on this computer replaces it, until you remove that one.",
+    "replacedByDevelopment": "<1/> from the library doesn’t run here. A development folder loaded in this tab replaces it, until you remove that one."
+  },
+  "approval": {
+    "title": {
+      "install": "Install {{name}} {{version}}?",
+      "update": "Update {{name}} {{version}}?",
+      "load": "Load {{name}} {{version}}?",
+      "upload": "Upload {{name}} {{version}}?",
+      "publish": "Publish {{name}} {{version}}?"
+    },
+    "verb": {
+      "install": "Install",
+      "update": "Update",
+      "load": "Load",
+      "upload": "Upload",
+      "publish": "Publish"
+    },
+    "asks": "It asks for {{access}}.",
+    "replaces": "It replaces {{parts}} with its own. You can use the app’s own again in Settings → Installed.",
+    "fences": "It draws {{languages}} code blocks as its own, on every page you open, whoever wrote them. You can show them as code again in Settings → Installed.",
+    "developmentRead": "Development: its code is read from {{folder}} again at each Reload, without asking again unless it asks for more.",
+    "developmentChoose": "Development: you choose {{folder}} again at each Reload, without asking again unless it asks for more.",
+    "developmentTab": "It runs in this tab only, until you close or reload the tab or remove it.",
+    "hash": "Its files’ SHA-256, which this approval is for: <1/>",
+    "cancel": "Cancel",
+    "replacesVersion": "It replaces version {{version}}.",
+    "levelChanges": "Its trust level changes from {{from}} to {{to}}.",
+    "accessChanges": "It asked for {{from}}, and now asks for {{to}}.",
+    "same": "Its trust level and page access stay the same.",
+    "catalogUnknown": "This server couldn’t say whether it comes from the public plugin catalog.",
+    "catalogChecking": "Checking whether it comes from the public plugin catalog…"
+  },
+  "places": {
+    "notAvailable": "Not available",
+    "notRunning": "This page comes from a plugin that isn’t running now. It may be off, or starting.",
+    "manage": "Manage plugins",
+    "toolbar": "Plugins",
+    "panelFrom": "From {{name}}",
+    "sectionFrom": "From {{name}}."
+  },
+  "views": {
+    "failed": "{{name}} failed here.",
+    "disable": "Disable"
+  },
+  "trash": {
+    "title_one": "Move a page to the trash?",
+    "title_other": "Move {{count}} pages to the trash?",
+    "asks_one": "<1/> asks to move this page to the trash. It stays there for 30 days, and you can restore it from Trash until then. Any public link to it ends.",
+    "asks_other": "<1/> asks to move these {{count}} pages to the trash. They stay there for 30 days, and you can restore them from Trash until then. Any public links to them end.",
+    "list": "Pages to move to the trash",
+    "unreadableFolder": "Unreadable folder",
+    "keep_one": "Keep it",
+    "keep_other": "Keep them",
+    "move": "Move to trash"
+  },
+  "upload": {
+    "shared": "Shared",
+    "onlyMe": "Only me",
+    "whoSees": "Who sees it",
+    "sharedNote": "Everyone on this server can see it in the library and install it.",
+    "onlyMeNote": "Only you see it in the library. Anyone who already installed it keeps it and its updates.",
+    "plainText": "Its files are plain text on the server.",
+    "installs": "This installs it for you, on all your devices. Only the account that first uploaded {{id}} can add versions of it."
+  },
+  "refusal": {
+    "message": "Its script sent a message the app doesn’t accept.",
+    "messageWhy": "Its script sent a message the app doesn’t accept ({{why}}).",
+    "kind": "Its script sent a kind of message this app doesn’t know: it may need a newer WikiStow.",
+    "kindNamed": "Its script sent a kind of message, “{{type}}”, this app doesn’t know: it may need a newer WikiStow.",
+    "blockField": "Its script’s a block has a field, “{{field}}”, this app can’t draw: it may need a newer WikiStow.",
+    "blockFieldNamed": "Its script’s block “{{block}}” has a field, “{{field}}”, this app can’t draw: it may need a newer WikiStow.",
+    "inlineField": "Its script’s inline code has a field this app can’t draw: it may need a newer WikiStow.",
+    "inlineFieldNamed": "Its script’s inline code “{{span}}” has a field this app can’t draw: it may need a newer WikiStow."
+  },
+  "script": {
+    "failed": "Its script failed: {{message}}",
+    "didNotLoad": "Its script failed: it didn’t load",
+    "sandboxStopped": "The plugin sandbox stopped answering",
+    "slowStart_one": "Its script took longer than {{count}} second to start.",
+    "slowStart_other": "Its script took longer than {{count}} seconds to start.",
+    "stopped": "Its script stopped; turn it back on in Settings → Installed.",
+    "notRunning": "Its script isn’t running",
+    "slow_one": "Its script took longer than {{count}} second.",
+    "slow_other": "Its script took longer than {{count}} seconds.",
+    "failedToStart": "Its script failed to start: {{message}}",
+    "tooManyFailures_one": "Stopped after {{count}} failure in five minutes. {{reason}}",
+    "tooManyFailures_other": "Stopped after {{count}} failures in five minutes. {{reason}}"
+  },
+  "declared": {
+    "notSaved": "It wasn’t saved.",
+    "locked": "Unlock your vault to change its settings.",
+    "label": "{{name}} settings",
+    "enterBetween": "Enter a number from {{min}} to {{max}}.",
+    "enterFrom": "Enter a number from {{min}}.",
+    "enterTo": "Enter a number to {{max}}.",
+    "enter": "Enter a number."
+  },
+  "removal": {
+    "catalogUnknown": "This server couldn’t say whether it comes from the public plugin catalog, so nothing was removed. Try again.",
+    "version": "Remove version {{version}} of {{name}}?",
+    "fromServer": "Remove {{name}} from this server?",
+    "fromLibrary": "Remove {{name}} from the library?",
+    "note": "Its files are deleted from the server for everyone. Browsers that installed it stop loading it; desktop apps keep their copy. Pages keep its blocks.",
+    "catalogKeeps": "The public plugin catalog keeps it, but this server won’t take it from the catalog again.",
+    "cancel": "Cancel",
+    "remove": "Remove"
+  },
+  "library": {
+    "tooManyFiles_one": "A plugin holds at most {{count}} file.",
+    "tooManyFiles_other": "A plugin holds at most {{count}} files.",
+    "tooLarge": "A plugin holds at most {{size}}.",
+    "otherFiles": "The server answered with different files, so the plugin wasn’t installed.",
+    "locked": "Unlock your vault first.",
+    "gone": "The version you installed is no longer in the library."
+  },
+  "trashNotice": {
+    "later_one": "A page goes once you’re back online.",
+    "later_other": "{{count}} pages go once you’re back online.",
+    "waiting_one": "{{name}}: a page goes once you’re back online.",
+    "waiting_other": "{{name}}: {{count}} pages go once you’re back online.",
+    "moved_one": "{{name}} moved a page to the trash.",
+    "moved_other": "{{name}} moved {{count}} pages to the trash."
+  },
+  "shortcuts": {
+    "app": {
+      "search": "Search",
+      "commandPalette": "Command palette",
+      "safeMode": "Safe mode",
+      "findOnPage": "Find on page",
+      "bold": "Bold",
+      "italic": "Italic",
+      "code": "Code",
+      "highlight": "Highlight",
+      "strikethrough": "Strikethrough",
+      "quote": "Quote",
+      "codeBlock": "Code block",
+      "numberedList": "Numbered list",
+      "bulletedList": "Bulleted list",
+      "taskList": "Task list",
+      "text": "Text",
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "heading4": "Heading 4",
+      "heading5": "Heading 5",
+      "heading6": "Heading 6",
+      "undo": "Undo",
+      "redo": "Redo",
+      "selectAll": "Select all",
+      "copy": "Copy",
+      "cut": "Cut",
+      "paste": "Paste",
+      "pasteAsPlainText": "Paste as plain text",
+      "selectTheNextMatch": "Select the next match",
+      "undoTheSelection": "Undo the selection",
+      "redoTheSelection": "Redo the selection",
+      "indentLess": "Indent less",
+      "indentMore": "Indent more",
+      "comment": "Comment",
+      "indent": "Indent",
+      "deleteTheLine": "Delete the line",
+      "matchingBracket": "Matching bracket",
+      "selectTheLine": "Select the line",
+      "blockComment": "Block comment",
+      "tabFocusMode": "Tab focus mode",
+      "completions": "Completions",
+      "lineStart": "Line start",
+      "backACharacter": "Back a character",
+      "deleteForward": "Delete forward",
+      "lineEnd": "Line end",
+      "forwardACharacter": "Forward a character",
+      "deleteBack": "Delete back",
+      "deleteAWordBack": "Delete a word back",
+      "deleteToTheLinesEnd": "Delete to the line’s end",
+      "nextLine": "Next line",
+      "splitTheLine": "Split the line",
+      "previousLine": "Previous line",
+      "swapCharacters": "Swap characters",
+      "pageDown": "Page down",
+      "reload": "Reload",
+      "zoomIn": "Zoom in",
+      "actualSize": "Actual size",
+      "fullScreen": "Full screen",
+      "developerTools": "Developer tools",
+      "hideOthers": "Hide others",
+      "pasteAndMatchStyle": "Paste and match style",
+      "closeTheWindow": "Close the window",
+      "quit": "Quit",
+      "newTab": "New tab",
+      "reopenATab": "Reopen a tab",
+      "newWindow": "New window",
+      "newPrivateWindow": "New private window",
+      "theAddressBar": "The address bar",
+      "print": "Print",
+      "saveThePage": "Save the page",
+      "openAFile": "Open a file",
+      "findNext": "Find next",
+      "findPrevious": "Find previous",
+      "hideOrHistory": "Hide or history",
+      "downloads": "Downloads",
+      "minimize": "Minimize",
+      "preferences": "Preferences",
+      "tab1": "Tab 1",
+      "tab2": "Tab 2",
+      "tab3": "Tab 3",
+      "tab4": "Tab 4",
+      "tab5": "Tab 5",
+      "tab6": "Tab 6",
+      "tab7": "Tab 7",
+      "tab8": "Tab 8",
+      "lastTab": "Last tab"
+    },
+    "typesText": "Hold {{mod}} with a key, or use a function key, so it types no text.",
+    "appOwn": "{{keys}} is the app’s own: {{what}}.",
+    "taken": "{{keys}} already runs {{title}}."
+  },
+  "commandKeys": {
+    "badKey": "That key can’t be a shortcut. Use a letter, a digit, punctuation or F1–F24.",
+    "keptFor": "{{keys}} is kept for {{title}}, which isn’t running here. Press it again to take it.",
+    "title": "Shortcuts",
+    "label": "{{name}} shortcuts",
+    "pressFor": "Press the keys for {{title}}, or Escape",
+    "press": "Press keys…",
+    "none": "None",
+    "setFor": "Set a shortcut for {{title}}",
+    "set": "Set",
+    "clearFor": "Clear the shortcut for {{title}}",
+    "clear": "Clear",
+    "unregistered": "{{id}}, a command it hasn’t registered now"
+  },
+  "pageMenu": {
+    "label": "Plugins",
+    "panels": "Panels",
+    "commands": "Commands",
+    "itFailed": "It failed",
+    "commandFailed": "{{name}}: {{title}} failed. {{message}}",
+    "settingsFailed": "{{name}} settings didn’t open. {{message}}",
+    "settings": "{{name}} settings…",
+    "dismiss": "Dismiss"
+  },
+  "development": {
+    "chosenFolder": "the folder you chose",
+    "locked": "Unlock your vault first.",
+    "otherFiles": "The server answered with different files, so the plugin wasn’t loaded.",
+    "notWaiting": "That plugin is no longer waiting to be approved.",
+    "notDevelopment": "Only a development plugin reloads.",
+    "chooseAgain": "Choose its folder again to reload it.",
+    "otherId": "That folder now holds {{found}}, not {{id}}."
+  },
+  "runtime": {
+    "noUi": "It has no ui file",
+    "noScript": "It has no script",
+    "handlerFailed": "Its {{event}} handler failed: {{message}}",
+    "noBlock": "Its manifest claims no block {{type}}.",
+    "noInline": "Its manifest claims no inline code {{type}}.",
+    "noDefinition": "Its ui file has no definePlugin(…) default export",
+    "startFailed": "It failed to start: {{message}}",
+    "viewFailed": "A view failed: {{message}}"
+  },
+  "facts": {
+    "kind": "Kind",
+    "aboutKind": "About this kind",
+    "asksFor": "Asks for",
+    "asks": {
+      "none": "No pages.",
+      "read": "Reading the pages you choose.",
+      "write": "Reading and changing drafts in the pages you choose."
+    },
+    "worksOn": "Works on",
+    "notHere": {
+      "desktop": "It says it doesn’t work in the desktop app, which is what you’re using.",
+      "browser": "It says it doesn’t work in a computer’s browser, which is what you’re using.",
+      "phone": "It says it doesn’t work on a phone, which is what you’re using."
+    },
+    "aboutFrom": "About where it’s from",
+    "from": "From",
+    "catalog": "Catalog",
+    "server": "This server’s library, not the public plugin catalog. Uploaded by {{owner}}.",
+    "serverMine": "This server’s library, not the public plugin catalog. Uploaded by {{owner}} (you).",
+    "onlyYou": "Only you see it in the library.",
+    "thisServer": "This server",
+    "library": "This server’s library.",
+    "development": "The development folder <1/>, read again at each Reload.",
+    "folder": "A folder on this computer."
+  },
+  "versions": {
+    "label": "{{name}} versions",
+    "line": "{{version}}, {{date}}, {{size}}",
+    "lineInstalled": "{{version}}, {{date}}, {{size}}, the one you installed",
+    "remove": "Remove version",
+    "pulled": "The plugin catalog pulled this version: {{why}}"
+  },
+  "about": {
+    "by": "By {{name}}",
+    "uploadedBy": "Uploaded by {{owner}}",
+    "uploadedByMe": "Uploaded by {{owner}} (you)",
+    "updated": "Updated <1/> · Version {{version}}",
+    "manage": "Manage",
+    "install": "Install…",
+    "gone": "The version you installed is no longer in the library, so it doesn’t load. Pages keep its blocks.",
+    "pulledIt": "The plugin catalog pulled it: {{why}}",
+    "pulled": "The plugin catalog pulled the version you installed: {{why}}",
+    "newerCatalog": "Version {{version}} is in the catalog. You have {{mine}}.",
+    "newerLibrary": "Version {{version}} is in the library. You have {{mine}}.",
+    "readMe": "Read me",
+    "versions_one": "1 version",
+    "versions_other": "{{count}} versions",
+    "change": "Change with the assistant",
+    "removeFromServer": "Remove from this server",
+    "removeFromLibrary": "Remove from library"
+  },
+  "catalog": {
+    "signed": "Each version is signed by its author, and this server checks that signature before adding it.",
+    "locked": "Unlock your vault to see the catalog. Which plugins you installed is encrypted.",
+    "unknown": "This server couldn’t say which plugins come from the public plugin catalog, so none is listed here.",
+    "tryAgain": "Try again",
+    "asking": "Asking this server for the catalog…",
+    "reading": "Reading…",
+    "empty": "No plugins yet. Plugins from the public plugin catalog show here once this server has followed it.",
+    "notFollowing": "This server doesn’t follow the public plugin catalog.",
+    "stopped": "This server has stopped following the public plugin catalog, so these plugins get no new versions here.",
+    "search": "Search the catalog",
+    "sort": "Sort",
+    "sorts": {
+      "updated": "Recently updated",
+      "name": "Name"
+    },
+    "kind": "Kind",
+    "kinds": {
+      "all": "All",
+      "theme": "Themes",
+      "script": "Scripts",
+      "app": "Apps"
+    },
+    "worksHere": {
+      "desktop": "Works on this desktop app",
+      "browser": "Works on this browser",
+      "phone": "Works on this phone"
+    },
+    "showing_one": "Showing 1 plugin",
+    "showing_other": "Showing {{count}} plugins",
+    "noneHere": {
+      "desktop": "No plugin in the catalog that matches says it works on this desktop app.",
+      "browser": "No plugin in the catalog that matches says it works on this browser.",
+      "phone": "No plugin in the catalog that matches says it works on this phone."
+    },
+    "noMatch": "No plugin in the catalog matches.",
+    "list": "Catalog plugins",
+    "updated": "Updated <1/>"
+  },
+  "server": {
+    "locked": "Unlock your vault to see the plugins on this server. Which ones you installed is encrypted.",
+    "filter": "Filter this server",
+    "desktopNote": "To add one from this computer, open a plugin you installed from a folder under <1>Installed</1> and choose Share to library…",
+    "upload": "Upload a plugin folder…",
+    "folder": "Plugin folder",
+    "phone": "Uploading a plugin needs a computer.",
+    "waiting": "Asking this server which plugins come from the public plugin catalog. Until it answers, only the plugins you uploaded are listed here.",
+    "couldnt": "This server couldn’t say which plugins come from the public plugin catalog, so only the plugins you uploaded are listed here.",
+    "waitingNewer": "Asking this server which of its newer plugins come from the public plugin catalog. Until it answers, some that people uploaded may be missing here.",
+    "couldntNewer": "This server couldn’t say just now which plugins come from the public plugin catalog, so some that people uploaded may be missing here.",
+    "reading": "Reading…",
+    "empty": "Nobody on this server has uploaded a plugin yet.",
+    "noMatch": "No plugin on this server matches.",
+    "list": "Plugins on this server",
+    "uploaded": "Uploaded and installed {{name}} {{version}}.",
+    "row": "Uploaded by <2/> · Updated <1/>",
+    "rowMine": "Uploaded by <2/> (you) · Updated <1/>"
+  },
+  "pageAccess": {
+    "wholeSpace": "{{name}} (whole space)",
+    "failed": "Something went wrong.",
+    "unnamed": "Unnamed space",
+    "title": "Page access",
+    "locked": "Unlock your vault to choose its pages.",
+    "gone": "A place you can no longer open",
+    "none": "No pages yet.",
+    "lineRead": "{{place}}: read",
+    "lineWrite": "{{place}}: read and write",
+    "remove": "Remove",
+    "where": "Where",
+    "choose": "Choose a space or folder",
+    "access": "Access",
+    "read": "Read",
+    "write": "Read and write",
+    "add": "Add"
+  },
+  "pane": {
+    "fromCatalog": "From the plugin catalog",
+    "fromLibrary": "From the library",
+    "developmentFolder": "A development folder",
+    "back": "Installed",
+    "updated": "Updated {{date}}",
+    "version": "Version {{version}}",
+    "locked": "Vault locked",
+    "notInstalled": "Not installed",
+    "lockedNote": "Unlock your vault to see this plugin. Which ones you installed is encrypted.",
+    "unknown": "You installed this plugin, but the server didn’t say what it is, so it can’t be shown now.",
+    "noneFromLibrary": "No plugin with the ID <1/> is installed from the library.",
+    "noneWithId": "No plugin with the ID <1/> is installed.",
+    "openFolderOne": "Open the one installed from a folder",
+    "openThatOne": "Open that one",
+    "replacedByFolder": "A plugin installed from a folder on this computer replaces it here, until you remove that one.",
+    "replacedByDevelopment": "A development folder loaded in this tab replaces it here, until you remove that one.",
+    "removeNamed": "Remove {{name}}",
+    "remove": "Remove",
+    "thisComputer": "This computer",
+    "thisBrowser": "This browser",
+    "openLibrarys": "Open the library’s",
+    "alsoLibrary": "You also installed {{name}} from the library. This one replaces it here, until you remove this one.",
+    "runsOn": "Runs on",
+    "account": "Your account",
+    "accountNote": "Every device you sign in on",
+    "offComputer": "Off on this computer. Your other devices still run it.",
+    "offBrowser": "Off in this browser. Your other devices still run it.",
+    "offHereNote": "Off here leaves your other devices alone",
+    "onComputer": "{{name}} on this computer",
+    "onBrowser": "{{name}} on this browser",
+    "computerOnly": "This computer only",
+    "tabOnly": "This tab only",
+    "chooseAgain": "You choose <1/> again at each Reload",
+    "readAgain": "Read from <1/> again at each Reload",
+    "folderNote": "Installed from a folder on this computer",
+    "themes": "Themes",
+    "themesNote": "Choose one under Appearance, where you can preview it first.",
+    "openAppearance": "Open Appearance",
+    "share": "Share to library…",
+    "about": "About this plugin",
+    "id": "ID",
+    "versions": "Versions",
+    "shared": "Shared {{name}} {{version}} to the library and installed it on all your devices.",
+    "reloadChoose": "Reload…",
+    "folderOf": "{{name}}’s folder",
+    "reloadPhone": "Reloading needs a computer.",
+    "reload": "Reload"
+  },
+  "build": {
+    "assistant": "Build one with the assistant",
+    "assistantNote": "Describe a plugin, and the assistant writes it in the workshop",
+    "openWorkshop": "Open the workshop",
+    "install": "Install a plugin from a folder",
+    "installNote": "A built plugin in a folder on this computer, to run on this computer only",
+    "chooseToInstall": "Choose folder to install…",
+    "choose": "Choose folder…",
+    "load": "Load a development folder",
+    "loadDesktop": "Runs a plugin from a folder on this computer, read again at each Reload",
+    "loadPhone": "Loading a development folder needs a computer.",
+    "loadLocked": "Unlock your vault to load one.",
+    "loadBrowser": "Runs a plugin from a folder on this computer, in this tab only",
+    "chooseToLoad": "Choose folder to load…",
+    "developmentFolder": "Development folder",
+    "loadedComputer": "Loaded on this computer",
+    "loadedTab": "Loaded in this tab",
+    "developmentFolders": "Development folders",
+    "breaks": "If something breaks",
+    "withoutPlugins": "Open without plugins",
+    "safeOn": "Safe mode is on: no plugins are running.",
+    "safeOnTab": "Safe mode is on in this tab: no plugins are running.",
+    "safeKeys": "Ctrl+Shift+Alt+P restarts the app without plugins",
+    "safeKeysTab": "Ctrl+Shift+Alt+P, or ?safe-mode in the address, opens this tab without plugins",
+    "restart": "Restart without plugins",
+    "reloadWithout": "Reload without plugins"
+  },
+  "workshop": {
+    "disclosure": "In the workshop, your messages, the plugin’s files, its sample pages and what its preview shows go through your WikiStow server to the AI provider at <1/>. None of your pages goes unless you copy it into the preview.",
+    "disclosureKept": "The plugin’s files are saved as a draft on your WikiStow server as the assistant writes them, and the conversation, its versions and sample pages are kept with it, so you can carry on from any device. Like library plugins, they’re plain text on the server. A page you copy into the preview isn’t kept: the conversation only notes that you copied one. What the assistant writes is kept, so if it repeats some of a copy, that part is.",
+    "title": "Plugin workshop",
+    "provider": "{{model}} at {{host}}",
+    "openPreview": "Open the preview",
+    "clear": "Clear conversation",
+    "end": "End workshop",
+    "copyOwn": "This draft is a copy of <1/>, with a new ID of your own, <2/>. It publishes as a different plugin: pages’ blocks and data of <3/> aren’t its own.",
+    "copy": "This draft is a copy of <1/>, with a new ID, <2/>. It publishes as a different plugin: pages’ blocks and data of <3/> aren’t its own.",
+    "oldServer": "Your WikiStow server doesn’t keep the workshop’s conversation yet: it ends when you end the workshop or reload.",
+    "unread": "The conversation kept with this draft couldn’t be read just now, so this one isn’t kept. Open the draft again to carry on from it.",
+    "unreadable": "The conversation kept with this draft can’t be read in this version of the app, so it stays as it is and this one isn’t kept. Clear conversation deletes it and starts one that is.",
+    "copiedOne": "Copied one of your pages into the preview. The copy isn’t kept.",
+    "copied": "Copied “<1/>” into the preview",
+    "stopped": "Stopped. A build it had started makes no version and previews nothing.",
+    "stale": "This draft’s conversation went on from another device, so what’s new here isn’t kept. End the workshop and open the draft again to carry on from there.",
+    "clearTitle": "Clear the conversation?",
+    "clearNote": "The conversation, its versions and sample pages are deleted, and the workshop starts over on the draft’s files, which stay as they are.",
+    "cancel": "Cancel",
+    "notSent": "Couldn’t send that.",
+    "notCopied": "Couldn’t copy that page.",
+    "placeholder": "Describe the plugin, or what to change",
+    "offer": "Copy “<1/>” into the preview",
+    "offerCopied": "Copied “<1/>” into the preview"
+  },
+  "workshopChat": {
+    "tooLong": "This conversation is too long to keep with the draft: what’s new isn’t kept. Clear conversation to start one that is.",
+    "notKept": "The conversation couldn’t be kept with the draft: {{why}}",
+    "stillWriting": "A reply is still being written."
+  },
+  "shareDraft": {
+    "oldServer": "Your WikiStow server doesn’t share plugin drafts yet.",
+    "title": "Share “<1/>”",
+    "note": "The people you share it with see it in their workshop. They can read and change its files and preview it, each with a conversation of their own, which goes if you remove them. Only you publish it or delete it. When two people change one file, the last change wins.",
+    "share": "Share",
+    "already": "It’s shared with them already.",
+    "with": "Shared with",
+    "remove": "Remove",
+    "none": "It isn’t shared with anyone."
+  },
+  "when": {
+    "justNow": "just now",
+    "minutes_one": "{{count}} min ago",
+    "minutes_other": "{{count}} min ago",
+    "hours_one": "{{count}} h ago",
+    "hours_other": "{{count}} h ago",
+    "days_one": "{{count}} d ago",
+    "days_other": "{{count}} d ago",
+    "on": "on {{date}}"
+  },
+  "propose": {
+    "label": "Propose",
+    "sent": "You proposed a copy of <1/> to <2/> {{when}}. Proposing again sends this draft’s files as they are now, in its place.",
+    "copy": "A copy of <2/>’s <1/>. Propose your changes to them, and they can publish them as a new version of it.",
+    "again": "Propose again…",
+    "to": "Propose to <2/>…",
+    "title": "Propose to <2/>?",
+    "note": "<2/> gets this draft’s files as they are now, under the ID <1/> again. They see what you changed, and can open it as a draft of their own to publish, or decline it. The conversation, its versions and sample pages stay with you.",
+    "cancel": "Cancel",
+    "propose": "Propose"
+  },
+  "proposals": {
+    "label": "Proposals",
+    "title": "Proposals for your plugins",
+    "from": "From <1/>, {{when}}",
+    "review": "Review"
+  },
+  "review": {
+    "title": "<1/> from <2/>",
+    "note": "A change to your plugin <1/>. Open it as a draft of your own to try it in the workshop and publish it, which offers everyone who installed the plugin the update, or decline it.",
+    "base": {
+      "newest": "It starts from your newest version.",
+      "older": "It starts from an older version than your newest, so a version published from it leaves out what you changed since.",
+      "gone": "The version it started from is no longer in the library, so every file shows as added."
+    },
+    "noChanges": "It changes no files.",
+    "changed": "Changed files",
+    "change": {
+      "added": "Added",
+      "changed": "Changed",
+      "removed": "Removed"
+    },
+    "decline": "Decline",
+    "open": "Open as a draft",
+    "binary": "A font or image."
+  },
+  "workshopModel": {
+    "oldServer": "Your WikiStow server doesn’t take these fonts or images in plugin drafts yet.",
+    "failed": "Something went wrong.",
+    "notOpen": "The workshop isn’t open.",
+    "tooManyFiles_one": "A draft holds {{count}} file at most.",
+    "tooManyFiles_other": "A draft holds {{count}} files at most.",
+    "tooLarge": "A draft holds 4 MB at most.",
+    "notBinary": "{{path}} isn’t a font or image.",
+    "binaryTooLarge": "{{path}} is too large: a font or image in a draft is 1 MB at most.",
+    "notBuilt": "Version {{version}} didn’t build.",
+    "mismatch": "The preview’s copy doesn’t match the version built.",
+    "fromBefore": "Version {{version}} is from before: its build isn’t kept, so it can’t be previewed again.",
+    "notPreviewable": "Version {{version}} didn’t build, so it can’t be previewed.",
+    "exportDesktop": "Exporting to a folder is in the desktop app."
+  },
+  "drafts": {
+    "fullTitle": "Delete a draft to start this one?",
+    "fullNote_one": "You have {{count}} draft. Starting this one deletes “<1/>”, the one changed longest ago, for anyone you shared it with too.",
+    "fullNote_other": "You have {{count}} drafts. Starting this one deletes “<1/>”, the one changed longest ago, for anyone you shared it with too.",
+    "cancel": "Cancel",
+    "deleteAndStart": "Delete it and start",
+    "label": "Plugin drafts",
+    "title": "Your plugin drafts",
+    "upload": "Upload project folder…",
+    "folder": "Project folder",
+    "phone": "Uploading a project folder needs a computer.",
+    "new": "New plugin",
+    "none": "No drafts yet. Start a new plugin, and its files are saved here as the assistant writes them.",
+    "share": "Share…",
+    "isOpen": "Open",
+    "open": "Open",
+    "delete": "Delete",
+    "deleteTitle": "Delete this draft?",
+    "deleteNote": "“<1/>”, its files and its workshop’s conversation are deleted from your WikiStow server, for everyone you shared it with too. Versions you published stay in the library."
+  },
+  "sharedDrafts": {
+    "label": "Shared plugin drafts",
+    "title": "Drafts shared with you",
+    "by": "Shared by <1/>. {{changed}}",
+    "leave": "Leave",
+    "leaveTitle": "Leave this draft?",
+    "leaveNote": "“<1/>” goes from your workshop, with your conversation on it. Its owner can share it with you again."
+  },
+  "changed": {
+    "justNow": "Changed just now",
+    "minutes_one": "Changed {{count}} min ago",
+    "minutes_other": "Changed {{count}} min ago",
+    "hours_one": "Changed {{count}} h ago",
+    "hours_other": "Changed {{count}} h ago",
+    "days_one": "Changed {{count}} d ago",
+    "days_other": "Changed {{count}} d ago",
+    "on": "Changed {{date}}"
+  },
+  "project": {
+    "binaryTooLarge": "{{path}} is too large: a font or image in a draft is 1 MB at most.",
+    "fileTooLarge": "{{path}} is too large: a draft file holds 256 KB at most.",
+    "noManifest": "Choose a plugin project’s folder, with {{manifest}} at the top.",
+    "tooManyFiles_one": "A draft holds {{count}} file at most.",
+    "tooManyFiles_other": "A draft holds {{count}} files at most.",
+    "tooLarge": "A draft holds 4 MB at most.",
+    "notText": "{{path}} isn’t text, so a draft can’t hold it."
+  },
+  "preview": {
+    "failed": "Something went wrong.",
+    "samples": "Sample pages",
+    "sampleTitle": "Sample",
+    "newSample": "New sample",
+    "noSamples": "No sample pages yet. Ask the assistant for one, or copy one of your pages into the preview from the conversation.",
+    "notStarted": "The workshop couldn’t start.",
+    "status": "Preview status",
+    "previewing": "Previewing v{{version}}",
+    "unload": "Unload",
+    "onlyOwner": "Only <1/> publishes it.",
+    "opening": "Opening the draft…",
+    "nothingBuilt": "Nothing is built yet. Ask the assistant for a plugin.",
+    "nothing": "Nothing is in the preview.",
+    "building": "Building…",
+    "seeIt": "See it under This server",
+    "notBuilt": "v{{version}} didn’t build.",
+    "stillShows": "The preview still shows v{{version}}.",
+    "stillShowsLast": "The preview still shows v{{version}}, the last version that did.",
+    "published": "Published {{name}} {{version}} and installed it on all your devices.",
+    "idTaken": "Another account owns the plugin ID {{id}}. Ask the assistant to give it another ID, then publish again.",
+    "publish": "Publish…",
+    "diagnostics": "v{{version}} diagnostics",
+    "warning": "Warning:",
+    "appCode": "This version has app code. It runs inside WikiStow with your trust, as an installed App plugin does: it can read what this window shows and use your account. Its script and styles run already.",
+    "runAppCode": "Run its app code in this workshop",
+    "appCodeRuns": "This workshop’s app code runs in the preview, with your trust.",
+    "stopAppCode": "Stop running it",
+    "theme": "Theme",
+    "themeAcross": "Theme across the app",
+    "notShown": "Not shown",
+    "themeNote": "Previewing: nothing is chosen until it’s installed and picked in Settings.",
+    "samplePage": "Sample page {{title}}",
+    "copyOf": "A copy of “{{title}}”",
+    "sample": "Sample page",
+    "showIt": "Show it",
+    "editor": "Editor",
+    "reader": "Reader",
+    "page": "Page: {{title}}",
+    "rail": "The rail",
+    "ownRail": "The app’s own rail",
+    "sidebar": "Sidebar",
+    "ownTree": "The app’s own page tree",
+    "spaceHome": "Space home",
+    "settings": "Settings",
+    "titlebar": "Titlebar",
+    "otherPlaces": "Its other places",
+    "railGroup": "Rail",
+    "versions": "Versions",
+    "version": "Version {{version}}",
+    "notKept": "Build not kept",
+    "didNotBuild": "Didn’t build",
+    "inPreview": "In the preview",
+    "preview": "Preview",
+    "exported": "Exported v{{version}} to {{folder}}.",
+    "export": "Export…",
+    "hash": "SHA-256 {{hash}}",
+    "badName": "“{{name}}” can’t be added: a font or image’s name uses only letters, digits, _, . and -, and ends in {{kinds}}. Rename it and add it again.",
+    "files": "Draft files",
+    "addFile": "Add file…",
+    "fontOrImage": "Font or image",
+    "addNote": "Add fonts and images ({{kinds}}, 1 MB each) to public/. The assistant can list and delete them, but not write them.",
+    "fileList": "Files",
+    "binaryFile": "A font or image, {{size}}, at {{path}} in the built plugin."
+  },
+  "rendered": {
+    "unreadable": "This plugin can’t read that page."
+  }
+}

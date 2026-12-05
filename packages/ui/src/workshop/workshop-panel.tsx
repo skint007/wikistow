@@ -2,6 +2,7 @@ import type { AiMessage } from '@wikistow/client';
 import { Link, useLocation } from '@tanstack/react-router';
 import { Copy, Puzzle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,6 +20,7 @@ import { toolResults } from '../ai/chat-model';
 import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { openWorkshop } from './drafts';
 import type { WorkshopChat } from './workshop-chat';
@@ -26,21 +28,17 @@ import { ErrorLine } from '@/components/use-action';
 
 /** Where a workshop's conversation goes, for anyone about to send one. */
 export function WorkshopDisclosure({ host }: { host: string }) {
+  const { t } = useT('plugins');
   return (
     <div className="grid gap-1.5 text-sm text-muted-foreground">
       <p>
-        In the workshop, your messages, the plugin’s files, its sample pages and what its preview
-        shows go through your WikiStow server to the AI provider at{' '}
-        <strong className="text-foreground">{host}</strong>. None of your pages goes unless you copy
-        it into the preview.
+        <Trans
+          t={t}
+          i18nKey="workshop.disclosure"
+          components={{ 1: <strong className="text-foreground">{host}</strong> }}
+        />
       </p>
-      <p>
-        The plugin’s files are saved as a draft on your WikiStow server as the assistant writes
-        them, and the conversation, its versions and sample pages are kept with it, so you can carry
-        on from any device. Like library plugins, they’re plain text on the server. A page you copy
-        into the preview isn’t kept: the conversation only notes that you copied one. What the
-        assistant writes is kept, so if it repeats some of a copy, that part is.
-      </p>
+      <p>{t('workshop.disclosureKept')}</p>
     </div>
   );
 }
@@ -57,6 +55,7 @@ export function WorkshopConversation({
   chat: WorkshopChat;
   provider: { host: string; model: string };
 }) {
+  const { t } = useT('plugins');
   const { session } = chat;
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
@@ -79,11 +78,9 @@ export function WorkshopConversation({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2.5 text-xs text-muted-foreground">
         <span>
           <Puzzle className="mr-1 inline size-3.5" strokeWidth={1.75} />
-          <strong className="text-foreground">Plugin workshop</strong>
+          <strong className="text-foreground">{t('workshop.title')}</strong>
         </span>
-        <span>
-          {provider.model} at {provider.host}
-        </span>
+        <span>{t('workshop.provider', { model: provider.model, host: provider.host })}</span>
         <span className="ml-auto flex gap-3">
           {(!onWorkshop || sheet) && (
             <Link
@@ -91,7 +88,7 @@ export function WorkshopConversation({
               onClick={() => sheet && chatStore.setOpen(false)}
               className="font-bold text-primary hover:underline"
             >
-              Open the preview
+              {t('workshop.openPreview')}
             </Link>
           )}
           {(ai.messages.length > 0 ||
@@ -102,7 +99,7 @@ export function WorkshopConversation({
               onClick={() => setClearing(true)}
               className="font-bold text-primary hover:underline"
             >
-              Clear conversation
+              {t('workshop.clear')}
             </button>
           )}
           <button
@@ -110,7 +107,7 @@ export function WorkshopConversation({
             onClick={() => chatStore.end()}
             className="font-bold text-primary hover:underline"
           >
-            End workshop
+            {t('workshop.end')}
           </button>
         </span>
       </div>
@@ -118,29 +115,31 @@ export function WorkshopConversation({
       <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-3">
         {copy && (
           <p role="note" className="rounded-control border p-3 text-sm">
-            This draft is a copy of <strong>{copy.from}</strong>, with a new ID
-            {chat.workshop.sharedBy === null ? ' of your own' : ''}, <strong>{copy.id}</strong>. It
-            publishes as a different plugin: pages’ blocks and data of {copy.from} aren’t its own.
+            <Trans
+              t={t}
+              i18nKey={chat.workshop.sharedBy === null ? 'workshop.copyOwn' : 'workshop.copy'}
+              components={{
+                1: <strong>{copy.from}</strong>,
+                2: <strong>{copy.id}</strong>,
+                3: <>{copy.from}</>,
+              }}
+            />
           </p>
         )}
         {ai.messages.length === 0 && <WorkshopDisclosure host={provider.host} />}
         {keeping.status === 'old-server' && (
           <p role="note" className="text-xs text-muted-foreground">
-            Your WikiStow server doesn’t keep the workshop’s conversation yet: it ends when you end
-            the workshop or reload.
+            {t('workshop.oldServer')}
           </p>
         )}
         {keeping.status === 'unread' && (
           <p role="note" className="text-xs text-muted-foreground">
-            The conversation kept with this draft couldn’t be read just now, so this one isn’t kept.
-            Open the draft again to carry on from it.
+            {t('workshop.unread')}
           </p>
         )}
         {keeping.status === 'unreadable' && (
           <p role="note" className="text-xs text-muted-foreground">
-            The conversation kept with this draft can’t be read in this version of the app, so it
-            stays as it is and this one isn’t kept. Clear conversation deletes it and starts one
-            that is.
+            {t('workshop.unreadable')}
           </p>
         )}
         {ai.messages.map((message, index) => {
@@ -151,11 +150,13 @@ export function WorkshopConversation({
                 {sent?.copied && (
                   <span className="text-xs text-muted-foreground">
                     {sent.copied.title === null ? (
-                      'Copied one of your pages into the preview. The copy isn’t kept.'
+                      t('workshop.copiedOne')
                     ) : (
-                      <>
-                        Copied “<Name>{sent.copied.title}</Name>” into the preview
-                      </>
+                      <Trans
+                        t={t}
+                        i18nKey="workshop.copied"
+                        components={{ 1: <Name>{sent.copied.title}</Name> }}
+                      />
                     )}
                   </span>
                 )}
@@ -179,14 +180,13 @@ export function WorkshopConversation({
         })}
         {ai.finish === 'stopped' && (
           <p role="status" className="text-xs text-muted-foreground">
-            Stopped. A build it had started makes no version and previews nothing.
+            {t('workshop.stopped')}
           </p>
         )}
         <ErrorLine error={ai.failure?.message} />
         {keeping.status === 'stale' && (
           <p role="alert" className="text-xs text-destructive">
-            This draft’s conversation went on from another device, so what’s new here isn’t kept.
-            End the workshop and open the draft again to carry on from there.
+            {t('workshop.stale')}
           </p>
         )}
         <ErrorLine error={keeping.problem} className="text-xs" />
@@ -211,6 +211,7 @@ function ClearConversation({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useT('plugins');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clear = async () => {
@@ -228,19 +229,16 @@ function ClearConversation({
     <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Clear the conversation?</DialogTitle>
-          <DialogDescription>
-            The conversation, its versions and sample pages are deleted, and the workshop starts
-            over on the draft’s files, which stay as they are.
-          </DialogDescription>
+          <DialogTitle>{t('workshop.clearTitle')}</DialogTitle>
+          <DialogDescription>{t('workshop.clearNote')}</DialogDescription>
         </DialogHeader>
         <ErrorLine error={error} />
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('workshop.cancel')}
           </Button>
           <Button variant="destructive" disabled={busy} onClick={() => void clear()}>
-            Clear conversation
+            {t('workshop.clear')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -278,6 +276,7 @@ function Reply({
 
 /** The message box, offering to copy the page on screen into the preview. */
 function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
+  const { t } = useT('plugins');
   const ctx = useClient();
   const { page } = useChatStore();
   const [text, setText] = useState('');
@@ -293,7 +292,7 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
       await chat.send(message);
     } catch (caught) {
       setText(message);
-      setError(caught instanceof Error ? caught.message : 'Couldn’t send that.');
+      setError(caught instanceof Error ? caught.message : t('workshop.notSent'));
     }
   };
   const copy = async () => {
@@ -303,14 +302,14 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
       await chat.copyPage(ctx, page);
       setCopied(page.pageId);
     } catch {
-      setError('Couldn’t copy that page.');
+      setError(t('workshop.notCopied'));
     }
   };
   return (
     <ChatComposer
       text={text}
       onText={setText}
-      placeholder="Describe the plugin, or what to change"
+      placeholder={t('workshop.placeholder')}
       offer={
         page && (
           <button
@@ -326,8 +325,11 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
           >
             <Copy className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span className="truncate">
-              {copied === page.pageId ? 'Copied' : 'Copy'} “<Name>{page.title}</Name>” into the
-              preview
+              <Trans
+                t={t}
+                i18nKey={copied === page.pageId ? 'workshop.offerCopied' : 'workshop.offer'}
+                components={{ 1: <Name>{page.title}</Name> }}
+              />
             </span>
           </button>
         )

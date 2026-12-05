@@ -9,7 +9,7 @@ import type { BlockSpec } from '@wikistow/plugin-sdk/protocol';
 import { act } from 'react';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { formView, LIST_NOTE, readFields } from '../src/plugins/block-form.tsx';
+import { formView, listNote, readFields } from '../src/plugins/block-form.tsx';
 import { boundSet, boundValue, checkField } from '../src/plugins/field-control.tsx';
 import { blockProperties } from '../src/plugins/block-properties.ts';
 import { updateInPlace } from '../src/plugins/in-place.ts';
@@ -207,11 +207,11 @@ describe('a form taking new properties in place', () => {
     // Turned into a list, it only shows it; and back, it can be typed in again.
     await act(async () => updateInPlace(element, props(read('---\nservings: [4]\n---\n'))));
     expect(servings()?.readOnly).toBe(true);
-    expect(element.textContent).toContain(LIST_NOTE);
+    expect(element.textContent).toContain(listNote());
     await act(async () => updateInPlace(element, props(read('---\nservings: 4\n---\n'))));
     expect(servings()?.readOnly).toBe(false);
     expect(servings()?.value).toBe('4');
-    expect(element.textContent).not.toContain(LIST_NOTE);
+    expect(element.textContent).not.toContain(listNote());
     await expect.poll(output).toBe('500');
   });
 });
@@ -234,7 +234,7 @@ describe('a script block’s fields as read', () => {
       cook: { text: '20', value: '20', problem: null },
       base: { text: '3', value: 3, problem: null },
       // A list isn't a field's value: the field only shows it.
-      tags: { text: 'soup', value: null, problem: LIST_NOTE },
+      tags: { text: 'soup', value: null, problem: listNote() },
     });
     expect(readFields(spec, 'servings: 9', {}).servings).toEqual({
       text: '9',
@@ -591,6 +591,6 @@ describe('form fields of other kinds', () => {
     const shown = form.field<HTMLInputElement>('Done', 'input');
     expect(shown.value).toBe('a, b');
     expect(shown.readOnly).toBe(true);
-    expect(form.element.textContent).toContain(LIST_NOTE);
+    expect(form.element.textContent).toContain(listNote());
   });
 });

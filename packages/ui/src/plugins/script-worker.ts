@@ -18,10 +18,14 @@ import {
 } from '@wikistow/plugin-sdk/protocol';
 import { pluginError, type HostPages } from './pages';
 import { refusal } from './script-refusal';
+import { i18n } from '../i18n';
 import type { EventOf } from './registry';
 
 /** What a script reaches of its settings: `host.settings` but its `on`, which it listens for as an event. */
 export type ScriptSettings = Omit<PluginSettings, 'on'>;
+
+/** What the app says of a script going wrong, in the language shown. */
+const said = i18n.getFixedT(null, 'plugins', 'script');
 
 /** How long a script's command or event handler may take, from asking to its answer, and its activation. */
 export const SCRIPT_BUDGET_MS = 10_000;
@@ -213,11 +217,11 @@ export class ScriptWorker {
       },
       error: (message) => {
         if (this.#worker === worker)
-          this.#fail(`Its script failed: ${message || 'it didn’t load'}`);
+          this.#fail(message ? said('failed', { message }) : said('didNotLoad'));
       },
       lost: () => {
         if (this.#worker !== worker) return;
-        this.#end(new PluginError('failed', 'The plugin sandbox stopped answering'));
+        this.#end(new PluginError('failed', said('sandboxStopped')));
         this.start();
       },
     });
@@ -235,7 +239,7 @@ export class ScriptWorker {
     this.#startEnds = Date.now() + this.#startLeft;
     this.#starting = setTimeout(() => {
       if (this.#worker !== worker) return;
-      this.#fail(`Its script took longer than ${SCRIPT_BUDGET_MS / 1000} seconds to start.`);
+      this.#fail(said('slowStart', { count: SCRIPT_BUDGET_MS / 1000 }));
     }, this.#startLeft);
   }
 
@@ -295,21 +299,14 @@ export class ScriptWorker {
     if (!worker) {
       return Promise.reject(
         this.#stopped
-          ? new PluginError(
-              'failed',
-              'Its script stopped; turn it back on in Settings → Installed.',
-            )
-          : new PluginError('unloaded', 'Its script isn’t running'),
+          ? new PluginError('failed', said('stopped'))
+          : new PluginError('unloaded', said('notRunning')),
       );
     }
     const invocation = this.#next++;
     return new Promise<Outputs | undefined>((resolve, reject) => {
       const seconds = budget / 1000;
-      const overrun = () =>
-        this.#fail(
-          `Its script took longer than ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`,
-          'timeout',
-        );
+      const overrun = () => this.#fail(said('slow', { count: seconds }), 'timeout');
       const waiting: Invocation = {
         resolve,
         reject,
@@ -369,7 +366,7 @@ export class ScriptWorker {
         // Starting it again would fail the same way.
         this.#stopped = true;
         this.#end(new PluginError('failed', message.message));
-        this.#registry.problem(`Its script failed to start: ${message.message}`, true);
+        this.#registry.problem(said('failedToStart', { message: message.message }), true);
         return;
       case 'register': {
         const { id, title } = message.command;
@@ -469,10 +466,7 @@ export class ScriptWorker {
     this.#end(new PluginError(code, reason));
     if (this.#failures.length >= FAILURES_ALLOWED) {
       this.#stopped = true;
-      this.#registry.problem(
-        `Stopped after ${FAILURES_ALLOWED} failures in five minutes. ${reason}`,
-        true,
-      );
+      this.#registry.problem(said('tooManyFailures', { count: FAILURES_ALLOWED, reason }), true);
       return;
     }
     this.#registry.problem(reason, false);

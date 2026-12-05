@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useT } from '../i18n';
 import { DeclaredSettings, type SaveFailures } from './declared-settings';
 import { Place } from './places';
 import { usePlugins } from './runtime';
@@ -32,6 +33,7 @@ export function usePluginSettingsDialog(
     onAsked,
   }: { here?: boolean; asked?: boolean; onAsked?: (() => void) | undefined },
 ) {
+  const { t } = useT('plugins');
   const { manifest } = plugin;
   const { regions } = usePlugins();
   const [open, setOpen] = useState(false);
@@ -63,7 +65,7 @@ export function usePluginSettingsDialog(
       !open &&
       Object.entries(failed[0]).map(([key, error]) => (
         <p key={key} role="alert" className="text-sm text-destructive">
-          A setting wasn’t saved: {error}
+          {t('settingsDialog.notSaved', { error })}
         </p>
       )),
     button: has && (
@@ -74,15 +76,15 @@ export function usePluginSettingsDialog(
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        Settings
+        {t('settingsDialog.open')}
       </Button>
     ),
     dialog: (
       <Dialog open={open && has} onOpenChange={setOpen}>
         <DialogContent className="grid gap-4" dialogClassName="sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>{manifest.name} settings</DialogTitle>
-            <DialogDescription>Each change is saved as you make it.</DialogDescription>
+            <DialogTitle>{t('settingsDialog.title', { name: manifest.name })}</DialogTitle>
+            <DialogDescription>{t('settingsDialog.note')}</DialogDescription>
           </DialogHeader>
           {declared && <DeclaredSettings plugin={plugin} failed={failed} />}
           <Place name="settings.section" pluginId={manifest.id} />

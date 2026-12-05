@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { api } from '../api';
+import { useT } from '../i18n';
 import {
   CATALOG_READ_MS,
   catalogQuery,
@@ -54,6 +55,7 @@ export function useLibraryRemoval({
   open: boolean;
   dialog: ReactNode;
 } {
+  const { t } = useT('plugins');
   const queryClient = useQueryClient();
   const [removal, setRemoval] = useState<Removal | null>(null);
   const attempts = useRef(0);
@@ -101,9 +103,7 @@ export function useLibraryRemoval({
     } catch {
       release();
       if (attempt !== attempts.current) return;
-      say(
-        'This server couldn’t say whether it comes from the public plugin catalog, so nothing was removed. Try again.',
-      );
+      say(t('removal.catalogUnknown'));
     }
   };
   /** The confirmation `closed` is over: the next removal may start. */
@@ -156,6 +156,7 @@ function RemoveFromLibrary({
   /** Remove what `removal` asks to, and close its confirmation once that shows. */
   onRemove: (removal: Removal) => Promise<void>;
 }) {
+  const { t } = useT('plugins');
   const name = removal?.plugin.versions[0]?.manifest.name;
   return (
     <Dialog open={removal !== null} onOpenChange={(open) => !open && removal && onCancel(removal)}>
@@ -164,24 +165,22 @@ function RemoveFromLibrary({
           <DialogHeader>
             <DialogTitle>
               {removal.version
-                ? `Remove version ${removal.version.manifest.version} of ${name}?`
+                ? t('removal.version', { version: removal.version.manifest.version, name })
                 : removal.catalog
-                  ? `Remove ${name} from this server?`
-                  : `Remove ${name} from the library?`}
+                  ? t('removal.fromServer', { name })
+                  : t('removal.fromLibrary', { name })}
             </DialogTitle>
             <DialogDescription>
-              Its files are deleted from the server for everyone. Browsers that installed it stop
-              loading it; desktop apps keep their copy. Pages keep its blocks.
-              {removal.catalog &&
-                ' The public plugin catalog keeps it, but this server won’t take it from the catalog again.'}
+              {t('removal.note')}
+              {removal.catalog && ` ${t('removal.catalogKeeps')}`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => onCancel(removal)}>
-              Cancel
+              {t('removal.cancel')}
             </Button>
             <Button variant="destructive" onClick={() => void onRemove(removal)}>
-              Remove
+              {t('removal.remove')}
             </Button>
           </DialogFooter>
         </DialogContent>

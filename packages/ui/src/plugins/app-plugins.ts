@@ -34,6 +34,7 @@ import { createRuntime, type OpenDraft, type PluginSession } from './runtime';
 import { isSafeModeKey, tabSafeMode } from './safe-mode';
 import { pluginTrashPrompts } from './trash-prompts';
 import type { AppPluginStore } from './store';
+import { i18n } from '../i18n';
 
 /** The vault's session, as the app's plugins and the workshop's preview run in it. */
 export const vaultSession: PluginSession = {
@@ -202,14 +203,14 @@ export function startAppPlugins(queryClient: QueryClient) {
         void contentChanged(queryClient, ctx, { spaceId, pageId });
       }
       void queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
-      const pagesOf = (n: number) => (n === 1 ? 'a page' : `${n} pages`);
-      const later = waiting === 0 ? '' : ` ${pagesOf(waiting)} go once you’re back online.`;
+      const said = i18n.getFixedT(null, 'plugins', 'trashNotice');
+      const later = waiting === 0 ? '' : ` ${said('later', { count: waiting })}`;
       if (trashed.length === 0 && waiting > 0)
-        showNotice({ ctx, message: `${caller.name}: ${later.trim()}` });
+        showNotice({ ctx, message: said('waiting', { name: caller.name, count: waiting }) });
       if (trashed.length > 0) {
         showNotice({
           ctx,
-          message: `${caller.name} moved ${pagesOf(trashed.length)} to the trash.${later}`,
+          message: `${said('moved', { name: caller.name, count: trashed.length })}${later}`,
           // Back at the batches' pace too, the trash listed once.
           undo: async () => {
             const waiting = patient(ctx, unloaded);

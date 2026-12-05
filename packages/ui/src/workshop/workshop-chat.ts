@@ -11,6 +11,10 @@ import { readPage } from '../plugins/pages';
 import type { PageRef } from '../ai/chat';
 import { keptMessages, type KeptWorkshop } from './kept';
 import { Workshop, type Kept } from './workshop';
+import { i18n } from '../i18n';
+
+/** What the workshop's conversation says of itself, in the language shown. */
+const chatText = i18n.getFixedT(null, 'plugins', 'workshopChat');
 
 /** Model requests one message may make: building a plugin takes many small steps. */
 const WORKSHOP_STEPS = 30;
@@ -219,8 +223,7 @@ export class WorkshopChat {
       if (!this.#keeping.problem) {
         this.#setKeeping({
           ...this.#keeping,
-          problem:
-            'This conversation is too long to keep with the draft: what’s new isn’t kept. Clear conversation to start one that is.',
+          problem: chatText('tooLong'),
         });
       }
       return;
@@ -259,7 +262,7 @@ export class WorkshopChat {
         if (!this.#done) {
           this.#setKeeping({
             ...this.#keeping,
-            problem: `The conversation couldn’t be kept with the draft: ${errorMessage(error)}`,
+            problem: chatText('notKept', { why: errorMessage(error) }),
           });
         }
       }
@@ -288,8 +291,7 @@ export class WorkshopChat {
     // After the kept conversation, which this carries on.
     await this.#restored;
     // One sent while that was read went first.
-    if (this.session.state().status === 'running')
-      throw new Error('A reply is still being written.');
+    if (this.session.state().status === 'running') throw new Error(chatText('stillWriting'));
     const copied = this.#copied;
     this.#copied = null;
     const said = copied

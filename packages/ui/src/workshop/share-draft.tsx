@@ -1,5 +1,6 @@
 import { pluginDraftRoutes } from '@wikistow/contracts';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,6 +15,7 @@ import { useAction } from '@/components/use-action';
 import { ApiError } from '@wikistow/client/api';
 import { api } from '../api';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { PersonFinder } from '../sharing/person-finder';
 
 /*
@@ -51,6 +53,7 @@ export function ShareDraft({
   draft: DraftSummary | null;
   onClose: () => void;
 }) {
+  const { t } = useT('plugins');
   const queryClient = useQueryClient();
   const query = sharesQuery(draft?.id ?? '');
   const { data: people, error: readError } = useQuery({ ...query, enabled: draft !== null });
@@ -68,35 +71,29 @@ export function ShareDraft({
   // A server from before shared drafts has no route for them: it answers 404 for a draft listed here.
   const old = readError instanceof ApiError && readError.status === 404;
   const shown =
-    error ??
-    (old
-      ? 'Your WikiStow server doesn’t share plugin drafts yet.'
-      : readError
-        ? errorMessage(readError)
-        : null);
+    error ?? (old ? t('shareDraft.oldServer') : readError ? errorMessage(readError) : null);
   return (
     <Dialog open={draft !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent dialogClassName="sm:max-w-lg" className="grid gap-4" locked={busy}>
         <DialogHeader>
           <DialogTitle>
-            Share “<Name>{draft?.name ?? ''}</Name>”
+            <Trans
+              t={t}
+              i18nKey="shareDraft.title"
+              components={{ 1: <Name>{draft?.name ?? ''}</Name> }}
+            />
           </DialogTitle>
-          <DialogDescription>
-            The people you share it with see it in their workshop. They can read and change its
-            files and preview it, each with a conversation of their own, which goes if you remove
-            them. Only you publish it or delete it. When two people change one file, the last change
-            wins.
-          </DialogDescription>
+          <DialogDescription>{t('shareDraft.note')}</DialogDescription>
         </DialogHeader>
         {draft && !old && (
           <PersonFinder
             withAccess={false}
-            submitLabel="Share"
+            submitLabel={t('shareDraft.share')}
             // Nothing is sealed to them, so a changed key needs no review.
             review={() => Promise.resolve('confirmed')}
             exclude={(person) =>
               people?.some((shared) => shared.identityId === person.id)
-                ? 'It’s shared with them already.'
+                ? t('shareDraft.already')
                 : null
             }
             onFound={({ person }) =>
@@ -111,7 +108,7 @@ export function ShareDraft({
         )}
         {shown && <FormMessage>{shown}</FormMessage>}
         {people && people.length > 0 && (
-          <ul aria-label="Shared with" className="grid gap-1.5 text-sm">
+          <ul aria-label={t('shareDraft.with')} className="grid gap-1.5 text-sm">
             {people.map((person) => (
               <li key={person.identityId} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">
@@ -129,14 +126,14 @@ export function ShareDraft({
                     )
                   }
                 >
-                  Remove
+                  {t('shareDraft.remove')}
                 </Button>
               </li>
             ))}
           </ul>
         )}
         {people?.length === 0 && (
-          <p className="text-sm text-muted-foreground">It isn’t shared with anyone.</p>
+          <p className="text-sm text-muted-foreground">{t('shareDraft.none')}</p>
         )}
       </DialogContent>
     </Dialog>

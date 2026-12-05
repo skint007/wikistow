@@ -15,6 +15,7 @@ import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
+import { i18n, useT } from '../i18n';
 import { lineBreakOf, type EditorSurfaceHandle } from '../page/editor/surface';
 import { VisualEditor } from '../page/editor/visual-editor';
 import { inertHost } from '../page/editor/visual/host';
@@ -42,14 +44,12 @@ import { PickAPage } from '../shell/pick-a-page';
 import { useClient } from '../vault/store';
 import { Propose } from './proposals';
 import { SAMPLE_SPACE, type Sample } from './samples';
-import { OLD_SERVER, type Workshop } from './workshop';
+import { oldServer, type Workshop } from './workshop';
 import { ErrorLine } from '@/components/use-action';
 import { bytes as formatBytes } from '../lib/format';
 
 const message = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong.';
-
-const LEVELS = { theme: 'Theme', script: 'Script', app: 'App' } as const;
+  error instanceof Error ? error.message : i18n.t('preview.failed', { ns: 'plugins' });
 
 /**
  * The workshop's preview (#257), beside its conversation: which version
@@ -59,6 +59,7 @@ const LEVELS = { theme: 'Theme', script: 'Script', app: 'App' } as const;
  * desktop exported, each by the hash the person sees.
  */
 export function WorkshopPreview({ workshop }: { workshop: Workshop }) {
+  const { t } = useT('plugins');
   const state = useSyncExternalStore(workshop.subscribe, workshop.state);
   const samples = useSyncExternalStore(workshop.samples.subscribe, workshop.samples.get);
   const [selected, setSelected] = useState<string | null>(null);
@@ -76,9 +77,9 @@ export function WorkshopPreview({ workshop }: { workshop: Workshop }) {
         <PluginsContext value={workshop.preview}>
           <Problems workshop={workshop} />
           <Themes workshop={workshop} />
-          <section aria-label="Sample pages" className="grid gap-2">
+          <section aria-label={t('preview.samples')} className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-bold">Sample pages</h2>
+              <h2 className="text-sm font-bold">{t('preview.samples')}</h2>
               {samples.map((page) => (
                 <Button
                   key={page.pageId}
@@ -94,19 +95,18 @@ export function WorkshopPreview({ workshop }: { workshop: Workshop }) {
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  setSelected(workshop.samples.put({ title: 'Sample', markdown: '' }).pageId)
+                  setSelected(
+                    workshop.samples.put({ title: t('preview.sampleTitle'), markdown: '' }).pageId,
+                  )
                 }
               >
-                New sample
+                {t('preview.newSample')}
               </Button>
             </div>
             {sample ? (
               <SamplePage workshop={workshop} sample={sample} />
             ) : (
-              <p className="text-sm text-muted-foreground">
-                No sample pages yet. Ask the assistant for one, or copy one of your pages into the
-                preview from the conversation.
-              </p>
+              <p className="text-sm text-muted-foreground">{t('preview.noSamples')}</p>
             )}
           </section>
           <PluginPlaces workshop={workshop} onOpen={setSelected} />
@@ -121,6 +121,7 @@ export function WorkshopPreview({ workshop }: { workshop: Workshop }) {
 
 /** Which version runs, whether the last build failed, and what it said. */
 function Status({ workshop }: { workshop: Workshop }) {
+  const { t } = useT('plugins');
   const { phase, failure, problem, opening, versions, running, building } = useSyncExternalStore(
     workshop.subscribe,
     workshop.state,
@@ -133,40 +134,44 @@ function Status({ workshop }: { workshop: Workshop }) {
   if (phase === 'failed') {
     return (
       <p role="alert" className="text-sm text-destructive">
-        {failure ?? 'The workshop couldn’t start.'}
+        {failure ?? t('preview.notStarted')}
       </p>
     );
   }
   return (
-    <div className="grid gap-2" role="status" aria-label="Preview status">
+    <div className="grid gap-2" role="status" aria-label={t('preview.status')}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {plugin ? (
           <>
-            <Badge>Previewing v{running.version}</Badge>
+            <Badge>{t('preview.previewing', { version: running.version })}</Badge>
             <strong>{plugin.manifest.name}</strong>
             <span className="text-muted-foreground">{plugin.manifest.version}</span>
-            <Badge variant="secondary">{LEVELS[plugin.level]}</Badge>
+            <Badge variant="secondary">{t(`levels.${plugin.level}.label`)}</Badge>
             <Button size="sm" variant="outline" onClick={() => void workshop.unload()}>
-              Unload
+              {t('preview.unload')}
             </Button>
             {workshop.sharedBy === null ? (
               <Publish workshop={workshop} version={running} onNotice={setPublished} />
             ) : (
               <span className="text-muted-foreground">
-                Only <Name>{workshop.sharedBy}</Name> publishes it.
+                <Trans
+                  t={t}
+                  i18nKey="preview.onlyOwner"
+                  components={{ 1: <Name>{workshop.sharedBy}</Name> }}
+                />
               </span>
             )}
           </>
         ) : (
           <span className="text-muted-foreground">
             {opening
-              ? 'Opening the draft…'
+              ? t('preview.opening')
               : versions.length === 0
-                ? 'Nothing is built yet. Ask the assistant for a plugin.'
-                : 'Nothing is in the preview.'}
+                ? t('preview.nothingBuilt')
+                : t('preview.nothing')}
           </span>
         )}
-        {building && <span className="text-muted-foreground">Building…</span>}
+        {building && <span className="text-muted-foreground">{t('preview.building')}</span>}
       </div>
       {published && (
         <p
@@ -176,7 +181,7 @@ function Status({ workshop }: { workshop: Workshop }) {
           {published.text}{' '}
           {!published.failed && (
             <Link to="/settings/this-server" className="quiet-link">
-              See it under This server
+              {t('preview.seeIt')}
             </Link>
           )}
         </p>
@@ -186,9 +191,9 @@ function Status({ workshop }: { workshop: Workshop }) {
         <Alert variant="destructive">
           <AlertDescription className="grid gap-1.5">
             <p>
-              v{latest.version} didn’t build.{' '}
+              {t('preview.notBuilt', { version: latest.version })}
               {running && running.version < latest.version
-                ? `The preview still shows v${running.version}${running.version === newest?.version ? ', the last version that did' : ''}.`
+                ? ` ${t(running.version === newest?.version ? 'preview.stillShowsLast' : 'preview.stillShows', { version: running.version })}`
                 : ''}
             </p>
             <Diagnostics version={latest} />
@@ -216,6 +221,7 @@ function Publish({
   version: WorkshopVersion;
   onNotice: (notice: Notice | null) => void;
 }) {
+  const { t } = useT('plugins');
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const ctx = useClient();
   const queryClient = useQueryClient();
@@ -231,7 +237,7 @@ function Publish({
     try {
       await workshop.oneLargeUpload(() => uploadAndInstall(pluginStore, chosen, visibility));
       onNotice({
-        text: `Published ${manifest.name} ${manifest.version} and installed it on all your devices.`,
+        text: t('preview.published', { name: manifest.name, version: manifest.version }),
         failed: false,
       });
     } catch (failure) {
@@ -239,7 +245,7 @@ function Publish({
         // The app's words for a refusal hide this one, which the person can fix.
         text:
           failure instanceof ApiError && failure.code === 'forbidden'
-            ? `Another account owns the plugin ID ${manifest.id}. Ask the assistant to give it another ID, then publish again.`
+            ? t('preview.idTaken', { id: manifest.id })
             : errorMessage(failure),
         failed: true,
       });
@@ -256,12 +262,12 @@ function Publish({
           setUpload({ ...workshop.versionFiles(version.version), manifest: shown });
         }}
       >
-        Publish…
+        {t('preview.publish')}
       </Button>
       <ConfirmUpload
         ctx={ctx}
         upload={upload}
-        verb="Publish"
+        verb="publish"
         onDone={() => setUpload(null)}
         onUpload={publish}
       />
@@ -270,12 +276,16 @@ function Publish({
 }
 
 function Diagnostics({ version }: { version: WorkshopVersion }) {
+  const { t } = useT('plugins');
   if (version.diagnostics.length === 0) return null;
   return (
-    <ul className="grid gap-0.5 font-mono text-xs" aria-label={`v${version.version} diagnostics`}>
+    <ul
+      className="grid gap-0.5 font-mono text-xs"
+      aria-label={t('preview.diagnostics', { version: version.version })}
+    >
       {version.diagnostics.map((diagnostic, index) => (
         <li key={index}>
-          {diagnostic.severity === 'warning' && 'Warning: '}
+          {diagnostic.severity === 'warning' && `${t('preview.warning')} `}
           {diagnostic.file &&
             `${diagnostic.file}${diagnostic.line === null ? '' : `:${diagnostic.line}:${diagnostic.column ?? 1}`} `}
           {diagnostic.message}
@@ -287,6 +297,7 @@ function Diagnostics({ version }: { version: WorkshopVersion }) {
 
 /** What went wrong while it ran, and whether its app code may run. */
 function Problems({ workshop }: { workshop: Workshop }) {
+  const { t } = useT('plugins');
   const { running, appCode, errors } = useSyncExternalStore(workshop.subscribe, workshop.state);
   const { plugins } = usePlugins();
   const plugin = running?.plugin;
@@ -298,22 +309,18 @@ function Problems({ workshop }: { workshop: Workshop }) {
       {plugin?.manifest.ui && !appCode && (
         <Alert>
           <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1">
-              This version has app code. It runs inside WikiStow with your trust, as an installed
-              App plugin does: it can read what this window shows and use your account. Its script
-              and styles run already.
-            </span>
+            <span className="min-w-0 flex-1">{t('preview.appCode')}</span>
             <Button size="sm" onClick={() => void workshop.allowAppCode(true)}>
-              Run its app code in this workshop
+              {t('preview.runAppCode')}
             </Button>
           </AlertDescription>
         </Alert>
       )}
       {plugin?.manifest.ui && appCode && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          This workshop’s app code runs in the preview, with your trust.
+          {t('preview.appCodeRuns')}
           <Button size="sm" variant="outline" onClick={() => void workshop.allowAppCode(false)}>
-            Stop running it
+            {t('preview.stopAppCode')}
           </Button>
         </p>
       )}
@@ -335,19 +342,24 @@ function Problems({ workshop }: { workshop: Workshop }) {
 
 /** The running version's themes, each to show across the app until the workshop stops. */
 function Themes({ workshop }: { workshop: Workshop }) {
+  const { t } = useT('plugins');
   const { running, theme } = useSyncExternalStore(workshop.subscribe, workshop.state);
   const themes = running?.plugin?.manifest.themes ?? [];
   if (themes.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Theme">
-      <span className="font-bold">Theme across the app</span>
+    <div
+      className="flex flex-wrap items-center gap-2 text-sm"
+      role="group"
+      aria-label={t('preview.theme')}
+    >
+      <span className="font-bold">{t('preview.themeAcross')}</span>
       <Button
         size="sm"
         variant={theme === null ? 'secondary' : 'ghost'}
         aria-pressed={theme === null}
         onClick={() => void workshop.showTheme(null)}
       >
-        Not shown
+        {t('preview.notShown')}
       </Button>
       {themes.map(({ id, name }) => (
         <Button
@@ -361,9 +373,7 @@ function Themes({ workshop }: { workshop: Workshop }) {
         </Button>
       ))}
       {theme !== null && (
-        <span className="text-xs text-muted-foreground">
-          Previewing: nothing is chosen until it’s installed and picked in Settings.
-        </span>
+        <span className="text-xs text-muted-foreground">{t('preview.themeNote')}</span>
       )}
     </div>
   );
@@ -379,6 +389,7 @@ const INERT = inertHost();
  * workshop's own text: nothing is saved anywhere.
  */
 function SamplePage({ workshop, sample }: { workshop: Workshop; sample: Sample }) {
+  const { t } = useT('plugins');
   const ctx = useClient();
   const [mode, setMode] = useState<'editor' | 'reader'>('editor');
   const editor = useRef<EditorSurfaceHandle>(null);
@@ -442,13 +453,13 @@ function SamplePage({ workshop, sample }: { workshop: Workshop; sample: Sample }
   );
   const attachments = { ctx, page, audience: 'draft', attachments: [] } as const;
   return (
-    <PageCard label={`Sample page ${sample.title}`}>
+    <PageCard label={t('preview.samplePage', { title: sample.title })}>
       <CoverBand banner={THEME_BANNER} attachments={attachments}>
         <PageToolbar>
           <span className="min-w-0 flex-1 truncate font-bold">
-            {sample.copyOf ? `A copy of “${sample.copyOf}”` : 'Sample page'}
+            {sample.copyOf ? t('preview.copyOf', { title: sample.copyOf }) : t('preview.sample')}
           </span>
-          <div role="group" aria-label="Show it" className="flex gap-1">
+          <div role="group" aria-label={t('preview.showIt')} className="flex gap-1">
             {(['editor', 'reader'] as const).map((choice) => (
               <Button
                 key={choice}
@@ -457,7 +468,7 @@ function SamplePage({ workshop, sample }: { workshop: Workshop; sample: Sample }
                 aria-pressed={mode === choice}
                 onClick={() => setMode(choice)}
               >
-                {choice === 'editor' ? 'Editor' : 'Reader'}
+                {choice === 'editor' ? t('preview.editor') : t('preview.reader')}
               </Button>
             ))}
           </div>
@@ -558,6 +569,7 @@ function PluginPlaces({
   workshop: Workshop;
   onOpen: (pageId: string) => void;
 }) {
+  const { t } = useT('plugins');
   const { regions, replaced, plugins } = usePlugins();
   // The sample pages, which a replaced page tree is given again as they change.
   const samples = useSyncExternalStore(workshop.samples.subscribe, workshop.samples.get);
@@ -597,7 +609,7 @@ function PluginPlaces({
   const places = [
     ...regions['app.view'].map((view) => ({
       key: viewKey(view.pluginId, view.id),
-      label: `Page: ${view.title}`,
+      label: t('preview.page', { title: view.title }),
       draw: () => drawView(view.pluginId, view.id),
     })),
     // The whole rail, as the app's window shows it beside the page.
@@ -605,11 +617,11 @@ function PluginPlaces({
       ? [
           {
             key: 'rail.replaced',
-            label: 'The rail',
+            label: t('preview.rail'),
             draw: () => (
               <div className="h-96 w-[70px]">
                 <Replaceable name="rail" inputs={NO_RAIL}>
-                  <p className="text-xs text-muted-foreground">The app’s own rail</p>
+                  <p className="text-xs text-muted-foreground">{t('preview.ownRail')}</p>
                 </Replaceable>
               </div>
             ),
@@ -621,7 +633,7 @@ function PluginPlaces({
       ? [
           {
             key: 'space.sidebar',
-            label: 'Sidebar',
+            label: t('preview.sidebar'),
             draw: () => (
               <div className="h-96 w-(--sidebar-width)">
                 <Replaceable
@@ -629,7 +641,7 @@ function PluginPlaces({
                   inputs={{ spaceId: SAMPLE_SPACE }}
                   stamp={samples}
                 >
-                  <p className="text-sm text-muted-foreground">The app’s own page tree</p>
+                  <p className="text-sm text-muted-foreground">{t('preview.ownTree')}</p>
                 </Replaceable>
               </div>
             ),
@@ -641,7 +653,7 @@ function PluginPlaces({
       ? [
           {
             key: 'space.home',
-            label: 'Space home',
+            label: t('preview.spaceHome'),
             draw: () => (
               <div className="h-96">
                 <Replaceable name="space.home" inputs={{ spaceId: SAMPLE_SPACE }}>
@@ -663,7 +675,7 @@ function PluginPlaces({
       )
       .map((plugin) => ({
         key: `settings.section:${plugin.manifest.id}`,
-        label: 'Settings',
+        label: t('preview.settings'),
         draw: () => (
           <div className="grid gap-2">
             <DeclaredSettings plugin={plugin} />
@@ -676,7 +688,7 @@ function PluginPlaces({
       ? [
           {
             key: 'app.titlebar',
-            label: 'Titlebar',
+            label: t('preview.titlebar'),
             draw: () => (
               <div className="flex h-9 items-center justify-end gap-1">
                 <Place name="app.titlebar" />
@@ -695,11 +707,15 @@ function PluginPlaces({
       ? { key: open, draw: () => drawView(railView.pluginId, railView.viewId) }
       : undefined);
   return (
-    <section aria-label="Its other places" className="grid gap-2">
-      <h2 className="text-sm font-bold">Its other places</h2>
+    <section aria-label={t('preview.otherPlaces')} className="grid gap-2">
+      <h2 className="text-sm font-bold">{t('preview.otherPlaces')}</h2>
       {rail && (
-        <div role="group" aria-label="Rail" className="flex flex-wrap items-center gap-1">
-          <span className="text-xs text-muted-foreground">Rail</span>
+        <div
+          role="group"
+          aria-label={t('preview.railGroup')}
+          className="flex flex-wrap items-center gap-1"
+        >
+          <span className="text-xs text-muted-foreground">{t('preview.railGroup')}</span>
           <Place
             name="rail"
             open={({ pluginId, opens }) => {
@@ -737,6 +753,7 @@ function PluginPlaces({
  * history only.
  */
 function Versions({ workshop }: { workshop: Workshop }) {
+  const { t } = useT('plugins');
   const { versions, running } = useSyncExternalStore(workshop.subscribe, workshop.state);
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
   const act = async (run: () => Promise<string | null>) => {
@@ -750,8 +767,8 @@ function Versions({ workshop }: { workshop: Workshop }) {
   };
   if (versions.length === 0) return null;
   return (
-    <section aria-label="Versions" className="grid gap-2">
-      <h2 className="text-sm font-bold">Versions</h2>
+    <section aria-label={t('preview.versions')} className="grid gap-2">
+      <h2 className="text-sm font-bold">{t('preview.versions')}</h2>
       {notice && (
         <p
           role={notice.failed ? 'alert' : 'status'}
@@ -764,7 +781,7 @@ function Versions({ workshop }: { workshop: Workshop }) {
         {[...versions].reverse().map((version) => (
           <li
             key={version.version}
-            aria-label={`Version ${version.version}`}
+            aria-label={t('preview.version', { version: version.version })}
             className="grid gap-1.5 rounded-control border p-3 text-sm"
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -778,12 +795,12 @@ function Versions({ workshop }: { workshop: Workshop }) {
                   <span>
                     {version.history.name} {version.history.version}
                   </span>
-                  <Badge variant="secondary">Build not kept</Badge>
+                  <Badge variant="secondary">{t('preview.notKept')}</Badge>
                 </>
               ) : (
-                <Badge variant="destructive">Didn’t build</Badge>
+                <Badge variant="destructive">{t('preview.didNotBuild')}</Badge>
               )}
-              {running?.version === version.version && <Badge>In the preview</Badge>}
+              {running?.version === version.version && <Badge>{t('preview.inPreview')}</Badge>}
               <span className="flex-1" />
               {version.plugin && running?.version !== version.version && (
                 <Button
@@ -791,7 +808,7 @@ function Versions({ workshop }: { workshop: Workshop }) {
                   variant="outline"
                   onClick={() => void act(async () => (await workshop.load(version.version), null))}
                 >
-                  Preview
+                  {t('preview.preview')}
                 </Button>
               )}
               {version.plugin && desktop && (
@@ -801,16 +818,18 @@ function Versions({ workshop }: { workshop: Workshop }) {
                   onClick={() =>
                     void act(async () => {
                       const folder = await workshop.export(version.version);
-                      return folder && `Exported v${version.version} to ${folder}.`;
+                      return folder && t('preview.exported', { version: version.version, folder });
                     })
                   }
                 >
-                  Export…
+                  {t('preview.export')}
                 </Button>
               )}
             </div>
             {version.hash && (
-              <p className="text-xs break-all text-muted-foreground">SHA-256 {version.hash}</p>
+              <p className="text-xs break-all text-muted-foreground">
+                {t('preview.hash', { hash: version.hash })}
+              </p>
             )}
             {version.plugin || version.history ? <Diagnostics version={version} /> : null}
           </li>
@@ -829,6 +848,7 @@ const BINARY_ACCEPT = pluginDraftRoutes.DRAFT_BINARY_KINDS.join(',');
  * can't write those.
  */
 function Files({ workshop }: { workshop: Workshop }) {
+  const { t } = useT('plugins');
   const { phase, files, binary } = useSyncExternalStore(workshop.subscribe, workshop.state);
   const [path, setPath] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -846,7 +866,10 @@ function Files({ workshop }: { workshop: Workshop }) {
         // The person chose a file, not a path: say what its name needs.
         if (pluginDraftRoutes.draftPathProblem(path)) {
           throw new Error(
-            `“${file.name}” can’t be added: a font or image’s name uses only letters, digits, _, . and -, and ends in ${pluginDraftRoutes.DRAFT_BINARY_KINDS.join(', ')}. Rename it and add it again.`,
+            t('preview.badName', {
+              name: file.name,
+              kinds: pluginDraftRoutes.DRAFT_BINARY_KINDS.join(', '),
+            }),
           );
         }
         await workshop.addBinary(path, new Uint8Array(await file.arrayBuffer()));
@@ -859,7 +882,7 @@ function Files({ workshop }: { workshop: Workshop }) {
       const old =
         error instanceof ApiError &&
         (error.status === 404 || error.status === 413 || error.code === 'invalid-request');
-      setProblem(old ? OLD_SERVER : message(error));
+      setProblem(old ? oldServer() : message(error));
     }
     try {
       // Built and previewed at once, as on opening, so Publish carries what was added.
@@ -874,16 +897,16 @@ function Files({ workshop }: { workshop: Workshop }) {
   const bytes = path === null ? undefined : binary.get(path);
   const paths = [...files.keys(), ...binary.keys()].sort();
   return (
-    <section aria-label="Draft files" className="grid gap-2">
+    <section aria-label={t('preview.files')} className="grid gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex-1 text-sm font-bold">Draft files</h2>
+        <h2 className="flex-1 text-sm font-bold">{t('preview.files')}</h2>
         <Button
           size="sm"
           variant="outline"
           disabled={adding}
           onClick={() => input.current?.click()}
         >
-          Add file…
+          {t('preview.addFile')}
         </Button>
         <input
           ref={input}
@@ -891,7 +914,7 @@ function Files({ workshop }: { workshop: Workshop }) {
           hidden
           multiple
           accept={BINARY_ACCEPT}
-          aria-label="Font or image"
+          aria-label={t('preview.fontOrImage')}
           onChange={(event) => {
             const chosen = [...(event.target.files ?? [])];
             // So choosing the same file again sends it again.
@@ -901,8 +924,7 @@ function Files({ workshop }: { workshop: Workshop }) {
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        Add fonts and images ({pluginDraftRoutes.DRAFT_BINARY_KINDS.join(' ')}, 1 MB each) to
-        public/. The assistant can list and delete them, but not write them.
+        {t('preview.addNote', { kinds: pluginDraftRoutes.DRAFT_BINARY_KINDS.join(' ') })}
       </p>
       {problem && (
         <Alert variant="destructive">
@@ -910,7 +932,7 @@ function Files({ workshop }: { workshop: Workshop }) {
         </Alert>
       )}
       {paths.length > 0 && (
-        <div role="group" aria-label="Files" className="flex flex-wrap gap-1">
+        <div role="group" aria-label={t('preview.fileList')} className="flex flex-wrap gap-1">
           {paths.map((file) => (
             <Button
               key={file}
@@ -935,8 +957,10 @@ function Files({ workshop }: { workshop: Workshop }) {
       )}
       {path && bytes !== undefined && (
         <p aria-label={path} className="text-sm text-muted-foreground">
-          A font or image, {formatBytes(bytes.length)}, at {path.slice('public/'.length)} in the
-          built plugin.
+          {t('preview.binaryFile', {
+            size: formatBytes(bytes.length),
+            path: path.slice('public/'.length),
+          })}
         </p>
       )}
     </section>

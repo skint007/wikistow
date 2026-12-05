@@ -1,0 +1,915 @@
+{
+  "devices": {
+    "tag": {
+      "desktop": "Desktop-App",
+      "browser": "Browser",
+      "phone": "Telefon"
+    },
+    "partial": {
+      "desktop": "Desktop-App teilweise",
+      "browser": "Browser teilweise",
+      "phone": "Telefon teilweise"
+    },
+    "only": {
+      "desktop": "Nur Desktop-App",
+      "browser": "Nur Browser",
+      "phone": "Nur Telefon"
+    },
+    "onlyPartial": {
+      "desktop": "Nur Desktop-App teilweise",
+      "browser": "Nur Browser teilweise",
+      "phone": "Nur Telefon teilweise"
+    },
+    "tags": {
+      "notStated": "Geräte nicht angegeben",
+      "all": "Alle Geräte",
+      "none": "Keine Geräte"
+    },
+    "onComputer": "Auf einem Computer",
+    "sentence": {
+      "unstated": "Es gibt nicht an, auf welchen Geräten es funktioniert.",
+      "allFull": "Laut eigener Angabe funktioniert es auf jedem Gerät vollständig.",
+      "list": "Laut eigener Angabe funktioniert es {{list}}."
+    },
+    "works": {
+      "fully": {
+        "desktop": "vollständig in der Desktop-App",
+        "browser": "vollständig im Browser eines Computers",
+        "phone": "vollständig auf einem Telefon"
+      },
+      "partly": {
+        "desktop": "teilweise in der Desktop-App",
+        "browser": "teilweise im Browser eines Computers",
+        "phone": "teilweise auf einem Telefon"
+      },
+      "not": {
+        "desktop": "nicht in der Desktop-App",
+        "browser": "nicht im Browser eines Computers",
+        "phone": "nicht auf einem Telefon"
+      }
+    },
+    "notHere": {
+      "desktop": "Laut eigener Angabe funktioniert es nicht in der Desktop-App, die du gerade verwendest. Du kannst trotzdem fortfahren.",
+      "browser": "Laut eigener Angabe funktioniert es nicht im Browser eines Computers, den du gerade verwendest. Du kannst trotzdem fortfahren.",
+      "phone": "Laut eigener Angabe funktioniert es nicht auf einem Telefon, das du gerade verwendest. Du kannst trotzdem fortfahren."
+    }
+  },
+  "ago": {
+    "today": "heute",
+    "yesterday": "gestern",
+    "days_one": "vor {{count}} Tag",
+    "days_other": "vor {{count}} Tagen",
+    "weeks_one": "vor {{count}} Woche",
+    "weeks_other": "vor {{count}} Wochen",
+    "months_one": "vor {{count}} Monat",
+    "months_other": "vor {{count}} Monaten",
+    "years_one": "vor 1 Jahr",
+    "years_other": "vor {{count}} Jahren"
+  },
+  "standing": {
+    "installed": "Installiert",
+    "update": "Update",
+    "attention": "Braucht Aufmerksamkeit"
+  },
+  "settingsDialog": {
+    "notSaved": "Eine Einstellung wurde nicht gespeichert: {{error}}",
+    "open": "Einstellungen",
+    "title": "Einstellungen für {{name}}",
+    "note": "Jede Änderung wird sofort gespeichert."
+  },
+  "inline": {
+    "namesNone": "Nennt keine Eigenschaft",
+    "notAName": "Kein Name einer Eigenschaft"
+  },
+  "safeMode": {
+    "banner": "<1>Abgesicherter Modus:</1> Plugins sind aus.",
+    "manage": "Plugins verwalten",
+    "turnOn": "Plugins wieder einschalten",
+    "notice": "Abgesicherter Modus: Es laufen keine Plugins."
+  },
+  "catalogNote": {
+    "byLogin": "Aus dem öffentlichen Plugin-Katalog, von {{name}} (@{{login}}).",
+    "by": "Aus dem öffentlichen Plugin-Katalog, von {{name}}.",
+    "noAuthor": "Aus dem öffentlichen Plugin-Katalog; dieser Server kennt den Autor nicht.",
+    "signedBy": "{{name}} (@{{login}}) hat diese Version signiert, und dieser Server hat ihre Dateien vor dem Hinzufügen mit dieser Signatur abgeglichen.",
+    "signedUnknown": "Dieser Server hat die Dateien vor dem Hinzufügen mit der Signatur des Autors abgeglichen, sich aber nicht gemerkt, wer signiert hat.",
+    "source": "Quellcode: {{repo}}",
+    "noSource": "Dieser Server weiß nicht, wo der Quellcode liegt.",
+    "conflicts": "Der öffentliche Plugin-Katalog führt auch {{ids}}. Das eigene Plugin dieses Servers mit dieser ID war zuerst da, daher wird das aus dem Katalog hier nicht übernommen."
+  },
+  "readme": {
+    "unread": "Die README konnte nicht gelesen werden.",
+    "reading": "Wird gelesen …",
+    "cut": "Der Rest ist zu lang, um ihn hier zu zeigen."
+  },
+  "replaceable": {
+    "rail": {
+      "title": "Die Leiste",
+      "part": "die Leiste"
+    },
+    "space": {
+      "sidebar": {
+        "title": "Der Seitenbaum eines Bereichs",
+        "part": "den Seitenbaum eines Bereichs"
+      },
+      "home": {
+        "title": "Die Startseite eines Bereichs",
+        "part": "die Startseite eines Bereichs"
+      }
+    },
+    "folder": {
+      "view": {
+        "title": "Die Seite eines Ordners",
+        "part": "die Seite eines Ordners"
+      }
+    },
+    "page": {
+      "reader": {
+        "title": "Der Text einer Seite beim Lesen",
+        "part": "den Text einer Seite beim Lesen"
+      }
+    },
+    "search": {
+      "results": {
+        "title": "Die Suchergebnisse",
+        "part": "die Suchergebnisse"
+      }
+    }
+  },
+  "takesOver": {
+    "title": "Übernimmt",
+    "failed": "Etwas ist schiefgegangen.",
+    "tooMany_one": "{{name}} hat bereits {{count}} Teil der App zurückgegeben.",
+    "tooMany_other": "{{name}} hat bereits {{count}} Teile der App zurückgegeben.",
+    "partDrawn": "{{part}}: {{name}} zeichnet ihn.",
+    "partOwn": "{{part}}: der eigene der App.",
+    "fenceDrawn": "<1/>-Blöcke: <2/> zeichnet sie.",
+    "fenceCode": "<1/>-Blöcke: als Code angezeigt.",
+    "alsoClaimed": "Auch beansprucht von {{names}}.",
+    "useOwn": "Den der App verwenden",
+    "showCode": "Als Code anzeigen",
+    "use": "{{name}} verwenden"
+  },
+  "claims": {
+    "partTwo": "<3/> ersetzen beide {{part}}. <2/> zeichnet ihn.",
+    "partMany": "<3/> ersetzen alle {{part}}. <2/> zeichnet ihn.",
+    "fenceTwo": "<3/> zeichnen beide <1/>-Codeblöcke. <2/> zeichnet sie.",
+    "fenceMany": "<3/> zeichnen alle <1/>-Codeblöcke. <2/> zeichnet sie."
+  },
+  "fields": {
+    "notBoolean": "Nicht wahr oder falsch",
+    "chooseOne": "Wähle eins aus",
+    "notAChoice": "Keine der Auswahlmöglichkeiten",
+    "enterDate": "Gib ein Datum ein",
+    "notDate": "Kein Datum",
+    "enterNumber": "Gib eine Zahl ein",
+    "notNumber": "Keine Zahl",
+    "atLeast": "Mindestens {{min}}",
+    "atMost": "Höchstens {{max}}",
+    "steps": "In Schritten von {{step}} ab {{from}}",
+    "listNote": "Eine Liste: Ändere sie in den Eigenschaften der Seite",
+    "calculationFailed": "Die Berechnung ist fehlgeschlagen",
+    "notSet": "Es konnte nicht gesetzt werden"
+  },
+  "from": {
+    "catalog": "Katalog",
+    "by": "von {{name}}",
+    "serverOnlyYou": "Dieser Server, nur du",
+    "server": "Dieser Server",
+    "library": "Bibliothek",
+    "developmentComputer": "Entwicklungsordner, dieser Computer",
+    "developmentTab": "Entwicklungsordner, dieser Tab",
+    "folder": "Ein Ordner auf diesem Computer",
+    "replacedByFolder": "eine Installation aus einem Ordner ersetzt es hier",
+    "replacedByDevelopment": "ein Entwicklungsordner ersetzt es hier",
+    "offComputer": "aus auf diesem Computer",
+    "offBrowser": "aus in diesem Browser"
+  },
+  "levels": {
+    "theme": {
+      "label": "Design",
+      "trust": "Es ändert, wie WikiStow aussieht, und kann darin alles ausblenden oder umgestalten. Es führt keinen Code aus."
+    },
+    "script": {
+      "label": "Skript",
+      "trust": "Sein Code läuft in einer eigenen Sandbox, ohne Netzwerk. Es erreicht nur die Seiten, die du ihm unter Seitenzugriff gibst, und seine Arbeit ist zeitlich begrenzt."
+    },
+    "app": {
+      "label": "App",
+      "trust": "Sein Code läuft in WikiStow mit dem vollen Vertrauen von WikiStow: Es kann alles lesen, was dieses Fenster zeigt, und dein Konto auf dem Server verwenden. Der Seitenzugriff begrenzt, was es anfragt, ist aber keine Sandbox. Installiere es nur, wenn du dem vertraust, der es gemacht hat."
+    }
+  },
+  "access": {
+    "none": "keine Seiten",
+    "read": "das Lesen der Seiten, die du auswählst",
+    "write": "das Lesen und Ändern von Entwürfen in den Seiten, die du auswählst"
+  },
+  "installed": {
+    "note_one": "{{count}} Plugin, {{on}} an. Klicke eins an für seine Seiten, Tastenkürzel und Einstellungen.",
+    "note_other": "{{count}} Plugins, {{on}} an. Klicke eins an für seine Seiten, Tastenkürzel und Einstellungen.",
+    "filter": "Installierte filtern",
+    "list": "Installierte Plugins",
+    "noMatch": "Kein installiertes Plugin passt.",
+    "none": "Es sind keine Plugins installiert.",
+    "lockedLibrary": "Entsperre deinen Tresor, um die Plugins zu sehen, die du aus der Bibliothek installiert hast. Welche du installiert hast, ist verschlüsselt.",
+    "locked": "Entsperre deinen Tresor, um deine Plugins zu sehen. Welche du installiert hast, ist verschlüsselt.",
+    "safeModeDesktop": "Wenn ein Plugin die App kaputt macht, startet Strg+Umschalt+Alt+P sie ohne Plugins neu.",
+    "safeModeBrowser": "Wenn ein Plugin die App kaputt macht, öffnet Strg+Umschalt+Alt+P oder ?safe-mode in der Adresse diesen Tab ohne Plugins.",
+    "enabled": "{{name}} aktiviert"
+  },
+  "notices": {
+    "label": "Plugin-Hinweise",
+    "details": "Details",
+    "update": "Aktualisieren …",
+    "install": "{{version}} installieren …",
+    "remove": "Entfernen",
+    "newerCatalog": "Version {{version}} ist im Katalog.",
+    "newerLibrary": "Version {{version}} ist in der Bibliothek.",
+    "needs": "<1/> braucht Aufmerksamkeit.",
+    "needsPulled": "<1/> braucht Aufmerksamkeit. Der Plugin-Katalog hat die installierte Version zurückgezogen: <2/>",
+    "noLoad": "<1/> lädt nicht. Die installierte Version ist nicht mehr in der Bibliothek.",
+    "noLoadPulled": "<1/> lädt nicht. Der Plugin-Katalog hat die installierte Version zurückgezogen: <2/>",
+    "updateCatalog": "<1/> {{version}} ist im Katalog.",
+    "updateLibrary": "<1/> {{version}} ist in der Bibliothek.",
+    "replacedByFolder": "<1/> aus der Bibliothek läuft hier nicht. Ein Plugin, das aus einem Ordner auf diesem Computer installiert wurde, ersetzt es, bis du jenes entfernst.",
+    "replacedByDevelopment": "<1/> aus der Bibliothek läuft hier nicht. Ein in diesem Tab geladener Entwicklungsordner ersetzt es, bis du jenen entfernst."
+  },
+  "approval": {
+    "title": {
+      "install": "{{name}} {{version}} installieren?",
+      "update": "{{name}} {{version}} aktualisieren?",
+      "load": "{{name}} {{version}} laden?",
+      "upload": "{{name}} {{version}} hochladen?",
+      "publish": "{{name}} {{version}} veröffentlichen?"
+    },
+    "verb": {
+      "install": "Installieren",
+      "update": "Aktualisieren",
+      "load": "Laden",
+      "upload": "Hochladen",
+      "publish": "Veröffentlichen"
+    },
+    "asks": "Es fragt nach {{access}}.",
+    "replaces": "Es ersetzt {{parts}} durch eigene. Unter Einstellungen → Installiert kannst du wieder die der App verwenden.",
+    "fences": "Es zeichnet {{languages}}-Codeblöcke selbst, auf jeder Seite, die du öffnest, egal wer sie geschrieben hat. Unter Einstellungen → Installiert kannst du sie wieder als Code anzeigen.",
+    "developmentRead": "Entwicklung: Sein Code wird bei jedem Neu laden erneut aus {{folder}} gelesen, ohne erneute Nachfrage, es sei denn, es fragt nach mehr.",
+    "developmentChoose": "Entwicklung: Du wählst {{folder}} bei jedem Neu laden erneut aus, ohne erneute Nachfrage, es sei denn, es fragt nach mehr.",
+    "developmentTab": "Es läuft nur in diesem Tab, bis du den Tab schließt oder neu lädst oder es entfernst.",
+    "hash": "Der SHA-256 seiner Dateien, für den diese Freigabe gilt: <1/>",
+    "cancel": "Abbrechen",
+    "replacesVersion": "Es ersetzt Version {{version}}.",
+    "levelChanges": "Seine Vertrauensstufe ändert sich von {{from}} zu {{to}}.",
+    "accessChanges": "Es fragte nach {{from}} und fragt jetzt nach {{to}}.",
+    "same": "Vertrauensstufe und Seitenzugriff bleiben gleich.",
+    "catalogUnknown": "Dieser Server konnte nicht sagen, ob es aus dem öffentlichen Plugin-Katalog stammt.",
+    "catalogChecking": "Es wird geprüft, ob es aus dem öffentlichen Plugin-Katalog stammt …"
+  },
+  "places": {
+    "notAvailable": "Nicht verfügbar",
+    "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch.",
+    "manage": "Plugins verwalten",
+    "toolbar": "Plugins",
+    "panelFrom": "Von {{name}}",
+    "sectionFrom": "Von {{name}}."
+  },
+  "views": {
+    "failed": "{{name}} ist hier fehlgeschlagen.",
+    "disable": "Deaktivieren"
+  },
+  "trash": {
+    "title_one": "Eine Seite in den Papierkorb verschieben?",
+    "title_other": "{{count}} Seiten in den Papierkorb verschieben?",
+    "asks_one": "<1/> möchte diese Seite in den Papierkorb verschieben. Sie bleibt dort 30 Tage, und bis dahin kannst du sie aus dem Papierkorb wiederherstellen. Ein öffentlicher Link darauf endet.",
+    "asks_other": "<1/> möchte diese {{count}} Seiten in den Papierkorb verschieben. Sie bleiben dort 30 Tage, und bis dahin kannst du sie aus dem Papierkorb wiederherstellen. Öffentliche Links darauf enden.",
+    "list": "Seiten, die in den Papierkorb kommen",
+    "unreadableFolder": "Unlesbarer Ordner",
+    "keep_one": "Behalten",
+    "keep_other": "Behalten",
+    "move": "In den Papierkorb"
+  },
+  "upload": {
+    "shared": "Geteilt",
+    "onlyMe": "Nur ich",
+    "whoSees": "Wer es sieht",
+    "sharedNote": "Alle auf diesem Server können es in der Bibliothek sehen und installieren.",
+    "onlyMeNote": "Nur du siehst es in der Bibliothek. Wer es schon installiert hat, behält es und seine Updates.",
+    "plainText": "Seine Dateien liegen als Klartext auf dem Server.",
+    "installs": "Damit wird es für dich installiert, auf all deinen Geräten. Nur das Konto, das {{id}} zuerst hochgeladen hat, kann Versionen davon hinzufügen."
+  },
+  "refusal": {
+    "message": "Sein Skript hat eine Nachricht gesendet, die die App nicht annimmt.",
+    "messageWhy": "Sein Skript hat eine Nachricht gesendet, die die App nicht annimmt ({{why}}).",
+    "kind": "Sein Skript hat eine Art Nachricht gesendet, die diese App nicht kennt: Es braucht vielleicht ein neueres WikiStow.",
+    "kindNamed": "Sein Skript hat eine Art Nachricht, „{{type}}“, gesendet, die diese App nicht kennt: Es braucht vielleicht ein neueres WikiStow.",
+    "blockField": "Ein Block seines Skripts hat ein Feld, „{{field}}“, das diese App nicht zeichnen kann: Es braucht vielleicht ein neueres WikiStow.",
+    "blockFieldNamed": "Der Block „{{block}}“ seines Skripts hat ein Feld, „{{field}}“, das diese App nicht zeichnen kann: Es braucht vielleicht ein neueres WikiStow.",
+    "inlineField": "Der Inline-Code seines Skripts hat ein Feld, das diese App nicht zeichnen kann: Es braucht vielleicht ein neueres WikiStow.",
+    "inlineFieldNamed": "Der Inline-Code „{{span}}“ seines Skripts hat ein Feld, das diese App nicht zeichnen kann: Es braucht vielleicht ein neueres WikiStow."
+  },
+  "script": {
+    "failed": "Sein Skript ist fehlgeschlagen: {{message}}",
+    "didNotLoad": "Sein Skript ist fehlgeschlagen: Es wurde nicht geladen",
+    "sandboxStopped": "Die Plugin-Sandbox antwortet nicht mehr",
+    "slowStart_one": "Sein Skript brauchte länger als {{count}} Sekunde zum Starten.",
+    "slowStart_other": "Sein Skript brauchte länger als {{count}} Sekunden zum Starten.",
+    "stopped": "Sein Skript wurde angehalten; schalte es unter Einstellungen → Installiert wieder ein.",
+    "notRunning": "Sein Skript läuft nicht",
+    "slow_one": "Sein Skript brauchte länger als {{count}} Sekunde.",
+    "slow_other": "Sein Skript brauchte länger als {{count}} Sekunden.",
+    "failedToStart": "Sein Skript konnte nicht starten: {{message}}",
+    "tooManyFailures_one": "Nach {{count}} Fehler in fünf Minuten angehalten. {{reason}}",
+    "tooManyFailures_other": "Nach {{count}} Fehlern in fünf Minuten angehalten. {{reason}}"
+  },
+  "declared": {
+    "notSaved": "Es wurde nicht gespeichert.",
+    "locked": "Entsperre deinen Tresor, um seine Einstellungen zu ändern.",
+    "label": "Einstellungen für {{name}}",
+    "enterBetween": "Gib eine Zahl von {{min}} bis {{max}} ein.",
+    "enterFrom": "Gib eine Zahl ab {{min}} ein.",
+    "enterTo": "Gib eine Zahl bis {{max}} ein.",
+    "enter": "Gib eine Zahl ein."
+  },
+  "removal": {
+    "catalogUnknown": "Dieser Server konnte nicht sagen, ob es aus dem öffentlichen Plugin-Katalog stammt, daher wurde nichts entfernt. Versuch es noch einmal.",
+    "version": "Version {{version}} von {{name}} entfernen?",
+    "fromServer": "{{name}} von diesem Server entfernen?",
+    "fromLibrary": "{{name}} aus der Bibliothek entfernen?",
+    "note": "Seine Dateien werden für alle vom Server gelöscht. Browser, die es installiert haben, laden es nicht mehr; Desktop-Apps behalten ihre Kopie. Seiten behalten seine Blöcke.",
+    "catalogKeeps": "Der öffentliche Plugin-Katalog behält es, aber dieser Server übernimmt es nicht noch einmal aus dem Katalog.",
+    "cancel": "Abbrechen",
+    "remove": "Entfernen"
+  },
+  "library": {
+    "tooManyFiles_one": "Ein Plugin enthält höchstens {{count}} Datei.",
+    "tooManyFiles_other": "Ein Plugin enthält höchstens {{count}} Dateien.",
+    "tooLarge": "Ein Plugin ist höchstens {{size}} groß.",
+    "otherFiles": "Der Server hat mit anderen Dateien geantwortet, daher wurde das Plugin nicht installiert.",
+    "locked": "Entsperre zuerst deinen Tresor.",
+    "gone": "Die installierte Version ist nicht mehr in der Bibliothek."
+  },
+  "trashNotice": {
+    "later_one": "Eine Seite folgt, sobald du wieder online bist.",
+    "later_other": "{{count}} Seiten folgen, sobald du wieder online bist.",
+    "waiting_one": "{{name}}: Eine Seite folgt, sobald du wieder online bist.",
+    "waiting_other": "{{name}}: {{count}} Seiten folgen, sobald du wieder online bist.",
+    "moved_one": "{{name}} hat eine Seite in den Papierkorb verschoben.",
+    "moved_other": "{{name}} hat {{count}} Seiten in den Papierkorb verschoben."
+  },
+  "shortcuts": {
+    "app": {
+      "search": "Suche",
+      "commandPalette": "Befehlspalette",
+      "safeMode": "Abgesicherter Modus",
+      "findOnPage": "Auf der Seite suchen",
+      "bold": "Fett",
+      "italic": "Kursiv",
+      "code": "Code",
+      "highlight": "Hervorheben",
+      "strikethrough": "Durchgestrichen",
+      "quote": "Zitat",
+      "codeBlock": "Codeblock",
+      "numberedList": "Nummerierte Liste",
+      "bulletedList": "Aufzählung",
+      "taskList": "Aufgabenliste",
+      "text": "Text",
+      "heading1": "Überschrift 1",
+      "heading2": "Überschrift 2",
+      "heading3": "Überschrift 3",
+      "heading4": "Überschrift 4",
+      "heading5": "Überschrift 5",
+      "heading6": "Überschrift 6",
+      "undo": "Rückgängig",
+      "redo": "Wiederholen",
+      "selectAll": "Alles auswählen",
+      "copy": "Kopieren",
+      "cut": "Ausschneiden",
+      "paste": "Einfügen",
+      "pasteAsPlainText": "Als reinen Text einfügen",
+      "selectTheNextMatch": "Nächsten Treffer auswählen",
+      "undoTheSelection": "Auswahl rückgängig",
+      "redoTheSelection": "Auswahl wiederholen",
+      "indentLess": "Einzug verringern",
+      "indentMore": "Einzug vergrößern",
+      "comment": "Kommentar",
+      "indent": "Einrücken",
+      "deleteTheLine": "Zeile löschen",
+      "matchingBracket": "Passende Klammer",
+      "selectTheLine": "Zeile auswählen",
+      "blockComment": "Blockkommentar",
+      "tabFocusMode": "Tab-Fokusmodus",
+      "completions": "Vervollständigungen",
+      "lineStart": "Zeilenanfang",
+      "backACharacter": "Ein Zeichen zurück",
+      "deleteForward": "Vorwärts löschen",
+      "lineEnd": "Zeilenende",
+      "forwardACharacter": "Ein Zeichen vor",
+      "deleteBack": "Rückwärts löschen",
+      "deleteAWordBack": "Ein Wort zurück löschen",
+      "deleteToTheLinesEnd": "Bis zum Zeilenende löschen",
+      "nextLine": "Nächste Zeile",
+      "splitTheLine": "Zeile teilen",
+      "previousLine": "Vorherige Zeile",
+      "swapCharacters": "Zeichen vertauschen",
+      "pageDown": "Bild ab",
+      "reload": "Neu laden",
+      "zoomIn": "Vergrößern",
+      "actualSize": "Originalgröße",
+      "fullScreen": "Vollbild",
+      "developerTools": "Entwicklertools",
+      "hideOthers": "Andere ausblenden",
+      "pasteAndMatchStyle": "Einfügen und Stil anpassen",
+      "closeTheWindow": "Fenster schließen",
+      "quit": "Beenden",
+      "newTab": "Neuer Tab",
+      "reopenATab": "Tab wieder öffnen",
+      "newWindow": "Neues Fenster",
+      "newPrivateWindow": "Neues privates Fenster",
+      "theAddressBar": "Die Adressleiste",
+      "print": "Drucken",
+      "saveThePage": "Seite speichern",
+      "openAFile": "Datei öffnen",
+      "findNext": "Weitersuchen",
+      "findPrevious": "Rückwärts suchen",
+      "hideOrHistory": "Ausblenden oder Verlauf",
+      "downloads": "Downloads",
+      "minimize": "Minimieren",
+      "preferences": "Einstellungen",
+      "tab1": "Tab 1",
+      "tab2": "Tab 2",
+      "tab3": "Tab 3",
+      "tab4": "Tab 4",
+      "tab5": "Tab 5",
+      "tab6": "Tab 6",
+      "tab7": "Tab 7",
+      "tab8": "Tab 8",
+      "lastTab": "Letzter Tab"
+    },
+    "typesText": "Halte {{mod}} mit einer Taste gedrückt oder nimm eine Funktionstaste, damit kein Text getippt wird.",
+    "appOwn": "{{keys}} gehört der App: {{what}}.",
+    "taken": "{{keys}} führt schon {{title}} aus."
+  },
+  "commandKeys": {
+    "badKey": "Diese Taste kann kein Tastenkürzel sein. Nimm einen Buchstaben, eine Ziffer, ein Satzzeichen oder F1–F24.",
+    "keptFor": "{{keys}} ist für {{title}} reserviert, das hier nicht läuft. Drück es noch einmal, um es zu übernehmen.",
+    "title": "Tastenkürzel",
+    "label": "Tastenkürzel von {{name}}",
+    "pressFor": "Drück die Tasten für {{title}} oder Escape",
+    "press": "Tasten drücken …",
+    "none": "Keins",
+    "setFor": "Tastenkürzel für {{title}} festlegen",
+    "set": "Festlegen",
+    "clearFor": "Tastenkürzel für {{title}} löschen",
+    "clear": "Löschen",
+    "unregistered": "{{id}}, ein Befehl, den es gerade nicht registriert hat"
+  },
+  "pageMenu": {
+    "label": "Plugins",
+    "panels": "Panels",
+    "commands": "Befehle",
+    "itFailed": "Es ist fehlgeschlagen",
+    "commandFailed": "{{name}}: {{title}} ist fehlgeschlagen. {{message}}",
+    "settingsFailed": "Die Einstellungen von {{name}} wurden nicht geöffnet. {{message}}",
+    "settings": "Einstellungen für {{name}} …",
+    "dismiss": "Schließen"
+  },
+  "development": {
+    "chosenFolder": "der gewählte Ordner",
+    "locked": "Entsperre zuerst deinen Tresor.",
+    "otherFiles": "Der Server hat mit anderen Dateien geantwortet, daher wurde das Plugin nicht geladen.",
+    "notWaiting": "Dieses Plugin wartet nicht mehr auf Freigabe.",
+    "notDevelopment": "Nur ein Entwicklungs-Plugin wird neu geladen.",
+    "chooseAgain": "Wähle seinen Ordner erneut, um es neu zu laden.",
+    "otherId": "Dieser Ordner enthält jetzt {{found}}, nicht {{id}}."
+  },
+  "runtime": {
+    "noUi": "Es hat keine UI-Datei",
+    "noScript": "Es hat kein Skript",
+    "handlerFailed": "Sein Handler für {{event}} ist fehlgeschlagen: {{message}}",
+    "noBlock": "Sein Manifest beansprucht keinen Block {{type}}.",
+    "noInline": "Sein Manifest beansprucht keinen Inline-Code {{type}}.",
+    "noDefinition": "Seine UI-Datei hat keinen Standardexport mit definePlugin(…)",
+    "startFailed": "Es konnte nicht starten: {{message}}",
+    "viewFailed": "Eine Ansicht ist fehlgeschlagen: {{message}}"
+  },
+  "facts": {
+    "kind": "Art",
+    "aboutKind": "Über diese Art",
+    "asksFor": "Fragt nach",
+    "asks": {
+      "none": "Keine Seiten.",
+      "read": "Die Seiten lesen, die du auswählst.",
+      "write": "Entwürfe in den Seiten, die du auswählst, lesen und ändern."
+    },
+    "worksOn": "Funktioniert auf",
+    "notHere": {
+      "desktop": "Laut eigener Angabe funktioniert es nicht in der Desktop-App, die du gerade verwendest.",
+      "browser": "Laut eigener Angabe funktioniert es nicht im Browser eines Computers, den du gerade verwendest.",
+      "phone": "Laut eigener Angabe funktioniert es nicht auf einem Telefon, das du gerade verwendest."
+    },
+    "aboutFrom": "Woher es stammt",
+    "from": "Von",
+    "catalog": "Katalog",
+    "server": "Die Bibliothek dieses Servers, nicht der öffentliche Plugin-Katalog. Hochgeladen von {{owner}}.",
+    "serverMine": "Die Bibliothek dieses Servers, nicht der öffentliche Plugin-Katalog. Hochgeladen von {{owner}} (dir).",
+    "onlyYou": "Nur du siehst es in der Bibliothek.",
+    "thisServer": "Dieser Server",
+    "library": "Die Bibliothek dieses Servers.",
+    "development": "Der Entwicklungsordner <1/>, bei jedem Neu laden erneut gelesen.",
+    "folder": "Ein Ordner auf diesem Computer."
+  },
+  "versions": {
+    "label": "Versionen von {{name}}",
+    "line": "{{version}}, {{date}}, {{size}}",
+    "lineInstalled": "{{version}}, {{date}}, {{size}}, die installierte",
+    "remove": "Version entfernen",
+    "pulled": "Der Plugin-Katalog hat diese Version zurückgezogen: {{why}}"
+  },
+  "about": {
+    "by": "Von {{name}}",
+    "uploadedBy": "Hochgeladen von {{owner}}",
+    "uploadedByMe": "Hochgeladen von {{owner}} (dir)",
+    "updated": "Aktualisiert <1/> · Version {{version}}",
+    "manage": "Verwalten",
+    "install": "Installieren …",
+    "gone": "Die installierte Version ist nicht mehr in der Bibliothek, daher lädt sie nicht. Seiten behalten ihre Blöcke.",
+    "pulledIt": "Der Plugin-Katalog hat sie zurückgezogen: {{why}}",
+    "pulled": "Der Plugin-Katalog hat die installierte Version zurückgezogen: {{why}}",
+    "newerCatalog": "Version {{version}} ist im Katalog. Du hast {{mine}}.",
+    "newerLibrary": "Version {{version}} ist in der Bibliothek. Du hast {{mine}}.",
+    "readMe": "Lies mich",
+    "versions_one": "1 Version",
+    "versions_other": "{{count}} Versionen",
+    "change": "Mit dem Assistenten ändern",
+    "removeFromServer": "Von diesem Server entfernen",
+    "removeFromLibrary": "Aus der Bibliothek entfernen"
+  },
+  "catalog": {
+    "signed": "Jede Version ist von ihrem Autor signiert, und dieser Server prüft die Signatur, bevor er sie hinzufügt.",
+    "locked": "Entsperre deinen Tresor, um den Katalog zu sehen. Welche Plugins du installiert hast, ist verschlüsselt.",
+    "unknown": "Dieser Server konnte nicht sagen, welche Plugins aus dem öffentlichen Plugin-Katalog stammen, daher wird hier keins aufgeführt.",
+    "tryAgain": "Erneut versuchen",
+    "asking": "Katalog wird vom Server abgefragt …",
+    "reading": "Wird gelesen …",
+    "empty": "Noch keine Plugins. Plugins aus dem öffentlichen Plugin-Katalog erscheinen hier, sobald dieser Server ihm folgt.",
+    "notFollowing": "Dieser Server folgt dem öffentlichen Plugin-Katalog nicht.",
+    "stopped": "Dieser Server folgt dem öffentlichen Plugin-Katalog nicht mehr, daher bekommen diese Plugins hier keine neuen Versionen.",
+    "search": "Katalog durchsuchen",
+    "sort": "Sortieren",
+    "sorts": {
+      "updated": "Kürzlich aktualisiert",
+      "name": "Name"
+    },
+    "kind": "Art",
+    "kinds": {
+      "all": "Alle",
+      "theme": "Designs",
+      "script": "Skripte",
+      "app": "Apps"
+    },
+    "worksHere": {
+      "desktop": "Funktioniert in dieser Desktop-App",
+      "browser": "Funktioniert in diesem Browser",
+      "phone": "Funktioniert auf diesem Telefon"
+    },
+    "showing_one": "1 Plugin wird angezeigt",
+    "showing_other": "{{count}} Plugins werden angezeigt",
+    "noneHere": {
+      "desktop": "Kein passendes Plugin im Katalog funktioniert laut eigener Angabe in dieser Desktop-App.",
+      "browser": "Kein passendes Plugin im Katalog funktioniert laut eigener Angabe in diesem Browser.",
+      "phone": "Kein passendes Plugin im Katalog funktioniert laut eigener Angabe auf diesem Telefon."
+    },
+    "noMatch": "Kein Plugin im Katalog passt.",
+    "list": "Katalog-Plugins",
+    "updated": "Aktualisiert <1/>"
+  },
+  "server": {
+    "locked": "Entsperre deinen Tresor, um die Plugins auf diesem Server zu sehen. Welche du installiert hast, ist verschlüsselt.",
+    "filter": "Diesen Server filtern",
+    "desktopNote": "Um eins von diesem Computer hinzuzufügen, öffne unter <1>Installiert</1> ein Plugin, das du aus einem Ordner installiert hast, und wähle In die Bibliothek teilen …",
+    "upload": "Plugin-Ordner hochladen …",
+    "folder": "Plugin-Ordner",
+    "phone": "Zum Hochladen eines Plugins brauchst du einen Computer.",
+    "waiting": "Der Server wird gefragt, welche Plugins aus dem öffentlichen Plugin-Katalog stammen. Bis er antwortet, stehen hier nur die Plugins, die du hochgeladen hast.",
+    "couldnt": "Dieser Server konnte nicht sagen, welche Plugins aus dem öffentlichen Plugin-Katalog stammen, daher stehen hier nur die Plugins, die du hochgeladen hast.",
+    "waitingNewer": "Der Server wird gefragt, welche seiner neueren Plugins aus dem öffentlichen Plugin-Katalog stammen. Bis er antwortet, fehlen hier vielleicht einige, die andere hochgeladen haben.",
+    "couldntNewer": "Dieser Server konnte gerade nicht sagen, welche Plugins aus dem öffentlichen Plugin-Katalog stammen, daher fehlen hier vielleicht einige, die andere hochgeladen haben.",
+    "reading": "Wird gelesen …",
+    "empty": "Auf diesem Server hat noch niemand ein Plugin hochgeladen.",
+    "noMatch": "Kein Plugin auf diesem Server passt.",
+    "list": "Plugins auf diesem Server",
+    "uploaded": "{{name}} {{version}} hochgeladen und installiert.",
+    "row": "Hochgeladen von <2/> · Aktualisiert <1/>",
+    "rowMine": "Hochgeladen von <2/> (dir) · Aktualisiert <1/>"
+  },
+  "pageAccess": {
+    "wholeSpace": "{{name}} (ganzer Bereich)",
+    "failed": "Etwas ist schiefgegangen.",
+    "unnamed": "Unbenannter Bereich",
+    "title": "Seitenzugriff",
+    "locked": "Entsperre deinen Tresor, um seine Seiten auszuwählen.",
+    "gone": "Ein Ort, den du nicht mehr öffnen kannst",
+    "none": "Noch keine Seiten.",
+    "lineRead": "{{place}}: lesen",
+    "lineWrite": "{{place}}: lesen und schreiben",
+    "remove": "Entfernen",
+    "where": "Wo",
+    "choose": "Bereich oder Ordner auswählen",
+    "access": "Zugriff",
+    "read": "Lesen",
+    "write": "Lesen und schreiben",
+    "add": "Hinzufügen"
+  },
+  "pane": {
+    "fromCatalog": "Aus dem Plugin-Katalog",
+    "fromLibrary": "Aus der Bibliothek",
+    "developmentFolder": "Ein Entwicklungsordner",
+    "back": "Installiert",
+    "updated": "Aktualisiert am {{date}}",
+    "version": "Version {{version}}",
+    "locked": "Tresor gesperrt",
+    "notInstalled": "Nicht installiert",
+    "lockedNote": "Entsperre deinen Tresor, um dieses Plugin zu sehen. Welche du installiert hast, ist verschlüsselt.",
+    "unknown": "Du hast dieses Plugin installiert, aber der Server hat nicht gesagt, was es ist, daher kann es gerade nicht angezeigt werden.",
+    "noneFromLibrary": "Aus der Bibliothek ist kein Plugin mit der ID <1/> installiert.",
+    "noneWithId": "Es ist kein Plugin mit der ID <1/> installiert.",
+    "openFolderOne": "Das aus einem Ordner installierte öffnen",
+    "openThatOne": "Jenes öffnen",
+    "replacedByFolder": "Ein Plugin, das aus einem Ordner auf diesem Computer installiert wurde, ersetzt es hier, bis du jenes entfernst.",
+    "replacedByDevelopment": "Ein in diesem Tab geladener Entwicklungsordner ersetzt es hier, bis du jenen entfernst.",
+    "removeNamed": "{{name}} entfernen",
+    "remove": "Entfernen",
+    "thisComputer": "Dieser Computer",
+    "thisBrowser": "Dieser Browser",
+    "openLibrarys": "Das aus der Bibliothek öffnen",
+    "alsoLibrary": "Du hast {{name}} auch aus der Bibliothek installiert. Dieses hier ersetzt es, bis du dieses entfernst.",
+    "runsOn": "Läuft auf",
+    "account": "Dein Konto",
+    "accountNote": "Jedes Gerät, auf dem du dich anmeldest",
+    "offComputer": "Aus auf diesem Computer. Deine anderen Geräte führen es weiter aus.",
+    "offBrowser": "Aus in diesem Browser. Deine anderen Geräte führen es weiter aus.",
+    "offHereNote": "Hier ausschalten lässt deine anderen Geräte unberührt",
+    "onComputer": "{{name}} auf diesem Computer",
+    "onBrowser": "{{name}} in diesem Browser",
+    "computerOnly": "Nur dieser Computer",
+    "tabOnly": "Nur dieser Tab",
+    "chooseAgain": "Du wählst <1/> bei jedem Neu laden erneut aus",
+    "readAgain": "Bei jedem Neu laden erneut aus <1/> gelesen",
+    "folderNote": "Aus einem Ordner auf diesem Computer installiert",
+    "themes": "Designs",
+    "themesNote": "Wähle eins unter Darstellung, wo du es vorher ansehen kannst.",
+    "openAppearance": "Darstellung öffnen",
+    "share": "In die Bibliothek teilen …",
+    "about": "Über dieses Plugin",
+    "id": "ID",
+    "versions": "Versionen",
+    "shared": "{{name}} {{version}} in die Bibliothek geteilt und auf all deinen Geräten installiert.",
+    "reloadChoose": "Neu laden …",
+    "folderOf": "Ordner von {{name}}",
+    "reloadPhone": "Zum Neuladen brauchst du einen Computer.",
+    "reload": "Neu laden"
+  },
+  "build": {
+    "assistant": "Eins mit dem Assistenten bauen",
+    "assistantNote": "Beschreibe ein Plugin, und der Assistent schreibt es in der Werkstatt",
+    "openWorkshop": "Werkstatt öffnen",
+    "install": "Plugin aus einem Ordner installieren",
+    "installNote": "Ein fertiges Plugin in einem Ordner auf diesem Computer, das nur auf diesem Computer läuft",
+    "chooseToInstall": "Ordner zum Installieren wählen …",
+    "choose": "Ordner wählen …",
+    "load": "Entwicklungsordner laden",
+    "loadDesktop": "Führt ein Plugin aus einem Ordner auf diesem Computer aus, bei jedem Neu laden erneut gelesen",
+    "loadPhone": "Zum Laden eines Entwicklungsordners brauchst du einen Computer.",
+    "loadLocked": "Entsperre deinen Tresor, um einen zu laden.",
+    "loadBrowser": "Führt ein Plugin aus einem Ordner auf diesem Computer aus, nur in diesem Tab",
+    "chooseToLoad": "Ordner zum Laden wählen …",
+    "developmentFolder": "Entwicklungsordner",
+    "loadedComputer": "Auf diesem Computer geladen",
+    "loadedTab": "In diesem Tab geladen",
+    "developmentFolders": "Entwicklungsordner",
+    "breaks": "Wenn etwas kaputtgeht",
+    "withoutPlugins": "Ohne Plugins öffnen",
+    "safeOn": "Der abgesicherte Modus ist an: Es laufen keine Plugins.",
+    "safeOnTab": "Der abgesicherte Modus ist in diesem Tab an: Es laufen keine Plugins.",
+    "safeKeys": "Strg+Umschalt+Alt+P startet die App ohne Plugins neu",
+    "safeKeysTab": "Strg+Umschalt+Alt+P oder ?safe-mode in der Adresse öffnet diesen Tab ohne Plugins",
+    "restart": "Ohne Plugins neu starten",
+    "reloadWithout": "Ohne Plugins neu laden"
+  },
+  "workshop": {
+    "disclosure": "In der Werkstatt gehen deine Nachrichten, die Dateien des Plugins, seine Beispielseiten und was seine Vorschau zeigt über deinen WikiStow-Server an den KI-Anbieter unter <1/>. Keine deiner Seiten geht mit, außer du kopierst sie in die Vorschau.",
+    "disclosureKept": "Die Dateien des Plugins werden als Entwurf auf deinem WikiStow-Server gespeichert, während der Assistent sie schreibt, und das Gespräch, seine Versionen und Beispielseiten werden dazu gespeichert, damit du auf jedem Gerät weitermachen kannst. Wie Bibliotheks-Plugins liegen sie als Klartext auf dem Server. Eine Seite, die du in die Vorschau kopierst, wird nicht gespeichert: Das Gespräch vermerkt nur, dass du eine kopiert hast. Was der Assistent schreibt, wird gespeichert; wiederholt er also Teile einer Kopie, werden diese Teile gespeichert.",
+    "title": "Plugin-Werkstatt",
+    "provider": "{{model}} bei {{host}}",
+    "openPreview": "Vorschau öffnen",
+    "clear": "Gespräch löschen",
+    "end": "Werkstatt beenden",
+    "copyOwn": "Dieser Entwurf ist eine Kopie von <1/>, mit einer neuen eigenen ID, <2/>. Er wird als anderes Plugin veröffentlicht: Blöcke und Daten von <3/> auf Seiten gehören nicht ihm.",
+    "copy": "Dieser Entwurf ist eine Kopie von <1/>, mit einer neuen ID, <2/>. Er wird als anderes Plugin veröffentlicht: Blöcke und Daten von <3/> auf Seiten gehören nicht ihm.",
+    "oldServer": "Dein WikiStow-Server speichert das Gespräch der Werkstatt noch nicht: Es endet, wenn du die Werkstatt beendest oder neu lädst.",
+    "unread": "Das zu diesem Entwurf gespeicherte Gespräch konnte gerade nicht gelesen werden, daher wird dieses nicht gespeichert. Öffne den Entwurf erneut, um dort weiterzumachen.",
+    "unreadable": "Das zu diesem Entwurf gespeicherte Gespräch kann in dieser Version der App nicht gelesen werden, daher bleibt es, wie es ist, und dieses wird nicht gespeichert. Gespräch löschen entfernt es und beginnt eins, das gespeichert wird.",
+    "copiedOne": "Eine deiner Seiten in die Vorschau kopiert. Die Kopie wird nicht gespeichert.",
+    "copied": "„<1/>“ in die Vorschau kopiert",
+    "stopped": "Angehalten. Ein begonnener Build erzeugt keine Version und zeigt keine Vorschau.",
+    "stale": "Das Gespräch zu diesem Entwurf ging auf einem anderen Gerät weiter, daher wird das Neue hier nicht gespeichert. Beende die Werkstatt und öffne den Entwurf erneut, um dort weiterzumachen.",
+    "clearTitle": "Gespräch löschen?",
+    "clearNote": "Das Gespräch, seine Versionen und Beispielseiten werden gelöscht, und die Werkstatt beginnt neu mit den Dateien des Entwurfs, die bleiben, wie sie sind.",
+    "cancel": "Abbrechen",
+    "notSent": "Das konnte nicht gesendet werden.",
+    "notCopied": "Diese Seite konnte nicht kopiert werden.",
+    "placeholder": "Beschreibe das Plugin oder was sich ändern soll",
+    "offer": "„<1/>“ in die Vorschau kopieren",
+    "offerCopied": "„<1/>“ in die Vorschau kopiert"
+  },
+  "workshopChat": {
+    "tooLong": "Dieses Gespräch ist zu lang, um es mit dem Entwurf zu speichern: Das Neue wird nicht gespeichert. Lösche das Gespräch, um eins zu beginnen, das gespeichert wird.",
+    "notKept": "Das Gespräch konnte nicht mit dem Entwurf gespeichert werden: {{why}}",
+    "stillWriting": "Eine Antwort wird noch geschrieben."
+  },
+  "shareDraft": {
+    "oldServer": "Dein WikiStow-Server kann Plugin-Entwürfe noch nicht teilen.",
+    "title": "„<1/>“ teilen",
+    "note": "Die Personen, mit denen du ihn teilst, sehen ihn in ihrer Werkstatt. Sie können seine Dateien lesen und ändern und ihn in der Vorschau ansehen, jede mit einem eigenen Gespräch, das verschwindet, wenn du sie entfernst. Nur du veröffentlichst oder löschst ihn. Ändern zwei Personen dieselbe Datei, gilt die letzte Änderung.",
+    "share": "Teilen",
+    "already": "Er ist schon mit dieser Person geteilt.",
+    "with": "Geteilt mit",
+    "remove": "Entfernen",
+    "none": "Er ist mit niemandem geteilt."
+  },
+  "when": {
+    "justNow": "gerade eben",
+    "minutes_one": "vor {{count}} Min.",
+    "minutes_other": "vor {{count}} Min.",
+    "hours_one": "vor {{count}} Std.",
+    "hours_other": "vor {{count}} Std.",
+    "days_one": "vor {{count}} T.",
+    "days_other": "vor {{count}} T.",
+    "on": "am {{date}}"
+  },
+  "propose": {
+    "label": "Vorschlagen",
+    "sent": "Du hast <2/> {{when}} eine Kopie von <1/> vorgeschlagen. Ein erneuter Vorschlag sendet stattdessen die Dateien dieses Entwurfs, wie sie jetzt sind.",
+    "copy": "Eine Kopie von <1/> von <2/>. Schlag deine Änderungen vor, dann kann die Person sie als neue Version davon veröffentlichen.",
+    "again": "Erneut vorschlagen …",
+    "to": "<2/> vorschlagen …",
+    "title": "<2/> vorschlagen?",
+    "note": "<2/> bekommt die Dateien dieses Entwurfs, wie sie jetzt sind, wieder unter der ID <1/>. Die Person sieht, was du geändert hast, und kann es als eigenen Entwurf öffnen, um es zu veröffentlichen, oder ablehnen. Das Gespräch, seine Versionen und Beispielseiten bleiben bei dir.",
+    "cancel": "Abbrechen",
+    "propose": "Vorschlagen"
+  },
+  "proposals": {
+    "label": "Vorschläge",
+    "title": "Vorschläge für deine Plugins",
+    "from": "Von <1/>, {{when}}",
+    "review": "Ansehen"
+  },
+  "review": {
+    "title": "<1/> von <2/>",
+    "note": "Eine Änderung an deinem Plugin <1/>. Öffne sie als eigenen Entwurf, um sie in der Werkstatt auszuprobieren und zu veröffentlichen, womit alle, die das Plugin installiert haben, das Update angeboten bekommen, oder lehne sie ab.",
+    "base": {
+      "newest": "Sie baut auf deiner neuesten Version auf.",
+      "older": "Sie baut auf einer älteren als deiner neuesten Version auf, daher fehlt einer daraus veröffentlichten Version, was du seitdem geändert hast.",
+      "gone": "Die Version, auf der sie aufbaut, ist nicht mehr in der Bibliothek, daher erscheint jede Datei als hinzugefügt."
+    },
+    "noChanges": "Sie ändert keine Dateien.",
+    "changed": "Geänderte Dateien",
+    "change": {
+      "added": "Hinzugefügt",
+      "changed": "Geändert",
+      "removed": "Entfernt"
+    },
+    "decline": "Ablehnen",
+    "open": "Als Entwurf öffnen",
+    "binary": "Eine Schrift oder ein Bild."
+  },
+  "workshopModel": {
+    "oldServer": "Dein WikiStow-Server nimmt diese Schriften oder Bilder in Plugin-Entwürfen noch nicht an.",
+    "failed": "Etwas ist schiefgegangen.",
+    "notOpen": "Die Werkstatt ist nicht geöffnet.",
+    "tooManyFiles_one": "Ein Entwurf enthält höchstens {{count}} Datei.",
+    "tooManyFiles_other": "Ein Entwurf enthält höchstens {{count}} Dateien.",
+    "tooLarge": "Ein Entwurf ist höchstens 4 MB groß.",
+    "notBinary": "{{path}} ist keine Schrift und kein Bild.",
+    "binaryTooLarge": "{{path}} ist zu groß: Eine Schrift oder ein Bild in einem Entwurf ist höchstens 1 MB groß.",
+    "notBuilt": "Version {{version}} wurde nicht gebaut.",
+    "mismatch": "Die Kopie der Vorschau passt nicht zur gebauten Version.",
+    "fromBefore": "Version {{version}} ist von früher: Ihr Build wurde nicht gespeichert, daher kann sie nicht noch einmal angezeigt werden.",
+    "notPreviewable": "Version {{version}} wurde nicht gebaut, daher gibt es keine Vorschau.",
+    "exportDesktop": "Der Export in einen Ordner geht in der Desktop-App."
+  },
+  "drafts": {
+    "fullTitle": "Einen Entwurf löschen, um diesen zu beginnen?",
+    "fullNote_one": "Du hast {{count}} Entwurf. Wenn du diesen beginnst, wird „<1/>“ gelöscht, der am längsten nicht geändert wurde, auch für alle, mit denen du ihn geteilt hast.",
+    "fullNote_other": "Du hast {{count}} Entwürfe. Wenn du diesen beginnst, wird „<1/>“ gelöscht, der am längsten nicht geändert wurde, auch für alle, mit denen du ihn geteilt hast.",
+    "cancel": "Abbrechen",
+    "deleteAndStart": "Löschen und beginnen",
+    "label": "Plugin-Entwürfe",
+    "title": "Deine Plugin-Entwürfe",
+    "upload": "Projektordner hochladen …",
+    "folder": "Projektordner",
+    "phone": "Zum Hochladen eines Projektordners brauchst du einen Computer.",
+    "new": "Neues Plugin",
+    "none": "Noch keine Entwürfe. Beginne ein neues Plugin, und seine Dateien werden hier gespeichert, während der Assistent sie schreibt.",
+    "share": "Teilen …",
+    "isOpen": "Offen",
+    "open": "Öffnen",
+    "delete": "Löschen",
+    "deleteTitle": "Diesen Entwurf löschen?",
+    "deleteNote": "„<1/>“, seine Dateien und das Gespräch seiner Werkstatt werden von deinem WikiStow-Server gelöscht, auch für alle, mit denen du ihn geteilt hast. Veröffentlichte Versionen bleiben in der Bibliothek."
+  },
+  "sharedDrafts": {
+    "label": "Geteilte Plugin-Entwürfe",
+    "title": "Mit dir geteilte Entwürfe",
+    "by": "Geteilt von <1/>. {{changed}}",
+    "leave": "Verlassen",
+    "leaveTitle": "Diesen Entwurf verlassen?",
+    "leaveNote": "„<1/>“ verschwindet aus deiner Werkstatt, mit deinem Gespräch dazu. Sein Besitzer kann ihn wieder mit dir teilen."
+  },
+  "changed": {
+    "justNow": "Gerade geändert",
+    "minutes_one": "Vor {{count}} Min. geändert",
+    "minutes_other": "Vor {{count}} Min. geändert",
+    "hours_one": "Vor {{count}} Std. geändert",
+    "hours_other": "Vor {{count}} Std. geändert",
+    "days_one": "Vor {{count}} T. geändert",
+    "days_other": "Vor {{count}} T. geändert",
+    "on": "Geändert am {{date}}"
+  },
+  "project": {
+    "binaryTooLarge": "{{path}} ist zu groß: Eine Schrift oder ein Bild in einem Entwurf ist höchstens 1 MB groß.",
+    "fileTooLarge": "{{path}} ist zu groß: Eine Entwurfsdatei ist höchstens 256 KB groß.",
+    "noManifest": "Wähle den Ordner eines Plugin-Projekts, mit {{manifest}} ganz oben.",
+    "tooManyFiles_one": "Ein Entwurf enthält höchstens {{count}} Datei.",
+    "tooManyFiles_other": "Ein Entwurf enthält höchstens {{count}} Dateien.",
+    "tooLarge": "Ein Entwurf ist höchstens 4 MB groß.",
+    "notText": "{{path}} ist kein Text, daher kann ein Entwurf die Datei nicht aufnehmen."
+  },
+  "preview": {
+    "failed": "Etwas ist schiefgegangen.",
+    "samples": "Beispielseiten",
+    "sampleTitle": "Beispiel",
+    "newSample": "Neues Beispiel",
+    "noSamples": "Noch keine Beispielseiten. Bitte den Assistenten um eine oder kopiere eine deiner Seiten aus dem Gespräch in die Vorschau.",
+    "notStarted": "Die Werkstatt konnte nicht starten.",
+    "status": "Status der Vorschau",
+    "previewing": "Vorschau von v{{version}}",
+    "unload": "Entladen",
+    "onlyOwner": "Nur <1/> veröffentlicht es.",
+    "opening": "Entwurf wird geöffnet …",
+    "nothingBuilt": "Noch nichts gebaut. Bitte den Assistenten um ein Plugin.",
+    "nothing": "In der Vorschau ist nichts.",
+    "building": "Wird gebaut …",
+    "seeIt": "Unter Dieser Server ansehen",
+    "notBuilt": "v{{version}} wurde nicht gebaut.",
+    "stillShows": "Die Vorschau zeigt weiter v{{version}}.",
+    "stillShowsLast": "Die Vorschau zeigt weiter v{{version}}, die letzte Version, die gebaut wurde.",
+    "published": "{{name}} {{version}} veröffentlicht und auf all deinen Geräten installiert.",
+    "idTaken": "Ein anderes Konto besitzt die Plugin-ID {{id}}. Bitte den Assistenten, ihm eine andere ID zu geben, und veröffentliche dann erneut.",
+    "publish": "Veröffentlichen …",
+    "diagnostics": "Diagnose zu v{{version}}",
+    "warning": "Warnung:",
+    "appCode": "Diese Version hat App-Code. Er läuft in WikiStow mit deinem Vertrauen, wie ein installiertes App-Plugin: Er kann lesen, was dieses Fenster zeigt, und dein Konto verwenden. Skript und Stile laufen bereits.",
+    "runAppCode": "App-Code in dieser Werkstatt ausführen",
+    "appCodeRuns": "Der App-Code dieser Werkstatt läuft in der Vorschau, mit deinem Vertrauen.",
+    "stopAppCode": "Nicht mehr ausführen",
+    "theme": "Design",
+    "themeAcross": "Design in der ganzen App",
+    "notShown": "Nicht angezeigt",
+    "themeNote": "Vorschau: Nichts ist ausgewählt, bis es installiert und in den Einstellungen gewählt ist.",
+    "samplePage": "Beispielseite {{title}}",
+    "copyOf": "Eine Kopie von „{{title}}“",
+    "sample": "Beispielseite",
+    "showIt": "Anzeigen als",
+    "editor": "Editor",
+    "reader": "Leseansicht",
+    "page": "Seite: {{title}}",
+    "rail": "Die Leiste",
+    "ownRail": "Die eigene Leiste der App",
+    "sidebar": "Seitenleiste",
+    "ownTree": "Der eigene Seitenbaum der App",
+    "spaceHome": "Startseite des Bereichs",
+    "settings": "Einstellungen",
+    "titlebar": "Titelleiste",
+    "otherPlaces": "Seine anderen Orte",
+    "railGroup": "Leiste",
+    "versions": "Versionen",
+    "version": "Version {{version}}",
+    "notKept": "Build nicht gespeichert",
+    "didNotBuild": "Nicht gebaut",
+    "inPreview": "In der Vorschau",
+    "preview": "Vorschau",
+    "exported": "v{{version}} nach {{folder}} exportiert.",
+    "export": "Exportieren …",
+    "hash": "SHA-256 {{hash}}",
+    "badName": "„{{name}}“ kann nicht hinzugefügt werden: Der Name einer Schrift oder eines Bildes enthält nur Buchstaben, Ziffern, _, . und - und endet auf {{kinds}}. Benenne die Datei um und füge sie erneut hinzu.",
+    "files": "Entwurfsdateien",
+    "addFile": "Datei hinzufügen …",
+    "fontOrImage": "Schrift oder Bild",
+    "addNote": "Füge Schriften und Bilder ({{kinds}}, je 1 MB) zu public/ hinzu. Der Assistent kann sie auflisten und löschen, aber nicht schreiben.",
+    "fileList": "Dateien",
+    "binaryFile": "Eine Schrift oder ein Bild, {{size}}, unter {{path}} im gebauten Plugin."
+  },
+  "rendered": {
+    "unreadable": "Dieses Plugin kann diese Seite nicht lesen."
+  }
+}

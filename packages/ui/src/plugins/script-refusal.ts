@@ -1,3 +1,5 @@
+import { i18n } from '../i18n';
+
 // Apart from the worker host, which reaches the app's pages, so a unit test can read it.
 
 /**
@@ -10,27 +12,26 @@ export function refusal(
   data: unknown,
   issues: readonly { code: string; path: readonly PropertyKey[]; message: string }[],
 ): string {
+  const t = i18n.getFixedT(null, 'plugins', 'refusal');
   const [issue] = issues;
-  if (!issue) return 'Its script sent a message the app doesn’t accept.';
-  const newer = 'it may need a newer WikiStow.';
+  if (!issue) return t('message');
   const [top, part, field] = issue.path;
   if (issue.code === 'invalid_union' && issue.path.length === 1 && top === 'type') {
     const type = (data as { type?: unknown }).type;
-    const named = typeof type === 'string' ? `, “${type.slice(0, 40)}”,` : '';
-    return `Its script sent a kind of message${named} this app doesn’t know: ${newer}`;
+    return typeof type === 'string' ? t('kindNamed', { type: type.slice(0, 40) }) : t('kind');
   }
   const unknown = (at: number) =>
     (issue.code === 'invalid_union' && issue.path[at] === 'type' && issue.path.length === at + 1) ||
     (issue.code === 'unrecognized_keys' && issue.path.length >= at);
   if (top === 'block' && part === 'fields' && typeof field === 'string' && unknown(3)) {
     const block = (data as { block?: { type?: unknown } }).block?.type;
-    const named = typeof block === 'string' ? `block “${block}”` : 'a block';
-    return `Its script’s ${named} has a field, “${field}”, this app can’t draw: ${newer}`;
+    return typeof block === 'string'
+      ? t('blockFieldNamed', { block, field })
+      : t('blockField', { field });
   }
   if (top === 'inline' && part === 'field' && unknown(2)) {
     const span = (data as { inline?: { type?: unknown } }).inline?.type;
-    const named = typeof span === 'string' ? `inline code “${span}”` : 'inline code';
-    return `Its script’s ${named} has a field this app can’t draw: ${newer}`;
+    return typeof span === 'string' ? t('inlineFieldNamed', { span }) : t('inlineField');
   }
-  return `Its script sent a message the app doesn’t accept (${[...issue.path, issue.message].join(': ')}).`;
+  return t('messageWhy', { why: [...issue.path, issue.message].join(': ') });
 }
