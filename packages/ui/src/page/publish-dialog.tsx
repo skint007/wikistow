@@ -8,6 +8,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { failedToLoad, LoadFailed } from '@/components/load-failed';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,7 @@ import { isStale } from '../sharing/messages';
 import { nameOf, type Tree } from '../sharing/names';
 import { describePerson, peopleQuery } from '../sharing/people';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { READ_BUDGET_MS } from './markdown-worker';
 import { pageReader } from './page-reader';
@@ -64,6 +66,7 @@ export function PublishDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { locked, hold } = useHoldOpen();
+  const { t } = useT('page');
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [confirming, setConfirming] = useState(false);
   // Where the copy went, once it has.
@@ -81,14 +84,9 @@ export function PublishDialog({
           <div className="grid gap-4">
             <DialogHeader>
               <DialogTitle>
-                Publish “<Name>{title}</Name>” to another space
+                <Trans t={t} i18nKey="publish.title" components={{ name: <Name>{title}</Name> }} />
               </DialogTitle>
-              <DialogDescription>
-                {version.audience === 'draft'
-                  ? 'Copies the draft as it is now, as a published version there.'
-                  : 'Copies this published version.'}{' '}
-                Later changes here reach it only when you publish to it again.
-              </DialogDescription>
+              <DialogDescription>{t(`publish.description.${version.audience}`)}</DialogDescription>
             </DialogHeader>
             {done ? (
               <Published to={done} onClose={() => onOpenChange(false)} />
@@ -117,9 +115,6 @@ export function PublishDialog({
   );
 }
 
-const SPACE_GONE = 'The space you picked is no longer available. Choose again.';
-const FOLDER_GONE = 'The folder you picked is no longer available. Choose again.';
-
 // Any space but this one, then anywhere there the person can publish.
 function ChooseDestination({
   sourceSpaceId,
@@ -132,6 +127,7 @@ function ChooseDestination({
 }) {
   const ctx = useClient();
   const id = useId();
+  const { t } = useT('page');
   const spacesLoad = useQuery(spacesQuery(ctx));
   const sharedLoad = useQuery(sharedWithMeQuery(ctx));
   const spaces = spacesLoad.data;
@@ -195,23 +191,20 @@ function ChooseDestination({
   const [picked, setPicked] = useState<FolderId | null | undefined>(chosen?.place.parentId);
   if (!choices) {
     return failedToLoad(spacesLoad) || failedToLoad(sharedLoad) ? (
-      <LoadFailed what="the spaces you can publish to" queries={[spacesLoad, sharedLoad]} />
+      <LoadFailed what={t('publish.loadFailed.spaces')} queries={[spacesLoad, sharedLoad]} />
     ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <p className="text-sm text-muted-foreground">{t('publish.loading')}</p>
     );
   }
   if (choices.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        There’s no other space you can publish to. Someone who owns a space can let you publish in
-        it, or in a folder they share with you.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t('publish.noSpace')}</p>;
   }
   const index = picked === undefined ? 0 : (places?.findIndex((p) => p.parentId === picked) ?? -1);
   const place = places?.[index];
   const label = (p: PublishPlace, spaceName: string) =>
-    p.parentId === null ? `Top of ${plainText(spaceName)}` : p.path.map(plainText).join(' › ');
+    p.parentId === null
+      ? t('publish.top', { space: plainText(spaceName) })
+      : p.path.map(plainText).join(' › ');
   return (
     <form
       className="grid gap-4"
@@ -221,15 +214,17 @@ function ChooseDestination({
       }}
     >
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-space`}>Space</Label>
+        <Label htmlFor={`${id}-space`}>{t('publish.space.label')}</Label>
         <Picker
           id={`${id}-space`}
-          label="Space"
-          placeholder="Choose a space"
+          label={t('publish.space.label')}
+          placeholder={t('publish.space.placeholder')}
           value={space?.spaceId ?? null}
           options={choices.map((c) => ({
             value: c.spaceId,
-            label: `${plainText(c.name)}${c.folderOnly ? ' (a folder shared with you)' : ''}`,
+            label: c.folderOnly
+              ? t('publish.space.sharedFolder', { name: plainText(c.name) })
+              : plainText(c.name),
           }))}
           autoFocus
           onChange={(value) => {
@@ -239,27 +234,25 @@ function ChooseDestination({
             setPicked(undefined);
           }}
         />
-        <ErrorLine error={space ? null : SPACE_GONE} />
+        <ErrorLine error={space ? null : t('publish.space.gone')} />
       </div>
       {space && (
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-to`}>Folder</Label>
+          <Label htmlFor={`${id}-to`}>{t('publish.folder.label')}</Label>
           {!places ? (
             failedToLoad(treeLoad) ? (
-              <LoadFailed what="the folders in this space" queries={[treeLoad]} />
+              <LoadFailed what={t('publish.loadFailed.folders')} queries={[treeLoad]} />
             ) : (
-              <p className="text-sm text-muted-foreground">Loading…</p>
+              <p className="text-sm text-muted-foreground">{t('publish.loading')}</p>
             )
           ) : places.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              You can’t publish anywhere in this space. Choose another.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('publish.folder.nowhere')}</p>
           ) : (
             <>
               <Picker
                 id={`${id}-to`}
-                label="Folder"
-                placeholder="Choose a folder"
+                label={t('publish.folder.label')}
+                placeholder={t('publish.folder.placeholder')}
                 value={place ? String(index) : null}
                 options={places.map((p, i) => ({ value: String(i), label: label(p, space.name) }))}
                 onChange={(value) => {
@@ -267,14 +260,14 @@ function ChooseDestination({
                   if (next) setPicked(next.parentId);
                 }}
               />
-              <ErrorLine error={place ? null : FOLDER_GONE} />
+              <ErrorLine error={place ? null : t('publish.folder.gone')} />
             </>
           )}
         </div>
       )}
       <DialogFooter>
         <Button type="submit" disabled={!place}>
-          Next
+          {t('publish.next')}
         </Button>
       </DialogFooter>
     </form>
@@ -297,6 +290,7 @@ function ConfirmPublication({
 }) {
   const ctx = useClient();
   const queryClient = useQueryClient();
+  const { t } = useT('page');
   const { busy, error, run } = useAction(publicationMessage);
   const [notice, setNotice] = useState<string | null>(null);
   const preview = useQuery({
@@ -356,7 +350,7 @@ function ConfirmPublication({
         if (!isStale(caught)) throw caught;
         // Worked out again and shown again, never sent unseen.
         await preview.refetch();
-        setNotice('Something changed there meanwhile. Check it again, then publish.');
+        setNotice(t('publish.changedMeanwhile'));
         return;
       }
       // Not waited for: it opens every space the page is published in.
@@ -370,19 +364,23 @@ function ConfirmPublication({
     <div className="grid gap-4">
       {/* Where focus goes after Next, so a screen reader starts with what is being confirmed. */}
       <h3 ref={heading} tabIndex={-1} className="text-sm outline-none">
-        {shown?.destination.state === 'existing'
-          ? 'To the page it was published to before, in '
-          : 'To '}
-        <strong>
-          <Name>{chosen.spaceName}</Name>
-          {path.map((folder, i) => (
-            <Fragment key={i}>
-              {' › '}
-              <Name>{folder}</Name>
-            </Fragment>
-          ))}
-        </strong>
-        .
+        <Trans
+          t={t}
+          i18nKey={shown?.destination.state === 'existing' ? 'publish.toBefore' : 'publish.to'}
+          components={{
+            place: (
+              <strong>
+                <Name>{chosen.spaceName}</Name>
+                {path.map((folder, i) => (
+                  <Fragment key={i}>
+                    {' › '}
+                    <Name>{folder}</Name>
+                  </Fragment>
+                ))}
+              </strong>
+            ),
+          }}
+        />
       </h3>
       {notice && !preview.isError && (
         <p role="status" className="text-sm font-bold">
@@ -403,21 +401,19 @@ function ConfirmPublication({
         preview.error && (
           <ErrorLine
             error={
-              isStale(preview.error)
-                ? 'Something changed there since you chose it. Go back and check again.'
-                : publicationMessage(preview.error)
+              isStale(preview.error) ? t('publish.changedSince') : publicationMessage(preview.error)
             }
           />
         )
       )}
       {!shown && !preview.error && (
-        <p className="text-sm text-muted-foreground">Working out who can read it there…</p>
+        <p className="text-sm text-muted-foreground">{t('publish.workingOut')}</p>
       )}
       {shown && (
         <>
-          <section aria-label="Who can read it there" className="grid gap-2">
+          <section aria-label={t('publish.audience.label')} className="grid gap-2">
             <h3 className="text-sm font-bold text-subtle-foreground">
-              At least these people can read it there
+              {t('publish.audience.heading')}
             </h3>
             <ul className="grid gap-1 text-sm">
               {shown.audience.people.map((p) => (
@@ -430,16 +426,16 @@ function ConfirmPublication({
             </ul>
             <p className="text-xs text-muted-foreground">
               {shown.audience.complete
-                ? 'The server could keep someone from this list, so there may be more.'
-                : `And anyone else it’s shared with there: only an owner of ${plainText(chosen.spaceName)} can see who.`}{' '}
-              They see only what you publish there, never this page’s drafts or other versions, and
-              they don’t get access to this page.
+                ? t('publish.audience.complete')
+                : t('publish.audience.incomplete', { space: plainText(chosen.spaceName) })}
             </p>
           </section>
-          <section aria-label="Attachments" className="grid gap-2">
-            <h3 className="text-sm font-bold text-subtle-foreground">Attachments that go</h3>
+          <section aria-label={t('publish.attachments.label')} className="grid gap-2">
+            <h3 className="text-sm font-bold text-subtle-foreground">
+              {t('publish.attachments.heading')}
+            </h3>
             {shown.attachments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">This version has none.</p>
+              <p className="text-sm text-muted-foreground">{t('publish.attachments.none')}</p>
             ) : (
               <ul className="grid gap-1 text-sm">
                 {shown.attachments.map((a) => (
@@ -461,52 +457,48 @@ function ConfirmPublication({
                 ))}
               </ul>
             )}
-            <p className="text-xs text-muted-foreground">
-              Each is copied and encrypted afresh for that space.
-            </p>
+            <p className="text-xs text-muted-foreground">{t('publish.attachments.note')}</p>
           </section>
           {(shown.links === null || shown.links.length > 0) && (
-            <section aria-label="Links readers there may not open" className="grid gap-2">
+            <section aria-label={t('publish.links.label')} className="grid gap-2">
               <h3 className="text-sm font-bold text-subtle-foreground">
-                Links readers there may not be able to open
+                {t('publish.links.heading')}
               </h3>
               {shown.links === null ? (
-                <p className="text-sm">
-                  This page’s links couldn’t be read, so some may not open there.
-                </p>
+                <p className="text-sm">{t('publish.links.unread')}</p>
               ) : (
                 <ul className="grid list-disc gap-1 pl-5 text-sm">
                   {shown.links.map((link) => (
                     <li key={`${link.kind} ${link.page}`}>
                       <Name>{link.text}</Name>
                       {link.count > 1 && (
-                        <span className="text-muted-foreground"> · {link.count} links</span>
+                        <span className="text-muted-foreground">
+                          {' · '}
+                          {t('publish.links.count', { count: link.count })}
+                        </span>
                       )}
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-muted-foreground">
-                The pages they point at aren’t published with it.
-              </p>
+              <p className="text-xs text-muted-foreground">{t('publish.links.note')}</p>
             </section>
           )}
           <p role="note" className="rounded-control bg-muted p-3 text-sm">
-            <strong>Copies can’t be recalled.</strong> Once it’s published there, anyone who can
-            read it there can keep what they read or download.
+            <Trans t={t} i18nKey="publish.noRecall" components={{ strong: <strong /> }} />
           </p>
         </>
       )}
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onBack}>
-          Back
+          {t('publish.back')}
         </Button>
         <Button
           disabled={busy || !shown || preview.isError}
           onClick={() => shown && void publish(shown)}
         >
-          {busy ? 'Publishing…' : 'Publish there'}
+          {busy ? t('publish.publishing') : t('publish.publishThere')}
         </Button>
       </DialogFooter>
     </div>
@@ -527,17 +519,18 @@ function EndElsewhere({
   onEnded: () => void;
 }) {
   const ctx = useClient();
+  const { t } = useT('page');
   const { busy, error, run } = useAction(publicationMessage);
   return (
-    <section aria-label="Already published there" className="grid gap-2">
+    <section aria-label={t('publish.elsewhere.label')} className="grid gap-2">
       <p className="text-sm font-bold">
-        This page is already published in <Name>{spaceName}</Name>, somewhere you can’t publish.
+        <Trans
+          t={t}
+          i18nKey="publish.elsewhere.heading"
+          components={{ space: <Name>{spaceName}</Name> }}
+        />
       </p>
-      <p className="text-sm text-muted-foreground">
-        You can end that copy’s link to this page, then publish it there. The copy stays where it
-        is, as a page of its own, and its readers keep it. It just isn’t updated from this page any
-        more.
-      </p>
+      <p className="text-sm text-muted-foreground">{t('publish.elsewhere.note')}</p>
       <ErrorLine error={error} />
       <div>
         <Button
@@ -554,7 +547,7 @@ function EndElsewhere({
             })
           }
         >
-          {busy ? 'Ending…' : 'End the existing copy there'}
+          {busy ? t('publish.elsewhere.ending') : t('publish.elsewhere.end')}
         </Button>
       </div>
     </section>
@@ -579,19 +572,20 @@ function Published({
   onClose: () => void;
 }) {
   const heading = useRef<HTMLParagraphElement>(null);
+  const { t } = useT('page');
   useEffect(() => heading.current?.focus(), []);
   return (
     <div className="grid gap-4">
       <p ref={heading} tabIndex={-1} role="status" className="text-sm font-bold outline-none">
-        Published. Readers there see it now.
+        {t('publish.done.message')}
       </p>
       <DialogFooter>
         <Button variant="ghost" onClick={onClose}>
-          Close
+          {t('publish.done.close')}
         </Button>
         <Button asChild>
           <Link to="/s/$spaceId/p/$pageId" params={to} onClick={onClose}>
-            Open it there
+            {t('publish.done.open')}
           </Link>
         </Button>
       </DialogFooter>

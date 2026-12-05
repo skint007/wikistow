@@ -9,6 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { failedToLoad, LoadFailed } from '@/components/load-failed';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ import { nameOf } from '../sharing/names';
 import { movesAsOwner, useOwnerStanding } from '../sharing/owner-standing';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { UnreadableCommentFix } from '../comments/unreadable';
+import { formatLocale, useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { askBeforeMoves } from './ask-before-moves';
 import { ConfirmCopy, openPlace, type Chosen } from './confirm-copy';
@@ -249,17 +251,6 @@ export function useStartMove(open: (spaceId: SpaceId, moving: Moving) => void) {
   };
 }
 
-const DESCRIPTION = {
-  move: {
-    folder: 'Everything in the folder moves with it.',
-    page: 'Its draft and published versions move with it.',
-  },
-  copy: {
-    folder: 'Everything in the folder is copied: each page’s current draft and published version.',
-    page: 'Its current draft and published version are copied, not its earlier versions.',
-  },
-};
-
 // Where it goes, in one step: pressing Move or Copy does it (#376).
 function MoveSteps({
   spaceId,
@@ -273,14 +264,19 @@ function MoveSteps({
   const [action, setAction] = useState(moving.action ?? 'move');
   // While it runs, the place stays as chosen.
   const [busy, setBusy] = useState(false);
-  const label = action === 'copy' ? 'Copy' : 'Move';
+  const { t } = useT('page');
+  const label = t(`move.button.${action}`);
   return (
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          {label} “<Name>{moving.name}</Name>”
+          <Trans
+            t={t}
+            i18nKey={`move.title.${action}`}
+            components={{ name: <Name>{moving.name}</Name> }}
+          />
         </DialogTitle>
-        <DialogDescription>{DESCRIPTION[action][moving.kind]}</DialogDescription>
+        <DialogDescription>{t(`move.description.${action}.${moving.kind}`)}</DialogDescription>
       </DialogHeader>
       <ChooseDestination
         spaceId={spaceId}
@@ -327,11 +323,6 @@ function MoveSteps({
   );
 }
 
-const SPACE_DESCRIPTION = {
-  move: 'Everything in it moves, with each page’s draft and published versions. The space stays, empty.',
-  copy: 'Everything in it is copied: each page’s current draft and published version.',
-};
-
 /**
  * Everything in a space, into another (#339): choosing where, then a step
  * of its own to confirm, as it can't be undone (#376). After a move, the space is empty, and its owner is asked
@@ -353,6 +344,7 @@ function SpaceSteps({
   // Where everything went, once a move finished.
   const [moved, setMoved] = useState<Chosen | null>(null);
   const copy = moving.action === 'copy';
+  const { t } = useT('page');
   const goThere = async (to: Chosen) => {
     onDone();
     await openPlace(navigate, to);
@@ -361,9 +353,13 @@ function SpaceSteps({
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          {copy ? 'Copy' : 'Move'} everything in “<Name>{moving.name}</Name>”
+          <Trans
+            t={t}
+            i18nKey={`move.space.title.${moving.action}`}
+            components={{ name: <Name>{moving.name}</Name> }}
+          />
         </DialogTitle>
-        <DialogDescription>{SPACE_DESCRIPTION[moving.action]}</DialogDescription>
+        <DialogDescription>{t(`move.space.description.${moving.action}`)}</DialogDescription>
       </DialogHeader>
       {moved ? (
         <AskDeleteSpace
@@ -416,43 +412,47 @@ function AskDeleteSpace({
   onDelete: (() => void) | undefined;
 }) {
   const heading = useRef<HTMLParagraphElement>(null);
+  const { t } = useT('page');
   useEffect(() => heading.current?.focus(), []);
   return (
     <div className="grid gap-4">
       <p ref={heading} tabIndex={-1} role="status" className="text-sm outline-none">
-        Everything moved to{' '}
-        <strong>
-          <Name>{to.spaceName}</Name>
-          {to.place.path.map((folder, i) => (
-            <Fragment key={i}>
-              {' › '}
-              <Name>{folder}</Name>
-            </Fragment>
-          ))}
-        </strong>
-        . “<Name>{name}</Name>” is empty now.
-        {onDelete && ' Do you want to delete it?'}
+        <Trans
+          t={t}
+          i18nKey={onDelete ? 'move.space.emptyAsk' : 'move.space.empty'}
+          components={{
+            place: (
+              <strong>
+                <Name>{to.spaceName}</Name>
+                {to.place.path.map((folder, i) => (
+                  <Fragment key={i}>
+                    {' › '}
+                    <Name>{folder}</Name>
+                  </Fragment>
+                ))}
+              </strong>
+            ),
+            name: <Name>{name}</Name>,
+          }}
+        />
       </p>
       <DialogFooter>
         {onDelete ? (
           <>
             <Button variant="ghost" onClick={onKeep}>
-              Keep the space
+              {t('move.space.keep')}
             </Button>
             <Button variant="destructive" onClick={onDelete}>
-              Delete space…
+              {t('move.space.delete')}
             </Button>
           </>
         ) : (
-          <Button onClick={onKeep}>Go there</Button>
+          <Button onClick={onKeep}>{t('move.space.goThere')}</Button>
         )}
       </DialogFooter>
     </div>
   );
 }
-
-const SPACE_GONE = 'The space you picked is no longer available. Choose again.';
-const FOLDER_GONE = 'The folder you picked is no longer available. Choose again.';
 
 /**
  * A space, its own first, then where in it: for a move within its own
@@ -491,6 +491,7 @@ function ChooseDestination({
 }) {
   const ctx = useClient();
   const id = useId();
+  const { t } = useT('page');
   const sourceLoad = useQuery(treeQuery(ctx, spaceId));
   const source = sourceLoad.data;
   // Whether this person may move as an owner, once known: until then a
@@ -572,9 +573,9 @@ function ChooseDestination({
   if (!offered) {
     // Without this space's tree, there is nothing to offer even within it.
     return failedToLoad(sourceLoad) ? (
-      <LoadFailed what="your spaces" queries={[sourceLoad, spacesLoad]} />
+      <LoadFailed what={t('move.loadFailed.spaces')} queries={[sourceLoad, spacesLoad]} />
     ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <p className="text-sm text-muted-foreground">{t('move.loading')}</p>
     );
   }
   const index = picked === undefined ? 0 : (places?.findIndex((d) => d.parentId === picked) ?? -1);
@@ -585,7 +586,9 @@ function ChooseDestination({
   const picking =
     space && place && !empty ? { spaceId: space.spaceId, spaceName: space.name, place } : null;
   const label = (d: Destination, spaceName: string) =>
-    d.parentId === null ? `Top of ${plainText(spaceName)}` : d.path.map(plainText).join(' › ');
+    d.parentId === null
+      ? t('move.top', { space: plainText(spaceName) })
+      : d.path.map(plainText).join(' › ');
   return (
     <form
       className="grid gap-4"
@@ -595,21 +598,20 @@ function ChooseDestination({
       }}
     >
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-space`}>Space</Label>
+        <Label htmlFor={`${id}-space`}>{t('move.space.label')}</Label>
         <Picker
           id={`${id}-space`}
-          label="Space"
-          placeholder="Choose a space"
+          label={t('move.space.label')}
+          placeholder={t('move.space.placeholder')}
           value={space?.spaceId ?? null}
           options={offered.map((c) => ({
             value: c.spaceId,
-            label: `${plainText(c.name)}${
+            label:
               c.spaceId === spaceId
-                ? ' (this space)'
+                ? t('move.space.thisSpace', { name: plainText(c.name) })
                 : c.folderOnly
-                  ? ' (a folder shared with you)'
-                  : ''
-            }`,
+                  ? t('move.space.sharedFolder', { name: plainText(c.name) })
+                  : plainText(c.name),
           }))}
           autoFocus
           disabled={disabled}
@@ -620,19 +622,16 @@ function ChooseDestination({
             setPicked(undefined);
           }}
         />
-        <ErrorLine error={space || toSpace === null ? null : SPACE_GONE} />
+        <ErrorLine error={space || toSpace === null ? null : t('move.space.gone')} />
         {moving === null && offered.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            You have no other space where you can make pages.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('move.space.noOther')}</p>
         )}
-        {empty && <p className="text-sm text-muted-foreground">There’s nothing in this space.</p>}
+        {empty && <p className="text-sm text-muted-foreground">{t('move.space.nothingIn')}</p>}
         {/* This space is offered without them, for a move or copy within it. */}
-        <LoadFailed what="your other spaces" queries={[spacesLoad]} />
+        <LoadFailed what={t('move.loadFailed.otherSpaces')} queries={[spacesLoad]} />
         {action === 'move' && source && !movesAcross && !local && choices && choices.length > 1 && (
           <p className="text-sm text-muted-foreground">
-            Only an owner of this space can move things into another space. You can copy it there
-            instead.{' '}
+            {t('move.ownerOnly')}{' '}
             <Button
               type="button"
               variant="link"
@@ -644,34 +643,34 @@ function ChooseDestination({
                 document.getElementById(`${id}-space`)?.focus();
               }}
             >
-              Copy instead
+              {t('move.copyInstead')}
             </Button>
           </p>
         )}
       </div>
       {space && (
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-to`}>Folder</Label>
+          <Label htmlFor={`${id}-to`}>{t('move.folder.label')}</Label>
           {!places ? (
             failedToLoad(treeLoad) ? (
-              <LoadFailed what="the folders in this space" queries={[treeLoad]} />
+              <LoadFailed what={t('move.loadFailed.folders')} queries={[treeLoad]} />
             ) : (
-              <p className="text-sm text-muted-foreground">Loading…</p>
+              <p className="text-sm text-muted-foreground">{t('move.loading')}</p>
             )
           ) : places.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {within && availability.offline
-                ? 'Offline, there’s nowhere here you can move it without changing who can read it.'
+                ? t('move.folder.nowhereOffline')
                 : within
-                  ? 'There’s nowhere here you can move it. Inside a shared folder, you can move things only within that folder; an owner of the space can move them anywhere.'
-                  : 'There’s nowhere here you can make pages. Choose another space.'}
+                  ? t('move.folder.nowhereShared')
+                  : t('move.folder.nowhereToMake')}
             </p>
           ) : (
             <>
               <Picker
                 id={`${id}-to`}
-                label="Folder"
-                placeholder="Choose where it goes"
+                label={t('move.folder.label')}
+                placeholder={t('move.folder.placeholder')}
                 value={place ? String(index) : null}
                 options={places.map((d, i) => ({ value: String(i), label: label(d, space.name) }))}
                 disabled={disabled}
@@ -680,11 +679,9 @@ function ChooseDestination({
                   if (next) setPicked(next.parentId);
                 }}
               />
-              <ErrorLine error={place ? null : FOLDER_GONE} />
+              <ErrorLine error={place ? null : t('move.folder.gone')} />
               {within && availability.offline && (
-                <p className="text-sm text-muted-foreground">
-                  Offline, it moves only where the same people can read it.
-                </p>
+                <p className="text-sm text-muted-foreground">{t('move.folder.offline')}</p>
               )}
             </>
           )}
@@ -695,16 +692,13 @@ function ChooseDestination({
       ) : (
         <DialogFooter>
           <Button type="submit" disabled={!picking}>
-            Next
+            {t('move.next')}
           </Button>
         </DialogFooter>
       )}
     </form>
   );
 }
-
-const CHANGED =
-  'Something changed meanwhile, so nothing moved. Check where it goes, then press Move again.';
 
 /**
  * A move within its own space, from the dialog: Move moves it. One that
@@ -730,6 +724,7 @@ function MoveHere({
   const queryClient = useQueryClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
   const availability = useAvailability();
+  const { t } = useT('page');
   const { busy, error, failure, run } = useAction((caught) =>
     caught instanceof MoveRefused ? caught.message : moveMessage(caught, moving.kind),
   );
@@ -827,25 +822,27 @@ function MoveHere({
     <>
       {route === 'device' && (
         <p className="text-sm text-muted-foreground">
-          {availability.offline ? SAVED_HERE : 'It’s sent after your change made offline.'}
+          {availability.offline ? SAVED_HERE : t('move.sentAfter')}
         </p>
       )}
       {shown && tree && <MoveNotesLines notes={moveNotes(tree, shown, chosen.spaceName)} />}
       {crossing && preview.isPending && route === 'server' && (
-        <p className="text-sm text-muted-foreground">Checking where it goes…</p>
+        <p className="text-sm text-muted-foreground">{t('move.checking')}</p>
       )}
       <ErrorLine error={unreadable > 0 && unreadableMessage(unreadable)} />
       {changed && (
         <p role="status" className="text-sm font-bold">
-          {CHANGED}
+          {t('move.changed')}
         </p>
       )}
       {progress !== null && (
         <p role="status" className="text-sm font-bold">
-          Moving…{' '}
-          {progress.total !== null &&
-            `${progress.records.toLocaleString()} of ${progress.total.toLocaleString()} done. `}
-          Keep this open until it’s done.
+          {progress.total !== null
+            ? t('move.progress.counted', {
+                done: progress.records.toLocaleString(formatLocale()),
+                total: progress.total.toLocaleString(formatLocale()),
+              })
+            : t('move.progress.started')}
         </p>
       )}
       <ErrorLine
@@ -853,7 +850,7 @@ function MoveHere({
           error ??
           (preview.error
             ? isStale(preview.error)
-              ? 'Something changed since you chose where it goes. Look again.'
+              ? t('move.changedSince')
               : moveMessage(preview.error, moving.kind)
             : null)
         }
@@ -870,11 +867,11 @@ function MoveHere({
               void preview.refetch();
             }}
           >
-            Look again
+            {t('move.lookAgain')}
           </Button>
         )}
         <Button type="button" disabled={busy || !ready} onClick={() => void move()}>
-          Move
+          {t('move.button.move')}
         </Button>
       </DialogFooter>
     </>

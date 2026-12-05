@@ -8,6 +8,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
+import { useT } from '../i18n';
 
 /** GitHub's icons for its alerts, as lucide draws them. */
 export const ALERT_ICONS = {
@@ -40,10 +41,11 @@ export function alertClass(className: string | undefined): AlertType | null {
 /** An alert's icon and label, as the reader and the visual editor show them. */
 export function AlertTitle({ type }: { type: AlertType }) {
   const Icon = ALERT_ICONS[type];
+  const { t } = useT('page');
   return (
     <>
       <Icon aria-hidden="true" className="size-4 shrink-0" />
-      {ALERTS[type]}
+      {t(`alerts.${type}`)}
     </>
   );
 }

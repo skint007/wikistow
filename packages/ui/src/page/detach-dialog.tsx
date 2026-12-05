@@ -1,5 +1,6 @@
 import type { pageOperations } from '@wikistow/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +16,7 @@ import { detachPage } from '../commands/page-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { detachMessage } from './messages';
 
@@ -41,6 +43,7 @@ export function DetachDialog({
   const queryClient = useQueryClient();
   const { locked, hold } = useHoldOpen();
   const { busy, error, run } = useAction(detachMessage);
+  const { t } = useT('page');
   const detach = () =>
     run(async () => {
       try {
@@ -62,25 +65,18 @@ export function DetachDialog({
           <div className="grid gap-4">
             <DialogHeader>
               <DialogTitle>
-                Detach “<Name>{title}</Name>” from its source?
+                <Trans t={t} i18nKey="detach.title" components={{ name: <Name>{title}</Name> }} />
               </DialogTitle>
-              <DialogDescription>
-                It becomes a page of its own here, which you and the other editors can change.
-              </DialogDescription>
+              <DialogDescription>{t('detach.description')}</DialogDescription>
             </DialogHeader>
-            <p className="text-sm text-muted-foreground">
-              Its draft starts from its latest published version. Nobody can publish to it from the
-              page it came from any more; publishing that page here again makes a new page. Readers
-              keep seeing what is published now, still labelled with where it came from, until
-              someone publishes the draft.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('detach.note')}</p>
             <ErrorLine error={error} />
             <DialogFooter>
               <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
-                Cancel
+                {t('detach.cancel')}
               </Button>
               <Button disabled={busy} onClick={() => void detach()}>
-                Detach
+                {t('detach.button')}
               </Button>
             </DialogFooter>
           </div>

@@ -14,6 +14,7 @@ import { useMemo, type ReactNode } from 'react';
 import { usePageIndex } from '../data/page-index';
 import { treeQuery } from '../data/queries';
 import { linkHint } from '../desktop';
+import { useT } from '../i18n';
 import { PropertyValueView, type LinkScope } from './property-value';
 import { useNotKept } from '../data/connection';
 import { rowTable, useMovedRows, type RowLinks } from './moved-links';
@@ -56,6 +57,7 @@ export function QueryTable({
   failed: (error: string) => ReactNode;
 }) {
   const read = useMemo(() => readQuery(source), [source]);
+  const { t } = useT('page');
   const spaceId = SpaceId.parse(scope.spaceId);
   const { index, progress, error } = usePageIndex(scope.ctx, { enabled: read.ok });
   const notKept = useNotKept(scope.ctx, spaceId);
@@ -99,12 +101,12 @@ export function QueryTable({
     return (
       <p role="status" className="query-table-status text-xs text-muted-foreground">
         {error && !index
-          ? 'This table can’t be shown: the search index couldn’t be built.'
+          ? t('query.noIndex')
           : treeError && !tree
-            ? 'This table can’t be shown: the space’s folders couldn’t be loaded.'
+            ? t('query.noFolders')
             : progress && progress.total > 0
-              ? `Building the search index for this table… ${progress.pages} of ${progress.total} pages`
-              : 'Building the search index for this table…'}
+              ? t('query.buildingCount', { done: progress.pages, count: progress.total })
+              : t('query.building')}
       </p>
     );
   }
@@ -115,7 +117,7 @@ export function QueryTable({
         <table>
           <thead>
             <tr>
-              <th>Page</th>
+              <th>{t('query.page')}</th>
               {columns.map((column, i) => (
                 <th key={i}>{propertyLabel(column)}</th>
               ))}
@@ -131,7 +133,7 @@ export function QueryTable({
                     {...linkHint(page.title)}
                     className="font-semibold text-primary-ink hover:underline"
                   >
-                    {page.title || 'Untitled'}
+                    {page.title || t('untitled')}
                   </Link>
                 </td>
                 {values.map((value, i) => (
@@ -146,12 +148,10 @@ export function QueryTable({
       </div>
       <figcaption className="mt-1 text-xs text-muted-foreground">
         {total === 0
-          ? 'No pages match.'
+          ? t('query.none')
           : drawn.length < total
-            ? `The first ${drawn.length} of ${total} pages.`
-            : total === 1
-              ? '1 page.'
-              : `${total} pages.`}
+            ? t('query.first', { shown: drawn.length, count: total })
+            : t('query.total', { count: total })}
       </figcaption>
     </figure>
   );

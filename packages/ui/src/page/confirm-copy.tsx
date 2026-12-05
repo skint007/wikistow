@@ -2,11 +2,13 @@ import { copyOperations, type FolderId, type PageId, type SpaceId } from '@wikis
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { useAvailability } from '../shell/availability';
 import { fillOrder } from '../shell/tree-order';
+import { formatLocale, useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { spacesQuery, treeQuery } from '../data/queries';
 import { isStale } from '../sharing/messages';
@@ -78,6 +80,7 @@ export function ConfirmCopy({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const availability = useAvailability();
+  const { t } = useT('page');
   const { busy, error, setError, run } = useAction((caught) => copyMessage(caught, copy));
   useEffect(() => onBusy?.(busy), [busy, onBusy]);
   const [progress, setProgress] = useState<copyOperations.CopyProgress | null>(null);
@@ -122,11 +125,10 @@ export function ConfirmCopy({
   const { data: sourceTree } = useQuery(treeQuery(ctx, sourceSpaceId));
   const { data: destTree } = useQuery(treeQuery(ctx, chosen.spaceId));
   // What is copied, by the names this app opened them by.
-  const names = new Map(shown?.nodes.map((n) => [n.sourceId, n.name?.trim() || 'Untitled']));
-  const named = (sourceId: string) => names.get(sourceId) ?? 'Untitled';
+  const names = new Map(shown?.nodes.map((n) => [n.sourceId, n.name?.trim() || t('untitled')]));
+  const named = (sourceId: string) => names.get(sourceId) ?? t('untitled');
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const nothing = copy ? 'Nothing was copied.' : 'Nothing moved.';
 
   const go = (confirmed: copyOperations.CopyPreview) =>
     run(async () => {
@@ -260,25 +262,31 @@ export function ConfirmCopy({
       {onBack && (
         // Where focus goes after Next, so a screen reader starts with what is being confirmed.
         <h3 ref={heading} tabIndex={-1} className="text-sm outline-none">
-          To{' '}
-          <strong>
-            {chosen.place.parentId === null ? (
-              <>
-                the top of <Name>{chosen.spaceName}</Name>
-              </>
-            ) : (
-              <>
-                <Name>{chosen.spaceName}</Name>
-                {chosen.place.path.map((folder, i) => (
-                  <Fragment key={i}>
-                    {' › '}
-                    <Name>{folder}</Name>
-                  </Fragment>
-                ))}
-              </>
-            )}
-          </strong>
-          .
+          {chosen.place.parentId === null ? (
+            <Trans
+              t={t}
+              i18nKey="confirmCopy.toTop"
+              components={{ strong: <strong />, space: <Name>{chosen.spaceName}</Name> }}
+            />
+          ) : (
+            <Trans
+              t={t}
+              i18nKey="confirmCopy.to"
+              components={{
+                place: (
+                  <strong>
+                    <Name>{chosen.spaceName}</Name>
+                    {chosen.place.path.map((folder, i) => (
+                      <Fragment key={i}>
+                        {' › '}
+                        <Name>{folder}</Name>
+                      </Fragment>
+                    ))}
+                  </strong>
+                ),
+              }}
+            />
+          )}
         </h3>
       )}
       {preview.error && (
@@ -286,33 +294,34 @@ export function ConfirmCopy({
           error={
             isStale(preview.error)
               ? onBack
-                ? 'Something changed since you chose where it goes. Go back and check again.'
-                : 'Something changed since you chose where it goes. Look again.'
+                ? t('confirmCopy.changedGoBack')
+                : t('confirmCopy.changedLookAgain')
               : copyMessage(preview.error, copy, false)
           }
         />
       )}
       {!shown && !preview.error && (
-        <p className="text-sm text-muted-foreground">Checking where it goes…</p>
+        <p className="text-sm text-muted-foreground">{t('confirmCopy.checking')}</p>
       )}
       {shown && <MoveNotesLines notes={copyNotes(destTree, shown, chosen.spaceName, spaces)} />}
       {shown && !copy && node === null && (
         <p role="note" className="rounded-control bg-muted p-3 text-sm">
-          <strong>This can’t be undone.</strong> Once everything is there, it is deleted here. The
-          space itself stays, empty.
+          <Trans t={t} i18nKey="confirmCopy.cantUndo" components={{ strong: <strong /> }} />
         </p>
       )}
       {progress !== null && (
         <div className="grid gap-2">
           <p role="status" className="text-sm font-bold">
             {progress.stage === 'finishing'
-              ? 'Finishing… '
-              : `${copy ? 'Copying' : 'Moving'}… ${progress.sent.toLocaleString()} of ${progress.total.toLocaleString()} done. `}
-            Keep this open until it’s done.
+              ? t('confirmCopy.finishing')
+              : t(`confirmCopy.progress.${copy ? 'copy' : 'move'}`, {
+                  done: progress.sent.toLocaleString(formatLocale()),
+                  total: progress.total.toLocaleString(formatLocale()),
+                })}
           </p>
           <div
             role="progressbar"
-            aria-label={copy ? 'Copy progress' : 'Move progress'}
+            aria-label={t(`confirmCopy.progressLabel.${copy ? 'copy' : 'move'}`)}
             aria-valuemin={0}
             aria-valuemax={progress.total}
             aria-valuenow={progress.sent}
@@ -330,7 +339,7 @@ export function ConfirmCopy({
       )}
       {stopped && (
         <p role="status" className="text-sm font-bold">
-          Stopped. {nothing}
+          {t(`confirmCopy.stopped.${copy ? 'copy' : 'move'}`)}
         </p>
       )}
       <ErrorLine error={error} />
@@ -338,8 +347,8 @@ export function ConfirmCopy({
         <ul
           aria-label={
             blocked.reason === 'published-elsewhere'
-              ? 'Pages to detach first'
-              : 'Pages with nothing to copy'
+              ? t('confirmCopy.toDetach')
+              : t('confirmCopy.nothingToCopy')
           }
           className="grid list-disc gap-1 pl-5 text-sm"
         >
@@ -359,23 +368,23 @@ export function ConfirmCopy({
             disabled={progress?.stage !== 'sending' || stopAsked}
             onClick={stop}
           >
-            Stop
+            {t('confirmCopy.stop')}
           </Button>
         ) : onBack ? (
           <Button ref={backButton} type="button" variant="ghost" onClick={onBack}>
-            Back
+            {t('confirmCopy.back')}
           </Button>
         ) : (
           // It may be there already, so nothing is offered again: the way on is to look.
           unsure && (
             <Button ref={backButton} type="button" variant="ghost" onClick={onDone}>
-              Close
+              {t('confirmCopy.close')}
             </Button>
           )
         )}
         {offerLookAgain && (
           <Button ref={againButton} type="button" variant="secondary" onClick={lookAgain}>
-            Look again
+            {t('confirmCopy.lookAgain')}
           </Button>
         )}
         <Button
@@ -384,7 +393,7 @@ export function ConfirmCopy({
           disabled={busy || !confirmable}
           onClick={() => shown && void go(shown)}
         >
-          {busy ? (copy ? 'Copying…' : 'Moving…') : copy ? 'Copy' : 'Move'}
+          {t(`confirmCopy.button.${copy ? 'copy' : 'move'}${busy ? 'Busy' : ''}`)}
         </Button>
       </DialogFooter>
     </div>

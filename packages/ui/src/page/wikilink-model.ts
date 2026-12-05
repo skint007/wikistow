@@ -33,9 +33,6 @@ export type WikilinkView =
   | { kind: 'not-kept'; text: string }
   | { kind: 'text'; text: string };
 
-/** What a link to a page this device doesn't keep says, offline. */
-export const NOT_KEPT_HINT = 'This page isn’t kept on this device';
-
 export type WikilinkScope = {
   /** The pages the viewer can open in the space, or null until known. */
   pages: readonly LinkablePage[] | null;

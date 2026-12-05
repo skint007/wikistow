@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, type RefObject } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { errorMessage } from '../errors';
+import { i18n } from '../i18n';
 import { publicLinksQuery } from '../data/queries';
 import type { Waiting } from '../shell/availability';
 import type { DraftEditorHandle } from './draft-editor';
@@ -81,7 +82,7 @@ export function useEditorRename({
   };
   const rename = async (title: string): Promise<Renamed> => {
     const handle = editor.current;
-    if (!handle) throw new Error('The draft isn’t open yet. Try again in a moment.');
+    if (!handle) throw new Error(i18n.t('rename.error.notOpen', { ns: 'page' }));
     const now = offline ? heads : (await pageOperations.loadPage(ctx, page.pageId)).heads;
     // Offline, the links last listed: a page known to have one never publishes from here.
     const linked = offline
@@ -103,7 +104,7 @@ export function useEditorRename({
     handle.revise(() => ({ title }));
     // Whatever stops it from here, the title is in the draft already.
     const unpublished = (error: unknown) =>
-      new Error(`The new title is in the draft, and may not be published. ${errorMessage(error)}`);
+      new Error(i18n.t('rename.error.inDraft', { ns: 'page', reason: errorMessage(error) }));
     // In a session, what goes out is the document as it is now, taken before anything is awaited.
     let pressed: ReturnType<DraftEditorHandle['pressLive']> = null;
     try {
@@ -118,7 +119,7 @@ export function useEditorRename({
       return offline ? { outcome: 'waiting', why: left } : { outcome: 'in-draft', why: left };
     }
     const { publishedHead } = now;
-    if (publishedHead === null) throw new Error('This page isn’t published.');
+    if (publishedHead === null) throw new Error(i18n.t('rename.error.unpublished', { ns: 'page' }));
     // A draft holding the title asked for, and nothing else changed: not one typed into since.
     const publishable = (after: PagePayload) =>
       after.title === title && onlyTitleDiffers(before, after);
@@ -157,7 +158,8 @@ export function useEditorRename({
         const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', draftHead, {
           fresh: true,
         });
-        if (draft.opened.kind !== 'current') throw new Error('Update the app to publish this page');
+        if (draft.opened.kind !== 'current')
+          throw new Error(i18n.t('rename.error.newer', { ns: 'page' }));
         check?.(draft.opened.payload);
         if (!publishable(revisePayload(draft.opened, {}))) throw new NotOnlyTitle();
         return pageOperations.publishPage(ctx, page, {

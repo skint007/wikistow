@@ -1,4 +1,11 @@
-/** What a page shows and offers, from who is looking and the page's heads. Pure, so it is table-tested. */
+/**
+ * What a page shows and offers, from who is looking and the page's heads.
+ * Pure but for its pills' words, which are the `page` catalog's `pills.*`
+ * in the language shown.
+ */
+import { i18n } from '../i18n';
+
+const say = i18n.getFixedT(null, 'page', 'pills');
 
 export type PageHeads = {
   draftHead: string | null;
@@ -62,7 +69,8 @@ export function pageViewModel({
   const publishedPill = (current: boolean): Pill => ({
     kind: 'published',
     // Offline the count isn't known (0), and isn't shown.
-    label: heads.publishedCount > 0 ? `Published v${heads.publishedCount}` : 'Published',
+    label:
+      heads.publishedCount > 0 ? say('publishedV', { n: heads.publishedCount }) : say('published'),
     current,
   });
 
@@ -77,21 +85,15 @@ export function pageViewModel({
       revision: heads.draftHead,
       older: false,
       pills: [
-        { kind: 'draft', label: 'Draft', current: true },
+        { kind: 'draft', label: say('draft'), current: true },
         published
           ? publishedPill(false)
           : {
               kind: 'not-published',
               // Unpublished: readers don't see it, though it was published before.
               ...(heads.publishedCount > 0
-                ? {
-                    label: 'Unpublished',
-                    hint: 'Readers can’t see this page. Publish it to show it to them again.',
-                  }
-                : {
-                    label: 'Not published yet',
-                    hint: 'Readers can’t see this page until it’s published.',
-                  }),
+                ? { label: say('unpublished'), hint: say('unpublishedHint') }
+                : { label: say('notYet'), hint: say('notYetHint') }),
             },
       ],
       actions: { edit: false, publish: viewer.canPublish, done: published !== null, detach: false },
@@ -109,8 +111,8 @@ export function pageViewModel({
       pills: [
         {
           kind: 'not-published',
-          label: 'Unpublished',
-          hint: 'Readers can’t see this copy. Publishing to it again from its source, while it is still that page’s copy, or detaching it and publishing, brings it back.',
+          label: say('unpublished'),
+          hint: say('unpublishedCopyHint'),
         },
       ],
       actions: { edit: false, publish: false, done: false, detach: viewer.canPublish },
@@ -121,7 +123,7 @@ export function pageViewModel({
   const revision = requested.rev ?? published;
   const pills: Pill[] = [publishedPill(true)];
   if (editor && heads.draftChanges) {
-    pills.push({ kind: 'draft', label: 'Draft has changes', current: false });
+    pills.push({ kind: 'draft', label: say('draftChanges'), current: false });
   }
   return {
     found: true,

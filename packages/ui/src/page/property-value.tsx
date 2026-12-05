@@ -25,13 +25,15 @@ import {
   Tags,
   type LucideIcon,
 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { linkHint } from '../desktop';
+import { useT } from '../i18n';
 import { filterQuery, SearchLink } from '../shell/search-link';
 import type { PageBodyContext } from './body-context';
 import { propertyLabel } from './property-model';
-import { NOT_KEPT_HINT, wikilinkView } from './wikilink-model';
+import { wikilinkView } from './wikilink-model';
 
 // A property's value as the rows show it (ADR 0006): each type its own way,
 // and only ever text or a link, never HTML made from the value.
@@ -148,6 +150,7 @@ export function WikilinkChip({
   navigable?: boolean;
 }) {
   const view = wikilinkValueView(value, scope);
+  const { t } = useT('page');
   if (!view) return value;
   switch (view.kind) {
     case 'page':
@@ -171,10 +174,10 @@ export function WikilinkChip({
     case 'ambiguous': {
       const hint =
         view.kind === 'missing'
-          ? 'No page has this title'
+          ? t('links.noPage')
           : view.kind === 'not-kept'
-            ? NOT_KEPT_HINT
-            : 'More than one page has this title';
+            ? t('links.notKept')
+            : t('links.ambiguous');
       // Above it, as a link's hint is (`linkHint`), where the pointer doesn't cover
       // it. In a button that edits or opens the value too: it reads as a link, as
       // a missing wikilink's Create this page does.
@@ -216,14 +219,16 @@ export function tagQuery(item: PropertyValue): string | null {
 }
 
 /** What a tag's link opens, as its hint says: `Search tag:soup`. */
-export const tagHint = (query: string) => `Search ${query}`;
+export const tagHint = (t: TFunction<'page'>, query: string) =>
+  t('properties.searchTag', { query });
 
 /** A pill that opens its tag's search over the page (`SearchLink`), underlined on hover. */
 export function TagPill({ query, children }: { query: string; children: ReactNode }) {
+  const { t } = useT('page');
   return (
     <SearchLink
       query={query}
-      hint={tagHint(query)}
+      hint={tagHint(t, query)}
       className={cn(PILL, 'underline-offset-2 hover:underline')}
     >
       {children}
@@ -231,7 +236,10 @@ export function TagPill({ query, children }: { query: string; children: ReactNod
   );
 }
 
-const EMPTY = <span className="text-muted-foreground">Empty</span>;
+function Empty() {
+  const { t } = useT('page');
+  return <span className="text-muted-foreground">{t('properties.empty')}</span>;
+}
 
 /**
  * A property's value as the reader's rows show it: a list as pills, a
@@ -254,7 +262,7 @@ export function PropertyValueView({
   queryDates?: boolean;
 }) {
   if (Array.isArray(value)) {
-    if (value.length === 0) return EMPTY;
+    if (value.length === 0) return <Empty />;
     return (
       <span className="flex min-h-(--row) flex-wrap items-center gap-1">
         {value.map((item: PropertyValue, i) => {
@@ -270,7 +278,7 @@ export function PropertyValueView({
       </span>
     );
   }
-  if (value === null || value === '') return EMPTY;
+  if (value === null || value === '') return <Empty />;
   // A tag alone, unless it shows as its type: a date, say, or a checkbox.
   const query = tagSearch && (type === 'text' || type === 'number') ? tagQuery(value) : null;
   if (query !== null) {

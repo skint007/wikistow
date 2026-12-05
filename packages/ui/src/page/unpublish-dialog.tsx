@@ -1,6 +1,7 @@
 import type { pageOperations, RevisionId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,6 +17,7 @@ import { unpublishPage } from '../commands/page-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
 import { publishedCopiesQuery, type ListedCopy } from '../data/queries';
+import { useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { unpublishMessage } from './messages';
@@ -111,62 +113,62 @@ function Confirm({
   unpublish: () => Promise<void>;
 }) {
   const { busy, error, run } = useAction(unpublishMessage);
+  const { t } = useT('page');
   const id = useId();
   const places = usePlaces(copies ?? NONE, true);
   return (
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          Unpublish “<Name>{title}</Name>”?
+          <Trans t={t} i18nKey="unpublish.title" components={{ name: <Name>{title}</Name> }} />
         </DialogTitle>
-        <DialogDescription>
-          Readers lose access to the page and its published history.
-        </DialogDescription>
+        <DialogDescription>{t('unpublish.description')}</DialogDescription>
       </DialogHeader>
       <p role="note" className="rounded-control bg-muted p-3 text-sm">
-        <strong>Copies can’t be recalled.</strong> Anyone who already read the page, or downloaded
-        it or its attachments, keeps what they have. Copies published to other spaces stay there,
-        for their readers.
+        <Trans t={t} i18nKey="unpublish.noRecall" components={{ strong: <strong /> }} />
       </p>
       {checking || places === null ? (
-        <p className="text-sm text-muted-foreground">Checking where else it’s published…</p>
+        <p className="text-sm text-muted-foreground">{t('unpublish.checking')}</p>
       ) : (
         copies === null && (
-          <p className="text-sm text-muted-foreground">Couldn’t check where else it’s published.</p>
+          <p className="text-sm text-muted-foreground">{t('unpublish.checkFailed')}</p>
         )
       )}
       {copies && places && copies.length > 0 && (
         <section aria-labelledby={`${id}-copies`} className="grid gap-2">
           <h3 id={`${id}-copies`} className="text-sm font-bold text-subtle-foreground">
-            It’s published in{' '}
-            {copies.length === 1 ? 'another space' : `${copies.length} other spaces`}
+            {t('unpublish.publishedIn', { count: copies.length })}
           </h3>
           <ul className="grid list-disc gap-1 pl-5 text-sm">
             {copies.map((published) => (
               <li key={published.spaceId}>
-                <Place steps={places.get(published.spaceId) ?? []} />
-                {published.copy.state === 'blocked' && ', somewhere you can’t publish'}
+                {published.copy.state === 'blocked' ? (
+                  <Trans
+                    t={t}
+                    i18nKey="unpublish.blocked"
+                    components={{
+                      place: <Place steps={places.get(published.spaceId)?.steps ?? []} />,
+                    }}
+                  />
+                ) : (
+                  <Place steps={places.get(published.spaceId)?.steps ?? []} />
+                )}
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted-foreground">
-            Unpublishing here doesn’t change them. To stop one being updated from this page, end it
-            from “Published in …” near the top of the page.
-          </p>
+          <p className="text-xs text-muted-foreground">{t('unpublish.copiesNote')}</p>
         </section>
       )}
       <p className="text-sm text-muted-foreground">
-        {copy
-          ? 'You and the other editors keep every version. Readers can see it again once its source is published to it again (while it is still that page’s copy here), or once someone detaches it and publishes it. Readers then see only what is published from then on.'
-          : 'You and the other editors keep the draft and every version. If you publish it again, readers see only what you publish from then on.'}
+        {copy ? t('unpublish.keep.copy') : t('unpublish.keep.page')}
       </p>
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('unpublish.cancel')}
         </Button>
         <Button variant="destructive" disabled={busy} onClick={() => void run(unpublish)}>
-          Unpublish
+          {t('unpublish.button')}
         </Button>
       </DialogFooter>
     </div>

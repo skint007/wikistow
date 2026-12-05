@@ -16,6 +16,7 @@ import { useBlocker } from '@tanstack/react-router';
 import { createContext, useCallback, useEffect, useMemo, useRef } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { pageQuery, publicLinksQuery, revisionQuery } from '../data/queries';
+import { i18n } from '../i18n';
 import { vaultStore } from '../vault/store';
 import { readWikilinks } from './page-reader';
 import {
@@ -58,7 +59,7 @@ export type ReadingChangesHere = {
 };
 
 /** Why a change made before another tab, window or person changed the page is left out (#700, #820). */
-const CHANGED_ELSEWHERE = 'The page was changed elsewhere meanwhile.';
+const changedElsewhere = () => i18n.t('reading.leftOut.elsewhere', { ns: 'page' });
 
 /** Null for the queue's refusal (`stale-head`) of a save of what was read before another tab changed the page. */
 function refusedHere(error: unknown): null {
@@ -67,7 +68,7 @@ function refusedHere(error: unknown): null {
 }
 
 /** Why a change made while another change to the page waits on this device is left out. */
-const WAITS_ON_DEVICE = 'Another change to this page waits to be sent from this device.';
+const waitsOnDevice = () => i18n.t('reading.leftOut.waiting', { ns: 'page' });
 
 export const ReadingChanges = createContext<ReadingChangesHere | null>(null);
 
@@ -172,7 +173,7 @@ export function useReadingQueue(
       },
       saveDraft: async (basedOn, markdown) => {
         const draft = opened.get(basedOn);
-        if (!draft) throw new Error('That draft wasn’t opened here');
+        if (!draft) throw new Error(i18n.t('reading.error.notOpened', { ns: 'page' }));
         wrote = true;
         const written = await pageOperations.saveDraft(ctx, {
           page,
@@ -253,13 +254,14 @@ export function useReadingQueue(
       if (others.length > 0 || (publish && !change) || stalePublish || change?.failure) {
         return {
           outcome: 'unchanged',
-          dropped: changes.map((made) => leftOut(made, WAITS_ON_DEVICE)),
+          dropped: changes.map((made) => leftOut(made, waitsOnDevice())),
         };
       }
       // Over the publication the first of them was ticked on, not one their own publish made.
       const publishedOn = publish?.publishedOn ?? info?.heads.publishedHead;
       const head = change?.basedOn ?? info?.heads.draftHead;
-      if (!head || !publishedOn) throw new Error('This page has no publication to change.');
+      if (!head || !publishedOn)
+        throw new Error(i18n.t('reading.error.noPublication', { ns: 'page' }));
       // Each only where it was made: on this draft as it is now, or as this
       // queue's own saves left it, and on this publication (#700). One made
       // before another tab changed the draft may have been made on a task
@@ -284,10 +286,10 @@ export function useReadingQueue(
         (here ? kept : moved).push(made);
         if (!here && made.kind === 'property') cut = true;
       });
-      const left = moved.map((made) => leftOut(made, CHANGED_ELSEWHERE));
+      const left = moved.map((made) => leftOut(made, changedElsewhere()));
       // Refused by the queue, as another tab changed the page since it was read
       // here: left out, never kept to go online later over that change (#700).
-      const everyChangeLeftOut = changes.map((made) => leftOut(made, CHANGED_ELSEWHERE));
+      const everyChangeLeftOut = changes.map((made) => leftOut(made, changedElsewhere()));
       if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
       const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
       const based = revisePayload(draft.opened, {});
@@ -425,10 +427,7 @@ export function useReadingQueue(
     () =>
       vaultStore.guardLock(async (ask) => {
         await queue.flush();
-        return (
-          !queue.busy() ||
-          ask('Your latest changes to this page are not saved. Lock anyway and lose them?')
-        );
+        return !queue.busy() || ask(i18n.t('reading.lockAnyway', { ns: 'page' }));
       }),
     [queue],
   );

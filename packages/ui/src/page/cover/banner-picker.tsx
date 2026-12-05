@@ -9,6 +9,7 @@ import { useId } from 'react';
 import { Button, uploadButtonClass } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { ErrorLine } from '@/components/use-action';
+import { useT } from '../../i18n';
 
 // Written out in full so Tailwind finds each class.
 const PRESET_CLASS: Record<BannerPreset, string> = {
@@ -20,10 +21,11 @@ const PRESET_CLASS: Record<BannerPreset, string> = {
   stone: 'bg-(image:--banner-stone)',
 };
 
-const OPTIONS: { label: string; swatch: string; choice: BannerChoice | null }[] = [
-  { label: 'Theme', swatch: 'bg-cover-band', choice: null },
+// Each named by the `page` catalog's `cover.banner.options`.
+const OPTIONS: { name: 'theme' | BannerPreset; swatch: string; choice: BannerChoice | null }[] = [
+  { name: 'theme', swatch: 'bg-cover-band', choice: null },
   ...BANNER_PRESETS.map((name) => ({
-    label: name[0]?.toUpperCase() + name.slice(1),
+    name,
     swatch: PRESET_CLASS[name],
     choice: { kind: 'preset', name } as const,
   })),
@@ -101,15 +103,16 @@ export function BannerPicker({
   onChoose: (choice: BannerChoice | null) => void;
   onUpload: (file: File) => void;
 }) {
+  const { t } = useT('page');
   return (
     <div className="grid gap-3">
-      <h2 className="text-sm font-bold">Banner</h2>
+      <h2 className="text-sm font-bold">{t('cover.banner.title')}</h2>
       <div className="grid grid-cols-4 gap-2">
-        {OPTIONS.map(({ label, swatch, choice }) => {
+        {OPTIONS.map(({ name, swatch, choice }) => {
           const current = isCurrent(banner, choice);
           return (
             <button
-              key={label}
+              key={name}
               type="button"
               aria-pressed={current}
               onClick={() => onChoose(choice)}
@@ -124,14 +127,14 @@ export function BannerPicker({
                     : 'group-hover:ring-2 group-hover:ring-foreground/25',
                 )}
               />
-              {label}
+              {t(`cover.banner.options.${name}`)}
             </button>
           );
         })}
       </div>
       <label className={uploadButtonClass}>
         <ImageUp className="size-4" strokeWidth={1.75} />
-        {uploading ? 'Encrypting…' : 'Upload image'}
+        {uploading ? t('cover.banner.encrypting') : t('cover.banner.upload')}
         {/* Only the types bannerImage reads, so iOS converts a HEIC photo to JPEG as it's chosen. */}
         <input
           type="file"
@@ -149,34 +152,32 @@ export function BannerPicker({
       {banner.kind === 'image' && (
         <>
           <Slider
-            label="Focal point"
+            label={t('cover.banner.focal.label')}
             value={banner.focal}
-            valueText={`${banner.focal}% from the top`}
-            ends={['Top', 'Bottom']}
+            valueText={t('cover.banner.focal.value', { n: banner.focal })}
+            ends={[t('cover.banner.focal.start'), t('cover.banner.focal.end')]}
             onChange={(focal) => onChoose({ ...imageChoice(banner), focal })}
           />
           <Slider
-            label="Height"
+            label={t('cover.banner.height.label')}
             value={banner.height ?? 0}
-            valueText={`${banner.height ?? 0}% of the way to the tallest`}
-            ends={['Short', 'Tall']}
+            valueText={t('cover.banner.height.value', { n: banner.height ?? 0 })}
+            ends={[t('cover.banner.height.start'), t('cover.banner.height.end')]}
             onChange={(height) => onChoose({ ...imageChoice(banner), height })}
           />
           <Slider
-            label="Fade"
+            label={t('cover.banner.fade.label')}
             value={banner.fade ?? 0}
-            valueText={`${banner.fade ?? 0}% of the banner fades`}
-            ends={['None', 'Long']}
+            valueText={t('cover.banner.fade.value', { n: banner.fade ?? 0 })}
+            ends={[t('cover.banner.fade.start'), t('cover.banner.fade.end')]}
             onChange={(fade) => onChoose({ ...imageChoice(banner), fade })}
           />
         </>
       )}
-      <p className="text-xs text-muted-foreground">
-        Images are resized and encrypted on this device.
-      </p>
+      <p className="text-xs text-muted-foreground">{t('cover.banner.note')}</p>
       {banner.kind !== 'theme' && (
         <Button variant="outline" size="sm" onClick={() => onChoose(null)}>
-          Remove banner
+          {t('cover.banner.remove')}
         </Button>
       )}
     </div>

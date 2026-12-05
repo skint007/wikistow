@@ -7,6 +7,20 @@ import {
   toBlob,
   type Size,
 } from './banner-image';
+import { i18n } from '../../i18n';
+
+/** Why an image can't be used, in this app's words: the `page` catalog's `cover.image`. */
+const refused = (
+  why:
+    | 'tooBig'
+    | 'bannerType'
+    | 'iconType'
+    | 'tooManyPixels'
+    | 'unreadable'
+    | 'cantResize'
+    | 'tooDetailed'
+    | 'svgRefused',
+) => i18n.t(`cover.image.${why}`, { ns: 'page' });
 
 /** The largest icon kept, in pixels, each way: twice the 72 px page badge. */
 export const ICON_SIZE = 144;
@@ -27,8 +41,6 @@ export const iconFile = (mediaType: IconMediaType, bytes: Uint8Array): IconFile 
   bytes,
 });
 
-const SVG_REFUSED = 'That SVG can’t be used. Try a PNG, or another SVG.';
-
 // An `<img>` draws an SVG without running its scripts or loading what it links to.
 async function svgImage(file: Blob) {
   const url = URL.createObjectURL(file);
@@ -38,7 +50,7 @@ async function svgImage(file: Blob) {
     await image.decode();
     return image;
   } catch {
-    throw new Error('That file isn’t an image this browser can open.');
+    throw new Error(refused('unreadable'));
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -71,7 +83,7 @@ async function encode(source: HTMLImageElement | ImageBitmap, size: Size) {
   canvas.width = size.width;
   canvas.height = size.height;
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('This browser can’t resize images.');
+  if (!context) throw new Error(refused('cantResize'));
   if (source instanceof ImageBitmap) {
     // Shrunk 10 to 30 times over, drawImage alone samples too few pixels
     // and leaves fine lines as moiré, so the bitmap is resized first.
@@ -99,7 +111,7 @@ async function encode(source: HTMLImageElement | ImageBitmap, size: Size) {
       error instanceof DOMException &&
       error.name === 'SecurityError'
     ) {
-      throw new Error(SVG_REFUSED);
+      throw new Error(refused('svgRefused'));
     }
     throw error;
   }
@@ -112,17 +124,17 @@ async function encode(source: HTMLImageElement | ImageBitmap, size: Size) {
  * Throws a message to show for a file it can't use.
  */
 export async function iconImage(file: Blob): Promise<IconFile> {
-  if (file.size > BANNER_MAX_UPLOAD) throw new Error('Choose an image under 25 MB.');
+  if (file.size > BANNER_MAX_UPLOAD) throw new Error(refused('tooBig'));
   const declared = imageSize(new Uint8Array(await file.arrayBuffer()));
   const svg = !declared && file.type === 'image/svg+xml';
-  if (!declared && !svg) throw new Error('Choose a PNG, JPEG, WebP, GIF or SVG image.');
+  if (!declared && !svg) throw new Error(refused('iconType'));
   if (declared && declared.width * declared.height > BANNER_MAX_PIXELS)
-    throw new Error('Choose an image under 50 megapixels.');
+    throw new Error(refused('tooManyPixels'));
   // createImageBitmap refuses SVG in every engine, so SVG goes through an <img>.
   const source = svg
     ? await svgImage(file)
     : await createImageBitmap(file).catch(() => {
-        throw new Error('That file isn’t an image this browser can open.');
+        throw new Error(refused('unreadable'));
       });
   try {
     const natural =
@@ -132,12 +144,12 @@ export async function iconImage(file: Blob): Promise<IconFile> {
     for (const max of [ICON_SIZE, SMALLER_SIZE]) {
       const size = svg ? fitSvg(natural, max) : fitWithin(natural, max);
       const { mediaType, blob } = await encode(source, size);
-      if (!blob) throw new Error('This browser can’t resize images.');
+      if (!blob) throw new Error(refused('cantResize'));
       if (blob.size <= ICON_MAX_BYTES) {
         return iconFile(mediaType, new Uint8Array(await blob.arrayBuffer()));
       }
     }
-    throw new Error('That image has too much detail for an icon. Try a simpler one.');
+    throw new Error(refused('tooDetailed'));
   } finally {
     if (source instanceof ImageBitmap) source.close();
   }

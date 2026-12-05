@@ -10,7 +10,7 @@ import {
   leftOutcome,
   madeIn,
   pageFlushing,
-  PUBLIC_LINK_HINT,
+  publicLinkHint,
   readingNotices,
   ReadingQueue,
   onlyTicked,
@@ -141,7 +141,7 @@ describe('who may change a page while reading it', () => {
     expect(rights({ offline: true, publicLink: null })).toEqual({ allowed: true });
     expect(rights({ offline: true, publicLink: true })).toEqual({
       allowed: false,
-      hint: PUBLIC_LINK_HINT,
+      hint: publicLinkHint(),
     });
     expect(rights({ offline: true, waiting: 'changed' })).toMatchObject({ allowed: false });
   });
@@ -167,7 +167,7 @@ describe('who may change a page while reading it', () => {
       hint: 'Open the latest version to tick this',
     });
     // A public link a publish would end without asking, or links not yet known.
-    expect(rights({ publicLink: true })).toEqual({ allowed: false, hint: PUBLIC_LINK_HINT });
+    expect(rights({ publicLink: true })).toEqual({ allowed: false, hint: publicLinkHint() });
     expect(rights({ publicLink: null })).toEqual({ allowed: false, hint: null });
     expect(rights({ publicLink: true, viewer: { role: 'reader', canPublish: false } })).toEqual({
       allowed: false,

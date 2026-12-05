@@ -8,9 +8,10 @@ import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
 import { linkHint } from '../desktop';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { AttachmentImage, AttachmentLink, ATTACHMENT_SCHEME } from './attachments';
 import { InLink, PageBody, type PageBodyContext } from './body-context';
-import { NOT_KEPT_HINT, wikilinkView, type WikilinkView } from './wikilink-model';
+import { wikilinkView, type WikilinkView } from './wikilink-model';
 
 /** One wikilink in a page body, resolved against what the viewer can open. */
 export function WikilinkReader({ node }: { node: WikilinkNode }) {
@@ -29,6 +30,7 @@ export function WikilinkReader({ node }: { node: WikilinkNode }) {
   // In a link's text, a link to a page or a file, or one to create a page,
   // is part of that link (`InLink`), not a control of its own inside it.
   const inLink = use(InLink);
+  const { t } = useT('page');
   switch (view.kind) {
     case 'page':
       if (inLink) return view.text;
@@ -54,9 +56,9 @@ export function WikilinkReader({ node }: { node: WikilinkNode }) {
     case 'not-kept':
       return (
         <span
-          data-hint={NOT_KEPT_HINT}
+          data-hint={t('links.notKept')}
           data-hint-side="top"
-          aria-description={NOT_KEPT_HINT}
+          aria-description={t('links.notKept')}
           className="underline decoration-dotted underline-offset-2"
         >
           {view.text}
@@ -67,9 +69,9 @@ export function WikilinkReader({ node }: { node: WikilinkNode }) {
       // above it, as a link's (`linkHint`), where the pointer doesn't cover it.
       return (
         <span
-          data-hint="More than one page has this title"
+          data-hint={t('links.ambiguous')}
           data-hint-side="top"
-          aria-description="More than one page has this title"
+          aria-description={t('links.ambiguous')}
           className="underline decoration-dotted underline-offset-2"
         >
           {view.text}
@@ -118,6 +120,7 @@ function CreateLink({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const { t } = useT('page');
   const create = async () => {
     setError(null);
     try {
@@ -146,9 +149,9 @@ function CreateLink({
       {/* Above it, as a link's hint (`linkHint`): it reads as a link, one line of text. */}
       <button
         type="button"
-        data-hint="Create this page"
+        data-hint={t('links.create')}
         data-hint-side="top"
-        aria-description="Create this page"
+        aria-description={t('links.create')}
         onClick={() => void create()}
         className="text-muted-foreground underline decoration-dashed underline-offset-2 hover:text-foreground"
       >

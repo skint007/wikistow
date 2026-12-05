@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { symbolWords } from '@/components/symbol-icon';
 import { SYMBOL_LIST, symbolData } from '@/components/symbol-set';
+import { useT } from '../../i18n';
 import { firstInGrid, moveInGrid } from './grid-keys';
 
 const COLUMNS = 8;
@@ -25,6 +26,7 @@ export default function IconGrid({
   onRemove: (() => void) | undefined;
 }) {
   const [query, setQuery] = useState('');
+  const { t } = useT('page');
   const words = query.toLowerCase().replaceAll('-', ' ').split(/\s+/).filter(Boolean);
   const found = SYMBOL_LIST.filter((icon) => words.every((word) => icon.words.includes(word)));
   const first = found[0];
@@ -51,8 +53,8 @@ export default function IconGrid({
             firstInGrid(grid)?.focus();
           }
         }}
-        placeholder="Search icons"
-        aria-label="Search icons"
+        placeholder={t('cover.icons.search')}
+        aria-label={t('cover.icons.search')}
       />
       <div
         ref={grid}
@@ -78,13 +80,13 @@ export default function IconGrid({
         })}
         {!first && (
           <p className="col-span-full py-4 text-center text-sm text-muted-foreground">
-            No icons match.
+            {t('cover.icons.none')}
           </p>
         )}
       </div>
       {current && onRemove && (
         <Button variant="outline" size="sm" onClick={onRemove}>
-          Remove icon
+          {t('cover.icons.remove')}
         </Button>
       )}
     </div>

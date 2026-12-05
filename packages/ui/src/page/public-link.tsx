@@ -7,6 +7,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Globe } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +24,7 @@ import { installationQuery } from '../api';
 import { errorMessage } from '../errors';
 import { publicLinksQuery, revisionQuery, treeQuery } from '../data/queries';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { i18n, useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { diagramPng } from './diagrams';
 import { publicLinkMessage } from './messages';
@@ -40,8 +42,7 @@ export function usePublicLink(page: pageOperations.PageRef) {
 }
 
 /** Said, rather than uploading, when a version shows values from other pages the dialog hadn't noted. */
-const UNNOTED =
-  'This page shows other pages’ titles or values, which the public page would show too. Read the note, then try again.';
+const unnotedMessage = () => i18n.t('publicLink.unnoted', { ns: 'page' });
 
 const fromOthers = (markdown: string | null | undefined) =>
   markdown == null ? null : publicLinkOperations.fromOtherPages(markdown);
@@ -64,21 +65,13 @@ const unnoted = (markdown: string, noted: string | null | undefined) => {
  * Nothing while `markdown` isn't known, or shows nothing of them.
  */
 function FromOtherPages({ markdown }: { markdown: string | null | undefined }) {
+  const { t } = useT('page');
   const shows = useMemo(() => fromOthers(markdown), [markdown]);
   if (!shows || (!shows.values && !shows.lists)) return null;
-  const what =
-    shows.values && shows.lists
-      ? 'This page shows values from other pages, and lists other pages.'
-      : shows.values
-        ? 'This page shows values from other pages.'
-        : 'This page lists other pages.';
-  const read = shows.lists
-    ? 'Anyone with the link can read those pages’ titles and the values shown too.'
-    : 'Anyone with the link can read them too.';
+  const what = shows.values && shows.lists ? 'valuesAndLists' : shows.values ? 'values' : 'lists';
   return (
     <p role="note" className="rounded-control bg-muted p-3 text-sm">
-      <strong>{what}</strong> {read} They’re taken from those pages’ published versions, as they are
-      when this page is published, and stay so until it’s published again.
+      <Trans t={t} i18nKey={`publicLink.fromOthers.${what}`} components={{ strong: <strong /> }} />
     </p>
   );
 }
@@ -114,10 +107,14 @@ function useRefreshLinks(page: pageOperations.PageRef) {
 
 /** The small globe that marks a page with a public link, in the tree and on the page. */
 export function PublicMarker({ className }: { className?: string }) {
+  const { t } = useT('page');
   return (
-    <span data-hint="Public link" className={cn('shrink-0 text-muted-foreground', className)}>
+    <span
+      data-hint={t('publicLink.marker')}
+      className={cn('shrink-0 text-muted-foreground', className)}
+    >
       <Globe aria-hidden className="size-3.5" strokeWidth={1.75} />
-      <span className="sr-only">Public link</span>
+      <span className="sr-only">{t('publicLink.marker')}</span>
     </span>
   );
 }
@@ -161,6 +158,7 @@ function LinkSteps({
   onClose: () => void;
 }) {
   const ctx = useClient();
+  const { t } = useT('page');
   const links = useQuery(publicLinksQuery(ctx, page.spaceId));
   // Unpublished while the dialog is open: it can have no link now.
   const { data: tree } = useQuery(treeQuery(ctx, page.spaceId));
@@ -192,13 +190,13 @@ function LinkSteps({
         const { markdown } = published.payload;
         if (showsOthers(markdown) && !noted(published.revisionId)) {
           setSeen({ revisionId: published.revisionId, markdown });
-          throw new Error(UNNOTED);
+          throw new Error(unnotedMessage());
         }
         if (turnOn) {
-          setStep('Turning on the link…');
+          setStep(t('publicLink.step.turningOn'));
           await publicLinkOperations.turnOn(ctx, page.pageId);
         }
-        setStep('Uploading the public page…');
+        setStep(t('publicLink.step.uploading'));
         await publicLinkOperations.shareCopy(ctx, page, { published, drawDiagram: diagramPng });
       } finally {
         setStep(null);
@@ -208,7 +206,7 @@ function LinkSteps({
   const turnOff = () =>
     run(async () => {
       try {
-        setStep('Turning off the link…');
+        setStep(t('publicLink.step.turningOff'));
         await publicLinkOperations.turnOff(ctx, page.pageId);
         onClose();
       } finally {
@@ -233,10 +231,10 @@ function LinkSteps({
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            Public link for “<Name>{title}</Name>”
+            <Trans t={t} i18nKey="publicLink.title" components={{ name: <Name>{title}</Name> }} />
           </DialogTitle>
           <DialogDescription>
-            {links.isError ? errorMessage(links.error) : 'Checking for a public link…'}
+            {links.isError ? errorMessage(links.error) : t('publicLink.checking')}
           </DialogDescription>
         </DialogHeader>
       </div>
@@ -248,16 +246,13 @@ function LinkSteps({
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            Public link for “<Name>{title}</Name>”
+            <Trans t={t} i18nKey="publicLink.title" components={{ name: <Name>{title}</Name> }} />
           </DialogTitle>
-          <DialogDescription>
-            This page isn’t published any more, so it has no public link. Publish it to share it
-            again.
-          </DialogDescription>
+          <DialogDescription>{t('publicLink.unpublished')}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Close
+            {t('publicLink.close')}
           </Button>
         </DialogFooter>
       </div>
@@ -269,26 +264,29 @@ function LinkSteps({
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            Share “<Name>{title}</Name>” with a public link?
+            <Trans
+              t={t}
+              i18nKey="publicLink.share.title"
+              components={{ name: <Name>{title}</Name> }}
+            />
           </DialogTitle>
-          <DialogDescription>
-            Anyone with the link can read the published version of this page. They don’t need an
-            account.
-          </DialogDescription>
+          <DialogDescription>{t('publicLink.share.description')}</DialogDescription>
         </DialogHeader>
         <p role="note" className="rounded-control bg-muted p-3 text-sm">
-          <strong>The server keeps a readable copy.</strong> Your pages stay encrypted. For the link
-          to work, the server keeps a readable copy of the published version, with the images and
-          files it uses, until you turn the link off. Drafts stay private.
+          <Trans
+            t={t}
+            i18nKey="publicLink.share.readableCopy"
+            components={{ strong: <strong /> }}
+          />
         </p>
         <FromOtherPages markdown={published.markdown} />
         {status}
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('publicLink.cancel')}
           </Button>
           <Button disabled={busy || !published.settled} onClick={() => void upload(true)}>
-            Turn on public link
+            {t('publicLink.share.turnOn')}
           </Button>
         </DialogFooter>
       </div>
@@ -299,24 +297,19 @@ function LinkSteps({
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          Public link for “<Name>{title}</Name>”
+          <Trans t={t} i18nKey="publicLink.title" components={{ name: <Name>{title}</Name> }} />
         </DialogTitle>
-        <DialogDescription>
-          Anyone with this link can read the published version of this page.
-        </DialogDescription>
+        <DialogDescription>{t('publicLink.on.description')}</DialogDescription>
       </DialogHeader>
       {link.id ? (
         <LinkField id={link.id} />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          Only someone who can publish this page can see its link.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('publicLink.on.hidden')}</p>
       )}
       {!link.live && (
         <div role="note" className="grid justify-items-start gap-2 rounded-control bg-muted p-3">
           <p className="text-sm">
-            <strong>The public page is out of date.</strong> Until it’s updated, visitors see a note
-            that the page is being updated.
+            <Trans t={t} i18nKey="publicLink.on.outOfDate" components={{ strong: <strong /> }} />
           </p>
           <Button
             size="sm"
@@ -324,21 +317,19 @@ function LinkSteps({
             disabled={busy || !published.settled}
             onClick={() => void upload(false)}
           >
-            Update public page
+            {t('publicLink.update')}
           </Button>
         </div>
       )}
       <FromOtherPages markdown={published.markdown} />
-      <p className="text-sm text-muted-foreground">
-        Turning the link off deletes the public copy at once. Turning it on again makes a new link.
-      </p>
+      <p className="text-sm text-muted-foreground">{t('publicLink.on.offNote')}</p>
       {status}
       <DialogFooter>
         <Button variant="destructive" disabled={busy} onClick={() => void turnOff()}>
-          Turn off the link
+          {t('publicLink.on.turnOff')}
         </Button>
         <Button variant="secondary" disabled={busy} onClick={onClose}>
-          Done
+          {t('publicLink.on.done')}
         </Button>
       </DialogFooter>
     </div>
@@ -353,9 +344,15 @@ function LinkField({ id }: { id: string }) {
   const { data } = useQuery(installationQuery);
   const url = data ? `${data.origin}/p/${id}` : '';
   const [copied, setCopied] = useState(false);
+  const { t } = useT('page');
   return (
     <div className="flex gap-2">
-      <Input readOnly aria-label="Public link" value={url} className="font-mono text-sm" />
+      <Input
+        readOnly
+        aria-label={t('publicLink.marker')}
+        value={url}
+        className="font-mono text-sm"
+      />
       <Button
         variant="outline"
         disabled={!url}
@@ -367,7 +364,7 @@ function LinkField({ id }: { id: string }) {
         }
       >
         {copied ? <Check strokeWidth={1.75} /> : <Copy strokeWidth={1.75} />}
-        {copied ? 'Copied' : 'Copy link'}
+        {copied ? t('publicLink.copied') : t('publicLink.copyLink')}
       </Button>
     </div>
   );
@@ -452,6 +449,7 @@ function PublishSteps({
   onClose: () => void;
 }) {
   const ctx = useClient();
+  const { t } = useT('page');
   const refresh = useRefreshLinks(page);
   const { busy, error, run } = useAction(errorMessage);
   const [step, setStep] = useState<string | null>(null);
@@ -462,7 +460,7 @@ function PublishSteps({
     run(async () => {
       let version = published;
       if (!version) {
-        setStep('Publishing…');
+        setStep(t('publicLink.step.publishing'));
         try {
           version = await publish();
         } finally {
@@ -470,10 +468,10 @@ function PublishSteps({
         }
         // Published, but its copy waits until the note is on screen for it.
         if (unnoted(version.payload.markdown, markdown)) {
-          throw new Error(`Published. ${UNNOTED}`);
+          throw new Error(t('publicLink.publishedUnnoted'));
         }
       }
-      setStep('Updating the public page…');
+      setStep(t('publicLink.step.updating'));
       try {
         await publicLinkOperations.shareCopy(ctx, page, {
           published: version,
@@ -485,9 +483,9 @@ function PublishSteps({
         setStale(code === 'stale-head' || code === 'not-found' || code === 'forbidden');
         const why =
           code === 'stale-head' || code === 'not-found'
-            ? 'The page or its public link changed meanwhile. Use Share public link… to see where it stands.'
+            ? t('publicLink.changedMeanwhile')
             : publicLinkMessage(caught);
-        throw new Error(`Published, but the public page wasn’t updated. ${why}`, {
+        throw new Error(t('publicLink.notUpdated', { why }), {
           cause: caught,
         });
       } finally {
@@ -500,11 +498,13 @@ function PublishSteps({
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          Publish “<Name>{title}</Name>”?
+          <Trans
+            t={t}
+            i18nKey="publicLink.publish.title"
+            components={{ name: <Name>{title}</Name> }}
+          />
         </DialogTitle>
-        <DialogDescription>
-          This page has a public link. Publishing updates the public page too.
-        </DialogDescription>
+        <DialogDescription>{t('publicLink.publish.description')}</DialogDescription>
       </DialogHeader>
       <FromOtherPages markdown={markdown} />
       {step && (
@@ -515,11 +515,11 @@ function PublishSteps({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onClose}>
-          {published ? 'Close' : 'Cancel'}
+          {published ? t('publicLink.close') : t('publicLink.cancel')}
         </Button>
         {!stale && (
           <Button disabled={busy} onClick={() => void confirm()}>
-            {published ? 'Update public page' : 'Publish'}
+            {published ? t('publicLink.update') : t('publicLink.publish.button')}
           </Button>
         )}
       </DialogFooter>
