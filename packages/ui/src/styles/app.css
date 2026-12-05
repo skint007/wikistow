@@ -16,6 +16,23 @@
 /* Classes are used across packages/ui, which sits outside the web app's root. */
 @source '..';
 
+/* Chinese, Japanese and Korean glyphs, by the language shown (`<html lang>`): each
+ * system's own font for it, then Noto's. Named per language, as the three write some
+ * characters differently, and a fallback the system picks may be another's. */
+:root:lang(ja) {
+  --font-cjk:
+    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo UI', 'Noto Sans CJK JP',
+    'Noto Sans JP', system-ui;
+}
+:root:lang(zh-Hans) {
+  --font-cjk:
+    'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC',
+    system-ui;
+}
+:root:lang(ko) {
+  --font-cjk: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', system-ui;
+}
+
 /* Hover and pressed feedback for controls: the palette's text colour, faint, layered over
  * whatever fill the control has. It darkens a light palette's fill and lightens a dark
  * one's, on any surface, so `hover:tint active:tint-strong` suits bare controls and most
