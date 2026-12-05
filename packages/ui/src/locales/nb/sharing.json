@@ -350,7 +350,7 @@
     "unnamedSpace": "Et område denne appen ikke kan vise navnet på",
     "declinedTitle": "Du avviste den nye nøkkelen til <name/>",
     "declinedAbout": "Denne appen deler nå ikke noe nytt med noen av nøklene deres.",
-    "declinedAboutSpaces": "Denne appen deler nå ikke noe nytt med noen av nøklene deres. Men i områdene nedenfor har en eier godtatt nøkkelen du avviste, så den kan lese det alle lagrer der, til en eier fjerner den personen. Personer og eiere den tok med inn, som andre eiere har godtatt, kan bli værende.",
+    "declinedAboutSpaces": "Denne appen deler nå ikke noe nytt med noen av nøklene deres. Men i områdene nedenfor har en eier godtatt nøkkelen du avviste, så den som har nøkkelen, kan lese det alle lagrer der, til en eier fjerner den personen. Personer og eiere som kom inn med den nøkkelen, som andre eiere har godtatt, kan bli værende.",
     "spacesLabel": "Områder der en eier har godtatt nøkkelen",
     "unknownAdder": "Serveren sa ikke hvilken eier som godtok den; prøv igjen senere for å se.",
     "acceptedBy": "Godtatt av <names/>.",

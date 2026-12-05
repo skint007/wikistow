@@ -360,7 +360,7 @@
     "unnamedSpace": "Un espace que cette app ne peut pas nommer",
     "declinedTitle": "Vous avez refusé la nouvelle clé de <name/>",
     "declinedAbout": "Cette app ne partage plus rien de nouveau avec aucune de ses clés.",
-    "declinedAboutSpaces": "Cette app ne partage plus rien de nouveau avec aucune de ses clés. Mais dans les espaces ci-dessous, un propriétaire a accepté la clé que vous avez refusée : elle peut donc lire ce que chacun y enregistre, jusqu’à ce qu’un propriétaire retire cette personne. Les personnes et propriétaires qu’elle a fait entrer, et que d’autres propriétaires ont acceptés, peuvent rester.",
+    "declinedAboutSpaces": "Cette app ne partage plus rien de nouveau avec aucune de ses clés. Mais dans les espaces ci-dessous, un propriétaire a accepté la clé que vous avez refusée : quiconque détient cette clé peut donc lire ce que chacun y enregistre, jusqu’à ce qu’un propriétaire retire cette personne. Les personnes et propriétaires entrés avec cette clé, et que d’autres propriétaires ont acceptés, peuvent rester.",
     "spacesLabel": "Espaces où un propriétaire a accepté la clé",
     "unknownAdder": "Le serveur n’a pas indiqué quel propriétaire l’a acceptée ; réessayez plus tard pour le voir.",
     "acceptedBy": "Acceptée par <names/>.",

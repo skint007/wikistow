@@ -360,7 +360,7 @@
     "unnamedSpace": "Un espacio que esta app no puede nombrar",
     "declinedTitle": "Rechazaste la nueva clave de <name/>",
     "declinedAbout": "Ahora esta app no comparte nada nuevo con ninguna de sus claves.",
-    "declinedAboutSpaces": "Ahora esta app no comparte nada nuevo con ninguna de sus claves. Pero en los espacios de abajo un propietario aceptó la clave que rechazaste, así que puede leer lo que cualquiera guarde allí hasta que un propietario quite a esa persona. Las personas y propietarios que trajo, y que otros propietarios aceptaron, pueden quedarse.",
+    "declinedAboutSpaces": "Ahora esta app no comparte nada nuevo con ninguna de sus claves. Pero en los espacios de abajo un propietario aceptó la clave que rechazaste, así que quien tenga esa clave puede leer lo que cualquiera guarde allí hasta que un propietario quite a esa persona. Las personas y propietarios que entraron con esa clave, y que otros propietarios aceptaron, pueden quedarse.",
     "spacesLabel": "Espacios donde un propietario aceptó la clave",
     "unknownAdder": "El servidor no dijo qué propietario la aceptó; inténtalo más tarde para verlo.",
     "acceptedBy": "Aceptada por <names/>.",

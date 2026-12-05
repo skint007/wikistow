@@ -1,6 +1,7 @@
 import { CryptoError, sharingOperations } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { knownMessage, stopMessage } from '../errors';
+import { plainText } from '../components/name';
 import { sharingT } from './text';
 
 // The server's refusals of an owner action. Every sharing request is all or
@@ -65,8 +66,12 @@ export function unreadableCommentMessage(
 ): string {
   const t = sharingT();
   if (error.newerFormat)
-    return title ? t('errors.commentNewerOn', { title }) : t('errors.commentNewerHere');
-  return title ? t('errors.commentBrokenOn', { title }) : t('errors.commentBrokenHere');
+    return title
+      ? t('errors.commentNewerOn', { title: plainText(title) })
+      : t('errors.commentNewerHere');
+  return title
+    ? t('errors.commentBrokenOn', { title: plainText(title) })
+    : t('errors.commentBrokenHere');
 }
 
 /**

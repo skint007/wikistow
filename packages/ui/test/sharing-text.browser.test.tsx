@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Trans } from 'react-i18next';
 import { afterEach, expect, it } from 'vite-plus/test';
 import { useT } from '../src/i18n';
-import { Named, Nodes } from '../src/sharing/text';
+import { Named } from '../src/sharing/text';
 
 // Text someone else chose goes into a translated sentence as a component,
 // never as a value: Trans reads the text it draws for placeholders and tags
@@ -35,7 +35,7 @@ function ReviewLine({ sources }: { sources: string }) {
       i18nKey="groups.review.access"
       values={{ access: 'Editor' }}
       // As the review draws it, with its warning's tag.
-      components={{ warn: <span />, sources: <Nodes nodes={sources} /> }}
+      components={{ warn: <span />, sources: <Named text={sources} /> }}
     />
   );
 }
