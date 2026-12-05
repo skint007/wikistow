@@ -75,6 +75,100 @@
     "plugin-themes": {
       "name": "插件主题",
       "explanation": "你的插件添加的主题。使用前可以先预览。"
+    },
+    "name": {
+      "name": "名称",
+      "explanation": "别人与你共享时会看到它。此服务器上的其他人不能使用同一个名称。",
+      "words": "用户名 显示名称 昵称",
+      "open": "更改名称"
+    },
+    "avatar": {
+      "name": "头像",
+      "explanation": "一张图片，或在彩色背景上显示你的首字母。任何拿到图片链接的人都能看到它。",
+      "words": "照片 资料 图片"
+    },
+    "email": {
+      "name": "电子邮件",
+      "explanation": "你用它登录，与账户有关的邮件也发到这里。新地址要在你打开我们发给它的链接后才生效。",
+      "open": "更改电子邮件"
+    },
+    "password": {
+      "name": "密码",
+      "explanation": "更改密码会让你在其他所有地方退出登录。你的保险库密码短语不变。",
+      "open": "更改密码"
+    },
+    "two-factor": {
+      "name": "两步验证登录",
+      "explanation": "每次登录时输入身份验证器应用中的验证码，并提供备用码，以防你丢失手机。",
+      "words": "两步验证 双重验证 身份验证 验证码",
+      "open": "管理两步验证登录"
+    },
+    "passkeys": {
+      "name": "通行密钥",
+      "explanation": "用指纹、面容或安全密钥登录，无需密码或验证码。",
+      "words": "生物识别 安全密钥 通行密钥",
+      "open": "管理通行密钥"
+    },
+    "desktop-apps": {
+      "name": "桌面应用",
+      "explanation": "已登录 WikiStow 桌面应用的电脑。在这里让某台电脑退出，会结束它那边的会话。",
+      "words": "设备 会话"
+    },
+    "lock-when-idle": {
+      "name": "闲置时锁定",
+      "explanation": "没有人使用 WikiStow 时锁定保险库。输入的内容会先保存。",
+      "words": "超时 自动锁定 闲置"
+    },
+    "remember-unlock": {
+      "name": "记住解锁",
+      "explanation": "之后访问时无需密码短语即可打开保险库，直到你锁定它或退出登录。任何能使用此浏览器配置文件的人都能读取它。"
+    },
+    "change-passphrase": {
+      "name": "密码短语",
+      "explanation": "选择一个新的密码短语来解锁保险库。你的密钥和恢复密钥都不变。",
+      "words": "密码 更改",
+      "open": "更改密码短语"
+    },
+    "replace-keys": {
+      "name": "更换我的密钥",
+      "explanation": "如果你的密钥可能已泄露，就生成新的密钥。你会设置新的密码短语，并获得新的恢复密钥。",
+      "words": "轮换 泄露 被盗"
+    },
+    "replaced-keys": {
+      "name": "已更换密钥的人",
+      "explanation": "此应用已跟随他们换用新密钥。请与他们核对新的指纹，或说明那不是他们本人。",
+      "words": "联系人 核验",
+      "open": "查看已更换密钥的人"
+    },
+    "ask-before-moving": {
+      "name": "移动前询问",
+      "explanation": "拖放页面或文件夹时会打开“移动到…”，由你按下“移动”。关闭后，拖放会立即移动，并可“撤销”。",
+      "words": "拖动 确认"
+    },
+    "show-properties": {
+      "name": "显示属性",
+      "explanation": "页面的属性一开始就展开，而不是折叠成一行。",
+      "words": "标签 字段"
+    },
+    "browser-clipping": {
+      "name": "浏览器剪藏",
+      "explanation": "浏览器中的 WikiStow 扩展能否把页面作为草稿保存到这台电脑。",
+      "words": "网页剪藏 扩展 剪辑"
+    },
+    "keep-for-offline": {
+      "name": "离线保留",
+      "explanation": "所有页面，或只保留你在这里打开的页面。即使有人移除了你的访问权限，页面在这台设备上仍可阅读，直到应用重新联网。",
+      "words": "下载 同步 离线"
+    },
+    "search-by-meaning": {
+      "name": "按含义搜索",
+      "explanation": "在包含搜索词的页面下方，列出与你所搜内容含义相近的页面。它在这台设备的后台为页面建立索引，你搜索或书写的内容都不会离开这台设备。关闭后会删除该索引。",
+      "words": "语义 含义"
+    },
+    "ai-provider": {
+      "name": "AI 提供商",
+      "explanation": "此服务器把助手对话发送到的 AI 提供商、所用模型、连接检查，以及你的消息会发往何处。",
+      "words": "人工智能 大模型 语言模型"
     }
   },
   "appearance": {
@@ -116,5 +210,653 @@
       "preview": "预览",
       "previewName": "预览 {{name}}"
     }
+  },
+  "here": {
+    "thisComputer": "这台电脑",
+    "thisBrowser": "此浏览器",
+    "onThisComputer": "在这台电脑上",
+    "onThisBrowser": "在此浏览器中"
+  },
+  "row": {
+    "about": "关于“{{name}}”",
+    "aboutThis": "关于此设置",
+    "change": "更改",
+    "cancel": "取消",
+    "manage": "管理",
+    "close": "关闭"
+  },
+  "account": {
+    "name": {
+      "label": "新名称",
+      "submit": "更改名称",
+      "changed": "名称已更改。已把你加为联系人的人会保留他们为你保存的名称。"
+    },
+    "email": {
+      "label": "新电子邮件",
+      "submit": "更改电子邮件",
+      "invalid": "请输入电子邮件地址",
+      "same": "这已经是你的电子邮件",
+      "sent": "我们已向 <1>{{email}}</1> 发送了链接。打开链接后，你的电子邮件才会更改。在此之前，请继续使用 {{current}}。"
+    }
+  },
+  "pages": {
+    "askBeforeMoving": {
+      "on": "拖放页面或文件夹时会打开“移动到…”，由你按下“移动”",
+      "off": "拖放页面或文件夹会立即移动，并可“撤销”"
+    },
+    "showProperties": {
+      "state": "页面的属性展开显示，而不是折叠成一行"
+    }
+  },
+  "offline": {
+    "keep": {
+      "every": "所有页面",
+      "opened": "我打开的页面",
+      "keyless": "需要钥匙串才能在两次启动之间保留页面",
+      "progress": "正在离线保留页面：{{done}} / {{total}}",
+      "usage_other": "{{pages}} 个页面，{{size}}",
+      "everyState": "你能打开的所有页面",
+      "openedState": "仅你在这里打开的页面",
+      "safari": "在离线依赖 WikiStow 之前，请先把它添加到主屏幕：Safari 会在网站七天无人访问后删除其存储。在 Safari 中离线做的更改只会从 Safari 发送。"
+    }
+  },
+  "meaning": {
+    "progress_other": "按含义：目前已处理 {{done}} / {{total}} 个页面",
+    "state": {
+      "phone": "暂不支持手机",
+      "keyring": "需要把“离线保留”设为“所有页面”，而这在这里需要钥匙串。",
+      "everyPage": "需要把“离线保留”设为“所有页面”：每次会话都重新建立索引会花上好几分钟。",
+      "does": "按页面的含义查找，而不只是按字词",
+      "doesDownload": "按页面的含义查找，而不只是按字词。只需下载一次 26 MB。",
+      "indexed_other": "已为全部 {{total}} 个页面建立索引"
+    }
+  },
+  "clipping": {
+    "off": "浏览器扩展无法连接这台电脑上的 WikiStow。",
+    "translocated": "把 WikiStow 移到“应用程序”文件夹，然后重新打开它，才能从浏览器剪藏。",
+    "development": "此副本不会设置任何浏览器。要在开发构建中试用剪藏，请用 scripts/clip-host.sh 构建辅助程序，并用 --clip-manifests 启动它。",
+    "unavailable": "WikiStow 无法开始监听你的浏览器。请退出后重新打开再试。",
+    "noBrowser": "WikiStow 扩展可以把页面作为草稿保存到这里。这台电脑上还没有设置它支持的浏览器；WikiStow 每次打开时都会重新查找。",
+    "browsers": "{{browsers}} 中的 WikiStow 扩展可以把页面作为草稿保存到这里。",
+    "recent": "自 WikiStow 打开以来的剪藏",
+    "clip": "<title/> <where>位于 <path/></where>"
+  },
+  "vault": {
+    "idle": {
+      "label": "锁定时间",
+      "state": "没有人使用 WikiStow 时锁定你的保险库",
+      "off": "关",
+      "hour": "1 小时",
+      "minutes_other": "{{count}} 分钟"
+    },
+    "remember": {
+      "state": "之后访问时跳过密码短语。任何使用此浏览器配置文件的人都能读取你的保险库。",
+      "stateLocked": "之后访问时跳过密码短语。任何使用此浏览器配置文件的人都能读取你的保险库。解锁保险库后才能开启。"
+    },
+    "passphrase": {
+      "state": "你的密钥和恢复密钥都不变",
+      "locked": "请先解锁保险库。如果你忘了密码短语，请使用恢复密钥。",
+      "note": "这会让你在其他设备上退出登录。离线的设备在重新联网前仍会用旧密码短语打开。",
+      "noteRemembered": "这会让你在其他设备上退出登录。此浏览器将不再记住你的解锁。离线的设备在重新联网前仍会用旧密码短语打开。",
+      "submit": "更改密码短语",
+      "changing": "正在更改…",
+      "changed": "你的密码短语已更改，其他设备已退出登录。",
+      "changedForgot": "你的密码短语已更改，其他设备已退出登录。此浏览器不再记住你的解锁：如有需要，请重新开启“记住解锁”。",
+      "stale": "在此期间你的保险库在另一台设备上发生了变化，因此密码短语没有更改。请锁定保险库，用它现在要求的密码短语解锁，然后重试。",
+      "signedOut": "你已被退出登录，因此这里的密码短语没有更改。如果你在另一台设备上改过，请重新登录并用那个密码短语解锁。",
+      "unknown": "服务器没有回应，所以 WikiStow 无法确定你的密码短语是否已更改。请保持保险库打开，等重新联网后再改一次。",
+      "unknownForgot": "服务器没有回应，所以 WikiStow 无法确定你的密码短语是否已更改。请保持保险库打开，等重新联网后再改一次。此浏览器不再记住你的解锁。"
+    }
+  },
+  "signIn": {
+    "password": {
+      "state": "更改密码会让你在其他所有地方退出登录",
+      "current": "当前密码",
+      "new": "新密码",
+      "repeat": "再次输入新密码",
+      "submit": "更改密码",
+      "changed": "密码已更改。其他设备已退出登录。",
+      "currentEmpty": "请输入当前密码",
+      "short": "至少使用 12 个字符",
+      "mismatch": "两次输入的密码不一致"
+    },
+    "twoFactor": {
+      "on": "已开启：每次登录都需要身份验证器应用中的验证码",
+      "off": "已关闭",
+      "password": "密码",
+      "newCodes": "新的备用码",
+      "turnOff": "关闭",
+      "setUp": "设置两步验证",
+      "scan": "用身份验证器应用扫描此码，然后输入它显示的验证码。",
+      "qr": "身份验证器设置码",
+      "key": "或输入此密钥：<key/>",
+      "code": "验证码",
+      "codeShape": "请输入 6 位验证码",
+      "turnOn": "开启",
+      "codes": "备用码",
+      "codesNote": "丢失手机时，每个码可以使用一次。请把它们存放在安全的地方；它们不会再次显示。"
+    },
+    "passkeys": {
+      "none": "无",
+      "count_other": "{{count}} 个通行密钥",
+      "unnamed": "通行密钥",
+      "added": "添加于 {{day}}",
+      "remove": "移除",
+      "removeName": "移除 {{name}}",
+      "removeUnnamed": "移除通行密钥",
+      "desktop": "要添加通行密钥，请在浏览器中打开 WikiStow。这也会通过浏览器让此应用登录。",
+      "unsupported": "此浏览器无法在这里添加通行密钥。通行密钥需要支持它的浏览器，以及以 https:// 开头的服务器地址。",
+      "name": "名称（可选）",
+      "namePlaceholder": "例如“工作笔记本”",
+      "add": "添加通行密钥"
+    },
+    "desktop": {
+      "none": "无",
+      "count_other": "{{number}} 台已登录",
+      "countHere_other": "{{number}} 台已登录，包括此应用",
+      "review": "查看",
+      "empty": "没有已登录的桌面应用。",
+      "signedIn": "登录于 {{day}}",
+      "signedInHere": "登录于 {{day}}<here>（此应用）</here>",
+      "signOut": "退出登录"
+    }
+  },
+  "nav": {
+    "title": "设置",
+    "attention_other": "{{count}} 个需要处理"
+  },
+  "search": {
+    "label": "搜索设置",
+    "clear": "清除搜索",
+    "nothing": "设置中没有匹配项。",
+    "results_other": "{{count}} 个结果",
+    "resultsLabel": "结果"
+  },
+  "replaceKeys": {
+    "state": {
+      "landed": "你的密钥已更换。请锁定保险库，再用新的密码短语解锁。",
+      "finished": "你的密钥已更换，共享的文件夹也已使用新密钥。",
+      "unfinished": "你的密钥已更换。把你共享的内容转到新密钥还没完成：在此之前，与你共享的人仍使用你之前的密钥。",
+      "ready": "用于密钥可能已泄露的情况"
+    },
+    "start": "开始",
+    "startLabel": "开始更换我的密钥",
+    "description": "用于密钥可能已泄露的情况：新的密钥、新的密码短语和新的恢复密钥。",
+    "locked": "请先解锁保险库。如果你忘了密码短语，请使用恢复密钥。",
+    "listChanged": "另一台设备上有了变化，例如注册了一个代理。请检查列表后重试。",
+    "agentRevoked": "你勾选的某个代理在此期间已被撤销。请检查列表后重试。",
+    "off": "此服务器目前不允许任何人更换密钥。",
+    "reused": "请选择一个从未用于你保险库的密码短语。",
+    "alreadySent": "新密钥已经发送。请关闭后重新打开，查看结果如何。",
+    "intro": {
+      "what": "这会为你生成新的密钥和新的保险库：新的密码短语和新的恢复密钥。你之前的密钥仍保留在其中，只用于打开曾与它们共享的内容。你的其他设备会退出登录，空间中的实时编辑会停止，然后用新密钥重新开始。",
+      "shared": "在别人与你共享的文件夹中，你仍能阅读原本能读的内容；等所有者用你的新密钥给你访问权限后，你就能再次编辑。他们的应用会提供这个选项。",
+      "update": "继续之前，请先更新其他设备上的 WikiStow，以及你的代理使用的 <code>wikistow</code> 命令：旧版本无法打开你的新保险库。"
+    },
+    "agents": {
+      "legend": "要保留的代理",
+      "loading": "正在加载你的代理…",
+      "none": "你没有可保留的代理。",
+      "check": "你没有勾选的代理都会被撤销。勾选前，请在该代理的电脑上运行 <code>wikistow whoami</code>，确认它显示的 ID 一致：持有你之前密钥的人，可能把自己的代理命名成了你的某个代理。",
+      "enrolled": "<name/>，注册于 {{day}}",
+      "others": "以下代理会被撤销：它们由 WikiStow 运行，或你的联系人里没有列出它们。",
+      "chat": "WikiStow 为页面聊天运行的代理会被撤销，并在你下次使用时重新创建。"
+    },
+    "password": "如果可能有人知道我的登录密码，也一并更改。这还会结束所有代理的访问权限，包括你保留的代理，因此你需要重新注册它们。",
+    "make": "生成新密钥",
+    "making": "正在生成新密钥…",
+    "lockedMeanwhile": "你的保险库已锁定，因此没有发送任何内容。请解锁后重新开始。",
+    "exists": "你的密钥已经更换过了，可能是在另一台设备上。请锁定保险库后重新解锁。",
+    "refused": "{{error}} 没有任何更改，上面的恢复密钥也无法使用：请重新开始，并保存新的恢复密钥。",
+    "noAnswer": "没有得到明确的回应。请重试：会发送相同的密钥。",
+    "lockedBefore": "在新密钥发送之前你的保险库就锁定了，因此没有任何更改。",
+    "again": "重新开始",
+    "save": {
+      "title": "保存你的新恢复密钥",
+      "warning": "如果你忘记了新的密码短语，这个密钥是唯一的找回方式。密钥更换后，旧的恢复密钥将失效。它不会再次显示。",
+      "confirm": "为确认你已保存，请输入其中两组。",
+      "group": "第 {{number}} 组",
+      "mismatch": "这些组不匹配。请检查你保存的密钥。",
+      "replacing": "正在更换…"
+    },
+    "notOpened": "你的密钥已更换，新的恢复密钥也可用，但此标签页无法打开新的保险库。请锁定保险库，再用新的密码短语解锁。",
+    "done": {
+      "title": "你的密钥已更换。",
+      "devices": "你的其他设备已退出登录。它们重新登录时，请用新的密码短语解锁。",
+      "password": "立即更改密码"
+    }
+  },
+  "rotated": {
+    "aSpace": "一个空间",
+    "retry": "重试",
+    "before": {
+      "checking": "正在检查你拥有的空间…",
+      "failed": "此应用无法检查你拥有哪些空间，所以暂时无法说明新密钥会在那里带来哪些变化。",
+      "title": "你拥有的空间",
+      "intro": "新密钥本身不会让你成为所有者。生成后，你的应用会为每个共享文件夹换上新密钥，并询问由谁保留它们。",
+      "shared": "在你与他人共同拥有的 <spaces/> 中，在另一位所有者重新添加你之前，其他人都无法打开你用新密钥共享的内容。他们的应用会提供这个选项。",
+      "alone": "在你单独拥有的 <spaces/> 中，没有人能重新添加你。与你共享的人会保留他们已能读取的内容，但在那里打不开任何新内容。如需再次共享，应用会提供把每个空间复制到新空间的选项，在你共享之前不与任何人共享。",
+      "unchecked": "此应用无法检查 <spaces/> 还有哪些所有者。如果你单独拥有其中某个空间，此后其中的人在那里打不开任何新内容；如果你与他人共同拥有，另一位所有者会重新添加你。"
+    },
+    "after": {
+      "failedCheck": "此应用无法检查你的共享文件夹。",
+      "checking": "正在检查你的共享文件夹…",
+      "toFinish_other": "{{count}} 个共享文件夹仍在使用你的旧密钥能打开的密钥。",
+      "finish": "把它们转到新密钥",
+      "done": "你的共享文件夹已使用新密钥。",
+      "confirm": "在 <spaces/> 中，请确认是谁把你添加为所有者：打开该空间即可。在你确认之前，它的共享文件夹会继续使用你的旧密钥能打开的密钥。",
+      "failed": "此应用无法为其中一些计算出新密钥。每次你解锁时它都会重试。",
+      "waiting": "在你与他人共同拥有的 <spaces/> 中，在另一位所有者重新添加你之前，其他人都无法打开你用新密钥共享的内容。他们的应用会提供这个选项。",
+      "alone": "这些空间由你单独拥有，因此与你共享的人在那里打不开任何新内容。如需再次共享某个空间，请把它复制到新空间，再共享新空间。",
+      "copy": "复制到新空间"
+    },
+    "copy": {
+      "name": "{{name}}（副本）",
+      "title": "将 <name/> 复制到新空间",
+      "description": "副本包含该空间的所有内容，不论作者是谁，都会以你的身份重新签名。在你共享之前，它不与任何人共享。",
+      "label": "新空间的名称",
+      "make": "创建新空间"
+    }
+  },
+  "aiFailure": {
+    "key-rejected": "AI 提供商拒绝了此服务器的 API 密钥。请让 WikiStow 服务器的管理员检查该密钥。",
+    "model-unknown": "AI 提供商没有此服务器请求的模型。请让 WikiStow 服务器的管理员检查模型设置。",
+    "rate-limited": "AI 提供商繁忙或正在限制请求。请等一分钟后重试。",
+    "unavailable": "你的 WikiStow 服务器没有收到 AI 提供商的回应。请稍后重试。如果一直这样，请让 WikiStow 服务器的管理员检查基础 URL。",
+    "too-long": "这段对话对模型来说太长了。请开始新的对话，或少包含一些内容。",
+    "failed": "AI 提供商无法回答。",
+    "off": "此服务器未设置 AI。",
+    "signed-out": "你的会话已结束。请重新登录后再使用助手。",
+    "busy": "你在过去一分钟内发送了大量 AI 请求。请等一分钟后重试。",
+    "network": "此应用无法连接你的 WikiStow 服务器。请检查网络连接后重试。",
+    "step-limit": "助手已达到单次可执行的步骤上限。发送一条消息让它继续。",
+    "said": "{{text}} 提供商的回复：“{{detail}}”"
+  },
+  "ai": {
+    "disclosure": {
+      "where": "使用助手时，你的消息、你包含的任何页面，以及它在其文件夹中读取的页面，都会经由你的 WikiStow 服务器发送到位于 <host/> 的 AI 提供商。服务器只负责转发，不会保留这些内容。",
+      "kept": "对话只保存在此标签页或应用窗口中。刷新或关闭它、开始新对话、锁定保险库或退出登录都会丢失对话。"
+    },
+    "settings": {
+      "off": "未设置",
+      "offState": "在此服务器的管理员连接 AI 提供商之前，没有可用的助手",
+      "style": {
+        "openai": "OpenAI 兼容 API",
+        "anthropic": "Anthropic Messages API"
+      },
+      "state": "<model/>，位于 {{host}}，回复最多 {{tokens}} 个 token",
+      "checking": "正在检查…",
+      "connected": "✓ 已连接",
+      "check": "检查连接",
+      "where": "数据去向"
+    }
+  },
+  "chat": {
+    "title": "助手",
+    "close": "关闭助手",
+    "statusFailed": "无法检查 AI 是否已设置。",
+    "off": "此服务器未设置 AI，因此没有助手。服务器管理员可以连接 AI 提供商。",
+    "choose": {
+      "intro": "助手会在你交给它的文件夹中为你查找、阅读和起草页面。它有自己的密钥，能做的事绝不超过你，未经你批准不会做任何更改。",
+      "start": "开始对话",
+      "add": "添加助手",
+      "build": "构建插件"
+    },
+    "opening": "正在打开 {{name}}…",
+    "openFailed": "无法打开此助手：{{failure}}",
+    "revoked": "此助手已被撤销，现在无法读取或更改任何内容，它的提议也已被丢弃。它已发送给 AI 提供商的内容无法撤回。",
+    "unreadable": "此助手无法读取那个页面。",
+    "about": {
+      "model": "{{model}}，位于 {{host}}",
+      "new": "新对话",
+      "place": "<name/>（{{access}}）",
+      "unnamed": "未命名的文件夹",
+      "access": {
+        "reader": "读者",
+        "editor": "编辑者"
+      },
+      "worksIn": "工作范围：<places/>",
+      "readsIn": "工作范围：<places/>。它只能读取已发布的页面。",
+      "changed": "已更改：<pages/>"
+    },
+    "seen": "它查看过的页面：<pages/>",
+    "stopped": "已停止。没有任何更改。",
+    "stoppedChanged": "已停止。你在停止前批准的更改会保留。",
+    "included": "已包含“<title/>”",
+    "include": "包含“<title/>”",
+    "including": "将包含“<title/>”",
+    "placeholder": "询问你的页面，或请求修改",
+    "sendFailed": "无法发送。",
+    "label": {
+      "newPage": "新页面“{{title}}”",
+      "edit": "编辑“{{title}}”",
+      "rename": "将“{{from}}”重命名为“{{title}}”",
+      "newFolder": "新文件夹“{{name}}”",
+      "move": "将“{{name}}”移动到 {{where}}"
+    },
+    "proposal": {
+      "label": "提议 {{id}}",
+      "state": {
+        "pending": "等待你处理",
+        "applying": "正在应用…",
+        "merging": "正在合并…",
+        "done": "已应用",
+        "rejected": "已拒绝",
+        "dropped": "已丢弃",
+        "notApplied": "未应用"
+      },
+      "approveAll_other": "全部批准（{{count}}）",
+      "approveAllNote": "每项更改会按顺序单独进行。即使其中一项无法完成，其他更改仍会进行。",
+      "approve": "批准",
+      "reject": "拒绝",
+      "newDraft": "在 <where/> 中新建草稿。",
+      "newFolder": "在 <where/> 中新建文件夹。",
+      "move": "从 <from/> 移到 <where/>，包括其中的所有内容。",
+      "edit": "此页面的新草稿，基于它读取的草稿。"
+    },
+    "untitled": "无标题",
+    "working": "助手正在处理…",
+    "toolFailed": "{{activity}}：{{output}}",
+    "tool": {
+      "list_places": "列出了它可以使用的文件夹",
+      "list_pages": "列出了页面",
+      "search": "搜索了“{{query}}”",
+      "read_page": "读取了一个页面",
+      "propose_new_page": "提议新建页面“{{title}}”",
+      "propose_page_edit": "提议了一处编辑",
+      "propose_new_folder": "提议新建文件夹“{{name}}”",
+      "propose_move": "提议了一次移动",
+      "list_files": "列出了草稿的文件",
+      "read_file": "读取了 {{path}}",
+      "write_file": "写入了 {{path}}",
+      "delete_file": "删除了 {{path}}",
+      "build_plugin": "构建了插件",
+      "preview_version": "更改了预览中的版本",
+      "read_preview": "查看了预览",
+      "write_sample_page": "写了示例页面“{{title}}”",
+      "run_command": "在示例页面上运行了 {{command}}",
+      "sdk_reference": "阅读了插件 SDK 的参考文档"
+    },
+    "toolUnnamed": {
+      "read_file": "读取了一个文件",
+      "write_file": "写入了一个文件",
+      "delete_file": "删除了一个文件",
+      "run_command": "在示例页面上运行了一条命令"
+    },
+    "composer": {
+      "height": "文本框高度",
+      "message": "消息",
+      "stop": "停止",
+      "send": "发送"
+    },
+    "diff": {
+      "label": "更改",
+      "unchanged_other": "⋯ {{count}} 行未变"
+    }
+  },
+  "chatMerge": {
+    "title": "合并 {{name}} 的编辑",
+    "merging": "正在合并…",
+    "tooLarge": "{{error}} 请返回并缩短内容。"
+  },
+  "agents": {
+    "ago": {
+      "now": "刚刚",
+      "minutes_other": "{{count}} 分钟",
+      "hours_other": "{{count}} 小时",
+      "days_other": "{{count}} 天"
+    },
+    "refused": {
+      "not-found": "没有代理在用这个代码等待。请与 CLI 中显示的代码核对，或在那里重新开始：代码有效期为十分钟。",
+      "rate-limited": "错误代码太多。请等十分钟后重试。",
+      "enrollment-state": "此注册已不在等待：它已过期、已取消或已被批准。请在 CLI 中重新开始。",
+      "duplicate": "你的另一个代理已经使用了这个名称。请换一个。",
+      "forbidden": "你给代理的访问权限不能超过你自己在那里的权限。",
+      "binding-mismatch": "服务器认为此注册不匹配而拒绝了它，因此没有任何更改。请在 CLI 中重新开始。"
+    },
+    "stopped": {
+      "binding-mismatch": "此注册已无法批准：它已过期或被拒绝。请在 CLI 中重新开始。",
+      "fingerprint-mismatch": "显示指纹后代理的密钥发生了变化，因此没有批准任何内容。请在 CLI 中重新开始。",
+      "wrong-recipient": "该代理已不在你的列表中。请重新查看列表。",
+      "region-mismatch": "在你操作期间，这个文件夹变成了共享，或不再是共享。请重新选择它。"
+    },
+    "partlyDone_other": "代理已获批准，但有 {{count}} 个文件夹无法添加：{{error}} 请在“代理”页面重新添加。",
+    "recordAhead": "你自己的记录已更新，但服务器还没有。请重试。",
+    "recordAheadRepair": "你自己的记录已更新，但服务器还没有。请重试，或使用下方文件夹旁的按钮。",
+    "fingerprint": "注册指纹：{{value}}",
+    "activity": {
+      "title": "代理活动",
+      "edited": "编辑了 <title/> · {{when}}",
+      "draftOnly": "仅草稿，尚未发布",
+      "published": "在已发布的版本中"
+    },
+    "name": {
+      "forYou": "（为你工作）",
+      "forSomeone": "（为某人工作）",
+      "forPerson": "（为 <person/> 工作）",
+      "quoted": "“<name/>”",
+      "anAgent": "一个代理",
+      "personServed": "服务器上记录的此人名称",
+      "served": "其主人为它取的名称，以服务器上的记录为准"
+    },
+    "access": {
+      "reader": "读者",
+      "editor": "编辑者",
+      "publisher": "编辑者 + 发布"
+    },
+    "card": {
+      "enrolled": "注册于 {{day}} · 尚无编辑",
+      "enrolledEdited": "注册于 {{day}} · 最近编辑：{{when}}",
+      "live": "有效",
+      "revoked": "已于 {{day}} 撤销",
+      "revoke": "撤销",
+      "reach": "{{name}} 可以访问的内容",
+      "nothing": "暂无：它只能确认自己的身份。",
+      "setBackDone": "“<label/>”已恢复为 {{access}}，与你的记录一致。",
+      "changed": "“<label/>”的访问权限已更改。",
+      "removedUnrecorded": "服务器不再为它列出“<label/>”，与你的记录一致。",
+      "removed": "它已无法再访问“<label/>”。它会保留已有的密钥；文件夹的所有者会收到更换新密钥的提示。",
+      "give": "授予访问权限",
+      "added": "它现在可以访问“<label/>”。",
+      "addFolder": "添加文件夹",
+      "demoted": "它现在只能读取“<label/>”。它已能读取的草稿仍会保留。如有必要，请让文件夹的所有者轮换其密钥。",
+      "demotedOwner": "它现在只能读取“<label/>”。它已能读取的草稿仍会保留。请轮换文件夹的密钥，让它读不到今后保存的草稿。",
+      "rotate": "轮换密钥",
+      "unreadable": "此应用无法读取的文件夹",
+      "inSpace": "位于 <space/>",
+      "serverSays": "{{access}}（服务器所示）",
+      "accessTo": "对 {{label}} 的访问权限",
+      "takeAway": "收回 {{label}}",
+      "unrecorded": "服务器为它列出了这一项，但你自己的记录中没有，因此你的应用不会在这里给它密钥。",
+      "roleDiffers": "服务器在这里列出的是 {{listed}}，但你自己的记录允许的是 {{recorded}}。",
+      "removeAccess": "移除此访问权限",
+      "setBack": "恢复为 {{access}}"
+    },
+    "groups": {
+      "title": "通过群组",
+      "confirmed": "它现在拥有该群组的文件夹。",
+      "leftConfirmed": "它已离开该群组。它会保留已有的密钥；文件夹的所有者会收到更换新密钥的提示。",
+      "left": "它已离开该群组。",
+      "unreadableSpace": "此应用无法读取的空间",
+      "spaceBy": "<person/> 与你共享其中文件夹的空间",
+      "someSpace": "你在其中有文件夹的空间",
+      "unopenable": "你无法打开的文件夹",
+      "through": "通过 <where/> 中的一个群组：",
+      "added": "一位所有者把它加入了 <where/> 中的一个群组。只有你确认后，它才会获得这些文件夹：",
+      "empty": "该群组还没有文件夹。",
+      "confirm": "确认",
+      "takeOut": "移出群组",
+      "decline": "拒绝"
+    },
+    "revoke": {
+      "title": "撤销 <name/>？",
+      "revokedTitle": "<name/> 已撤销",
+      "note": "它的凭据会立即失效：从下一次请求起，它无法在这里读取、保存或发布任何内容。此操作无法撤消；要再次使用那台电脑，请注册一个新代理。",
+      "revokedNote": "它的凭据已失效，你的应用不会再给它密钥。",
+      "folders": "它曾能读取的文件夹",
+      "keysBefore": "它会保留已有的密钥，因此它至今能读取的内容可能仍留在那台电脑上。之后，你可以为这些文件夹换上新密钥，让它读不到此后保存的任何内容：",
+      "keysAfter": "它会保留已有的密钥，因此它至今能读取的内容可能仍留在那台电脑上。为这些文件夹换上新密钥，可让它读不到今后保存的任何内容：",
+      "revoking": "正在撤销…",
+      "done": "完成",
+      "rotated": "已生成新密钥",
+      "unconfirmed": "请先确认你对此空间的所有权，再轮换其密钥",
+      "owners": "其所有者会收到更换新密钥的提示"
+    },
+    "enroll": {
+      "copy": "复制",
+      "copied": "已复制"
+    },
+    "pick": {
+      "unreadableSpace": "此应用无法读取的空间",
+      "unreadableFolder": "此应用无法读取的文件夹",
+      "sharedBy": "{{by}} 与你共享：{{folders}}",
+      "anOwner": "一位所有者",
+      "add": "添加",
+      "nowhere": "目前没有可选的内容。请创建一个空间，或请别人与你共享一个文件夹。",
+      "spacesWhat": "你可以从中选择的空间",
+      "foldersWhat": "此空间中的文件夹",
+      "space": "空间",
+      "chooseSpace": "选择空间",
+      "spaceGone": "你选择的空间已不可用。请重新选择。",
+      "folderGone": "你选择的文件夹已不可用。请重新选择。",
+      "looking": "正在查看你在这里可以访问的内容…",
+      "unconfirmed": "你是此空间的所有者，但尚未确认是谁添加了你。请先打开该空间进行确认，再为代理选择其中的文件夹。",
+      "nothing": "这里没有你可以选择的内容。",
+      "everything": "这里与你共享的所有内容",
+      "wholeSpace": "{{label}}（整个空间）",
+      "notShared": "{{label}} — 尚未共享",
+      "folder": "文件夹",
+      "chooseFolder": "选择文件夹",
+      "thisSpace": "此空间",
+      "newShare": "“<name/>”尚未共享。选择它会把它变成一个共享，除了空间的所有者外，这个代理是唯一的成员；所有者会在“共享”中看到它。此后，其中的文件夹无法再单独共享。",
+      "theWholeSpace": "整个空间",
+      "unpickable_other": "{{places}} 包含共享文件夹，因此无法选择。请改为选择那个文件夹。",
+      "access": "访问权限",
+      "accessNote": "读者：读取已发布的页面。编辑者：还能读取和修改草稿。编辑者 + 发布：还能发布。",
+      "accessNoteShared": "读者：读取已发布的页面。编辑者：还能读取和修改草稿。编辑者 + 发布：还能发布。文件夹的所有者会在“共享”中看到此代理。",
+      "maxReader": "你在这里是读者，因此不能给你的代理更多权限。",
+      "maxEditor": "你在这里是没有发布权限的编辑者，因此不能给你的代理更多权限。"
+    },
+    "add": {
+      "everything": "那里与你共享的所有内容",
+      "title": "添加代理",
+      "intro": "在代理运行的那台电脑上，打开终端运行此命令。然后输入它显示的查找代码。",
+      "guide": "第一次使用？请按照设置指南操作。",
+      "code": "查找代码",
+      "lookingUp": "正在查找…",
+      "next": "下一步",
+      "keepOpen": "{{step}} 请保持此窗口打开，直到完成。",
+      "approving": "正在批准，并为代理封装密钥…",
+      "makingShare": "正在把“{{label}}”设为共享…",
+      "placeholder": "例如：笔记本笔记",
+      "name": "为代理命名",
+      "taken": "你的另一个代理已经使用了这个名称。",
+      "revokedName": "一个已撤销的代理曾使用此名称。它将被重命名为“<name/>”。",
+      "reach": "它可以访问的内容",
+      "merged": "“<inner/>”位于“<outer/>”中，而后者会成为一个共享，因此代理会通过那里以 {{access}} 身份访问它。",
+      "never": "它在那里能做的事绝不会超过你。之后你可以更改。",
+      "noPicks": "暂无。没有文件夹时，代理只能确认自己的身份。",
+      "becomesShare": "· 将成为共享",
+      "remove": "移除 {{label}}"
+    },
+    "compare": {
+      "ended": {
+        "expired": "此注册已过期。请在 CLI 中重新开始。",
+        "cancelled": "CLI 放弃了此注册。请在那里重新开始。",
+        "rejected": "此注册已被拒绝。请在 CLI 中重新开始。"
+      },
+      "ordinals": {
+        "first": "第一",
+        "second": "第二",
+        "third": "第三",
+        "fourth": "第四",
+        "fifth": "第五",
+        "sixth": "第六",
+        "seventh": "第七",
+        "eighth": "第八",
+        "ninth": "第九",
+        "tenth": "第十"
+      },
+      "title": "比对指纹",
+      "description": "代理所在的电脑也会显示一个指纹。请确认十组全部与这里一致。如有任何一组不同，可能有别人正试图连接：请选择“不一致”。有效期至 {{until}}。",
+      "forCode": "对应查找代码 <code/>，你的 CLI 也会显示它。",
+      "checkFailed": "无法检查 CLI：{{error}} 仍在重试。",
+      "cliYes": "CLI 中已输入 yes。批准前仍请把上面的每一组与 CLI 逐一核对。",
+      "waiting": "正在等待 CLI：指纹一致后，请在那里输入 yes。",
+      "typeGroup": "输入你的 CLI 所示指纹的{{ordinal}}组",
+      "groupMismatch": "这不是这里的{{ordinal}}组。请确认你是照着 CLI 输入的；如果确实不同，说明指纹不一致：请选择“不一致”。",
+      "groupNote": "一致后即可批准。",
+      "noMatch": "不一致",
+      "approve": "指纹一致，批准"
+    },
+    "inApp": {
+      "title": "添加聊天助手",
+      "description": "助手以代理身份在页面聊天中工作，拥有自己的密钥，只在你选择的文件夹中工作，并且在那里能做的事绝不超过你。此应用会自行生成它的密钥并完成注册，因此无需输入代码。",
+      "placeholder": "例如：小帮手",
+      "add": "添加助手"
+    },
+    "approved": {
+      "title": "<name/> 已获批准",
+      "inApp": "它已可以在页面聊天中使用。",
+      "cli": "CLI 会在下次检查时取得凭据，并自行完成。"
+    }
+  },
+  "clip": {
+    "unreadableSpace": "空间",
+    "saved": {
+      "tooLong": "内容太长，放不进一个页面。请尝试“文章”模式，或选中其中一部分再剪藏所选内容。",
+      "shotFailed": "WikiStow 无法保存截图。请重试。",
+      "shotFailedKept": "WikiStow 无法保存截图。请重试。它的页面会保留你的备注和链接。",
+      "shotUnreadable": "WikiStow 无法读取这张截图。",
+      "shotUnreadableKept": "WikiStow 无法读取这张截图。它的页面会保留你的备注和链接。",
+      "shotTooLarge": "这张截图超过了你的 WikiStow 服务器能接受的大小。请选择较小的区域。",
+      "shotTooLargeKept": "这张截图超过了你的 WikiStow 服务器能接受的大小。它的页面会保留你的备注和链接。",
+      "noFolders": "WikiStow 无法加载你的文件夹。",
+      "noChoice": "剪藏未保存：没有选择文件夹。",
+      "folderGone": "该文件夹已不存在，或你无法向其中添加页面。请另选一个。",
+      "notAllowed": "你已无法向该文件夹添加页面。请另选一个。",
+      "failed": "WikiStow 无法保存剪藏。请重试。",
+      "unreadable": "WikiStow 无法读取这条剪藏。",
+      "properties": "这条剪藏的地址或标签无法写成它的属性。",
+      "changed": "WikiStow 创建它的页面后，该页面发生了变化，因此没有添加截图。请检查页面上是否有截图。",
+      "offline": "WikiStow 在离线时看不到它的页面，因此没有添加截图。它的页面会保留你的备注和链接。"
+    },
+    "receiver": {
+      "failed": "WikiStow 无法保存剪藏。",
+      "notSaved": "“{{title}}”未保存。{{message}}",
+      "savedTo": "已将“{{title}}”保存到 {{path}}",
+      "saved": "已保存“{{title}}”",
+      "different": "部分内容可能与原网站看起来不同。请检查草稿。",
+      "open": "打开"
+    },
+    "choose": {
+      "title": "“{{title}}”要放在哪里？",
+      "description": "剪藏时选择的文件夹已不存在，或你已无法向其中添加页面。",
+      "find": "查找文件夹",
+      "folders": "文件夹",
+      "noMatch": "没有匹配且你可以添加页面的文件夹。",
+      "type": "输入以查找文件夹。",
+      "dontSave": "不保存"
+    }
+  },
+  "whatsNew": {
+    "title": "新功能",
+    "intro": "WikiStow 每个版本的变化，最新的在前。当前版本为 {{version}}。",
+    "releases": "版本",
+    "find": "查找版本或更改",
+    "noun": "个版本",
+    "placeholder": "输入版本号、日期或关键词",
+    "more_other": "（还有 {{count}} 条）",
+    "prerelease": "预发布",
+    "thisVersion": "✓ 当前版本",
+    "category": {
+      "upgrade": "升级说明",
+      "features": "功能",
+      "fixes": "问题修复",
+      "optimizations": "性能优化",
+      "polish": "界面打磨",
+      "maintenance": "维护"
+    },
+    "allChanges": "{{version}} 的全部更改"
   }
 }

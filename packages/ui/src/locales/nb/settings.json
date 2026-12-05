@@ -75,6 +75,100 @@
     "plugin-themes": {
       "name": "Temaer fra programtillegg",
       "explanation": "Temaer programtilleggene dine legger til. Forhåndsvis et før du bruker det."
+    },
+    "name": {
+      "name": "Navn",
+      "explanation": "Andre ser det når de deler med deg. Ingen andre på denne serveren kan bruke det samme navnet.",
+      "words": "brukernavn visningsnavn",
+      "open": "Endre navn"
+    },
+    "avatar": {
+      "name": "Avatar",
+      "explanation": "Et bilde, eller forbokstaven din på en farge. Alle som har lenken til bildet, kan se det.",
+      "words": "foto profil bilde"
+    },
+    "email": {
+      "name": "E-post",
+      "explanation": "Du logger på med den, og e-post om kontoen din går dit. En ny adresse virker når du åpner lenken vi sender til den.",
+      "open": "Endre e-post"
+    },
+    "password": {
+      "name": "Passord",
+      "explanation": "Når du endrer det, blir du logget av alle andre steder. Passordfrasen til hvelvet ditt er den samme.",
+      "open": "Endre passord"
+    },
+    "two-factor": {
+      "name": "Totrinnspålogging",
+      "explanation": "En kode fra en autentiseringsapp ved hver pålogging, med reservekoder for når du mister telefonen.",
+      "words": "totrinn bekreftelse autentisering",
+      "open": "Administrer totrinnspålogging"
+    },
+    "passkeys": {
+      "name": "Tilgangsnøkler",
+      "explanation": "Logg på med fingeravtrykk, ansikt eller sikkerhetsnøkkel, uten passord eller kode.",
+      "words": "biometri passkey sikkerhetsnøkkel",
+      "open": "Administrer tilgangsnøkler"
+    },
+    "desktop-apps": {
+      "name": "Skrivebordsapper",
+      "explanation": "Datamaskiner som er logget på med WikiStow-skrivebordsappen. Logger du av en her, avsluttes økten der.",
+      "words": "enheter økter"
+    },
+    "lock-when-idle": {
+      "name": "Lås ved inaktivitet",
+      "explanation": "Låser hvelvet når ingen bruker WikiStow. Det du skriver, lagres først.",
+      "words": "tidsavbrudd automatisk lås inaktiv"
+    },
+    "remember-unlock": {
+      "name": "Husk opplåsing",
+      "explanation": "Åpner hvelvet ved senere besøk uten passordfrasen, til du låser det eller logger av. Alle som kan bruke denne nettleserprofilen, kan lese det."
+    },
+    "change-passphrase": {
+      "name": "Passordfrase",
+      "explanation": "Velg en ny passordfrase å låse opp hvelvet med. Nøklene dine og gjenopprettingsnøkkelen er de samme.",
+      "words": "passord endre",
+      "open": "Endre passordfrase"
+    },
+    "replace-keys": {
+      "name": "Bytt ut nøklene mine",
+      "explanation": "Hvis nøklene dine kan ha lekket, lag nye. Du velger en ny passordfrase og får en ny gjenopprettingsnøkkel.",
+      "words": "forny kompromittert stjålet"
+    },
+    "replaced-keys": {
+      "name": "Personer som har byttet ut nøklene sine",
+      "explanation": "Denne appen fulgte dem til de nye nøklene. Sjekk et nytt fingeravtrykk med dem, eller si fra om at det ikke var dem.",
+      "words": "kontakter bekreft",
+      "open": "Gå gjennom personer som har byttet ut nøklene sine"
+    },
+    "ask-before-moving": {
+      "name": "Spør før flytting",
+      "explanation": "Når du slipper en side eller mappe, åpnes «Flytt til …», og du trykker «Flytt». Av: Slippet flytter den med en gang, med «Angre».",
+      "words": "dra bekreft"
+    },
+    "show-properties": {
+      "name": "Vis egenskaper",
+      "explanation": "Viser egenskapene til en side åpne fra start, ikke slått sammen til én linje.",
+      "words": "tagger felt"
+    },
+    "browser-clipping": {
+      "name": "Klipp fra nettleseren",
+      "explanation": "Om WikiStow-utvidelsen i nettleseren kan lagre sider på denne datamaskinen som utkast.",
+      "words": "web clipper utvidelse klipp"
+    },
+    "keep-for-offline": {
+      "name": "Behold for frakoblet bruk",
+      "explanation": "Alle sider, eller bare sidene du åpner her. Sidene kan fortsatt leses på denne enheten etter at noen fjerner tilgangen din, til appen er på nett igjen.",
+      "words": "last ned synkroniser frakoblet"
+    },
+    "search-by-meaning": {
+      "name": "Søk etter betydning",
+      "explanation": "Finner sider som ligger nær det du søker etter i betydning, under sidene med ordene. Sidene dine indekseres i bakgrunnen på denne enheten, og ingenting du søker etter eller skriver, forlater den. Slår du det av, slettes indeksen.",
+      "words": "semantisk betydning"
+    },
+    "ai-provider": {
+      "name": "KI-leverandør",
+      "explanation": "KI-leverandøren denne serveren sender assistentens samtaler til, modellen, en tilkoblingssjekk og hvor meldingene dine går.",
+      "words": "ki språkmodell"
     }
   },
   "appearance": {
@@ -116,5 +210,671 @@
       "preview": "Forhåndsvis",
       "previewName": "Forhåndsvis {{name}}"
     }
+  },
+  "here": {
+    "thisComputer": "Denne datamaskinen",
+    "thisBrowser": "Denne nettleseren",
+    "onThisComputer": "På denne datamaskinen",
+    "onThisBrowser": "I denne nettleseren"
+  },
+  "row": {
+    "about": "Om {{name}}",
+    "aboutThis": "Om denne innstillingen",
+    "change": "Endre",
+    "cancel": "Avbryt",
+    "manage": "Administrer",
+    "close": "Lukk"
+  },
+  "account": {
+    "name": {
+      "label": "Nytt navn",
+      "submit": "Endre navn",
+      "changed": "Navnet er endret. De som allerede har deg som kontakt, beholder navnet de lagret for deg."
+    },
+    "email": {
+      "label": "Ny e-post",
+      "submit": "Endre e-post",
+      "invalid": "Skriv inn en e-postadresse",
+      "same": "Det er allerede e-posten din",
+      "sent": "Vi sendte en lenke til <1>{{email}}</1>. E-posten din endres når du åpner den. Til da bruker du fortsatt {{current}}."
+    }
+  },
+  "pages": {
+    "askBeforeMoving": {
+      "on": "Når du slipper en side eller mappe, åpnes «Flytt til …», og du trykker «Flytt»",
+      "off": "Når du slipper en side eller mappe, flyttes den med en gang, med «Angre»"
+    },
+    "showProperties": {
+      "state": "Viser egenskapene til en side åpne, ikke slått sammen til én linje"
+    }
+  },
+  "offline": {
+    "keep": {
+      "every": "Alle sider",
+      "opened": "Sider jeg åpner",
+      "keyless": "Trenger en nøkkelring for å beholde sider mellom oppstarter",
+      "progress": "Beholder sider for frakoblet bruk: {{done}} av {{total}}",
+      "usage_one": "{{pages}} side, {{size}}",
+      "usage_other": "{{pages}} sider, {{size}}",
+      "everyState": "Alle sider du kan åpne",
+      "openedState": "Bare sidene du åpner her",
+      "safari": "Legg WikiStow til på Hjem-skjermen før du stoler på den uten nett: Safari sletter lagringen til et nettsted etter sju dager uten besøk. Endringer gjort uten nett i Safari sendes bare fra Safari."
+    }
+  },
+  "meaning": {
+    "progress_one": "Etter betydning: {{done}} av {{total}} side så langt",
+    "progress_other": "Etter betydning: {{done}} av {{total}} sider så langt",
+    "state": {
+      "phone": "Ikke på telefoner ennå",
+      "keyring": "Krever «Behold for frakoblet bruk» på «Alle sider», som her krever en nøkkelring.",
+      "everyPage": "Krever «Behold for frakoblet bruk» på «Alle sider»: å indeksere på nytt hver økt ville tatt minutter.",
+      "does": "Finner sider etter hva de betyr, ikke bare etter ordene",
+      "doesDownload": "Finner sider etter hva de betyr, ikke bare etter ordene. Laster ned 26 MB én gang.",
+      "indexed_one": "{{total}} side indeksert",
+      "indexed_other": "Alle {{total}} sidene er indeksert"
+    }
+  },
+  "clipping": {
+    "off": "Nettleserutvidelser kan ikke nå WikiStow på denne datamaskinen.",
+    "translocated": "Flytt WikiStow til Programmer og åpne den igjen for å klippe fra nettleseren.",
+    "development": "Denne kopien setter ikke opp noen nettleser. For å prøve klipping i en utviklingsversjon, bygg hjelpeprogrammet med scripts/clip-host.sh og start det med --clip-manifests.",
+    "unavailable": "WikiStow kunne ikke begynne å lytte etter nettleseren din. Avslutt og åpne den igjen for å prøve på nytt.",
+    "noBrowser": "WikiStow-utvidelsen kan lagre sider her som utkast. Ingen nettleser den virker med, er satt opp på denne datamaskinen ennå; WikiStow ser etter igjen hver gang den åpnes.",
+    "browsers": "WikiStow-utvidelsen i {{browsers}} kan lagre sider her som utkast.",
+    "recent": "Klippet siden WikiStow ble åpnet",
+    "clip": "<title/> <where>i <path/></where>"
+  },
+  "vault": {
+    "idle": {
+      "label": "Lås etter",
+      "state": "Låser hvelvet når ingen bruker WikiStow",
+      "off": "Av",
+      "hour": "1 time",
+      "minutes_one": "{{count}} minutt",
+      "minutes_other": "{{count}} minutter"
+    },
+    "remember": {
+      "state": "Hopper over passordfrasen ved senere besøk. Alle som bruker denne nettleserprofilen, kan lese hvelvet ditt.",
+      "stateLocked": "Hopper over passordfrasen ved senere besøk. Alle som bruker denne nettleserprofilen, kan lese hvelvet ditt. Lås opp hvelvet for å slå det på."
+    },
+    "passphrase": {
+      "state": "Nøklene dine og gjenopprettingsnøkkelen er de samme",
+      "locked": "Lås opp hvelvet først. Har du mistet passordfrasen, bruker du gjenopprettingsnøkkelen.",
+      "note": "Dette logger deg av på de andre enhetene dine. En enhet som er frakoblet, åpnes fortsatt med den gamle passordfrasen til den er på nett igjen.",
+      "noteRemembered": "Dette logger deg av på de andre enhetene dine. Denne nettleseren slutter å huske opplåsingen. En enhet som er frakoblet, åpnes fortsatt med den gamle passordfrasen til den er på nett igjen.",
+      "submit": "Endre passordfrase",
+      "changing": "Endrer …",
+      "changed": "Passordfrasen er endret, og de andre enhetene dine er logget av.",
+      "changedForgot": "Passordfrasen er endret, og de andre enhetene dine er logget av. Denne nettleseren husker ikke lenger opplåsingen: Slå på «Husk opplåsing» igjen hvis du vil.",
+      "stale": "Hvelvet ble endret på en annen enhet i mellomtiden, så passordfrasen ble ikke endret. Lås hvelvet, lås det opp med passordfrasen det krever nå, og prøv igjen.",
+      "signedOut": "Du ble logget av, så passordfrasen ble ikke endret her. Har du endret den på en annen enhet, logger du på igjen og låser opp med den.",
+      "unknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Hold hvelvet åpent, og endre den igjen når du er på nett igjen.",
+      "unknownForgot": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Hold hvelvet åpent, og endre den igjen når du er på nett igjen. Denne nettleseren husker ikke lenger opplåsingen."
+    }
+  },
+  "signIn": {
+    "password": {
+      "state": "Når du endrer det, blir du logget av alle andre steder",
+      "current": "Nåværende passord",
+      "new": "Nytt passord",
+      "repeat": "Gjenta nytt passord",
+      "submit": "Endre passord",
+      "changed": "Passordet er endret. Andre enheter er logget av.",
+      "currentEmpty": "Skriv inn det nåværende passordet",
+      "short": "Bruk minst 12 tegn",
+      "mismatch": "Passordene er ikke like"
+    },
+    "twoFactor": {
+      "on": "På: en kode fra en autentiseringsapp ved hver pålogging",
+      "off": "Av",
+      "password": "Passord",
+      "newCodes": "Nye reservekoder",
+      "turnOff": "Slå av",
+      "setUp": "Sett opp totrinn",
+      "scan": "Skann dette med autentiseringsappen, og skriv inn koden den viser.",
+      "qr": "Oppsettskode for autentisering",
+      "key": "Eller skriv inn denne nøkkelen: <key/>",
+      "code": "Kode",
+      "codeShape": "Skriv inn den 6-sifrede koden",
+      "turnOn": "Slå på",
+      "codes": "Reservekoder",
+      "codesNote": "Hver virker én gang hvis du mister telefonen. Oppbevar dem et trygt sted; de vises ikke igjen."
+    },
+    "passkeys": {
+      "none": "Ingen",
+      "count_one": "{{count}} tilgangsnøkkel",
+      "count_other": "{{count}} tilgangsnøkler",
+      "unnamed": "Tilgangsnøkkel",
+      "added": "Lagt til {{day}}",
+      "remove": "Fjern",
+      "removeName": "Fjern {{name}}",
+      "removeUnnamed": "Fjern tilgangsnøkkel",
+      "desktop": "For å legge til en tilgangsnøkkel åpner du WikiStow i nettleseren. Det logger også på denne appen, fra nettleseren.",
+      "unsupported": "Denne nettleseren kan ikke legge til tilgangsnøkler her. Tilgangsnøkler krever en nettleser som støtter dem, og en serveradresse som begynner med https://.",
+      "name": "Navn (valgfritt)",
+      "namePlaceholder": "For eksempel «Jobb-PC»",
+      "add": "Legg til en tilgangsnøkkel"
+    },
+    "desktop": {
+      "none": "Ingen",
+      "count_one": "{{number}} pålogget",
+      "count_other": "{{number}} pålogget",
+      "countHere_one": "{{number}} pålogget, medregnet denne appen",
+      "countHere_other": "{{number}} pålogget, medregnet denne appen",
+      "review": "Gå gjennom",
+      "empty": "Ingen skrivebordsapp er pålogget.",
+      "signedIn": "Pålogget {{day}}",
+      "signedInHere": "Pålogget {{day}}<here> (denne appen)</here>",
+      "signOut": "Logg av"
+    }
+  },
+  "nav": {
+    "title": "Innstillinger",
+    "attention_one": "{{count}} trenger oppmerksomhet",
+    "attention_other": "{{count}} trenger oppmerksomhet"
+  },
+  "search": {
+    "label": "Søk i innstillinger",
+    "clear": "Tøm søket",
+    "nothing": "Ingenting i Innstillinger passer.",
+    "results_one": "{{count}} treff",
+    "results_other": "{{count}} treff",
+    "resultsLabel": "Treff"
+  },
+  "replaceKeys": {
+    "state": {
+      "landed": "Nøklene dine er byttet ut. Lås hvelvet, og lås det opp med den nye passordfrasen.",
+      "finished": "Nøklene dine er byttet ut, og de delte mappene dine bruker de nye.",
+      "unfinished": "Nøklene dine er byttet ut. Flyttingen av det du deler til de nye nøklene er ikke ferdig: til den er det, bruker de du deler med, de tidligere nøklene dine.",
+      "ready": "For når nøklene dine kan ha lekket"
+    },
+    "start": "Start",
+    "startLabel": "Start utbytting av nøklene mine",
+    "description": "For når nøklene dine kan ha lekket: nye nøkler, en ny passordfrase og en ny gjenopprettingsnøkkel.",
+    "locked": "Lås opp hvelvet først. Har du mistet passordfrasen, bruker du gjenopprettingsnøkkelen.",
+    "listChanged": "Noe ble endret på en annen enhet, for eksempel en agent som ble registrert. Sjekk listen og prøv igjen.",
+    "agentRevoked": "En agent du krysset av for, ble tilbakekalt i mellomtiden. Sjekk listen og prøv igjen.",
+    "off": "Denne serveren lar ingen bytte ut nøklene sine nå.",
+    "reused": "Velg en passordfrase du ikke har brukt for hvelvet ditt.",
+    "alreadySent": "Nye nøkler er allerede sendt. Lukk dette og åpne det igjen for å se hvordan det gikk.",
+    "intro": {
+      "what": "Dette lager nye nøkler til deg og et nytt hvelv: en ny passordfrase og en ny gjenopprettingsnøkkel. De tidligere nøklene dine blir liggende i det, bare for å åpne det som ble delt med dem. De andre enhetene dine logges av, og direkteredigering i områdene dine stopper, for å starte på nytt med de nye nøklene.",
+      "shared": "I mapper andre deler med deg, leser du fortsatt det du kunne, og redigerer igjen når en eier gir deg tilgang med de nye nøklene. Appene deres tilbyr det.",
+      "update": "Oppdater WikiStow på de andre enhetene dine, og <code>wikistow</code>-kommandoen agentene dine bruker, før du fortsetter: eldre versjoner kan ikke åpne det nye hvelvet ditt."
+    },
+    "agents": {
+      "legend": "Agenter som skal beholdes",
+      "loading": "Laster inn agentene dine …",
+      "none": "Du har ingen agenter å beholde.",
+      "check": "Alle agenter du ikke krysser av for, tilbakekalles. Før du krysser av for en, kjører du <code>wikistow whoami</code> på datamaskinen dens og sjekker at den viser samme ID: noen som har de tidligere nøklene dine, kan ha gitt sin egen agent navnet til en av dine.",
+      "enrolled": "<name/>, registrert {{day}}",
+      "others": "Disse tilbakekalles: WikiStow kjører dem, eller kontaktene dine viser dem ikke.",
+      "chat": "Agentene WikiStow kjører for sidechatten, tilbakekalles og lages på nytt neste gang du bruker den."
+    },
+    "password": "Endre også passordet jeg logger på med, i tilfelle noen kjenner det. Det avslutter også tilgangen til alle agenter, også dem du beholder, så du må registrere dem på nytt.",
+    "make": "Lag nye nøkler",
+    "making": "Lager nye nøkler …",
+    "lockedMeanwhile": "Hvelvet ble låst, så ingenting ble sendt. Lås det opp og start på nytt.",
+    "exists": "Nøklene dine er allerede byttet ut, kanskje på en annen enhet. Lås hvelvet og lås det opp igjen.",
+    "refused": "{{error}} Ingenting ble endret, og gjenopprettingsnøkkelen over vil ikke virke: start på nytt, og lagre den nye.",
+    "noAnswer": "Det kom ikke noe tydelig svar. Prøv igjen: de samme nøklene sendes.",
+    "lockedBefore": "Hvelvet ble låst før de nye nøklene ble sendt, så ingenting ble endret.",
+    "again": "Start på nytt",
+    "save": {
+      "title": "Lagre den nye gjenopprettingsnøkkelen",
+      "warning": "Glemmer du den nye passordfrasen, er denne nøkkelen den eneste veien tilbake. Den gamle gjenopprettingsnøkkelen slutter å virke når nøklene dine er byttet ut. Den vises ikke igjen.",
+      "confirm": "For å bekrefte at du har lagret den, skriver du inn to av gruppene i den.",
+      "group": "Gruppe {{number}}",
+      "mismatch": "Gruppene stemmer ikke. Sjekk nøkkelen du lagret.",
+      "replacing": "Bytter ut …"
+    },
+    "notOpened": "Nøklene dine er byttet ut, og den nye gjenopprettingsnøkkelen virker, men denne fanen kunne ikke åpne det nye hvelvet. Lås hvelvet, og lås det opp med den nye passordfrasen.",
+    "done": {
+      "title": "Nøklene dine er byttet ut.",
+      "devices": "De andre enhetene dine er logget av. Når de logger på igjen, låser du dem opp med den nye passordfrasen.",
+      "password": "Endre passordet ditt nå"
+    }
+  },
+  "rotated": {
+    "aSpace": "Et område",
+    "retry": "Prøv igjen",
+    "before": {
+      "checking": "Sjekker områdene du eier …",
+      "failed": "Denne appen kunne ikke sjekke hvilke områder du eier, så den kan ikke si hva de nye nøklene endrer der ennå.",
+      "title": "Områdene du eier",
+      "intro": "De nye nøklene gjør deg ikke til eier av seg selv. Når de er laget, gir appen din hver delte mappe nye nøkler og spør deg hvem som beholder dem.",
+      "shared": "I <spaces/>, som du eier sammen med andre, åpner ingen andre det du deler med de nye nøklene, før en annen eier legger deg til igjen. Appene deres vil tilby det.",
+      "alone": "I <spaces/>, som du eier alene, kan ingen legge deg til igjen. De du deler dem med, beholder det de allerede kunne lese, men åpner ikke noe nytt der. For å dele igjen tilbyr appen å kopiere hvert av dem til et nytt område, som ikke er delt med noen før du deler det.",
+      "unchecked": "Denne appen kunne ikke sjekke hvem andre som eier <spaces/>. Eier du ett alene, åpner personene der ikke noe nytt etter dette; eier du det sammen med andre, legger en annen eier deg til igjen."
+    },
+    "after": {
+      "failedCheck": "Denne appen kunne ikke sjekke de delte mappene dine.",
+      "checking": "Sjekker de delte mappene dine …",
+      "toFinish_one": "En delt mappe bruker fortsatt nøkler som den gamle nøkkelen din åpner.",
+      "toFinish_other": "{{count}} delte mapper bruker fortsatt nøkler som den gamle nøkkelen din åpner.",
+      "finish": "Flytt dem til de nye nøklene dine",
+      "done": "De delte mappene dine bruker de nye nøklene dine.",
+      "confirm": "I <spaces/> bekrefter du hvem som la deg til som eier: åpne området. Til du gjør det, beholder de delte mappene der nøkler som den gamle nøkkelen din åpner.",
+      "failed": "Denne appen kunne ikke finne nye nøkler for noen av dem. Den prøver igjen hver gang du låser opp.",
+      "waiting": "I <spaces/>, som du eier sammen med andre, åpner ingen andre det du deler med de nye nøklene, før en annen eier legger deg til igjen. Appene deres tilbyr det.",
+      "alone": "Du eier disse områdene alene, så de du deler dem med, åpner ikke noe nytt der. For å dele ett igjen kopierer du det til et nytt område og deler det.",
+      "copy": "Kopier til et nytt område"
+    },
+    "copy": {
+      "name": "{{name}} (kopi)",
+      "title": "Kopier <name/> til et nytt område",
+      "description": "Kopien tar med alt området inneholder, uansett hvem som skrev det, signert på nytt som ditt. Den er ikke delt med noen før du deler den.",
+      "label": "Navn på det nye området",
+      "make": "Lag det nye området"
+    }
+  },
+  "aiFailure": {
+    "key-rejected": "KI-leverandøren avviste API-nøkkelen til denne serveren. Be den som drifter WikiStow-serveren din, om å sjekke nøkkelen.",
+    "model-unknown": "KI-leverandøren tilbyr ikke modellen denne serveren ber om. Be den som drifter WikiStow-serveren din, om å sjekke modellen.",
+    "rate-limited": "KI-leverandøren er opptatt eller begrenser forespørsler. Vent et minutt og prøv igjen.",
+    "unavailable": "WikiStow-serveren din fikk ikke svar fra KI-leverandøren. Prøv igjen om litt. Hvis det fortsetter, be den som drifter WikiStow-serveren din, om å sjekke basis-URL-en.",
+    "too-long": "Denne samtalen er for lang for modellen. Start en ny, eller ta med mindre.",
+    "failed": "KI-leverandøren kunne ikke svare.",
+    "off": "KI er ikke satt opp på denne serveren.",
+    "signed-out": "Økten din er avsluttet. Logg på igjen for å bruke assistenten.",
+    "busy": "Du har sendt mange KI-forespørsler det siste minuttet. Vent et minutt og prøv igjen.",
+    "network": "Denne appen kunne ikke nå WikiStow-serveren din. Sjekk tilkoblingen og prøv igjen.",
+    "step-limit": "Assistenten har tatt så mange steg som den kan på én gang. Send en melding for å la den fortsette.",
+    "said": "{{text}} Leverandøren sa: «{{detail}}»"
+  },
+  "ai": {
+    "disclosure": {
+      "where": "Når du bruker assistenten, går meldingene dine, alle sider du tar med og sidene den leser i mappene sine, gjennom WikiStow-serveren din til KI-leverandøren på <host/>. Serveren sender dem videre uten å beholde dem.",
+      "kept": "En samtale beholdes bare i denne fanen eller dette appvinduet. Laster du inn på nytt eller lukker, starter en ny samtale, låser hvelvet eller logger av, mister du den."
+    },
+    "settings": {
+      "off": "Ikke satt opp",
+      "offState": "Det finnes ingen assistent før den som drifter denne serveren, kobler til en KI-leverandør",
+      "style": {
+        "openai": "OpenAI-kompatibelt API",
+        "anthropic": "Anthropic Messages API"
+      },
+      "state": "<model/> på {{host}}, svar på opptil {{tokens}} tokener",
+      "checking": "Sjekker …",
+      "connected": "✓ Tilkoblet",
+      "check": "Sjekk tilkoblingen",
+      "where": "Hvor det går"
+    }
+  },
+  "chat": {
+    "title": "Assistent",
+    "close": "Lukk assistenten",
+    "statusFailed": "Kunne ikke sjekke om KI er satt opp.",
+    "off": "KI er ikke satt opp på denne serveren, så det finnes ingen assistent. Den som drifter serveren, kan koble til en KI-leverandør.",
+    "choose": {
+      "intro": "En assistent finner, leser og lager utkast til sider for deg, i mappene du gir den. Den har egne nøkler, gjør aldri mer enn du kan, og endrer ingenting før du godkjenner det.",
+      "start": "Start en samtale",
+      "add": "Legg til en assistent",
+      "build": "Lag et programtillegg"
+    },
+    "opening": "Åpner {{name}} …",
+    "openFailed": "Kunne ikke åpne denne assistenten: {{failure}}",
+    "revoked": "Denne assistenten er tilbakekalt, så den kan ikke lese eller endre noe nå, og forslagene dens er forkastet. Det den allerede har sendt til KI-leverandøren, kan ikke hentes tilbake.",
+    "unreadable": "Denne assistenten kan ikke lese den siden.",
+    "about": {
+      "model": "{{model}} på {{host}}",
+      "new": "Ny samtale",
+      "place": "<name/> ({{access}})",
+      "unnamed": "en mappe uten navn",
+      "access": {
+        "reader": "leser",
+        "editor": "redaktør"
+      },
+      "worksIn": "Jobber i <places/>",
+      "readsIn": "Jobber i <places/>. Den kan bare lese publiserte sider.",
+      "changed": "Endret: <pages/>"
+    },
+    "seen": "Sider den så på: <pages/>",
+    "stopped": "Stoppet. Ingenting ble endret.",
+    "stoppedChanged": "Stoppet. Endringer du godkjente før du stoppet, blir stående.",
+    "included": "Tok med «<title/>»",
+    "include": "Ta med «<title/>»",
+    "including": "Tar med «<title/>»",
+    "placeholder": "Spør om sidene dine, eller be om en endring",
+    "sendFailed": "Kunne ikke sende det.",
+    "label": {
+      "newPage": "Ny side «{{title}}»",
+      "edit": "Rediger «{{title}}»",
+      "rename": "Gi «{{from}}» nytt navn: «{{title}}»",
+      "newFolder": "Ny mappe «{{name}}»",
+      "move": "Flytt «{{name}}» til {{where}}"
+    },
+    "proposal": {
+      "label": "Forslag {{id}}",
+      "state": {
+        "pending": "Venter på deg",
+        "applying": "Tar i bruk …",
+        "merging": "Slår sammen …",
+        "done": "Tatt i bruk",
+        "rejected": "Avvist",
+        "dropped": "Forkastet",
+        "notApplied": "Ikke tatt i bruk"
+      },
+      "approveAll_one": "Godkjenn alle {{count}}",
+      "approveAll_other": "Godkjenn alle {{count}}",
+      "approveAllNote": "Hver endring gjøres for seg, i rekkefølge. Hvis én ikke kan gjøres, blir de andre gjort likevel.",
+      "approve": "Godkjenn",
+      "reject": "Avvis",
+      "newDraft": "Et nytt utkast i <where/>.",
+      "newFolder": "En ny mappe i <where/>.",
+      "move": "Fra <from/> til <where/>, med alt i den.",
+      "edit": "Et nytt utkast av denne siden, oppå utkastet den leste."
+    },
+    "untitled": "Uten tittel",
+    "working": "Assistenten jobber …",
+    "toolFailed": "{{activity}}: {{output}}",
+    "tool": {
+      "list_places": "Listet mappene den kan bruke",
+      "list_pages": "Listet sider",
+      "search": "Søkte etter «{{query}}»",
+      "read_page": "Leste en side",
+      "propose_new_page": "Foreslo en ny side «{{title}}»",
+      "propose_page_edit": "Foreslo en redigering",
+      "propose_new_folder": "Foreslo en ny mappe «{{name}}»",
+      "propose_move": "Foreslo en flytting",
+      "list_files": "Listet filene i utkastet",
+      "read_file": "Leste {{path}}",
+      "write_file": "Skrev {{path}}",
+      "delete_file": "Slettet {{path}}",
+      "build_plugin": "Bygde programtillegget",
+      "preview_version": "Endret versjonen i forhåndsvisningen",
+      "read_preview": "Så på forhåndsvisningen",
+      "write_sample_page": "Skrev eksempelsiden «{{title}}»",
+      "run_command": "Kjørte {{command}} på en eksempelside",
+      "sdk_reference": "Leste referansen for programtilleggs-SDK-en"
+    },
+    "toolUnnamed": {
+      "read_file": "Leste en fil",
+      "write_file": "Skrev en fil",
+      "delete_file": "Slettet en fil",
+      "run_command": "Kjørte en kommando på en eksempelside"
+    },
+    "composer": {
+      "height": "Høyden på tekstfeltet",
+      "message": "Melding",
+      "stop": "Stopp",
+      "send": "Send"
+    },
+    "diff": {
+      "label": "Endringer",
+      "unchanged_one": "⋯ {{count}} uendret",
+      "unchanged_other": "⋯ {{count}} uendret"
+    }
+  },
+  "chatMerge": {
+    "title": "Slå sammen redigeringen fra {{name}}",
+    "merging": "Slår sammen …",
+    "tooLarge": "{{error}} Gå tilbake og gjør den kortere."
+  },
+  "agents": {
+    "ago": {
+      "now": "akkurat nå",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} t",
+      "hours_other": "{{count}} t",
+      "days_one": "{{count}} d",
+      "days_other": "{{count}} d"
+    },
+    "refused": {
+      "not-found": "Ingen agent venter med den koden. Sammenlign den med CLI-en, eller start på nytt der: kodene varer i ti minutter.",
+      "rate-limited": "For mange feil koder foreløpig. Vent ti minutter og prøv igjen.",
+      "enrollment-state": "Denne registreringen har gått videre: den har utløpt, er avbrutt eller er allerede godkjent. Start på nytt i CLI-en.",
+      "duplicate": "En annen av agentene dine har det navnet. Velg et annet.",
+      "forbidden": "Du kan ikke gi en agent mer tilgang enn du har der.",
+      "binding-mismatch": "Serveren avviste denne registreringen fordi den ikke stemte, så ingenting ble endret. Start på nytt i CLI-en."
+    },
+    "stopped": {
+      "binding-mismatch": "Denne registreringen kan ikke godkjennes lenger: den har utløpt eller er avvist. Start på nytt i CLI-en.",
+      "fingerprint-mismatch": "Agentens nøkler ble endret etter at fingeravtrykket ble vist, så ingenting ble godkjent. Start på nytt i CLI-en.",
+      "wrong-recipient": "Den agenten er ikke lenger på listen din. Se på listen igjen.",
+      "region-mismatch": "Denne mappen ble en deling, eller sluttet å være det, mens du jobbet. Velg den igjen."
+    },
+    "partlyDone_one": "Agenten er godkjent, men én mappe kunne ikke legges til: {{error}} Legg den til igjen på Agenter-siden.",
+    "partlyDone_other": "Agenten er godkjent, men {{count}} mapper kunne ikke legges til: {{error}} Legg dem til igjen på Agenter-siden.",
+    "recordAhead": "Din egen oversikt er oppdatert, men serveren er det ikke ennå. Prøv igjen.",
+    "recordAheadRepair": "Din egen oversikt er oppdatert, men serveren er det ikke ennå. Prøv igjen, eller bruk knappen ved mappen nedenfor.",
+    "fingerprint": "Fingeravtrykk for registreringen: {{value}}",
+    "activity": {
+      "title": "Agentaktivitet",
+      "edited": "redigerte <title/> · {{when}}",
+      "draftOnly": "Bare utkastet, ikke publisert ennå",
+      "published": "I den publiserte versjonen"
+    },
+    "name": {
+      "forYou": "(for deg)",
+      "forSomeone": "(for noen)",
+      "forPerson": "(for <person/>)",
+      "quoted": "«<name/>»",
+      "anAgent": "en agent",
+      "personServed": "Navnet slik serveren har det",
+      "served": "Navnet personen ga den, slik serveren har det"
+    },
+    "access": {
+      "reader": "Leser",
+      "editor": "Redaktør",
+      "publisher": "Redaktør + publisere"
+    },
+    "card": {
+      "enrolled": "Registrert {{day}} · ingen redigeringer ennå",
+      "enrolledEdited": "Registrert {{day}} · sist redigert: {{when}}",
+      "live": "Aktiv",
+      "revoked": "Tilbakekalt {{day}}",
+      "revoke": "Tilbakekall",
+      "reach": "Hva {{name}} kan nå",
+      "nothing": "Ingenting ennå: den kan bare sjekke hvem den er.",
+      "setBackDone": "«<label/>» er tilbake til {{access}}, slik oversikten din tillater.",
+      "changed": "Tilgangen til «<label/>» er endret.",
+      "removedUnrecorded": "Serveren viser ikke lenger «<label/>» for den, slik oversikten din sier.",
+      "removed": "«<label/>» er ikke lenger innen rekkevidde for den. Den beholder nøklene den hadde; mappens eiere får tilbud om nye.",
+      "give": "Gi tilgang",
+      "added": "Den har tilgang til «<label/>» nå.",
+      "addFolder": "Legg til en mappe",
+      "demoted": "Den kan nå bare lese «<label/>». Den beholder utkastene den allerede kunne lese. Be mappens eiere om å fornye nøklene hvis det betyr noe.",
+      "demotedOwner": "Den kan nå bare lese «<label/>». Den beholder utkastene den allerede kunne lese. Forny nøklene til mappen så den ikke kan lese utkast som lagres fra nå av.",
+      "rotate": "Forny nøkler",
+      "unreadable": "En mappe denne appen ikke kan lese",
+      "inSpace": "i <space/>",
+      "serverSays": "{{access}}, ifølge serveren",
+      "accessTo": "Tilgang til {{label}}",
+      "takeAway": "Fjern {{label}}",
+      "unrecorded": "Serveren viser dette for den, men din egen oversikt gjør det ikke, så appene dine gir den ingen nøkler her.",
+      "roleDiffers": "Serveren viser {{listed}} her, men din egen oversikt tillater {{recorded}}.",
+      "removeAccess": "Fjern denne tilgangen",
+      "setBack": "Sett tilbake til {{access}}"
+    },
+    "groups": {
+      "title": "Gjennom grupper",
+      "confirmed": "Den har gruppens mapper nå.",
+      "leftConfirmed": "Den er ute av gruppen. Den beholder nøklene den hadde; mappenes eiere får tilbud om nye.",
+      "left": "Den er ute av gruppen.",
+      "unreadableSpace": "et område denne appen ikke kan lese",
+      "spaceBy": "et område som <person/> deler mapper fra med deg",
+      "someSpace": "et område du har mapper i",
+      "unopenable": "En mappe du ikke kan åpne",
+      "through": "Gjennom en gruppe i <where/>:",
+      "added": "En eier la den til i en gruppe i <where/>. Den får bare disse mappene hvis du bekrefter:",
+      "empty": "Gruppen har ingen mapper ennå.",
+      "confirm": "Bekreft",
+      "takeOut": "Ta ut av gruppen",
+      "decline": "Avslå"
+    },
+    "revoke": {
+      "title": "Tilbakekalle <name/>?",
+      "revokedTitle": "<name/> er tilbakekalt",
+      "note": "Påloggingsdetaljene slutter å virke med en gang: fra neste forespørsel kan den ikke lese, lagre eller publisere noe her. Dette kan ikke angres; for å bruke den datamaskinen igjen registrerer du en ny agent.",
+      "revokedNote": "Påloggingsdetaljene virker ikke lenger, og appene dine gir den ikke nøkler igjen.",
+      "folders": "Mapper den kunne lese",
+      "keysBefore": "Den beholder nøklene den allerede har, så det den kunne lese til nå, kan fortsatt være på den datamaskinen. Etterpå kan du gi disse mappene nye nøkler, så den ikke kan lese noe som lagres fra da av:",
+      "keysAfter": "Den beholder nøklene den allerede har, så det den kunne lese til nå, kan fortsatt være på den datamaskinen. Nye nøkler for disse mappene holder den ute av alt som lagres fra nå av:",
+      "revoking": "Tilbakekaller …",
+      "done": "Ferdig",
+      "rotated": "Nye nøkler laget",
+      "unconfirmed": "Bekreft at du eier dette området, og forny deretter nøklene",
+      "owners": "Eierne får tilbud om nye nøkler"
+    },
+    "enroll": {
+      "copy": "Kopier",
+      "copied": "Kopiert"
+    },
+    "pick": {
+      "unreadableSpace": "Et område denne appen ikke kan lese",
+      "unreadableFolder": "en mappe denne appen ikke kan lese",
+      "sharedBy": "Delt med deg av {{by}}: {{folders}}",
+      "anOwner": "en eier",
+      "add": "Legg til",
+      "nowhere": "Det er ingenting å velge ennå. Lag et område, eller be noen om å dele en mappe med deg.",
+      "spacesWhat": "områdene du kan velge i",
+      "foldersWhat": "mappene i dette området",
+      "space": "Område",
+      "chooseSpace": "Velg et område",
+      "spaceGone": "Området du valgte, er ikke lenger tilgjengelig. Velg på nytt.",
+      "folderGone": "Mappen du valgte, er ikke lenger tilgjengelig. Velg på nytt.",
+      "looking": "Ser på hva du kan nå her …",
+      "unconfirmed": "Du er eier av dette området, men du har ikke bekreftet hvem som la deg til ennå. Åpne området og bekreft først, og velg deretter mappene for en agent.",
+      "nothing": "Det er ingenting her du kan velge.",
+      "everything": "Alt som er delt med deg her",
+      "wholeSpace": "{{label}} (hele området)",
+      "notShared": "{{label}} – ikke delt ennå",
+      "folder": "Mappe",
+      "chooseFolder": "Velg en mappe",
+      "thisSpace": "Dette området",
+      "newShare": "«<name/>» er ikke delt ennå. Velger du den, blir den en deling, med denne agenten som eneste medlem i tillegg til områdets eiere, som vil se den under Del. Etter det kan mapper inni den ikke deles hver for seg.",
+      "theWholeSpace": "Hele området",
+      "unpickable_one": "{{places}} inneholder en delt mappe, så den kan ikke velges. Velg den mappen i stedet.",
+      "unpickable_other": "{{places}} inneholder en delt mappe, så de kan ikke velges. Velg den mappen i stedet.",
+      "access": "Tilgang",
+      "accessNote": "Leser: leser publiserte sider. Redaktør: leser og endrer også utkast. Redaktør + publisere: kan også publisere.",
+      "accessNoteShared": "Leser: leser publiserte sider. Redaktør: leser og endrer også utkast. Redaktør + publisere: kan også publisere. Mappens eiere vil se denne agenten under Del.",
+      "maxReader": "Du er leser her, så agenten din kan ikke få mer.",
+      "maxEditor": "Du er redaktør uten publisering her, så agenten din kan ikke få mer."
+    },
+    "add": {
+      "everything": "Alt som er delt med deg der",
+      "title": "Legg til en agent",
+      "intro": "Kjør denne kommandoen i en terminal på datamaskinen agenten kjører på. Skriv så inn oppslagskoden den viser.",
+      "guide": "Første gang? Følg oppsettsveiledningen.",
+      "code": "Oppslagskode",
+      "lookingUp": "Slår opp …",
+      "next": "Neste",
+      "keepOpen": "{{step}} La dette være åpent til det er ferdig.",
+      "approving": "Godkjenner og forsegler nøkler til agenten …",
+      "makingShare": "Gjør «{{label}}» til en deling …",
+      "placeholder": "For eksempel laptopnotater",
+      "name": "Gi agenten et navn",
+      "taken": "En annen av agentene dine har det navnet.",
+      "revokedName": "En tilbakekalt agent hadde dette navnet. Den får det nye navnet «<name/>».",
+      "reach": "Hva den kan nå",
+      "merged": "«<inner/>» ligger i «<outer/>», som blir én deling, så agenten når den der, som {{access}}.",
+      "never": "Den kan aldri gjøre mer enn du kan der. Du kan endre dette senere.",
+      "noPicks": "Ingenting ennå. Uten en mappe kan agenten bare sjekke hvem den er.",
+      "becomesShare": "· blir en deling",
+      "remove": "Fjern {{label}}"
+    },
+    "compare": {
+      "ended": {
+        "expired": "Denne registreringen har utløpt. Start på nytt i CLI-en.",
+        "cancelled": "CLI-en ga opp denne registreringen. Start på nytt der.",
+        "rejected": "Denne registreringen ble avvist. Start på nytt i CLI-en."
+      },
+      "ordinals": {
+        "first": "første",
+        "second": "andre",
+        "third": "tredje",
+        "fourth": "fjerde",
+        "fifth": "femte",
+        "sixth": "sjette",
+        "seventh": "sjuende",
+        "eighth": "åttende",
+        "ninth": "niende",
+        "tenth": "tiende"
+      },
+      "title": "Sammenlign fingeravtrykkene",
+      "description": "Datamaskinen til agenten viser også et fingeravtrykk. Sjekk at alle ti gruppene stemmer med dette. Hvis en gruppe er forskjellig, prøver kanskje noen andre å koble til: velg «De stemmer ikke». Dette virker til {{until}}.",
+      "forCode": "For oppslagskoden <code/>, som CLI-en din også viser.",
+      "checkFailed": "Kunne ikke sjekke CLI-en: {{error}} Prøver fortsatt.",
+      "cliYes": "yes ble skrevet i CLI-en. Sjekk likevel hver gruppe over mot CLI-en før du godkjenner.",
+      "waiting": "Venter på CLI-en: når fingeravtrykkene stemmer, skriver du yes der.",
+      "typeGroup": "Skriv den {{ordinal}} gruppen i fingeravtrykket CLI-en din viser",
+      "groupMismatch": "Det er ikke den {{ordinal}} gruppen her. Sjekk at du skrev den av fra CLI-en; hvis den virkelig er forskjellig, stemmer ikke fingeravtrykkene: velg «De stemmer ikke».",
+      "groupNote": "«Godkjenn» blir tilgjengelig når den stemmer.",
+      "noMatch": "De stemmer ikke",
+      "approve": "Fingeravtrykkene stemmer, godkjenn"
+    },
+    "inApp": {
+      "title": "Legg til en chatassistent",
+      "description": "En assistent jobber i sidechatten som en agent med egne nøkler, bare i mappene du velger, og gjør aldri mer der enn du kan. Denne appen lager nøklene og registrerer den selv, så det er ingen kode å skrive inn.",
+      "placeholder": "For eksempel Hjelper",
+      "add": "Legg til assistent"
+    },
+    "approved": {
+      "title": "<name/> er godkjent",
+      "inApp": "Den er klar til bruk i sidechatten.",
+      "cli": "CLI-en henter påloggingsdetaljene ved neste sjekk og fullfører selv."
+    }
+  },
+  "clip": {
+    "unreadableSpace": "Område",
+    "saved": {
+      "tooLong": "Dette er for langt for én side. Prøv «Artikkel», eller merk en del av det og klipp utvalget.",
+      "shotFailed": "WikiStow kunne ikke lagre skjermbildet. Prøv igjen.",
+      "shotFailedKept": "WikiStow kunne ikke lagre skjermbildet. Prøv igjen. Siden beholder notatet og lenken din.",
+      "shotUnreadable": "WikiStow kunne ikke lese dette skjermbildet.",
+      "shotUnreadableKept": "WikiStow kunne ikke lese dette skjermbildet. Siden beholder notatet og lenken din.",
+      "shotTooLarge": "Dette skjermbildet er større enn WikiStow-serveren din tar imot. Velg et mindre område.",
+      "shotTooLargeKept": "Dette skjermbildet er større enn WikiStow-serveren din tar imot. Siden beholder notatet og lenken din.",
+      "noFolders": "WikiStow kunne ikke laste inn mappene dine.",
+      "noChoice": "Klippet ble ikke lagret: ingen mappe ble valgt.",
+      "folderGone": "Den mappen finnes ikke lenger, eller du kan ikke legge til sider i den. Velg en annen.",
+      "notAllowed": "Du kan ikke legge til sider i den mappen lenger. Velg en annen.",
+      "failed": "WikiStow kunne ikke lagre klippet. Prøv igjen.",
+      "unreadable": "WikiStow kunne ikke lese dette klippet.",
+      "properties": "Adressen eller taggene til dette klippet kan ikke skrives som egenskaper.",
+      "changed": "Siden ble endret etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Sjekk om den viser det.",
+      "offline": "WikiStow kunne ikke se siden uten nett, så skjermbildet ble ikke lagt til. Siden beholder notatet og lenken din."
+    },
+    "receiver": {
+      "failed": "WikiStow kunne ikke lagre klippet.",
+      "notSaved": "«{{title}}» ble ikke lagret. {{message}}",
+      "savedTo": "Lagret «{{title}}» i {{path}}",
+      "saved": "Lagret «{{title}}»",
+      "different": "Noe av det kan se annerledes ut enn på nettstedet. Sjekk utkastet.",
+      "open": "Åpne"
+    },
+    "choose": {
+      "title": "Hvor skal «{{title}}» ligge?",
+      "description": "Mappen det ble klippet til, finnes ikke lenger, eller du kan ikke legge til sider i den lenger.",
+      "find": "Finn en mappe",
+      "folders": "Mapper",
+      "noMatch": "Ingen mappe du kan legge til sider i, passer.",
+      "type": "Skriv for å finne en mappe.",
+      "dontSave": "Ikke lagre det"
+    }
+  },
+  "whatsNew": {
+    "title": "Hva er nytt",
+    "intro": "Hva hver versjon av WikiStow endret, den nyeste først. Dette er versjon {{version}}.",
+    "releases": "Versjoner",
+    "find": "Finn en versjon eller en endring",
+    "noun": "versjoner",
+    "placeholder": "Skriv en versjon, en dato eller et ord",
+    "more_one": "(og {{count}} til)",
+    "more_other": "(og {{count}} til)",
+    "prerelease": "Forhåndsversjon",
+    "thisVersion": "✓ Denne versjonen",
+    "category": {
+      "upgrade": "Merknader om oppgradering",
+      "features": "Funksjoner",
+      "fixes": "Rettelser",
+      "optimizations": "Optimaliseringer",
+      "polish": "Finpuss av grensesnittet",
+      "maintenance": "Vedlikehold"
+    },
+    "allChanges": "Alle endringer i {{version}}"
   }
 }

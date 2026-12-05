@@ -219,7 +219,7 @@
   },
   "row": {
     "about": "À propos de {{name}}",
-    "aboutThis": "À propos de ce réglage",
+    "aboutThis": "À propos de ce paramètre",
     "change": "Modifier",
     "cancel": "Annuler",
     "manage": "Gérer",
@@ -376,15 +376,15 @@
     }
   },
   "nav": {
-    "title": "Réglages",
+    "title": "Paramètres",
     "attention_one": "{{count}} demande votre attention",
     "attention_other": "{{count}} demandent votre attention",
     "attention_many": "{{count}} demandent votre attention"
   },
   "search": {
-    "label": "Rechercher dans les réglages",
+    "label": "Rechercher dans les paramètres",
     "clear": "Effacer la recherche",
-    "nothing": "Aucun réglage ne correspond.",
+    "nothing": "Aucun paramètre ne correspond.",
     "results_one": "{{count}} résultat",
     "results_other": "{{count}} résultats",
     "resultsLabel": "Résultats",
