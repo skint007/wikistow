@@ -21,6 +21,8 @@ import {
   TextField,
   type Secret,
 } from './fields';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 
 type Ai = z.output<typeof adminRoutes.AdminAiSettings>;
 type Field = Ai['environment'][number];
@@ -30,8 +32,8 @@ export const aiSettingsQuery = queryOptions({
   queryFn: () => api.call(adminRoutes.getAiSettings),
 });
 
-const STYLES: readonly PickerOption<aiRoutes.AiStyle>[] = [
-  { value: 'openai', label: 'OpenAI-compatible' },
+const styles = (): readonly PickerOption<aiRoutes.AiStyle>[] => [
+  { value: 'openai', label: shellText('admin.ai.openai') },
   { value: 'anthropic', label: 'Anthropic' },
 ];
 
@@ -51,20 +53,8 @@ const VARIABLES: Record<Field, string> = {
 
 /** A failed check in an administrator's words, with the provider's own if it gave any. */
 function checkFailure(code: aiRoutes.AiProviderFailure, detail: string | undefined) {
-  const said = detail ? ` The provider said: “${detail}”` : '';
-  switch (code) {
-    case 'key-rejected':
-      return `The provider refused the key.${said}`;
-    case 'model-unknown':
-      return `The provider doesn’t offer that model.${said}`;
-    case 'rate-limited':
-      return `The provider is busy or limiting requests. Try again in a minute.${said}`;
-    case 'unavailable':
-      return `Couldn’t get an answer from the provider. Check the base URL.${said}`;
-    case 'too-long':
-    case 'failed':
-      return `The provider couldn’t answer.${said}`;
-  }
+  const failure = shellText(`admin.ai.failure.${code === 'too-long' ? 'failed' : code}`);
+  return detail ? `${failure} ${shellText('admin.ai.providerSaid', { detail })}` : failure;
 }
 
 /** A whole number of at least 1, null when empty, or undefined when it isn't one. */
@@ -82,6 +72,7 @@ function count(text: string): number | null | undefined {
  * Save and Check connection use what the form holds now.
  */
 export function AiSettingsCard({ ai }: { ai: Ai }) {
+  const { t } = useT('shell');
   const id = useId();
   const queryClient = useQueryClient();
   const withReauth = useReauth();
@@ -129,13 +120,15 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
   }
   const listing = models.data;
   const modelStatus = models.isPending ? (
-    'Getting the provider’s models…'
+    t('admin.ai.gettingModels')
   ) : listing && !listing.ok ? (
-    <span className="text-destructive">{listing.reason} You can still type a model’s name.</span>
+    <span className="text-destructive">
+      {listing.reason} {t('admin.ai.typeModel')}
+    </span>
   ) : models.error ? (
     <span className="text-destructive">{errorMessage(models.error)}</span>
   ) : !canList ? (
-    'Choose the API style and base URL to list the provider’s models.'
+    t('admin.ai.chooseToList')
   ) : null;
 
   const save = useMutation({
@@ -146,7 +139,7 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
       // What the rest of the app shows: the assistant, Agents, Settings.
       void queryClient.invalidateQueries({ queryKey: aiStatusQuery.queryKey });
       setApiKey(secretFrom(saved.apiKeySaved));
-      setMessage({ tone: 'notice', text: 'Saved.' });
+      setMessage({ tone: 'notice', text: t('admin.ai.saved') });
     },
     onError: (caught) => setMessage({ tone: 'error', text: errorMessage(caught) }),
   });
@@ -156,7 +149,7 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
     onSuccess: (result) =>
       setMessage(
         result.ok
-          ? { tone: 'notice', text: 'Connected. The provider answered with this model.' }
+          ? { tone: 'notice', text: t('admin.ai.connected') }
           : { tone: 'error', text: checkFailure(result.code, result.detail) },
       ),
     onError: (caught) => setMessage({ tone: 'error', text: errorMessage(caught) }),
@@ -166,12 +159,8 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
   return (
     <Card className="rounded-card shadow-card">
       <CardHeader>
-        <CardTitle className="text-lg font-extrabold">AI assistant</CardTitle>
-        <CardDescription>
-          {ai.enabled
-            ? 'People’s assistants use this provider. What they send goes through this server to it, with the key added here.'
-            : 'AI is off. Choose the API style and fill in the base URL and model to turn it on.'}
-        </CardDescription>
+        <CardTitle className="text-lg font-extrabold">{t('admin.ai.title')}</CardTitle>
+        <CardDescription>{ai.enabled ? t('admin.ai.on') : t('admin.ai.off')}</CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -183,48 +172,48 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
           }}
         >
           {fixed('style') ? (
-            <FromEnvironment label="API style" variable={VARIABLES.style} />
+            <FromEnvironment label={t('admin.ai.style')} variable={VARIABLES.style} />
           ) : (
             <div className="grid gap-2">
-              <Label htmlFor={`${id}-style`}>API style</Label>
+              <Label htmlFor={`${id}-style`}>{t('admin.ai.style')}</Label>
               <Picker
                 id={`${id}-style`}
-                label="API style"
+                label={t('admin.ai.style')}
                 value={style}
-                options={STYLES}
+                options={styles()}
                 onChange={setStyle}
               />
             </div>
           )}
           {fixed('baseUrl') ? (
-            <FromEnvironment label="Base URL" variable={VARIABLES.baseUrl} />
+            <FromEnvironment label={t('admin.ai.baseUrl')} variable={VARIABLES.baseUrl} />
           ) : (
             <TextField
               id={`${id}-base-url`}
-              label="Base URL"
+              label={t('admin.ai.baseUrl')}
               value={baseUrl}
               onChange={setBaseUrl}
               placeholder={BASE_URLS[style ?? 'openai']}
-              error={urlInvalid ? 'Use an address starting with http:// or https://' : undefined}
+              error={urlInvalid ? t('admin.ai.urlInvalid') : undefined}
             />
           )}
           {fixed('apiKey') ? (
-            <FromEnvironment label="API key" variable={VARIABLES.apiKey} />
+            <FromEnvironment label={t('admin.ai.apiKey')} variable={VARIABLES.apiKey} />
           ) : (
             <SecretField
               id={`${id}-api-key`}
-              label="API key"
+              label={t('admin.ai.apiKey')}
               saved={ai.apiKeySaved}
               value={apiKey}
               onChange={setApiKey}
             />
           )}
           {fixed('model') ? (
-            <FromEnvironment label="Model" variable={VARIABLES.model} />
+            <FromEnvironment label={t('admin.ai.model')} variable={VARIABLES.model} />
           ) : (
             <div className="grid gap-2">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor={`${id}-model`}>Model</Label>
+                <Label htmlFor={`${id}-model`}>{t('admin.ai.model')}</Label>
                 <Button
                   type="button"
                   variant="ghost"
@@ -233,7 +222,7 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
                   onClick={() => listModels(true)}
                 >
                   <RefreshCw aria-hidden />
-                  Refresh
+                  {t('admin.ai.refresh')}
                 </Button>
               </div>
               <Combobox
@@ -246,10 +235,14 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
                     : undefined
                 }
                 onFocus={() => listModels()}
-                noun="models"
+                counted={(count, matched) =>
+                  matched === null
+                    ? t('admin.ai.models', { count })
+                    : t('admin.ai.modelsMatched', { count, matched })
+                }
                 status={
                   <p className="text-sm text-muted-foreground">
-                    {modelStatus ?? 'The model must support tool calls.'}
+                    {modelStatus ?? t('admin.ai.toolCalls')}
                   </p>
                 }
               />
@@ -257,29 +250,35 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
           )}
           <div className="grid grid-cols-2 gap-3">
             {fixed('maxOutputTokens') ? (
-              <FromEnvironment label="Longest reply" variable={VARIABLES.maxOutputTokens} />
+              <FromEnvironment
+                label={t('admin.ai.longestReply')}
+                variable={VARIABLES.maxOutputTokens}
+              />
             ) : (
               <TextField
                 id={`${id}-tokens`}
-                label="Longest reply, in tokens"
+                label={t('admin.ai.longestReplyTokens')}
                 value={maxOutputTokens}
                 onChange={setMaxOutputTokens}
                 placeholder="4096"
                 inputMode="numeric"
-                error={tokens === undefined ? 'Use a whole number' : undefined}
+                error={tokens === undefined ? t('admin.ai.wholeNumber') : undefined}
               />
             )}
             {fixed('requestsPerMinute') ? (
-              <FromEnvironment label="Requests a minute" variable={VARIABLES.requestsPerMinute} />
+              <FromEnvironment
+                label={t('admin.ai.perMinute')}
+                variable={VARIABLES.requestsPerMinute}
+              />
             ) : (
               <TextField
                 id={`${id}-per-minute`}
-                label="Requests a minute per person"
+                label={t('admin.ai.perMinutePerson')}
                 value={requestsPerMinute}
                 onChange={setRequestsPerMinute}
                 placeholder="30"
                 inputMode="numeric"
-                error={perMinute === undefined ? 'Use a whole number' : undefined}
+                error={perMinute === undefined ? t('admin.ai.wholeNumber') : undefined}
               />
             )}
           </div>
@@ -289,7 +288,7 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
               type="submit"
               disabled={busy || ai.environment.length === adminRoutes.AiField.options.length}
             >
-              Save
+              {t('admin.ai.save')}
             </Button>
             <Button
               type="button"
@@ -297,7 +296,7 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
               disabled={busy || invalid}
               onClick={() => check.mutate()}
             >
-              Check connection
+              {t('admin.ai.check')}
             </Button>
           </div>
         </form>

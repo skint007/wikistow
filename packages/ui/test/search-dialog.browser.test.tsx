@@ -41,7 +41,7 @@ import {
   takeHeldSearch,
   withoutSearchHash,
 } from '../src/shell/search-link.tsx';
-import { isApple, SEARCH_HELP } from '../src/shell/search-model.ts';
+import { isApple, searchHelp } from '../src/shell/search-model.ts';
 import { setReader } from '../src/meaning/running.ts';
 import { MEANING_PAUSE_MS, MeaningReader } from '../src/meaning/search.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
@@ -155,10 +155,10 @@ const active = () =>
 
 it('says how to filter, and finds pages by tag and property, alone and with words', async () => {
   await mount();
-  expect(status()).toBe(SEARCH_HELP);
+  expect(status()).toBe(searchHelp());
   // A filter half typed has nothing to look for yet.
   await type('tag:');
-  expect(status()).toBe(SEARCH_HELP);
+  expect(status()).toBe(searchHelp());
   await type('tag:soup');
   await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
   expect(status()).toBe('2 pages');

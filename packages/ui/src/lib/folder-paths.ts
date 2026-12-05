@@ -1,3 +1,6 @@
+import { formatLocale } from '../i18n/format';
+import { shellText } from './shell-text';
+
 /**
  * Walking a space's folders by their parent links: the IDs above a node,
  * a folder's path of names, and the places and spaces move and publish
@@ -7,8 +10,8 @@
  * cut, however deep.
  */
 
-/** What a folder whose name this app couldn't open is called in a path. */
-export const UNREADABLE_FOLDER = 'Unreadable folder';
+/** What a folder whose name this app couldn't open is called in a path, in the language shown. */
+export const unreadableFolder = () => shellText('sidebar.unreadableFolder');
 
 type Link = { id: string; parentId: string | null };
 type Named = Link & { name: string | null };
@@ -53,11 +56,11 @@ export function folderChain<F extends Link>(
   return chain;
 }
 
-/** The names of the folders down to `folderId`, outermost first; an unreadable one is `UNREADABLE_FOLDER`. */
+/** The names of the folders down to `folderId`, outermost first; an unreadable one is `unreadableFolder()`. */
 export const folderPath = (
   folders: ReadonlyMap<string, Named>,
   folderId: string | null,
-): string[] => folderChain(folders, folderId).map((f) => f.name ?? UNREADABLE_FOLDER);
+): string[] => folderChain(folders, folderId).map((f) => f.name ?? unreadableFolder());
 
 /** The folders above `folderId`, nearest first, those in `folders`. */
 export function ancestorsOf<Id extends string>(
@@ -140,9 +143,12 @@ export function spacesToOffer<S extends string>(
   }
   const source = out.get(sourceSpaceId) ?? {
     spaceId: sourceSpaceId,
-    name: 'This space',
+    name: shellText('folderPaths.thisSpace'),
     folderOnly: false,
   };
   out.delete(sourceSpaceId);
-  return [source, ...[...out.values()].sort((a, b) => a.name.localeCompare(b.name))];
+  return [
+    source,
+    ...[...out.values()].sort((a, b) => a.name.localeCompare(b.name, formatLocale())),
+  ];
 }

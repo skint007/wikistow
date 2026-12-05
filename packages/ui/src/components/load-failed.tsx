@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '../errors';
 import { connection } from '../data/connection';
+import { useT } from '../i18n';
 
 type Loading = Pick<
   UseQueryResult,
@@ -18,19 +19,28 @@ export const failedToLoad = (query: Loading) =>
   query.data === undefined && query.errorUpdateCount > 0;
 
 /**
- * Says that `what` couldn't be loaded, where it would show, with a button
+ * What couldn't be loaded: `message`, the whole sentence in the language
+ * shown ("Couldn’t load the template."), or `what`, in English, for an
+ * area whose text hasn't moved into a catalog yet ("the template").
+ */
+type Said = { message: string; what?: never } | { what: string; message?: never };
+
+/**
+ * Says what couldn't be loaded (`Said`), where it would show, with a button
  * that asks again for each of `queries` that failed to load. Queries don't
  * retry on their own (router.tsx), so without it a picker would say it's
  * loading for good. Nothing shows while none has failed.
  */
-export function LoadFailed({ what, queries }: { what: string; queries: readonly Loading[] }) {
+export function LoadFailed({ queries, ...said }: Said & { queries: readonly Loading[] }) {
   const failed = queries.filter(failedToLoad);
-  return failed.length > 0 ? <FailedLine what={what} failed={failed} /> : null;
+  const message = said.message ?? `Couldn’t load ${said.what}.`;
+  return failed.length > 0 ? <FailedLine message={message} failed={failed} /> : null;
 }
 
 const CONTROLS = 'select:enabled, input:enabled, button:enabled, [href]';
 
-function FailedLine({ what, failed }: { what: string; failed: readonly Loading[] }) {
+function FailedLine({ message, failed }: { message: string; failed: readonly Loading[] }) {
+  const { t } = useT('shell');
   const line = useRef<HTMLDivElement>(null);
   // Once it loads, the line goes, and Try again with it. Focus moves to the
   // first control after where it was, such as the list that loaded, or
@@ -62,12 +72,8 @@ function FailedLine({ what, failed }: { what: string; failed: readonly Loading[]
   return (
     <div ref={line} role="alert" className="flex items-center gap-3 text-sm text-destructive">
       <span className="flex-1">
-        Couldn’t load {what}.{' '}
-        {asking
-          ? 'Trying again…'
-          : held
-            ? 'It tries again once you’re back online.'
-            : errorMessage(error)}
+        {message}{' '}
+        {asking ? t('loadFailed.trying') : held ? t('loadFailed.held') : errorMessage(error)}
       </span>
       <Button
         type="button"
@@ -83,7 +89,7 @@ function FailedLine({ what, failed }: { what: string; failed: readonly Loading[]
           }
         }}
       >
-        Try again
+        {t('loadFailed.tryAgain')}
       </Button>
     </div>
   );

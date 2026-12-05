@@ -24,12 +24,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Name } from '@/components/name';
+import { NameTag } from '@/components/name';
 import { ErrorLine } from '@/components/use-action';
 import { cn } from '@/lib/utils';
 import { pageWriter } from '../data/offline-changes';
 import { treeQuery } from '../data/queries';
-import { availability, SAVED_HERE, useAvailability } from './availability';
+import { availability, savedHere, useAvailability } from './availability';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 import { CantChange, useTreeChange } from './tree-change';
 import { EmojiPopover } from '../page/cover/emoji-picker';
 import { folderIconQuery } from '../page/cover/space-images';
@@ -134,12 +137,12 @@ export const pictureLabel = ({
   emoji: string | null;
 }) =>
   image
-    ? 'Change image'
+    ? shellText('folderLook.changeImage')
     : symbol
-      ? `Change icon ${symbolWords(symbol)}`
+      ? shellText('folderLook.changeIcon', { icon: symbolWords(symbol) })
       : emoji
-        ? `Change emoji ${emoji}`
-        : 'Choose an emoji, icon or image';
+        ? shellText('folderLook.changeEmoji', { emoji })
+        : shellText('folderLook.choose');
 
 /**
  * A folder's emoji, icon or image, from the page emoji picker, and its
@@ -161,13 +164,14 @@ export function FolderLookFields({
   /** Why the image can't change now (`availability`): the image stays as it is. */
   imageWaits?: string | null;
 }) {
+  const { t } = useT('shell');
   const [picking, setPicking] = useState(false);
   const tile = useRef<HTMLButtonElement>(null);
   const image = look.image === 'kept' ? kept : (look.image?.url ?? null);
   return (
     <div className="grid gap-4">
       <div className="grid justify-items-start gap-2">
-        <span className="text-sm font-medium">Emoji, icon or image</span>
+        <span className="text-sm font-medium">{t('folderLook.picture')}</span>
         <EmojiPopover
           current={look.emoji}
           open={picking}
@@ -204,13 +208,11 @@ export function FolderLookFields({
           </button>
         </EmojiPopover>
         {imageWaits && image && (
-          <p className="text-xs text-muted-foreground">
-            The image stays for now, and shows in place of an emoji or icon.
-          </p>
+          <p className="text-xs text-muted-foreground">{t('folderLook.imageStays')}</p>
         )}
       </div>
       <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">Colour</legend>
+        <legend className="mb-2 text-sm font-medium">{t('folderLook.colour')}</legend>
         <div className="flex flex-wrap gap-3">
           {FOLDER_TINTS.map((tint) => {
             const current = look.tint === tint;
@@ -238,7 +240,7 @@ export function FolderLookFields({
                     look.emoji
                   )}
                 </span>
-                {tint[0]?.toUpperCase() + tint.slice(1)}
+                {t(`folderLook.tints.${tint}`)}
               </button>
             );
           })}
@@ -256,7 +258,7 @@ export function FolderLookFields({
             tile.current?.focus();
           }}
         >
-          Back to ⭐ on blue
+          {t('folderLook.reset')}
         </Button>
       )}
     </div>
@@ -299,6 +301,7 @@ function LookForm({
   folderId: FolderId;
   onDone: () => void;
 }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
   // Read from the tree each time, so a save after a refusal is based on what it reloaded.
@@ -315,7 +318,7 @@ function LookForm({
   const reloadTree = () =>
     queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey });
   const { busy, error, run } = useTreeChange({
-    stale: 'Someone changed this folder meanwhile, so nothing changed. Choose again.',
+    stale: t('folderLook.stale'),
     // Show what the other change made it, to choose again from.
     reload: async () => {
       await reloadTree();
@@ -326,10 +329,10 @@ function LookForm({
   if (!loaded || !opened) {
     return (
       <CantChange
-        title="Emoji and colour"
+        title={t('folderLook.titleUnnamed')}
         what="folder"
         kind={loaded?.opened.kind}
-        unreadable="This app can’t read this folder, so it can’t change its emoji or colour."
+        unreadable={t('folderLook.unreadable')}
       />
     );
   }
@@ -362,11 +365,15 @@ function LookForm({
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          Emoji and colour for “<Name>{opened.name}</Name>”
+          <Trans
+            t={t}
+            i18nKey="folderLook.title"
+            components={{ 1: <NameTag text={opened.name} /> }}
+          />
         </DialogTitle>
         <DialogDescription>
-          Everyone who can see the folder sees them. They’re encrypted like its name.
-          {offline && ' ' + SAVED_HERE}
+          {t('folderLook.description')}
+          {offline && ` ${savedHere()}`}
         </DialogDescription>
       </DialogHeader>
       <FolderLookFields
@@ -379,7 +386,7 @@ function LookForm({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button disabled={busy} onClick={() => void save()}>
-          Save
+          {t('folderLook.save')}
         </Button>
       </DialogFooter>
     </div>

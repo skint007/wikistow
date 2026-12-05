@@ -15,6 +15,11 @@ export type PaletteEntry = {
   /** What holds where it is offered. */
   satisfies: (requirement: Requirement) => boolean;
   title: string;
+  /**
+   * Its title in English, where `title` is in another language: the palette
+   * finds it by either, so a command looked up by its English name is found.
+   */
+  english?: string;
   /** Its key, as ProseMirror names one (`Mod-f`). */
   keys?: string;
   /** The plugin's name, for a plugin's command. */
@@ -100,6 +105,21 @@ export function fuzzyMatch(
   return { score, highlights };
 }
 
+/**
+ * How `query` matches an entry: by its title, or by its English one,
+ * whichever scores more. A match by the English title alone marks nothing,
+ * as the title shown isn't the one it matched.
+ */
+function titleMatch(query: string, entry: PaletteEntry): ReturnType<typeof fuzzyMatch> {
+  const shown = fuzzyMatch(query, entry.title);
+  const english =
+    entry.english === undefined || entry.english === entry.title
+      ? null
+      : fuzzyMatch(query, entry.english);
+  if (!english || (shown && shown.score >= english.score)) return shown;
+  return { score: english.score, highlights: shown?.highlights ?? [] };
+}
+
 const collator = perLocale((locale) => new Intl.Collator(locale, { sensitivity: 'base' }));
 
 /**
@@ -119,7 +139,7 @@ export function paletteRows(
     const { id, requires } = entry.command;
     if (seen.has(id) || !requires.every(entry.satisfies)) continue;
     seen.add(id);
-    const match = fuzzyMatch(query, entry.title);
+    const match = titleMatch(query, entry);
     if (!match) continue;
     const used = recent.indexOf(id);
     rows.push({

@@ -12,7 +12,7 @@ import {
 } from '@wikistow/client';
 import { LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Name } from '@/components/name';
+import { NameTag } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -26,6 +26,8 @@ import { errorMessage } from '../errors';
 import { ErrorLine } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { doneStatus, foundStatus, importStatus, skipReason, stoppedStatus } from './import-model';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
 
 /**
  * The largest JEX or zip the browser reads: it holds the whole file, and a
@@ -90,6 +92,7 @@ export function ImportDialog({
   importing: Importing | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const [stage, setStage] = useState<Stage>({ kind: 'choose' });
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +128,7 @@ export function ImportDialog({
       }
       const source = await readImport(listed, app);
       if (source.notes.length === 0 && source.encrypted === 0) {
-        setError(`No ${app === 'obsidian' ? 'Obsidian' : 'Joplin'} notes were found there.`);
+        setError(app === 'obsidian' ? t('import.noObsidian') : t('import.noJoplin'));
         setStage({ kind: 'choose' });
         return;
       }
@@ -165,7 +168,7 @@ export function ImportDialog({
         setStage({ kind: 'found', source, stopped: stoppedStatus(caught.unfinished) });
         return;
       }
-      setError(`${errorMessage(caught)} Import again to finish: what is already there stays.`);
+      setError(t('import.failed', { error: errorMessage(caught) }));
       setStage({ kind: 'found', source });
     } finally {
       if (running.current === controller) running.current = null;
@@ -201,34 +204,31 @@ export function ImportDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            Import into “<Name>{importing?.name ?? ''}</Name>”
+            <Trans
+              t={t}
+              i18nKey="import.title"
+              components={{ 1: <NameTag text={importing?.name ?? ''} /> }}
+            />
           </DialogTitle>
-          <DialogDescription>
-            Bring in notes from Obsidian or Joplin. Each folder or notebook becomes a folder, and
-            each note a published page.
-          </DialogDescription>
+          <DialogDescription>{t('import.description')}</DialogDescription>
         </DialogHeader>
         {(stage.kind === 'choose' || stage.kind === 'reading') && (
           <>
-            <p className="text-sm text-muted-foreground">
-              From Obsidian, choose the vault’s folder, or a zip of it. From Joplin, choose File,
-              Export all, then JEX or Markdown + Front Matter. JEX keeps notebook names exactly.
-              Encrypted notes must be decrypted in Joplin before you export them.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('import.how')}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
                 disabled={busy}
                 onClick={() => fileInput.current?.click()}
               >
-                Choose a JEX or zip file…
+                {t('import.chooseFile')}
               </Button>
               <Button
                 variant="secondary"
                 disabled={busy}
                 onClick={() => folderInput.current?.click()}
               >
-                Choose a folder…
+                {t('import.chooseFolder')}
               </Button>
             </div>
             <input
@@ -236,14 +236,12 @@ export function ImportDialog({
               type="file"
               accept=".jex,.zip,.tar"
               hidden
-              aria-label="Export or vault file"
+              aria-label={t('import.fileLabel')}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = '';
                 if (file && file.size > MAX_ARCHIVE_BYTES) {
-                  setError(
-                    'This file is over 1 GB, too large to read in the browser. Unpack it and choose its folder, or use wikistow import on the command line.',
-                  );
+                  setError(t('import.tooLarge'));
                 } else if (file) {
                   void read(async () => archiveFiles(new Uint8Array(await file.arrayBuffer())));
                 }
@@ -253,7 +251,7 @@ export function ImportDialog({
               ref={folderInput}
               type="file"
               hidden
-              aria-label="Export or vault folder"
+              aria-label={t('import.folderLabel')}
               onChange={(event) => {
                 const list = event.currentTarget.files;
                 const files = list ? folderFiles(list) : [];
@@ -264,29 +262,27 @@ export function ImportDialog({
             {stage.kind === 'reading' && (
               <p role="status" className="flex items-center gap-2 text-sm font-bold">
                 <Spinner />
-                Reading the files…
+                {t('import.reading')}
               </p>
             )}
           </>
         )}
         {stage.kind === 'ask' && (
           <div className="grid gap-2">
-            <p className="text-sm font-bold">Where are these notes from?</p>
-            <p className="text-sm text-muted-foreground">
-              They don’t say whether they are an Obsidian vault or a Joplin export.
-            </p>
+            <p className="text-sm font-bold">{t('import.askTitle')}</p>
+            <p className="text-sm text-muted-foreground">{t('import.askNote')}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
                 onClick={() => void read(async () => stage.files, 'obsidian')}
               >
-                An Obsidian vault
+                {t('import.obsidian')}
               </Button>
               <Button
                 variant="secondary"
                 onClick={() => void read(async () => stage.files, 'joplin')}
               >
-                A Joplin export
+                {t('import.joplin')}
               </Button>
             </div>
           </div>
@@ -300,11 +296,15 @@ export function ImportDialog({
           <div className="grid gap-2">
             <p role="status" className="flex items-center gap-2 text-sm font-bold">
               <Spinner />
-              {stop === 'stopping' ? 'Stopping…' : progress ? importStatus(progress) : 'Starting…'}
+              {stop === 'stopping'
+                ? t('import.stopping')
+                : progress
+                  ? importStatus(progress)
+                  : t('import.starting')}
             </p>
             <div
               role="progressbar"
-              aria-label="Import progress"
+              aria-label={t('import.progressLabel')}
               aria-valuemin={0}
               aria-valuemax={progress?.total ?? 0}
               aria-valuenow={progress?.done ?? 0}
@@ -320,10 +320,8 @@ export function ImportDialog({
             </div>
             {stop === 'asking' && (
               <div className="grid gap-1">
-                <p className="text-sm font-bold">Stop importing?</p>
-                <p className="text-sm text-muted-foreground">
-                  Pages not saved yet stay empty drafts. Import again later to finish them.
-                </p>
+                <p className="text-sm font-bold">{t('import.stopTitle')}</p>
+                <p className="text-sm text-muted-foreground">{t('import.stopNote')}</p>
               </div>
             )}
           </div>
@@ -333,11 +331,11 @@ export function ImportDialog({
         {stop === 'asking' ? (
           <DialogFooter>
             <Button variant="outline" onClick={stopNow}>
-              Stop importing
+              {t('import.stop')}
             </Button>
             {/* The safe answer, as Enter or Escape gives it. */}
             <Button ref={keepButton} onClick={keepGoing}>
-              Keep importing
+              {t('import.keep')}
             </Button>
           </DialogFooter>
         ) : (
@@ -347,7 +345,7 @@ export function ImportDialog({
               disabled={stop === 'stopping'}
               onClick={() => (stage.kind === 'importing' ? ask() : onOpenChange(false))}
             >
-              {stage.kind === 'done' ? 'Close' : 'Cancel'}
+              {stage.kind === 'done' ? t('import.close') : t('import.cancel')}
             </Button>
             {(stage.kind === 'found' || stage.kind === 'importing') && (
               <Button
@@ -356,7 +354,7 @@ export function ImportDialog({
                   importing && stage.kind === 'found' && void start(importing, stage.source)
                 }
               >
-                {busy ? 'Importing…' : 'Import'}
+                {busy ? t('import.importing') : t('import.import')}
               </Button>
             )}
           </DialogFooter>
@@ -378,6 +376,7 @@ function Spinner() {
 
 /** What an import made, then each link it left as written and each note or file it left out. */
 function Report({ summary }: { summary: importOperations.ImportSummary }) {
+  const { t } = useT('shell');
   const { unresolved, skipped } = summary;
   return (
     <div className="grid gap-3">
@@ -386,15 +385,16 @@ function Report({ summary }: { summary: importOperations.ImportSummary }) {
       </p>
       {unresolved.length > 0 && (
         <section className="grid gap-1">
-          <h3 className="text-sm font-bold">Links left as they were</h3>
-          <p className="text-sm text-muted-foreground">
-            They name a note or file that wasn’t imported, a note whose title a wikilink can’t hold
-            (with | or #), or one of two notes of one title in one folder.
-          </p>
+          <h3 className="text-sm font-bold">{t('import.report.links')}</h3>
+          <p className="text-sm text-muted-foreground">{t('import.report.linksNote')}</p>
           <ul className="max-h-40 overflow-y-auto rounded-control bg-muted px-3 py-2 text-sm">
             {unresolved.map(({ path, link }, i) => (
               <li key={i} className="truncate">
-                <Name>{path}</Name>: <Name>{link}</Name>
+                <Trans
+                  t={t}
+                  i18nKey="import.report.link"
+                  components={{ 1: <NameTag text={path} />, 2: <NameTag text={link} /> }}
+                />
               </li>
             ))}
           </ul>
@@ -402,21 +402,23 @@ function Report({ summary }: { summary: importOperations.ImportSummary }) {
       )}
       {skipped.length > 0 && (
         <section className="grid gap-1">
-          <h3 className="text-sm font-bold">Notes and files left out</h3>
+          <h3 className="text-sm font-bold">{t('import.report.skipped')}</h3>
           <ul className="max-h-40 overflow-y-auto rounded-control bg-muted px-3 py-2 text-sm">
             {skipped.map(({ path, reason }, i) => (
               <li key={i} className="truncate">
-                <Name>{path}</Name>: {skipReason(reason)}
+                <Trans
+                  t={t}
+                  i18nKey="import.report.skip"
+                  values={{ reason: skipReason(reason) }}
+                  components={{ 1: <NameTag text={path} /> }}
+                />
               </li>
             ))}
           </ul>
         </section>
       )}
       {summary.encrypted > 0 && (
-        <p className="text-sm text-muted-foreground">
-          The export still has encrypted items. Decrypt them in Joplin, export again, and import
-          again here: what is already imported stays as it is.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('import.report.encrypted')}</p>
       )}
     </div>
   );

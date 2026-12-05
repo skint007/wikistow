@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { use, useCallback, useEffect, useId, useState, type DragEvent } from 'react';
+import { Trans } from 'react-i18next';
 import { Avatar } from '@/components/avatar';
 import { submitData } from '@/components/form/submit';
 import { plainText } from '@/components/name';
@@ -64,6 +65,7 @@ import { RowMenu } from './tree-menus';
 import { useVault, vaultStore, type VaultState } from '../vault/store';
 import { takeHeldSearch } from './search-link';
 import { ErrorLine } from '@/components/use-action';
+import { useT } from '../i18n';
 
 // The running build's version, set by the web app's Vite config.
 declare const __APP_VERSION__: string;
@@ -101,11 +103,12 @@ export function Rail(props: RailProps) {
 const NO_INPUTS = {};
 
 function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
+  const { t } = useT('shell');
   const vault = useVault();
   const needs = useNeedsConnection();
   return (
     <nav
-      aria-label="Spaces and navigation"
+      aria-label={t('rail.label')}
       data-region="rail"
       // Scrolls itself when the window is too short for every item.
       className="flex h-full flex-col items-center gap-2 overflow-y-auto py-3.5"
@@ -122,21 +125,21 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
               onSearch();
             }}
             aria-keyshortcuts={isApple() ? 'Meta+K' : 'Control+K'}
-            className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-[10px] font-bold text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
+            className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
           >
             <Search className="size-4" strokeWidth={1.75} />
-            Search
+            {t('rail.search')}
           </button>
           <SharedLinkHere vault={vault} onNavigate={onNavigate} />
           <Link
             to="/trash"
             // Its list and everything in it are the server's (ADR 0009, decision 8).
             {...needs.click(() => onNavigate?.())}
-            className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-[10px] font-bold text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none aria-disabled:opacity-50"
+            className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none aria-disabled:opacity-50"
             activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
           >
             <Trash2 className="size-4" strokeWidth={1.75} />
-            Trash
+            {t('rail.trash')}
           </Link>
           <CommentsLink vault={vault} onNavigate={onNavigate} />
         </>
@@ -146,22 +149,22 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
       <Link
         to="/agents"
         {...needs.click(() => onNavigate?.())}
-        className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-[10px] font-bold text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none aria-disabled:opacity-50"
+        className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none aria-disabled:opacity-50"
         activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
       >
         <Bot className="size-4" strokeWidth={1.75} />
-        Agents
+        {t('rail.agents')}
       </Link>
       <Place name="rail" onNavigate={onNavigate} />
       <div className="flex-1" />
       <Link
         to="/settings"
         onClick={onNavigate}
-        className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-[10px] font-bold text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
+        className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
         activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
       >
         <Settings className="size-4" strokeWidth={1.75} />
-        Settings
+        {t('rail.settings')}
       </Link>
       <AccountMenu onSignOut={onSignOut} />
     </nav>
@@ -173,19 +176,20 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
  * one someone shared only folders of, opened from Shared with me.
  */
 function SharedLink({ here, onNavigate }: { here: boolean; onNavigate: (() => void) | undefined }) {
+  const { t } = useT('shell');
   return (
     <Link
       to="/shared"
       onClick={onNavigate}
       aria-current={here ? 'page' : undefined}
       className={cn(
-        'flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-[10px] font-bold text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none',
+        'flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none',
         here && 'bg-primary-soft text-primary-ink',
       )}
       activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
     >
       <Users className="size-4" strokeWidth={1.75} />
-      Shared
+      {t('rail.shared')}
     </Link>
   );
 }
@@ -201,19 +205,20 @@ function CommentsLink({
   vault: Extract<VaultState, { status: 'unlocked' }>;
   onNavigate: (() => void) | undefined;
 }) {
+  const { t } = useT('shell');
   const needs = useNeedsConnection();
   const { data: rows } = useQuery({ ...newCommentsQuery(vault.ctx), enabled: !needs.offline });
   const fresh = !!rows && rows.length > 0;
   return (
     <Link
       to="/comments"
-      aria-label={fresh ? 'Comments, new' : 'Comments'}
+      aria-label={fresh ? t('rail.commentsNew') : t('rail.comments')}
       {...needs.click(() => onNavigate?.())}
-      className="relative flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-[10px] font-bold text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none aria-disabled:opacity-50"
+      className="relative flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none aria-disabled:opacity-50"
       activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
     >
       <MessageSquare className="size-4" strokeWidth={1.75} />
-      Comments
+      {t('rail.comments')}
       {fresh && <UpdateDot />}
     </Link>
   );
@@ -259,6 +264,7 @@ function SpaceTiles({
   onNavigate: (() => void) | undefined;
   onSpace: ((spaceId: SpaceId) => void) | undefined;
 }) {
+  const { t } = useT('shell');
   const queryClient = useQueryClient();
   const query = spacesQuery(vault.ctx);
   const { data: spaces = [] } = useQuery(query);
@@ -368,7 +374,7 @@ function SpaceTiles({
       action,
       to: {
         spaceId: space.id,
-        spaceName: nameOf(space.metadata) ?? 'Space',
+        spaceName: nameOf(space.metadata) ?? t('rail.space'),
         place: { parentId: null, path: [] },
       },
     });
@@ -397,12 +403,12 @@ function SpaceTiles({
           const items = [
             movable && index > first && (
               <ContextMenuItem key="up" {...needs.select(() => void move(index, index - 1))}>
-                Move up
+                {t('rail.moveUp')}
               </ContextMenuItem>
             ),
             movable && index < spaces.length - 1 && (
               <ContextMenuItem key="down" {...needs.select(() => void move(index, index + 2))}>
-                Move down
+                {t('rail.moveDown')}
               </ContextMenuItem>
             ),
           ].filter(Boolean);
@@ -485,7 +491,7 @@ function SpaceTiles({
       <button
         type="button"
         {...needs.click(() => setCreating(true))}
-        aria-label="New space"
+        aria-label={t('rail.newSpace')}
         className="grid size-11 place-items-center rounded-tile border-2 border-dashed border-border text-muted-foreground hover:tint active:tint-strong aria-disabled:opacity-50"
       >
         <Plus className="size-4" strokeWidth={1.75} />
@@ -506,7 +512,7 @@ function SpaceTiles({
           role="alert"
           className="fixed bottom-4 left-4 z-50 rounded-card bg-card px-4 py-2 text-sm text-destructive shadow-card min-[900px]:left-20"
         >
-          Couldn’t save the order of your spaces. Try again.
+          {t('rail.orderFailed')}
         </p>
       )}
     </>
@@ -532,6 +538,7 @@ function NewSpaceDialog({
   onOpenChange: (open: boolean) => void;
   vault: Extract<VaultState, { status: 'unlocked' }>;
 }) {
+  const { t } = useT('shell');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
@@ -553,16 +560,16 @@ function NewSpaceDialog({
       <DialogContent>
         <form onSubmit={submitData(submit)} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>New space</DialogTitle>
-            <DialogDescription>Its name is encrypted like everything in it.</DialogDescription>
+            <DialogTitle>{t('newSpace.title')}</DialogTitle>
+            <DialogDescription>{t('newSpace.description')}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor="space-name">Name</Label>
+            <Label htmlFor="space-name">{t('newSpace.name')}</Label>
             <Input id="space-name" name="name" required autoFocus maxLength={200} />
           </div>
           <ErrorLine error={error} />
           <DialogFooter>
-            <Button type="submit">Create space</Button>
+            <Button type="submit">{t('newSpace.create')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -647,6 +654,7 @@ export function useSignOut() {
 }
 
 function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
+  const { t } = useT('shell');
   const { data: me } = useQuery(meQuery);
   const { data: update } = useQuery(desktopUpdateQuery);
   const navigate = useNavigate();
@@ -658,7 +666,7 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
     <DropdownMenu>
       {/* Relative, so a mark can sit on the avatar's corner without being clipped. */}
       <DropdownMenuTrigger
-        aria-label={update ? 'Account, update available' : 'Account'}
+        aria-label={update ? t('account.labelUpdate') : t('account.label')}
         className="relative rounded-full"
       >
         <Avatar name={me.account.name} avatar={me.account.avatar} className="size-9 text-xs" />
@@ -674,7 +682,7 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
         <DropdownMenuSeparator />
         {me.account.role === 'admin' && (
           <DropdownMenuItem onSelect={() => void navigate({ to: '/admin' })}>
-            <Shield strokeWidth={1.75} /> Administration
+            <Shield strokeWidth={1.75} /> {t('account.administration')}
           </DropdownMenuItem>
         )}
         {vault.status === 'unlocked' && (
@@ -682,7 +690,7 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
           <DropdownMenuItem
             onSelect={() => void runCommand(lockVault, {}, { satisfies: requirementsHere() })}
           >
-            <Lock strokeWidth={1.75} /> Lock vault
+            <Lock strokeWidth={1.75} /> {t('account.lockVault')}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem
@@ -691,61 +699,35 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
             ? { onSelect: () => void onSignOut() }
             : needs.select(() => void onSignOut()))}
         >
-          <LogOut strokeWidth={1.75} /> Sign out
+          <LogOut strokeWidth={1.75} /> {t('account.signOut')}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {update && <UpdateEntry update={update} />}
         <DropdownMenuItem onSelect={() => void navigate({ to: '/whats-new' })}>
-          <Megaphone strokeWidth={1.75} /> What’s new
+          <Megaphone strokeWidth={1.75} /> {t('account.whatsNew')}
         </DropdownMenuItem>
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Version {__APP_VERSION__}
+          {t('account.version', { version: __APP_VERSION__ })}
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/** How each kind of install is updated (`DesktopUpdate.source`), and the link to the release. */
+/**
+ * How each kind of install is updated (`DesktopUpdate.source`): its key in
+ * the catalog's `update.how`, whose `<1>` marks a command kept on one line,
+ * and the link to the release, in `update.link`.
+ */
 const UPDATE_ROUTES = {
-  aur: {
-    how: (
-      <>
-        Update it with your AUR helper, such as <span className="whitespace-nowrap">yay -Syu</span>.
-      </>
-    ),
-    link: 'Release notes',
-  },
-  apt: {
-    how: (
-      <>
-        Update it with <span className="whitespace-nowrap">sudo apt update</span> and{' '}
-        <span className="whitespace-nowrap">sudo apt upgrade</span>.
-      </>
-    ),
-    link: 'Release notes',
-  },
-  deb: { how: 'Download the new .deb and install it.', link: 'Release notes and download' },
-  dnf: {
-    how: (
-      <>
-        Update it with <span className="whitespace-nowrap">sudo dnf upgrade --refresh</span>.
-      </>
-    ),
-    link: 'Release notes',
-  },
-  rpm: { how: 'Download the new .rpm and install it.', link: 'Release notes and download' },
-  windows: { how: 'Download the new installer and run it.', link: 'Download the installer' },
-  mac: {
-    how: (
-      <>
-        Download the new app, or with Homebrew run{' '}
-        <span className="whitespace-nowrap">brew upgrade wikistow</span>.
-      </>
-    ),
-    link: 'Release notes and download',
-  },
-  unknown: { how: 'Get it from the release page.', link: 'Open the release' },
+  aur: { how: 'aur', link: 'notes' },
+  apt: { how: 'apt', link: 'notes' },
+  deb: { how: 'deb', link: 'notesDownload' },
+  dnf: { how: 'dnf', link: 'notes' },
+  rpm: { how: 'rpm', link: 'notesDownload' },
+  windows: { how: 'windows', link: 'installer' },
+  mac: { how: 'mac', link: 'notesDownload' },
+  unknown: { how: 'unknown', link: 'release' },
 } as const;
 
 /**
@@ -768,6 +750,7 @@ export function UpdateDot() {
  * in the menu wouldn't otherwise read.
  */
 function UpdateEntry({ update }: { update: DesktopUpdate }) {
+  const { t } = useT('shell');
   const route = UPDATE_ROUTES[update.source ?? 'unknown'];
   const about = useId();
   return (
@@ -775,12 +758,18 @@ function UpdateEntry({ update }: { update: DesktopUpdate }) {
       <DropdownMenuLabel id={about} className="max-w-64 text-xs font-normal text-muted-foreground">
         <span className="flex items-center gap-1.5 text-sm font-bold text-foreground">
           <span aria-hidden className="size-2 rounded-full bg-update-dot" />
-          Update available
+          {t('update.available')}
         </span>
         <span className="block">
-          WikiStow {update.version} is out. You have {update.installed}.
+          {t('update.versions', { version: update.version, installed: update.installed })}
         </span>
-        <span className="block">{route.how}</span>
+        <span className="block">
+          <Trans
+            t={t}
+            i18nKey={`update.how.${route.how}`}
+            components={{ 1: <span className="whitespace-nowrap" /> }}
+          />
+        </span>
       </DropdownMenuLabel>
       <DropdownMenuItem asChild>
         <a
@@ -790,7 +779,7 @@ function UpdateEntry({ update }: { update: DesktopUpdate }) {
           aria-describedby={about}
           {...linkHint(update.url)}
         >
-          <ExternalLink strokeWidth={1.75} /> {route.link}
+          <ExternalLink strokeWidth={1.75} /> {t(`update.link.${route.link}`)}
         </a>
       </DropdownMenuItem>
       <DropdownMenuSeparator />

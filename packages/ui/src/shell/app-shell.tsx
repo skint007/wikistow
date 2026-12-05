@@ -47,6 +47,8 @@ import { linkedSearch, SearchOpener, takeHeldSearch } from './search-link';
 import { isApple, isSearchKey } from './search-model';
 import { Sidebar } from './sidebar';
 import { SpaceMoves } from './space-moves';
+import { useT } from '../i18n';
+import { shellEnglish } from '../lib/shell-text';
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -81,6 +83,7 @@ function isHere(router: ReturnType<typeof useRouter>, spaceId: SpaceId) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useT('shell');
   const [spaceId, setSpace] = useState<SpaceId | null>(null);
   const [drawer, setDrawer] = useState(false);
   const slot = useMemo(() => ({ setSpace, closeDrawer: () => setDrawer(false) }), []);
@@ -249,7 +252,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <button
                   type="button"
-                  aria-label={update ? 'Open navigation, update available' : 'Open navigation'}
+                  aria-label={
+                    update ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
+                  }
                   onClick={() => setDrawer(true)}
                   className="relative grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
                 >
@@ -263,7 +268,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {vault.status === 'unlocked' && (
                   <button
                     type="button"
-                    aria-label="Search"
+                    aria-label={t('appShell.search')}
                     onClick={() => search()}
                     className="ml-auto grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
                   >
@@ -285,7 +290,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="flex gap-2 p-2"
                 showCloseButton={false}
               >
-                <DialogTitle className="sr-only">Navigation</DialogTitle>
+                <DialogTitle className="sr-only">{t('appShell.navigation')}</DialogTitle>
                 <div ref={drawerRail} className="w-[70px] shrink-0">
                   <Rail
                     onNavigate={closeDrawer}
@@ -328,8 +333,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <p className="text-destructive">
                 {signOutFailed === 'refused'
-                  ? 'Couldn’t sign out. Try again.'
-                  : 'Couldn’t reach the server to sign out, so the session there is still open. Try again.'}
+                  ? t('appShell.signOutRefused')
+                  : t('appShell.signOutGone')}
               </p>
               {signOutFailed === 'gone' && signOutHere && <SignOutHere signOutHere={signOutHere} />}
             </div>
@@ -345,6 +350,7 @@ export function AppShell({ children }: { children: ReactNode }) {
  * changes, and each plugin's settings.
  */
 function AppCommands() {
+  const { t } = useT('shell');
   const navigate = useNavigate();
   const satisfies = requirementsHere();
   const pluginSettings = usePluginSettingsEntries();
@@ -353,13 +359,15 @@ function AppCommands() {
     {
       command: lockVault,
       satisfies,
-      title: 'Lock vault',
+      title: t('palette.lockVault'),
+      english: shellEnglish('palette.lockVault'),
       run: () => void runCommand(lockVault, {}, { satisfies }),
     },
     {
       command: setTheme,
       satisfies,
-      title: 'Change theme…',
+      title: t('palette.changeTheme'),
+      english: shellEnglish('palette.changeTheme'),
       run: () => void navigate({ to: '/settings', hash: 'appearance' }),
     },
   ]);

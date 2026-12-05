@@ -10,6 +10,8 @@ import {
 } from 'react';
 import { composing, isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
+import { formatLocale, useT } from '../../i18n';
+import { shellText } from '../../lib/shell-text';
 import { Input } from './input';
 
 /** `marks` show after the label, such as pills; typing doesn't match them. */
@@ -97,6 +99,18 @@ function placeFor(
  * `onPick` hears of an option picked, after `onChange`; `field` goes on the
  * text field, its key and blur handlers after the list's own.
  */
+/** How many options there are (`all`), and how many match what was typed (`matched`, null while nothing was). */
+type Counted = (all: number, matched: number | null) => string;
+
+/**
+ * What the list says above its options: how many, and how many of those
+ * match (`counted`), and, past `SHOWN`, that only the first are listed.
+ */
+function countLine(matched: number | null, all: number, counted: Counted) {
+  const line = counted(all, matched);
+  return (matched ?? all) > SHOWN ? shellText('combobox.first', { line, shown: SHOWN }) : line;
+}
+
 export function Combobox({
   id,
   value,
@@ -105,7 +119,8 @@ export function Combobox({
   status,
   onFocus,
   placeholder,
-  noun = 'options',
+  noun,
+  counted,
   onPick,
   match,
   field,
@@ -118,7 +133,12 @@ export function Combobox({
   status?: ReactNode;
   onFocus?: () => void;
   placeholder?: string;
-  /** What the options are, for the count: "12 of 340 models". */
+  /**
+   * How many options there are, and how many match, as whole sentences in
+   * the language shown: "340 models", or "12 of 340 models".
+   */
+  counted?: Counted;
+  /** What the options are, in English, for an area whose text hasn't moved yet: "models". */
   noun?: string;
   onPick?: (value: string) => void;
   /** Whether `option` is listed for `query`, typed text trimmed and lowercased, never empty. */
@@ -128,6 +148,7 @@ export function Combobox({
     'id' | 'value' | 'onChange' | 'onFocus' | 'placeholder' | 'role'
   >;
 }) {
+  const { t } = useT('shell');
   const ids = useId();
   const [open, setOpen] = useState(false);
   // What was typed since the list opened; the field's own value doesn't filter.
@@ -299,10 +320,22 @@ export function Combobox({
                 tight && shown.length > 0 && 'sr-only',
               )}
             >
-              {filter.trim()
-                ? `${matches.length.toLocaleString()} of ${options.length.toLocaleString()} ${noun}`
-                : `${options.length.toLocaleString()} ${noun}`}
-              {matches.length > SHOWN && `, showing the first ${SHOWN}. Type to narrow them.`}
+              {countLine(
+                filter.trim() ? matches.length : null,
+                options.length,
+                counted ??
+                  (noun === undefined
+                    ? (count, matched) =>
+                        matched === null
+                          ? t('combobox.options', { count })
+                          : t('combobox.optionsMatched', { count, matched })
+                    : (count, matched) => {
+                        const all = `${count.toLocaleString(formatLocale())} ${noun}`;
+                        return matched === null
+                          ? all
+                          : `${matched.toLocaleString(formatLocale())} of ${all}`;
+                      }),
+              )}
             </p>
             {shown.length > 0 && (
               // Not a tab stop, as Chromium makes a scrolling box: leaving

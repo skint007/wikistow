@@ -2,6 +2,7 @@ import { XIcon } from 'lucide-react';
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { HoldOpen, useHoldOpen } from '../hold-open';
+import { useT } from '../../i18n';
 import { PortalContainer } from './portal-container';
 
 /*
@@ -79,6 +80,7 @@ function DialogContent({
    */
   onDismiss?: (() => void) | undefined;
 }) {
+  const { t } = useT('shell');
   const { open, onOpenChange, titleId, descriptionId } = useDialog();
   const held = useHoldOpen();
   const locked = lockedHere || held.locked;
@@ -177,7 +179,7 @@ function DialogContent({
           className="absolute top-2.5 right-2.5 grid size-7 place-items-center rounded-control text-muted-foreground hover:tint hover:text-foreground active:tint-strong [&_svg]:size-4"
         >
           <XIcon />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{t('dialog.close')}</span>
         </button>
       )}
     </dialog>

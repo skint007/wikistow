@@ -1,47 +1,55 @@
 import { byteSize, type importOperations, type ImportSource } from '@wikistow/client';
 import { pageRoutes } from '@wikistow/contracts';
-import { count, listed } from '../lib/format';
+import { shellText } from '../lib/shell-text';
 
 /** What an export or vault holds, as the dialog says it before importing. */
 export function foundStatus({ format, notes, folders, files, encrypted }: ImportSource): string {
   const found =
     format === 'obsidian'
-      ? `Found an Obsidian vault: ${count(notes.length, 'note')} in ${count(folders.length, 'folder')}, with ${count(files.size, 'other file')}.`
-      : `Found ${count(notes.length, 'note')} in ${count(folders.length, 'notebook')}, with ${count(files.size, 'attachment')}.`;
+      ? shellText('import.found.obsidian', {
+          notes: shellText('import.found.notes', { count: notes.length }),
+          folders: shellText('import.found.inFolders', { count: folders.length }),
+          files: shellText('import.found.withFiles', { count: files.size }),
+        })
+      : shellText('import.found.joplin', {
+          notes: shellText('import.found.notes', { count: notes.length }),
+          notebooks: shellText('import.found.inNotebooks', { count: folders.length }),
+          attachments: shellText('import.found.withAttachments', { count: files.size }),
+        });
   return encrypted === 0
     ? found
-    : `${found} ${count(encrypted, 'item is', 'items are')} still encrypted and can’t be imported.`;
+    : `${found} ${shellText('import.found.encrypted', { count: encrypted })}`;
 }
 
 /** How far an import has got, as the dialog says it. */
 export function importStatus({ phase, done, total }: importOperations.ImportProgress): string {
-  const what =
-    phase === 'folders' ? 'Making folders' : phase === 'pages' ? 'Making pages' : 'Saving pages';
-  return `${what}: ${done.toLocaleString('en')} of ${total.toLocaleString('en')}`;
+  return shellText(`import.progress.${phase}`, { done, total });
 }
 
 /** What an import stopped partway left, as the dialog says it. */
 export function stoppedStatus(unfinished: number): string {
   return unfinished === 0
-    ? 'Import stopped. Import again to finish: what is already imported stays as it is.'
-    : unfinished === 1
-      ? 'Import stopped. 1 page is still an empty draft. Import again to finish it: what is already imported stays as it is.'
-      : `Import stopped. ${unfinished.toLocaleString('en')} pages are still empty drafts. Import again to finish them: what is already imported stays as it is.`;
+    ? shellText('import.stoppedAll')
+    : shellText('import.stopped', { count: unfinished });
 }
 
 /** What an import made, as the dialog says it once it has finished. */
 export function doneStatus(summary: importOperations.ImportSummary): string {
   const { folders, pages, existing, attachments } = summary;
-  const made = `Imported ${listed([count(pages.length, 'page'), count(folders, 'folder'), count(attachments, 'attachment')])}.`;
+  const made = shellText('import.done.made', {
+    pages: shellText('import.done.pages', { count: pages.length }),
+    folders: shellText('import.done.folders', { count: folders }),
+    attachments: shellText('import.done.attachments', { count: attachments }),
+  });
   return existing === 0
     ? made
-    : `${made} ${count(existing, 'page was', 'pages were')} already imported, and left as ${existing === 1 ? 'it was' : 'they were'}.`;
+    : `${made} ${shellText('import.done.existing', { count: existing })}`;
 }
 
 /** Why a note or file was left out, in words. */
 export const skipReason = (reason: importOperations.ImportSkipped['reason']) =>
   reason === 'encrypted'
-    ? 'encrypted: decrypt it in Joplin first'
+    ? shellText('import.skip.encrypted')
     : reason === 'unused'
-      ? 'no imported note links to it or embeds it'
-      : `too large: a page holds at most ${byteSize(pageRoutes.MAX_MARKDOWN_BYTES)}`;
+      ? shellText('import.skip.unused')
+      : shellText('import.skip.tooLarge', { size: byteSize(pageRoutes.MAX_MARKDOWN_BYTES) });

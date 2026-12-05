@@ -9,7 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, ChevronRight, CloudUpload, FolderPlus, Plus } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { submitData } from '@/components/form/submit';
 import { IconImage } from '@/components/icon-image';
 import { SymbolIcon } from '@/components/symbol-icon';
@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Name, plainText } from '@/components/name';
+import { Name, NameTag, plainText } from '@/components/name';
 import { cn } from '@/lib/utils';
 import { AgentActivityCard } from '../agents/activity-card';
 import { contentChanged } from '../data/content-changed';
@@ -94,6 +94,9 @@ import { useAvailability } from './availability';
 import { copying, NODE_DRAG_TYPE, nodeDrag } from './node-drag';
 import { canStep, childrenOf, orderOfTree, useReorder } from './tree-order';
 import { ErrorLine } from '@/components/use-action';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
@@ -123,13 +126,15 @@ type Row =
       unpublished: boolean;
     };
 
-export const pageTitle = (title: string | null) => (title?.trim() ? title : 'Untitled');
+/** A page's title, or what a page without one is called, in the language shown. */
+export const pageTitle = (title: string | null) =>
+  title?.trim() ? title : shellText('sidebar.untitled');
 
 function folderName(folder: Tree['folders'][number]) {
   const opened = folder.metadata?.opened;
   return opened?.kind === 'current'
     ? { name: opened.metadata.name, ...folderLook(opened.metadata) }
-    : { name: 'Unreadable folder', emoji: '⚠️', tint: 'orange' };
+    : { name: shellText('sidebar.unreadableFolder'), emoji: '⚠️', tint: 'orange' };
 }
 
 /**
@@ -294,6 +299,7 @@ type Dragging = {
  * (`space.sidebar`), given the tree again as it changes.
  */
 export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?: () => void }) {
+  const { t, i18n } = useT('shell');
   const ctx = useClient();
   const { data: tree, dataUpdatedAt } = useQuery(treeQuery(ctx, spaceId));
   const { data: links } = useQuery(publicLinksQuery(ctx, spaceId));
@@ -324,12 +330,20 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
   const [focused, setFocused] = useState<string | null>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
 
+  // Again in another language: rows without a title or a readable name are named in it.
+  const language = i18n.language;
   const rows = useMemo(
-    () => (tree ? visibleRows(tree, expanded, filter) : []),
-    [tree, expanded, filter],
+    () => (tree && language ? visibleRows(tree, expanded, filter) : []),
+    [tree, expanded, filter, language],
   );
   // Each folder's children in order, sorted once for each tree, for every row's menu.
-  const orderIn = useMemo(() => (tree ? orderOfTree(tree) : () => []), [tree]);
+  // A drop place worked out in another language's order is pointed at again.
+  useEffect(() => setDragging((current) => current && { ...current, over: null }), [language]);
+  // Again in another language too: names an unreadable folder by it, which can move it.
+  const orderIn = useMemo(
+    () => (tree && language ? orderOfTree(tree) : () => []),
+    [tree, language],
+  );
   // While filtering, every folder shows open, and the kept state waits
   // unchanged for the filter to clear. Saving drops folders the tree no
   // longer has, deleted or out of reach.
@@ -353,7 +367,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
   const spaceName = tree.space
     ? opened?.kind === 'current'
       ? opened.metadata.name
-      : 'Space'
+      : t('sidebar.space')
     : null;
   // Sharing and deleting folders wait until a new owner has confirmed who added them.
   const sharer = standing === 'owner';
@@ -559,7 +573,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
         spaceId,
         moving: dragging.moving,
         action: landing.kind,
-        to: { spaceId, spaceName: spaceName ?? 'this space', place: landing.destination },
+        to: { spaceId, spaceName: spaceName ?? t('sidebar.thisSpace'), place: landing.destination },
         ...(target.kind === 'line' && { before: target.before }),
       });
     }
@@ -623,7 +637,9 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
         name={spaceName}
         metadata={tree.space?.metadata}
         onShare={topOpened ? () => setSharing({ rootId: null }) : undefined}
-        onExport={() => setExporting({ folderId: null, name: spaceName ?? 'Shared with you' })}
+        onExport={() =>
+          setExporting({ folderId: null, name: spaceName ?? t('sidebar.sharedWithYou') })
+        }
         onImport={
           canImportAt(null) && topOpened && spaceName !== null
             ? () => setImporting({ folderId: null, name: spaceName })
@@ -643,13 +659,13 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
               // Made on this device offline (ADR 0009, decision 7).
               onClick={() => setCreating({ kind: 'page', parentId: null })}
             >
-              <Plus strokeWidth={1.75} /> New page
+              <Plus strokeWidth={1.75} /> {t('sidebar.newPage')}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   size="icon"
-                  aria-label="More ways to make a page"
+                  aria-label={t('sidebar.moreWays')}
                   className="w-8 rounded-l-none rounded-r-control border-l border-primary-foreground/25"
                 >
                   <ChevronDown strokeWidth={1.75} />
@@ -659,7 +675,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
                 <DropdownMenuItem
                   {...availability.of(null).select('server', () => setFromTemplate(null))}
                 >
-                  New page from template…
+                  {t('sidebar.newFromTemplate')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -667,7 +683,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
           <Button
             variant="secondary"
             size="icon"
-            aria-label="New folder"
+            aria-label={t('sidebar.newFolder')}
             className="rounded-control"
             onClick={() => setCreating({ kind: 'folder', parentId: null })}
           >
@@ -679,15 +695,19 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
         <Replaceable name="space.sidebar" inputs={{ spaceId }} stamp={dataUpdatedAt}>
           <div className="flex min-h-0 flex-1 flex-col gap-3">
             <Input
-              aria-label="Filter pages"
-              placeholder="Filter pages"
+              aria-label={t('sidebar.filter')}
+              placeholder={t('sidebar.filter')}
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               className="rounded-row border-0 bg-muted"
             />
             <ul
               role="tree"
-              aria-label={`Pages in ${spaceName === null ? 'folders shared with you' : plainText(spaceName)}`}
+              aria-label={
+                spaceName === null
+                  ? t('sidebar.treeShared')
+                  : t('sidebar.tree', { space: plainText(spaceName) })
+              }
               onKeyDown={onKeyDown}
               // Between rows, the place last pointed at holds.
               onDragEnter={(event) => dragging?.over && dragOver(event, dragging.over)}
@@ -885,7 +905,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
                       {availability.waiting(row.id) !== 'none' && <OnDeviceMarker />}
                       {canEditAt(row.parentId) && row.unpublished && (
                         <span className="size-[7px] shrink-0 rounded-full bg-draft-dot">
-                          <span className="sr-only">Unpublished changes</span>
+                          <span className="sr-only">{t('sidebar.unpublished')}</span>
                         </span>
                       )}
                       <PageMenu {...pageMenu} title={row.title} />
@@ -896,7 +916,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
               })}
               {rows.length === 0 && (
                 <li className="px-2 py-4 text-sm text-muted-foreground">
-                  {filter ? 'No pages match.' : 'No pages yet.'}
+                  {filter ? t('sidebar.noMatch') : t('sidebar.empty')}
                 </li>
               )}
               <li
@@ -993,26 +1013,28 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              Delete{' '}
               {deletingName?.kind === 'folder' ? (
-                <>
-                  “<Name>{deletingName.name}</Name>”
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="sidebar.deleteFolder.title"
+                  components={{ 1: <NameTag text={deletingName.name} /> }}
+                />
               ) : (
-                'folder'
+                t('sidebar.deleteFolder.titleUnnamed')
               )}
-              ?
             </DialogTitle>
             <DialogDescription>
               {droppedOnDelete ? (
                 deleteNote({ made: true, offline: availability.offline, moved: movedInto })
               ) : (
                 <>
-                  It goes to the trash with the {deletingContents?.folders ?? 0} folder(s) and{' '}
-                  {deletingContents?.pages ?? 0} page(s) inside it, and stays there for 30 days. You
-                  can restore it from Trash until then. Any public links in it end.
-                  {availability.offline &&
-                    ' You’re offline: it goes to the trash once you’re back online.'}
+                  {t('sidebar.deleteFolder.body', {
+                    folders: t('sidebar.deleteFolder.folders', {
+                      count: deletingContents?.folders ?? 0,
+                    }),
+                    pages: t('sidebar.deleteFolder.pages', { count: deletingContents?.pages ?? 0 }),
+                  })}
+                  {availability.offline && ` ${t('sidebar.deleteFolder.offline')}`}
                 </>
               )}
             </DialogDescription>
@@ -1021,7 +1043,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
             spaceId={spaceId}
             nodeId={deleting}
             node="folder"
-            name={deletingName?.kind === 'folder' ? deletingName.name : 'Folder'}
+            name={deletingName?.kind === 'folder' ? deletingName.name : t('sidebar.folder')}
             onDone={() => {
               setDeleting(null);
               const current = tree.pages.find((p) => p.id === params.pageId);
@@ -1067,7 +1089,8 @@ function DropLine({ edge, level }: { edge: 'top' | 'bottom'; level: number }) {
 
 /** A page or folder whose change made offline is saved on this device, not sent yet. */
 function OnDeviceMarker() {
-  const hint = 'Saved on this device, not sent yet';
+  const { t } = useT('shell');
+  const hint = t('sidebar.onDevice');
   return (
     <span data-hint={hint} className="shrink-0 text-muted-foreground">
       <CloudUpload aria-hidden className="size-3.5" strokeWidth={1.75} />
@@ -1103,6 +1126,7 @@ function CreateDialog({
   onCreatedFolder: (folderId: FolderId, parentId: FolderId | null) => void;
   onCreatedPage: (pageId: PageId) => void;
 }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -1147,15 +1171,17 @@ function CreateDialog({
       <DialogContent>
         <form onSubmit={submitData(submit)} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>{kind === 'folder' ? 'New folder' : 'New page'}</DialogTitle>
+            <DialogTitle>
+              {kind === 'folder' ? t('create.folderTitle') : t('create.pageTitle')}
+            </DialogTitle>
             <DialogDescription>
-              {kind === 'folder'
-                ? 'Its name, emoji, icon or image, and colour are encrypted.'
-                : 'It starts as a private draft. Publish it when it’s ready.'}
+              {kind === 'folder' ? t('create.folderNote') : t('create.pageNote')}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor="create-name">{kind === 'folder' ? 'Name' : 'Title'}</Label>
+            <Label htmlFor="create-name">
+              {kind === 'folder' ? t('create.name') : t('create.title')}
+            </Label>
             <Input id="create-name" name="name" required autoFocus maxLength={200} />
           </div>
           {kind === 'folder' && (
@@ -1163,7 +1189,9 @@ function CreateDialog({
           )}
           <ErrorLine error={error} />
           <DialogFooter>
-            <Button type="submit">{kind === 'folder' ? 'Create folder' : 'Create page'}</Button>
+            <Button type="submit">
+              {kind === 'folder' ? t('create.folderSubmit') : t('create.pageSubmit')}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -3,6 +3,7 @@
 import { useRef, type ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 import { ChevronDown, type LucideIcon } from 'lucide-react';
+import { useT } from '../../i18n';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +28,7 @@ function Picker<T extends string>({
   value,
   options,
   onChange,
-  placeholder = 'Choose',
+  placeholder,
   refocus,
   className,
   ...props
@@ -43,6 +44,7 @@ function Picker<T extends string>({
    */
   refocus?: () => void;
 }) {
+  const { t } = useT('shell');
   const choice = options.find((option) => option.value === value);
   const shown = choice?.label;
   const Icon = choice?.icon;
@@ -57,7 +59,7 @@ function Picker<T extends string>({
     >
       <DropdownMenuTrigger
         data-slot="picker"
-        aria-label={`${label}: ${shown ?? placeholder}`}
+        aria-label={t('picker.label', { label, value: shown ?? placeholder ?? t('picker.choose') })}
         className={cn(
           'flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-control border border-input bg-background px-2 text-left text-sm outline-ring hover:tint active:tint-strong focus:outline-2 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:tint',
           className,
@@ -66,7 +68,7 @@ function Picker<T extends string>({
       >
         {Icon && <Icon className="size-4 shrink-0" strokeWidth={1.75} />}
         <span className={cn('flex-1 truncate', shown === undefined && 'text-subtle-foreground')}>
-          {shown ?? placeholder}
+          {shown ?? placeholder ?? t('picker.choose')}
         </span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
       </DropdownMenuTrigger>

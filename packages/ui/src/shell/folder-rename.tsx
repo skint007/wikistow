@@ -13,13 +13,15 @@ import {
 import { ErrorLine } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Name } from '@/components/name';
+import { NameTag } from '@/components/name';
 import { useOffline } from '../data/connection';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { treeQuery } from '../data/queries';
 import { useClient } from '../vault/store';
-import { SAVED_HERE } from './availability';
+import { savedHere } from './availability';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
 import { CantChange, useTreeChange } from './tree-change';
 
 /** The folder menu's Rename…: changes a folder's name for everyone who can see it. */
@@ -58,6 +60,7 @@ function RenameForm({
   folderId: FolderId;
   onDone: () => void;
 }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
   // Read from the tree each time, so a save after a refusal is based on what it reloaded.
@@ -67,17 +70,17 @@ function RenameForm({
   const offline = useOffline();
   const { busy, error, run } = useTreeChange({
     // The title shows what the other change made it; what was typed stays.
-    stale: 'Someone changed this folder meanwhile, so nothing changed. Save again to rename it.',
+    stale: t('folderRename.stale'),
     reload: () => queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey }),
   });
 
   if (!loaded || !opened) {
     return (
       <CantChange
-        title="Rename folder"
+        title={t('folderRename.titleUnnamed')}
         what="folder"
         kind={loaded?.opened.kind}
-        unreadable="This app can’t read this folder, so it can’t rename it."
+        unreadable={t('folderRename.unreadable')}
       />
     );
   }
@@ -104,15 +107,19 @@ function RenameForm({
     <form onSubmit={submitData(save)} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          Rename “<Name>{opened.name}</Name>”
+          <Trans
+            t={t}
+            i18nKey="folderRename.title"
+            components={{ 1: <NameTag text={opened.name} /> }}
+          />
         </DialogTitle>
         <DialogDescription>
-          Everyone who can see the folder sees the new name. It’s encrypted.
-          {offline && ' ' + SAVED_HERE}
+          {t('folderRename.description')}
+          {offline && ` ${savedHere()}`}
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor="rename-name">Name</Label>
+        <Label htmlFor="rename-name">{t('folderRename.name')}</Label>
         <Input
           id="rename-name"
           name="name"
@@ -126,7 +133,7 @@ function RenameForm({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
-          Save
+          {t('folderRename.save')}
         </Button>
       </DialogFooter>
     </form>

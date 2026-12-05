@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { cn } from '@/lib/utils';
 import { useConnection } from '../data/connection';
 import { dayTime, time } from '../lib/format';
+import { useT } from '../i18n';
 
 /** A time to say what's shown is as of: the time today, else the day and time. */
 export function asOf(at: Date, now = new Date()): string {
@@ -48,11 +49,12 @@ export function ShellOfflinePill({ className }: { className: string }) {
  * from the server, and changes wait on the device until it answers.
  */
 export function OfflinePill({ className }: { className?: string }) {
+  const { t } = useT('shell');
   const connection = useConnection();
   if (connection.online) return null;
-  const hint = `Showing what this device kept${
-    connection.heardAt ? `, as of ${asOf(connection.heardAt)}` : ''
-  }. Changes are saved on this device and sent when you’re back online.`;
+  const hint = connection.heardAt
+    ? t('offline.hintAsOf', { when: asOf(connection.heardAt) })
+    : t('offline.hint');
   return (
     <span
       role="status"
@@ -65,7 +67,7 @@ export function OfflinePill({ className }: { className?: string }) {
       )}
     >
       <CloudOff aria-hidden className="size-3" strokeWidth={2} />
-      Offline
+      {t('offline.pill')}
     </span>
   );
 }

@@ -1,12 +1,13 @@
 import type { ComponentProps } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { PasswordInput } from '@/components/ui/password-input';
+import { PasswordInput, type PasswordWhat } from '@/components/ui/password-input';
 
 /**
  * A labelled input with its validation message, wired for screen readers. A
  * password field gets a button to show what is typed; its name says
- * "passphrase" when the label does, unless `what` says otherwise.
+ * "passphrase" when the label does, unless `what` says otherwise: a label
+ * in another language may not, so a passphrase's field says so.
  */
 export function Field({
   label,
@@ -18,7 +19,7 @@ export function Field({
   label: string;
   error?: string | undefined;
   id: string;
-  what?: string;
+  what?: PasswordWhat;
 }) {
   const errorId = `${id}-error`;
   const shared = {

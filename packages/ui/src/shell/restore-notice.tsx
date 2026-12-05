@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { restoreNotice, unseenRestore, type Restore } from '@wikistow/client';
+import { unseenRestore, type Restore } from '@wikistow/client';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { installationQuery } from '../api';
 import { dayTime } from '../lib/format';
+import { useT } from '../i18n';
 
 // The `restoredAt` of the last restore this device has seen of an
 // installation, or '' for none. In `localStorage`, like the theme: it's
@@ -25,6 +26,7 @@ const seenKey = (installationId: string) => `wikistow.restore.${installationId}`
  * the first time keeps its last restore and says nothing.
  */
 export function RestoreNotice() {
+  const { t } = useT('shell');
   const { data: installation } = useQuery(installationQuery);
   const [unseen, setUnseen] = useState<Restore | null>(null);
   useEffect(() => {
@@ -45,11 +47,16 @@ export function RestoreNotice() {
     <Dialog open={unseen !== null} onOpenChange={(open) => !open && dismiss()}>
       <DialogContent showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>Restored from a backup</DialogTitle>
-          <DialogDescription>{unseen && restoreNotice(unseen, dayTime)}</DialogDescription>
+          <DialogTitle>{t('restore.title')}</DialogTitle>
+          <DialogDescription>
+            {unseen &&
+              (unseen.backupTakenAt
+                ? t('restore.taken', { date: dayTime(unseen.backupTakenAt) })
+                : t('restore.older', { date: dayTime(unseen.restoredAt) }))}
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button onClick={dismiss}>OK</Button>
+          <Button onClick={dismiss}>{t('restore.ok')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

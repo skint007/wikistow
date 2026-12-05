@@ -6,7 +6,9 @@ import { usePluginRuntime, usePlugins, type ShownPage } from '../plugins/runtime
 import { shortcutOf, usePluginShortcuts } from '../plugins/shortcuts';
 import { isApple } from '../shell/search-model';
 import { vaultStore } from '../vault/store';
-import { NEEDS_CONNECTION, useNeedsConnection } from '../shell/availability';
+import { needsConnection, useNeedsConnection } from '../shell/availability';
+import { useT } from '../i18n';
+import { shellEnglish, shellText } from '../lib/shell-text';
 import { requirementsHere } from './ui-commands';
 import type { PaletteEntry } from './palette';
 
@@ -23,6 +25,7 @@ export function usePluginPaletteEntries(
   shown: ShownPage,
   onNotice: (message: string | null) => void,
 ): PaletteEntry[] {
+  const { t } = useT('shell');
   const runtime = usePluginRuntime();
   const { commands, plugins } = usePlugins();
   const { offline } = useNeedsConnection();
@@ -38,12 +41,19 @@ export function usePluginPaletteEntries(
       ...(keys === undefined ? {} : { keys }),
       plugin,
       // A browser's plugins load from the server; the desktop's run from disk (ADR 0009, decision 8).
-      waiting: offline && !desktop ? NEEDS_CONNECTION : null,
+      waiting: offline && !desktop ? needsConnection() : null,
       run: () => {
         onNotice(null);
         void runtime.runCommand(command.pluginId, command.id, shown).catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : 'It failed';
-          onNotice(`${plugin}: ${command.title} failed. ${message}`);
+          onNotice(
+            error instanceof Error
+              ? t('palette.pluginFailed', {
+                  plugin,
+                  command: command.title,
+                  message: error.message,
+                })
+              : t('palette.pluginFailedPlain', { plugin, command: command.title }),
+          );
         });
       },
     };
@@ -61,7 +71,14 @@ export function usePluginPaletteEntries(
       if (!entry || vaultStore.get().status !== 'unlocked') return;
       if (document.querySelector('dialog[open]')) return;
       event.preventDefault();
-      if (entry.waiting) onNotice(`${entry.plugin}: ${entry.title}. ${entry.waiting}`);
+      if (entry.waiting)
+        onNotice(
+          shellText('palette.pluginWaiting', {
+            plugin: entry.plugin,
+            command: entry.title,
+            waiting: entry.waiting,
+          }),
+        );
       else entry.run();
     };
     window.addEventListener('keydown', onKey);
@@ -76,6 +93,7 @@ export function usePluginPaletteEntries(
  * anywhere in the app: it opens the plugin's settings, which need no page.
  */
 export function usePluginSettingsEntries(): PaletteEntry[] {
+  const { t } = useT('shell');
   const navigate = useNavigate();
   const { plugins, regions, safeMode } = usePlugins();
   if (safeMode) return [];
@@ -90,7 +108,8 @@ export function usePluginSettingsEntries(): PaletteEntry[] {
     .map(({ manifest }) => ({
       command: { id: `plugin-settings:${manifest.id}`, requires: ['unlocked-vault'] },
       satisfies,
-      title: `${manifest.name} settings…`,
+      title: t('palette.pluginSettings', { name: manifest.name }),
+      english: shellEnglish('palette.pluginSettings', { name: manifest.name }),
       // Where `host.app.navigate({ kind: 'settings' })` and the Plugins menu go.
       run: () =>
         void navigate({
