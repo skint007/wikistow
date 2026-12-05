@@ -345,7 +345,7 @@ export function DraftEditor({
             role="alert"
             className="rounded-control bg-status-draft p-3 text-sm text-status-draft-foreground"
           >
-            {t('draft.tooLarge', { why: snapshot.tooLarge })}
+            {t('draft.tooLarge', { why: snapshot.tooLarge() })}
           </p>
         )}
         {(snapshot.status === 'conflict' || snapshot.status === 'error') && (
@@ -433,7 +433,7 @@ export function DraftEditor({
         <LiveNote ctx={ctx} live={snapshot.live} />
         {snapshot.liveNotice && (
           <p role="status" className="text-sm text-muted-foreground">
-            {snapshot.liveNotice}
+            {snapshot.liveNotice()}
           </p>
         )}
         <LiveNotes
@@ -468,7 +468,7 @@ export function DraftEditor({
               />
             </label>
           </div>
-          <ErrorLine error={snapshot.uploadError} />
+          <ErrorLine error={snapshot.uploadError?.() ?? null} />
           {listed.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('draft.noAttachments')}</p>
           ) : (
@@ -512,7 +512,7 @@ function LiveNote({ ctx, live }: { ctx: ClientContext; live: DraftSnapshot['live
   const { data: named } = useQuery({ ...peopleQuery(ctx, ids), enabled: ids.length > 0 });
   const nameOf = (id: string) => named?.get(id)?.name ?? t('live.someone');
   let text: string | null = null;
-  if (live?.kind === 'left') text = t('live.left', { why: live.why });
+  if (live?.kind === 'left') text = t('live.left', { why: live.why() });
   else if (live?.kind === 'not-joined' && live.why.kind === 'update-app') {
     text = t('live.updateApp');
   } else if (failing && status) {

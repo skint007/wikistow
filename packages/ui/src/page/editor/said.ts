@@ -7,3 +7,24 @@ import { i18n } from '../../i18n';
  * module load.
  */
 export const said = i18n.getFixedT(null, 'editor');
+
+/**
+ * Text kept to show later, as a session's notices: read each time it's
+ * drawn, so it says itself whole in the language shown then.
+ */
+export type Words = () => string;
+
+const relabels = new Set<() => void>();
+i18n.on('languageChanged', () => {
+  for (const relabel of [...relabels]) relabel();
+});
+
+/**
+ * Call `relabel` as the language shown changes, until the function this
+ * returns is called: for a view an editor drew itself to write its labels
+ * again in place, keeping what's typed in it and where the focus is.
+ */
+export function onLanguage(relabel: () => void): () => void {
+  relabels.add(relabel);
+  return () => void relabels.delete(relabel);
+}

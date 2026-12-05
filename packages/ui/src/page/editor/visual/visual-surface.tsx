@@ -325,8 +325,11 @@ function Surface({
     setProperty: () => latest.current.setProperty ?? null,
     propertyViews: new Set(),
   }));
-  // The language shown changed: what the editor drew itself, its node views
-  // and notes, is drawn again in it, the document, selection and history kept.
+  // The language shown changed: what the editor drew itself is said again in
+  // it, in place, keeping the document, selection, history and any field
+  // being typed in. Its label and footnote notes go with this transaction;
+  // views it redraws as links change (`live`) draw again; the rest relabel
+  // themselves (`onLanguage`).
   const { t } = useT('editor');
   const shownIn = useRef(t);
   useEffect(() => {
@@ -335,14 +338,9 @@ function Surface({
     editor.current?.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       view.dispatch(view.state.tr.setMeta(languageShown, true));
-      // New functions, the same views: ProseMirror makes every node view anew.
-      const views = Object.entries(view.props.nodeViews ?? {}).map(([name, make]) => [
-        name,
-        (...args: Parameters<typeof make>) => make(...args),
-      ]);
-      view.setProps({ nodeViews: Object.fromEntries(views) });
     });
-  }, [t]);
+    for (const view of host.live) view.redraw();
+  }, [t, host]);
   // References show the values the frontmatter, and the index for other pages', have now,
   // and plugin blocks the properties.
   useEffect(() => {

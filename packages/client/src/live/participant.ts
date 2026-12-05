@@ -208,6 +208,8 @@ export type ParticipantStatus = {
   failing: { id: IdentityId; reason: string } | null;
   /** Why the shared document can't be saved by anyone, if it can't. */
   tooLarge: string | null;
+  /** The same, as the error that said it: its part, size and limit, for an app to say in its own words. */
+  tooLargeError: PageTooLarge | null;
   /** Others with the draft open, once a message from them verified. */
   people: readonly LivePerson[];
   /** Built from a later snapshot, until a session draft compared equal. */
@@ -857,7 +859,7 @@ export class LiveParticipant {
   #retryAt = 0;
   #bytesSinceSnapshot = 0;
   #snapshotBytes: number;
-  #tooLarge: string | null = null;
+  #tooLarge: PageTooLarge | null = null;
 
   // The acknowledged copy (ADR 0015 decision 6), kept as what makes it, so
   // a base holding any part of this join's own changes can be built: the
@@ -3839,7 +3841,7 @@ export class LiveParticipant {
     } catch (error) {
       // A value that doesn't fit the page: the change that placed it stops
       // the session (`apply`'s misplaced structs), never this listener.
-      if (error instanceof PageTooLarge) this.#tooLarge = error.message;
+      if (error instanceof PageTooLarge) this.#tooLarge = error;
       else if (!(error instanceof CryptoError)) throw error;
     }
     this.#scheduleSave();
@@ -4212,7 +4214,7 @@ export class LiveParticipant {
         return false;
       }
       if (error instanceof PageTooLarge) {
-        this.#tooLarge = error.message;
+        this.#tooLarge = error;
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
         const detail = error.detail as { draftHead?: unknown } | undefined;
@@ -4683,7 +4685,8 @@ export class LiveParticipant {
       failing:
         failing ??
         (this.#saveFailing ? { id: this.#me.senderId, reason: this.#saveFailing } : null),
-      tooLarge: this.#tooLarge,
+      tooLarge: this.#tooLarge?.message ?? null,
+      tooLargeError: this.#tooLarge,
       people: [...people.values()],
       provisional: this.#provisional,
       notes: [...this.#notes.values()].map((note) => ({ ...note, parts: [...note.parts] })),

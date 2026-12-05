@@ -91,6 +91,25 @@ it('draws what the visual editor made itself again as the language changes', asy
   expect(container.querySelector('#page-visual')?.textContent).toContain('Water the beans.');
 });
 
+it('keeps TeX being typed, and its field, as the language changes', async () => {
+  const container = await mount('Mass $m$ here.\n');
+  await pollActing(() => container.querySelectorAll('.math-editable').length).toBe(1);
+  await act(async () => container.querySelector<HTMLElement>('.math-editable')?.click());
+  await pollActing(() => container.querySelector('textarea')).not.toBeNull();
+  const typed = container.querySelector('textarea')!;
+  expect(typed.getAttribute('aria-label')).toBe('Math, as TeX');
+  typed.value = 'm c^2';
+  typed.dispatchEvent(new Event('input', { bubbles: true }));
+
+  await act(() => i18n.changeLanguage('de'));
+
+  // The same field, what's typed in it kept, its label in the language shown.
+  expect(container.querySelector('textarea')).toBe(typed);
+  expect(typed.isConnected).toBe(true);
+  expect(typed.value).toBe('m c^2');
+  expect(typed.getAttribute('aria-label')).toBe('Formel, als TeX');
+});
+
 it('shows a title in the link chooser as written, never read as part of the sentence', async () => {
   const title = 'Plan {{target}}';
   await render(

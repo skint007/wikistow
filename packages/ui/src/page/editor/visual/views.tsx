@@ -26,7 +26,7 @@ import { attachmentById, type VisualHost } from './host';
 import { TableBar } from './table-bar';
 import { CURRENT_TABLE, TABLE_BAR_HELD } from './tables';
 import type { QueryResults } from './query-results';
-import { said } from '../said';
+import { onLanguage, said } from '../said';
 
 /** A note in place of an image that isn't shown, as the reader writes it. */
 export function notLoaded(alt: string): HTMLElement {
@@ -304,8 +304,11 @@ class CodeBlockView implements NodeView {
     this.dom.append(this.#header, this.#block, this.#pre);
     this.#show();
     this.#unsubscribe = host.plugins()?.subscribe(() => this.#drawBlock()) ?? (() => {});
+    this.#unlabel = onLanguage(() => this.#renderHeader());
     host.propertyViews.add(this);
   }
+
+  readonly #unlabel: () => void;
 
   /** The page's properties changed: a block drawn for others is drawn again. */
   propertiesChanged() {
@@ -458,6 +461,7 @@ class CodeBlockView implements NodeView {
   // Not while React may be rendering, as the editor can update then.
   destroy() {
     this.#unsubscribe();
+    this.#unlabel();
     this.#host.propertyViews.delete(this);
     this.#undraw();
     this.#query?.remove();
@@ -505,7 +509,10 @@ class QuoteView implements NodeView {
     this.#header.contentEditable = 'false';
     this.dom.append(this.#header, this.contentDOM);
     this.#show();
+    this.#unlabel = onLanguage(() => this.#show());
   }
+
+  readonly #unlabel: () => void;
 
   #retype(kind: QuoteKind) {
     const pos = this.#getPos();
@@ -561,6 +568,7 @@ class QuoteView implements NodeView {
 
   // Not while React may be rendering, as the editor can update then.
   destroy() {
+    this.#unlabel();
     queueMicrotask(() => this.#picker.unmount());
   }
 }
@@ -578,6 +586,7 @@ class ListItemView implements NodeView {
   readonly dom = document.createElement('li');
   readonly contentDOM: HTMLElement;
   readonly #checkbox: HTMLInputElement | null = null;
+  #unlabel = () => {};
   #node: Node;
 
   constructor(node: Node, view: EditorView, getPos: () => number | undefined) {
@@ -591,7 +600,9 @@ class ListItemView implements NodeView {
     checkbox.type = 'checkbox';
     checkbox.checked = node.attrs.checked;
     checkbox.contentEditable = 'false';
-    checkbox.setAttribute('aria-label', said('views.done'));
+    const label = () => checkbox.setAttribute('aria-label', said('views.done'));
+    label();
+    this.#unlabel = onLanguage(label);
     checkbox.addEventListener('change', () => {
       const pos = getPos();
       if (pos === undefined) return;
@@ -616,6 +627,10 @@ class ListItemView implements NodeView {
   }
 
   stopEvent = (event: Event) => event.target === this.#checkbox;
+
+  destroy() {
+    this.#unlabel();
+  }
 
   ignoreMutation = (mutation: MutationRecord | { type: 'selection'; target: globalThis.Node }) =>
     mutation.target === this.#checkbox;

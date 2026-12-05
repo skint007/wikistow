@@ -22,7 +22,7 @@ it('says the person changed the page as a sentence about the person', () => {
     'You changed this page from outside while you were editing, and 2 changes overlap yours.',
   );
   expect(noteText(de, note(1), { kind: 'you' })).toBe(
-    'Du hast diese Seite von außerhalb geändert, während du hier bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.',
+    'Du hast diese Seite von außerhalb geändert, während du sie hier bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.',
   );
   expect(noteText(de, note(1), { kind: 'person', name: 'Sam' })).toMatch(/^Sam hat diese Seite/);
   expect(noteText(en, note(1, true), { kind: 'you' })).toBe(

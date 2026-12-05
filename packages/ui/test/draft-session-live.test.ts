@@ -25,6 +25,7 @@ import {
 import { JoinId, LiveSessionId, PageId, SpaceId } from '@wikistow/contracts';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { DraftSession, type DraftPorts } from '../src/page/draft-session.ts';
+import { i18n } from '../src/i18n';
 import type { EditorSurfaceHandle } from '../src/page/editor/surface.ts';
 import { manualClock } from './manual-clock.ts';
 
@@ -99,6 +100,7 @@ class FakeParticipant {
       saver: 'me',
       failing: null,
       tooLarge: null,
+      tooLargeError: null,
       people: [],
       provisional: false,
       notes: [],
@@ -820,7 +822,7 @@ describe('a draft session in a live session', () => {
       await pass(10);
       const sent = when === 'sent';
       // The draft holds it: never "Try again", which would add it twice (#522).
-      expect(draft.snapshot().uploadError).toBe(
+      expect(draft.snapshot().uploadError?.() ?? null).toBe(
         sent ? null : 'The file was added, but live editing stopped before its link went in.',
       );
       // The page as the session left it: never a file put back, nor a link unless it went in.
@@ -1338,9 +1340,18 @@ describe('catching up from an ended live session', () => {
     await draft.joinLive();
     expect(draft.snapshot().markdown).toBe('Start. Left unsaved.');
     expect(surface.text).toBe('Start. Left unsaved.');
-    expect(draft.snapshot().liveNotice).toBe(
+    expect(draft.snapshot().liveNotice?.()).toBe(
       'Saved what a live session that ended had left unsaved.',
     );
+    // A notice shown already says itself whole in a language chosen since.
+    await i18n.changeLanguage('de');
+    try {
+      expect(draft.snapshot().liveNotice?.()).toBe(
+        'Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte.',
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
     // Its own: the head caught up is no one else's save.
     draft.noticeHead(R9);
     expect(draft.snapshot().status).toBe('saved');

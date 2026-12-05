@@ -294,7 +294,7 @@
     "who": {
       "you": "Du",
       "yourAgent": "Dein Agent",
-      "agentOf": "Agent von {{name}}",
+      "agentOf": "Der Agent von {{name}}",
       "agent": "Ein Agent",
       "someone": "Jemand"
     },
@@ -306,10 +306,10 @@
       "carriedYou_other": "{{count}} von außerhalb der Live-Seite gespeicherte Änderungen warten auf Prüfung, von dir behalten.",
       "carried_one": "Eine von außerhalb der Live-Seite gespeicherte Änderung wartet auf Prüfung, behalten von: {{who}}.",
       "carried_other": "{{count}} von außerhalb der Live-Seite gespeicherte Änderungen warten auf Prüfung, behalten von: {{who}}.",
-      "outside_one": "{{who}} hat diese Seite von außerhalb geändert, während du bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
-      "outside_other": "{{who}} hat diese Seite von außerhalb geändert, während du bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
-      "outsideYou_one": "Du hast diese Seite von außerhalb geändert, während du hier bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
-      "outsideYou_other": "Du hast diese Seite von außerhalb geändert, während du hier bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
+      "outside_one": "{{who}} hat diese Seite von außerhalb geändert, während du sie bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
+      "outside_other": "{{who}} hat diese Seite von außerhalb geändert, während du sie bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
+      "outsideYou_one": "Du hast diese Seite von außerhalb geändert, während du sie hier bearbeitet hast, und 1 Änderung überschneidet sich mit deinen.",
+      "outsideYou_other": "Du hast diese Seite von außerhalb geändert, während du sie hier bearbeitet hast, und {{count}} Änderungen überschneiden sich mit deinen.",
       "cantReview": "Diese Änderung kann hier nicht geprüft werden.",
       "noOverlap": "Davon überschneidet sich nichts mehr mit der Seite.",
       "cantOpen": "Diese Änderung konnte gerade nicht geöffnet werden.",
