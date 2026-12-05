@@ -1,10 +1,11 @@
+import { Button } from '@/components/ui/button';
 import { Picker, type PickerOption } from '@/components/ui/picker';
 import { linkHint } from '../desktop';
 import { SettingRow } from '../settings/rows';
 import { REPOSITORY } from '../whats-new/changelog';
 import { useT } from './i18n';
 import { offeredLanguages, useLanguage, type Choice } from './language';
-import { PSEUDO, languageInfo, languagesPreviewed } from './languages';
+import { LANGUAGE_INFO, PSEUDO, languageInfo, languagesPreviewed } from './languages';
 
 /** Where someone who reads a language well learns to improve its translation. */
 export const TRANSLATING_GUIDE = `${REPOSITORY}/blob/main/docs/translating.md`;
@@ -16,11 +17,16 @@ export const TRANSLATING_GUIDE = `${REPOSITORY}/blob/main/docs/translating.md`;
  */
 export function LanguageRow() {
   const { t } = useT('settings');
-  const { choice, shown, setLanguage } = useLanguage();
+  const { choice, shown, unsaved, setLanguage } = useLanguage();
+  // The languages offered here, and the one chosen, which another device
+  // previewing languages not shipped yet may have chosen.
+  const listed = LANGUAGE_INFO.filter(
+    (each) => offeredLanguages().includes(each) || each.code === choice,
+  );
   const options: PickerOption<Choice>[] = [
     { value: 'system', label: t('appearance.language.system') },
-    ...offeredLanguages().map((each) => ({ value: each.code, label: each.name })),
-    ...(languagesPreviewed()
+    ...listed.map((each) => ({ value: each.code, label: each.name })),
+    ...(languagesPreviewed() || choice === PSEUDO
       ? [{ value: PSEUDO, label: t('appearance.language.pseudo') } as const]
       : []),
   ];
@@ -29,9 +35,11 @@ export function LanguageRow() {
     <SettingRow
       id="language"
       state={
-        choice === 'system' && info
-          ? t('appearance.language.systemState', { language: info.name })
-          : t('appearance.language.state')
+        unsaved
+          ? t('appearance.language.unsaved')
+          : choice === 'system' && info
+            ? t('appearance.language.systemState', { language: info.name })
+            : t('appearance.language.state')
       }
       info={t('rows.language.explanation')}
       action={
@@ -44,6 +52,13 @@ export function LanguageRow() {
         />
       }
     >
+      {unsaved && choice !== PSEUDO && (
+        <div>
+          <Button size="sm" variant="outline" onClick={() => setLanguage(choice)}>
+            {t('appearance.language.retry')}
+          </Button>
+        </div>
+      )}
       {info?.machine && (
         <p className="text-[13px] text-muted-foreground">
           <span className="font-bold">{t('appearance.language.machine')}</span>{' '}

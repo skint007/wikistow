@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test';
-import { compare, flatten, kept } from '../locales.ts';
+import { compare, flatten, kept, nests } from '../locales.ts';
 
 // scripts/locales.ts (#918): what it says is wrong with a translation.
 
@@ -16,9 +16,18 @@ describe('kept', () => {
       '$t(other)',
       '</1>',
       '<1>',
-      '<br>',
-      '{{name}}',
+      '<br/>',
+      '{{name,uppercase}}',
     ]);
+  });
+});
+
+describe('nests', () => {
+  test('wants each tag closed after it opens, in order', () => {
+    expect(nests('Read <1>the <2>guide</2></1> <br/>')).toBe(true);
+    expect(nests('Les </1>denne<1>')).toBe(false);
+    expect(nests('<1><2>x</1></2>')).toBe(false);
+    expect(nests('<1>x')).toBe(false);
   });
 });
 
@@ -42,6 +51,15 @@ describe('compare', () => {
       "nb: extra isn't an English key",
       'nb: pages_one is empty',
       'nb: pages lacks the plural forms other',
+    ]);
+  });
+
+  test('finds tags out of order and a formatter left out', () => {
+    const nb = flatten({ title: 'Bruk {{name}} her', link: 'Les </1>veiledningen<1>' });
+    const withFormat = flatten({ shout: '{{name, uppercase}}!' });
+    expect(compare('nb', english, nb).problems).toContain("nb: link: its tags don't nest");
+    expect(compare('nb', withFormat, flatten({ shout: '{{name}}!' })).problems).toEqual([
+      'nb: shout keeps {{name}}; English keeps {{name,uppercase}}',
     ]);
   });
 

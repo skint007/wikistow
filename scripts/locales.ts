@@ -29,7 +29,7 @@ export type Catalog = { [key: string]: string | Catalog };
 type Language = { code: string; english: string; shipped: boolean };
 
 const PLURAL = /_(zero|one|two|few|many|other)$/;
-const KEPT = /\{\{\s*([^}\s,]+)[^}]*\}\}|\$t\(([^)]*)\)|<(\/?[\w-]*)\s*\/?>/g;
+const KEPT = /\{\{([^}]*)\}\}|\$t\(([^)]*)\)|<(\/?)([\w-]*)\s*(\/?)>/g;
 
 /** Every string of a catalog by its dotted key. */
 export function flatten(catalog: Catalog, prefix = ''): Map<string, string> {
@@ -42,15 +42,34 @@ export function flatten(catalog: Catalog, prefix = ''): Map<string, string> {
   return out;
 }
 
-/** What a string must keep as it is, sorted: placeholders by name, nesting and tags. */
+/**
+ * What a string must keep as it is, sorted: placeholders with their
+ * formatters (`{{name, uppercase}}` as `{{name,uppercase}}`), nesting and tags.
+ */
 export function kept(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(KEPT)) {
-    if (match[1] !== undefined) found.push(`{{${match[1]}}}`);
+    if (match[1] !== undefined) found.push(`{{${match[1].replace(/\s+/g, '')}}}`);
     else if (match[2] !== undefined) found.push(`$t(${match[2]})`);
-    else found.push(`<${match[3]}>`);
+    else found.push(`<${match[3]}${match[4]}${match[5]}>`);
   }
   return found.sort();
+}
+
+/**
+ * Whether a string's tags nest: each closing tag closes the latest one
+ * still open, and none is left open. `<br/>` closes itself.
+ */
+export function nests(text: string): boolean {
+  const open: string[] = [];
+  for (const match of text.matchAll(KEPT)) {
+    const [, , , closing, name, self] = match;
+    if (name === undefined || self === '/') continue;
+    if (closing === '/') {
+      if (open.pop() !== name) return false;
+    } else open.push(name);
+  }
+  return open.length === 0;
 }
 
 const same = (a: readonly string[], b: readonly string[]) =>
@@ -86,6 +105,7 @@ export function compare(
     const p = plural(key);
     const at = `${language}: ${key}`;
     if (text.trim() === '') problems.push(`${at} is empty`);
+    if (!nests(text)) problems.push(`${at}: its tags don't nest`);
     if (p && englishPlurals.has(p.base)) {
       if (!forms.includes(p.form)) problems.push(`${at}: ${language} has no "${p.form}" form`);
       seenPlurals.set(p.base, (seenPlurals.get(p.base) ?? new Set()).add(p.form));
@@ -167,9 +187,17 @@ async function* catalogs(languages: readonly Language[]) {
 /** Catalog folders and files for a language the list doesn't have. */
 async function strays(languages: readonly Language[]): Promise<string[]> {
   const codes = new Set(languages.map((each) => each.code));
-  const ui = (await readdir(join(root, UI), { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory() && !codes.has(entry.name))
+  const folders = (await readdir(join(root, UI), { withFileTypes: true })).filter((entry) =>
+    entry.isDirectory(),
+  );
+  const ui = folders
+    .filter((entry) => !codes.has(entry.name))
     .map((entry) => `${UI}/${entry.name}`);
+  // A catalog under a name English has no namespace for never loads.
+  const namespaces = new Set(await readdir(join(root, UI, 'en')));
+  for (const folder of folders.filter((entry) => codes.has(entry.name)))
+    for (const name of await readdir(join(root, UI, folder.name)))
+      if (!namespaces.has(name)) ui.push(`${UI}/${folder.name}/${name}`);
   const desktop = (await readdir(join(root, DESKTOP)))
     .filter((name) => name.endsWith('.json') && !codes.has(name.slice(0, -'.json'.length)))
     .map((name) => `${DESKTOP}/${name}`);
@@ -191,7 +219,9 @@ async function main(args: readonly string[]) {
   if (command !== 'check')
     throw new Error('Usage: node scripts/locales.ts check [--complete] | missing <language>');
   const complete = rest.includes('--complete');
-  const problems = (await strays(languages)).map((path) => `${path} isn't a listed language`);
+  const problems = (await strays(languages)).map(
+    (path) => `${path} isn't a listed language or an English namespace`,
+  );
   const unfinished = new Map<string, number>();
   for await (const pair of catalogs(languages)) {
     const found = compare(pair.language.code, pair.english, pair.translated);

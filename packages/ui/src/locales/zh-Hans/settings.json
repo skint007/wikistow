@@ -83,6 +83,8 @@
       "system": "跟随系统",
       "systemState": "跟随你的设备：{{language}}",
       "state": "跟随你的账户，在每台设备上都一样",
+      "unsaved": "仅在此设备上显示：未能保存到你的账户。",
+      "retry": "重试",
       "machine": "机器翻译。",
       "machineNote": "此翻译由机器完成，有些地方可能读起来不太自然。",
       "improve": "帮助改进",

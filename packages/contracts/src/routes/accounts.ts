@@ -150,8 +150,11 @@ export const me = {
       name: z.string(),
       role: Role,
       theme: Theme,
-      /** `system` from servers older than the setting. */
-      language: Language.default('system'),
+      /**
+       * `system` from servers older than the setting, and for a language a
+       * newer server lists that this app doesn't have.
+       */
+      language: Language.catch('system'),
       /** Null when the account shows its initials, as with servers from before avatars. */
       avatar: AvatarId.nullable().default(null),
     }),

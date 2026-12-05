@@ -170,6 +170,8 @@
       "system": "System",
       "systemState": "Follows your device: {{language}}",
       "state": "Follows your account, on every device",
+      "unsaved": "Shown on this device only: it couldn’t be saved to your account.",
+      "retry": "Try again",
       "machine": "Translated by machine.",
       "machineNote": "This translation was made by machine and may read oddly in places.",
       "improve": "Help improve it",

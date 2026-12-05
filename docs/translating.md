@@ -49,6 +49,20 @@ English (`en`) is the source. Every other language has the same keys, each with 
 }
 ```
 
+The app's namespaces, each the text of one area:
+
+| Namespace | Holds |
+| --- | --- |
+| `shell` | The app's frame: sidebar, rail, titlebar, command palette, search, shared components, sign-in and account screens, Administration, error messages |
+| `settings` | Settings, the AI assistant and agents, clipping screens, What's new |
+| `page` | Reading a page: properties, query tables, history, the table of contents, and the publish, move, copy, delete and unpublish dialogs |
+| `editor` | The page editors, live editing, merging and Find on page |
+| `sharing` | Sharing, keys and identity, the vault, folders, comments |
+| `plugins` | Plugins and the plugin workshop |
+| `routes` | Text the route screens draw themselves: setup, invitations, public pages, home and space screens |
+
+Text used in two areas is written in each, so each area's catalog stands alone.
+
 A key a language doesn't have shows English. The app loads only the catalogs of the language it shows.
 
 ## Improving a language
@@ -165,7 +179,8 @@ The **pseudo-language** shows English accented, bracketed and about a third long
 `node scripts/locales.ts check` runs in CI ([releasing](releasing.md)). It fails on:
 
 - a key English doesn't have;
-- text that doesn't keep English's placeholders, nesting and tags (a plural's `_one` may leave out `{{count}}`);
+- text that doesn't keep English's placeholders (with their formatters), nesting and tags (a plural's `_one` may leave out `{{count}}`), or whose tags don't nest;
+- a catalog file under a name English has no namespace for, or a folder for a language the list doesn't have;
 - a plural form the language doesn't have, or one it needs and lacks;
 - empty text;
 - a missing key, in a shipped language only. `--complete` fails on one in any language, and runs before languages ship.

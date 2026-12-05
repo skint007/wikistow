@@ -69,3 +69,19 @@ describe('another language’s text', () => {
     expect(i18n.language).toBe('en');
   });
 });
+
+describe('System under a preview', () => {
+  it('still picks only a shipped language', async () => {
+    const { shownFor } = await import('../src/i18n/language');
+    const original = Object.getOwnPropertyDescriptor(navigator, 'languages');
+    Object.defineProperty(navigator, 'languages', { value: ['nb', 'en'], configurable: true });
+    try {
+      // Tests run as a development build, which previews every language.
+      expect(shownFor('system')).toBe('en');
+      expect(shownFor('nb')).toBe('nb');
+    } finally {
+      if (original) Object.defineProperty(navigator, 'languages', original);
+      else Reflect.deleteProperty(navigator, 'languages');
+    }
+  });
+});

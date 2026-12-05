@@ -1,3 +1,6 @@
+import { i18n } from './i18n';
+import { PSEUDO } from './languages';
+
 /**
  * The locale the app writes dates, numbers and lists for, set by the
  * `LanguageProvider`: undefined, the device's own, under `System`; else the
@@ -12,6 +15,13 @@ export const formatLocale = (): string | undefined => locale;
 export function setFormatLocale(next: string | undefined) {
   locale = next;
 }
+
+/**
+ * The language of the text shown, for joining a list inside a translated
+ * sentence (`Intl.ListFormat`) or anything else that must match the
+ * sentence around it rather than the device's region.
+ */
+export const textLocale = (): string => (i18n.language === PSEUDO ? 'en' : i18n.language);
 
 /**
  * One `Intl` formatter per locale, made the first time it's asked for, for

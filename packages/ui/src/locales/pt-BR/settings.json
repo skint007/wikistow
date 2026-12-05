@@ -83,6 +83,8 @@
       "system": "Sistema",
       "systemState": "Acompanha seu dispositivo: {{language}}",
       "state": "Acompanha sua conta, em todos os dispositivos",
+      "unsaved": "Só neste dispositivo: não foi possível salvar na sua conta.",
+      "retry": "Tentar de novo",
       "machine": "Tradução automática.",
       "machineNote": "Esta tradução foi feita automaticamente e pode soar estranha em alguns pontos.",
       "improve": "Ajude a melhorá-la",

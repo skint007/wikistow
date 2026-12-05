@@ -83,6 +83,8 @@
       "system": "System",
       "systemState": "Folgt deinem Gerät: {{language}}",
       "state": "Folgt deinem Konto, auf jedem Gerät",
+      "unsaved": "Nur auf diesem Gerät: Die Wahl konnte nicht in deinem Konto gespeichert werden.",
+      "retry": "Erneut versuchen",
       "machine": "Maschinell übersetzt.",
       "machineNote": "Diese Übersetzung wurde maschinell erstellt und klingt stellenweise vielleicht seltsam.",
       "improve": "Hilf mit, sie zu verbessern",

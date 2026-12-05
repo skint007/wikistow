@@ -1,6 +1,14 @@
 import { accountRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { api, meQuery } from '../api';
 import { desktop } from '../desktop';
 import { setFormatLocale } from './format';
@@ -32,18 +40,22 @@ function stored(): Choice {
   }
 }
 
-/** The languages `System` may pick, and the picker lists. */
+/** The languages the picker lists: those shipped, and the rest while previewing them. */
 export const offeredLanguages = () =>
   LANGUAGE_INFO.filter((each) => each.shipped || languagesPreviewed());
 
-/** The language a choice shows: `system` picks from the device's languages. */
+/**
+ * The language a choice shows. `system` picks from the device's languages
+ * among those shipped only, previewing or not: a translation still being
+ * written shows only to someone who picked it.
+ */
 export function shownFor(choice: Choice): ShownLanguage {
   if (choice === PSEUDO) return languagesPreviewed() ? PSEUDO : 'en';
   if (choice !== 'system') return choice;
   const device = typeof navigator === 'undefined' ? [] : navigator.languages;
   return matchLanguage(
     device,
-    offeredLanguages().map((each) => each.code),
+    LANGUAGE_INFO.filter((each) => each.shipped).map((each) => each.code),
   );
 }
 
@@ -55,11 +67,20 @@ export function shownFor(choice: Choice): ShownLanguage {
 const formatFor = (choice: Choice, shown: ShownLanguage) =>
   choice === 'system' ? undefined : shown === PSEUDO ? 'en' : shown;
 
-function apply(choice: Choice) {
-  const shown = shownFor(choice);
-  setFormatLocale(formatFor(choice, shown));
+/**
+ * Show `choice`'s language and say so: `<html lang>`, which plugins read,
+ * and the desktop app's menus, once its text has loaded, or English if it
+ * won't load. Nothing, if another choice came after.
+ */
+async function show(choice: Choice): Promise<void> {
+  const wanted = shownFor(choice);
+  setFormatLocale(formatFor(choice, wanted));
+  const { shown, latest } = await showLanguage(wanted);
+  if (!latest) return;
   document.documentElement.lang = shown;
-  return shown;
+  void desktop?.setLanguage(shown === PSEUDO ? 'en' : shown).catch(() => {
+    // The menus stay as they were.
+  });
 }
 
 /**
@@ -69,7 +90,7 @@ function apply(choice: Choice) {
  */
 export async function languageReady(): Promise<void> {
   try {
-    await showLanguage(apply(stored()));
+    await show(stored());
   } catch {
     // English, bundled, shows instead.
   }
@@ -78,6 +99,8 @@ export async function languageReady(): Promise<void> {
 type LanguageContext = {
   choice: Choice;
   shown: ShownLanguage;
+  /** The last choice couldn't be saved to the account: it shows on this device only. */
+  unsaved: boolean;
   setLanguage: (choice: Choice) => void;
 };
 const Context = createContext<LanguageContext | null>(null);
@@ -91,10 +114,12 @@ const Context = createContext<LanguageContext | null>(null);
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [choice, setLocal] = useState<Choice>(stored);
   // Bumped as the device's languages change, which `System` follows.
-  const [, setDeviceChanges] = useState(0);
+  const [deviceChanges, setDeviceChanges] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
   const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
-  const shown = shownFor(choice);
+  // Saves go one at a time, in order, so the last choice is the one kept.
+  const saves = useRef({ queue: Promise.resolve(), sent: 0, settled: 0 });
 
   useEffect(() => {
     try {
@@ -102,19 +127,17 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     } catch {
       // Not fatal: the next load follows the system.
     }
-    apply(choice);
-    void showLanguage(shown).catch(() => {
+    void show(choice).catch(() => {
       // A catalog that won't load: the text stays as it was.
     });
-    void desktop?.setLanguage(shown === PSEUDO ? 'en' : shown).catch(() => {
-      // The menus stay as they were.
-    });
-  }, [choice, shown]);
+  }, [choice, deviceChanges]);
 
-  // The account's choice wins once it loads, but not over the pseudo-language here.
+  // The account's choice wins once it loads, but not over the
+  // pseudo-language here, nor while this device's own choice is being saved.
   const accountLanguage = me?.account.language;
   useEffect(() => {
-    if (accountLanguage) setLocal((local) => (local === PSEUDO ? local : accountLanguage));
+    if (!accountLanguage || saves.current.settled < saves.current.sent) return;
+    setLocal((local) => (local === PSEUDO ? local : accountLanguage));
   }, [accountLanguage]);
 
   // `System` follows the device as its languages change.
@@ -125,21 +148,38 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('languagechange', changed);
   }, [choice]);
 
+  const signedIn = Boolean(me);
   const setLanguage = useCallback(
     (next: Choice) => {
       setLocal(next);
-      if (!me || next === PSEUDO) return;
-      void api.call(accountRoutes.setLanguage, { body: { language: next } }).then(
-        () => queryClient.invalidateQueries({ queryKey: meQuery.queryKey }),
-        () => {
-          // The language still shows here; the account keeps its old choice.
-        },
-      );
+      setUnsaved(false);
+      if (!signedIn || next === PSEUDO) return;
+      const own = saves.current;
+      const turn = ++own.sent;
+      own.queue = own.queue
+        .then(() => api.call(accountRoutes.setLanguage, { body: { language: next } }))
+        .then(
+          () => {
+            own.settled = turn;
+            if (turn !== own.sent) return;
+            // What the account now holds, without a fetch that could land
+            // before a later save does.
+            queryClient.setQueryData(meQuery.queryKey, (old) =>
+              old ? { ...old, account: { ...old.account, language: next } } : old,
+            );
+          },
+          () => {
+            own.settled = turn;
+            if (turn === own.sent) setUnsaved(true);
+          },
+        );
     },
-    [me, queryClient],
+    [signedIn, queryClient],
   );
 
-  return <Context value={{ choice, shown, setLanguage }}>{children}</Context>;
+  return (
+    <Context value={{ choice, shown: shownFor(choice), unsaved, setLanguage }}>{children}</Context>
+  );
 }
 
 export function useLanguage(): LanguageContext {

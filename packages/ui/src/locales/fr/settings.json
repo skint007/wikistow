@@ -83,6 +83,8 @@
       "system": "Système",
       "systemState": "Suit votre appareil : {{language}}",
       "state": "Suit votre compte, sur tous vos appareils",
+      "unsaved": "Sur cet appareil uniquement : ce choix n’a pas pu être enregistré dans votre compte.",
+      "retry": "Réessayer",
       "machine": "Traduction automatique.",
       "machineNote": "Cette traduction a été faite automatiquement et peut sembler maladroite par endroits.",
       "improve": "Aidez à l’améliorer",

@@ -83,6 +83,8 @@
       "system": "System",
       "systemState": "Følger enheten din: {{language}}",
       "state": "Følger kontoen din, på alle enheter",
+      "unsaved": "Vises bare på denne enheten: valget kunne ikke lagres på kontoen din.",
+      "retry": "Prøv igjen",
       "machine": "Maskinoversatt.",
       "machineNote": "Denne oversettelsen er laget av en maskin og kan lese litt rart enkelte steder.",
       "improve": "Hjelp til med å forbedre den",
