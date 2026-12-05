@@ -50,6 +50,12 @@ function heldMe() {
   return { sent, release };
 }
 
+/** Another account, signed in on the same device. */
+const OTHER = {
+  ...ME,
+  account: { ...ME.account, id: '00000000-0000-4000-8000-00000000095b', name: 'other' },
+};
+
 /** Signed in as `me`: the account read and kept, as at sign-in. */
 async function signedIn(me: object = ME) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(me));
@@ -60,9 +66,9 @@ const keptHere = async () =>
   (await indexedDB.databases()).some((db) => db.name === 'wikistow-kept');
 
 /**
- * Another tab signing out, as this one sees it: the database is deleted
- * (this tab closes its connection when asked), and `signed-out` is posted,
- * which this tab hears once `heard` resolves.
+ * Another tab signing out, as this one sees it: the database is deleted,
+ * in turn (this tab closes its connection when asked), and `signed-out` is
+ * posted, which this tab hears before this resolves.
  */
 async function signedOutInAnotherTab(): Promise<void> {
   const listening = new BroadcastChannel('wikistow-kept');
@@ -70,11 +76,16 @@ async function signedOutInAnotherTab(): Promise<void> {
   const posting = new BroadcastChannel('wikistow-kept');
   posting.postMessage('signed-out');
   posting.close();
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase('wikistow-kept');
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
+  // In the turn every tab's keeps and deletes take.
+  await navigator.locks.request(
+    'wikistow-kept-account',
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('wikistow-kept');
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      }),
+  );
   await heard;
   listening.close();
 }
@@ -183,11 +194,7 @@ it('doesn’t note whose what’s kept is from a copy of the account made after 
 });
 
 it('deletes what another account kept, where the browser can’t list its databases', async () => {
-  const other = {
-    ...ME,
-    account: { ...ME.account, id: '00000000-0000-4000-8000-00000000095b', name: 'other' },
-  };
-  await signedIn(other);
+  await signedIn(OTHER);
   const { store } = await keptStore();
   await store.items.write('page', new Uint8Array([1]));
   // As Firefox before 126: `indexedDB.databases` is missing.
@@ -199,4 +206,29 @@ it('deletes what another account kept, where the browser can’t list its databa
   }
   expect(await keptMe()).toMatchObject({ account: { id: ME.account.id } });
   expect(await store.items.read('page')).toBeNull();
+});
+
+it('notes whose what’s kept is between keeps, not while another account’s replaces it (#951)', async () => {
+  await signedIn();
+  // Another account signs in: what's kept is deleted, then noted as its own.
+  // Just after the delete, a tab starts reading the account.
+  // eslint-disable-next-line typescript/unbound-method
+  const deleteDatabase = IDBFactory.prototype.deleteDatabase;
+  let keeper: ReturnType<typeof meKeeper> | undefined;
+  const spy = vi.spyOn(IDBFactory.prototype, 'deleteDatabase').mockImplementation(function (
+    this: IDBFactory,
+    name,
+  ) {
+    const request = deleteDatabase.call(this, name);
+    request.addEventListener('success', () => (keeper ??= meKeeper()));
+    return request;
+  });
+  await signedIn(OTHER);
+  spy.mockRestore();
+  expect(keeper).toBeDefined();
+  // The other account signs out in another tab before that read's answer.
+  await signedOutInAnotherTab();
+  const keep = await keeper!;
+  await keep({ ...OTHER, session: { createdAt: '2026-12-05T01:00:00.000Z' } } as MeAnswer);
+  expect(await keptHere()).toBe(false);
 });

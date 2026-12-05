@@ -417,9 +417,12 @@ let keptAnswer: string | null = null;
  * Failing only means an older answer stays.
  */
 export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
-  // Counted before whose what's kept is read, so a sign-out during the read counts.
+  // Counted before whose what's kept is read, so a sign-out during the read
+  // counts. Read in turn, so never halfway through another account's keep
+  // or a sign-out's delete.
   const known = signOuts;
-  const seen: Seen = { id: await keptAccountId().catch(() => null), signOuts: known };
+  const id = await accountTurn(keptAccountId).catch(() => null);
+  const seen: Seen = { id, signOuts: known };
   return async (me) => {
     seenWith.set(me.account, seen);
     const json = JSON.stringify(me);
