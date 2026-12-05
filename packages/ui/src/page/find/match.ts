@@ -1,4 +1,4 @@
-import { count } from '../../lib/format';
+import type { TFunction } from 'i18next';
 /**
  * What Find on page looks for: the text typed, matched whatever its case
  * unless `matchCase`.
@@ -89,11 +89,11 @@ export const isMatch = (match: Match | undefined, from: number, to: number) =>
   match !== undefined && match.from === from && match.to === to;
 
 /** What the bar says of `found`, typed `text`: nothing until something is typed. */
-export function foundText(found: Found, text: string): string {
+export function foundText(t: TFunction<'editor'>, found: Found, text: string): string {
   if (text === '') return '';
-  if (found.count === 0) return 'No matches';
-  if (found.current === null) return count(found.count, 'match', 'matches');
-  return `${(found.current + 1).toLocaleString('en')} of ${found.count.toLocaleString('en')}`;
+  if (found.count === 0) return t('find.none');
+  if (found.current === null) return t('find.matches', { count: found.count });
+  return t('find.at', { current: found.current + 1, total: found.count });
 }
 
 /** Whether `event` is Find on page's key: Cmd+F on Apple systems, Ctrl+F elsewhere, with no other modifier. */

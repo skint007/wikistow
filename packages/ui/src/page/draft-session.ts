@@ -37,6 +37,7 @@ import type { Pace } from '../lib/paced';
 import { lineBreakOf, type EditorSurfaceHandle, type MarkdownParts } from './editor/surface';
 import { joinPage } from './properties';
 import { uploadMessage } from './messages';
+import { said } from './editor/said';
 
 // Extensions a save works out or drops, which a live session's document never holds.
 const UNHELD = new Set(['wikistow.live', 'wikistow.links', 'wikistow.change', 'wikistow.overlaps']);
@@ -66,7 +67,7 @@ function over(
 /** Saving stopped at a conflict: someone else saved this draft meanwhile. */
 export class DraftConflict extends Error {
   constructor() {
-    super('Someone else changed this draft. Choose which to keep first.');
+    super(said('draft.conflictError'));
     this.name = 'DraftConflict';
   }
 }
@@ -653,8 +654,7 @@ export class DraftSession {
     if (!participant) return null;
     this.#pull();
     // A file not in yet would go out without it.
-    if (this.#uploads.size > 0)
-      throw new Error('Files are still uploading. Publish once they’re in.');
+    if (this.#uploads.size > 0) throw new Error(said('draft.uploading'));
     const pressed = participant.press(() => this.#surface.current?.behind?.() ?? false);
     return (publish) => participant.publish(publish, pressed);
   }
@@ -695,7 +695,7 @@ export class DraftSession {
       if (this.#participant.status().saved) return;
       const { tooLarge } = this.#participant.status();
       throw new Error(
-        tooLarge ? `${tooLarge} Make it shorter first.` : 'The draft could not be saved',
+        tooLarge ? said('draft.tooLargeFirst', { why: tooLarge }) : said('draft.notSaved'),
       );
     }
     if (this.#autosave.status === 'conflict') throw new DraftConflict();
@@ -703,8 +703,8 @@ export class DraftSession {
     if (this.#autosave.unsaved() !== null)
       throw new Error(
         status === 'too-large' && tooLarge
-          ? `${tooLarge} Make it shorter first.`
-          : 'The draft could not be saved',
+          ? said('draft.tooLargeFirst', { why: tooLarge })
+          : said('draft.notSaved'),
       );
   }
 
@@ -979,7 +979,7 @@ export class DraftSession {
           })),
         });
         if (!committed) {
-          this.#set({ uploadError: 'The file couldn’t be added just now. Try again.' });
+          this.#set({ uploadError: said('draft.fileNotAdded') });
           return;
         }
         // Locked meanwhile: nothing more is saved here, and the draft holds the files.
@@ -989,7 +989,7 @@ export class DraftSession {
         // adds nothing itself.
         if (committed === 'landed') {
           this.#set({
-            uploadError: 'The file was added, but live editing stopped before its link went in.',
+            uploadError: said('draft.fileLinkLost'),
           });
           return;
         }
@@ -1370,14 +1370,12 @@ export class DraftSession {
     const notice =
       caught.kind === 'saved'
         ? caught.overlapped > 0
-          ? `Saved what a live session that ended had left unsaved. ${
-              caught.overlapped === 1 ? 'One part' : `${caught.overlapped} parts`
-            } of it overlapped later changes, which were kept.`
-          : 'Saved what a live session that ended had left unsaved.'
+          ? said('live.caughtUp.overlapped', { count: caught.overlapped })
+          : said('live.caughtUp.saved')
         : caught.kind === 'cant'
-          ? `A live session that ended left changes unsaved, and they couldn’t be put in: ${caught.why}.`
+          ? said('live.caughtUp.cant', { why: caught.why })
           : caught.kind === 'lost'
-            ? 'A live session that ended left changes unsaved, and they can’t be recovered.'
+            ? said('live.caughtUp.lost')
             : null;
     if (notice && notice !== this.#shownCatchUp) {
       this.#shownCatchUp = notice;
@@ -1603,8 +1601,7 @@ export class DraftSession {
       .then((dropped) => {
         if (dropped) {
           this.#set({
-            liveNotice:
-              'Your publish from offline wasn’t sent, as others are editing this page. Publish again when it’s ready.',
+            liveNotice: said('live.offlinePublish'),
           });
         }
       })
@@ -1884,11 +1881,11 @@ export class DraftSession {
     const why =
       state.kind === 'ended'
         ? state.reason === 'access'
-          ? 'Who can edit this page changed, so live editing starts again.'
-          : 'The live session ended.'
+          ? said('live.ended.access')
+          : said('live.ended.ended')
         : state.kind === 'stopped'
-          ? `Live editing stopped: ${state.why}.`
-          : 'You left live editing.';
+          ? said('live.ended.stopped', { why: state.why })
+          : said('live.ended.left');
     this.#set({ live: { kind: 'left', why } });
     // An app that changed nothing ended a session it couldn't take part
     // in: the next start makes a fresh one, from the head.
@@ -2322,7 +2319,7 @@ export class DraftSession {
         })
         .then((committed) => {
           if (!committed) {
-            this.#set({ uploadError: 'The image couldn’t be added just now. Try again.' });
+            this.#set({ uploadError: said('draft.imageNotAdded') });
           }
         }),
     );

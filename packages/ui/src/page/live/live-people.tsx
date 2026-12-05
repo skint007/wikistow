@@ -4,7 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { peopleQuery } from '../../sharing/people';
 import { CARET_COLOURS, colourOf } from '../editor/source/live-colours';
-import { listed } from '../../lib/format';
+import { textLocale, useT } from '../../i18n';
+
+/** Names joined as the text around them is written: "Sam and Rita". */
+const joined = (names: readonly string[]) =>
+  new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(names);
 
 // Who else has each page's draft open, as its draft view last said, for the
 // toolbar, which sits outside the draft view.
@@ -55,6 +59,7 @@ export function initialsOf(name: string): string {
  * draft as everyone sees it, half-typed sentences included; null alone.
  */
 export function useEditingToo(ctx: ClientContext, pageId: string): string | null {
+  const { t } = useT('editor');
   const people = useLivePeople(pageId);
   const { data: named } = useQuery({
     ...peopleQuery(
@@ -64,8 +69,8 @@ export function useEditingToo(ctx: ClientContext, pageId: string): string | null
     enabled: people.length > 0,
   });
   if (people.length === 0) return null;
-  const names = people.map((person) => named?.get(person.id)?.name ?? 'Someone');
-  return `${listed(names)} ${names.length === 1 ? 'is' : 'are'} editing too`;
+  const names = people.map((person) => named?.get(person.id)?.name ?? t('live.someone'));
+  return t('live.editingToo', { count: names.length, names: joined(names) });
 }
 
 /**
@@ -75,6 +80,7 @@ export function useEditingToo(ctx: ClientContext, pageId: string): string | null
  * message from has verified are listed, and their pinned labels name them.
  */
 export function LivePeople({ ctx, pageId }: { ctx: ClientContext; pageId: string }) {
+  const { t } = useT('editor');
   const people = useLivePeople(pageId);
   const { data: named } = useQuery({
     ...peopleQuery(
@@ -85,7 +91,7 @@ export function LivePeople({ ctx, pageId }: { ctx: ClientContext; pageId: string
   });
   if (people.length === 0) return null;
   const names = people.map((person) => named?.get(person.id)?.name ?? '…');
-  const sentence = `${listed(names)} ${names.length === 1 ? 'is' : 'are'} editing`;
+  const sentence = t('live.editing', { count: names.length, names: joined(names) });
   return (
     <div role="img" aria-label={sentence} title={sentence} className="flex items-center">
       <span className="flex -space-x-1.5 max-[899px]:hidden" aria-hidden="true">

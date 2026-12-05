@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { VisualSurfaceProps } from './visual/visual-surface';
+import { useT } from '../../i18n';
 
 // Milkdown, like CodeMirror, is a download only editors need, and only
 // those who turn to the visual editor: it loads the first time they do.
@@ -20,10 +21,11 @@ export function VisualEditor(props: VisualSurfaceProps) {
 
 /** The body as it is, while an editor for it loads. */
 export function BodyLoading({ text }: { text: string }) {
+  const { t } = useT('editor');
   return (
     <textarea
       readOnly
-      aria-label="Page (loading)"
+      aria-label={t('editor.pageLoading')}
       aria-busy
       value={text}
       className="h-full w-full resize-none rounded-control border border-input bg-background p-4 font-mono text-sm leading-relaxed text-muted-foreground outline-none"

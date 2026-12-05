@@ -140,6 +140,10 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | sign out | cerrar sesión | se déconnecter | abmelden | sair | esci | 退出登录 | サインアウト | 로그아웃 | выйти | logge av |
 | offline | sin conexión | hors ligne | offline | offline | offline | 离线 | オフライン | 오프라인 | офлайн | frakoblet |
 | template | plantilla | modèle | Vorlage | modelo | modello | 模板 | テンプレート | 템플릿 | шаблон | mal |
+| visual editor | editor visual | éditeur visuel | visueller Editor | editor visual | editor visuale | 可视化编辑器 | ビジュアルエディター | 비주얼 편집기 | визуальный редактор | visuell redigering |
+| source mode | modo código | mode source | Quelltextmodus | modo código | modalità sorgente | 源码模式 | ソースモード | 소스 모드 | режим исходного текста | kildemodus |
+| live editing | edición en directo | édition en direct | Live-Bearbeitung | edição ao vivo | modifica dal vivo | 实时编辑 | ライブ編集 | 실시간 편집 | совместное редактирование | direkteredigering |
+| merge | combinar | fusionner | zusammenführen | mesclar | unire | 合并 | マージ | 병합 | объединить | slå sammen |
 
 ## Adding text
 

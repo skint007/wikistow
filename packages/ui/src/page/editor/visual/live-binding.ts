@@ -13,6 +13,7 @@
 // - what it can't show, it says, naming who changed it.
 import * as Y from 'yjs';
 import { applyTo, Mapping, ownChanges, putInto, type Delta } from './live-text';
+import type { Reason } from './reader-fidelity';
 
 /** How a take-in went: in, not by block (read whole), or waiting on a composition. */
 export type Taking = boolean | 'composing';
@@ -26,12 +27,12 @@ export type BoundEditor = {
   /** Show `text`, checked already, read whole: or not yet, if that would touch a block being composed. */
   show(text: string): true | 'composing';
   /** The fidelity check of a whole text, as a page opening has. */
-  check(text: string): Promise<{ visual: boolean; reason: string | null }>;
+  check(text: string): Promise<{ visual: boolean; reason: Reason | null }>;
   /**
    * It can't show `body`, which those in `by` changed since it last could:
    * each a person's identity, or null for the person, from elsewhere.
    */
-  cantShow(by: readonly (string | null)[], reason: string): void;
+  cantShow(by: readonly (string | null)[], reason: Reason | null): void;
   /** It shows `body` again, after it couldn't. */
   canShow(): void;
 };
@@ -336,7 +337,7 @@ export class VisualBinding {
         if (this.#destroyed || !this.#body.active()) return;
         if (!fidelity.visual) {
           this.#blocked = true;
-          this.#editor.cantShow(by, fidelity.reason ?? '');
+          this.#editor.cantShow(by, fidelity.reason);
           // Later changes may make it one it can show again.
           if (this.#again) this.#schedule();
           return;

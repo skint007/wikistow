@@ -41,34 +41,35 @@ import {
   type TableChange,
 } from './tables';
 import { CONTROL } from './toolbar';
+import { useT } from '../../../i18n';
 
-type Item = { change: TableChange; label: string; icon: LucideIcon } | null;
+type Item = { change: Exclude<TableChange, 'deleteTable'>; icon: LucideIcon } | null;
 
 const ROW: Item[] = [
-  { change: 'rowAbove', label: 'Insert row above', icon: BetweenHorizontalStart },
-  { change: 'rowBelow', label: 'Insert row below', icon: BetweenHorizontalEnd },
+  { change: 'rowAbove', icon: BetweenHorizontalStart },
+  { change: 'rowBelow', icon: BetweenHorizontalEnd },
   null,
-  { change: 'rowUp', label: 'Move row up', icon: ArrowUp },
-  { change: 'rowDown', label: 'Move row down', icon: ArrowDown },
+  { change: 'rowUp', icon: ArrowUp },
+  { change: 'rowDown', icon: ArrowDown },
   null,
-  { change: 'deleteRow', label: 'Delete row', icon: Trash2 },
+  { change: 'deleteRow', icon: Trash2 },
 ];
 
 const COLUMN: Item[] = [
-  { change: 'columnLeft', label: 'Insert column left', icon: BetweenVerticalStart },
-  { change: 'columnRight', label: 'Insert column right', icon: BetweenVerticalEnd },
+  { change: 'columnLeft', icon: BetweenVerticalStart },
+  { change: 'columnRight', icon: BetweenVerticalEnd },
   null,
-  { change: 'columnLeftward', label: 'Move column left', icon: ArrowLeft },
-  { change: 'columnRightward', label: 'Move column right', icon: ArrowRight },
+  { change: 'columnLeftward', icon: ArrowLeft },
+  { change: 'columnRightward', icon: ArrowRight },
   null,
-  { change: 'deleteColumn', label: 'Delete column', icon: Trash2 },
+  { change: 'deleteColumn', icon: Trash2 },
 ];
 
-const ALIGNMENTS: { alignment: Alignment; label: string; icon: LucideIcon }[] = [
-  { alignment: 'left', label: 'Left', icon: AlignLeft },
-  { alignment: 'center', label: 'Centre', icon: AlignCenter },
-  { alignment: 'right', label: 'Right', icon: AlignRight },
-  { alignment: null, label: 'None', icon: Minus },
+const ALIGNMENTS: { alignment: Alignment; icon: LucideIcon }[] = [
+  { alignment: 'left', icon: AlignLeft },
+  { alignment: 'center', icon: AlignCenter },
+  { alignment: 'right', icon: AlignRight },
+  { alignment: null, icon: Minus },
 ];
 
 // An alignment as a radio item's value.
@@ -97,6 +98,7 @@ export function TableBar({
   /** Keep the bar shown while the focus is in it or a menu of it is open, or stop. */
   onHold: (by: 'focus' | 'menu', held: boolean) => void;
 }) {
+  const { t } = useT('editor');
   const bar = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState('row');
   // The menu open, and what applies as it opened.
@@ -194,14 +196,14 @@ export function TableBar({
     controls[(next + controls.length) % controls.length]?.focus();
   };
 
-  const menu = (key: string, label: string, items: Item[]) => (
+  const menu = (key: 'row' | 'column', items: Item[]) => (
     <DropdownMenu open={open === key} onOpenChange={opened(key)}>
       <DropdownMenuTrigger
         {...roving(key)}
-        aria-label={`${label} actions`}
+        aria-label={t(`tableBar.${key}Actions`)}
         className={cn(CONTROL, 'px-2 text-sm')}
       >
-        {label}
+        {t(`tableBar.${key}`)}
         <ChevronDown className="size-3.5" strokeWidth={1.75} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" {...menuBackToText}>
@@ -214,7 +216,7 @@ export function TableBar({
               onSelect={choose(changeTable(item.change), item.change)}
             >
               <item.icon strokeWidth={1.75} />
-              {item.label}
+              {t(`tableBar.changes.${item.change}`)}
             </DropdownMenuItem>
           ) : (
             <DropdownMenuSeparator key={i} />
@@ -228,7 +230,7 @@ export function TableBar({
     <div
       ref={bar}
       role="toolbar"
-      aria-label="Table"
+      aria-label={t('tableBar.label')}
       aria-keyshortcuts={ariaShortcut(TABLE_BAR_KEY)}
       data-open={open === null ? undefined : ''}
       onKeyDown={onKeyDown}
@@ -247,19 +249,19 @@ export function TableBar({
       }}
       className="table-bar"
     >
-      {menu('row', 'Row', ROW)}
-      {menu('column', 'Column', COLUMN)}
+      {menu('row', ROW)}
+      {menu('column', COLUMN)}
       <DropdownMenu open={open === 'align'} onOpenChange={opened('align')}>
         <DropdownMenuTrigger
           {...roving('align')}
-          aria-label="Align column"
+          aria-label={t('tableBar.alignColumn')}
           className={cn(CONTROL, 'px-2 text-sm')}
         >
-          Align
+          {t('tableBar.align')}
           <ChevronDown className="size-3.5" strokeWidth={1.75} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" {...menuBackToText}>
-          <DropdownMenuRadioGroup aria-label="Column alignment" value={valueOf(alignment)}>
+          <DropdownMenuRadioGroup aria-label={t('tableBar.alignment')} value={valueOf(alignment)}>
             {ALIGNMENTS.map((option) => (
               <DropdownMenuRadioItem
                 key={valueOf(option.alignment)}
@@ -267,7 +269,7 @@ export function TableBar({
                 onSelect={choose(alignColumns(option.alignment))}
               >
                 <option.icon strokeWidth={1.75} />
-                {option.label}
+                {t(`tableBar.alignments.${option.alignment ?? 'none'}`)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -276,8 +278,8 @@ export function TableBar({
       <button
         type="button"
         {...roving('delete')}
-        aria-label="Delete table"
-        data-hint="Delete table"
+        aria-label={t('tableBar.deleteTable')}
+        data-hint={t('tableBar.deleteTable')}
         // By keys, only on the table the bar took the focus on: someone
         // else's change meanwhile may have put another in its place.
         onClick={() => {

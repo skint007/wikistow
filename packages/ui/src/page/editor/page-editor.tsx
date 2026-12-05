@@ -29,16 +29,14 @@ import { preloadSourceEditor, SourceEditor } from './source-editor';
 import { lineBreakOf, type EditorSurfaceHandle, type EditorSurfaceProps } from './surface';
 import { BodyLoading, checkFidelity, VisualEditor } from './visual-editor';
 import { fromAnotherTab } from './visual/copy-marks';
-import type { Fidelity } from './visual/fidelity';
+import type { Fidelity, Reason } from './visual/fidelity';
+import type { TFunction } from 'i18next';
+import { useT } from '../../i18n';
 
 /** Source alone, the visual editor alone, or both side by side (split). */
 export type EditorMode = 'source' | 'split' | 'visual';
 
 const MODES: readonly EditorMode[] = ['source', 'split', 'visual'];
-const LABELS = { source: 'Source', split: 'Split', visual: 'Visual' } satisfies Record<
-  EditorMode,
-  string
->;
 
 // What the page editor shows: a mode, or the body as the visual editor's
 // check of it runs, alone or beside the source.
@@ -64,22 +62,34 @@ export function preferredMode(): EditorMode {
   }
 }
 
-const UNFAITHFUL =
-  'The visual editor couldn’t write your last change exactly, so this page is in source mode. Check the text below.';
+/**
+ * What the editor says over the text: why the page stays in source mode
+ * (`source`), or in split why the visual side takes no edit (`held`), as
+ * text in the source it wouldn't keep whole; an edit the visual editor
+ * couldn't write exactly; or, in a live session, that someone gave a block
+ * what the visual editor can't read back the same (ADR 0015 decision 3,
+ * **What it can't show**), named (`name`) when one other person did.
+ */
+type Note =
+  | { kind: 'source' | 'held'; reason: Reason }
+  | { kind: 'unfaithful' }
+  | { kind: 'cantShow'; held: boolean; name: string | null };
 
-// In a live session, someone gave a block what the visual editor can't
-// read back the same (ADR 0015 decision 3, **What it can't show**).
-const cantShowBy = (name: string) => `${name} added something the visual editor can’t show.`;
-const CANT_SHOW_OTHERS = 'Others added something the visual editor can’t show.';
+function noteText(t: TFunction<'editor'>, note: Note): string {
+  switch (note.kind) {
+    case 'source':
+    case 'held':
+      return t(`fidelity.${note.kind}.${note.reason.why}`, note.reason);
+    case 'unfaithful':
+      return t('editor.unfaithful');
+    case 'cantShow':
+      if (note.name === null)
+        return note.held ? t('editor.heldOthers') : t('editor.cantShowOthers');
+      return t(note.held ? 'editor.heldBy' : 'editor.cantShowBy', { name: note.name });
+  }
+}
 
-const NOT_LOADED: Fidelity = {
-  visual: false,
-  reason: 'The visual editor could not be loaded. Try again.',
-};
-
-// In split, why the visual side takes no edit: text in the source it wouldn't keep whole.
-const onHold = (reason: string) =>
-  `The visual side is on hold. ${reason.replace('This page stays in source mode, because', 'It can’t show the source as written, because')}`;
+const NOT_LOADED: Fidelity = { visual: false, reason: { why: 'notLoaded' } };
 
 // In split, the source's text goes to the visual editor a block at a time
 // (`take`), changes this close together going in together, or as close as
@@ -134,6 +144,7 @@ export function PageEditor({
   /** The keys pages in this page's folder use, which Add property suggests. */
   propertyKeys?: PropertyKeys | undefined;
 }) {
+  const { t } = useT('editor');
   const [first] = useState(() => splitFrontmatter(initial));
   const frontmatter = useRef(first.frontmatter);
   const [properties, setProperties] = useState(first.frontmatter);
@@ -231,7 +242,7 @@ export function PageEditor({
     setShown(next);
     refind();
   };
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const asked = useRef(0);
   // An editor still loading takes the body it's shown with when it's made.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -301,7 +312,7 @@ export function PageEditor({
     } while (checked !== body.current && !liveNow.current);
     visualFrom.current = checked;
     setMode(fidelity.visual ? next : 'source');
-    setNote(fidelity.visual ? null : fidelity.reason);
+    setNote(fidelity.visual ? null : { kind: 'source', reason: fidelity.reason });
   };
 
   /**
@@ -414,7 +425,7 @@ export function PageEditor({
             surface.current?.replace(text);
             if (newest) settle();
           } else if (newest) {
-            setNote(onHold(fidelity.reason));
+            setNote({ kind: 'held', reason: fidelity.reason });
             const focus = focusAt.current;
             focusAt.current = null;
             if (focus) mirror.current?.focus(focus.at);
@@ -507,7 +518,7 @@ export function PageEditor({
         }
         asked.current++;
         setMode('source');
-        setNote(fidelity.reason);
+        setNote({ kind: 'source', reason: fidelity.reason });
       });
     // A block at a time if it can be; else checked whole first.
     const taking = surface.current.take?.(text) ?? false;
@@ -537,7 +548,7 @@ export function PageEditor({
     if (typing) focusAt.current = { at: caret ?? undefined };
     flushSync(() => {
       setMode('source');
-      setNote(UNFAITHFUL);
+      setNote({ kind: 'unfaithful' });
     });
   };
 
@@ -577,18 +588,22 @@ export function PageEditor({
    * mode, saying who, as for an edit it couldn't write; in split, its side
    * takes no edit, saying so, until the text is one it can show.
    */
-  const cantShow = (by: readonly (string | null)[], reason: string) => {
+  const cantShow = (by: readonly (string | null)[], reason: Reason | null) => {
     // Named only when one other person changed it since it could show it.
     const others = by.filter((id): id is string => id !== null);
     const own = others.length === 0;
-    const said = own
-      ? reason
-      : others.length === 1 && by.length === 1
-        ? cantShowBy(liveNow.current?.nameOf?.(others[0] ?? '') ?? 'Someone')
-        : CANT_SHOW_OTHERS;
+    const name =
+      others.length === 1 && by.length === 1
+        ? (liveNow.current?.nameOf?.(others[0] ?? '') ?? t('editor.someone'))
+        : null;
+    // Its own text with no reason (the check failed) says nothing.
+    const said = (held: boolean): Note | null =>
+      !own
+        ? { kind: 'cantShow', held, name }
+        : reason && { kind: held ? 'held' : 'source', reason };
     if (modeNow.current === 'split') {
       liveHeld.current = true;
-      return setNote(own ? onHold(reason) : `The visual side is on hold. ${said}`);
+      return setNote(said(true));
     }
     if (modeNow.current !== 'visual') return;
     asked.current++;
@@ -596,7 +611,7 @@ export function PageEditor({
     const typing = !!document.activeElement?.closest('#page-visual');
     if (typing) focusAt.current = { at: surface.current?.caret?.() ?? undefined };
     setMode('source');
-    setNote(said);
+    setNote(said(false));
   };
   const canShow = () => {
     if (!liveHeld.current) return;
@@ -768,12 +783,12 @@ export function PageEditor({
               }}
             >
               <Plus className="size-4" strokeWidth={1.75} />
-              Add properties
+              {t('editor.addProperties')}
             </Button>
           )}
           <div
             role="group"
-            aria-label="Editor"
+            aria-label={t('editor.label')}
             className="inline-flex rounded-control border border-input p-0.5"
           >
             {MODES.map((choice) => (
@@ -791,14 +806,14 @@ export function PageEditor({
                   choice === chosen && 'bg-muted text-foreground',
                 )}
               >
-                {LABELS[choice]}
+                {t(`editor.modes.${choice}`)}
               </button>
             ))}
           </div>
         </div>
       </div>
       <div role="status">
-        {note && <p className="rounded-control bg-muted px-3 py-2 text-sm">{note}</p>}
+        {note && <p className="rounded-control bg-muted px-3 py-2 text-sm">{noteText(t, note)}</p>}
       </div>
       {properties !== null && (
         <PropertiesEditor

@@ -26,6 +26,7 @@ import {
 import { splitListItem } from '@milkdown/kit/prose/schema-list';
 import { AddMarkStep, canSplit, dropPoint, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
+import { said } from '../said';
 import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -808,9 +809,6 @@ export const footnotes = $prose(
     }),
 );
 
-/** What a footnote definition the reader leaves out says. */
-const HIDDEN_FOOTNOTE = 'Not shown to readers';
-
 // The footnote definitions in `doc` the reader leaves out, marked so: those
 // no reference names, and those after the first with their label.
 function hiddenFootnotes(doc: Node): DecorationSet {
@@ -832,7 +830,8 @@ function hiddenFootnotes(doc: Node): DecorationSet {
     hidden.map(({ node, pos }) =>
       Decoration.node(pos, pos + node.nodeSize, {
         class: 'footnote-hidden',
-        'data-note': HIDDEN_FOOTNOTE,
+        // What a footnote definition the reader leaves out says.
+        'data-note': said('views.hiddenFootnote'),
       }),
     ),
   );

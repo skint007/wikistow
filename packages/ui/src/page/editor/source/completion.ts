@@ -12,6 +12,7 @@ import {
   TYPING_REFERENCE,
 } from '../property-completions';
 import type { LinkAssist } from '../surface';
+import { said } from '../said';
 
 // Syntax that holds no links: code and HTML. Frontmatter holds none either.
 const NO_LINKS = new Set([
@@ -56,7 +57,7 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
         ...(detail === null ? {} : { detail }),
         type,
         // In a section of its own, which lists after the pages however well they match.
-        ...(type === 'create' ? { section: 'New page' } : {}),
+        ...(type === 'create' ? { section: said('links.newPage') } : {}),
         apply: insertLink(text, accepted),
       })),
       validFor: TYPING,

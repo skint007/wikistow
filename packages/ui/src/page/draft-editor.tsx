@@ -39,7 +39,6 @@ import { contentChanged } from '../data/content-changed';
 import { revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage, stopMessage } from '../errors';
 import { decryptedQuery } from './attachments';
-import type { SaveStatus } from './autosave';
 import { LinkChooser } from './editor/link-chooser';
 import { candidatesFor, linkHeadings } from './editor/link-model';
 import { PageEditor } from './editor/page-editor';
@@ -62,6 +61,8 @@ import { useAvailability } from '../shell/availability';
 import type { Passages } from '../comments/passages';
 import { ErrorLine } from '@/components/use-action';
 import { bytes } from '../lib/format';
+import type { TFunction } from 'i18next';
+import { useT } from '../i18n';
 
 export type DraftEditorHandle = {
   /** Whether the draft is in the page's live session now: its saves and publishes go to the server. */
@@ -119,29 +120,19 @@ export type DraftEditorHandle = {
 
 const NONE: readonly string[] = [];
 
-const STATUS_TEXT: Record<SaveStatus, string> = {
-  saved: 'All changes saved',
-  pending: 'Unsaved changes',
-  saving: 'Saving…',
-  conflict: 'Not saved: someone else changed this draft',
-  'too-large': 'Not saved: too large',
-  error: 'Not saved',
-};
-
 /**
  * Why a save failed, in this app's words where it has them, and whether
  * trying again can help. A stop it explains (`stopMessage`) comes back the
  * same while the server sends the same, unless a key was since sealed for
  * this app or an owner accepted.
  */
-function saveFailure(error: unknown) {
+function saveFailure(t: TFunction<'editor'>, error: unknown) {
   const stopped = stopMessage(error);
-  if (stopped === undefined)
-    return { message: 'Your last changes could not be saved.', retry: true };
+  if (stopped === undefined) return { message: t('draft.saveFailed'), retry: true };
   const retry =
     error instanceof CryptoError &&
     (error.code === 'missing-key' || error.code === 'unaccepted-owner');
-  return { message: `Your last changes could not be saved. ${stopped}`, retry };
+  return { message: t('draft.saveFailedWhy', { why: stopped }), retry };
 }
 
 /**
@@ -190,6 +181,7 @@ export function DraftEditor({
   onComment?: ((quote: QuoteText) => Promise<void>) | null | undefined;
   ref?: Ref<DraftEditorHandle>;
 }) {
+  const { t } = useT('editor');
   const surface = useRef<EditorSurfaceHandle>(null);
   const { session, snapshot, conflictWithDevice } = useDraftSession({
     ctx,
@@ -283,7 +275,7 @@ export function DraftEditor({
     [session],
   );
 
-  const failed = snapshot.status === 'error' ? saveFailure(snapshot.saveError) : null;
+  const failed = snapshot.status === 'error' ? saveFailure(t, snapshot.saveError) : null;
   const merging = useMerging(ctx, page, session, conflictWithDevice);
   // Merge… when there is something of the person's to merge (ADR 0013,
   // decision 1): unsaved text, or text saved into the page's draft change
@@ -337,7 +329,7 @@ export function DraftEditor({
       )}
       {merging.state?.status === 'loading' && (
         <p role="status" className="text-sm text-muted-foreground">
-          Merging…
+          {t('draft.merging')}
         </p>
       )}
       {/* Kept on screen while merging, so the person's text stays as it is. */}
@@ -353,7 +345,7 @@ export function DraftEditor({
             role="alert"
             className="rounded-control bg-status-draft p-3 text-sm text-status-draft-foreground"
           >
-            {snapshot.tooLarge} Your changes aren’t saved. Make it shorter and they will be.
+            {t('draft.tooLarge', { why: snapshot.tooLarge })}
           </p>
         )}
         {(snapshot.status === 'conflict' || snapshot.status === 'error') && (
@@ -365,17 +357,17 @@ export function DraftEditor({
               {failed
                 ? failed.message
                 : conflictWithDevice()
-                  ? 'You saved this page in another window while editing here. Your changes here are not saved yet.'
+                  ? t('draft.conflictDevice')
                   : mine
-                    ? 'Someone else saved this draft while you were editing. Your changes are not saved yet.'
-                    : 'Someone else saved a newer version of this draft.'}
+                    ? t('draft.conflictMine')
+                    : t('draft.conflictNewer')}
             </p>
             {merging.state?.status === 'failed' && <p>{merging.state.message}</p>}
             {snapshot.status === 'conflict' ? (
               <div className="flex flex-wrap gap-2">
                 {canMerge && (
                   <Button ref={mergeButton} size="sm" onClick={merging.start}>
-                    Merge…
+                    {t('draft.merge')}
                   </Button>
                 )}
                 <Button
@@ -383,21 +375,21 @@ export function DraftEditor({
                   variant={canMerge ? 'outline' : 'default'}
                   onClick={() => void session.saveMineOnTop()}
                 >
-                  Save mine on top
+                  {t('draft.saveMine')}
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => onReload({ keepQueued: conflictWithDevice() })}
                 >
-                  Discard mine and view theirs
+                  {t('draft.discardMine')}
                 </Button>
               </div>
             ) : (
               failed?.retry && (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => void session.retry()}>
-                    Try again
+                    {t('draft.tryAgain')}
                   </Button>
                 </div>
               )
@@ -405,13 +397,13 @@ export function DraftEditor({
           </div>
         )}
         <label className="sr-only" htmlFor="page-title">
-          Title
+          {t('draft.title')}
         </label>
         <input
           id="page-title"
           value={snapshot.title}
           onChange={(event) => session.setTitle(event.target.value)}
-          placeholder="Untitled"
+          placeholder={t('draft.untitled')}
           {...notCredential}
           className="w-full bg-transparent text-[32px] leading-tight font-extrabold outline-none placeholder:text-muted-foreground"
         />
@@ -433,8 +425,8 @@ export function DraftEditor({
           status={
             <span role="status" aria-live="polite">
               {snapshot.status === 'saved' && onDevice
-                ? 'Saved on this device'
-                : STATUS_TEXT[snapshot.status]}
+                ? t('draft.status.onDevice')
+                : t(`draft.status.${snapshot.status}`)}
             </span>
           }
         />
@@ -453,17 +445,17 @@ export function DraftEditor({
         />
         {reviewing.state?.status === 'message' && (
           <p role="status" className="text-sm text-muted-foreground">
-            {reviewing.state.text}
+            {t(`live.notes.${reviewing.state.text}`)}
           </p>
         )}
         <ErrorLine error={links.error} />
         <LinkChooser {...links.chooser} />
-        <section aria-label="Attachments" className="grid gap-2">
+        <section aria-label={t('draft.attachments')} className="grid gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold">Attachments</h2>
+            <h2 className="text-sm font-bold">{t('draft.attachments')}</h2>
             <label className={cn(uploadButtonClass, 'ml-auto')}>
               <Paperclip className="size-4" strokeWidth={1.75} />
-              {snapshot.uploading ? 'Encrypting…' : 'Attach files'}
+              {snapshot.uploading ? t('draft.encrypting') : t('draft.attach')}
               <input
                 type="file"
                 multiple
@@ -478,9 +470,7 @@ export function DraftEditor({
           </div>
           <ErrorLine error={snapshot.uploadError} />
           {listed.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              None. Files are encrypted before they leave this device.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('draft.noAttachments')}</p>
           ) : (
             <ul className="grid gap-1">
               {listed.map((attachment) => (
@@ -494,7 +484,7 @@ export function DraftEditor({
                   <span className="text-xs text-muted-foreground">{bytes(attachment.size)}</span>
                   <button
                     type="button"
-                    aria-label={`Remove ${plainText(attachment.name)}`}
+                    aria-label={t('draft.remove', { name: plainText(attachment.name) })}
                     onClick={() => session.removeAttachment(attachment.id)}
                     className="rounded-row p-1 text-muted-foreground hover:tint active:tint-strong"
                   >
@@ -512,6 +502,7 @@ export function DraftEditor({
 
 /** What the draft view says of its live session, when there is something to say. */
 function LiveNote({ ctx, live }: { ctx: ClientContext; live: DraftSnapshot['live'] }) {
+  const { t } = useT('editor');
   const status = live?.kind === 'live' ? live.status : null;
   const failing = status?.failing ?? null;
   const saver = status?.saver;
@@ -519,21 +510,19 @@ function LiveNote({ ctx, live }: { ctx: ClientContext; live: DraftSnapshot['live
     (id): id is NonNullable<typeof id> => id !== undefined,
   );
   const { data: named } = useQuery({ ...peopleQuery(ctx, ids), enabled: ids.length > 0 });
-  const nameOf = (id: string) => named?.get(id)?.name ?? 'Someone';
+  const nameOf = (id: string) => named?.get(id)?.name ?? t('live.someone');
   let text: string | null = null;
-  if (live?.kind === 'left') text = `${live.why} Your changes save as they did before.`;
+  if (live?.kind === 'left') text = t('live.left', { why: live.why });
   else if (live?.kind === 'not-joined' && live.why.kind === 'update-app') {
-    text = 'Update the app to edit with others. Your changes save as they did before.';
+    text = t('live.updateApp');
   } else if (failing && status) {
     // Said in this app's words, never the reason as sent (section 5.10, **`presence`**).
-    const whose = failing.id === ctx.identity.public.id ? 'Your' : `${nameOf(failing.id)}’s`;
-    const instead =
-      saver === 'me'
-        ? 'this app is saving'
-        : saver
-          ? `${nameOf(saver)}’s app is saving`
-          : 'nobody else can save yet';
-    text = `${whose} saves are failing; ${instead}.`;
+    const whose = failing.id === ctx.identity.public.id ? 'mine' : 'theirs';
+    const instead = saver === 'me' ? 'me' : saver ? 'other' : 'none';
+    text = t(`live.failing.${whose}.${instead}`, {
+      name: nameOf(failing.id),
+      saver: saver && saver !== 'me' ? nameOf(saver) : '',
+    });
   }
   if (!text) return null;
   return (
@@ -670,6 +659,7 @@ function useLinkAssist({
   const pages = useMemo(() => (tree ? linkablePages(tree) : null), [tree]);
   const [choosing, setChoosing] = useState<{ key: string; target: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useT('editor');
   // Offline, a page is made on this device, but not for a missing link
   // while some of the space's pages aren't kept: it may name one of them
   // (ADR 0009, decision 4).
@@ -725,13 +715,13 @@ function useLinkAssist({
                   },
                 },
               ).catch((caught: unknown) =>
-                setError(`“${title}” was not created. ${errorMessage(caught)}`),
+                setError(t('links.notCreated', { title, error: errorMessage(caught) })),
               );
             },
       pick: (key, pageId) => void session.chooseLink(key, PageId.parse(pageId)),
       choose: setChoosing,
     };
-  }, [ctx, page, pages, queryClient, session, table, tree, unsure, moved]);
+  }, [ctx, page, pages, queryClient, session, table, tree, unsure, moved, t]);
 
   const scope = { pages: pages ?? [], selfId: page.pageId };
   const chooser = {

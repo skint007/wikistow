@@ -29,7 +29,15 @@ import { alerts } from './alerts';
 import { selectedMarkdown } from './at-cursor';
 import { loadSyntaxNodes, visualEditor, visualPlugins } from './config';
 import { planBlocks, replaceIn, replacement, same, type Taken } from './blocks';
-import { BLOCK_TIMED, checkFidelity, endsInLine, fidelityOf, withLf } from './fidelity';
+import {
+  BLOCK_TIMED,
+  checkFidelity,
+  endsInLine,
+  fidelityOf,
+  withLf,
+  type Reason,
+} from './fidelity';
+import { said } from '../said';
 import { lineBreakFor } from '../surface';
 import { inText, spansOf, type Span } from './sources';
 import { visualFind, visualFindable } from './find';
@@ -209,7 +217,7 @@ export type VisualSurfaceProps = EditorSurfaceProps & {
    * elsewhere, as the other pane of split), and why, as a page that opens
    * so would say.
    */
-  onCantShow?: (by: readonly (string | null)[], reason: string) => void;
+  onCantShow?: (by: readonly (string | null)[], reason: Reason | null) => void;
   /** In a live session, it shows `body` again after it couldn't. */
   onCanShow?: () => void;
   /**
@@ -851,7 +859,7 @@ function Surface({
           id: 'page-visual',
           role: 'textbox',
           'aria-multiline': 'true',
-          'aria-label': 'Page',
+          'aria-label': said('editor.page'),
           spellcheck: 'true',
           class: 'page-body min-h-full px-4 py-3 outline-none',
         },

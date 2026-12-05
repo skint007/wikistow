@@ -20,6 +20,7 @@ import { isApple } from '../../shell/search-model';
 import type { Findable, FindSession } from './findable';
 import { foundText, isFindKey, NOTHING_FOUND, type FindQuery, type Found } from './match';
 import { composing } from '@/lib/composing';
+import { useT } from '../../i18n';
 
 /**
  * Find on page for one page view (#276): what it searches, the page as
@@ -90,6 +91,7 @@ const inDialog = (target: EventTarget | null) =>
  * replaces them. Escape closes it, leaving the current match selected.
  */
 export function FindBar({ find }: { find: PageFind }) {
+  const { t } = useT('editor');
   const target = useSyncExternalStore(find.subscribe, find.target);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -97,7 +99,7 @@ export function FindBar({ find }: { find: PageFind }) {
   const [replacement, setReplacement] = useState('');
   const [found, setFound] = useState<Found>(NOTHING_FOUND);
   // What the last Replace all did, said until the next search.
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   // Where the focus was before the bar took it, to go back to.
@@ -179,7 +181,7 @@ export function FindBar({ find }: { find: PageFind }) {
   };
   const replaceAll = () => {
     const count = session.current?.replaceAll(replacement) ?? 0;
-    if (count > 0) setSaid(count === 1 ? 'Replaced 1' : `Replaced ${count}`);
+    if (count > 0) setSaid(count);
   };
   // Not a key that ends an IME's composition, which is the IME's.
   const escape = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -207,7 +209,7 @@ export function FindBar({ find }: { find: PageFind }) {
     <div
       ref={bar}
       role="search"
-      aria-label="Find on page"
+      aria-label={t('find.label')}
       className={cn(
         'grid gap-1.5 rounded-control bg-popover p-1.5 text-popover-foreground shadow-card ring-1 ring-border',
         narrow
@@ -218,8 +220,8 @@ export function FindBar({ find }: { find: PageFind }) {
       <div className="flex items-center gap-1">
         <Input
           ref={input}
-          aria-label="Find on page"
-          placeholder="Find on page"
+          aria-label={t('find.label')}
+          placeholder={t('find.label')}
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -233,13 +235,13 @@ export function FindBar({ find }: { find: PageFind }) {
           aria-live="polite"
           className="min-w-[4.5rem] text-center text-xs whitespace-nowrap text-muted-foreground tabular-nums"
         >
-          {said ?? foundText(found, text)}
+          {said === null ? foundText(t, found, text) : t('find.replaced', { count: said })}
         </span>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Previous match"
-          data-hint="Previous match (Shift+Enter)"
+          aria-label={t('find.previous')}
+          data-hint={t('find.previousHint')}
           {...unless(none, () => session.current?.step(-1))}
         >
           <ChevronUp strokeWidth={1.75} />
@@ -247,8 +249,8 @@ export function FindBar({ find }: { find: PageFind }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Next match"
-          data-hint="Next match (Enter)"
+          aria-label={t('find.next')}
+          data-hint={t('find.nextHint')}
           {...unless(none, () => session.current?.step(1))}
         >
           <ChevronDown strokeWidth={1.75} />
@@ -256,8 +258,8 @@ export function FindBar({ find }: { find: PageFind }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Match case"
-          data-hint="Match case"
+          aria-label={t('find.matchCase')}
+          data-hint={t('find.matchCase')}
           aria-pressed={matchCase}
           className="aria-pressed:bg-muted aria-pressed:text-foreground"
           onClick={() => {
@@ -270,8 +272,8 @@ export function FindBar({ find }: { find: PageFind }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Close find"
-          data-hint="Close (Escape)"
+          aria-label={t('find.close')}
+          data-hint={t('find.closeHint')}
           onClick={close}
         >
           <X strokeWidth={1.75} />
@@ -280,8 +282,8 @@ export function FindBar({ find }: { find: PageFind }) {
       {replaces && (
         <div className="flex items-center gap-1">
           <Input
-            aria-label="Replace with"
-            placeholder="Replace with"
+            aria-label={t('find.replaceWith')}
+            placeholder={t('find.replaceWith')}
             value={replacement}
             onChange={(event) => setReplacement(event.target.value)}
             onKeyDown={escape}
@@ -293,10 +295,10 @@ export function FindBar({ find }: { find: PageFind }) {
             size="sm"
             {...unless(none, () => session.current?.replace(replacement))}
           >
-            Replace
+            {t('find.replace')}
           </Button>
           <Button variant="secondary" size="sm" {...unless(none, replaceAll)}>
-            Replace all
+            {t('find.replaceAll')}
           </Button>
         </div>
       )}

@@ -6,8 +6,23 @@ import { markdownNodes, parseMarkdown } from '@wikistow/client/markdown';
 import { ALERTS, alertOf, syntaxReadings } from '@wikistow/client/reader';
 import type { Nodes, Root } from 'mdast';
 
+/**
+ * Why a page body stays in source mode, which the page editor says in the
+ * person's language (`fidelity.*` keys): the visual editor would change its
+ * comments, tags, reference links or formatting; a callout it doesn't edit,
+ * by its marker's line (`line`) or marker (`marker`) as written; it takes
+ * too long to read, all of it or a part; it's nested too deeply; or the
+ * visual editor couldn't be loaded. Plain data: it comes from the Markdown
+ * worker.
+ */
+export type Reason =
+  | { why: 'comments' | 'tags' | 'referenceLinks' | 'formatting' }
+  | { why: 'calloutMarker'; line: string }
+  | { why: 'calloutType'; marker: string }
+  | { why: 'slow' | 'slowPart' | 'nested' | 'notLoaded' };
+
 /** Whether a page body can be edited visually, and if not, why it stays in source mode. */
-export type Fidelity = { visual: true } | { visual: false; reason: string };
+export type Fidelity = { visual: true } | { visual: false; reason: Reason };
 
 /** Why a page body stays in source mode. */
 export type Unkept = Extract<Fidelity, { visual: false }>;
@@ -44,9 +59,9 @@ const visualTypes = new Set([...PRESET_TYPES, ...syntaxReadings.map((syntax) => 
 
 const REFERENCES = new Set<string>(['definition', 'linkReference', 'imageReference']);
 
-export const stays = (what: string): Unkept => ({
+export const stays = (why: 'comments' | 'tags' | 'referenceLinks' | 'formatting'): Unkept => ({
   visual: false,
-  reason: `This page stays in source mode, because the visual editor would change its ${what}.`,
+  reason: { why },
 });
 
 // Obsidian syntax that Markdown reads as text, which the visual editor would
@@ -68,13 +83,10 @@ const CALLOUT = /^\[!([^\]\n]*)\]?/;
 function calloutReason(text: string): Unkept {
   const line = text.split(/\r?\n/, 1)[0]?.trimEnd() ?? '';
   const [marker = line, type = ''] = CALLOUT.exec(line) ?? [];
-  const because = Object.hasOwn(ALERTS, type.toLowerCase())
-    ? `only edits callouts with the marker alone on its line, and this page has ${line.length > 40 ? `${line.slice(0, 40)}…` : line}`
-    : `only edits Note, Tip, Important, Warning and Caution callouts, and this page has ${marker}`;
-  return {
-    visual: false,
-    reason: `This page stays in source mode, because the visual editor ${because}.`,
-  };
+  const reason: Reason = Object.hasOwn(ALERTS, type.toLowerCase())
+    ? { why: 'calloutMarker', line: line.length > 40 ? `${line.slice(0, 40)}…` : line }
+    : { why: 'calloutType', marker };
+  return { visual: false, reason };
 }
 
 function obsidianSyntax(tree: Root, body: string): Unkept | null {
@@ -95,7 +107,10 @@ function obsidianSyntax(tree: Root, body: string): Unkept | null {
       if (text.includes('%%')) return stays('comments');
       // The text's lines that start a line of the page.
       const lines = text.split('\n').slice(i === 0 && node.type === 'paragraph' ? 0 : 1);
-      for (const [what, pattern] of Object.entries(LINE_STARTS))
+      for (const [what, pattern] of Object.entries(LINE_STARTS) as [
+        keyof typeof LINE_STARTS,
+        RegExp,
+      ][])
         if (lines.some((line) => pattern.test(line))) return stays(what);
     }
   }
@@ -322,10 +337,7 @@ const meaning = (tree: Root) =>
     key === 'position' ? undefined : typeof value === 'string' ? withLf(value) : value,
   );
 
-export const TOO_DEEP: Unkept = {
-  visual: false,
-  reason: 'This page stays in source mode, because it is nested too deeply to show formatted.',
-};
+export const TOO_DEEP: Unkept = { visual: false, reason: { why: 'nested' } };
 
 /** What the reader reads `markdown` as (`meaning`); it throws if nested past the parser's stack. */
 export const meaningOf = (markdown: string) => meaning(parseMarkdown(markdown));
@@ -340,7 +352,7 @@ export function readerFidelity(body: string): { meaning: string } | Unkept {
   try {
     const before = parseMarkdown(body);
     for (const node of markdownNodes(before)) {
-      if (REFERENCES.has(node.type)) return stays('reference links');
+      if (REFERENCES.has(node.type)) return stays('referenceLinks');
       if (!visualTypes.has(node.type)) return stays('formatting');
     }
     return obsidianSyntax(before, body) ?? { meaning: meaning(before) };

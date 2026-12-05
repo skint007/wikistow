@@ -1,1 +1,452 @@
-{}
+{
+  "toolbar": {
+    "label": "Formatting",
+    "textStyle": "Text style",
+    "textStyleOf": "Text style: {{style}}",
+    "styles": {
+      "text": "Text",
+      "heading": "Heading {{level}}",
+      "code": "Code"
+    },
+    "lineBreak": "Line break",
+    "formats": {
+      "bold": "Bold",
+      "italic": "Italic",
+      "code": "Inline code",
+      "strike": "Strikethrough",
+      "highlight": "Highlight",
+      "quote": "Quote",
+      "codeBlock": "Code block",
+      "bulletList": "Bulleted list",
+      "orderedList": "Numbered list",
+      "taskList": "Checklist"
+    },
+    "link": {
+      "button": "Link",
+      "link": "Edit link",
+      "selection": "Add link",
+      "cursor": "Insert link",
+      "text": "Text",
+      "textPlaceholder": "Shown as the link",
+      "to": "Link to",
+      "remove": "Remove link",
+      "cancel": "Cancel",
+      "save": "Save",
+      "add": "Add link"
+    },
+    "quoteType": "Quote type",
+    "quoteTypeOf": "Quote type: {{kind}}",
+    "colors": {
+      "menu": "Highlight and text colour",
+      "highlight": "Highlight",
+      "noHighlight": "No highlight",
+      "text": "Text colour",
+      "default": "Default",
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "blue": "Blue",
+      "purple": "Purple"
+    },
+    "comment": {
+      "label": "Comment on the selection",
+      "button": "Comment",
+      "none": "Select text to comment on it",
+      "tooLong_one": "Select at most {{count, number}} character to comment on it",
+      "tooLong_other": "Select at most {{count, number}} characters to comment on them"
+    },
+    "attachment": {
+      "insert": "Insert attachment",
+      "heading": "This page's attachments",
+      "none": "No attachments yet",
+      "upload": "Upload a file…",
+      "uploadInput": "Upload and insert",
+      "image": "Image, {{size}}",
+      "file": "File, {{size}}",
+      "typed": "{{type}}, {{size}}"
+    },
+    "table": {
+      "insert": "Insert table",
+      "size": "Table size",
+      "sizeNote": "Each table has a header row too",
+      "cell": "{{columns}} by {{rows}}",
+      "chosen": "{{columns}} × {{rows}}, and a header row"
+    }
+  },
+  "quoteKinds": {
+    "quote": "Quote",
+    "note": "Note",
+    "tip": "Tip",
+    "important": "Important",
+    "warning": "Warning",
+    "caution": "Caution"
+  },
+  "tableBar": {
+    "label": "Table",
+    "row": "Row",
+    "rowActions": "Row actions",
+    "column": "Column",
+    "columnActions": "Column actions",
+    "align": "Align",
+    "alignColumn": "Align column",
+    "alignment": "Column alignment",
+    "deleteTable": "Delete table",
+    "changes": {
+      "rowAbove": "Insert row above",
+      "rowBelow": "Insert row below",
+      "rowUp": "Move row up",
+      "rowDown": "Move row down",
+      "deleteRow": "Delete row",
+      "columnLeft": "Insert column left",
+      "columnRight": "Insert column right",
+      "columnLeftward": "Move column left",
+      "columnRightward": "Move column right",
+      "deleteColumn": "Delete column"
+    },
+    "alignments": {
+      "left": "Left",
+      "center": "Centre",
+      "right": "Right",
+      "none": "None"
+    }
+  },
+  "views": {
+    "imageNotLoaded": "Image not loaded",
+    "imageNotLoadedAlt": "Image not loaded: {{alt}}",
+    "decrypting": "Decrypting {{name}}…",
+    "codeLanguage": "Code language",
+    "withoutPlugin": "shown as written, without the {{plugin}} plugin",
+    "quoteType": "Type of quote",
+    "done": "Done",
+    "hiddenFootnote": "Not shown to readers",
+    "math": "Math, as TeX",
+    "mathBlock": "Math block, as TeX"
+  },
+  "links": {
+    "noPage": "No page has this title yet",
+    "choose": "Choose which page “{{target}}” means",
+    "change": "Change which page “{{target}}” means",
+    "chooseHint": "More than one page has this title. Choose which page “{{target}}” means (Alt+Enter).",
+    "changeHint": "More than one page has this title. Change which page “{{target}}” means (Alt+Enter).",
+    "createPage": "Create page “{{title}}”",
+    "newPage": "New page",
+    "topLevel": "Top level",
+    "notCreated": "“{{title}}” was not created. {{error}}",
+    "chooser": {
+      "title": "Which “<1>{{target}}</1>”?",
+      "description": "More than one page has this title. Links on this page written this way go to the one you choose.",
+      "blocked": "Not everyone who can open this page can open it."
+    }
+  },
+  "completion": {
+    "link": "Link to",
+    "property": "Property"
+  },
+  "phrases": {
+    "controlCharacter": "Control character",
+    "selectionDeleted": "Selection deleted",
+    "completions": "Completions"
+  },
+  "editor": {
+    "label": "Editor",
+    "modes": {
+      "source": "Source",
+      "split": "Split",
+      "visual": "Visual"
+    },
+    "addProperties": "Add properties",
+    "page": "Page",
+    "pageLoading": "Page (loading)",
+    "source": "Page source",
+    "sourceLoading": "Page source (loading)",
+    "unfaithful": "The visual editor couldn’t write your last change exactly, so this page is in source mode. Check the text below.",
+    "cantShowBy": "{{name}} added something the visual editor can’t show.",
+    "cantShowOthers": "Others added something the visual editor can’t show.",
+    "heldBy": "The visual side is on hold. {{name}} added something the visual editor can’t show.",
+    "heldOthers": "The visual side is on hold. Others added something the visual editor can’t show.",
+    "someone": "Someone"
+  },
+  "fidelity": {
+    "source": {
+      "comments": "This page stays in source mode, because the visual editor would change its comments.",
+      "tags": "This page stays in source mode, because the visual editor would change its tags.",
+      "referenceLinks": "This page stays in source mode, because the visual editor would change its reference links.",
+      "formatting": "This page stays in source mode, because the visual editor would change its formatting.",
+      "calloutMarker": "This page stays in source mode, because the visual editor only edits callouts with the marker alone on its line, and this page has {{line}}.",
+      "calloutType": "This page stays in source mode, because the visual editor only edits Note, Tip, Important, Warning and Caution callouts, and this page has {{marker}}.",
+      "slow": "This page stays in source mode, because it takes too long to read to show formatted.",
+      "slowPart": "This page stays in source mode, because part of it takes too long to read to edit formatted.",
+      "nested": "This page stays in source mode, because it is nested too deeply to show formatted.",
+      "notLoaded": "The visual editor could not be loaded. Try again."
+    },
+    "held": {
+      "comments": "The visual side is on hold. It can’t show the source as written, because the visual editor would change its comments.",
+      "tags": "The visual side is on hold. It can’t show the source as written, because the visual editor would change its tags.",
+      "referenceLinks": "The visual side is on hold. It can’t show the source as written, because the visual editor would change its reference links.",
+      "formatting": "The visual side is on hold. It can’t show the source as written, because the visual editor would change its formatting.",
+      "calloutMarker": "The visual side is on hold. It can’t show the source as written, because the visual editor only edits callouts with the marker alone on its line, and this page has {{line}}.",
+      "calloutType": "The visual side is on hold. It can’t show the source as written, because the visual editor only edits Note, Tip, Important, Warning and Caution callouts, and this page has {{marker}}.",
+      "slow": "The visual side is on hold. It can’t show the source as written, because it takes too long to read to show formatted.",
+      "slowPart": "The visual side is on hold. It can’t show the source as written, because part of it takes too long to read to edit formatted.",
+      "nested": "The visual side is on hold. It can’t show the source as written, because it is nested too deeply to show formatted.",
+      "notLoaded": "The visual side is on hold. The visual editor could not be loaded. Try again."
+    }
+  },
+  "find": {
+    "label": "Find on page",
+    "previous": "Previous match",
+    "previousHint": "Previous match (Shift+Enter)",
+    "next": "Next match",
+    "nextHint": "Next match (Enter)",
+    "matchCase": "Match case",
+    "close": "Close find",
+    "closeHint": "Close (Escape)",
+    "replaceWith": "Replace with",
+    "replace": "Replace",
+    "replaceAll": "Replace all",
+    "replaced_one": "Replaced {{count, number}}",
+    "replaced_other": "Replaced {{count, number}}",
+    "none": "No matches",
+    "matches_one": "{{count, number}} match",
+    "matches_other": "{{count, number}} matches",
+    "at": "{{current, number}} of {{total, number}}"
+  },
+  "draft": {
+    "status": {
+      "saved": "All changes saved",
+      "pending": "Unsaved changes",
+      "saving": "Saving…",
+      "conflict": "Not saved: someone else changed this draft",
+      "too-large": "Not saved: too large",
+      "error": "Not saved",
+      "onDevice": "Saved on this device"
+    },
+    "saveFailed": "Your last changes could not be saved.",
+    "saveFailedWhy": "Your last changes could not be saved. {{why}}",
+    "tooLarge": "{{why}} Your changes aren’t saved. Make it shorter and they will be.",
+    "conflictDevice": "You saved this page in another window while editing here. Your changes here are not saved yet.",
+    "conflictMine": "Someone else saved this draft while you were editing. Your changes are not saved yet.",
+    "conflictNewer": "Someone else saved a newer version of this draft.",
+    "merging": "Merging…",
+    "merge": "Merge…",
+    "saveMine": "Save mine on top",
+    "discardMine": "Discard mine and view theirs",
+    "tryAgain": "Try again",
+    "title": "Title",
+    "untitled": "Untitled",
+    "attachments": "Attachments",
+    "encrypting": "Encrypting…",
+    "attach": "Attach files",
+    "noAttachments": "None. Files are encrypted before they leave this device.",
+    "remove": "Remove {{name}}",
+    "conflictError": "Someone else changed this draft. Choose which to keep first.",
+    "uploading": "Files are still uploading. Publish once they’re in.",
+    "notSaved": "The draft could not be saved",
+    "tooLargeFirst": "{{why}} Make it shorter first.",
+    "fileNotAdded": "The file couldn’t be added just now. Try again.",
+    "fileLinkLost": "The file was added, but live editing stopped before its link went in.",
+    "imageNotAdded": "The image couldn’t be added just now. Try again.",
+    "lockUploading": "A file is still uploading to this page. Lock anyway and leave it out?",
+    "lockUnsaved": "Your latest changes to this page are not saved. Lock anyway and lose them?",
+    "leaveUnsaved": "Your latest changes to this page are not saved. Leave anyway and lose them?",
+    "ownEditUnsaved": "Your own edit to this page isn’t saved yet. Save it or resolve it in the editor first."
+  },
+  "live": {
+    "someone": "Someone",
+    "editing_one": "{{names}} is editing",
+    "editing_other": "{{names}} are editing",
+    "editingToo_one": "{{names}} is editing too",
+    "editingToo_other": "{{names}} are editing too",
+    "left": "{{why}} Your changes save as they did before.",
+    "updateApp": "Update the app to edit with others. Your changes save as they did before.",
+    "failing": {
+      "mine": {
+        "me": "Your saves are failing; this app is saving.",
+        "other": "Your saves are failing; {{saver}}’s app is saving.",
+        "none": "Your saves are failing; nobody else can save yet."
+      },
+      "theirs": {
+        "me": "{{name}}’s saves are failing; this app is saving.",
+        "other": "{{name}}’s saves are failing; {{saver}}’s app is saving.",
+        "none": "{{name}}’s saves are failing; nobody else can save yet."
+      }
+    },
+    "ended": {
+      "access": "Who can edit this page changed, so live editing starts again.",
+      "ended": "The live session ended.",
+      "stopped": "Live editing stopped: {{why}}.",
+      "left": "You left live editing."
+    },
+    "caughtUp": {
+      "saved": "Saved what a live session that ended had left unsaved.",
+      "overlapped_one": "Saved what a live session that ended had left unsaved. One part of it overlapped later changes, which were kept.",
+      "overlapped_other": "Saved what a live session that ended had left unsaved. {{count}} parts of it overlapped later changes, which were kept.",
+      "cant": "A live session that ended left changes unsaved, and they couldn’t be put in: {{why}}.",
+      "lost": "A live session that ended left changes unsaved, and they can’t be recovered."
+    },
+    "offlinePublish": "Your publish from offline wasn’t sent, as others are editing this page. Publish again when it’s ready.",
+    "who": {
+      "you": "You",
+      "yourAgent": "Your agent",
+      "yourAgentInline": "your agent",
+      "agentOf": "{{name}}’s agent",
+      "agent": "An agent",
+      "someone": "Someone"
+    },
+    "notes": {
+      "label": "Changes waiting for review",
+      "review": "Review",
+      "dismiss": "Dismiss",
+      "carriedYou_one": "A change saved from outside the live page waits for review, kept by you.",
+      "carriedYou_other": "{{count}} changes saved from outside the live page wait for review, kept by you.",
+      "carried_one": "A change saved from outside the live page waits for review, kept by {{who}}.",
+      "carried_other": "{{count}} changes saved from outside the live page wait for review, kept by {{who}}.",
+      "outside_one": "{{who}} changed this page from outside while you were editing, and 1 change overlaps yours.",
+      "outside_other": "{{who}} changed this page from outside while you were editing, and {{count}} changes overlap yours.",
+      "cantReview": "That change can’t be reviewed here.",
+      "noOverlap": "Nothing there overlaps the page any more.",
+      "cantOpen": "That change couldn’t be opened just now.",
+      "changedMeanwhile": "Those parts changed meanwhile. Review them again."
+    }
+  },
+  "merge": {
+    "heading": {
+      "you": {
+        "person": "Merge your changes with {{name}}’s",
+        "self": "Merge your changes with your other version",
+        "live": "Merge your changes with the live page",
+        "window": "Merge your changes with your other window",
+        "unknown": "Merge your changes with the other version"
+      },
+      "assistant": {
+        "person": "Merge {{assistant}}’s changes with {{name}}’s",
+        "self": "Merge {{assistant}}’s changes with your other version",
+        "live": "Merge {{assistant}}’s changes with the live page",
+        "window": "Merge {{assistant}}’s changes with your other window",
+        "unknown": "Merge {{assistant}}’s changes with the other version"
+      }
+    },
+    "reviewHeading": {
+      "person": "Review {{name}}’s changes",
+      "self": "Review your other version’s changes",
+      "live": "Review the live page’s changes",
+      "window": "Review your other window’s changes",
+      "unknown": "Review the other version’s changes"
+    },
+    "steps": "Steps",
+    "choose": "Choose",
+    "review": "Review",
+    "summary": {
+      "both": {
+        "you": {
+          "person": "{{yours}} of your changes and {{theirs}} of {{name}}’s combined.",
+          "self": "{{yours}} of your changes and {{theirs}} of your other version’s combined.",
+          "live": "{{yours}} of your changes and {{theirs}} of the live page’s combined.",
+          "window": "{{yours}} of your changes and {{theirs}} of your other window’s combined.",
+          "unknown": "{{yours}} of your changes and {{theirs}} of the other version’s combined."
+        },
+        "assistant": {
+          "person": "{{yours}} of {{assistant}}’s changes and {{theirs}} of {{name}}’s combined.",
+          "self": "{{yours}} of {{assistant}}’s changes and {{theirs}} of your other version’s combined.",
+          "live": "{{yours}} of {{assistant}}’s changes and {{theirs}} of the live page’s combined.",
+          "window": "{{yours}} of {{assistant}}’s changes and {{theirs}} of your other window’s combined.",
+          "unknown": "{{yours}} of {{assistant}}’s changes and {{theirs}} of the other version’s combined."
+        }
+      },
+      "yours": {
+        "you": "{{yours}} of your changes combined.",
+        "assistant": "{{yours}} of {{assistant}}’s changes combined."
+      },
+      "theirs": {
+        "person": "{{theirs}} of {{name}}’s changes combined.",
+        "self": "{{theirs}} of your other version’s changes combined.",
+        "live": "{{theirs}} of the live page’s changes combined.",
+        "window": "{{theirs}} of your other window’s changes combined.",
+        "unknown": "{{theirs}} of the other version’s changes combined."
+      },
+      "places": {
+        "you_one": "You both changed {{count, number}} place.",
+        "you_other": "You both changed {{count, number}} places.",
+        "assistant_one": "Both changed {{count, number}} place.",
+        "assistant_other": "Both changed {{count, number}} places."
+      }
+    },
+    "unfit": "Some changes didn’t fit where they went. Choose what each should say.",
+    "reviewIntro": "These changes overlapped yours, and the live page kept yours. Choose what each part should say.",
+    "number": "{{number}} of {{total}}",
+    "chosen": "{{chosen}} of {{total}} chosen",
+    "cancel": "Cancel",
+    "apply": "Apply",
+    "reviewDraft": "Review merged draft",
+    "save": "Save merged draft",
+    "back": "Back",
+    "overlapUnfit": "This didn’t fit where it went.",
+    "livePage": "The live page",
+    "keepLive": "Keep the live page’s",
+    "useBoth": "Use both",
+    "edit": "Edit…",
+    "edited": "Edited",
+    "editPlace": "Edit {{place}}",
+    "none": "None",
+    "nothingHere": "Nothing here",
+    "banner": "Banner",
+    "icon": "Icon",
+    "changes": "Changes",
+    "unchanged_one": "⋯ {{count, number}} unchanged line",
+    "unchanged_other": "⋯ {{count, number}} unchanged lines",
+    "side": {
+      "you": "Yours",
+      "assistant": "{{assistant}}’s",
+      "person": "{{name}}’s",
+      "self": "Other version",
+      "live": "The live page",
+      "window": "Other window",
+      "unknown": "Other version"
+    },
+    "use": {
+      "you": "Use yours",
+      "assistant": "Use {{assistant}}’s",
+      "person": "Use {{name}}’s",
+      "self": "Use other version",
+      "live": "Use the live page’s",
+      "window": "Use other window",
+      "unknown": "Use other version"
+    },
+    "saving": {
+      "changes": {
+        "person": "Saving makes these changes to {{name}}’s draft.",
+        "self": "Saving makes these changes to your other version.",
+        "live": "Saving makes these changes to the live page.",
+        "window": "Saving makes these changes to your other window’s draft.",
+        "unknown": "Saving makes these changes to the other version."
+      },
+      "nothing": {
+        "person": "Saving changes nothing in {{name}}’s draft.",
+        "self": "Saving changes nothing in your other version.",
+        "live": "Saving changes nothing in the live page.",
+        "window": "Saving changes nothing in your other window’s draft.",
+        "unknown": "Saving changes nothing in the other version."
+      }
+    },
+    "place": {
+      "title": "Title",
+      "properties": "Properties",
+      "banner": "Banner",
+      "icon": "Icon",
+      "data": "Data",
+      "dataOf": "Data {{namespace}}"
+    },
+    "field": {
+      "title": "Title: {{title}}",
+      "banner": "Banner: yours",
+      "icon": "Icon: yours",
+      "added": "Attachments: {{added}} added",
+      "removed": "Attachments: {{removed}} taken out",
+      "addedRemoved": "Attachments: {{added}} added, {{removed}} taken out",
+      "data": "Data {{namespace}}: yours"
+    },
+    "nothing": "There’s nothing to merge with now.",
+    "newer": "The other version was written by a newer version of WikiStow. Update to merge it."
+  }
+}

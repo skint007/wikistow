@@ -26,13 +26,14 @@ import { attachmentById, type VisualHost } from './host';
 import { TableBar } from './table-bar';
 import { CURRENT_TABLE, TABLE_BAR_HELD } from './tables';
 import type { QueryResults } from './query-results';
+import { said } from '../said';
 
 /** A note in place of an image that isn't shown, as the reader writes it. */
 export function notLoaded(alt: string): HTMLElement {
   const note = document.createElement('span');
   note.className =
     'inline-flex items-center gap-1.5 rounded-row bg-muted px-2 py-1 text-sm text-muted-foreground';
-  note.textContent = alt ? `Image not loaded: ${alt}` : 'Image not loaded';
+  note.textContent = alt ? said('views.imageNotLoadedAlt', { alt }) : said('views.imageNotLoaded');
   return note;
 }
 
@@ -49,7 +50,7 @@ export function showAttachment(
 ) {
   const waiting = document.createElement('span');
   waiting.className = 'text-sm text-muted-foreground';
-  waiting.textContent = `Decrypting ${ref.name}…`;
+  waiting.textContent = said('views.decrypting', { name: ref.name });
   into.replaceChildren(waiting);
   void host
     .attachments()
@@ -417,14 +418,14 @@ class CodeBlockView implements NodeView {
     this.#picker.render(
       <>
         <Picker
-          label="Code language"
+          label={said('views.codeLanguage')}
           value={shown}
           options={names.map((name) => ({ value: name, label: name || 'text' }))}
           onChange={(language) => this.#relabel(language)}
           // Lightened on hover instead of the Picker's tint, which would dim the label.
           className="-mx-1 h-auto w-auto gap-1 rounded-row border-0 bg-transparent px-1 py-0.5 text-xs hover:bg-background/60 hover:bg-none! data-[state=open]:bg-background/60 data-[state=open]:bg-none! [&>svg]:size-3"
         />
-        {claimed && <span> · shown as written, without the {claimed.pluginId} plugin</span>}
+        {claimed && <span> · {said('views.withoutPlugin', { plugin: claimed.pluginId })}</span>}
       </>,
     );
   }
@@ -471,13 +472,12 @@ export const codeBlockView = (host: VisualHost) =>
   );
 
 // Each quote kind as its picker's value: an ordinary quote is `quote`.
-const QUOTE_TYPES: PickerOption<AlertType | 'quote'>[] = QUOTE_KINDS.map(
-  ({ kind, label, icon }) => ({
+const quoteTypes = (): PickerOption<AlertType | 'quote'>[] =>
+  QUOTE_KINDS.map(({ kind, icon }) => ({
     value: kind ?? 'quote',
-    label,
+    label: said(`quoteKinds.${kind ?? 'quote'}`),
     icon,
-  }),
-);
+  }));
 
 /**
  * A block quote under a picker of its type: Quote, or one of GitHub's
@@ -524,9 +524,9 @@ class QuoteView implements NodeView {
     const alert = this.#kind !== null;
     this.#picker.render(
       <Picker
-        label="Type of quote"
+        label={said('views.quoteType')}
         value={this.#kind ?? 'quote'}
-        options={QUOTE_TYPES}
+        options={quoteTypes()}
         onChange={(type) => this.#retype(type === 'quote' ? null : type)}
         refocus={() => this.#view.focus()}
         // Lightened on hover instead of the Picker's tint, which would dim an alert's label.
@@ -591,7 +591,7 @@ class ListItemView implements NodeView {
     checkbox.type = 'checkbox';
     checkbox.checked = node.attrs.checked;
     checkbox.contentEditable = 'false';
-    checkbox.setAttribute('aria-label', 'Done');
+    checkbox.setAttribute('aria-label', said('views.done'));
     checkbox.addEventListener('change', () => {
       const pos = getPos();
       if (pos === undefined) return;

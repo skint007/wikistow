@@ -9,6 +9,7 @@ import { ambiguousAmong } from '../link-model';
 import type { VisualHost } from './host';
 import { readAlone } from './read-alone';
 import { notLoaded, showAttachment } from './views';
+import { said } from '../said';
 
 /**
  * A wikilink or embed in the visual editor: one atom holding its source,
@@ -116,7 +117,7 @@ class WikilinkView implements NodeView {
         break;
       case 'missing':
         text.className = MISSING;
-        text.dataset.hint = 'No page has this title yet';
+        text.dataset.hint = said('links.noPage');
         text.dataset.hintSide = 'top';
         text.setAttribute('aria-description', text.dataset.hint);
         break;
@@ -134,8 +135,9 @@ class WikilinkView implements NodeView {
     if (!ambiguous) return;
     if (ambiguous.chosen === null) text.className = AMBIGUOUS;
     const { key, target } = ambiguous;
-    const label = `${ambiguous.chosen ? 'Change' : 'Choose'} which page “${plainText(target)}” means`;
-    const hint = `More than one page has this title. ${label} (Alt+Enter).`;
+    const named = { target: plainText(target) };
+    const label = said(ambiguous.chosen ? 'links.change' : 'links.choose', named);
+    const hint = said(ambiguous.chosen ? 'links.changeHint' : 'links.chooseHint', named);
     // A button can't sit inside a link's `<a>`; there Alt+Enter alone opens the chooser.
     if (this.#inLink) {
       text.dataset.hint = hint;

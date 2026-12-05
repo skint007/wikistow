@@ -13,7 +13,7 @@ import {
   type Fidelity,
 } from './reader-fidelity';
 
-export { withLf, type Fidelity } from './reader-fidelity';
+export { withLf, type Fidelity, type Reason } from './reader-fidelity';
 
 /** Whether `page` ends in a line break, as one written anew does: one empty does too. */
 export const endsInLine = (page: string) => page === '' || /\n$/.test(page);
@@ -238,16 +238,9 @@ async function editsInTime(
   return took.every((ms, i) => (took[i - 1] ?? 0) + ms + (took[i + 1] ?? 0) <= BLOCK_READ_MS);
 }
 
-const SLOW_PAGE: Fidelity = {
-  visual: false,
-  reason: 'This page stays in source mode, because it takes too long to read to show formatted.',
-};
+const SLOW_PAGE: Fidelity = { visual: false, reason: { why: 'slow' } };
 
-const SLOW_BLOCK: Fidelity = {
-  visual: false,
-  reason:
-    'This page stays in source mode, because part of it takes too long to read to edit formatted.',
-};
+const SLOW_BLOCK: Fidelity = { visual: false, reason: { why: 'slowPart' } };
 
 // The check under way, which the next waits for: a read timing out ends
 // the worker, which the next check's loading then counts.
@@ -292,7 +285,7 @@ async function readsInTime(body: string): Promise<Fidelity | null> {
   try {
     await checkReader.run('body', '', { budgetMs: READ_BUDGET_MS });
   } catch {
-    return { visual: false, reason: 'The visual editor could not be loaded. Try again.' };
+    return { visual: false, reason: { why: 'notLoaded' } };
   }
   let tree: Root;
   const started = performance.now();

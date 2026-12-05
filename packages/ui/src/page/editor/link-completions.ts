@@ -2,6 +2,7 @@ import { foldTitle, linkKey, writableInLink } from '@wikistow/client';
 import { plainText } from '../../components/name';
 import { linkedPage, titleOptions } from './link-model';
 import type { LinkAssist } from './surface';
+import { said } from './said';
 
 // What either editor offers while a wikilink is typed, whichever shows it.
 
@@ -100,7 +101,7 @@ function titles(typed: string, links: LinkAssist): LinkOptions {
   if (create && slash < 0 && writableInLink(title) && !taken) {
     options.push({
       label: typed,
-      displayLabel: `Create page “${plainText(title)}”`,
+      displayLabel: said('links.createPage', { title: plainText(title) }),
       detail: null,
       type: 'create',
       text: title,

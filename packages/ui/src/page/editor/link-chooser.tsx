@@ -1,6 +1,6 @@
 import type { LinkablePage } from '@wikistow/client';
 import { Check } from 'lucide-react';
-import { Name } from '@/components/name';
+import { Name, plainText } from '@/components/name';
 import {
   Dialog,
   DialogContent,
@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { folderPath } from './link-model';
+import { Trans } from 'react-i18next';
+import { useT } from '../../i18n';
 
 /**
  * Ask which page an ambiguous link means: every page with its title, by
@@ -32,17 +34,21 @@ export function LinkChooser({
   onPick: (pageId: string) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useT('editor');
   return (
     <Dialog open={link !== null} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Which “<Name>{link?.target ?? ''}</Name>”?
+            <Trans
+              t={t}
+              i18nKey="links.chooser.title"
+              // A name, as `Name` draws one: its own direction, as plain text.
+              values={{ target: plainText(link?.target ?? '') }}
+              components={{ 1: <bdi /> }}
+            />
           </DialogTitle>
-          <DialogDescription>
-            More than one page has this title. Links on this page written this way go to the one you
-            choose.
-          </DialogDescription>
+          <DialogDescription>{t('links.chooser.description')}</DialogDescription>
         </DialogHeader>
         <ul className="grid gap-1.5">
           {candidates.map((page) => {
@@ -72,7 +78,7 @@ export function LinkChooser({
                     </span>
                     {blocked && (
                       <span className="text-xs text-muted-foreground">
-                        Not everyone who can open this page can open it.
+                        {t('links.chooser.blocked')}
                       </span>
                     )}
                   </span>
