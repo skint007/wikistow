@@ -71,6 +71,10 @@ describe('compare', () => {
     expect(
       compare('nb', money, flatten({ price: '{{price,currency(currency: USD)}}' })).problems,
     ).toEqual([]);
+    const labelled = flatten({ greet: "{{name, label(text: 'Hello, world')}}" });
+    expect(
+      compare('nb', labelled, flatten({ greet: "{{name, label(text: 'Hello,world')}}" })).problems,
+    ).toHaveLength(1);
     const counted = flatten({ pages_one: 'One page', pages_other: '{{count, number}} pages' });
     const de = flatten({ pages_one: 'Eine Seite', pages_other: '{{count, number}} Seiten' });
     expect(compare('de', counted, de).problems).toEqual([]);

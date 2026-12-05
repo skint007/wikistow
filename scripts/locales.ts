@@ -42,15 +42,23 @@ export function flatten(catalog: Catalog, prefix = ''): Map<string, string> {
   return out;
 }
 
+/** A placeholder's name and formatter, spaced alike: `{{ n, number }}` is `{{n,number}}`. */
+const placeholder = (inner: string) => {
+  const comma = inner.indexOf(',');
+  return comma < 0
+    ? inner.trim()
+    : `${inner.slice(0, comma).trim()},${inner.slice(comma + 1).trim()}`;
+};
+
 /**
  * What a string must keep as it is, sorted: placeholders with their
- * formatters (`{{ name, uppercase }}` as `{{name,uppercase}}`: only the
- * spaces around the name and its commas), nesting and tags.
+ * formatters (`placeholder`: only the spaces around the name and its first
+ * comma may differ), nesting and tags.
  */
 export function kept(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(KEPT)) {
-    if (match[1] !== undefined) found.push(`{{${match[1].trim().replace(/\s*,\s*/g, ',')}}}`);
+    if (match[1] !== undefined) found.push(`{{${placeholder(match[1])}}}`);
     else if (match[2] !== undefined) found.push(`$t(${match[2]})`);
     else found.push(`<${match[3]}${match[4]}${match[5]}>`);
   }

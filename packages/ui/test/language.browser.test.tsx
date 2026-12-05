@@ -26,10 +26,22 @@ function Probe() {
   return null;
 }
 
-/** The `/api/me` answer for an account `id` whose language is `language`. */
-const account = (id: string, language: string) =>
+/** The `/api/me` answer for `name`'s account, whose language is `language`. */
+const IDS: Record<string, string> = {
+  ada: '00000000-0000-4000-8000-00000000000a',
+  bea: '00000000-0000-4000-8000-00000000000b',
+};
+const account = (name: 'ada' | 'bea', language: string) =>
   ({
-    account: { id, name: id, email: `${id}@example.test`, avatar: null, role: 'user', language },
+    account: {
+      id: IDS[name],
+      name,
+      email: `${name}@example.test`,
+      avatar: null,
+      role: 'user',
+      theme: 'system',
+      language,
+    },
   }) as never;
 
 /** Draw the provider for a signed-in account whose language is `system`. */
@@ -60,16 +72,28 @@ async function draw() {
 const accountLanguage = (client: QueryClient) =>
   (client.getQueryData(meQuery.queryKey) as { account: { language: string } }).account.language;
 
-/** Answer each `PUT /api/me/language` by `answer`, recording the languages as they arrive. */
+/**
+ * Answer each `PUT /api/me/language` by `answer`, recording the languages
+ * as they arrive, and `GET /api/me` with the language last saved.
+ */
 function server(answer: (language: string) => Promise<Response>) {
   const arrived: string[] = [];
+  let saved = 'system';
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString(), location.href);
+    if (url.pathname === '/api/me')
+      return Response.json({
+        ...(account('ada', saved) as object),
+        session: { createdAt: new Date().toISOString() },
+        identity: null,
+      });
     if (url.pathname !== '/api/me/language')
       return Response.json({ error: 'not-found' }, { status: 404 });
     const { language } = JSON.parse(init?.body as string) as { language: string };
     arrived.push(language);
-    return answer(language);
+    const response = await answer(language);
+    if (response.ok) saved = language;
+    return response;
   });
   return arrived;
 }
@@ -149,6 +173,8 @@ it('never sends a choice made for an account once another has signed in', async 
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(arrived).toEqual(['nb']);
   expect(accountLanguage(client)).toBe('system');
+  // Bea's own language shows, not the choice made for Ada.
+  expect(held.choice).toBe('system');
 });
 
 it('shows the latest choice when it changes back while another language loads', async () => {
