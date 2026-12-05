@@ -80,7 +80,7 @@ const accountLanguage = (client: QueryClient) =>
  * each `PUT /api/me/language` once `hold(language)` settles, and recording
  * the languages as they arrive.
  */
-function server(hold: (language: string) => Promise<'ok' | 'fail'> = async () => 'ok') {
+function server(hold: (language: string) => Promise<'ok' | 'fail' | 'lost'> = async () => 'ok') {
   const arrived: string[] = [];
   let saved = { language: 'system', chosenAt: null as string | null };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -93,11 +93,23 @@ function server(hold: (language: string) => Promise<'ok' | 'fail'> = async () =>
       });
     if (url.pathname !== '/api/me/language')
       return Response.json({ error: 'not-found' }, { status: 404 });
-    const body = JSON.parse(init?.body as string) as { language: string; chosenAt: string };
+    const body = JSON.parse(init?.body as string) as {
+      language: string;
+      chosenAt: string;
+      accountId: string;
+    };
     arrived.push(body.language);
-    if ((await hold(body.language)) === 'fail')
+    const held = await hold(body.language);
+    if (body.accountId !== IDS.ada)
+      return Response.json({ error: 'binding-mismatch' }, { status: 400 });
+    if (held === 'fail' || held === 'lost') {
+      // Lost: the account takes it, but the answer never comes.
+      if (held === 'lost' && (saved.chosenAt === null || saved.chosenAt < body.chosenAt))
+        saved = { language: body.language, chosenAt: body.chosenAt };
       return Response.json({ error: 'internal' }, { status: 500 });
-    if (saved.chosenAt === null || saved.chosenAt < body.chosenAt) saved = body;
+    }
+    if (saved.chosenAt === null || saved.chosenAt < body.chosenAt)
+      saved = { language: body.language, chosenAt: body.chosenAt };
     return Response.json(saved);
   });
   return arrived;
@@ -171,6 +183,36 @@ it('says when a choice couldn’t be saved, and tries it again', async () => {
   await expect.poll(() => accountLanguage(client)).toBe('nb');
   expect(arrived).toEqual(['nb', 'nb']);
   expect(held.unsaved).toBeNull();
+});
+
+it('clears the notice when the account turns out to have taken the choice', async () => {
+  server(async () => 'lost');
+  const client = await draw();
+  await pick('nb');
+  await expect.poll(() => held.unsaved).toBe('nb');
+  // Read again once back online: the account holds this very choice.
+  await act(async () => {
+    await client.refetchQueries({ queryKey: meQuery.queryKey });
+  });
+  await expect.poll(() => held.unsaved).toBeNull();
+  expect(held.choice).toBe('nb');
+});
+
+it('shows the account that signs in its own choice, not the last account’s', async () => {
+  const arrived = server();
+  const client = await draw();
+  await pick('fr');
+  // Bea chose German before Ada chose French, on another device.
+  await act(async () => {
+    client.setQueryData(
+      meQuery.queryKey,
+      account('bea', 'de', new Date(Date.now() - 60_000).toISOString()),
+    );
+  });
+  expect(held.choice).toBe('de');
+  // A choice Bea makes is sent for Bea.
+  await pick('it');
+  await expect.poll(() => arrived).toEqual(['fr', 'it']);
 });
 
 it('shows the latest choice when it changes back while another language loads', async () => {

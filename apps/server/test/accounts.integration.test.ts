@@ -337,8 +337,17 @@ describe('avatars', () => {
 
 describe('the app’s language', () => {
   const at = (seconds: number) => new Date(Date.UTC(2026, 11, 4, 12, 0, seconds)).toISOString();
-  const setLanguage = (browser: Browser, language: string, chosenAt = at(0)) =>
-    browser.request('/api/me/language', { method: 'PUT', json: { language, chosenAt } });
+  const ids = new Map<Browser, string>();
+  const setLanguage = async (browser: Browser, language: string, chosenAt = at(0)) => {
+    const accountId =
+      ids.get(browser) ??
+      ((await (await browser.request('/api/me')).json()) as { account: { id: string } }).account.id;
+    ids.set(browser, accountId);
+    return browser.request('/api/me/language', {
+      method: 'PUT',
+      json: { language, chosenAt, accountId },
+    });
+  };
   const kept = async (browser: Browser) =>
     (
       (await (await browser.request('/api/me')).json()) as {
@@ -367,6 +376,22 @@ describe('the app’s language', () => {
     expect(await kept(browser)).toMatchObject({ language: 'de', languageChosenAt: at(5) });
     await setLanguage(browser, 'system', at(6));
     expect(await kept(browser)).toMatchObject({ language: 'system', languageChosenAt: at(6) });
+  });
+
+  it('refuses a choice made for another account', async () => {
+    const ada = await signedInAccount();
+    const bea = await signedInAccount();
+    const beaId = (
+      (await (await bea.browser.request('/api/me')).json()) as { account: { id: string } }
+    ).account.id;
+    const sent = await ada.browser.request('/api/me/language', {
+      method: 'PUT',
+      json: { language: 'nb', chosenAt: at(1), accountId: beaId },
+    });
+    expect(sent.status).toBe(400);
+    expect(await errorCode(sent)).toBe('binding-mismatch');
+    expect((await kept(ada.browser)).language).toBe('system');
+    expect((await kept(bea.browser)).language).toBe('system');
   });
 
   it('refuses a language the app doesn’t list', async () => {

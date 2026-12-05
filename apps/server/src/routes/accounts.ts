@@ -386,6 +386,8 @@ export function mountAccountRoutes(
   });
 
   routes.account(accountRoutes.setLanguage, async ({ body }, { principal }) => {
+    if (body.accountId !== principal.accountId)
+      throw new ApiError('binding-mismatch', 'Chosen for another account');
     const kept = await setLanguage(db, principal.accountId, body.language, new Date(body.chosenAt));
     return {
       language: accountRoutes.Language.catch('system').parse(kept.language),

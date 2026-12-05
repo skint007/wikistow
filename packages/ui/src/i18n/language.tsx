@@ -30,27 +30,42 @@ export type Choice = LanguageChoice | typeof PSEUDO;
 const isChoice = (value: unknown): value is Choice =>
   value === PSEUDO || accountRoutes.LANGUAGES.some((language) => language === value);
 
-/** A choice, and when it was made (an ISO time), or null for one this device never made. */
-type Kept = { choice: Choice; chosenAt: string | null };
+/**
+ * A choice, when it was made (an ISO time), and the account it was made
+ * for: both null for one no account here made, such as before sign-in.
+ */
+type Kept = { choice: Choice; chosenAt: string | null; accountId: string | null };
 
 const CHOSEN_AT_KEY = 'wikistow.languageChosenAt';
+const ACCOUNT_KEY = 'wikistow.languageAccount';
+
+const unclaimed = (choice: Choice): Kept => ({ choice, chosenAt: null, accountId: null });
 
 /** The choice this browser last showed, for the first paint and the screens before sign-in. */
 function stored(): Kept {
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
-    const at = window.localStorage.getItem(CHOSEN_AT_KEY);
-    return isChoice(value) ? { choice: value, chosenAt: at } : { choice: 'system', chosenAt: null };
+    const chosenAt = window.localStorage.getItem(CHOSEN_AT_KEY);
+    const accountId = window.localStorage.getItem(ACCOUNT_KEY);
+    if (!isChoice(value)) return unclaimed('system');
+    return chosenAt !== null && accountId !== null
+      ? { choice: value, chosenAt, accountId }
+      : unclaimed(value);
   } catch {
-    return { choice: 'system', chosenAt: null };
+    return unclaimed('system');
   }
 }
 
-function keep({ choice, chosenAt }: Kept) {
+function keep({ choice, chosenAt, accountId }: Kept) {
   try {
     window.localStorage.setItem(STORAGE_KEY, choice);
-    if (chosenAt === null) window.localStorage.removeItem(CHOSEN_AT_KEY);
-    else window.localStorage.setItem(CHOSEN_AT_KEY, chosenAt);
+    if (chosenAt === null || accountId === null) {
+      window.localStorage.removeItem(CHOSEN_AT_KEY);
+      window.localStorage.removeItem(ACCOUNT_KEY);
+    } else {
+      window.localStorage.setItem(CHOSEN_AT_KEY, chosenAt);
+      window.localStorage.setItem(ACCOUNT_KEY, accountId);
+    }
   } catch {
     // Not fatal: the next load follows the account, or the system.
   }
@@ -123,12 +138,14 @@ const Context = createContext<LanguageContext | null>(null);
 
 /**
  * Shows the app in the person's language. The browser remembers the last
- * choice for the first paint, with when it was made. Changes are saved to
- * the account, and the account's choice shows here when it was made after
- * this device's: the choice made last wins on every device, whatever order
- * saves and reads arrive in, and an answer read earlier, or kept for
- * opening offline, never undoes a later choice. The pseudo-language stays
- * on this device. The desktop app's menus follow it too.
+ * choice for the first paint, with when it was made and for which account.
+ * Changes are saved to the account, and the account's choice shows here
+ * when it was made after this device's for the same account: the choice
+ * made last wins on every device, whatever order saves and reads arrive
+ * in, and an answer read earlier, or kept for opening offline, never
+ * undoes a later choice. Another account signing in shows its own choice,
+ * never the last one's. The pseudo-language stays on this device. The
+ * desktop app's menus follow it too.
  */
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [local, setLocal] = useState<Kept>(stored);
@@ -141,6 +158,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const latest = useRef(chosenAt);
   latest.current = chosenAt;
+  const signedInAs = useRef<string | null>(null);
 
   useEffect(() => {
     keep(local);
@@ -149,17 +167,37 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     });
   }, [local, choice, deviceChanges]);
 
-  // The account's choice, when it was made after this device's.
+  // The account's choice, when it was made after this device's for it.
   const account = me?.account;
+  const accountId = account?.id ?? null;
   const accountLanguage = account?.language;
   const accountChosenAt = account?.languageChosenAt ?? null;
+  const mine = useRef(local);
+  mine.current = local;
   useEffect(() => {
-    if (!accountLanguage || accountChosenAt === null) return;
-    const mine = latest.current;
-    if (mine !== null && mine >= accountChosenAt) return;
-    setLocal({ choice: accountLanguage, chosenAt: accountChosenAt });
+    if (!accountLanguage || accountId === null) return;
+    const here = mine.current;
+    if (here.accountId !== accountId) {
+      // Another account's choice, or none's: this account's own shows,
+      // and this device's choice stays as it is until it makes one.
+      setLocal(
+        accountChosenAt === null
+          ? unclaimed(here.choice === PSEUDO ? 'system' : here.choice)
+          : { choice: accountLanguage, chosenAt: accountChosenAt, accountId },
+      );
+      setUnsaved(null);
+      return;
+    }
+    if (accountChosenAt === null || here.chosenAt === null) return;
+    if (here.chosenAt === accountChosenAt && here.choice === accountLanguage) {
+      // The account took this device's choice, though its answer never came.
+      setUnsaved(null);
+      return;
+    }
+    if (here.chosenAt > accountChosenAt || here.choice === PSEUDO) return;
+    setLocal({ choice: accountLanguage, chosenAt: accountChosenAt, accountId });
     setUnsaved(null);
-  }, [accountLanguage, accountChosenAt]);
+  }, [accountId, accountLanguage, accountChosenAt]);
 
   // `System` follows the device as its languages change.
   useEffect(() => {
@@ -169,22 +207,26 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('languagechange', changed);
   }, [choice]);
 
-  const signedIn = account !== undefined && account !== null;
+  signedInAs.current = accountId;
   const setLanguage = useCallback(
     (next: Choice) => {
       // Later than this device's last choice, even within one millisecond.
       const last = latest.current === null ? 0 : Date.parse(latest.current);
       const at = new Date(Math.max(Date.now(), last + 1)).toISOString();
       latest.current = at;
-      setLocal({ choice: next, chosenAt: at });
+      const by = signedInAs.current;
+      setLocal(by === null ? unclaimed(next) : { choice: next, chosenAt: at, accountId: by });
       setUnsaved(null);
-      if (!signedIn || next === PSEUDO) return;
-      void api.call(accountRoutes.setLanguage, { body: { language: next, chosenAt: at } }).then(
+      if (by === null || next === PSEUDO) return;
+      const body = { language: next, chosenAt: at, accountId: by };
+      void api.call(accountRoutes.setLanguage, { body }).then(
         (kept) => {
           // What the account holds now, for this session: the next read
           // of the account brings the same, and keeps it for offline.
           queryClient.setQueryData(meQuery.queryKey, (old) =>
-            old && (old.account.languageChosenAt ?? '') <= (kept.chosenAt ?? '')
+            old &&
+            old.account.id === by &&
+            (old.account.languageChosenAt ?? '') <= (kept.chosenAt ?? '')
               ? {
                   ...old,
                   account: {
@@ -197,11 +239,11 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
           );
         },
         () => {
-          if (latest.current === at) setUnsaved(next);
+          if (latest.current === at && signedInAs.current === by) setUnsaved(next);
         },
       );
     },
-    [signedIn, queryClient],
+    [queryClient],
   );
 
   return (

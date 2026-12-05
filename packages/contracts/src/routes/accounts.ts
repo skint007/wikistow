@@ -238,11 +238,13 @@ export const setTheme = {
  * The language the app is shown in, on every device of the account.
  * `chosenAt` is when the person chose it, by their device's clock: the
  * account keeps the choice made last, so a save that arrives after a later
- * one changes nothing. Answers what the account holds then.
+ * one changes nothing. `accountId` is the account it was chosen for: sent
+ * once another account has signed in on the same browser, it is refused
+ * with `binding-mismatch`. Answers what the account holds then.
  */
 export const setLanguage = {
   method: 'PUT',
   path: '/api/me/language',
-  body: z.object({ language: Language, chosenAt: z.iso.datetime() }),
+  body: z.object({ language: Language, chosenAt: z.iso.datetime(), accountId: z.uuid() }),
   response: z.object({ language: Language, chosenAt: z.iso.datetime().nullable() }),
 } as const satisfies RouteDef;
