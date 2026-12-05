@@ -667,6 +667,11 @@
     "save": "Salva",
     "newerFormat": "Aggiorna l’app per leggere questo commento.",
     "unreadableComment": "Questo commento non si può aprire.",
-    "tooLongText": "È troppo lungo: un commento contiene al massimo {{max}} caratteri."
+    "tooLongText": "È troppo lungo: un commento contiene al massimo {{max}} caratteri.",
+    "markdown": {
+      "image": "immagine",
+      "footnotes": "Note a piè di pagina",
+      "backToReference": "Torna al riferimento {{n}}"
+    }
   }
 }

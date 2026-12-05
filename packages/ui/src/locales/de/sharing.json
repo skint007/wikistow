@@ -345,7 +345,7 @@
     "notThem": "Nicht diese Person?",
     "ok": "OK",
     "declineTitle": "Neuen Schlüssel von <name/> ablehnen?",
-    "declineAbout": "Wenn <name/> die Schlüssel nicht ersetzt hat, hat jemand anderes den alten Schlüssel und damit den neuen erstellt. Beim Ablehnen geht es zurück zum bisherigen Schlüssel, und ab dann teilt diese App mit keinem der beiden Schlüssel etwas Neues, bis du einen mit <name/> bestätigst. Was die Person schon öffnen konnte, kann sie weiterhin öffnen, bis ein Eigentümer diesen Ordnern neue Schlüssel gibt. Keines deiner Geräte folgt dieser Änderung noch einmal.",
+    "declineAbout": "Wenn <name/> die Schlüssel nicht ersetzt hat, hat jemand anderes den alten Schlüssel und hat damit den neuen erstellt. Beim Ablehnen geht es zurück zum bisherigen Schlüssel, und ab dann teilt diese App mit keinem der beiden Schlüssel etwas Neues, bis du einen mit <name/> bestätigst. Was die Person schon öffnen konnte, kann sie weiterhin öffnen, bis ein Eigentümer diesen Ordnern neue Schlüssel gibt. Keines deiner Geräte folgt dieser Änderung noch einmal.",
     "back": "Zurück",
     "unnamedSpace": "Ein Bereich, den diese App nicht benennen kann",
     "declinedTitle": "Du hast den neuen Schlüssel von <name/> abgelehnt",
@@ -647,6 +647,11 @@
     "save": "Speichern",
     "newerFormat": "Aktualisiere die App, um diesen Kommentar zu lesen.",
     "unreadableComment": "Dieser Kommentar lässt sich nicht öffnen.",
-    "tooLongText": "Das ist zu lang: Ein Kommentar fasst höchstens {{max}} Zeichen."
+    "tooLongText": "Das ist zu lang: Ein Kommentar fasst höchstens {{max}} Zeichen.",
+    "markdown": {
+      "image": "Bild",
+      "footnotes": "Fußnoten",
+      "backToReference": "Zurück zur Referenz {{n}}"
+    }
   }
 }

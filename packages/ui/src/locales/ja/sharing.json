@@ -627,6 +627,11 @@
     "save": "保存",
     "newerFormat": "このコメントを読むにはアプリを更新してください。",
     "unreadableComment": "このコメントは開けません。",
-    "tooLongText": "長すぎます。コメントは最大 {{max}} 文字です。"
+    "tooLongText": "長すぎます。コメントは最大 {{max}} 文字です。",
+    "markdown": {
+      "image": "画像",
+      "footnotes": "脚注",
+      "backToReference": "参照 {{n}} に戻る"
+    }
   }
 }

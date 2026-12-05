@@ -627,6 +627,11 @@
     "save": "保存",
     "newerFormat": "请更新应用以阅读此评论。",
     "unreadableComment": "无法打开此评论。",
-    "tooLongText": "太长了：一条评论最多 {{max}} 个字符。"
+    "tooLongText": "太长了：一条评论最多 {{max}} 个字符。",
+    "markdown": {
+      "image": "图片",
+      "footnotes": "脚注",
+      "backToReference": "返回引用 {{n}}"
+    }
   }
 }

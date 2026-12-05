@@ -647,6 +647,11 @@
     "save": "Lagre",
     "newerFormat": "Oppdater appen for å lese denne kommentaren.",
     "unreadableComment": "Denne kommentaren kan ikke åpnes.",
-    "tooLongText": "Det er for langt: en kommentar kan ha høyst {{max}} tegn."
+    "tooLongText": "Det er for langt: en kommentar kan ha høyst {{max}} tegn.",
+    "markdown": {
+      "image": "bilde",
+      "footnotes": "Fotnoter",
+      "backToReference": "Tilbake til referanse {{n}}"
+    }
   }
 }
