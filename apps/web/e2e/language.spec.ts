@@ -41,6 +41,10 @@ test('a language picked in Settings shows at once, after a reload, and on anothe
       const tab = await other.newPage();
       await signIn(tab, email);
       await expect(tab.locator('html')).toHaveAttribute('lang', 'nb');
+      // The unlock screen shows before the vault opens, in the account's language.
+      await expect(tab.getByRole('heading', { name: 'Lås opp hvelvet ditt' })).toBeVisible();
+      await expect(tab.getByLabel('Passordfrase for hvelvet')).toBeVisible();
+      await shot(tab, 'unlock-nb');
     } finally {
       await other.close();
     }
