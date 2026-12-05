@@ -7,6 +7,7 @@ import {
   forgetKept,
   keptFor,
   keptMe,
+  keptStore,
   meKeeper,
   onSignedOutElsewhere,
 } from '../src/data/kept-store.ts';
@@ -31,7 +32,10 @@ const ME = {
   identity: null,
 };
 
-/** `fetch` whose `/api/me` answers `ME` once `release` is called, and not before. */
+/**
+ * `fetch` whose `/api/me` answers once `release` is called, and not before,
+ * for a session other than the one `signedIn` read, as another tab's is.
+ */
 function heldMe() {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -41,9 +45,15 @@ function heldMe() {
     expect(input).toContain(accountRoutes.me.path);
     asked();
     await held;
-    return Response.json(ME);
+    return Response.json({ ...ME, session: { createdAt: '2026-12-05T01:00:00.000Z' } });
   });
   return { sent, release };
+}
+
+/** Signed in as `me`: the account read and kept, as at sign-in. */
+async function signedIn(me: object = ME) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(me));
+  return new QueryClient().fetchQuery(meQuery);
 }
 
 const keptHere = async () =>
@@ -70,14 +80,12 @@ async function signedOutInAnotherTab(): Promise<void> {
 }
 
 it('keeps the account for offline after reading it', async () => {
-  await keptFor({ id: ME.account.id, name: ME.account.name });
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ME));
-  await new QueryClient().fetchQuery(meQuery);
+  await signedIn();
   expect(await keptMe()).toMatchObject({ account: { id: ME.account.id } });
 });
 
 it('doesn’t keep the account again when a read of it finishes after signing out (#929)', async () => {
-  await keptFor({ id: ME.account.id, name: ME.account.name });
+  await signedIn();
   const { sent, release } = heldMe();
   const read = new QueryClient().fetchQuery(meQuery);
   await sent;
@@ -134,7 +142,7 @@ it('keeps the account again at the next sign-in after signing out', async () => 
 });
 
 it('doesn’t keep the account when a read of it finishes after another tab signed out (#951)', async () => {
-  await keptFor({ id: ME.account.id, name: ME.account.name });
+  await signedIn();
   const { sent, release } = heldMe();
   const read = new QueryClient().fetchQuery(meQuery);
   await sent;
@@ -158,4 +166,37 @@ it('doesn’t note whose what’s kept is from an answer read before another tab
   } finally {
     stop();
   }
+});
+
+it('doesn’t note whose what’s kept is from a copy of the account made after another tab signed out (#951)', async () => {
+  const stop = onSignedOutElsewhere(() => {});
+  try {
+    const me = await signedIn();
+    // Saving the language replaces the cached answer with a copy.
+    const copy = { ...me!.account, language: 'de' as const };
+    await signedOutInAnotherTab();
+    await keptFor(copy);
+    expect(await keptHere()).toBe(false);
+  } finally {
+    stop();
+  }
+});
+
+it('deletes what another account kept, where the browser can’t list its databases', async () => {
+  const other = {
+    ...ME,
+    account: { ...ME.account, id: '00000000-0000-4000-8000-00000000095b', name: 'other' },
+  };
+  await signedIn(other);
+  const { store } = await keptStore();
+  await store.items.write('page', new Uint8Array([1]));
+  // As Firefox before 126: `indexedDB.databases` is missing.
+  Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true });
+  try {
+    await signedIn();
+  } finally {
+    delete (indexedDB as { databases?: unknown }).databases;
+  }
+  expect(await keptMe()).toMatchObject({ account: { id: ME.account.id } });
+  expect(await store.items.read('page')).toBeNull();
 });

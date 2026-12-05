@@ -319,11 +319,18 @@ let signOuts = 0;
 type Seen = { id: string | null; signOuts: number };
 const seenWith = new WeakMap<KeptAccount, Seen>();
 
-/** Whose what's kept is, without making the browser's database to ask. */
+/**
+ * Whose what's kept is, without making the browser's database to ask where
+ * the browser can list its databases. One that can't is asked by opening it.
+ */
+async function keptAccount(store: KeptStore): Promise<KeptAccount | null> {
+  if (!desktop && typeof indexedDB.databases === 'function' && !(await keptHere())) return null;
+  return store.account();
+}
+
 async function keptAccountId(): Promise<string | null> {
-  if (!(await keptHere())) return null;
   const { store } = await keptStore();
-  return (await store.account())?.id ?? null;
+  return (await keptAccount(store))?.id ?? null;
 }
 
 /**
@@ -334,11 +341,13 @@ function keepIfStill(
   account: KeptAccount,
   work: (store: KeptStore, kept: KeptAccount | null) => Promise<void>,
 ): Promise<void> {
-  const seen = seenWith.get(account) ?? { id: null, signOuts };
+  // An account with no note, as a copy made after it was read (a language
+  // saved, say), counts as seen when what's kept was already its own.
+  const seen = seenWith.get(account) ?? { id: account.id, signOuts };
   return accountTurn(async () => {
     if (seen.signOuts !== signOuts) return;
     const { store } = await keptStore();
-    const kept = (await keptHere()) ? await store.account() : null;
+    const kept = await keptAccount(store);
     const now = kept?.id ?? null;
     if (now !== seen.id && now !== account.id) return;
     await work(store, kept);
