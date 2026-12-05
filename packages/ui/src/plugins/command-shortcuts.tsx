@@ -15,6 +15,7 @@ import {
   type CommandKey,
 } from './shortcuts';
 import { ErrorLine } from '@/components/use-action';
+import { desktop } from '../desktop';
 import { useT } from '../i18n';
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS']);
@@ -99,7 +100,7 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
     <PaneCard
       title={t('commandKeys.title')}
       label={t('commandKeys.label', { name })}
-      pill={<ScopePill />}
+      pill={<ScopePill>{desktop ? t('pane.thisComputer') : t('pane.thisBrowser')}</ScopePill>}
     >
       <ul className="grid gap-1.5">
         {own.map((command) => {

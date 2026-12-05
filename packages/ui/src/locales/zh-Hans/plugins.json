@@ -336,7 +336,9 @@
     "tooLarge": "一个插件最大 {{size}}。",
     "otherFiles": "服务器返回了不同的文件，因此没有安装该插件。",
     "locked": "请先解锁你的保险库。",
-    "gone": "你安装的版本已不在库中。"
+    "gone": "你安装的版本已不在库中。",
+    "badPath": "无法上传 {{name}}：库插件中的文件和文件夹名称只能使用字母、数字、_、. 和 -。",
+    "noManifest": "此文件夹中没有可读取的 {{manifest}}。请选择已构建插件的文件夹（它的 dist）。"
   },
   "trashNotice": {
     "later_other": "重新联网后，{{count}} 个页面会被移走。",
@@ -777,7 +779,8 @@
     "mismatch": "预览的副本与构建的版本不一致。",
     "fromBefore": "版本 {{version}} 是以前的：它的构建没有保存，因此无法再次预览。",
     "notPreviewable": "版本 {{version}} 没有构建成功，因此无法预览。",
-    "exportDesktop": "导出到文件夹需在桌面应用中进行。"
+    "exportDesktop": "导出到文件夹需在桌面应用中进行。",
+    "badPath": "“{{path}}”不是草稿文件。请使用像 src/ui.tsx 这样不含“..”、以 {{kinds}} 之一结尾的相对路径；字体或图片请使用以 {{binary}} 之一结尾的 {{folder}}。"
   },
   "drafts": {
     "fullTitle": "删除一个草稿来开始这个？",
@@ -819,7 +822,8 @@
     "noManifest": "请选择插件项目的文件夹，{{manifest}} 需在最上层。",
     "tooManyFiles_other": "一个草稿最多包含 {{count}} 个文件。",
     "tooLarge": "一个草稿最大 4 MB。",
-    "notText": "{{path}} 不是文本，因此草稿无法包含它。"
+    "notText": "{{path}} 不是文本，因此草稿无法包含它。",
+    "badPath": "“{{path}}”不是草稿文件。请使用像 src/ui.tsx 这样不含“..”、以 {{kinds}} 之一结尾的相对路径；字体或图片请使用以 {{binary}} 之一结尾的 {{folder}}。"
   },
   "preview": {
     "failed": "出了点问题。",

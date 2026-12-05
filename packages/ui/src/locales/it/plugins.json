@@ -362,7 +362,9 @@
     "tooLarge": "Un plugin pesa al massimo {{size}}.",
     "otherFiles": "Il server ha risposto con file diversi, quindi il plugin non è stato installato.",
     "locked": "Prima sblocca la tua cassaforte.",
-    "gone": "La versione che hai installato non è più nella libreria."
+    "gone": "La versione che hai installato non è più nella libreria.",
+    "badPath": "Impossibile caricare {{name}}: i nomi di file e cartelle in un plugin della libreria usano solo lettere, cifre, _, . e -.",
+    "noManifest": "Questa cartella non ha un {{manifest}} leggibile. Scegli la cartella di un plugin compilato (la sua dist)."
   },
   "trashNotice": {
     "later_one": "Una pagina seguirà quando sarai di nuovo online.",
@@ -751,7 +753,7 @@
   "shareDraft": {
     "oldServer": "Il tuo server WikiStow non condivide ancora le bozze di plugin.",
     "title": "Condividi «<1/>»",
-    "note": "Le persone con cui la condividi la vedono nel loro laboratorio. Possono leggerne e modificarne i file e vederla in anteprima, ognuna con una propria conversazione, che sparisce se la rimuovi. Solo tu la pubblichi o la elimini. Quando due persone modificano lo stesso file, vince l’ultima modifica.",
+    "note": "Le persone con cui la condividi la vedono nel loro laboratorio. Possono leggerne e modificarne i file e vederla in anteprima, ognuna con una propria conversazione; se rimuovi una persona, la sua conversazione viene eliminata. Solo tu la pubblichi o la elimini. Quando due persone modificano lo stesso file, vince l’ultima modifica.",
     "share": "Condividi",
     "already": "È già condivisa con questa persona.",
     "with": "Condivisa con",
@@ -821,7 +823,8 @@
     "mismatch": "La copia dell’anteprima non corrisponde alla versione compilata.",
     "fromBefore": "La versione {{version}} è di prima: la sua compilazione non è conservata, quindi non si può rivedere in anteprima.",
     "notPreviewable": "La versione {{version}} non è stata compilata, quindi non si può vedere in anteprima.",
-    "exportDesktop": "L’esportazione in una cartella si fa nell’app desktop."
+    "exportDesktop": "L’esportazione in una cartella si fa nell’app desktop.",
+    "badPath": "«{{path}}» non è un file di bozza. Usa un percorso relativo come src/ui.tsx, senza «..», che termini con {{kinds}}, o per un font o un’immagine {{folder}} che termini con {{binary}}."
   },
   "drafts": {
     "fullTitle": "Eliminare una bozza per iniziare questa?",
@@ -873,7 +876,8 @@
     "tooManyFiles_other": "Una bozza contiene al massimo {{count}} file.",
     "tooManyFiles_many": "Una bozza contiene al massimo {{count}} file.",
     "tooLarge": "Una bozza pesa al massimo 4 MB.",
-    "notText": "{{path}} non è testo, quindi una bozza non può contenerlo."
+    "notText": "{{path}} non è testo, quindi una bozza non può contenerlo.",
+    "badPath": "«{{path}}» non è un file di bozza. Usa un percorso relativo come src/ui.tsx, senza «..», che termini con {{kinds}}, o per un font o un’immagine {{folder}} che termini con {{binary}}."
   },
   "preview": {
     "failed": "Qualcosa è andato storto.",

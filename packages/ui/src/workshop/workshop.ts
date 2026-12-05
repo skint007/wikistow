@@ -29,9 +29,16 @@ import { i18n } from '../i18n';
 
 /** What the workshop says to the person, in the language shown. */
 const said = i18n.getFixedT(null, 'plugins', 'workshopModel');
+/**
+ * What it says where the assistant's tools may be the ones asking (reading,
+ * writing, building, previewing): English, whatever the person's language.
+ */
+const english = i18n.getFixedT('en', 'plugins', 'workshopModel');
 
 const {
   draftKey,
+  DRAFT_BINARY_KINDS,
+  DRAFT_FILE_KINDS,
   draftPathProblem,
   isBinaryDraftPath,
   MAX_DRAFT_BINARY_FILE_BYTES,
@@ -455,7 +462,7 @@ export class Workshop {
   }
 
   #open() {
-    if (this.#state.phase !== 'ready') throw new Error(said('notOpen'));
+    if (this.#state.phase !== 'ready') throw new Error(english('notOpen'));
   }
 
   // Errors thrown by the running version's code, which its files' address names.
@@ -502,7 +509,7 @@ export class Workshop {
   };
 
   /** Refuse a file of `size` bytes at `path` that the draft's limits don't leave room for. */
-  #room(path: string, size: number) {
+  #room(path: string, size: number, say = english) {
     const others = [
       ...[...this.#state.files].flatMap(([other, text]) =>
         other === path ? [] : [byteSize(text)],
@@ -510,10 +517,10 @@ export class Workshop {
       ...[...this.#state.binary].flatMap(([other, data]) => (other === path ? [] : [data.length])),
     ];
     if (others.length + 1 > MAX_DRAFT_FILES) {
-      throw new Error(said('tooManyFiles', { count: MAX_DRAFT_FILES }));
+      throw new Error(say('tooManyFiles', { count: MAX_DRAFT_FILES }));
     }
     if (others.reduce((total, other) => total + other, size) > MAX_DRAFT_BYTES) {
-      throw new Error(said('tooLarge'));
+      throw new Error(say('tooLarge'));
     }
   }
 
@@ -551,13 +558,20 @@ export class Workshop {
    */
   async addBinary(path: string, data: Uint8Array) {
     this.#open();
-    const problem = draftPathProblem(path);
-    if (problem) throw new Error(problem);
+    if (draftPathProblem(path))
+      throw new Error(
+        said('badPath', {
+          path,
+          kinds: DRAFT_FILE_KINDS.join(', '),
+          binary: DRAFT_BINARY_KINDS.join(', '),
+          folder: 'public/<name>',
+        }),
+      );
     if (!isBinaryDraftPath(path)) throw new Error(said('notBinary', { path }));
     if (data.length > MAX_DRAFT_BINARY_FILE_BYTES) {
       throw new Error(said('binaryTooLarge', { path }));
     }
-    this.#room(path, data.length);
+    this.#room(path, data.length, said);
     await this.#change(
       () =>
         this.oneLargeUpload(() =>
@@ -667,7 +681,7 @@ export class Workshop {
    */
   versionFiles(version: number): { files: PluginUploadFile[]; hash: string } {
     const built = this.#built.get(version);
-    if (!built) throw new Error(said('notBuilt', { version }));
+    if (!built) throw new Error(english('notBuilt', { version }));
     return {
       files: [...built.bytes].map(([path, data]) => ({ path, data })),
       hash: built.hash,
@@ -694,7 +708,7 @@ export class Workshop {
    */
   async #serve(version: number) {
     const { files, hash } = this.versionFiles(version);
-    const mismatch = () => new Error(said('mismatch'));
+    const mismatch = () => new Error(english('mismatch'));
     if (desktop) {
       if (this.#served.has(hash)) return;
       if ((await desktop.workshopPreview(files)) !== hash) throw mismatch();
@@ -736,9 +750,9 @@ export class Workshop {
   async load(version: number, signal?: AbortSignal) {
     const record = this.#state.versions.find((built) => built.version === version);
     if (record?.history) {
-      throw new Error(said('fromBefore', { version }));
+      throw new Error(english('fromBefore', { version }));
     }
-    if (!record?.plugin) throw new Error(said('notPreviewable', { version }));
+    if (!record?.plugin) throw new Error(english('notPreviewable', { version }));
     if (signal?.aborted || this.#state.phase !== 'ready') return;
     const generation = this.#generation;
     await this.#serve(version);

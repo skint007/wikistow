@@ -181,6 +181,8 @@ export function useNewDraft(): {
 }
 
 const {
+  DRAFT_BINARY_KINDS,
+  DRAFT_FILE_KINDS,
   draftPathProblem,
   isBinaryDraftPath,
   MAX_DRAFT_BINARY_FILE_BYTES,
@@ -194,8 +196,13 @@ const said = i18n.getFixedT(null, 'plugins', 'project');
 
 /** Why a draft can't take a chosen file of `size` bytes at `path`, or null when it can. */
 function draftFileProblem(path: string, size: number) {
-  const problem = draftPathProblem(path);
-  if (problem) return problem;
+  if (draftPathProblem(path))
+    return said('badPath', {
+      path,
+      kinds: DRAFT_FILE_KINDS.join(', '),
+      binary: DRAFT_BINARY_KINDS.join(', '),
+      folder: 'public/<name>',
+    });
   if (isBinaryDraftPath(path)) {
     return size > MAX_DRAFT_BINARY_FILE_BYTES ? said('binaryTooLarge', { path }) : null;
   }

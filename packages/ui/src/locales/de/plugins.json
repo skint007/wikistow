@@ -141,7 +141,7 @@
     "failed": "Etwas ist schiefgegangen.",
     "tooMany_one": "{{name}} hat bereits {{count}} Teil der App zurückgegeben.",
     "tooMany_other": "{{name}} hat bereits {{count}} Teile der App zurückgegeben.",
-    "partDrawn": "{{part}}: {{name}} zeichnet ihn.",
+    "partDrawn": "{{part}}: gezeichnet von {{name}}.",
     "partOwn": "{{part}}: der eigene der App.",
     "fenceDrawn": "<1/>-Blöcke: <2/> zeichnet sie.",
     "fenceCode": "<1/>-Blöcke: als Code angezeigt.",
@@ -151,8 +151,8 @@
     "use": "{{name}} verwenden"
   },
   "claims": {
-    "partTwo": "<3/> ersetzen beide {{part}}. <2/> zeichnet ihn.",
-    "partMany": "<3/> ersetzen alle {{part}}. <2/> zeichnet ihn.",
+    "partTwo": "<3/> ersetzen beide {{part}}. Gezeichnet wird von <2/>.",
+    "partMany": "<3/> ersetzen alle {{part}}. Gezeichnet wird von <2/>.",
     "fenceTwo": "<3/> zeichnen beide <1/>-Codeblöcke. <2/> zeichnet sie.",
     "fenceMany": "<3/> zeichnen alle <1/>-Codeblöcke. <2/> zeichnet sie."
   },
@@ -349,7 +349,9 @@
     "tooLarge": "Ein Plugin ist höchstens {{size}} groß.",
     "otherFiles": "Der Server hat mit anderen Dateien geantwortet, daher wurde das Plugin nicht installiert.",
     "locked": "Entsperre zuerst deinen Tresor.",
-    "gone": "Die installierte Version ist nicht mehr in der Bibliothek."
+    "gone": "Die installierte Version ist nicht mehr in der Bibliothek.",
+    "badPath": "{{name}} kann nicht hochgeladen werden: Datei- und Ordnernamen in einem Bibliotheks-Plugin enthalten nur Buchstaben, Ziffern, _, . und -.",
+    "noManifest": "Dieser Ordner hat keine lesbare {{manifest}}. Wähle den Ordner eines fertigen Plugins (seinen dist-Ordner)."
   },
   "trashNotice": {
     "later_one": "Eine Seite folgt, sobald du wieder online bist.",
@@ -733,7 +735,7 @@
   "shareDraft": {
     "oldServer": "Dein WikiStow-Server kann Plugin-Entwürfe noch nicht teilen.",
     "title": "„<1/>“ teilen",
-    "note": "Die Personen, mit denen du ihn teilst, sehen ihn in ihrer Werkstatt. Sie können seine Dateien lesen und ändern und ihn in der Vorschau ansehen, jede mit einem eigenen Gespräch, das verschwindet, wenn du sie entfernst. Nur du veröffentlichst oder löschst ihn. Ändern zwei Personen dieselbe Datei, gilt die letzte Änderung.",
+    "note": "Die Personen, mit denen du ihn teilst, sehen ihn in ihrer Werkstatt. Sie können seine Dateien lesen und ändern und ihn in der Vorschau ansehen, jede mit einem eigenen Gespräch; entfernst du eine Person, wird ihr Gespräch gelöscht. Nur du veröffentlichst oder löschst ihn. Ändern zwei Personen dieselbe Datei, gilt die letzte Änderung.",
     "share": "Teilen",
     "already": "Er ist schon mit dieser Person geteilt.",
     "with": "Geteilt mit",
@@ -799,7 +801,8 @@
     "mismatch": "Die Kopie der Vorschau passt nicht zur gebauten Version.",
     "fromBefore": "Version {{version}} ist von früher: Ihr Build wurde nicht gespeichert, daher kann sie nicht noch einmal angezeigt werden.",
     "notPreviewable": "Version {{version}} wurde nicht gebaut, daher gibt es keine Vorschau.",
-    "exportDesktop": "Der Export in einen Ordner geht in der Desktop-App."
+    "exportDesktop": "Der Export in einen Ordner geht in der Desktop-App.",
+    "badPath": "„{{path}}“ ist keine Entwurfsdatei. Nimm einen relativen Pfad wie src/ui.tsx, ohne „..“, mit der Endung {{kinds}}, oder für eine Schrift oder ein Bild {{folder}} mit der Endung {{binary}}."
   },
   "drafts": {
     "fullTitle": "Einen Entwurf löschen, um diesen zu beginnen?",
@@ -846,7 +849,8 @@
     "tooManyFiles_one": "Ein Entwurf enthält höchstens {{count}} Datei.",
     "tooManyFiles_other": "Ein Entwurf enthält höchstens {{count}} Dateien.",
     "tooLarge": "Ein Entwurf ist höchstens 4 MB groß.",
-    "notText": "{{path}} ist kein Text, daher kann ein Entwurf die Datei nicht aufnehmen."
+    "notText": "{{path}} ist kein Text, daher kann ein Entwurf die Datei nicht aufnehmen.",
+    "badPath": "„{{path}}“ ist keine Entwurfsdatei. Nimm einen relativen Pfad wie src/ui.tsx, ohne „..“, mit der Endung {{kinds}}, oder für eine Schrift oder ein Bild {{folder}} mit der Endung {{binary}}."
   },
   "preview": {
     "failed": "Etwas ist schiefgegangen.",

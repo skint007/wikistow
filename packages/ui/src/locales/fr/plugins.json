@@ -362,7 +362,9 @@
     "tooLarge": "Un plugin pèse au plus {{size}}.",
     "otherFiles": "Le serveur a répondu avec d’autres fichiers, donc le plugin n’a pas été installé.",
     "locked": "Déverrouillez d’abord votre coffre.",
-    "gone": "La version installée n’est plus dans la bibliothèque."
+    "gone": "La version installée n’est plus dans la bibliothèque.",
+    "badPath": "{{name}} ne peut pas être envoyé : les noms de fichiers et de dossiers d’un plugin de bibliothèque n’utilisent que des lettres, des chiffres, _, . et -.",
+    "noManifest": "Ce dossier n’a pas de {{manifest}} lisible. Choisissez le dossier d’un plugin compilé (son dist)."
   },
   "trashNotice": {
     "later_one": "Une page suivra dès que vous serez de nouveau en ligne.",
@@ -592,7 +594,7 @@
       "browser": "Fonctionne dans ce navigateur",
       "phone": "Fonctionne sur ce téléphone"
     },
-    "showing_one": "1 plugin affiché",
+    "showing_one": "{{count}} plugin affiché",
     "showing_other": "{{count}} plugins affichés",
     "showing_many": "{{count}} plugins affichés",
     "noneHere": {
@@ -751,7 +753,7 @@
   "shareDraft": {
     "oldServer": "Votre serveur WikiStow ne partage pas encore les brouillons de plugins.",
     "title": "Partager « <1/> »",
-    "note": "Les personnes avec qui vous le partagez le voient dans leur atelier. Elles peuvent lire et modifier ses fichiers et le prévisualiser, chacune avec sa propre conversation, qui disparaît si vous la retirez. Vous seul le publiez ou le supprimez. Quand deux personnes modifient un même fichier, la dernière modification l’emporte.",
+    "note": "Les personnes avec qui vous le partagez le voient dans leur atelier. Elles peuvent lire et modifier ses fichiers et le prévisualiser, chacune avec sa propre conversation ; si vous retirez une personne, sa conversation est supprimée. Vous seul le publiez ou le supprimez. Quand deux personnes modifient un même fichier, la dernière modification l’emporte.",
     "share": "Partager",
     "already": "Il est déjà partagé avec cette personne.",
     "with": "Partagé avec",
@@ -821,7 +823,8 @@
     "mismatch": "La copie de l’aperçu ne correspond pas à la version compilée.",
     "fromBefore": "La version {{version}} est ancienne : sa compilation n’est pas conservée, donc elle ne peut plus être prévisualisée.",
     "notPreviewable": "La version {{version}} n’a pas été compilée, donc elle ne peut pas être prévisualisée.",
-    "exportDesktop": "L’export vers un dossier se fait dans l’app de bureau."
+    "exportDesktop": "L’export vers un dossier se fait dans l’app de bureau.",
+    "badPath": "« {{path}} » n’est pas un fichier de brouillon. Utilisez un chemin relatif comme src/ui.tsx, sans « .. », se terminant par {{kinds}}, ou pour une police ou une image {{folder}} se terminant par {{binary}}."
   },
   "drafts": {
     "fullTitle": "Supprimer un brouillon pour commencer celui-ci ?",
@@ -873,7 +876,8 @@
     "tooManyFiles_other": "Un brouillon contient au plus {{count}} fichiers.",
     "tooManyFiles_many": "Un brouillon contient au plus {{count}} fichiers.",
     "tooLarge": "Un brouillon pèse au plus 4 Mo.",
-    "notText": "{{path}} n’est pas du texte, donc un brouillon ne peut pas le contenir."
+    "notText": "{{path}} n’est pas du texte, donc un brouillon ne peut pas le contenir.",
+    "badPath": "« {{path}} » n’est pas un fichier de brouillon. Utilisez un chemin relatif comme src/ui.tsx, sans « .. », se terminant par {{kinds}}, ou pour une police ou une image {{folder}} se terminant par {{binary}}."
   },
   "preview": {
     "failed": "Un problème est survenu.",

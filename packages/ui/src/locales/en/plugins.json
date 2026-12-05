@@ -349,7 +349,9 @@
     "tooLarge": "A plugin holds at most {{size}}.",
     "otherFiles": "The server answered with different files, so the plugin wasn’t installed.",
     "locked": "Unlock your vault first.",
-    "gone": "The version you installed is no longer in the library."
+    "gone": "The version you installed is no longer in the library.",
+    "badPath": "{{name}} can’t be uploaded: file and folder names in a library plugin use only letters, digits, _, . and -.",
+    "noManifest": "This folder has no readable {{manifest}}. Choose a built plugin’s folder (its dist)."
   },
   "trashNotice": {
     "later_one": "A page goes once you’re back online.",
@@ -799,7 +801,8 @@
     "mismatch": "The preview’s copy doesn’t match the version built.",
     "fromBefore": "Version {{version}} is from before: its build isn’t kept, so it can’t be previewed again.",
     "notPreviewable": "Version {{version}} didn’t build, so it can’t be previewed.",
-    "exportDesktop": "Exporting to a folder is in the desktop app."
+    "exportDesktop": "Exporting to a folder is in the desktop app.",
+    "badPath": "“{{path}}” isn’t a draft file. Use a relative path such as src/ui.tsx, with no “..”, ending in {{kinds}}, or for a font or image {{folder}} ending in {{binary}}."
   },
   "drafts": {
     "fullTitle": "Delete a draft to start this one?",
@@ -846,7 +849,8 @@
     "tooManyFiles_one": "A draft holds {{count}} file at most.",
     "tooManyFiles_other": "A draft holds {{count}} files at most.",
     "tooLarge": "A draft holds 4 MB at most.",
-    "notText": "{{path}} isn’t text, so a draft can’t hold it."
+    "notText": "{{path}} isn’t text, so a draft can’t hold it.",
+    "badPath": "“{{path}}” isn’t a draft file. Use a relative path such as src/ui.tsx, with no “..”, ending in {{kinds}}, or for a font or image {{folder}} ending in {{binary}}."
   },
   "preview": {
     "failed": "Something went wrong.",

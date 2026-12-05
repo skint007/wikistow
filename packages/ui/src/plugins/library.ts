@@ -10,8 +10,8 @@ import {
   type InstalledPlugin,
   type PluginUploadFile,
 } from '@wikistow/contracts';
-import { checkPlugin } from '@wikistow/plugin-sdk/files';
-import { trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
+import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
+import { MANIFEST_FILE, trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -149,8 +149,8 @@ export async function readFolder(chosen: readonly FolderFile[]): Promise<PluginU
   if (bytes > pluginRoutes.MAX_VERSION_BYTES)
     throw new Error(said('tooLarge', { size: formatBytes(pluginRoutes.MAX_VERSION_BYTES) }));
   for (const { path, shown } of chosen) {
-    const problem = pluginRoutes.uploadPathProblem(path, shown);
-    if (problem) throw new Error(problem);
+    if (pluginRoutes.uploadPathProblem(path, shown))
+      throw new Error(said('badPath', { name: shown }));
   }
   return Promise.all(
     chosen.map(async ({ file, path }) => ({
@@ -164,7 +164,12 @@ export async function readFolder(chosen: readonly FolderFile[]): Promise<PluginU
 export async function readUpload(files: readonly PluginUploadFile[]): Promise<PluginUpload> {
   const { manifest, hash } = await checkPlugin(
     new Map(files.map(({ path, data }) => [path, data])),
-  );
+  ).catch((error: unknown) => {
+    // The SDK's words for a folder with no manifest, said in the language shown.
+    throw error instanceof Error && error.message === noManifest().message
+      ? new Error(said('noManifest', { manifest: MANIFEST_FILE }))
+      : error;
+  });
   return { files, manifest, hash };
 }
 

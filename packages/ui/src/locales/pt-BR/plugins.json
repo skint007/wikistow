@@ -362,7 +362,9 @@
     "tooLarge": "Um plugin tem no máximo {{size}}.",
     "otherFiles": "O servidor respondeu com outros arquivos, então o plugin não foi instalado.",
     "locked": "Desbloqueie seu cofre primeiro.",
-    "gone": "A versão que você instalou não está mais na biblioteca."
+    "gone": "A versão que você instalou não está mais na biblioteca.",
+    "badPath": "{{name}} não pode ser enviado: nomes de arquivos e pastas em um plugin da biblioteca usam só letras, dígitos, _, . e -.",
+    "noManifest": "Esta pasta não tem um {{manifest}} legível. Escolha a pasta de um plugin compilado (a dist dele)."
   },
   "trashNotice": {
     "later_one": "Uma página vai quando você voltar a ficar online.",
@@ -592,9 +594,9 @@
       "browser": "Funciona neste navegador",
       "phone": "Funciona neste celular"
     },
-    "showing_one": "Mostrando 1 plugin",
-    "showing_other": "Mostrando {{count}} plugins",
-    "showing_many": "Mostrando {{count}} plugins",
+    "showing_one": "Plugins mostrados: {{count}}",
+    "showing_other": "Plugins mostrados: {{count}}",
+    "showing_many": "Plugins mostrados: {{count}}",
     "noneHere": {
       "desktop": "Nenhum plugin do catálogo que corresponda diz funcionar neste app para desktop.",
       "browser": "Nenhum plugin do catálogo que corresponda diz funcionar neste navegador.",
@@ -751,7 +753,7 @@
   "shareDraft": {
     "oldServer": "Seu servidor WikiStow ainda não compartilha rascunhos de plugins.",
     "title": "Compartilhar “<1/>”",
-    "note": "As pessoas com quem você o compartilha o veem na oficina delas. Elas podem ler e mudar os arquivos e pré-visualizá-lo, cada uma com sua própria conversa, que some se você removê-la. Só você o publica ou apaga. Quando duas pessoas mudam o mesmo arquivo, vale a última mudança.",
+    "note": "As pessoas com quem você o compartilha o veem na oficina delas. Elas podem ler e mudar os arquivos e pré-visualizá-lo, cada uma com sua própria conversa; se você remover uma pessoa, a conversa dela é apagada. Só você o publica ou apaga. Quando duas pessoas mudam o mesmo arquivo, vale a última mudança.",
     "share": "Compartilhar",
     "already": "Ele já está compartilhado com essa pessoa.",
     "with": "Compartilhado com",
@@ -821,7 +823,8 @@
     "mismatch": "A cópia da pré-visualização não corresponde à versão compilada.",
     "fromBefore": "A versão {{version}} é de antes: a compilação dela não foi guardada, então não dá para pré-visualizá-la de novo.",
     "notPreviewable": "A versão {{version}} não foi compilada, então não dá para pré-visualizá-la.",
-    "exportDesktop": "Exportar para uma pasta é no app para desktop."
+    "exportDesktop": "Exportar para uma pasta é no app para desktop.",
+    "badPath": "“{{path}}” não é um arquivo de rascunho. Use um caminho relativo como src/ui.tsx, sem “..”, terminando em {{kinds}}, ou para uma fonte ou imagem {{folder}} terminando em {{binary}}."
   },
   "drafts": {
     "fullTitle": "Apagar um rascunho para começar este?",
@@ -873,7 +876,8 @@
     "tooManyFiles_other": "Um rascunho tem no máximo {{count}} arquivos.",
     "tooManyFiles_many": "Um rascunho tem no máximo {{count}} arquivos.",
     "tooLarge": "Um rascunho tem no máximo 4 MB.",
-    "notText": "{{path}} não é texto, então um rascunho não pode guardá-lo."
+    "notText": "{{path}} não é texto, então um rascunho não pode guardá-lo.",
+    "badPath": "“{{path}}” não é um arquivo de rascunho. Use um caminho relativo como src/ui.tsx, sem “..”, terminando em {{kinds}}, ou para uma fonte ou imagem {{folder}} terminando em {{binary}}."
   },
   "preview": {
     "failed": "Algo deu errado.",

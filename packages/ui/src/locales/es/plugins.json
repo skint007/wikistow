@@ -362,7 +362,9 @@
     "tooLarge": "Un plugin ocupa como máximo {{size}}.",
     "otherFiles": "El servidor respondió con otros archivos, así que el plugin no se instaló.",
     "locked": "Primero desbloquea tu bóveda.",
-    "gone": "La versión que instalaste ya no está en la biblioteca."
+    "gone": "La versión que instalaste ya no está en la biblioteca.",
+    "badPath": "No se puede subir {{name}}: los nombres de archivos y carpetas de un plugin de biblioteca usan solo letras, dígitos, _, . y -.",
+    "noManifest": "Esta carpeta no tiene un {{manifest}} legible. Elige la carpeta de un plugin compilado (su dist)."
   },
   "trashNotice": {
     "later_one": "Una página irá cuando vuelvas a estar en línea.",
@@ -751,7 +753,7 @@
   "shareDraft": {
     "oldServer": "Tu servidor WikiStow todavía no comparte borradores de plugins.",
     "title": "Compartir «<1/>»",
-    "note": "Las personas con quienes lo compartes lo ven en su taller. Pueden leer y cambiar sus archivos y verlo en vista previa, cada una con su propia conversación, que desaparece si las quitas. Solo tú lo publicas o lo eliminas. Cuando dos personas cambian un mismo archivo, gana el último cambio.",
+    "note": "Las personas con quienes lo compartes lo ven en su taller. Pueden leer y cambiar sus archivos y verlo en vista previa, cada una con su propia conversación; si quitas a una persona, su conversación se elimina. Solo tú lo publicas o lo eliminas. Cuando dos personas cambian un mismo archivo, gana el último cambio.",
     "share": "Compartir",
     "already": "Ya está compartido con esa persona.",
     "with": "Compartido con",
@@ -821,7 +823,8 @@
     "mismatch": "La copia de la vista previa no coincide con la versión compilada.",
     "fromBefore": "La versión {{version}} es de antes: su compilación no se guarda, así que no se puede volver a previsualizar.",
     "notPreviewable": "La versión {{version}} no se compiló, así que no se puede previsualizar.",
-    "exportDesktop": "Exportar a una carpeta se hace en la app de escritorio."
+    "exportDesktop": "Exportar a una carpeta se hace en la app de escritorio.",
+    "badPath": "«{{path}}» no es un archivo de borrador. Usa una ruta relativa como src/ui.tsx, sin «..», que termine en {{kinds}}, o para una fuente o imagen {{folder}} que termine en {{binary}}."
   },
   "drafts": {
     "fullTitle": "¿Eliminar un borrador para empezar este?",
@@ -873,7 +876,8 @@
     "tooManyFiles_other": "Un borrador tiene como máximo {{count}} archivos.",
     "tooManyFiles_many": "Un borrador tiene como máximo {{count}} archivos.",
     "tooLarge": "Un borrador ocupa como máximo 4 MB.",
-    "notText": "{{path}} no es texto, así que un borrador no puede contenerlo."
+    "notText": "{{path}} no es texto, así que un borrador no puede contenerlo.",
+    "badPath": "«{{path}}» no es un archivo de borrador. Usa una ruta relativa como src/ui.tsx, sin «..», que termine en {{kinds}}, o para una fuente o imagen {{folder}} que termine en {{binary}}."
   },
   "preview": {
     "failed": "Algo salió mal.",

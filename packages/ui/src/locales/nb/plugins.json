@@ -349,7 +349,9 @@
     "tooLarge": "Et programtillegg er høyst {{size}}.",
     "otherFiles": "Serveren svarte med andre filer, så programtillegget ble ikke installert.",
     "locked": "Lås opp hvelvet først.",
-    "gone": "Versjonen du installerte, er ikke lenger i biblioteket."
+    "gone": "Versjonen du installerte, er ikke lenger i biblioteket.",
+    "badPath": "{{name}} kan ikke lastes opp: fil- og mappenavn i et programtillegg i biblioteket bruker bare bokstaver, sifre, _, . og -.",
+    "noManifest": "Denne mappen har ingen lesbar {{manifest}}. Velg mappen til et ferdig bygget programtillegg (dist-mappen)."
   },
   "trashNotice": {
     "later_one": "En side flyttes når du er på nett igjen.",
@@ -733,7 +735,7 @@
   "shareDraft": {
     "oldServer": "WikiStow-serveren din deler ikke utkast til programtillegg ennå.",
     "title": "Del «<1/>»",
-    "note": "De du deler det med, ser det i verkstedet sitt. De kan lese og endre filene og forhåndsvise det, hver med sin egen samtale, som forsvinner hvis du fjerner dem. Bare du publiserer eller sletter det. Når to endrer samme fil, gjelder den siste endringen.",
+    "note": "De du deler det med, ser det i verkstedet sitt. De kan lese og endre filene og forhåndsvise det, hver med sin egen samtale; fjerner du en person, slettes samtalen til den personen. Bare du publiserer eller sletter det. Når to endrer samme fil, gjelder den siste endringen.",
     "share": "Del",
     "already": "Det er allerede delt med denne personen.",
     "with": "Delt med",
@@ -799,7 +801,8 @@
     "mismatch": "Forhåndsvisningens kopi passer ikke med den bygde versjonen.",
     "fromBefore": "Versjon {{version}} er fra før: byggingen er ikke lagret, så den kan ikke forhåndsvises igjen.",
     "notPreviewable": "Versjon {{version}} ble ikke bygget, så den kan ikke forhåndsvises.",
-    "exportDesktop": "Eksport til en mappe gjøres i skrivebordsappen."
+    "exportDesktop": "Eksport til en mappe gjøres i skrivebordsappen.",
+    "badPath": "«{{path}}» er ikke en utkastfil. Bruk en relativ sti som src/ui.tsx, uten «..», som slutter på {{kinds}}, eller for en skrift eller et bilde {{folder}} som slutter på {{binary}}."
   },
   "drafts": {
     "fullTitle": "Slette et utkast for å starte dette?",
@@ -846,7 +849,8 @@
     "tooManyFiles_one": "Et utkast har høyst {{count}} fil.",
     "tooManyFiles_other": "Et utkast har høyst {{count}} filer.",
     "tooLarge": "Et utkast er høyst 4 MB.",
-    "notText": "{{path}} er ikke tekst, så et utkast kan ikke inneholde den."
+    "notText": "{{path}} er ikke tekst, så et utkast kan ikke inneholde den.",
+    "badPath": "«{{path}}» er ikke en utkastfil. Bruk en relativ sti som src/ui.tsx, uten «..», som slutter på {{kinds}}, eller for en skrift eller et bilde {{folder}} som slutter på {{binary}}."
   },
   "preview": {
     "failed": "Noe gikk galt.",
