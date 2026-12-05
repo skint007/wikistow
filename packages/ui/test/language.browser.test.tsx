@@ -82,6 +82,7 @@ const accountLanguage = (client: QueryClient) =>
  */
 function server(hold: (language: string) => Promise<'ok' | 'fail' | 'lost'> = async () => 'ok') {
   const arrived: string[] = [];
+  sentFor.length = 0;
   let saved = { language: 'system', chosenAt: null as string | null };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString(), location.href);
@@ -99,6 +100,7 @@ function server(hold: (language: string) => Promise<'ok' | 'fail' | 'lost'> = as
       accountId: string;
     };
     arrived.push(body.language);
+    sentFor.push(body.accountId);
     const held = await hold(body.language);
     if (body.accountId !== IDS.ada)
       return Response.json({ error: 'binding-mismatch' }, { status: 400 });
@@ -114,6 +116,9 @@ function server(hold: (language: string) => Promise<'ok' | 'fail' | 'lost'> = as
   });
   return arrived;
 }
+
+/** The account each save named, in order. */
+const sentFor: string[] = [];
 
 /** A promise and what settles it. */
 function gate() {
@@ -213,6 +218,55 @@ it('shows the account that signs in its own choice, not the last account’s', a
   // A choice Bea makes is sent for Bea.
   await pick('it');
   await expect.poll(() => arrived).toEqual(['fr', 'it']);
+  expect(sentFor).toEqual([IDS.ada, IDS.bea]);
+});
+
+it('shows an account that never chose a language System, not the last account’s choice', async () => {
+  server();
+  const client = await draw();
+  await pick('fr');
+  await act(async () => {
+    client.setQueryData(meQuery.queryKey, account('bea', 'system'));
+  });
+  expect(held.choice).toBe('system');
+});
+
+it('sends this device’s choice again when the account signs back in without it', async () => {
+  let fail = true;
+  const arrived = server(async () => (fail ? 'fail' : 'ok'));
+  const client = await draw();
+  await pick('fr');
+  await expect.poll(() => held.unsaved).toBe('fr');
+  // Signed out, then back in as Ada, whose account still says System.
+  await act(async () => {
+    client.setQueryData(meQuery.queryKey, null as never);
+  });
+  fail = false;
+  await act(async () => {
+    client.setQueryData(meQuery.queryKey, account('ada', 'system'));
+  });
+  await expect.poll(() => accountLanguage(client)).toBe('fr');
+  expect(arrived).toEqual(['fr', 'fr']);
+  expect(held.choice).toBe('fr');
+  await expect.poll(() => held.unsaved).toBeNull();
+});
+
+it('shows no notice for a save the account took before its answer failed', async () => {
+  const answer = gate();
+  server(async () => {
+    await answer.opened;
+    return 'lost';
+  });
+  const client = await draw();
+  await pick('nb');
+  // A read while the answer is on its way finds the account holds it.
+  const at = window.localStorage.getItem('wikistow.languageChosenAt');
+  await act(async () => {
+    client.setQueryData(meQuery.queryKey, account('ada', 'nb', at));
+  });
+  answer.open();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(held.unsaved).toBeNull();
 });
 
 it('shows the latest choice when it changes back while another language loads', async () => {

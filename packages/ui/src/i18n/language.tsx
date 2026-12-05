@@ -167,37 +167,87 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     });
   }, [local, choice, deviceChanges]);
 
-  // The account's choice, when it was made after this device's for it.
   const account = me?.account;
   const accountId = account?.id ?? null;
   const accountLanguage = account?.language;
   const accountChosenAt = account?.languageChosenAt ?? null;
+  signedInAs.current = accountId;
+
+  // Send a choice made at `at` for account `by`. On failure, the notice
+  // shows, unless a later choice was made, another account signed in, or
+  // the account turned out to hold it already.
+  const sending = useRef<string | null>(null);
+  const send = useCallback(
+    (language: LanguageChoice, at: string, by: string) => {
+      if (sending.current === at) return;
+      sending.current = at;
+      const body = { language, chosenAt: at, accountId: by };
+      void api
+        .call(accountRoutes.setLanguage, { body })
+        .then(
+          (kept) => {
+            // What the account holds now, for this session: the next read
+            // of the account brings the same, and keeps it for offline.
+            queryClient.setQueryData(meQuery.queryKey, (old) =>
+              old &&
+              old.account.id === by &&
+              (old.account.languageChosenAt ?? '') <= (kept.chosenAt ?? '')
+                ? {
+                    ...old,
+                    account: {
+                      ...old.account,
+                      language: kept.language,
+                      languageChosenAt: kept.chosenAt,
+                    },
+                  }
+                : old,
+            );
+          },
+          () => {
+            const held = queryClient.getQueryData(meQuery.queryKey)?.account;
+            const took = held?.id === by && held.languageChosenAt === at;
+            if (latest.current === at && signedInAs.current === by && !took) setUnsaved(language);
+          },
+        )
+        .finally(() => {
+          if (sending.current === at) sending.current = null;
+        });
+    },
+    [queryClient],
+  );
+
+  // The account's choice shows when it was made after this device's for
+  // it; this device's, when made after the account's, is sent again, as
+  // after a save that failed or never left.
   const mine = useRef(local);
   mine.current = local;
   useEffect(() => {
     if (!accountLanguage || accountId === null) return;
     const here = mine.current;
     if (here.accountId !== accountId) {
-      // Another account's choice, or none's: this account's own shows,
-      // and this device's choice stays as it is until it makes one.
+      // Made for another account, or before any signed in: this account's
+      // own choice shows, System for one that never made any.
       setLocal(
         accountChosenAt === null
-          ? unclaimed(here.choice === PSEUDO ? 'system' : here.choice)
+          ? unclaimed(accountLanguage)
           : { choice: accountLanguage, chosenAt: accountChosenAt, accountId },
       );
       setUnsaved(null);
       return;
     }
-    if (accountChosenAt === null || here.chosenAt === null) return;
+    if (here.chosenAt === null || here.choice === PSEUDO) return;
     if (here.chosenAt === accountChosenAt && here.choice === accountLanguage) {
       // The account took this device's choice, though its answer never came.
       setUnsaved(null);
       return;
     }
-    if (here.chosenAt > accountChosenAt || here.choice === PSEUDO) return;
+    if (accountChosenAt === null || here.chosenAt > accountChosenAt) {
+      send(here.choice, here.chosenAt, accountId);
+      return;
+    }
     setLocal({ choice: accountLanguage, chosenAt: accountChosenAt, accountId });
     setUnsaved(null);
-  }, [accountId, accountLanguage, accountChosenAt]);
+  }, [accountId, accountLanguage, accountChosenAt, send]);
 
   // `System` follows the device as its languages change.
   useEffect(() => {
@@ -207,7 +257,6 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('languagechange', changed);
   }, [choice]);
 
-  signedInAs.current = accountId;
   const setLanguage = useCallback(
     (next: Choice) => {
       // Later than this device's last choice, even within one millisecond.
@@ -217,33 +266,9 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       const by = signedInAs.current;
       setLocal(by === null ? unclaimed(next) : { choice: next, chosenAt: at, accountId: by });
       setUnsaved(null);
-      if (by === null || next === PSEUDO) return;
-      const body = { language: next, chosenAt: at, accountId: by };
-      void api.call(accountRoutes.setLanguage, { body }).then(
-        (kept) => {
-          // What the account holds now, for this session: the next read
-          // of the account brings the same, and keeps it for offline.
-          queryClient.setQueryData(meQuery.queryKey, (old) =>
-            old &&
-            old.account.id === by &&
-            (old.account.languageChosenAt ?? '') <= (kept.chosenAt ?? '')
-              ? {
-                  ...old,
-                  account: {
-                    ...old.account,
-                    language: kept.language,
-                    languageChosenAt: kept.chosenAt,
-                  },
-                }
-              : old,
-          );
-        },
-        () => {
-          if (latest.current === at && signedInAs.current === by) setUnsaved(next);
-        },
-      );
+      if (by !== null && next !== PSEUDO) send(next, at, by);
     },
-    [queryClient],
+    [send],
   );
 
   return (
