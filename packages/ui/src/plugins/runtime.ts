@@ -807,7 +807,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
             return registry.addBlock({
               type: spec.type,
               part: 'script',
-              view: formView(spec, calculate),
+              view: formView(spec, calculate, fieldText),
               async results(page, source, properties) {
                 const fields = readFields(spec, source, properties, fieldText);
                 const values = Object.fromEntries(
