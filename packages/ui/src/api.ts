@@ -188,8 +188,8 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
 export const meQuery = queryOptions({
   queryKey: ['me'],
   queryFn: async () => {
-    // Before the read, so signing out while it's under way refuses its answer (#929).
-    const keep = meKeeper();
+    // Before the read, so a sign-out while it's under way refuses its answer (#929, #951).
+    const keep = await meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
       await keep(me);

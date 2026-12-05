@@ -3,7 +3,14 @@ import type { MeAnswer } from '@wikistow/client';
 import { accountRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { meQuery } from '../src/api.ts';
-import { forgetKept, keptFor, keptMe, meKeeper } from '../src/data/kept-store.ts';
+import {
+  forgetKept,
+  keptFor,
+  keptMe,
+  keptStore,
+  meKeeper,
+  onSignedOutElsewhere,
+} from '../src/data/kept-store.ts';
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -25,7 +32,10 @@ const ME = {
   identity: null,
 };
 
-/** `fetch` whose `/api/me` answers `ME` once `release` is called, and not before. */
+/**
+ * `fetch` whose `/api/me` answers once `release` is called, and not before,
+ * for a session other than the one `signedIn` read, as another tab's is.
+ */
 function heldMe() {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -35,20 +45,58 @@ function heldMe() {
     expect(input).toContain(accountRoutes.me.path);
     asked();
     await held;
-    return Response.json(ME);
+    return Response.json({ ...ME, session: { createdAt: '2026-12-05T01:00:00.000Z' } });
   });
   return { sent, release };
 }
 
+/** Another account, signed in on the same device. */
+const OTHER = {
+  ...ME,
+  account: { ...ME.account, id: '00000000-0000-4000-8000-00000000095b', name: 'other' },
+};
+
+/** Signed in as `me`: the account read and kept, as at sign-in. */
+async function signedIn(me: object = ME) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(me));
+  return new QueryClient().fetchQuery(meQuery);
+}
+
+const keptHere = async () =>
+  (await indexedDB.databases()).some((db) => db.name === 'wikistow-kept');
+
+/**
+ * Another tab signing out, as this one sees it: the database is deleted,
+ * in turn (this tab closes its connection when asked), and `signed-out` is
+ * posted, which this tab hears before this resolves.
+ */
+async function signedOutInAnotherTab(): Promise<void> {
+  const listening = new BroadcastChannel('wikistow-kept');
+  const heard = new Promise<void>((resolve) => (listening.onmessage = () => resolve()));
+  const posting = new BroadcastChannel('wikistow-kept');
+  posting.postMessage('signed-out');
+  posting.close();
+  // In the turn every tab's keeps and deletes take.
+  await navigator.locks.request(
+    'wikistow-kept-account',
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('wikistow-kept');
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      }),
+  );
+  await heard;
+  listening.close();
+}
+
 it('keeps the account for offline after reading it', async () => {
-  await keptFor(ME.account);
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ME));
-  await new QueryClient().fetchQuery(meQuery);
+  await signedIn();
   expect(await keptMe()).toMatchObject({ account: { id: ME.account.id } });
 });
 
 it('doesn’t keep the account again when a read of it finishes after signing out (#929)', async () => {
-  await keptFor(ME.account);
+  await signedIn();
   const { sent, release } = heldMe();
   const read = new QueryClient().fetchQuery(meQuery);
   await sent;
@@ -62,14 +110,125 @@ it('doesn’t keep the account again when a read of it finishes after signing ou
   expect(databases.map((db) => db.name)).not.toContain('wikistow-kept');
 });
 
+it('doesn’t keep the first answer read in a tab when it finishes after signing out (#929)', async () => {
+  // Nothing is kept yet, so only this tab's sign-out says the answer is stale.
+  const { sent, release } = heldMe();
+  const read = new QueryClient().fetchQuery(meQuery);
+  await sent;
+  await forgetKept();
+  release();
+  await read;
+  expect(await keptHere()).toBe(false);
+});
+
 it('deletes an answer that was being kept when signing out started (#929)', async () => {
-  // Nothing is kept yet, so keeping the answer notes whose it is first. It
-  // is being written as signing out starts: the sign-out waits for it, then
-  // deletes it with the rest.
-  const keeping = meKeeper()(ME as MeAnswer);
-  const signingOut = forgetKept();
-  await Promise.all([keeping, signingOut]);
-  expect(await keptMe()).toBeNull();
-  const databases = await indexedDB.databases();
-  expect(databases.map((db) => db.name)).not.toContain('wikistow-kept');
+  // Signing out starts as the keep writes whose what's kept is, and the
+  // answer is still to come: the sign-out waits for it, then deletes both.
+  // Called with the store as `this`, below.
+  // eslint-disable-next-line typescript/unbound-method
+  const put = IDBObjectStore.prototype.put;
+  let signingOut: Promise<void> | undefined;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value,
+    key,
+  ) {
+    if (key === 'account') signingOut ??= forgetKept();
+    return put.call(this, value, key);
+  });
+  await (
+    await meKeeper()
+  )(ME as MeAnswer);
+  await signingOut;
+  expect(signingOut).toBeDefined();
+  expect(await keptHere()).toBe(false);
+});
+
+it('keeps the account again at the next sign-in after signing out', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ME));
+  await new QueryClient().fetchQuery(meQuery);
+  await forgetKept();
+  await new QueryClient().fetchQuery(meQuery);
+  expect(await keptMe()).toMatchObject({ account: { id: ME.account.id } });
+});
+
+it('doesn’t keep the account when a read of it finishes after another tab signed out (#951)', async () => {
+  await signedIn();
+  const { sent, release } = heldMe();
+  const read = new QueryClient().fetchQuery(meQuery);
+  await sent;
+  // This tab isn’t listening for sign-outs yet, as while it is still loading.
+  await signedOutInAnotherTab();
+  release();
+  await read;
+  expect(await keptHere()).toBe(false);
+});
+
+it('doesn’t note whose what’s kept is from an answer read before another tab signed out (#951)', async () => {
+  const stop = onSignedOutElsewhere(() => {});
+  try {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ME));
+    const client = new QueryClient();
+    const me = await client.fetchQuery(meQuery);
+    await signedOutInAnotherTab();
+    // Opening another page behind sign-in, before the next session check.
+    await keptFor(me!.account);
+    expect(await keptHere()).toBe(false);
+  } finally {
+    stop();
+  }
+});
+
+it('doesn’t note whose what’s kept is from a copy of the account made after another tab signed out (#951)', async () => {
+  const stop = onSignedOutElsewhere(() => {});
+  try {
+    const me = await signedIn();
+    // Saving the language replaces the cached answer with a copy.
+    const copy = { ...me!.account, language: 'de' as const };
+    await signedOutInAnotherTab();
+    await keptFor(copy);
+    expect(await keptHere()).toBe(false);
+  } finally {
+    stop();
+  }
+});
+
+it('deletes what another account kept, where the browser can’t list its databases', async () => {
+  await signedIn(OTHER);
+  const { store } = await keptStore();
+  await store.items.write('page', new Uint8Array([1]));
+  // As Firefox before 126: `indexedDB.databases` is missing.
+  Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true });
+  try {
+    await signedIn();
+  } finally {
+    delete (indexedDB as { databases?: unknown }).databases;
+  }
+  expect(await keptMe()).toMatchObject({ account: { id: ME.account.id } });
+  expect(await store.items.read('page')).toBeNull();
+});
+
+it('notes whose what’s kept is between keeps, not while another account’s replaces it (#951)', async () => {
+  await signedIn();
+  // Another account signs in: what's kept is deleted, then noted as its own.
+  // Just after the delete, a tab starts reading the account.
+  // eslint-disable-next-line typescript/unbound-method
+  const deleteDatabase = IDBFactory.prototype.deleteDatabase;
+  let keeper: ReturnType<typeof meKeeper> | undefined;
+  const spy = vi.spyOn(IDBFactory.prototype, 'deleteDatabase').mockImplementation(function (
+    this: IDBFactory,
+    name,
+  ) {
+    const request = deleteDatabase.call(this, name);
+    request.addEventListener('success', () => (keeper ??= meKeeper()));
+    return request;
+  });
+  await signedIn(OTHER);
+  spy.mockRestore();
+  expect(keeper).toBeDefined();
+  // The other account signs out in another tab before that read's answer.
+  await signedOutInAnotherTab();
+  const keep = await keeper!;
+  await keep({ ...OTHER, session: { createdAt: '2026-12-05T01:00:00.000Z' } } as MeAnswer);
+  expect(await keptHere()).toBe(false);
 });

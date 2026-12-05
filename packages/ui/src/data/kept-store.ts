@@ -296,19 +296,73 @@ export function keptStore(): Promise<{ store: KeptStore; onDisk: boolean }> {
 
 let checked: string | null = null;
 
-// Signing out, here or in another tab, counts up. A keep that would write
-// for a read sent before then is refused (#929): its answer is the account
-// signed out of. A keep already writing when signing out starts finishes
-// first, so the sign-out deletes what it wrote.
-let signOuts = 0;
-const keeping = new Set<Promise<void>>();
+// Keeping whose the account is, and deleting what's kept at sign-out, take
+// turns across the browser's tabs (#929, #951): a keep checks whose what's
+// kept is and writes in one turn, and a sign-out deletes in one. Its own
+// lock, as keeping pages holds the store's lock for long.
+const accountTurnHere = inTurn();
+function accountTurn<T>(work: () => Promise<T>): Promise<T> {
+  return hasLocks() ? navigator.locks.request(`${DATABASE}-account`, work) : accountTurnHere(work);
+}
 
-/** Run `work`, which writes what's kept, unless signing out started since `since`. */
-function keepSince(since: number, work: () => Promise<void>): Promise<void> {
-  if (since !== signOuts) return Promise.resolve();
-  const done: Promise<void> = work().finally(() => keeping.delete(done));
-  keeping.add(done);
-  return done;
+// How many sign-outs this tab has started or heard of.
+let signOuts = 0;
+
+/**
+ * For each account answer, whose what's kept was before it was read (an
+ * account ID, or null for nothing kept) and how many sign-outs this tab
+ * knew of. A sign-out in this tab counts up, and one in another tab
+ * deletes what's kept, which this tab may not hear of in time; either way
+ * an answer read before then keeps nothing (#929, #951): it is the account
+ * signed out of.
+ */
+type Seen = { id: string | null; signOuts: number };
+const seenWith = new WeakMap<KeptAccount, Seen>();
+
+/**
+ * Whose what's kept is, without making the browser's database to ask where
+ * the browser can list its databases. One that can't is asked by opening it.
+ */
+async function keptAccount(store: KeptStore): Promise<KeptAccount | null> {
+  if (!desktop && typeof indexedDB.databases === 'function' && !(await keptHere())) return null;
+  return store.account();
+}
+
+async function keptAccountId(): Promise<string | null> {
+  const { store } = await keptStore();
+  return (await keptAccount(store))?.id ?? null;
+}
+
+/**
+ * In turn: `work`, given whose what's kept is now, if it is still whose it
+ * was when `account` was read, or already `account`'s.
+ */
+function keepIfStill(
+  account: KeptAccount,
+  work: (store: KeptStore, kept: KeptAccount | null) => Promise<void>,
+): Promise<void> {
+  // An account with no note, as a copy made after it was read (a language
+  // saved, say), counts as seen when what's kept was already its own.
+  const seen = seenWith.get(account) ?? { id: account.id, signOuts };
+  return accountTurn(async () => {
+    if (seen.signOuts !== signOuts) return;
+    const { store } = await keptStore();
+    const kept = await keptAccount(store);
+    const now = kept?.id ?? null;
+    if (now !== seen.id && now !== account.id) return;
+    await work(store, kept);
+  });
+}
+
+/** If what's kept is another account's, delete it all, then note it as `account`'s. */
+async function noteAccount(store: KeptStore, account: KeptAccount, kept: KeptAccount | null) {
+  if (kept && kept.id !== account.id) await store.clear();
+  if (kept?.id !== account.id || kept.name !== account.name) {
+    await store.keepAccount({ id: account.id, name: account.name });
+  }
+  checked = account.id;
+  // What's kept is this account's now: deleted, it isn't noted again.
+  seenWith.set(account, { id: account.id, signOuts });
 }
 
 /**
@@ -317,20 +371,10 @@ function keepSince(since: number, work: () => Promise<void>): Promise<void> {
  * What's kept for the same account stays. Failing only means checking
  * again next time.
  */
-export function keptFor(account: KeptAccount): Promise<void> {
-  return keepSince(signOuts, () => checkAccount(account));
-}
-
-async function checkAccount(account: KeptAccount): Promise<void> {
+export async function keptFor(account: KeptAccount): Promise<void> {
   if (checked === account.id) return;
   try {
-    const { store } = await keptStore();
-    const before = await store.account();
-    if (before && before.id !== account.id) await store.clear();
-    if (before?.id !== account.id || before.name !== account.name) {
-      await store.keepAccount({ id: account.id, name: account.name });
-    }
-    checked = account.id;
+    await keepIfStill(account, (store, kept) => noteAccount(store, account, kept));
   } catch {
     // Checked again at the next navigation.
   }
@@ -356,7 +400,9 @@ export async function keptMe(): Promise<MeAnswer | null> {
     if (!(await keptHere())) return null;
     const { store } = await keptStore();
     const [me, account] = await Promise.all([keptUnlock(store).me(), store.account()]);
-    return me && me.account.id === account?.id ? me : null;
+    if (!me || me.account.id !== account?.id) return null;
+    seenWith.set(me.account, { id: me.account.id, signOuts });
+    return me;
   } catch {
     return null;
   }
@@ -365,26 +411,31 @@ export async function keptMe(): Promise<MeAnswer | null> {
 let keptAnswer: string | null = null;
 
 /**
- * Called before `/api/me` is read: what keeps its answer for going on
- * offline, once what's kept is this account's (`keptFor`). Once signing out
- * starts, an answer read before then isn't kept (#929). Failing only means
- * an older answer stays.
+ * Awaited before `/api/me` is read: what keeps its answer for going on
+ * offline, once what's kept is this account's (`keptFor`). An answer read
+ * before a sign-out, in this tab or another, isn't kept (#929, #951).
+ * Failing only means an older answer stays.
  */
-export function meKeeper(): (me: MeAnswer) => Promise<void> {
-  const since = signOuts;
+export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
+  // Counted before whose what's kept is read, so a sign-out during the read
+  // counts. Read in turn, so never halfway through another account's keep
+  // or a sign-out's delete.
+  const known = signOuts;
+  const id = await accountTurn(keptAccountId).catch(() => null);
+  const seen: Seen = { id, signOuts: known };
   return async (me) => {
+    seenWith.set(me.account, seen);
     const json = JSON.stringify(me);
     if (json === keptAnswer) return;
-    await keepSince(since, async () => {
-      try {
-        await checkAccount(me.account);
-        const { store } = await keptStore();
+    try {
+      await keepIfStill(me.account, async (store, kept) => {
+        await noteAccount(store, me.account, kept);
         await keptUnlock(store).keepMe(me);
         keptAnswer = json;
-      } catch {
-        // Kept at the next answer.
-      }
-    });
+      });
+    } catch {
+      // Kept at the next answer.
+    }
   };
 }
 
@@ -428,14 +479,6 @@ export const signOutWarning = (count: number) => shellText('account.signOutWarni
 
 const SIGNED_OUT = 'signed-out';
 
-/** Refuse keeps for reads sent before now, and wait for those already writing. */
-async function stopKeeping(): Promise<void> {
-  signOuts += 1;
-  await Promise.allSettled(keeping);
-  checked = null;
-  keptAnswer = null;
-}
-
 /**
  * At sign-out (ADR 0009, decision 10): tell the browser's other tabs, which
  * lock and stop keeping, then delete everything kept. The desktop app's main
@@ -443,7 +486,7 @@ async function stopKeeping(): Promise<void> {
  * memory.
  */
 export async function forgetKept(): Promise<void> {
-  await stopKeeping();
+  signOuts += 1;
   if (!desktop && typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel(DATABASE);
     channel.postMessage(SIGNED_OUT);
@@ -451,7 +494,13 @@ export async function forgetKept(): Promise<void> {
   }
   const { store } = await keptStore();
   // The model search by meaning keeps, too (ADR 0016, decision 3).
-  await Promise.all([store.clear().catch(() => {}), forgetModel().catch(() => {})]);
+  await Promise.all([
+    accountTurn(() => store.clear()).catch(() => {}),
+    forgetModel().catch(() => {}),
+  ]);
+  // After the delete, as a keep in its turn before it noted them.
+  checked = null;
+  keptAnswer = null;
 }
 
 const KEYS_REPLACED = 'keys-replaced';
@@ -486,7 +535,9 @@ export function onSignedOutElsewhere(
   const channel = new BroadcastChannel(DATABASE);
   channel.onmessage = (event) => {
     if (event.data === SIGNED_OUT) {
-      void stopKeeping();
+      signOuts += 1;
+      checked = null;
+      keptAnswer = null;
       signedOut();
     } else if (
       typeof event.data === 'string' &&
