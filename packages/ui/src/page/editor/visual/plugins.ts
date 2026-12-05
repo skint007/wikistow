@@ -26,7 +26,7 @@ import {
 import { splitListItem } from '@milkdown/kit/prose/schema-list';
 import { AddMarkStep, canSplit, dropPoint, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
-import { said } from '../said';
+import { languageShown, said } from '../said';
 import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -838,9 +838,6 @@ function hiddenFootnotes(doc: Node): DecorationSet {
 }
 
 const hiddenKey = new PluginKey<DecorationSet>('wikistow-hidden-footnotes');
-
-/** A transaction's meta, set when the language shown changes: what the editor wrote itself is written again. */
-export const languageShown = 'wikistow-language-shown';
 
 /**
  * A footnote definition the reader leaves out, which no reference names or

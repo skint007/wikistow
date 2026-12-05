@@ -143,6 +143,10 @@
     "link": "Lenke til",
     "property": "Egenskap"
   },
+  "references": {
+    "noProperty": "Ingen egenskap har dette navnet",
+    "noPage": "Ingen side har denne tittelen"
+  },
   "phrases": {
     "controlCharacter": "Kontrolltegn",
     "selectionDeleted": "Utvalget er slettet",

@@ -9,6 +9,7 @@ import { Plugin, PluginKey, type Transaction } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import { referenceHint, type OtherPages } from '../../other-pages';
+import { languageShown, said } from '../said';
 
 // References to values (`` `=servings` ``, `` `=[[Page]].key` ``) in the
 // visual editor (ADR 0006, decisions 4 and 5): the inline code stays as
@@ -23,8 +24,6 @@ const key = new PluginKey<DecorationSet>('propertyReferences');
 const CHIP =
   'ml-1 rounded-row bg-folder-purple px-1.5 py-px font-sans text-[0.85em] font-semibold text-foreground select-none';
 const UNKNOWN = 'underline decoration-border decoration-dashed underline-offset-4';
-const UNKNOWN_HINT = 'No property has this name';
-const NO_PAGE_HINT = 'No page has this title';
 
 /**
  * The value a reference shows, as a chip drawn after the code, its hint
@@ -88,7 +87,7 @@ function decorations(
           }),
         );
       } else {
-        const hint = other?.kind === 'none' ? NO_PAGE_HINT : UNKNOWN_HINT;
+        const hint = said(other?.kind === 'none' ? 'references.noPage' : 'references.noProperty');
         found.push(
           Decoration.inline(run.from, run.to, {
             class: UNKNOWN,
@@ -146,7 +145,9 @@ export const propertyReferences = (
         state: {
           init: (_, { doc }) => decorations(doc, properties(), others()),
           apply: (tr, set) =>
-            tr.docChanged || tr.getMeta(key) ? decorations(tr.doc, properties(), others()) : set,
+            tr.docChanged || tr.getMeta(key) || tr.getMeta(languageShown)
+              ? decorations(tr.doc, properties(), others())
+              : set,
         },
         props: { decorations: (state) => key.getState(state) },
       }),

@@ -37,7 +37,7 @@ import {
   withLf,
   type Reason,
 } from './fidelity';
-import { said } from '../said';
+import { languageShown, said } from '../said';
 import { useT } from '../../../i18n';
 import { lineBreakFor } from '../surface';
 import { inText, spansOf, type Span } from './sources';
@@ -57,7 +57,6 @@ import {
   linkKeys,
   pasting,
   reportEdits,
-  languageShown,
   type Insert,
   unshownFootnotes,
 } from './plugins';

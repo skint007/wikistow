@@ -144,6 +144,10 @@
     "link": "Lien vers",
     "property": "Propriété"
   },
+  "references": {
+    "noProperty": "Aucune propriété ne porte ce nom",
+    "noPage": "Aucune page ne porte ce titre"
+  },
   "phrases": {
     "controlCharacter": "Caractère de contrôle",
     "selectionDeleted": "Sélection supprimée",

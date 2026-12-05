@@ -143,6 +143,10 @@
     "link": "Link to",
     "property": "Property"
   },
+  "references": {
+    "noProperty": "No property has this name",
+    "noPage": "No page has this title"
+  },
   "phrases": {
     "controlCharacter": "Control character",
     "selectionDeleted": "Selection deleted",

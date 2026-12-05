@@ -145,6 +145,10 @@
     "link": "Ссылка на",
     "property": "Свойство"
   },
+  "references": {
+    "noProperty": "Нет свойства с таким именем",
+    "noPage": "Нет страницы с таким названием"
+  },
   "phrases": {
     "controlCharacter": "Управляющий символ",
     "selectionDeleted": "Выделенное удалено",

@@ -14,6 +14,9 @@ export const said = i18n.getFixedT(null, 'editor');
  */
 export type Words = () => string;
 
+/** A transaction's meta, set as the language shown changes: decorations an editor wrote itself are written again. */
+export const languageShown = 'wikistow-language-shown';
+
 const relabels = new Set<() => void>();
 i18n.on('languageChanged', () => {
   for (const relabel of [...relabels]) relabel();

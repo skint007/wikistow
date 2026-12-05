@@ -142,6 +142,10 @@
     "link": "链接到",
     "property": "属性"
   },
+  "references": {
+    "noProperty": "没有使用此名称的属性",
+    "noPage": "没有使用此标题的页面"
+  },
   "phrases": {
     "controlCharacter": "控制字符",
     "selectionDeleted": "所选内容已删除",

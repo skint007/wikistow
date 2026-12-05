@@ -143,6 +143,10 @@
     "link": "Link zu",
     "property": "Eigenschaft"
   },
+  "references": {
+    "noProperty": "Keine Eigenschaft hat diesen Namen",
+    "noPage": "Keine Seite hat diesen Titel"
+  },
   "phrases": {
     "controlCharacter": "Steuerzeichen",
     "selectionDeleted": "Auswahl gelöscht",
@@ -226,8 +230,8 @@
     "saveFailed": "Deine letzten Änderungen konnten nicht gespeichert werden.",
     "saveFailedWhy": "Deine letzten Änderungen konnten nicht gespeichert werden. {{why}}",
     "tooLarge": "{{why}} Deine Änderungen sind nicht gespeichert. Kürze die Seite, dann werden sie gespeichert.",
-    "conflictDevice": "Du hast diese Seite in einem anderen Fenster gespeichert, während du hier bearbeitet hast. Deine Änderungen hier sind noch nicht gespeichert.",
-    "conflictMine": "Jemand anderes hat diesen Entwurf gespeichert, während du bearbeitet hast. Deine Änderungen sind noch nicht gespeichert.",
+    "conflictDevice": "Du hast diese Seite in einem anderen Fenster gespeichert, während du sie hier bearbeitet hast. Deine Änderungen hier sind noch nicht gespeichert.",
+    "conflictMine": "Jemand anderes hat diesen Entwurf gespeichert, während du ihn bearbeitet hast. Deine Änderungen sind noch nicht gespeichert.",
     "conflictNewer": "Jemand anderes hat eine neuere Version dieses Entwurfs gespeichert.",
     "merging": "Wird zusammengeführt…",
     "merge": "Zusammenführen…",

@@ -1393,10 +1393,15 @@ export class DraftSession {
           : caught.kind === 'lost'
             ? () => said('live.caughtUp.lost')
             : null;
-    // Said once: the same again, as the language shown says it now, isn't.
-    const text = notice?.() ?? null;
-    if (notice && text !== this.#shownCatchUp) {
-      this.#shownCatchUp = text;
+    // Said once: the same outcome again isn't, whatever language says it.
+    const outcome =
+      caught.kind === 'saved'
+        ? `saved ${caught.revisionId} ${caught.overlapped}`
+        : caught.kind === 'cant'
+          ? `cant ${caught.why}`
+          : caught.kind;
+    if (notice && outcome !== this.#shownCatchUp) {
+      this.#shownCatchUp = outcome;
       this.#set({ liveNotice: notice });
     }
   }

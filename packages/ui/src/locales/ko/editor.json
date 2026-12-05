@@ -142,6 +142,10 @@
     "link": "링크 대상",
     "property": "속성"
   },
+  "references": {
+    "noProperty": "이 이름의 속성이 없습니다",
+    "noPage": "이 제목의 페이지가 없습니다"
+  },
   "phrases": {
     "controlCharacter": "제어 문자",
     "selectionDeleted": "선택한 내용이 삭제됨",
@@ -298,7 +302,7 @@
       "dismiss": "닫기",
       "carriedYou_other": "실시간 페이지 밖에서 저장된 변경 사항 {{count}}개가 검토를 기다립니다(내가 유지함).",
       "carried_other": "실시간 페이지 밖에서 저장된 변경 사항 {{count}}개가 검토를 기다립니다(유지한 사람: {{who}}).",
-      "outside_other": "{{who}}: 편집하는 동안 이 페이지를 외부에서 변경했고, 변경 사항 {{count}}개가 편집 중이던 내용과 겹칩니다.",
+      "outside_other": "이 페이지를 편집하는 동안 외부에서 변경이 있었습니다(변경한 사람: {{who}}). 그중 {{count}}개가 편집 중이던 내용과 겹칩니다.",
       "outsideYou_other": "여기서 편집하는 동안 외부에서 이 페이지를 변경했고, 변경 사항 {{count}}개가 편집 중이던 내용과 겹칩니다.",
       "cantReview": "이 변경 사항은 여기서 검토할 수 없습니다.",
       "noOverlap": "이제 페이지와 겹치는 부분이 없습니다.",

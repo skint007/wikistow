@@ -142,6 +142,10 @@
     "link": "リンク先",
     "property": "プロパティ"
   },
+  "references": {
+    "noProperty": "この名前のプロパティはありません",
+    "noPage": "このタイトルのページはありません"
+  },
   "phrases": {
     "controlCharacter": "制御文字",
     "selectionDeleted": "選択範囲を削除しました",

@@ -91,6 +91,16 @@ it('draws what the visual editor made itself again as the language changes', asy
   expect(container.querySelector('#page-visual')?.textContent).toContain('Water the beans.');
 });
 
+it('says a reference to no property in the language shown, as it changes', async () => {
+  const container = await mount('Serves `=nope`.\n');
+  const hint = () => container.querySelector('#page-visual [data-hint]')?.getAttribute('data-hint');
+  await pollActing(hint).toBe('No property has this name');
+
+  await act(() => i18n.changeLanguage('de'));
+
+  await pollActing(hint).toBe('Keine Eigenschaft hat diesen Namen');
+});
+
 it('keeps TeX being typed, and its field, as the language changes', async () => {
   const container = await mount('Mass $m$ here.\n');
   await pollActing(() => container.querySelectorAll('.math-editable').length).toBe(1);

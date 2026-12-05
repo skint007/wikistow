@@ -144,6 +144,10 @@
     "link": "Enlazar a",
     "property": "Propiedad"
   },
+  "references": {
+    "noProperty": "Ninguna propiedad tiene este nombre",
+    "noPage": "Ninguna página tiene este título"
+  },
   "phrases": {
     "controlCharacter": "Carácter de control",
     "selectionDeleted": "Selección eliminada",
