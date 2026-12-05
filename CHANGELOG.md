@@ -4,6 +4,24 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### App
+
+- Settings → Appearance has a Language setting, kept with your account. System follows your device. Dates and sort order follow it. The app is ready to be translated: its text moves into catalogs area by area, and the new languages appear once they're complete. (#928)
+
+#### Desktop
+
+- The desktop app's own menus follow the language the app shows. (#928)
+
+#### Server
+
+- Accounts keep the app's language (`PUT /api/me/language`). (#928)
+
+#### Development
+
+- `node scripts/locales.ts check` checks every translation against English in CI, and `docs/translating.md` says how to improve one. (#928)
+
 ## 0.37.1 - 2026-12-04
 
 ### Highlights
