@@ -6,7 +6,7 @@ Ouvrez PowerShell (pas en tant qu’administrateur) et exécutez :
 irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex
 ```
 
-Elle télécharge la CLI, la vérifie et ajoute la commande `wikistow` à votre PATH. Rien d’autre à installer. Ouvrez ensuite une nouvelle fenêtre PowerShell. Elle se met à jour toute seule environ une fois par jour ; pour la mettre à jour tout de suite, exécutez `wikistow update`.
+Le script télécharge la CLI, la vérifie et ajoute la commande `wikistow` à votre PATH. Rien d’autre à installer. Ouvrez ensuite une nouvelle fenêtre PowerShell. La CLI se met à jour toute seule environ une fois par jour ; pour la mettre à jour tout de suite, exécutez `wikistow update`.
 
 Vérifiez qu’elle fonctionne : `wikistow --version`
 

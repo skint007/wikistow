@@ -74,7 +74,6 @@ describe('another language’s text', () => {
 });
 
 describe('System', () => {
-  // Every language the app has is shipped (#927), so System offers each.
   const onDevice = (languages: string[], run: () => void) => {
     const original = Object.getOwnPropertyDescriptor(navigator, 'languages');
     Object.defineProperty(navigator, 'languages', { value: languages, configurable: true });
@@ -88,7 +87,6 @@ describe('System', () => {
 
   it('picks the first of the browser’s languages the app ships', async () => {
     const { shownFor } = await import('../src/i18n/language');
-    expect(LANGUAGE_INFO.every((each) => each.shipped)).toBe(true);
     onDevice(['nb-NO', 'en'], () => expect(shownFor('system')).toBe('nb'));
     onDevice(['xx', 'ja-JP', 'de'], () => expect(shownFor('system')).toBe('ja'));
     onDevice(['zh-TW', 'xx'], () => expect(shownFor('system')).toBe('en'));

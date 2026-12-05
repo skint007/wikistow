@@ -22,7 +22,7 @@
     "selectAll": "Tout sélectionner"
   },
   "clip": {
-    "signedOut": "Vous avez fermé votre session WikiStow.",
+    "signedOut": "Vous venez de vous déconnecter de WikiStow.",
     "notImage": "Cette capture d’écran n’est pas une image PNG ou JPEG.",
     "signInFirst": "Connectez-vous d’abord à WikiStow.",
     "savingAnother": "WikiStow enregistre encore un autre extrait.",

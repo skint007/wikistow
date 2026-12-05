@@ -6,7 +6,7 @@
 irm https://github.com/skint007/wikistow/releases/latest/download/install.ps1 | iex
 ```
 
-Den laster ned CLI-en, sjekker den og legger kommandoen `wikistow` til i PATH. Ingenting annet å installere. Åpne et nytt PowerShell-vindu etterpå. Den oppdaterer seg selv omtrent én gang om dagen; for å oppdatere med en gang, kjør `wikistow update`.
+Skriptet laster ned CLI-en, sjekker den og legger kommandoen `wikistow` til i PATH. Ingenting annet å installere. Åpne et nytt PowerShell-vindu etterpå. CLI-en oppdaterer seg selv omtrent én gang om dagen; for å oppdatere med en gang, kjør `wikistow update`.
 
 Sjekk at den virker: `wikistow --version`
 

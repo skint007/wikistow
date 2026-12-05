@@ -29,10 +29,11 @@ const TRANSLATED = import.meta.glob<string>(
 );
 
 /**
- * `system`'s steps in the language shown: `english` for English, or for a
- * language without them or whose file won't load, and null while it loads.
+ * `system`'s steps in the language shown, with the language they're in:
+ * `english` for English, or for a language without them or whose file
+ * won't load, and null while they load.
  */
-function useSteps(system: System, english: string): string | null {
+function useSteps(system: System, english: string): { text: string; lang: string } | null {
   const { i18n } = useT('routes');
   const language = i18n.language;
   const load = TRANSLATED[`../../../../agents/guide/${language}/${system}.md`];
@@ -42,8 +43,8 @@ function useSteps(system: System, english: string): string | null {
     enabled: load !== undefined,
     staleTime: Infinity,
   });
-  if (!load || isError) return english;
-  return data ?? null;
+  if (!load || isError) return { text: english, lang: 'en' };
+  return data === undefined ? null : { text: data, lang: language };
 }
 
 /**
@@ -121,11 +122,12 @@ function SetupGuide() {
           <>
             <article
               aria-label={t('agentsGuide.stepsFor', { system: label })}
+              lang={steps.lang}
               // A long command scrolls in its block, not the page with it.
               className="min-w-0 [&_.page-body>h2:first-child]:mt-0"
             >
               <Markdown
-                source={steps.replaceAll('{{server}}', server)}
+                source={steps.text.replaceAll('{{server}}', server)}
                 attachments={{ ctx, page: NO_PAGE, audience: 'published', attachments: [] }}
                 pages={null}
                 links={new Map()}
