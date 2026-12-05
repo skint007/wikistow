@@ -25,7 +25,7 @@ test('a language picked in Settings shows at once, after a reload, and on anothe
     await expect(
       utseende.getByRole('link', { name: 'Hjelp til med å forbedre den' }),
     ).toHaveAttribute('href', 'https://github.com/skint007/wikistow/blob/main/docs/translating.md');
-    await expect(page.getByRole('navigation', { name: 'Settings' })).toContainText('Denne appen');
+    await expect(page.getByRole('navigation', { name: 'Innstillinger' })).toContainText('Denne appen');
     await expect(page.locator('html')).toHaveAttribute('lang', 'nb');
     await shot(page, 'appearance-nb');
   });
