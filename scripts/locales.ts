@@ -44,12 +44,13 @@ export function flatten(catalog: Catalog, prefix = ''): Map<string, string> {
 
 /**
  * What a string must keep as it is, sorted: placeholders with their
- * formatters (`{{name, uppercase}}` as `{{name,uppercase}}`), nesting and tags.
+ * formatters (`{{ name, uppercase }}` as `{{name,uppercase}}`: only the
+ * spaces around the name and its commas), nesting and tags.
  */
 export function kept(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(KEPT)) {
-    if (match[1] !== undefined) found.push(`{{${match[1].replace(/\s+/g, '')}}}`);
+    if (match[1] !== undefined) found.push(`{{${match[1].trim().replace(/\s*,\s*/g, ',')}}}`);
     else if (match[2] !== undefined) found.push(`$t(${match[2]})`);
     else found.push(`<${match[3]}${match[4]}${match[5]}>`);
   }
@@ -111,7 +112,8 @@ export function compare(
       seenPlurals.set(p.base, (seenPlurals.get(p.base) ?? new Set()).add(p.form));
       const wanted = englishPlurals.get(p.base)!;
       const has = kept(text);
-      const allowed = p.form === 'one' ? wanted.filter((each) => each !== '{{count}}') : wanted;
+      const isCount = (each: string) => each === '{{count}}' || each.startsWith('{{count,');
+      const allowed = p.form === 'one' ? wanted.filter((each) => !isCount(each)) : wanted;
       if (!same(has, wanted) && !same(has, allowed))
         problems.push(
           `${at} keeps ${has.join(' ') || 'nothing'}; English keeps ${wanted.join(' ')}`,

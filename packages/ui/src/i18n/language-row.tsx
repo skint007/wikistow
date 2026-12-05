@@ -35,7 +35,7 @@ export function LanguageRow() {
     <SettingRow
       id="language"
       state={
-        unsaved
+        unsaved !== null
           ? t('appearance.language.unsaved')
           : choice === 'system' && info
             ? t('appearance.language.systemState', { language: info.name })
@@ -52,9 +52,9 @@ export function LanguageRow() {
         />
       }
     >
-      {unsaved && choice !== PSEUDO && (
+      {unsaved !== null && (
         <div>
-          <Button size="sm" variant="outline" onClick={() => setLanguage(choice)}>
+          <Button size="sm" variant="outline" onClick={() => setLanguage(unsaved)}>
             {t('appearance.language.retry')}
           </Button>
         </div>

@@ -63,6 +63,19 @@ describe('compare', () => {
     ]);
   });
 
+  test('keeps spaces inside a formatter’s options, and lets one leave out a formatted count', () => {
+    const money = flatten({ price: '{{price, currency(currency: USD)}}' });
+    expect(
+      compare('nb', money, flatten({ price: '{{ price ,currency(currency: U SD)}}' })).problems,
+    ).toHaveLength(1);
+    expect(
+      compare('nb', money, flatten({ price: '{{price,currency(currency: USD)}}' })).problems,
+    ).toEqual([]);
+    const counted = flatten({ pages_one: 'One page', pages_other: '{{count, number}} pages' });
+    const de = flatten({ pages_one: 'Eine Seite', pages_other: '{{count, number}} Seiten' });
+    expect(compare('de', counted, de).problems).toEqual([]);
+  });
+
   test('wants each plural form the language has, and no other', () => {
     const ru = flatten({ pages_one: '{{count}} страница', pages_other: '{{count}} страницы' });
     expect(compare('ru', english, ru).problems).toEqual([

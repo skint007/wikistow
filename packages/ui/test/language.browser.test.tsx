@@ -26,20 +26,18 @@ function Probe() {
   return null;
 }
 
+/** The `/api/me` answer for an account `id` whose language is `language`. */
+const account = (id: string, language: string) =>
+  ({
+    account: { id, name: id, email: `${id}@example.test`, avatar: null, role: 'user', language },
+  }) as never;
+
 /** Draw the provider for a signed-in account whose language is `system`. */
 async function draw() {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
-  client.setQueryData(meQuery.queryKey, {
-    account: {
-      name: 'Ada',
-      email: 'ada@example.test',
-      avatar: null,
-      role: 'user',
-      language: 'system',
-    },
-  } as never);
+  client.setQueryData(meQuery.queryKey, account('ada', 'system'));
   const container = document.createElement('div');
   document.body.prepend(container);
   const react = createRoot(container);
@@ -82,39 +80,75 @@ const pick = (choice: Choice) =>
     await Promise.resolve();
   });
 
-it('saves quick changes one at a time, so the last choice is the account’s', async () => {
+it('saves one choice at a time, sending only the latest of those that waited', async () => {
   let release!: () => void;
   const slow = new Promise<void>((resolve) => (release = resolve));
   const arrived = server(async (language) => {
-    // The first save is slow; were the second sent beside it, it would land first.
+    // The first save is slow; were the others sent beside it, one could land after.
     if (language === 'nb') await slow;
     return Response.json({ language });
   });
   const client = await draw();
   await pick('nb');
   await pick('de');
+  await pick('fr');
   expect(arrived).toEqual(['nb']);
   release();
-  await expect.poll(() => arrived).toEqual(['nb', 'de']);
-  await expect.poll(() => accountLanguage(client)).toBe('de');
-  expect(held.choice).toBe('de');
-  expect(held.unsaved).toBe(false);
+  await expect.poll(() => accountLanguage(client)).toBe('fr');
+  expect(arrived).toEqual(['nb', 'fr']);
+  expect(held.choice).toBe('fr');
+  expect(held.unsaved).toBeNull();
 });
 
-it('says when a choice couldn’t be saved, until a later save is', async () => {
+it('says when a choice couldn’t be saved, keeps it over the account’s, and tries it again', async () => {
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => (release = resolve));
   let fail = true;
-  server(async (language) =>
-    fail ? Response.json({ error: 'internal' }, { status: 500 }) : Response.json({ language }),
-  );
+  const arrived = server(async (language) => {
+    if (language === 'de') {
+      await slow;
+      return Response.json({ language });
+    }
+    return fail
+      ? Response.json({ error: 'internal' }, { status: 500 })
+      : Response.json({ language });
+  });
+  const client = await draw();
+  await pick('de');
+  await pick('fr');
+  release();
+  await expect.poll(() => held.unsaved).toBe('fr');
+  // The account answers with German, which it took: French still shows here.
+  await act(async () => {
+    client.setQueryData(meQuery.queryKey, account('ada', 'de'));
+  });
+  expect(held.choice).toBe('fr');
+  fail = false;
+  await act(async () => {
+    held.setLanguage(held.unsaved!);
+  });
+  await expect.poll(() => accountLanguage(client)).toBe('fr');
+  expect(arrived).toEqual(['de', 'fr', 'fr']);
+  expect(held.unsaved).toBeNull();
+});
+
+it('never sends a choice made for an account once another has signed in', async () => {
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => (release = resolve));
+  const arrived = server(async (language) => {
+    if (language === 'nb') await slow;
+    return Response.json({ language });
+  });
   const client = await draw();
   await pick('nb');
-  await expect.poll(() => held.unsaved).toBe(true);
-  expect(held.choice).toBe('nb');
+  await pick('de');
+  await act(async () => {
+    client.setQueryData(meQuery.queryKey, account('bea', 'system'));
+  });
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(arrived).toEqual(['nb']);
   expect(accountLanguage(client)).toBe('system');
-  fail = false;
-  await pick('nb');
-  await expect.poll(() => held.unsaved).toBe(false);
-  await expect.poll(() => accountLanguage(client)).toBe('nb');
 });
 
 it('shows the latest choice when it changes back while another language loads', async () => {

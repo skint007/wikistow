@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, meQuery } from '../api';
+import { keepMe } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { setFormatLocale } from './format';
 import { showLanguage } from './i18n';
@@ -99,11 +100,59 @@ export async function languageReady(): Promise<void> {
 type LanguageContext = {
   choice: Choice;
   shown: ShownLanguage;
-  /** The last choice couldn't be saved to the account: it shows on this device only. */
-  unsaved: boolean;
+  /** The choice the account couldn't take, which shows on this device only; null for none. */
+  unsaved: LanguageChoice | null;
   setLanguage: (choice: Choice) => void;
 };
 const Context = createContext<LanguageContext | null>(null);
+
+/** How long one save of the language may take before it counts as failed. */
+const SAVE_MS = 15_000;
+
+type Saved = { language: LanguageChoice; accountId: string };
+
+/**
+ * Saves the language to the account, one request at a time: a choice made
+ * while one is on its way waits, and only the latest waiting is sent, so
+ * the account ends on the last choice. A choice is sent only while the
+ * account it was made for is still the one signed in, and gives up after
+ * `SAVE_MS`, so a stalled request holds up nothing for long.
+ */
+export function languageSaver(
+  send: (language: LanguageChoice, signal: AbortSignal) => Promise<unknown>,
+  signedIn: () => string | null,
+  told: { saved(saved: Saved): void; failed(saved: Saved): void },
+) {
+  let sending = false;
+  let waiting: Saved | null = null;
+  async function pump() {
+    sending = true;
+    while (waiting) {
+      const next: Saved = waiting;
+      waiting = null;
+      if (signedIn() !== next.accountId) continue;
+      try {
+        await send(next.language, AbortSignal.timeout(SAVE_MS));
+        if (!waiting) told.saved(next);
+      } catch {
+        if (!waiting) told.failed(next);
+      }
+    }
+    sending = false;
+  }
+  return {
+    save(saved: Saved) {
+      waiting = saved;
+      if (!sending) void pump();
+    },
+    /** Whether a choice is on its way or waiting. */
+    busy: () => sending || waiting !== null,
+    /** Forget a waiting choice, as when another account signs in. */
+    drop() {
+      waiting = null;
+    },
+  };
+}
 
 /**
  * Shows the app in the person's language. The browser remembers the last
@@ -115,11 +164,39 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [choice, setLocal] = useState<Choice>(stored);
   // Bumped as the device's languages change, which `System` follows.
   const [deviceChanges, setDeviceChanges] = useState(0);
-  const [unsaved, setUnsaved] = useState(false);
+  // The choice the account couldn't take, which shows here only.
+  const [unsaved, setUnsaved] = useState<LanguageChoice | null>(null);
   const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
-  // Saves go one at a time, in order, so the last choice is the one kept.
-  const saves = useRef({ queue: Promise.resolve(), sent: 0, settled: 0 });
+  const accountId = me?.account.id ?? null;
+  const signedIn = useRef(accountId);
+  signedIn.current = accountId;
+
+  const [saver] = useState(() =>
+    languageSaver(
+      (language, signal) => api.call(accountRoutes.setLanguage, { body: { language } }, { signal }),
+      () => signedIn.current,
+      {
+        saved({ language, accountId: saver }) {
+          if (signedIn.current !== saver) return;
+          setUnsaved(null);
+          // What the account now holds: a read already on its way may have
+          // left before the save, so it's given up rather than let land.
+          void queryClient.cancelQueries({ queryKey: meQuery.queryKey }).then(() => {
+            const old = queryClient.getQueryData(meQuery.queryKey);
+            if (old?.account.id !== saver) return;
+            const updated = { ...old, account: { ...old.account, language } };
+            queryClient.setQueryData(meQuery.queryKey, updated);
+            // And what this device keeps for opening offline.
+            void keepMe(updated);
+          });
+        },
+        failed({ language, accountId: saver }) {
+          if (signedIn.current === saver) setUnsaved(language);
+        },
+      },
+    ),
+  );
 
   useEffect(() => {
     try {
@@ -132,13 +209,20 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     });
   }, [choice, deviceChanges]);
 
+  // Another account signed in: nothing chosen for the last one is sent.
+  useEffect(() => {
+    saver.drop();
+    setUnsaved(null);
+  }, [saver, accountId]);
+
   // The account's choice wins once it loads, but not over the
-  // pseudo-language here, nor while this device's own choice is being saved.
+  // pseudo-language here, nor over a choice of this device's that is still
+  // being saved or that the account couldn't take.
   const accountLanguage = me?.account.language;
   useEffect(() => {
-    if (!accountLanguage || saves.current.settled < saves.current.sent) return;
+    if (!accountLanguage || saver.busy() || unsaved !== null) return;
     setLocal((local) => (local === PSEUDO ? local : accountLanguage));
-  }, [accountLanguage]);
+  }, [saver, accountLanguage, accountId, unsaved]);
 
   // `System` follows the device as its languages change.
   useEffect(() => {
@@ -148,33 +232,14 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('languagechange', changed);
   }, [choice]);
 
-  const signedIn = Boolean(me);
   const setLanguage = useCallback(
     (next: Choice) => {
       setLocal(next);
-      setUnsaved(false);
-      if (!signedIn || next === PSEUDO) return;
-      const own = saves.current;
-      const turn = ++own.sent;
-      own.queue = own.queue
-        .then(() => api.call(accountRoutes.setLanguage, { body: { language: next } }))
-        .then(
-          () => {
-            own.settled = turn;
-            if (turn !== own.sent) return;
-            // What the account now holds, without a fetch that could land
-            // before a later save does.
-            queryClient.setQueryData(meQuery.queryKey, (old) =>
-              old ? { ...old, account: { ...old.account, language: next } } : old,
-            );
-          },
-          () => {
-            own.settled = turn;
-            if (turn === own.sent) setUnsaved(true);
-          },
-        );
+      setUnsaved(null);
+      if (accountId === null || next === PSEUDO) return;
+      saver.save({ language: next, accountId });
     },
-    [signedIn, queryClient],
+    [saver, accountId],
   );
 
   return (
