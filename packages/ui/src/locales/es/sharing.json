@@ -581,6 +581,7 @@
     "emptyCanEdit": "Todavía no hay páginas en esta carpeta. Crea una con Página nueva aquí en el menú de la carpeta.",
     "noProperties": "Ninguna de estas páginas tiene propiedades todavía. Las propiedades que les añadas aparecerán aquí como columnas.",
     "label": "Carpeta",
+    "pagesList": "Páginas",
     "indexFailed": "No se pudieron leer las páginas de esta carpeta. {{message}}",
     "reading": "Leyendo tus páginas para listar las de esta carpeta…",
     "readingCount": "Leyendo tus páginas para listar las de esta carpeta… {{done}} de {{total}}",

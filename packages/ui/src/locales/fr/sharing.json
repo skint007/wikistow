@@ -581,6 +581,7 @@
     "emptyCanEdit": "Aucune page dans ce dossier pour l’instant. Créez-en une avec Nouvelle page ici dans le menu du dossier.",
     "noProperties": "Aucune de ces pages n’a encore de propriétés. Les propriétés que vous leur ajoutez s’affichent ici en colonnes.",
     "label": "Dossier",
+    "pagesList": "Pages",
     "indexFailed": "Impossible de lire les pages de ce dossier. {{message}}",
     "reading": "Lecture de vos pages pour lister celles de ce dossier…",
     "readingCount": "Lecture de vos pages pour lister celles de ce dossier… {{done}} sur {{total}}",

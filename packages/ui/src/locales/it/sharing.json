@@ -581,6 +581,7 @@
     "emptyCanEdit": "Ancora nessuna pagina in questa cartella. Creane una con Nuova pagina qui nel menu della cartella.",
     "noProperties": "Nessuna di queste pagine ha ancora proprietà. Le proprietà che aggiungi compaiono qui come colonne.",
     "label": "Cartella",
+    "pagesList": "Pagine",
     "indexFailed": "Impossibile leggere le pagine di questa cartella. {{message}}",
     "reading": "Lettura delle tue pagine per elencare quelle di questa cartella…",
     "readingCount": "Lettura delle tue pagine per elencare quelle di questa cartella… {{done}} di {{total}}",

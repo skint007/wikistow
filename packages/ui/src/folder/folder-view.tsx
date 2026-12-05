@@ -533,8 +533,9 @@ const valueIn = (properties: readonly PropertyData[], column: Column) =>
  * columns shown, read-only. The phone's layout unless the person chose.
  */
 function PageList({ spaceId, tree, entries, columns, linkable, moved, canEdit }: Listed) {
+  const { t } = useT('sharing');
   return (
-    <ul aria-label="Pages" className="grid gap-1">
+    <ul aria-label={t('folder.pagesList')} className="grid gap-1">
       {entries.map((entry) => (
         <ListItem
           key={entry.pageId}

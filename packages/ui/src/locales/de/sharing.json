@@ -562,6 +562,7 @@
     "emptyCanEdit": "Noch keine Seiten in diesem Ordner. Erstelle eine mit „Neue Seite hier“ im Menü des Ordners.",
     "noProperties": "Keine dieser Seiten hat bisher Eigenschaften. Eigenschaften, die du ihnen gibst, erscheinen hier als Spalten.",
     "label": "Ordner",
+    "pagesList": "Seiten",
     "indexFailed": "Die Seiten dieses Ordners konnten nicht gelesen werden. {{message}}",
     "reading": "Deine Seiten werden gelesen, um die dieses Ordners aufzulisten…",
     "readingCount": "Deine Seiten werden gelesen, um die dieses Ordners aufzulisten… {{done}} von {{total}}",

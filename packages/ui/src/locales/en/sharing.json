@@ -562,6 +562,7 @@
     "emptyCanEdit": "No pages in this folder yet. Make one with New page here in the folder’s menu.",
     "noProperties": "None of these pages has properties yet. Properties added to them show here as columns.",
     "label": "Folder",
+    "pagesList": "Pages",
     "indexFailed": "Couldn’t read the pages for this folder. {{message}}",
     "reading": "Reading your pages to list this folder’s…",
     "readingCount": "Reading your pages to list this folder’s… {{done}} of {{total}}",

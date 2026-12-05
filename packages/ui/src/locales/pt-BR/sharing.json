@@ -581,6 +581,7 @@
     "emptyCanEdit": "Ainda não há páginas nesta pasta. Crie uma com Nova página aqui no menu da pasta.",
     "noProperties": "Nenhuma destas páginas tem propriedades ainda. As propriedades adicionadas a elas aparecem aqui como colunas.",
     "label": "Pasta",
+    "pagesList": "Páginas",
     "indexFailed": "Não foi possível ler as páginas desta pasta. {{message}}",
     "reading": "Lendo suas páginas para listar as desta pasta…",
     "readingCount": "Lendo suas páginas para listar as desta pasta… {{done}} de {{total}}",

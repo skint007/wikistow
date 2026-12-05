@@ -543,6 +543,7 @@
     "emptyCanEdit": "此文件夹中还没有页面。请使用文件夹菜单中的“在此新建页面”创建一个。",
     "noProperties": "这些页面都还没有属性。添加的属性会在这里显示为列。",
     "label": "文件夹",
+    "pagesList": "页面",
     "indexFailed": "无法读取此文件夹的页面。{{message}}",
     "reading": "正在读取你的页面以列出此文件夹中的页面…",
     "readingCount": "正在读取你的页面以列出此文件夹中的页面… {{done}} / {{total}}",

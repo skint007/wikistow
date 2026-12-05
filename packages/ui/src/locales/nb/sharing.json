@@ -562,6 +562,7 @@
     "emptyCanEdit": "Ingen sider i denne mappen ennå. Lag en med Ny side her i menyen til mappen.",
     "noProperties": "Ingen av disse sidene har egenskaper ennå. Egenskaper du legger til, vises her som kolonner.",
     "label": "Mappe",
+    "pagesList": "Sider",
     "indexFailed": "Kunne ikke lese sidene i denne mappen. {{message}}",
     "reading": "Leser sidene dine for å liste opp sidene i denne mappen…",
     "readingCount": "Leser sidene dine for å liste opp sidene i denne mappen… {{done}} av {{total}}",
