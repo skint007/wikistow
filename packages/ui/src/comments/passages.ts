@@ -9,12 +9,6 @@ import {
 import { claimedBlock } from '@wikistow/plugin-sdk';
 import { sharingT } from '../sharing/text';
 
-/**
- * Why a selection can't be quoted for a comment: it's too long. In English
- * only, for what hasn't moved to `tooLongToQuote` yet.
- */
-export const TOO_LONG_TO_QUOTE = 'Select at most 500 characters to comment on them';
-
 /** Why a selection can't be quoted for a comment, in the language shown. */
 export const tooLongToQuote = () => sharingT()('comments.tooLong', { count: 500 });
 
