@@ -165,7 +165,10 @@ function Conversation({ chat, provider }: { chat: AgentChat; provider: Provider 
         <p role="alert" className="mx-4 mt-3 text-sm text-destructive">
           {state.phase === 'failed'
             ? t('chat.openFailed', { failure: state.failure })
-            : state.failure}
+            : // Drawn afresh, so it follows the language shown.
+              state.phase === 'revoked'
+              ? t('chat.revoked')
+              : state.failure}
         </p>
       )}
       {session && <Messages session={session} chat={chat} state={state} host={provider.host} />}

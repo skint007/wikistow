@@ -154,7 +154,7 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | share (a shared folder) | recurso compartido | partage | Freigabe | compartilhamento | condivisione | 共享 | 共有 | 공유 | общий ресурс | deling |
 | assistant | asistente | assistant | Assistent | assistente | assistente | 助手 | アシスタント | 어시스턴트 | ассистент | assistent |
 | fingerprint | huella | empreinte | Fingerabdruck | impressão digital | impronta | 指纹 | フィンガープリント | 지문 | отпечаток | fingeravtrykk |
-| revoke | revocar | révoquer | widerrufen | revogar | revocare | 撤销 | 取り消す | 취소 | отозвать | tilbakekalle |
+| revoke | revocar | révoquer | widerrufen | revogar | revocare | 撤销 | 取り消す | 권한 취소 | отозвать | tilbakekalle |
 | enroll (an agent) | registrar | inscrire | registrieren | registrar | registrare | 注册 | 登録 | 등록 | зарегистрировать | registrere |
 
 ## Adding text

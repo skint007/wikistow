@@ -753,7 +753,7 @@
       "folder": "Mappe",
       "chooseFolder": "Velg en mappe",
       "thisSpace": "Dette området",
-      "newShare": "«<name/>» er ikke delt ennå. Velger du den, blir den en deling, med denne agenten som eneste medlem i tillegg til områdets eiere, som vil se den under Del. Etter det kan mapper inni den ikke deles hver for seg.",
+      "newShare": "«<name/>» er ikke delt ennå. Velger du dette, opprettes en deling med denne agenten som eneste medlem i tillegg til områdets eiere, som vil se den under Del. Etter det kan mapper inni ikke deles hver for seg.",
       "theWholeSpace": "Hele området",
       "unpickable_one": "{{places}} inneholder en delt mappe, så den kan ikke velges. Velg den mappen i stedet.",
       "unpickable_other": "{{places}} inneholder en delt mappe, så de kan ikke velges. Velg den mappen i stedet.",
