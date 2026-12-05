@@ -122,8 +122,8 @@ function EmailForm({ current }: { current: string | undefined }) {
           <Trans
             t={t}
             i18nKey="account.email.sent"
-            values={{ email, current }}
-            components={{ 1: <strong /> }}
+            // Elements, never values: Trans reads tags in its values.
+            components={{ email: <strong>{email}</strong>, current: <>{current}</> }}
           />
         ),
       });

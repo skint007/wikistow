@@ -239,7 +239,7 @@
       "submit": "Alterar e-mail",
       "invalid": "Digite um endereço de e-mail",
       "same": "Esse já é o seu e-mail",
-      "sent": "Enviamos um link para <1>{{email}}</1>. Seu e-mail muda quando você abri-lo. Até lá, continue usando {{current}}."
+      "sent": "Enviamos um link para <email/>. Seu e-mail muda quando você abri-lo. Até lá, continue usando <current/>."
     }
   },
   "pages": {
@@ -329,7 +329,8 @@
       "changed": "Senha alterada. Os outros dispositivos foram desconectados.",
       "currentEmpty": "Digite sua senha atual",
       "short": "Use pelo menos 12 caracteres",
-      "mismatch": "As senhas não coincidem"
+      "mismatch": "As senhas não coincidem",
+      "long": "Use no máximo 256 caracteres"
     },
     "twoFactor": {
       "on": "Ativado: um código de um app autenticador a cada login",
@@ -619,6 +620,11 @@
       "unchanged_one": "⋯ {{count}} sem alteração",
       "unchanged_many": "⋯ {{count}} sem alteração",
       "unchanged_other": "⋯ {{count}} sem alteração"
+    },
+    "refusal": {
+      "revoked": "Este agente foi revogado.",
+      "stopped": "Você interrompeu esta resposta.",
+      "pending": "Já há {{number}} propostas aguardando sua revisão."
     }
   },
   "chatMerge": {
@@ -841,7 +847,7 @@
   "clip": {
     "unreadableSpace": "Espaço",
     "saved": {
-      "tooLong": "Isto é longo demais para uma página. Tente “Artigo”, ou selecione uma parte e recorte a seleção.",
+      "tooLong": "Isto é longo demais para uma página. Recorte só o artigo, ou selecione uma parte e recorte a seleção.",
       "shotFailed": "O WikiStow não conseguiu salvar a captura de tela. Tente de novo.",
       "shotFailedKept": "O WikiStow não conseguiu salvar a captura de tela. Tente de novo. A página dele mantém sua nota e o link.",
       "shotUnreadable": "O WikiStow não conseguiu ler esta captura de tela.",

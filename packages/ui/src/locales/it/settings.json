@@ -239,7 +239,7 @@
       "submit": "Cambia email",
       "invalid": "Inserisci un indirizzo email",
       "same": "È già la tua email",
-      "sent": "Abbiamo inviato un link a <1>{{email}}</1>. La tua email cambia quando lo apri. Fino ad allora continua a usare {{current}}."
+      "sent": "Abbiamo inviato un link a <email/>. La tua email cambia quando lo apri. Fino ad allora continua a usare <current/>."
     }
   },
   "pages": {
@@ -266,9 +266,9 @@
     }
   },
   "meaning": {
-    "progress_one": "Per significato: {{done}} pagina su {{total}} finora",
-    "progress_many": "Per significato: {{done}} pagine su {{total}} finora",
-    "progress_other": "Per significato: {{done}} pagine su {{total}} finora",
+    "progress_one": "Per significato: {{done}} su {{total}} pagina finora",
+    "progress_many": "Per significato: {{done}} su {{total}} pagine finora",
+    "progress_other": "Per significato: {{done}} su {{total}} pagine finora",
     "state": {
       "phone": "Non ancora sui telefoni",
       "keyring": "Richiede «Conserva offline» su «Tutte le pagine», che qui richiede un portachiavi.",
@@ -329,7 +329,8 @@
       "changed": "Password cambiata. Gli altri dispositivi sono stati disconnessi.",
       "currentEmpty": "Inserisci la password attuale",
       "short": "Usa almeno 12 caratteri",
-      "mismatch": "Le password non coincidono"
+      "mismatch": "Le password non coincidono",
+      "long": "Usa al massimo 256 caratteri"
     },
     "twoFactor": {
       "on": "Attivo: un codice da un’app di autenticazione a ogni accesso",
@@ -619,6 +620,11 @@
       "unchanged_one": "⋯ {{count}} invariata",
       "unchanged_many": "⋯ {{count}} invariate",
       "unchanged_other": "⋯ {{count}} invariate"
+    },
+    "refusal": {
+      "revoked": "Questo agente è stato revocato.",
+      "stopped": "Hai interrotto questa risposta.",
+      "pending": "Ci sono già {{number}} proposte in attesa della tua revisione."
     }
   },
   "chatMerge": {
@@ -841,7 +847,7 @@
   "clip": {
     "unreadableSpace": "Spazio",
     "saved": {
-      "tooLong": "È troppo lungo per una pagina. Prova «Articolo», o seleziona una parte e ritaglia la selezione.",
+      "tooLong": "È troppo lungo per una pagina. Ritaglia solo l’articolo, o seleziona una parte e ritaglia la selezione.",
       "shotFailed": "WikiStow non è riuscito a salvare lo screenshot. Riprova.",
       "shotFailedKept": "WikiStow non è riuscito a salvare lo screenshot. Riprova. La sua pagina mantiene la tua nota e il link.",
       "shotUnreadable": "WikiStow non è riuscito a leggere questo screenshot.",

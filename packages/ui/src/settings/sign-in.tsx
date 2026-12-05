@@ -33,7 +33,7 @@ const NewPassword = z
     password: z
       .string()
       .min(12, 'signIn.password.short' satisfies SettingsKey)
-      .max(256),
+      .max(256, 'signIn.password.long' satisfies SettingsKey),
     confirm: z.string(),
   })
   .refine((v) => v.password === v.confirm, {

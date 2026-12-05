@@ -239,7 +239,7 @@
       "submit": "Endre e-post",
       "invalid": "Skriv inn en e-postadresse",
       "same": "Det er allerede e-posten din",
-      "sent": "Vi sendte en lenke til <1>{{email}}</1>. E-posten din endres når du åpner den. Til da bruker du fortsatt {{current}}."
+      "sent": "Vi sendte en lenke til <email/>. E-posten din endres når du åpner den. Til da bruker du fortsatt <current/>."
     }
   },
   "pages": {
@@ -325,7 +325,8 @@
       "changed": "Passordet er endret. Andre enheter er logget av.",
       "currentEmpty": "Skriv inn det nåværende passordet",
       "short": "Bruk minst 12 tegn",
-      "mismatch": "Passordene er ikke like"
+      "mismatch": "Passordene er ikke like",
+      "long": "Bruk høyst 256 tegn"
     },
     "twoFactor": {
       "on": "På: en kode fra en autentiseringsapp ved hver pålogging",
@@ -607,6 +608,11 @@
       "label": "Endringer",
       "unchanged_one": "⋯ {{count}} uendret",
       "unchanged_other": "⋯ {{count}} uendret"
+    },
+    "refusal": {
+      "revoked": "Denne agenten er tilbakekalt.",
+      "stopped": "Du stoppet dette svaret.",
+      "pending": "{{number}} forslag venter allerede på at du går gjennom dem."
     }
   },
   "chatMerge": {
@@ -824,7 +830,7 @@
   "clip": {
     "unreadableSpace": "Område",
     "saved": {
-      "tooLong": "Dette er for langt for én side. Prøv «Artikkel», eller merk en del av det og klipp utvalget.",
+      "tooLong": "Dette er for langt for én side. Klipp bare artikkelen, eller merk en del av det og klipp utvalget.",
       "shotFailed": "WikiStow kunne ikke lagre skjermbildet. Prøv igjen.",
       "shotFailedKept": "WikiStow kunne ikke lagre skjermbildet. Prøv igjen. Siden beholder notatet og lenken din.",
       "shotUnreadable": "WikiStow kunne ikke lese dette skjermbildet.",

@@ -109,11 +109,14 @@ export function toolActivity(t: TFunction<'settings'>, name: string, input: unkn
     case 'write_file':
     case 'delete_file': {
       const path = field('path');
-      return path ? t(`chat.tool.${tool}`, { path }) : t(`chat.toolUnnamed.${tool}`);
+      // An empty path is shown as given, as a missing one isn't.
+      return path !== null ? t(`chat.tool.${tool}`, { path }) : t(`chat.toolUnnamed.${tool}`);
     }
     case 'run_command': {
       const command = field('command');
-      return command ? t('chat.tool.run_command', { command }) : t('chat.toolUnnamed.run_command');
+      return command !== null
+        ? t('chat.tool.run_command', { command })
+        : t('chat.toolUnnamed.run_command');
     }
     default:
       return t(`chat.tool.${tool}`, {

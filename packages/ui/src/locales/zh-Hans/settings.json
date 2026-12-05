@@ -239,7 +239,7 @@
       "submit": "更改电子邮件",
       "invalid": "请输入电子邮件地址",
       "same": "这已经是你的电子邮件",
-      "sent": "我们已向 <1>{{email}}</1> 发送了链接。打开链接后，你的电子邮件才会更改。在此之前，请继续使用 {{current}}。"
+      "sent": "我们已向 <email/> 发送了链接。打开链接后，你的电子邮件才会更改。在此之前，请继续使用 <current/>。"
     }
   },
   "pages": {
@@ -321,7 +321,8 @@
       "changed": "密码已更改。其他设备已退出登录。",
       "currentEmpty": "请输入当前密码",
       "short": "至少使用 12 个字符",
-      "mismatch": "两次输入的密码不一致"
+      "mismatch": "两次输入的密码不一致",
+      "long": "最多使用 256 个字符"
     },
     "twoFactor": {
       "on": "已开启：每次登录都需要身份验证器应用中的验证码",
@@ -595,6 +596,11 @@
     "diff": {
       "label": "更改",
       "unchanged_other": "⋯ {{count}} 行未变"
+    },
+    "refusal": {
+      "revoked": "此代理已被撤销。",
+      "stopped": "你停止了这次回复。",
+      "pending": "已有 {{number}} 个提议在等待你审阅。"
     }
   },
   "chatMerge": {
@@ -807,7 +813,7 @@
   "clip": {
     "unreadableSpace": "空间",
     "saved": {
-      "tooLong": "内容太长，放不进一个页面。请尝试“文章”模式，或选中其中一部分再剪藏所选内容。",
+      "tooLong": "内容太长，放不进一个页面。请只剪藏文章正文，或选中其中一部分再剪藏所选内容。",
       "shotFailed": "WikiStow 无法保存截图。请重试。",
       "shotFailedKept": "WikiStow 无法保存截图。请重试。它的页面会保留你的备注和链接。",
       "shotUnreadable": "WikiStow 无法读取这张截图。",

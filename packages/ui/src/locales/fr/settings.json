@@ -239,7 +239,7 @@
       "submit": "Modifier l’e-mail",
       "invalid": "Saisissez une adresse e-mail",
       "same": "C’est déjà votre e-mail",
-      "sent": "Nous avons envoyé un lien à <1>{{email}}</1>. Votre e-mail change quand vous l’ouvrez. D’ici là, continuez d’utiliser {{current}}."
+      "sent": "Nous avons envoyé un lien à <email/>. Votre e-mail change quand vous l’ouvrez. D’ici là, continuez d’utiliser <current/>."
     }
   },
   "pages": {
@@ -266,8 +266,8 @@
     }
   },
   "meaning": {
-    "progress_one": "Par le sens : {{done}} page sur {{total}} pour l’instant",
-    "progress_other": "Par le sens : {{done}} pages sur {{total}} pour l’instant",
+    "progress_one": "Par le sens : {{done}} sur {{total}} page pour l’instant",
+    "progress_other": "Par le sens : {{done}} sur {{total}} pages pour l’instant",
     "state": {
       "phone": "Pas encore sur téléphone",
       "keyring": "Nécessite « Garder hors ligne » sur « Toutes les pages », ce qui nécessite ici un trousseau.",
@@ -278,7 +278,7 @@
       "indexed_other": "Les {{total}} pages sont indexées",
       "indexed_many": "Les {{total}} pages sont indexées"
     },
-    "progress_many": "Par le sens : {{done}} pages sur {{total}} pour l’instant"
+    "progress_many": "Par le sens : {{done}} sur {{total}} pages pour l’instant"
   },
   "clipping": {
     "off": "Les extensions de navigateur ne peuvent pas joindre WikiStow sur cet ordinateur.",
@@ -329,7 +329,8 @@
       "changed": "Mot de passe modifié. Les autres appareils sont déconnectés.",
       "currentEmpty": "Saisissez votre mot de passe actuel",
       "short": "Utilisez au moins 12 caractères",
-      "mismatch": "Les mots de passe ne correspondent pas"
+      "mismatch": "Les mots de passe ne correspondent pas",
+      "long": "Utilisez au plus 256 caractères"
     },
     "twoFactor": {
       "on": "Activée : un code d’une application d’authentification à chaque connexion",
@@ -457,7 +458,7 @@
       "intro": "Vos nouvelles clés ne font pas de vous un propriétaire à elles seules. Une fois créées, votre application donne de nouvelles clés à chacun de vos dossiers partagés, et vous demande qui les garde.",
       "shared": "Dans <spaces/>, que vous possédez avec d’autres, personne d’autre n’ouvre ce que vous partagez avec vos nouvelles clés tant qu’un autre propriétaire ne vous a pas rajouté. Leurs applications le proposeront.",
       "alone": "Dans <spaces/>, que vous possédez seul, personne ne peut vous rajouter. Les personnes avec qui vous les partagez gardent ce qu’elles pouvaient déjà lire, mais n’y ouvrent rien de nouveau. Pour partager à nouveau, l’application propose de copier chacun dans un nouvel espace, partagé avec personne tant que vous ne le partagez pas.",
-      "unchecked": "Cette application n’a pas pu vérifier qui d’autre possède <spaces/>. Si vous en possédez un seul, ses membres n’y ouvriront plus rien de nouveau ensuite ; si vous le possédez avec d’autres, un autre propriétaire vous rajoute."
+      "unchecked": "Cette application n’a pas pu vérifier qui d’autre possède <spaces/>. Si vous êtes l’unique propriétaire de l’un de ces espaces, ses membres n’y ouvriront plus rien de nouveau ensuite ; si vous le possédez avec d’autres, un autre propriétaire vous rajoute."
     },
     "after": {
       "failedCheck": "Cette application n’a pas pu vérifier vos dossiers partagés.",
@@ -619,6 +620,11 @@
       "unchanged_one": "⋯ {{count}} inchangée",
       "unchanged_other": "⋯ {{count}} inchangées",
       "unchanged_many": "⋯ {{count}} inchangées"
+    },
+    "refusal": {
+      "revoked": "Cet agent a été révoqué.",
+      "stopped": "Vous avez arrêté cette réponse.",
+      "pending": "{{number}} propositions attendent déjà votre examen."
     }
   },
   "chatMerge": {
@@ -841,7 +847,7 @@
   "clip": {
     "unreadableSpace": "Espace",
     "saved": {
-      "tooLong": "C’est trop long pour une seule page. Essayez « Article », ou sélectionnez-en une partie et capturez la sélection.",
+      "tooLong": "C’est trop long pour une seule page. Capturez seulement l’article, ou sélectionnez-en une partie et capturez la sélection.",
       "shotFailed": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez.",
       "shotFailedKept": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez. Sa page garde votre note et le lien.",
       "shotUnreadable": "WikiStow n’a pas pu lire cette capture d’écran.",

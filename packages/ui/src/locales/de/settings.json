@@ -239,7 +239,7 @@
       "submit": "E-Mail ändern",
       "invalid": "Gib eine E-Mail-Adresse ein",
       "same": "Das ist bereits deine E-Mail",
-      "sent": "Wir haben einen Link an <1>{{email}}</1> gesendet. Deine E-Mail ändert sich, wenn du ihn öffnest. Bis dahin verwende weiter {{current}}."
+      "sent": "Wir haben einen Link an <email/> gesendet. Deine E-Mail ändert sich, wenn du ihn öffnest. Bis dahin verwende weiter <current/>."
     }
   },
   "pages": {
@@ -325,7 +325,8 @@
       "changed": "Passwort geändert. Andere Geräte sind abgemeldet.",
       "currentEmpty": "Gib dein aktuelles Passwort ein",
       "short": "Verwende mindestens 12 Zeichen",
-      "mismatch": "Die Passwörter stimmen nicht überein"
+      "mismatch": "Die Passwörter stimmen nicht überein",
+      "long": "Verwende höchstens 256 Zeichen"
     },
     "twoFactor": {
       "on": "An: ein Code aus einer Authenticator-App bei jeder Anmeldung",
@@ -607,6 +608,11 @@
       "label": "Änderungen",
       "unchanged_one": "⋯ {{count}} unverändert",
       "unchanged_other": "⋯ {{count}} unverändert"
+    },
+    "refusal": {
+      "revoked": "Dieser Agent wurde widerrufen.",
+      "stopped": "Du hast diese Antwort gestoppt.",
+      "pending": "{{number}} Vorschläge warten bereits auf deine Prüfung."
     }
   },
   "chatMerge": {
@@ -824,7 +830,7 @@
   "clip": {
     "unreadableSpace": "Bereich",
     "saved": {
-      "tooLong": "Das ist zu lang für eine Seite. Versuche „Artikel“, oder markiere einen Teil davon und clippe die Auswahl.",
+      "tooLong": "Das ist zu lang für eine Seite. Clippe nur den Artikel, oder markiere einen Teil davon und clippe die Auswahl.",
       "shotFailed": "WikiStow konnte den Screenshot nicht speichern. Versuche es erneut.",
       "shotFailedKept": "WikiStow konnte den Screenshot nicht speichern. Versuche es erneut. Seine Seite behält deine Notiz und den Link.",
       "shotUnreadable": "WikiStow konnte diesen Screenshot nicht lesen.",

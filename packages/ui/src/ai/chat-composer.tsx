@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { useT } from '../i18n';
 import { deviceStore } from '../shell/device-store';
 import { vaultStore } from '../vault/store';
-import { chatStore } from './chat';
+import { chatStore, MAX_PENDING, refusalKey } from './chat';
 import { toolActivity } from './chat-model';
 import { Working } from './working';
 
@@ -36,12 +36,14 @@ export function ToolCallLine({
 }) {
   const { t } = useT('settings');
   const activity = toolActivity(t, call.name, call.input);
+  // What a tool answered is the model's, in English, but for the refusals this chat writes itself.
+  const refusal = result?.isError ? refusalKey(result.output) : null;
+  const output = refusal ? t(refusal, { number: MAX_PENDING }) : result?.output;
   return (
     <p className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
       <span aria-hidden>{result ? (result.isError ? '✕' : '✓') : '…'}</span>
       <span className={cn(result?.isError && 'text-destructive')}>
-        {/* What a tool answered is the model's, in English. */}
-        {result?.isError ? t('chat.toolFailed', { activity, output: result.output }) : activity}
+        {result?.isError ? t('chat.toolFailed', { activity, output }) : activity}
       </span>
     </p>
   );

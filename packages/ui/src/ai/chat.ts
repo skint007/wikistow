@@ -79,7 +79,20 @@ export type ChatState = {
 };
 
 // Errors a tool throws are the model's to read, so they stay in English;
-// what the person reads is the catalog's.
+// what the person reads is the catalog's. The chat's activity line shows a
+// failed tool's answer, so the answers this chat gives itself are listed
+// here, by their key, for it to show translated (`refusalKey`).
+const REVOKED_TOOL = 'This agent was revoked.';
+const STOPPED_TOOL = 'The person stopped this reply.';
+const PENDING_TOOL = `${MAX_PENDING} proposals are already waiting for review. Wait for the person to review them.`;
+
+/** The catalog's key for a tool answer this chat wrote itself, or null for anyone else's. */
+export function refusalKey(output: string) {
+  if (output === REVOKED_TOOL) return 'chat.refusal.revoked' as const;
+  if (output === STOPPED_TOOL) return 'chat.refusal.stopped' as const;
+  if (output === PENDING_TOOL) return 'chat.refusal.pending' as const;
+  return null;
+}
 
 /**
  * A chat with one of this person's app-run agents (wikistow.md, AI
@@ -197,7 +210,7 @@ export class AgentChat {
         try {
           return await tool.run(input, signal);
         } catch (error) {
-          if (this.#revokedNow(error)) throw new Error('This agent was revoked.');
+          if (this.#revokedNow(error)) throw new Error(REVOKED_TOOL);
           throw error;
         }
       },
@@ -212,7 +225,7 @@ export class AgentChat {
   #requireLive() {
     if (this.#state.phase === 'revoked' || !this.#live()) {
       this.revoked();
-      throw new Error('This agent was revoked.');
+      throw new Error(REVOKED_TOOL);
     }
   }
 
@@ -241,13 +254,11 @@ export class AgentChat {
   #propose(change: agentTools.ProposedChange & { summary: string }): number {
     // A tool still working when the reply was stopped, or the agent revoked, proposes nothing.
     if (this.#state.phase !== 'ready' || this.#session?.state().status !== 'running') {
-      throw new Error('The person stopped this reply.');
+      throw new Error(STOPPED_TOOL);
     }
     const pending = this.#state.proposals.filter((item) => item.state === 'pending');
     if (pending.length >= MAX_PENDING) {
-      throw new Error(
-        `${MAX_PENDING} proposals are already waiting for review. Wait for the person to review them.`,
-      );
+      throw new Error(PENDING_TOOL);
     }
     const id = this.#next++;
     const item: ProposalItem = {

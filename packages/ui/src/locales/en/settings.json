@@ -239,7 +239,7 @@
       "submit": "Change email",
       "invalid": "Enter an email address",
       "same": "That’s already your email",
-      "sent": "We sent a link to <1>{{email}}</1>. Your email changes when you open it. Until then, keep using {{current}}."
+      "sent": "We sent a link to <email/>. Your email changes when you open it. Until then, keep using <current/>."
     }
   },
   "pages": {
@@ -325,7 +325,8 @@
       "changed": "Password changed. Other devices are signed out.",
       "currentEmpty": "Enter your current password",
       "short": "Use at least 12 characters",
-      "mismatch": "The passwords don’t match"
+      "mismatch": "The passwords don’t match",
+      "long": "Use at most 256 characters"
     },
     "twoFactor": {
       "on": "On: a code from an authenticator app at every sign-in",
@@ -607,6 +608,11 @@
       "label": "Changes",
       "unchanged_one": "⋯ {{count}} unchanged",
       "unchanged_other": "⋯ {{count}} unchanged"
+    },
+    "refusal": {
+      "revoked": "This agent was revoked.",
+      "stopped": "The person stopped this reply.",
+      "pending": "{{number}} proposals are already waiting for review. Wait for the person to review them."
     }
   },
   "chatMerge": {
