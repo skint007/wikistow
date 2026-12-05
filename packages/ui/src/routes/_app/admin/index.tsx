@@ -3,6 +3,7 @@ import { adminRoutes } from '@wikistow/contracts';
 import { createFileRoute } from '@tanstack/react-router';
 import { MoreHorizontal } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import type { z } from 'zod';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Name } from '@/components/name';
@@ -34,6 +35,7 @@ import {
 import { api, meQuery } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
 import { errorMessage } from '../../../errors';
+import { useT } from '../../../i18n';
 import { day } from '../../../lib/format';
 
 export const Route = createFileRoute('/_app/admin/')({ component: Accounts });
@@ -47,12 +49,11 @@ const accountsQuery = {
 /** An action on an account, and what to say once it is done. */
 type Action = { run: () => Promise<unknown>; done: string };
 
-const date = (iso: string | null) => (iso ? day(iso) : 'Never');
-
 /** What to call an account: its name, or its address until its owner sets it up. */
 const called = (account: Account) => account.name || account.email;
 
 function Accounts() {
+  const { t } = useT('routes');
   const { data } = useQuery(accountsQuery);
   const { data: me } = useQuery(meQuery);
   const [error, setError] = useState<string | null>(null);
@@ -73,55 +74,66 @@ function Accounts() {
 
   const [confirming, setConfirming] = useState<{
     label: string;
+    title: string;
     body: ReactNode;
     action: Action;
   } | null>(null);
 
-  const actions = (account: Account): (Action & { label: string; confirm?: ReactNode })[] => {
+  const actions = (
+    account: Account,
+  ): (Action & { label: string; confirm?: { title: string; body: ReactNode } })[] => {
     const params = { id: account.id };
     const who = called(account);
     const items = [
       account.role === 'admin'
         ? {
-            label: 'Remove administrator',
+            label: t('accounts.removeAdmin'),
             run: () => api.call(adminRoutes.setRole, { params, body: { role: 'user' } }),
-            done: `${who} is no longer an administrator.`,
+            done: t('accounts.removedAdmin', { name: who }),
           }
         : {
-            label: 'Make administrator',
+            label: t('accounts.makeAdmin'),
             run: () => api.call(adminRoutes.setRole, { params, body: { role: 'admin' } }),
-            done: `${who} is now an administrator.`,
+            done: t('accounts.madeAdmin', { name: who }),
           },
       account.suspended
         ? {
-            label: 'Reactivate',
+            label: t('accounts.reactivate'),
             run: () => api.call(adminRoutes.reactivate, { params }),
-            done: `${who} can sign in again.`,
+            done: t('accounts.reactivated', { name: who }),
           }
         : {
-            label: 'Suspend',
+            label: t('accounts.suspend'),
             run: () => api.call(adminRoutes.suspend, { params }),
-            done: `${who} is suspended and signed out.`,
+            done: t('accounts.suspended', { name: who }),
           },
       {
-        label: 'Revoke sessions and agents',
+        label: t('accounts.revoke'),
         run: () => api.call(adminRoutes.revokeSessions, { params }),
-        done: `${who} is signed out everywhere, and their agents are cut off.`,
-        confirm: (
-          <>
-            <Name>{who}</Name> is signed out on every device, and every agent they enrolled stops
-            working at once, for good. The agents keep any keys they already hold, but can’t fetch
-            anything more; to use one again, <Name>{who}</Name> enrolls it anew. Their vault and
-            pages don’t change.
-          </>
-        ),
+        done: t('accounts.revoked', { name: who }),
+        confirm: {
+          title: t('accounts.revokeTitle'),
+          body: (
+            <Trans
+              t={t}
+              i18nKey="accounts.revokeConfirm"
+              components={{
+                name: (
+                  <>
+                    <Name>{who}</Name>
+                  </>
+                ),
+              }}
+            />
+          ),
+        },
       },
     ];
     if (!account.emailVerified)
       items.push({
-        label: 'Resend verification email',
+        label: t('accounts.resend'),
         run: () => api.call(adminRoutes.resendVerification, { params }),
-        done: `Sent a new link to ${account.email}.`,
+        done: t('accounts.resent', { email: account.email }),
       });
     return items;
   };
@@ -129,7 +141,7 @@ function Accounts() {
   return (
     <Card className="rounded-card shadow-card">
       <CardHeader>
-        <CardTitle className="text-lg font-extrabold">Accounts</CardTitle>
+        <CardTitle className="text-lg font-extrabold">{t('accounts.title')}</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3">
         {error && <FormMessage>{error}</FormMessage>}
@@ -137,13 +149,13 @@ function Accounts() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Sessions</TableHead>
-              <TableHead>Last seen</TableHead>
+              <TableHead>{t('accounts.name')}</TableHead>
+              <TableHead>{t('accounts.email')}</TableHead>
+              <TableHead>{t('accounts.status')}</TableHead>
+              <TableHead>{t('accounts.sessions')}</TableHead>
+              <TableHead>{t('accounts.lastSeen')}</TableHead>
               <TableHead>
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{t('admin.actions')}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -152,18 +164,28 @@ function Accounts() {
               <TableRow key={account.id}>
                 <TableCell className="font-bold">
                   {account.name || (
-                    <span className="font-normal text-muted-foreground">Not set up yet</span>
+                    <span className="font-normal text-muted-foreground">
+                      {t('accounts.notSetUp')}
+                    </span>
                   )}
                 </TableCell>
                 <TableCell>{account.email}</TableCell>
                 <TableCell className="flex flex-wrap gap-1">
-                  {account.role === 'admin' && <Badge>Admin</Badge>}
-                  {account.suspended && <Badge variant="destructive">Suspended</Badge>}
-                  {!account.emailVerified && <Badge variant="outline">Unverified</Badge>}
-                  {account.twoFactorEnabled && <Badge variant="secondary">2FA</Badge>}
+                  {account.role === 'admin' && <Badge>{t('admin.adminBadge')}</Badge>}
+                  {account.suspended && (
+                    <Badge variant="destructive">{t('accounts.suspendedBadge')}</Badge>
+                  )}
+                  {!account.emailVerified && (
+                    <Badge variant="outline">{t('accounts.unverifiedBadge')}</Badge>
+                  )}
+                  {account.twoFactorEnabled && (
+                    <Badge variant="secondary">{t('accounts.twoFactorBadge')}</Badge>
+                  )}
                 </TableCell>
                 <TableCell>{account.sessionCount}</TableCell>
-                <TableCell>{date(account.lastSeenAt)}</TableCell>
+                <TableCell>
+                  {account.lastSeenAt ? day(account.lastSeenAt) : t('accounts.never')}
+                </TableCell>
                 <TableCell className="text-right">
                   {account.id !== me?.account.id && (
                     <DropdownMenu>
@@ -171,7 +193,7 @@ function Accounts() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Actions for ${called(account)}`}
+                          aria-label={t('accounts.actionsFor', { name: called(account) })}
                         >
                           <MoreHorizontal strokeWidth={1.75} />
                         </Button>
@@ -182,7 +204,7 @@ function Accounts() {
                             key={label}
                             onSelect={() =>
                               confirm
-                                ? setConfirming({ label, body: confirm, action: { run, done } })
+                                ? setConfirming({ label, ...confirm, action: { run, done } })
                                 : act.mutate({ run, done })
                             }
                           >
@@ -201,12 +223,12 @@ function Accounts() {
       <Dialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{confirming?.label}?</DialogTitle>
+            <DialogTitle>{confirming?.title}</DialogTitle>
             <DialogDescription>{confirming?.body}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirming(null)}>
-              Cancel
+              {t('admin.cancel')}
             </Button>
             <Button
               variant="destructive"

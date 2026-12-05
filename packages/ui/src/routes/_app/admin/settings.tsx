@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { adminRoutes } from '@wikistow/contracts';
 import { createFileRoute } from '@tanstack/react-router';
 import { useId, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import type { z } from 'zod';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ import {
   type Secret,
 } from '../../../admin/fields';
 import { errorMessage } from '../../../errors';
+import { useT } from '../../../i18n';
 
 export const Route = createFileRoute('/_app/admin/settings')({ component: AdminSettings });
 
@@ -48,6 +50,7 @@ function AdminSettings() {
 }
 
 function Registration({ open }: { open: boolean | undefined }) {
+  const { t } = useT('routes');
   const queryClient = useQueryClient();
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +67,10 @@ function Registration({ open }: { open: boolean | undefined }) {
   return (
     <Card className="rounded-card shadow-card">
       <CardHeader>
-        <CardTitle className="text-lg font-extrabold">Registration</CardTitle>
-        <CardDescription>
-          Closed by default: people join only with an invitation. Open it to let anyone with the
-          address create an account.
-        </CardDescription>
+        <CardTitle className="text-lg font-extrabold">
+          {t('adminSettings.registrationTitle')}
+        </CardTitle>
+        <CardDescription>{t('adminSettings.registrationDescription')}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
         <div className="flex items-center gap-3">
@@ -78,7 +80,7 @@ function Registration({ open }: { open: boolean | undefined }) {
             disabled={open === undefined || update.isPending}
             onCheckedChange={(open) => update.mutate(open)}
           />
-          <Label htmlFor="public-registration">Anyone can create an account</Label>
+          <Label htmlFor="public-registration">{t('adminSettings.registrationLabel')}</Label>
         </div>
         {error && <FormMessage>{error}</FormMessage>}
       </CardContent>
@@ -89,12 +91,6 @@ function Registration({ open }: { open: boolean | undefined }) {
 type Mail = z.output<typeof adminRoutes.AdminMailSettings>;
 type Security = z.output<typeof adminRoutes.SmtpSecurity>;
 
-const SECURITY: readonly PickerOption<Security>[] = [
-  { value: 'starttls', label: 'STARTTLS' },
-  { value: 'tls', label: 'TLS' },
-  { value: 'none', label: 'None' },
-];
-
 const MAIL_FIELDS = adminRoutes.MailField.options.length;
 
 /**
@@ -103,7 +99,13 @@ const MAIL_FIELDS = adminRoutes.MailField.options.length;
  * email both use what the form holds now.
  */
 function MailSettings({ mail }: { mail: Mail }) {
+  const { t } = useT('routes');
   const id = useId();
+  const securityOptions: readonly PickerOption<Security>[] = [
+    { value: 'starttls', label: 'STARTTLS' },
+    { value: 'tls', label: 'TLS' },
+    { value: 'none', label: t('adminSettings.securityNone') },
+  ];
   const queryClient = useQueryClient();
   const withReauth = useReauth();
   const fixed = (field: Mail['environment'][number]) => mail.environment.includes(field);
@@ -138,7 +140,7 @@ function MailSettings({ mail }: { mail: Mail }) {
     onSuccess: (saved) => {
       queryClient.setQueryData(mailQuery.queryKey, saved);
       setPassword(secretFrom(saved.passwordSaved));
-      setMessage({ tone: 'notice', text: 'Saved.' });
+      setMessage({ tone: 'notice', text: t('adminSettings.saved') });
     },
     onError: (caught) => setMessage({ tone: 'error', text: errorMessage(caught) }),
   });
@@ -149,9 +151,12 @@ function MailSettings({ mail }: { mail: Mail }) {
       setMessage({
         tone: 'notice',
         text: (
-          <>
-            Sent a test email to <strong>{sentTo}</strong>. Check that it arrived.
-          </>
+          <Trans
+            t={t}
+            i18nKey="adminSettings.testSent"
+            values={{ to: sentTo }}
+            components={{ strong: <strong /> }}
+          />
         ),
       }),
     onError: (caught) => setMessage({ tone: 'error', text: errorMessage(caught) }),
@@ -161,11 +166,9 @@ function MailSettings({ mail }: { mail: Mail }) {
   return (
     <Card className="rounded-card shadow-card">
       <CardHeader>
-        <CardTitle className="text-lg font-extrabold">Mail</CardTitle>
+        <CardTitle className="text-lg font-extrabold">{t('adminSettings.mailTitle')}</CardTitle>
         <CardDescription>
-          {mail.ready
-            ? 'WikiStow sends invitations, email confirmations and password resets with these settings.'
-            : 'Mail isn’t set up, so WikiStow can’t send invitations, email confirmations or password resets. You can still copy invitation links, but nobody can create an account with one until mail is set up.'}
+          {mail.ready ? t('adminSettings.mailReady') : t('adminSettings.mailNotReady')}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -179,48 +182,46 @@ function MailSettings({ mail }: { mail: Mail }) {
         >
           {fixed('host') ? (
             // SMTP_URL sets the whole connection.
-            <FromEnvironment label="Connection" variable="SMTP_URL" />
+            <FromEnvironment label={t('adminSettings.connection')} variable="SMTP_URL" />
           ) : (
             <>
               <div className="grid grid-cols-[1fr_6rem] gap-3">
                 <TextField
                   id={`${id}-host`}
-                  label="SMTP server"
+                  label={t('adminSettings.smtpServer')}
                   value={host}
                   onChange={setHost}
                   placeholder="smtp.example.com"
                 />
                 <TextField
                   id={`${id}-port`}
-                  label="Port"
+                  label={t('adminSettings.port')}
                   value={port}
                   onChange={setPort}
                   inputMode="numeric"
-                  error={portInvalid ? 'Use 1 to 65535' : undefined}
+                  error={portInvalid ? t('adminSettings.portInvalid') : undefined}
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor={`${id}-security`}>Security</Label>
+                <Label htmlFor={`${id}-security`}>{t('adminSettings.security')}</Label>
                 <Picker
                   id={`${id}-security`}
-                  label="Security"
+                  label={t('adminSettings.security')}
                   value={security}
-                  options={SECURITY}
+                  options={securityOptions}
                   onChange={setSecurity}
                 />
-                <p className="text-sm text-muted-foreground">
-                  STARTTLS usually uses port 587, TLS port 465.
-                </p>
+                <p className="text-sm text-muted-foreground">{t('adminSettings.securityHint')}</p>
               </div>
               <TextField
                 id={`${id}-username`}
-                label="Username"
+                label={t('adminSettings.username')}
                 value={username}
                 onChange={setUsername}
               />
               <SecretField
                 id={`${id}-password`}
-                label="Password"
+                label={t('adminSettings.password')}
                 saved={mail.passwordSaved}
                 value={password}
                 onChange={setPassword}
@@ -228,11 +229,11 @@ function MailSettings({ mail }: { mail: Mail }) {
             </>
           )}
           {fixed('from') ? (
-            <FromEnvironment label="From" variable="SMTP_FROM" />
+            <FromEnvironment label={t('adminSettings.from')} variable="SMTP_FROM" />
           ) : (
             <TextField
               id={`${id}-from`}
-              label="From"
+              label={t('adminSettings.from')}
               value={from}
               onChange={setFrom}
               placeholder="WikiStow <wiki@example.com>"
@@ -241,7 +242,7 @@ function MailSettings({ mail }: { mail: Mail }) {
           {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || mail.environment.length === MAIL_FIELDS}>
-              Save
+              {t('adminSettings.save')}
             </Button>
             <Button
               type="button"
@@ -249,7 +250,7 @@ function MailSettings({ mail }: { mail: Mail }) {
               disabled={busy || portInvalid}
               onClick={() => test.mutate()}
             >
-              Send test email
+              {t('adminSettings.sendTest')}
             </Button>
           </div>
         </form>

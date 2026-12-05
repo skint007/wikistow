@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { accountRoutes } from '@wikistow/contracts';
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '../api';
 import { authClient } from '../auth/client';
 import { errorMessage, unwrap } from '../errors';
+import { useT } from '../i18n';
 
 export const Route = createFileRoute('/reset-password')({
   // Query values arrive JSON-parsed, so an all-digit token would be a number.
@@ -23,26 +25,29 @@ export const Route = createFileRoute('/reset-password')({
   component: ResetPassword,
 });
 
-const Passwords = z.object({
-  password: z.string().min(12, 'Use at least 12 characters').max(256),
-  confirm: z.string(),
+const passwords = (t: TFunction<'routes'>) =>
+  z.object({
+    password: z.string().min(12, t('form.passwordShort')).max(256),
+    confirm: z.string(),
+  });
+const matching = (v: z.infer<ReturnType<typeof passwords>>) => v.password === v.confirm;
+const mismatch = (t: TFunction<'routes'>) => ({
+  path: ['confirm'],
+  message: t('form.passwordsDiffer'),
 });
-const matching = (v: z.infer<typeof Passwords>) => v.password === v.confirm;
-const mismatch = { path: ['confirm'], message: 'The passwords don’t match' };
-const Values = Passwords.refine(matching, mismatch);
-const SetupValues = Passwords.extend({ name: accountRoutes.DisplayName }).refine(
-  matching,
-  mismatch,
-);
+const values = (t: TFunction<'routes'>) => passwords(t).refine(matching, mismatch(t));
+const setupValues = (t: TFunction<'routes'>) =>
+  passwords(t).extend({ name: accountRoutes.DisplayName }).refine(matching, mismatch(t));
 
 function ResetPassword() {
+  const { t } = useT('routes');
   const { token, error: linkError, setup } = Route.useSearch();
   const [expired, setExpired] = useState(false);
   if (!token || linkError || expired)
     return (
-      <AuthCard title="This link has expired">
+      <AuthCard title={t('resetPassword.expiredTitle')}>
         <Link to="/forgot-password" className="text-sm font-bold text-primary">
-          Ask for a new link
+          {t('resetPassword.askAgain')}
         </Link>
       </AuthCard>
     );
@@ -55,10 +60,11 @@ function ResetPassword() {
 
 /** The first password, and the name, of an account nobody has signed in to yet. */
 function FinishSetup({ token, onExpired }: { token: string; onExpired: () => void }) {
+  const { t } = useT('routes');
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
-    resolver: zodResolver(SetupValues),
+    resolver: zodResolver(setupValues(t)),
     defaultValues: { name: '', password: '', confirm: '' },
   });
   const { errors, isSubmitting } = form.formState;
@@ -75,28 +81,29 @@ function FinishSetup({ token, onExpired }: { token: string; onExpired: () => voi
   });
 
   return (
-    <AuthCard title="Finish setting up your account" description="Choose your name and password.">
+    <AuthCard
+      title={t('resetPassword.finishTitle')}
+      description={t('resetPassword.finishDescription')}
+    >
       {done ? (
         <div className="grid gap-4">
-          <FormMessage tone="notice">
-            Your account is ready, and your email address is confirmed.
-          </FormMessage>
+          <FormMessage tone="notice">{t('resetPassword.finished')}</FormMessage>
           <Link to="/sign-in" className="text-sm font-bold text-primary">
-            Sign in
+            {t('form.signIn')}
           </Link>
         </div>
       ) : (
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <Field
             id="name"
-            label="Your name"
+            label={t('form.name')}
             autoComplete="name"
             error={errors.name?.message}
             {...form.register('name')}
           />
           <Field
             id="password"
-            label="Password"
+            label={t('form.password')}
             type="password"
             autoComplete="new-password"
             error={errors.password?.message}
@@ -104,7 +111,7 @@ function FinishSetup({ token, onExpired }: { token: string; onExpired: () => voi
           />
           <Field
             id="confirm"
-            label="Repeat password"
+            label={t('form.repeatPassword')}
             type="password"
             autoComplete="new-password"
             error={errors.confirm?.message}
@@ -112,7 +119,7 @@ function FinishSetup({ token, onExpired }: { token: string; onExpired: () => voi
           />
           {error && <FormMessage>{error}</FormMessage>}
           <Button type="submit" disabled={isSubmitting}>
-            Finish setup
+            {t('resetPassword.finish')}
           </Button>
         </form>
       )}
@@ -121,10 +128,11 @@ function FinishSetup({ token, onExpired }: { token: string; onExpired: () => voi
 }
 
 function NewPassword({ token }: { token: string }) {
+  const { t } = useT('routes');
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
-    resolver: zodResolver(Values),
+    resolver: zodResolver(values(t)),
     defaultValues: { password: '', confirm: '' },
   });
   const { errors, isSubmitting } = form.formState;
@@ -140,19 +148,19 @@ function NewPassword({ token }: { token: string }) {
   });
 
   return (
-    <AuthCard title="Choose a new password" description="This signs you out on every device.">
+    <AuthCard title={t('resetPassword.newTitle')} description={t('resetPassword.newDescription')}>
       {done ? (
         <div className="grid gap-4">
-          <FormMessage tone="notice">Your password is changed.</FormMessage>
+          <FormMessage tone="notice">{t('resetPassword.changed')}</FormMessage>
           <Link to="/sign-in" className="text-sm font-bold text-primary">
-            Sign in
+            {t('form.signIn')}
           </Link>
         </div>
       ) : (
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <Field
             id="password"
-            label="New password"
+            label={t('form.newPassword')}
             type="password"
             autoComplete="new-password"
             error={errors.password?.message}
@@ -160,7 +168,7 @@ function NewPassword({ token }: { token: string }) {
           />
           <Field
             id="confirm"
-            label="Repeat password"
+            label={t('form.repeatPassword')}
             type="password"
             autoComplete="new-password"
             error={errors.confirm?.message}
@@ -168,7 +176,7 @@ function NewPassword({ token }: { token: string }) {
           />
           {error && <FormMessage>{error}</FormMessage>}
           <Button type="submit" disabled={isSubmitting}>
-            Change password
+            {t('resetPassword.change')}
           </Button>
         </form>
       )}

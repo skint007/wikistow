@@ -2,8 +2,10 @@ import { folderIconOf, folderSymbolOf, type spaceOperations } from '@wikistow/cl
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Folder, Library } from 'lucide-react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { sharedWithMeQuery } from '../../../data/queries';
+import { useT } from '../../../i18n';
 import { sharingMessage } from '../../../sharing/messages';
 import { ACCESS_LABELS, accessOf } from '../../../sharing/model';
 import { nameOf } from '../../../sharing/names';
@@ -20,20 +22,19 @@ export const Route = createFileRoute('/_app/_vault/shared')({ component: SharedW
  * shared folder is named, because nothing above it was shared.
  */
 function SharedWithMe() {
+  const { t } = useT('routes');
   const ctx = useClient();
   const { data: items, error } = useQuery(sharedWithMeQuery(ctx));
   return (
     <section className="h-full min-h-0 overflow-y-auto rounded-card bg-card shadow-card">
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="grid gap-1">
-          <h1 className="text-[32px] leading-tight font-extrabold">Shared with me</h1>
-          <p className="text-sm text-muted-foreground">
-            Folders and spaces other people shared with you.
-          </p>
+          <h1 className="text-[32px] leading-tight font-extrabold">{t('shared.title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('shared.description')}</p>
         </header>
         <ErrorLine error={error && sharingMessage(error)} />
         {items?.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nothing has been shared with you yet.</p>
+          <p className="text-sm text-muted-foreground">{t('shared.empty')}</p>
         )}
         <ul className="grid gap-3">
           {items?.map(({ share, role, canPublish, root, sharedBy }) => {
@@ -47,11 +48,26 @@ function SharedWithMe() {
                   <SharedTile root={root} space={share.rootId === null} />
                   <span className="grid min-w-0 flex-1">
                     <span className="truncate font-extrabold">
-                      <Name>{nameOf(root) ?? 'A folder this app can’t read'}</Name>
+                      <Name>{nameOf(root) ?? t('shared.unreadable')}</Name>
                     </span>
                     <span className="truncate text-sm text-muted-foreground">
-                      {share.rootId === null ? 'A whole space' : 'A folder'}, shared by{' '}
-                      {sharedBy?.label ? <Name>{sharedBy.label}</Name> : 'an owner'}
+                      {sharedBy?.label ? (
+                        <Trans
+                          t={t}
+                          i18nKey={share.rootId === null ? 'shared.spaceBy' : 'shared.folderBy'}
+                          components={{
+                            name: (
+                              <>
+                                <Name>{sharedBy.label}</Name>
+                              </>
+                            ),
+                          }}
+                        />
+                      ) : share.rootId === null ? (
+                        t('shared.spaceByOwner')
+                      ) : (
+                        t('shared.folderByOwner')
+                      )}
                     </span>
                   </span>
                   <span className="shrink-0 rounded-full bg-muted px-2.5 py-[3px] text-[12.5px] font-bold text-muted-foreground">

@@ -13,6 +13,7 @@ import { safeRedirect } from '@/lib/redirect';
 import { api, installationQuery, meQuery } from '../api';
 import { authClient } from '../auth/client';
 import { errorMessage, unwrap } from '../errors';
+import { useT } from '../i18n';
 
 /** A new server's first account, its administrator. Gone once any account exists. */
 export const Route = createFileRoute('/setup')({
@@ -26,6 +27,7 @@ export const Route = createFileRoute('/setup')({
 });
 
 function Setup() {
+  const { t } = useT('routes');
   const { redirect: next } = Route.useSearch();
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -51,21 +53,18 @@ function Setup() {
   });
 
   return (
-    <AuthCard
-      title="Set up WikiStow"
-      description="This server has no accounts yet. The account you create here is its administrator. You can invite everyone else once you’re in."
-    >
+    <AuthCard title={t('setup.title')} description={t('setup.description')}>
       <form onSubmit={submit} className="grid gap-4" noValidate>
         <Field
           id="name"
-          label="Your name"
+          label={t('form.name')}
           autoComplete="name"
           error={errors.name?.message}
           {...form.register('name')}
         />
         <Field
           id="email"
-          label="Email"
+          label={t('form.email')}
           type="email"
           autoComplete="email"
           error={errors.email?.message}
@@ -73,7 +72,7 @@ function Setup() {
         />
         <Field
           id="password"
-          label="Password"
+          label={t('form.password')}
           type="password"
           autoComplete="new-password"
           error={errors.password?.message}
@@ -81,7 +80,7 @@ function Setup() {
         />
         <Field
           id="confirm"
-          label="Repeat password"
+          label={t('form.repeatPassword')}
           type="password"
           autoComplete="new-password"
           error={errors.confirm?.message}
@@ -89,7 +88,7 @@ function Setup() {
         />
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={isSubmitting}>
-          Create administrator
+          {t('setup.create')}
         </Button>
       </form>
     </AuthCard>

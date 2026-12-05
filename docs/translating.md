@@ -115,6 +115,14 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | plugin | plugin | plugin | Plugin | plugin | plugin | 插件 | プラグイン | 플러그인 | плагин | programtillegg |
 | theme | tema | thème | Design | tema | tema | 主题 | テーマ | 테마 | тема | tema |
 | System (the choice) | Sistema | Système | System | Sistema | Sistema | 跟随系统 | システム | 시스템 | Системный | System |
+| space | espacio | espace | Bereich | espaço | spazio | 空间 | スペース | 스페이스 | пространство | område |
+| share | compartir | partager | teilen | compartilhar | condividere | 共享 | 共有する | 공유 | поделиться | dele |
+| owner (of a space) | propietario | propriétaire | Eigentümer | proprietário | proprietario | 所有者 | オーナー | 소유자 | владелец | eier |
+| member | miembro | membre | Mitglied | membro | membro | 成员 | メンバー | 멤버 | участник | medlem |
+| group | grupo | groupe | Gruppe | grupo | gruppo | 群组 | グループ | 그룹 | группа | gruppe |
+| agent | agente | agent | Agent | agente | agente | 智能体 | エージェント | 에이전트 | агент | agent |
+| comment | comentario | commentaire | Kommentar | comentário | commento | 评论 | コメント | 댓글 | комментарий | kommentar |
+| Trash | Papelera | Corbeille | Papierkorb | Lixeira | Cestino | 回收站 | ゴミ箱 | 휴지통 | Корзина | Papirkurv |
 
 ## Adding text
 

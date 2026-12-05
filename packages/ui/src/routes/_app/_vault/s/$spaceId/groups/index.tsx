@@ -2,9 +2,11 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { groupsQuery, treeQuery } from '../../../../../../data/queries';
+import { useT } from '../../../../../../i18n';
 import { NewGroupDialog } from '../../../../../../sharing/group-dialogs';
 import { GroupsPage } from '../../../../../../sharing/groups-page';
 import { groupName, peopleIn } from '../../../../../../sharing/groups';
@@ -23,6 +25,7 @@ export const Route = createFileRoute('/_app/_vault/s/$spaceId/groups/')({ compon
  * folders it has. A group opens to manage it; New group makes one.
  */
 function Groups() {
+  const { t } = useT('routes');
   const { spaceId } = Route.useParams();
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
@@ -40,33 +43,38 @@ function Groups() {
 
   return (
     <GroupsPage
-      title="Groups"
+      title={t('groups.title')}
       about={
-        <>
-          <Name>{nameOf(tree?.space?.metadata) ?? 'This space'}</Name>: people you share folders
-          with as one. Only the space’s owners see its groups, their names and who is in them.
-        </>
+        <Trans
+          t={t}
+          i18nKey="groups.about"
+          components={{
+            name: (
+              <>
+                <Name>{nameOf(tree?.space?.metadata) ?? t('groups.thisSpace')}</Name>
+              </>
+            ),
+          }}
+        />
       }
       spaceId={spaceId}
-      back={{ to: '/s/$spaceId/members', label: 'Members and owners' }}
+      back={{ to: '/s/$spaceId/members', label: t('groups.back') }}
     >
       {tree && standing === null && (
-        <p className="text-sm text-muted-foreground">Only the space’s owners see its groups.</p>
+        <p className="text-sm text-muted-foreground">{t('groups.ownersOnly')}</p>
       )}
       {standing === 'unconfirmed' && (
-        <p className="rounded-control bg-muted p-3 text-sm">
-          Confirm who made you an owner of this space before managing its groups.
-        </p>
+        <p className="rounded-control bg-muted p-3 text-sm">{t('groups.confirmFirst')}</p>
       )}
       <ErrorLine error={groups.error && sharingMessage(groups.error)} />
       {owner && groups.data && (
         <section aria-labelledby="groups-heading" className="grid gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="groups-heading" className="flex-1 text-xl font-extrabold">
-              {groups.data.groups.length === 1 ? '1 group' : `${groups.data.groups.length} groups`}
+              {t('groups.count', { count: groups.data.groups.length })}
             </h2>
             <Button size="sm" variant="secondary" onClick={() => setCreating(true)}>
-              <Plus strokeWidth={1.75} /> New group
+              <Plus strokeWidth={1.75} /> {t('groups.new')}
             </Button>
           </div>
           {done && (
@@ -75,10 +83,7 @@ function Groups() {
             </p>
           )}
           {groups.data.groups.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No groups yet. Make one, add people to it, then share folders with it from their Share
-              dialog.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('groups.empty')}</p>
           )}
           <ul className="grid gap-3">
             {groups.data.groups.map((group) => {
@@ -95,13 +100,13 @@ function Groups() {
                       <Name>{groupName(group)}</Name>
                     </Link>
                     <span className="shrink-0 text-sm text-muted-foreground">
-                      {members.length === 1 ? '1 person' : `${members.length} people`} ·{' '}
-                      {group.shares.length === 1 ? '1 folder' : `${group.shares.length} folders`}
+                      {t('groups.people', { count: members.length })} ·{' '}
+                      {t('groups.folders', { count: group.shares.length })}
                     </span>
                   </div>
                   <p className="truncate text-sm">
                     {members.length === 0 ? (
-                      <span className="text-muted-foreground">No one yet.</span>
+                      <span className="text-muted-foreground">{t('groups.noOne')}</span>
                     ) : (
                       <Name>{members.map((m) => person(m.identity.id).name).join(', ')}</Name>
                     )}
@@ -131,9 +136,17 @@ function Groups() {
         onDone={(name) => {
           setCreating(false);
           setDone(
-            <>
-              <Name>{name}</Name> is ready. Open it to add people.
-            </>,
+            <Trans
+              t={t}
+              i18nKey="groups.ready"
+              components={{
+                name: (
+                  <>
+                    <Name>{name}</Name>
+                  </>
+                ),
+              }}
+            />,
           );
         }}
       />

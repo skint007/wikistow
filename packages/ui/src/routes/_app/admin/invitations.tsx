@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminRoutes } from '@wikistow/contracts';
 import { createFileRoute } from '@tanstack/react-router';
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -30,6 +31,7 @@ import {
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
 import { errorMessage } from '../../../errors';
+import { useT } from '../../../i18n';
 import { day } from '../../../lib/format';
 
 export const Route = createFileRoute('/_app/admin/invitations')({ component: Invitations });
@@ -41,13 +43,11 @@ const invitationsQuery = {
   queryFn: () => api.call(adminRoutes.listInvitations),
 };
 
-const Values = z.object({
-  email: z.union([
-    z.literal(''),
-    z.string().trim().email('Enter an email address, or leave it empty'),
-  ]),
-  role: z.enum(['user', 'admin']),
-});
+const values = (t: TFunction<'routes'>) =>
+  z.object({
+    email: z.union([z.literal(''), z.string().trim().email(t('invitations.emailInvalid'))]),
+    role: z.enum(['user', 'admin']),
+  });
 
 /**
  * Copy text, saying whether the clipboard took it. Given a promise, the copy
@@ -64,6 +64,7 @@ async function copyText(text: string | Promise<string>) {
 }
 
 function Invitations() {
+  const { t } = useT('routes');
   const { data } = useQuery(invitationsQuery);
   const queryClient = useQueryClient();
   const withReauth = useReauth();
@@ -72,7 +73,7 @@ function Invitations() {
   // The invitation whose link is about to be replaced, while that is confirmed.
   const [replacing, setReplacing] = useState<Invitation | null>(null);
   const form = useForm({
-    resolver: zodResolver(Values),
+    resolver: zodResolver(values(t)),
     defaultValues: { email: '', role: 'user' as const },
   });
   const { errors, isSubmitting } = form.formState;
@@ -90,7 +91,7 @@ function Invitations() {
       setLink(created.link);
       setMessage({
         tone: 'notice',
-        text: email ? `Invitation sent to ${email}.` : 'Invitation link created.',
+        text: email ? t('invitations.sent', { email }) : t('invitations.created'),
       });
       form.reset();
     } catch (caught) {
@@ -104,7 +105,7 @@ function Invitations() {
       withReauth(() => api.call(adminRoutes.resendInvitation, { params: { id } })),
     onSuccess: (result) => {
       setLink(result.link);
-      setMessage({ tone: 'notice', text: 'A new link replaced the old one.' });
+      setMessage({ tone: 'notice', text: t('invitations.replaced') });
     },
     onError: fail,
     onSettled: refresh,
@@ -117,11 +118,8 @@ function Invitations() {
       setLink((await made).link);
       setMessage(
         (await copied)
-          ? { tone: 'notice', text: 'New link copied. The earlier link no longer works.' }
-          : {
-              tone: 'error',
-              text: 'A new link replaced the earlier one, but it couldn’t be copied. Copy it from below.',
-            },
+          ? { tone: 'notice', text: t('invitations.newCopied') }
+          : { tone: 'error', text: t('invitations.newNotCopied') },
       );
     } catch (caught) {
       fail(caught);
@@ -131,7 +129,7 @@ function Invitations() {
   const revoke = useMutation({
     mutationFn: (id: string) =>
       withReauth(() => api.call(adminRoutes.revokeInvitation, { params: { id } })),
-    onSuccess: () => setMessage({ tone: 'notice', text: 'Invitation withdrawn.' }),
+    onSuccess: () => setMessage({ tone: 'notice', text: t('invitations.withdrawn') }),
     onError: fail,
     onSettled: refresh,
   });
@@ -140,32 +138,29 @@ function Invitations() {
     <div className="grid gap-3.5">
       <Card className="rounded-card shadow-card">
         <CardHeader>
-          <CardTitle className="text-lg font-extrabold">Invite someone</CardTitle>
-          <CardDescription>
-            With an email address, the link is mailed to them. Without one, you get a single-use
-            link to pass on.
-          </CardDescription>
+          <CardTitle className="text-lg font-extrabold">{t('invitations.inviteTitle')}</CardTitle>
+          <CardDescription>{t('invitations.inviteDescription')}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="grid max-w-sm gap-4" noValidate>
             <Field
               id="invite-email"
-              label="Email (optional)"
+              label={t('invitations.email')}
               type="email"
               error={errors.email?.message}
               {...form.register('email')}
             />
             <fieldset className="grid gap-2">
-              <legend className="mb-2 text-sm font-medium">Role</legend>
+              <legend className="mb-2 text-sm font-medium">{t('invitations.role')}</legend>
               {(['user', 'admin'] as const).map((role) => (
                 <Label key={role} className="font-normal">
                   <input type="radio" value={role} {...form.register('role')} />
-                  {role === 'admin' ? 'Administrator' : 'Member'}
+                  {role === 'admin' ? t('invitations.administrator') : t('invitations.member')}
                 </Label>
               ))}
             </fieldset>
             <Button type="submit" disabled={isSubmitting} className="justify-self-start">
-              Create invitation
+              {t('invitations.create')}
             </Button>
           </form>
         </CardContent>
@@ -173,7 +168,7 @@ function Invitations() {
       {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
       {link && (
         <div className="grid gap-2 rounded-control bg-muted p-3">
-          <p className="text-sm font-bold">Single-use link, shown only now</p>
+          <p className="text-sm font-bold">{t('invitations.linkTitle')}</p>
           <code className="break-all font-mono text-sm" data-testid="invitation-link">
             {link}
           </code>
@@ -185,43 +180,47 @@ function Invitations() {
               void copyText(link).then((copied) =>
                 setMessage(
                   copied
-                    ? { tone: 'notice', text: 'Link copied.' }
-                    : { tone: 'error', text: 'Couldn’t copy the link. Select it and copy it.' },
+                    ? { tone: 'notice', text: t('invitations.copied') }
+                    : { tone: 'error', text: t('invitations.notCopied') },
                 ),
               )
             }
           >
-            Copy link
+            {t('invitations.copy')}
           </Button>
         </div>
       )}
       <Card className="rounded-card shadow-card">
         <CardHeader>
-          <CardTitle className="text-lg font-extrabold">Pending invitations</CardTitle>
+          <CardTitle className="text-lg font-extrabold">{t('invitations.pendingTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>For</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Expires</TableHead>
+                <TableHead>{t('invitations.for')}</TableHead>
+                <TableHead>{t('invitations.role')}</TableHead>
+                <TableHead>{t('invitations.expires')}</TableHead>
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t('admin.actions')}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data?.invitations.map((invitation) => (
                 <TableRow key={invitation.id}>
-                  <TableCell>{invitation.email ?? 'Anyone with the link'}</TableCell>
+                  <TableCell>{invitation.email ?? t('invitations.anyone')}</TableCell>
                   <TableCell>
-                    {invitation.role === 'admin' ? <Badge>Admin</Badge> : 'Member'}
+                    {invitation.role === 'admin' ? (
+                      <Badge>{t('admin.adminBadge')}</Badge>
+                    ) : (
+                      t('invitations.member')
+                    )}
                   </TableCell>
                   <TableCell>{day(invitation.expiresAt)}</TableCell>
                   <TableCell className="flex justify-end gap-2">
                     <Button variant="outline" size="sm" onClick={() => setReplacing(invitation)}>
-                      Copy link
+                      {t('invitations.copy')}
                     </Button>
                     {invitation.email && (
                       <Button
@@ -229,7 +228,7 @@ function Invitations() {
                         size="sm"
                         onClick={() => resend.mutate(invitation.id)}
                       >
-                        Resend
+                        {t('invitations.resend')}
                       </Button>
                     )}
                     <Button
@@ -237,7 +236,7 @@ function Invitations() {
                       size="sm"
                       onClick={() => revoke.mutate(invitation.id)}
                     >
-                      Withdraw
+                      {t('invitations.withdraw')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -249,16 +248,16 @@ function Invitations() {
       <Dialog open={replacing !== null} onOpenChange={(open) => !open && setReplacing(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Copy a new link?</DialogTitle>
+            <DialogTitle>{t('invitations.replaceTitle')}</DialogTitle>
             <DialogDescription>
               {replacing?.email
-                ? `This makes a new link for ${replacing.email} and copies it, without sending an email. The link sent or copied earlier stops working.`
-                : 'This makes a new link and copies it. The link copied earlier stops working.'}
+                ? t('invitations.replaceFor', { email: replacing.email })
+                : t('invitations.replaceAnyone')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setReplacing(null)}>
-              Cancel
+              {t('admin.cancel')}
             </Button>
             <Button
               onClick={() => {
@@ -266,7 +265,7 @@ function Invitations() {
                 setReplacing(null);
               }}
             >
-              Copy new link
+              {t('invitations.copyNew')}
             </Button>
           </DialogFooter>
         </DialogContent>

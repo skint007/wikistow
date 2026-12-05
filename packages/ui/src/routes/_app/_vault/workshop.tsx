@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useSyncExternalStore } from 'react';
+import { Trans } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { AgentChat, useChatStore } from '../../../ai/chat';
 import { AssistantButton, ChatColumn, useChatColumn } from '../../../ai/chat-column';
 import { aiStatusQuery } from '../../../ai/session';
+import { useT } from '../../../i18n';
 import { ColumnSplitter, columnsStyle, useColumnWidth } from '../../../shell/column-splitter';
 import { usePlugins } from '../../../plugins/runtime';
 import { draftsQuery, DraftsList, SharedDraftsList } from '../../../workshop/drafts';
@@ -25,6 +27,7 @@ export const Route = createFileRoute('/_app/_vault/workshop')({
  * not in safe mode, where no plugin code runs.
  */
 function WorkshopPage() {
+  const { t } = useT('routes');
   const { chat } = useChatStore();
   const { data: status, error } = useQuery(aiStatusQuery);
   const { safeMode } = usePlugins();
@@ -46,40 +49,32 @@ function WorkshopPage() {
       >
         <div className="mx-auto grid w-full max-w-[960px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
           <div className="flex items-center gap-2">
-            <h1 className="flex-1 text-[32px] leading-tight font-extrabold">Plugin workshop</h1>
+            <h1 className="flex-1 text-[32px] leading-tight font-extrabold">
+              {t('workshop.title')}
+            </h1>
             {/* The conversation again, once its column or sheet is closed. */}
             {workshop && <AssistantButton />}
           </div>
           {safeMode && !workshop ? (
             <p className="text-sm text-muted-foreground">
-              Plugins are off in safe mode, so the workshop is too. Turn them back on in{' '}
-              <Link to="/settings/installed" className="quiet-link">
-                Settings → Installed
-              </Link>
-              .
+              <Trans
+                t={t}
+                i18nKey="workshop.safeMode"
+                components={{ 1: <Link to="/settings/installed" className="quiet-link" /> }}
+              />
             </p>
           ) : error ? (
-            <p className="text-sm text-destructive">Couldn’t check whether AI is set up.</p>
+            <p className="text-sm text-destructive">{t('workshop.aiFailed')}</p>
           ) : !status ? null : !status.enabled ? (
-            <p className="text-sm text-muted-foreground">
-              AI isn’t set up on this server, so there’s no workshop. The person who runs the server
-              can connect an AI provider.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('workshop.aiOff')}</p>
           ) : (
             <>
               {!workshop && (
                 <div className="grid max-w-prose gap-4">
-                  <p className="text-sm">
-                    Describe a plugin, such as a theme or a calculator block, and the assistant
-                    writes it, builds it and runs it here, against sample pages of the workshop’s
-                    own. Ask for changes and see each version at once. Your pages don’t change, and
-                    nothing is installed until you publish a version yourself.
-                  </p>
+                  <p className="text-sm">{t('workshop.intro')}</p>
                   <WorkshopDisclosure host={status.host} />
                   {chat instanceof AgentChat && (
-                    <p className="text-sm text-muted-foreground">
-                      Opening a draft ends the conversation with your assistant.
-                    </p>
+                    <p className="text-sm text-muted-foreground">{t('workshop.endsChat')}</p>
                   )}
                 </div>
               )}
@@ -94,7 +89,7 @@ function WorkshopPage() {
         </div>
       </section>
       {workshop && <ChatColumn />}
-      {aside && <ColumnSplitter column="aside" label="Assistant width" />}
+      {aside && <ColumnSplitter column="aside" label={t('workshop.assistantWidth')} />}
     </div>
   );
 }

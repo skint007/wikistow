@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { ChatColumn, useChatColumn } from '../../../../ai/chat-column';
 import { CommentsColumn, useCommentsColumn } from '../../../../comments/panel';
 import { treeQuery } from '../../../../data/queries';
+import { useT } from '../../../../i18n';
 import { OwnerConfirm } from '../../../../sharing/owner-confirm';
 import { useShellSpace } from '../../../../shell/app-shell';
 import { ColumnSplitter, columnsStyle, useColumnWidth } from '../../../../shell/column-splitter';
@@ -29,6 +30,7 @@ export const Route = createFileRoute('/_app/_vault/s/$spaceId')({
  * confirm who added them first.
  */
 function SpaceLayout() {
+  const { t } = useT('routes');
   const { spaceId } = Route.useParams();
   useShellSpace(spaceId);
   useLeaveWhenGone(spaceId);
@@ -45,12 +47,19 @@ function SpaceLayout() {
       <div data-region="sidebar" className="hidden min-h-0 min-[900px]:block">
         <Sidebar spaceId={spaceId} />
       </div>
-      <ColumnSplitter column="sidebar" label="Sidebar width" className="hidden min-[900px]:block" />
+      <ColumnSplitter
+        column="sidebar"
+        label={t('space.sidebarWidth')}
+        className="hidden min-[900px]:block"
+      />
       <Outlet />
       <ChatColumn />
       <CommentsColumn />
       {aside && (
-        <ColumnSplitter column="aside" label={chat ? 'Assistant width' : 'Comments width'} />
+        <ColumnSplitter
+          column="aside"
+          label={chat ? t('space.assistantWidth') : t('space.commentsWidth')}
+        />
       )}
       <OwnerConfirm key={spaceId} spaceId={spaceId} />
     </div>
