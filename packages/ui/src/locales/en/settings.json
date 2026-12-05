@@ -1,0 +1,207 @@
+{
+  "groups": {
+    "you": "You",
+    "app": "This app",
+    "plugins": "Plugins"
+  },
+  "sections": {
+    "account": {
+      "title": "Account",
+      "note": "How people see you, and your email",
+      "words": "profile"
+    },
+    "sign-in": {
+      "title": "Sign-in",
+      "note": "How you sign in, and where you are signed in",
+      "words": "security login"
+    },
+    "vault": {
+      "title": "Vault and keys",
+      "note": "Locking your vault, and the keys that open it",
+      "words": "security encryption"
+    },
+    "appearance": {
+      "title": "Appearance",
+      "note": "How WikiStow looks, and its language",
+      "words": "theme translation"
+    },
+    "pages": {
+      "title": "Pages",
+      "note": "Working with pages and folders",
+      "words": "notes documents"
+    },
+    "offline": {
+      "title": "Offline and search",
+      "note": "What this device keeps",
+      "words": "storage"
+    },
+    "ai": {
+      "title": "AI assistant",
+      "note": "Set up by whoever runs the server",
+      "words": "chat"
+    },
+    "installed": {
+      "title": "Installed",
+      "note": "The plugins you installed",
+      "words": "manage update remove uninstall page access shortcuts"
+    },
+    "catalog": {
+      "title": "Catalog",
+      "note": "Plugins from the public plugin catalog",
+      "words": "community browse find install add"
+    },
+    "this-server": {
+      "title": "This server",
+      "note": "Plugins that people on this server uploaded",
+      "words": "upload library shared only me"
+    },
+    "build-and-test": {
+      "title": "Build and test",
+      "note": "For making plugins, and for when one misbehaves",
+      "words": "development folder workshop assistant load reload safe mode broken restart"
+    }
+  },
+  "rows": {
+    "name": {
+      "name": "Name",
+      "explanation": "People see it when they share with you. Nobody else on this server can use the same name.",
+      "words": "username display"
+    },
+    "avatar": {
+      "name": "Avatar",
+      "explanation": "A picture, or your initial on a colour. Anyone with the picture’s link can see it.",
+      "words": "photo profile image"
+    },
+    "email": {
+      "name": "Email",
+      "explanation": "You sign in with it, and mail about your account goes there. A new address works once you open the link we send to it."
+    },
+    "password": {
+      "name": "Password",
+      "explanation": "Changing it signs you out everywhere else. Your vault passphrase stays the same."
+    },
+    "two-factor": {
+      "name": "Two-factor sign-in",
+      "explanation": "A code from an authenticator app at every sign-in, with backup codes for when you lose your phone.",
+      "words": "2fa mfa totp otp verification"
+    },
+    "passkeys": {
+      "name": "Passkeys",
+      "explanation": "Sign in with a fingerprint, face or security key, without the password or a code.",
+      "words": "webauthn biometric"
+    },
+    "desktop-apps": {
+      "name": "Desktop apps",
+      "explanation": "Computers signed in with the WikiStow desktop app. Signing one out here ends its session there.",
+      "words": "devices sessions"
+    },
+    "lock-when-idle": {
+      "name": "Lock when idle",
+      "explanation": "Locks the vault with nobody using WikiStow. Typing is saved first.",
+      "words": "timeout autolock inactive"
+    },
+    "remember-unlock": {
+      "name": "Remember unlock",
+      "explanation": "Opens your vault on later visits without the passphrase, until you lock it or sign out. Anyone who can use this browser profile can read it."
+    },
+    "change-passphrase": {
+      "name": "Passphrase",
+      "explanation": "Choose a new passphrase to unlock your vault with. Your keys and your recovery key stay the same.",
+      "words": "password change"
+    },
+    "replace-keys": {
+      "name": "Replace my keys",
+      "explanation": "If your keys may have leaked, make new ones. You choose a new passphrase and get a new recovery key.",
+      "words": "rotate compromised stolen"
+    },
+    "replaced-keys": {
+      "name": "People who replaced their keys",
+      "explanation": "This app followed them to their new keys. Check a new fingerprint with them, or say it wasn’t them.",
+      "words": "contacts verify"
+    },
+    "language": {
+      "name": "Language",
+      "explanation": "The language WikiStow shows its menus, buttons and messages in, on every device you sign in on. System uses your device’s language. Your pages stay in the language you wrote them in.",
+      "words": "translation locale"
+    },
+    "palette": {
+      "name": "Palette",
+      "explanation": "Light, Midnight slate, Warm charcoal or OLED black, or whichever your system uses. It follows your account, on every device.",
+      "words": "theme dark mode colours colors"
+    },
+    "plugin-themes": {
+      "name": "Plugin themes",
+      "explanation": "Themes your plugins add. Preview one before you use it."
+    },
+    "ask-before-moving": {
+      "name": "Ask before moving",
+      "explanation": "Dropping a page or folder opens Move to…, for you to press Move. Off, a drop moves it at once, with Undo.",
+      "words": "drag confirm"
+    },
+    "show-properties": {
+      "name": "Show properties",
+      "explanation": "Starts a page’s properties open, not collapsed to one line.",
+      "words": "tags fields"
+    },
+    "browser-clipping": {
+      "name": "Browser clipping",
+      "explanation": "Whether the WikiStow extension in your browser can save pages to this computer as drafts.",
+      "words": "web clipper"
+    },
+    "keep-for-offline": {
+      "name": "Keep for offline",
+      "explanation": "Every page, or only the pages you open here. Pages stay readable on this device after someone removes your access, until the app is back online.",
+      "words": "download sync"
+    },
+    "search-by-meaning": {
+      "name": "Search by meaning",
+      "explanation": "Finds pages close in meaning to what you search for, below the pages with its words. It indexes your pages in the background on this device, and nothing you search for or write leaves it. Turning it off deletes that index.",
+      "words": "semantic"
+    },
+    "ai-provider": {
+      "name": "AI provider",
+      "explanation": "The AI provider this server sends the assistant’s conversations to, its model, a connection check, and where your messages go.",
+      "words": "llm"
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Language",
+      "system": "System",
+      "systemState": "Follows your device: {{language}}",
+      "state": "Follows your account, on every device",
+      "unsaved": "Shown on this device only: it couldn’t be saved to your account.",
+      "retry": "Try again",
+      "machine": "Translated by machine.",
+      "machineNote": "This translation was made by machine and may read oddly in places.",
+      "improve": "Help improve it",
+      "pseudo": "Pseudo-language (for testing)"
+    },
+    "palette": {
+      "label": "Theme",
+      "state": "Follows your account, on every device",
+      "previewing": "Previewing {{name}}. Nothing changes until you use it.",
+      "previewingUnknown": "Previewing a theme. Nothing changes until you use it.",
+      "use": "Use {{name}}",
+      "stopPreview": "Stop preview",
+      "pluginOn": "{{name}} is on here. Your account’s theme is {{theme}}.",
+      "useHere": "Use {{theme}} here"
+    },
+    "themes": {
+      "system": "System",
+      "light": "Light",
+      "slate": "Midnight slate",
+      "warm": "Warm charcoal",
+      "oled": "OLED black"
+    },
+    "pluginThemes": {
+      "label": "Plugin themes",
+      "inUse": "{{name}} is in use",
+      "none": "Preview one before you use it",
+      "dark": "Dark, from {{plugin}}",
+      "light": "Light, from {{plugin}}",
+      "preview": "Preview",
+      "previewName": "Preview {{name}}"
+    }
+  }
+}

@@ -12,6 +12,7 @@ import {
 import type { FromCatalog } from './catalog-note';
 import { deviceTags, worksOn } from './devices';
 import type { LibraryPlugin, LibraryVersion } from './library';
+import { perLocale } from '../i18n/format';
 
 /** The kinds the grid narrows to: every one, or one trust level. */
 export type CatalogKind = 'all' | TrustLevel;
@@ -39,7 +40,9 @@ export type CatalogEntry = {
   text: string;
 };
 
-const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byName = perLocale(
+  (locale) => new Intl.Collator(locale, { sensitivity: 'base', numeric: true }),
+);
 
 /**
  * The library's plugins that are the catalog's, in the library's order. A
@@ -101,7 +104,7 @@ export function shownEntries(
     if (view.kind === 'all' || view.kind === entry.kind) shown.push(entry);
   }
   const named = (a: CatalogEntry, b: CatalogEntry) =>
-    byName.compare(a.newest.manifest.name, b.newest.manifest.name) ||
+    byName().compare(a.newest.manifest.name, b.newest.manifest.name) ||
     (a.plugin.id < b.plugin.id ? -1 : 1);
   shown.sort(view.sort === 'name' ? named : (a, b) => b.updated - a.updated || named(a, b));
   return { shown, counts };

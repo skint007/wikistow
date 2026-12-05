@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "Avslutt WikiStow",
+    "edit": "Rediger",
+    "find": "Finn …",
+    "speech": "Tale",
+    "view": "Vis",
+    "reload": "Last inn på nytt",
+    "zoomIn": "Zoom inn",
+    "zoomOut": "Zoom ut",
+    "actualSize": "Faktisk størrelse",
+    "fullScreen": "Fullskjerm av/på",
+    "developerTools": "Utviklerverktøy",
+    "closeWindow": "Lukk vindu"
+  },
+  "context": {
+    "noSuggestions": "Ingen forslag",
+    "addToDictionary": "Legg til i ordboken",
+    "cut": "Klipp ut",
+    "copy": "Kopier",
+    "paste": "Lim inn",
+    "selectAll": "Merk alt"
+  }
+}

@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { HintLayer } from '@/components/ui/tooltip';
+import { LanguageProvider } from './i18n';
 import { AppPluginsContext } from './plugins/app-plugins';
 import { PluginsContext } from './plugins/runtime';
 import type { AppRouter } from './router';
@@ -14,11 +15,13 @@ export function App({ router }: { router: AppRouter }) {
       <AppPluginsContext value={plugins}>
         <PluginsContext value={plugins.runtime}>
           <ThemeProvider>
-            <RouterProvider router={router} />
-            {/* Outside the router, so it stays on every screen, an error's too. After it, so
-                Tab reaches the page's controls first. */}
-            <Titlebar />
-            <HintLayer />
+            <LanguageProvider>
+              <RouterProvider router={router} />
+              {/* Outside the router, so it stays on every screen, an error's too. After it, so
+                  Tab reaches the page's controls first. */}
+              <Titlebar />
+              <HintLayer />
+            </LanguageProvider>
           </ThemeProvider>
         </PluginsContext>
       </AppPluginsContext>

@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "Quitter WikiStow",
+    "edit": "Édition",
+    "find": "Rechercher…",
+    "speech": "Parole",
+    "view": "Présentation",
+    "reload": "Recharger",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "actualSize": "Taille réelle",
+    "fullScreen": "Plein écran",
+    "developerTools": "Outils de développement",
+    "closeWindow": "Fermer la fenêtre"
+  },
+  "context": {
+    "noSuggestions": "Aucune suggestion",
+    "addToDictionary": "Ajouter au dictionnaire",
+    "cut": "Couper",
+    "copy": "Copier",
+    "paste": "Coller",
+    "selectAll": "Tout sélectionner"
+  }
+}

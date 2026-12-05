@@ -38,12 +38,15 @@ import {
 } from './library';
 import { usePlugins } from './runtime';
 import type { LibraryRequest } from './store';
+import { perLocale } from '../i18n/format';
 
 type Visibility = pluginRoutes.PluginVisibility;
 
 const NOTE = 'px-1.5 text-sm text-muted-foreground';
 
-const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byName = perLocale(
+  (locale) => new Intl.Collator(locale, { sensitivity: 'base', numeric: true }),
+);
 
 /**
  * How much later than the catalog's answer the library's listing may have
@@ -180,7 +183,7 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
     ?.filter((plugin) => !catalogs || sure(plugin))
     .toSorted(
       (a, b) =>
-        byName.compare(
+        byName().compare(
           a.versions[0]?.manifest.name ?? a.id,
           b.versions[0]?.manifest.name ?? b.id,
         ) || (a.id < b.id ? -1 : 1),

@@ -19,7 +19,7 @@ import { useVault } from '../vault/store';
 import { forgetInBrowser, useRememberedInBrowser } from '../vault/tab-unlock';
 import { workerVaultCrypto } from '../vault/worker-crypto';
 import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
-import { settingOf } from './sections';
+import { useSettingsText } from './text';
 
 const IDLE_OPTIONS = [
   { value: 'off', label: 'Off' },
@@ -30,12 +30,13 @@ const IDLE_OPTIONS = [
 ];
 
 export function IdleLock() {
+  const settingText = useSettingsText().setting;
   const minutes = useIdleLockDelay();
   return (
     <SettingRow
       id="lock-when-idle"
       state="Locks your vault when nobody is using WikiStow"
-      info={settingOf('lock-when-idle').explanation}
+      info={settingText('lock-when-idle').explanation}
       action={
         <Picker
           label="Lock after"
@@ -55,6 +56,7 @@ export function IdleLock() {
  * open; a lock, sign-out or passphrase change turns it off.
  */
 export function RememberUnlock() {
+  const settingText = useSettingsText().setting;
   const vault = useVault();
   const remembered = useRememberedInBrowser();
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export function RememberUnlock() {
           {locked && !remembered && ' Unlock your vault to turn it on.'}
         </>
       }
-      info={settingOf('remember-unlock').explanation}
+      info={settingText('remember-unlock').explanation}
       action={
         <Switch
           aria-label="Remember unlock"

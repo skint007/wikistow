@@ -1,0 +1,31 @@
+[
+  { "code": "en", "name": "English", "english": "English", "machine": false, "shipped": true },
+  { "code": "es", "name": "Español", "english": "Spanish", "machine": true, "shipped": false },
+  { "code": "fr", "name": "Français", "english": "French", "machine": true, "shipped": false },
+  { "code": "de", "name": "Deutsch", "english": "German", "machine": true, "shipped": false },
+  {
+    "code": "pt-BR",
+    "name": "Português (Brasil)",
+    "english": "Portuguese (Brazil)",
+    "machine": true,
+    "shipped": false
+  },
+  { "code": "it", "name": "Italiano", "english": "Italian", "machine": true, "shipped": false },
+  {
+    "code": "zh-Hans",
+    "name": "简体中文",
+    "english": "Chinese (Simplified)",
+    "machine": true,
+    "shipped": false
+  },
+  { "code": "ja", "name": "日本語", "english": "Japanese", "machine": true, "shipped": false },
+  { "code": "ko", "name": "한국어", "english": "Korean", "machine": true, "shipped": false },
+  { "code": "ru", "name": "Русский", "english": "Russian", "machine": true, "shipped": false },
+  {
+    "code": "nb",
+    "name": "Norsk bokmål",
+    "english": "Norwegian Bokmål",
+    "machine": true,
+    "shipped": false
+  }
+]

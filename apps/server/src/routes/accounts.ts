@@ -18,6 +18,7 @@ import {
   schema,
   setAvatar,
   setName,
+  setLanguage,
   setTheme,
   type AccountFailure,
   type Database,
@@ -300,6 +301,8 @@ export function mountAccountRoutes(
       name: principal.name,
       role: principal.role,
       theme: principal.theme,
+      language: principal.language,
+      languageChosenAt: principal.languageChosenAt?.toISOString() ?? null,
       avatar: await avatarOf(db, principal.accountId),
     },
     session: { createdAt: principal.sessionCreatedAt.toISOString() },
@@ -380,6 +383,16 @@ export function mountAccountRoutes(
   routes.account(accountRoutes.setTheme, async ({ body }, { principal }) => {
     await setTheme(db, principal.accountId, body.theme);
     return { theme: body.theme };
+  });
+
+  routes.account(accountRoutes.setLanguage, async ({ body }, { principal }) => {
+    if (body.accountId !== principal.accountId)
+      throw new ApiError('binding-mismatch', 'Chosen for another account');
+    const kept = await setLanguage(db, principal.accountId, body.language, new Date(body.chosenAt));
+    return {
+      language: accountRoutes.Language.catch('system').parse(kept.language),
+      chosenAt: kept.chosenAt?.toISOString() ?? null,
+    };
   });
 
   // Only the signed-in person changes their own avatar: the account comes

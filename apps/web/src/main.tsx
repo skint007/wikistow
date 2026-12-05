@@ -1,5 +1,5 @@
 import { createBrowserHistory } from '@tanstack/react-router';
-import { App, createAppRouter } from '@wikistow/ui';
+import { App, createAppRouter, languageReady } from '@wikistow/ui';
 import '@wikistow/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -8,6 +8,8 @@ const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
 
 const router = createAppRouter({ history: createBrowserHistory() });
+// The text in the language this browser last showed, so nothing draws in English first.
+await languageReady();
 createRoot(root).render(
   <StrictMode>
     <App router={router} />

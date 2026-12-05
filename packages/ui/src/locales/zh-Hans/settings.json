@@ -1,0 +1,120 @@
+{
+  "groups": {
+    "you": "你",
+    "app": "本应用",
+    "plugins": "插件"
+  },
+  "sections": {
+    "account": {
+      "title": "账户",
+      "note": "别人看到的你，以及你的电子邮箱",
+      "words": "个人资料"
+    },
+    "sign-in": {
+      "title": "登录",
+      "note": "你如何登录，以及你在哪里已登录",
+      "words": "安全 登录"
+    },
+    "vault": {
+      "title": "保险库和密钥",
+      "note": "锁定你的保险库，以及打开它的密钥",
+      "words": "安全 加密"
+    },
+    "appearance": {
+      "title": "外观",
+      "note": "WikiStow 的外观和语言",
+      "words": "主题 外观 语言 翻译"
+    },
+    "pages": {
+      "title": "页面",
+      "note": "使用页面和文件夹",
+      "words": "笔记 文档"
+    },
+    "offline": {
+      "title": "离线与搜索",
+      "note": "此设备保留的内容",
+      "words": "存储"
+    },
+    "ai": {
+      "title": "AI 助手",
+      "note": "由服务器管理员设置",
+      "words": "聊天"
+    },
+    "installed": {
+      "title": "已安装",
+      "note": "你安装的插件",
+      "words": "管理 更新 移除 卸载 页面访问 快捷键"
+    },
+    "catalog": {
+      "title": "目录",
+      "note": "来自公共插件目录的插件",
+      "words": "社区 浏览 查找 安装 添加"
+    },
+    "this-server": {
+      "title": "此服务器",
+      "note": "此服务器上的人上传的插件",
+      "words": "上传 库 共享 仅自己"
+    },
+    "build-and-test": {
+      "title": "构建和测试",
+      "note": "用于制作插件，以及插件出问题时",
+      "words": "开发 文件夹 工作室 助手 加载 重新加载 安全模式 故障 重启"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "语言",
+      "explanation": "WikiStow 显示菜单、按钮和消息所用的语言，适用于你登录的每台设备。“跟随系统”使用你设备的语言。你的页面保持你写作时所用的语言。",
+      "words": "翻译 区域"
+    },
+    "palette": {
+      "name": "配色",
+      "explanation": "浅色、午夜石板、暖炭或 OLED 黑，或者跟随你的系统。它跟随你的账户，在每台设备上都一样。",
+      "words": "主题 深色模式 颜色"
+    },
+    "plugin-themes": {
+      "name": "插件主题",
+      "explanation": "你的插件添加的主题。使用前可以先预览。"
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "语言",
+      "system": "跟随系统",
+      "systemState": "跟随你的设备：{{language}}",
+      "state": "跟随你的账户，在每台设备上都一样",
+      "unsaved": "仅在此设备上显示：未能保存到你的账户。",
+      "retry": "重试",
+      "machine": "机器翻译。",
+      "machineNote": "此翻译由机器完成，有些地方可能读起来不太自然。",
+      "improve": "帮助改进",
+      "pseudo": "伪语言（用于测试）"
+    },
+    "palette": {
+      "label": "主题",
+      "state": "跟随你的账户，在每台设备上都一样",
+      "previewing": "正在预览 {{name}}。在你使用它之前，什么都不会改变。",
+      "previewingUnknown": "正在预览一个主题。在你使用它之前，什么都不会改变。",
+      "use": "使用 {{name}}",
+      "stopPreview": "停止预览",
+      "pluginOn": "此处正在使用 {{name}}。你账户的主题是 {{theme}}。",
+      "useHere": "在此处使用 {{theme}}"
+    },
+    "themes": {
+      "system": "跟随系统",
+      "light": "浅色",
+      "slate": "午夜石板",
+      "warm": "暖炭",
+      "oled": "OLED 黑"
+    },
+    "pluginThemes": {
+      "label": "插件主题",
+      "inUse": "正在使用 {{name}}",
+      "none": "使用前可以先预览",
+      "dark": "深色，来自 {{plugin}}",
+      "light": "浅色，来自 {{plugin}}",
+      "preview": "预览",
+      "previewName": "预览 {{name}}"
+    }
+  }
+}

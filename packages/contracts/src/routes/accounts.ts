@@ -23,6 +23,27 @@ export const InvitationToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 export const THEMES = ['system', 'light', 'slate', 'warm', 'oled'] as const;
 export const Theme = z.enum(THEMES);
+/**
+ * The languages the app can be shown in, by BCP 47 tag, and `system`, which
+ * follows the device's. Kept with the account as the theme is. A language
+ * listed here may still be hidden from the app's picker until its
+ * translation is finished (`packages/ui/src/i18n/languages.ts`).
+ */
+export const LANGUAGES = [
+  'system',
+  'en',
+  'es',
+  'fr',
+  'de',
+  'pt-BR',
+  'it',
+  'zh-Hans',
+  'ja',
+  'ko',
+  'ru',
+  'nb',
+] as const;
+export const Language = z.enum(LANGUAGES);
 export const Role = z.enum(['user', 'admin']);
 
 /**
@@ -129,6 +150,13 @@ export const me = {
       name: z.string(),
       role: Role,
       theme: Theme,
+      /**
+       * `system` from servers older than the setting, and for a language a
+       * newer server lists that this app doesn't have.
+       */
+      language: Language.catch('system'),
+      /** When the person chose `language`, by their device's clock; null before any choice. */
+      languageChosenAt: z.iso.datetime().nullable().catch(null),
       /** Null when the account shows its initials, as with servers from before avatars. */
       avatar: AvatarId.nullable().default(null),
     }),
@@ -204,4 +232,19 @@ export const setTheme = {
   path: '/api/me/theme',
   body: z.object({ theme: Theme }),
   response: z.object({ theme: Theme }),
+} as const satisfies RouteDef;
+
+/**
+ * The language the app is shown in, on every device of the account.
+ * `chosenAt` is when the person chose it, by their device's clock: the
+ * account keeps the choice made last, so a save that arrives after a later
+ * one changes nothing. `accountId` is the account it was chosen for: sent
+ * once another account has signed in on the same browser, it is refused
+ * with `binding-mismatch`. Answers what the account holds then.
+ */
+export const setLanguage = {
+  method: 'PUT',
+  path: '/api/me/language',
+  body: z.object({ language: Language, chosenAt: z.iso.datetime(), accountId: z.uuid() }),
+  response: z.object({ language: Language, chosenAt: z.iso.datetime().nullable() }),
 } as const satisfies RouteDef;

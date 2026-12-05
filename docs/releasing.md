@@ -13,7 +13,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 
 | Job | Scope |
 | --- | --- |
-| `check` | Formatting, lint, types (`vp check`), uniform package version, and [changelog](#the-changelog) |
+| `check` | Formatting, lint, types (`vp check`), uniform package version, [changelog](#the-changelog), and [translations](translating.md#the-check) |
 | `test` | Client and unit tests |
 | `test-integration` | Integration tests against Postgres 17, including backup and restore drill |
 | `test-browser` | Protocol vectors and editor surfaces in Chromium |

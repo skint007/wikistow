@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "退出 WikiStow",
+    "edit": "编辑",
+    "find": "查找…",
+    "speech": "语音",
+    "view": "显示",
+    "reload": "重新载入",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "actualSize": "实际大小",
+    "fullScreen": "切换全屏",
+    "developerTools": "开发者工具",
+    "closeWindow": "关闭窗口"
+  },
+  "context": {
+    "noSuggestions": "没有建议",
+    "addToDictionary": "添加到词典",
+    "cut": "剪切",
+    "copy": "复制",
+    "paste": "粘贴",
+    "selectAll": "全选"
+  }
+}

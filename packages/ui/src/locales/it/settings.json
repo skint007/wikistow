@@ -1,0 +1,120 @@
+{
+  "groups": {
+    "you": "Tu",
+    "app": "Questa app",
+    "plugins": "Plugin"
+  },
+  "sections": {
+    "account": {
+      "title": "Account",
+      "note": "Come ti vedono gli altri, e la tua email",
+      "words": "profilo"
+    },
+    "sign-in": {
+      "title": "Accesso",
+      "note": "Come accedi, e dove hai effettuato l’accesso",
+      "words": "sicurezza login"
+    },
+    "vault": {
+      "title": "Cassaforte e chiavi",
+      "note": "Bloccare la cassaforte, e le chiavi che la aprono",
+      "words": "sicurezza crittografia"
+    },
+    "appearance": {
+      "title": "Aspetto",
+      "note": "L’aspetto di WikiStow, e la sua lingua",
+      "words": "tema aspetto lingua traduzione"
+    },
+    "pages": {
+      "title": "Pagine",
+      "note": "Lavorare con pagine e cartelle",
+      "words": "note documenti"
+    },
+    "offline": {
+      "title": "Offline e ricerca",
+      "note": "Ciò che questo dispositivo conserva",
+      "words": "archiviazione spazio"
+    },
+    "ai": {
+      "title": "Assistente IA",
+      "note": "Configurato da chi gestisce il server",
+      "words": "chat"
+    },
+    "installed": {
+      "title": "Installati",
+      "note": "I plugin che hai installato",
+      "words": "gestire aggiornare rimuovere disinstallare accesso pagine scorciatoie"
+    },
+    "catalog": {
+      "title": "Catalogo",
+      "note": "Plugin dal catalogo pubblico dei plugin",
+      "words": "community sfogliare cercare installare aggiungere"
+    },
+    "this-server": {
+      "title": "Questo server",
+      "note": "Plugin caricati da persone su questo server",
+      "words": "caricare libreria condivisi solo io"
+    },
+    "build-and-test": {
+      "title": "Crea e prova",
+      "note": "Per creare plugin, e per quando uno si comporta male",
+      "words": "sviluppo cartella laboratorio assistente caricare ricaricare modalità provvisoria rotto riavviare"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "Lingua",
+      "explanation": "La lingua in cui WikiStow mostra menu, pulsanti e messaggi, su ogni dispositivo in cui accedi. Sistema usa la lingua del tuo dispositivo. Le tue pagine restano nella lingua in cui le hai scritte.",
+      "words": "traduzione impostazioni locali"
+    },
+    "palette": {
+      "name": "Tavolozza",
+      "explanation": "Chiaro, Ardesia notturna, Carbone caldo o Nero OLED, oppure quella usata dal tuo sistema. Segue il tuo account, su ogni dispositivo.",
+      "words": "tema modalità scura colori"
+    },
+    "plugin-themes": {
+      "name": "Temi dei plugin",
+      "explanation": "Temi aggiunti dai tuoi plugin. Visualizzane l’anteprima prima di usarne uno."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Lingua",
+      "system": "Sistema",
+      "systemState": "Segue il tuo dispositivo: {{language}}",
+      "state": "Segue il tuo account, su ogni dispositivo",
+      "unsaved": "Solo su questo dispositivo: non è stato possibile salvarla nel tuo account.",
+      "retry": "Riprova",
+      "machine": "Tradotto automaticamente.",
+      "machineNote": "Questa traduzione è stata fatta automaticamente e in alcuni punti potrebbe suonare strana.",
+      "improve": "Aiuta a migliorarla",
+      "pseudo": "Pseudolingua (per i test)"
+    },
+    "palette": {
+      "label": "Tema",
+      "state": "Segue il tuo account, su ogni dispositivo",
+      "previewing": "Anteprima di {{name}}. Non cambia nulla finché non lo usi.",
+      "previewingUnknown": "Anteprima di un tema. Non cambia nulla finché non lo usi.",
+      "use": "Usa {{name}}",
+      "stopPreview": "Interrompi anteprima",
+      "pluginOn": "Qui è attivo {{name}}. Il tema del tuo account è {{theme}}.",
+      "useHere": "Usa {{theme}} qui"
+    },
+    "themes": {
+      "system": "Sistema",
+      "light": "Chiaro",
+      "slate": "Ardesia notturna",
+      "warm": "Carbone caldo",
+      "oled": "Nero OLED"
+    },
+    "pluginThemes": {
+      "label": "Temi dei plugin",
+      "inUse": "{{name}} è in uso",
+      "none": "Visualizzane l’anteprima prima di usarne uno",
+      "dark": "Scuro, da {{plugin}}",
+      "light": "Chiaro, da {{plugin}}",
+      "preview": "Anteprima",
+      "previewName": "Anteprima di {{name}}"
+    }
+  }
+}

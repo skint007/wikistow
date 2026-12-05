@@ -61,6 +61,7 @@ import {
 } from './sign-in.ts';
 import { desktopUpdates } from './updates.ts';
 import { windowPlace } from './window-place.ts';
+import { ENGLISH, wordsFor } from './words.ts';
 import { desktopWorkshop, WorkshopError } from './workshop/workshop.ts';
 
 /** How long a browser sign-in may take before the app stops waiting for it. */
@@ -109,6 +110,8 @@ const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.quit();
 
 const mac = process.platform === 'darwin';
+/** The menus' text, in the language the pages last said they show. */
+let words = ENGLISH;
 
 // The web build sits inside the packed app (`scripts/asar.ts`), or beside it
 // in the workspace. It is looked for rather than read off `app.isPackaged`,
@@ -527,10 +530,14 @@ function openWindow() {
   window.webContents.on('context-menu', (_event, params) => {
     if (!window || params.frame?.parent !== null) return;
     const { webContents } = window;
-    const items = contextMenu(params, {
-      replace: (word) => webContents.replaceMisspelling(word),
-      learn: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
-    });
+    const items = contextMenu(
+      params,
+      {
+        replace: (word) => webContents.replaceMisspelling(word),
+        learn: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
+      },
+      words,
+    );
     if (items.length > 0) Menu.buildFromTemplate(items).popup({ window });
   });
   window.webContents.on('did-finish-load', () => {
@@ -903,7 +910,7 @@ void app.whenReady().then(async () => {
   protocol.handle('app', serve);
   // No menu bar, and none of its shortcuts: `shortcut` keeps the useful ones.
   // A Mac's menu bar is never empty, so it has the app's own.
-  Menu.setApplicationMenu(mac ? Menu.buildFromTemplate(macMenu(act)) : null);
+  Menu.setApplicationMenu(mac ? Menu.buildFromTemplate(macMenu(act, words)) : null);
   updates.start();
   handle('update', () => updates.state());
   handle('server', async () => server);
@@ -1012,6 +1019,12 @@ void app.whenReady().then(async () => {
   handle('pluginUpload', (id) => plugins.uploadFiles(id));
   handle('setSafeMode', async (on) => setSafeMode(on === true));
   handle('windowAction', async (action) => windowAction(z.enum(WINDOW_ACTIONS).parse(action)));
+  handle('setLanguage', async (language) => {
+    const next = wordsFor(z.string().max(35).parse(language));
+    if (JSON.stringify(next) === JSON.stringify(words)) return;
+    words = next;
+    if (mac) Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(act, words)));
+  });
   handle('windowState', async () =>
     window ? windowState(window) : { maximized: false, fullScreen: false },
   );

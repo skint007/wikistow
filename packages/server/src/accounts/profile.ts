@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { isUniqueViolation } from '../db/errors.ts';
 import { THEMES, USERS_NAME_UNIQUE, users } from '../db/schema/index.ts';
@@ -9,6 +9,34 @@ export type Theme = (typeof THEMES)[number];
 /** The theme is an account setting, not content, so it syncs as plain data. */
 export async function setTheme(db: Database, accountId: string, theme: Theme): Promise<void> {
   await db.update(users).set({ theme }).where(eq(users.id, accountId));
+}
+
+/**
+ * The app's language, like the theme, is an account setting kept as plain
+ * data. The choice made last wins, by when it was made, whatever order the
+ * saves arrive in: one made before the choice kept changes nothing. Answers
+ * what the account holds after.
+ */
+export async function setLanguage(
+  db: Database,
+  accountId: string,
+  language: string,
+  chosenAt: Date,
+): Promise<{ language: string; chosenAt: Date | null }> {
+  await db
+    .update(users)
+    .set({ language, languageChosenAt: chosenAt })
+    .where(
+      and(
+        eq(users.id, accountId),
+        or(isNull(users.languageChosenAt), lt(users.languageChosenAt, chosenAt)),
+      ),
+    );
+  const [kept] = await db
+    .select({ language: users.language, chosenAt: users.languageChosenAt })
+    .from(users)
+    .where(eq(users.id, accountId));
+  return kept ?? { language: 'system', chosenAt: null };
 }
 
 /**

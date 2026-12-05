@@ -1,0 +1,120 @@
+{
+  "groups": {
+    "you": "Du",
+    "app": "Diese App",
+    "plugins": "Plugins"
+  },
+  "sections": {
+    "account": {
+      "title": "Konto",
+      "note": "Wie andere dich sehen, und deine E-Mail-Adresse",
+      "words": "profil"
+    },
+    "sign-in": {
+      "title": "Anmeldung",
+      "note": "Wie du dich anmeldest, und wo du angemeldet bist",
+      "words": "sicherheit login einloggen"
+    },
+    "vault": {
+      "title": "Tresor und Schlüssel",
+      "note": "Deinen Tresor sperren, und die Schlüssel, die ihn öffnen",
+      "words": "sicherheit verschlüsselung"
+    },
+    "appearance": {
+      "title": "Darstellung",
+      "note": "Wie WikiStow aussieht, und seine Sprache",
+      "words": "design aussehen sprache übersetzung"
+    },
+    "pages": {
+      "title": "Seiten",
+      "note": "Mit Seiten und Ordnern arbeiten",
+      "words": "notizen dokumente"
+    },
+    "offline": {
+      "title": "Offline und Suche",
+      "note": "Was dieses Gerät behält",
+      "words": "speicher"
+    },
+    "ai": {
+      "title": "KI-Assistent",
+      "note": "Eingerichtet von dem, der den Server betreibt",
+      "words": "chat"
+    },
+    "installed": {
+      "title": "Installiert",
+      "note": "Die Plugins, die du installiert hast",
+      "words": "verwalten aktualisieren entfernen deinstallieren seitenzugriff tastenkürzel"
+    },
+    "catalog": {
+      "title": "Katalog",
+      "note": "Plugins aus dem öffentlichen Plugin-Katalog",
+      "words": "community durchsuchen finden installieren hinzufügen"
+    },
+    "this-server": {
+      "title": "Dieser Server",
+      "note": "Plugins, die Leute auf diesem Server hochgeladen haben",
+      "words": "hochladen bibliothek geteilt nur ich"
+    },
+    "build-and-test": {
+      "title": "Erstellen und testen",
+      "note": "Zum Erstellen von Plugins, und wenn eines nicht richtig funktioniert",
+      "words": "entwicklung ordner werkstatt assistent laden neu laden abgesicherter modus kaputt neustart"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "Sprache",
+      "explanation": "Die Sprache, in der WikiStow seine Menüs, Schaltflächen und Meldungen zeigt, auf jedem Gerät, auf dem du dich anmeldest. System verwendet die Sprache deines Geräts. Deine Seiten bleiben in der Sprache, in der du sie geschrieben hast.",
+      "words": "übersetzung gebietsschema"
+    },
+    "palette": {
+      "name": "Farbschema",
+      "explanation": "Hell, Mitternachtsschiefer, Warme Kohle oder OLED-Schwarz, oder was dein System verwendet. Es folgt deinem Konto, auf jedem Gerät.",
+      "words": "design dunkler modus farben"
+    },
+    "plugin-themes": {
+      "name": "Plugin-Designs",
+      "explanation": "Designs, die deine Plugins hinzufügen. Sieh dir eines in der Vorschau an, bevor du es verwendest."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Sprache",
+      "system": "System",
+      "systemState": "Folgt deinem Gerät: {{language}}",
+      "state": "Folgt deinem Konto, auf jedem Gerät",
+      "unsaved": "Nur auf diesem Gerät: Die Wahl konnte nicht in deinem Konto gespeichert werden.",
+      "retry": "Erneut versuchen",
+      "machine": "Maschinell übersetzt.",
+      "machineNote": "Diese Übersetzung wurde maschinell erstellt und klingt stellenweise vielleicht seltsam.",
+      "improve": "Hilf mit, sie zu verbessern",
+      "pseudo": "Pseudosprache (zum Testen)"
+    },
+    "palette": {
+      "label": "Design",
+      "state": "Folgt deinem Konto, auf jedem Gerät",
+      "previewing": "Vorschau von {{name}}. Nichts ändert sich, bis du es verwendest.",
+      "previewingUnknown": "Vorschau eines Designs. Nichts ändert sich, bis du es verwendest.",
+      "use": "{{name}} verwenden",
+      "stopPreview": "Vorschau beenden",
+      "pluginOn": "{{name}} ist hier aktiv. Das Design deines Kontos ist {{theme}}.",
+      "useHere": "{{theme}} hier verwenden"
+    },
+    "themes": {
+      "system": "System",
+      "light": "Hell",
+      "slate": "Mitternachtsschiefer",
+      "warm": "Warme Kohle",
+      "oled": "OLED-Schwarz"
+    },
+    "pluginThemes": {
+      "label": "Plugin-Designs",
+      "inUse": "{{name}} wird verwendet",
+      "none": "Sieh dir eines in der Vorschau an, bevor du es verwendest",
+      "dark": "Dunkel, von {{plugin}}",
+      "light": "Hell, von {{plugin}}",
+      "preview": "Vorschau",
+      "previewName": "Vorschau von {{name}}"
+    }
+  }
+}

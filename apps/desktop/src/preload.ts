@@ -63,6 +63,7 @@ const bridge: DesktopBridge = {
   workshopExport: (files, hash) => call(DESKTOP_CHANNELS.workshopExport, files, hash),
   update: () => call(DESKTOP_CHANNELS.update),
   windowAction: (action) => call(DESKTOP_CHANNELS.windowAction, action),
+  setLanguage: (language) => call(DESKTOP_CHANNELS.setLanguage, language),
   windowState: () => call(DESKTOP_CHANNELS.windowState),
   onWindowState: (listener) => {
     const heard = (_event: unknown, state: WindowState) => listener(state);

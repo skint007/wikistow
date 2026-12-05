@@ -97,7 +97,7 @@ async function browserStorage(page: Page) {
 }
 
 /**
- * The browser keeps the theme, the editor last picked, the server's last
+ * The browser keeps the theme, the language, the editor last picked, the server's last
  * restore it has seen (none here), the folders open in each space's tree
  * (their IDs), the pages whose properties were opened or closed (their
  * IDs), scroll positions and session cookie, and none of `secrets`.
@@ -125,6 +125,8 @@ async function expectNothingStored(
     Object.keys(stored.local).filter((key) => key.startsWith(`${prefix}${installationId}.`));
   expect(stored.local).toEqual({
     'wikistow.theme': expect.any(String),
+    // A language tag or `system`; this spec never chooses one, so no time or account.
+    'wikistow.language': expect.stringMatching(/^[\w-]+$/),
     ...(editor ? { 'wikistow.editor': editor } : {}),
     ...(remembered ? { 'wikistow.vault': expect.stringMatching(/"version":\d+}$/) } : {}),
     [`wikistow.restore.${installationId}`]: '',

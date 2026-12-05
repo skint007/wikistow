@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "WikiStowを終了",
+    "edit": "編集",
+    "find": "検索…",
+    "speech": "音声読み上げ",
+    "view": "表示",
+    "reload": "再読み込み",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "actualSize": "実際のサイズ",
+    "fullScreen": "フルスクリーンを切り替え",
+    "developerTools": "開発者ツール",
+    "closeWindow": "ウインドウを閉じる"
+  },
+  "context": {
+    "noSuggestions": "候補はありません",
+    "addToDictionary": "辞書に追加",
+    "cut": "切り取り",
+    "copy": "コピー",
+    "paste": "貼り付け",
+    "selectAll": "すべてを選択"
+  }
+}

@@ -1,6 +1,7 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it } from 'vite-plus/test';
 import { macMenu, type MenuAction } from '../src/mac-menu.ts';
+import { wordsFor } from '../src/words.ts';
 
 // CI starts the Mac app but opens no menu in it, so this is what checks the Edit menu.
 describe('the Mac menu', () => {
@@ -22,5 +23,15 @@ describe('the Mac menu', () => {
     const click = find?.click as (() => void) | undefined;
     click?.();
     expect(acted).toEqual(['find']);
+  });
+
+  it('names its own items in the language the pages show', () => {
+    const menu = macMenu(() => {}, wordsFor('ja'));
+    expect(menu.map((each) => each.label ?? each.role)).toEqual([
+      'appMenu',
+      '編集',
+      '表示',
+      'windowMenu',
+    ]);
   });
 });

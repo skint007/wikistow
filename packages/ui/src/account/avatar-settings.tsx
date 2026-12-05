@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { api, meQuery } from '../api';
 import { errorMessage } from '../errors';
 import { SettingRow, useKeptInSettings } from '../settings/rows';
-import { settingOf } from '../settings/sections';
+import { useSettingsText } from '../settings/text';
 import { PLAIN } from '../vault/store';
 import { bytes } from '../lib/format';
 
@@ -82,6 +82,7 @@ const IDLE: Status = { kind: 'idle' };
  * Settings row. A chosen image shows in place until it is saved or dropped.
  */
 export function AvatarSettings() {
+  const settingText = useSettingsText().setting;
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const input = useRef<HTMLInputElement>(null);
@@ -203,7 +204,7 @@ export function AvatarSettings() {
             ? 'Your picture'
             : 'Your initial on a colour'
       }
-      info={`${settingOf('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT}.`}
+      info={`${settingText('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT}.`}
       action={
         <>
           <input
