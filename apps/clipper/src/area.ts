@@ -27,6 +27,7 @@
 // popup doesn't keep asking for an area that can't be chosen.
 import { api } from './api.ts';
 import { CHOOSE_MS, type Area, type AreaMessage, type ShotMessage } from './shot.ts';
+import { words } from './words.ts';
 
 /** A drag smaller than this, either way, is a click, not an area. */
 const SMALLEST = 4;
@@ -239,7 +240,7 @@ function choose(nonce: string): 'choosing' | 'zoomed' {
     'box-shadow': '0 0 0 100vmax rgba(0, 0, 0, 0.35)',
   });
   const hint = document.createElement('div');
-  hint.textContent = 'Drag over the part to clip to WikiStow. Esc cancels.';
+  hint.textContent = words('areaHint');
   style(hint, {
     position: 'fixed',
     top: '12px',
@@ -251,7 +252,12 @@ function choose(nonce: string): 'choosing' | 'zoomed' {
     color: '#fff',
     font: '13px/1.4 system-ui, sans-serif',
     'pointer-events': 'none',
-    'white-space': 'nowrap',
+    // One line where it fits, as wide as its text; wrapped, centred, within
+    // the window where it doesn't, as a translation may not (#926).
+    'box-sizing': 'border-box',
+    width: 'max-content',
+    'max-width': 'calc(100vw - 24px)',
+    'text-align': 'center',
   });
   root.append(shade, box, hint);
 

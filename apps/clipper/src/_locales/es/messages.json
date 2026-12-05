@@ -1,0 +1,272 @@
+{
+  "language": {
+    "message": "es"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "Guarda enlaces, selecciones, artículos, páginas enteras y capturas de pantalla como borradores en tu app de escritorio de WikiStow."
+  },
+  "actionTitle": {
+    "message": "Recortar en WikiStow"
+  },
+  "commandOpen": {
+    "message": "Abrir el recortador"
+  },
+  "commandSend": {
+    "message": "Enviar la selección, o si no el enlace, a WikiStow"
+  },
+  "menuLink": {
+    "message": "Enviar enlace a WikiStow"
+  },
+  "menuSelection": {
+    "message": "Enviar selección a WikiStow"
+  },
+  "popupHeading": {
+    "message": "Recortar en WikiStow"
+  },
+  "installLink": {
+    "message": "Cómo instalarla"
+  },
+  "openDraft": {
+    "message": "Abrir en WikiStow"
+  },
+  "modeLegend": {
+    "message": "Modo"
+  },
+  "modeLink": {
+    "message": "Enlace"
+  },
+  "modeSelection": {
+    "message": "Selección"
+  },
+  "modeArticle": {
+    "message": "Artículo"
+  },
+  "modePage": {
+    "message": "Página entera"
+  },
+  "screenshotGroup": {
+    "message": "Captura de pantalla"
+  },
+  "modeVisible": {
+    "message": "Área visible"
+  },
+  "modeArea": {
+    "message": "Elegir un área"
+  },
+  "titleLabel": {
+    "message": "Título"
+  },
+  "noteLabel": {
+    "message": "Nota"
+  },
+  "tagsLabel": {
+    "message": "Etiquetas"
+  },
+  "tagsPlaceholder": {
+    "message": "Separadas por comas"
+  },
+  "folderLegend": {
+    "message": "Carpeta"
+  },
+  "folderSearch": {
+    "message": "Buscar una carpeta"
+  },
+  "save": {
+    "message": "Guardar en WikiStow"
+  },
+  "hostSummary": {
+    "message": "Qué app de WikiStow"
+  },
+  "hostHint": {
+    "message": "Para quien usa tanto la app estable como la beta."
+  },
+  "hostAuto": {
+    "message": "La que esté abierta"
+  },
+  "lookingForApp": {
+    "message": "Buscando WikiStow…"
+  },
+  "appMissing": {
+    "message": "Para recortar necesitas la app de escritorio de WikiStow en este equipo."
+  },
+  "appTooOld": {
+    "message": "Este WikiStow es demasiado antiguo para la extensión. Actualiza WikiStow para recortar."
+  },
+  "extensionTooOld": {
+    "message": "Este WikiStow es más reciente que la extensión. Actualiza la extensión para recortar."
+  },
+  "updateEither": {
+    "message": "Actualiza WikiStow o la extensión para recortar."
+  },
+  "appClosed": {
+    "message": "WikiStow está cerrado."
+  },
+  "openApp": {
+    "message": "Abrir WikiStow"
+  },
+  "appStarting": {
+    "message": "Abriendo WikiStow…"
+  },
+  "signedOut": {
+    "message": "Primero inicia sesión en WikiStow."
+  },
+  "switchToApp": {
+    "message": "Ir a WikiStow"
+  },
+  "lockedChosen": {
+    "message": "Ve a WikiStow para desbloquearlo."
+  },
+  "lockedNoFolder": {
+    "message": "Desbloquea WikiStow para elegir una carpeta."
+  },
+  "offline": {
+    "message": "Sin conexión: se guardará cuando WikiStow vuelva a estar en línea."
+  },
+  "spaceTop": {
+    "message": "Nivel superior del espacio"
+  },
+  "folderSignedOut": {
+    "message": "Inicia sesión en WikiStow para elegir una carpeta."
+  },
+  "folderClosed": {
+    "message": "Abre WikiStow para elegir una carpeta."
+  },
+  "noFolderMatches": {
+    "message": "No hay ninguna carpeta que coincida en la que puedas añadir páginas."
+  },
+  "typeToFind": {
+    "message": "Escribe para buscar una carpeta."
+  },
+  "searchBusy": {
+    "message": "Son muchas búsquedas. Espera un momento y vuelve a escribir."
+  },
+  "searchFailed": {
+    "message": "WikiStow no respondió. Inténtalo de nuevo."
+  },
+  "choosing": {
+    "message": "Arrastra sobre la página para elegir el área. Esc cancela."
+  },
+  "sending": {
+    "message": "Enviando a WikiStow…"
+  },
+  "waitingStart": {
+    "message": "Abriendo WikiStow… El recorte se guardará en cuanto se abra."
+  },
+  "waitingUnlock": {
+    "message": "Ve a WikiStow para desbloquearlo. El recorte se guardará en cuanto se desbloquee."
+  },
+  "stillWaitingStart": {
+    "message": "El recorte sigue esperando en WikiStow. Se guardará en cuanto se abra."
+  },
+  "stillWaitingUnlock": {
+    "message": "El recorte sigue esperando en WikiStow. Se guardará en cuanto lo desbloquees."
+  },
+  "stillWaitingSave": {
+    "message": "El recorte sigue esperando en WikiStow, que lo está guardando."
+  },
+  "savedTo": {
+    "message": "Guardado en $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "Guardado en WikiStow"
+  },
+  "notFaithful": {
+    "message": "Una parte puede verse distinta que en el sitio. Revisa el borrador."
+  },
+  "imagesSkipped_one": {
+    "message": "No se pudo guardar $COUNT$ imagen; en su lugar enlaza al sitio.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "imagesSkipped_other": {
+    "message": "No se pudieron guardar $COUNT$ imágenes; en su lugar enlazan al sitio.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow solo puede abrir una página recortada desde que se abrió."
+  },
+  "openFailed": {
+    "message": "WikiStow no se abrió."
+  },
+  "didntOpen": {
+    "message": "WikiStow no se abrió. Ábrelo y vuelve a intentarlo."
+  },
+  "tooLong": {
+    "message": "Es demasiado largo para recortarlo. Prueba «Artículo», o selecciona una parte y recorta la selección."
+  },
+  "noShot": {
+    "message": "WikiStow no puede hacer una captura de pantalla de esta página."
+  },
+  "switchTab": {
+    "message": "Ve a esa pestaña y vuelve a intentarlo."
+  },
+  "shotTooLargeArea": {
+    "message": "Esta captura de pantalla es demasiado grande para recortarla. Elige un área más pequeña."
+  },
+  "shotTooLarge": {
+    "message": "Esta captura de pantalla es demasiado grande para recortarla. Prueba «Elegir un área»."
+  },
+  "zoomed": {
+    "message": "Pellizca la página para devolverla a su tamaño normal y luego elige un área."
+  },
+  "areaBlocked": {
+    "message": "Esta página impidió que «Elegir un área» funcionara. Prueba «Área visible»."
+  },
+  "stillLoading": {
+    "message": "Esta página aún se está cargando. Vuelve a intentarlo cuando termine, o prueba «Enlace»."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow no puede recortar texto seleccionado en esta parte de la página. Prueba «Enlace»."
+  },
+  "cantClip": {
+    "message": "WikiStow no puede recortar esta página. Prueba «Enlace»."
+  },
+  "noAddress": {
+    "message": "WikiStow no puede leer la dirección de esta pestaña."
+  },
+  "addressTooLong": {
+    "message": "La dirección de esta pestaña es demasiado larga para recortarla."
+  },
+  "selectFirst": {
+    "message": "Primero selecciona una parte de la página, o elige otro modo."
+  },
+  "saveFailed": {
+    "message": "WikiStow no pudo guardar el recorte."
+  },
+  "connectionClosed": {
+    "message": "La conexión con WikiStow se cerró antes de guardar el recorte."
+  },
+  "noFolderYet": {
+    "message": "Primero elige aquí una carpeta. Después, el menú y el atajo enviarán a ella."
+  },
+  "areaHint": {
+    "message": "Arrastra sobre la parte que quieres recortar en WikiStow. Esc cancela."
+  },
+  "imagesSkipped_many": {
+    "message": "No se pudieron guardar $COUNT$ imágenes; en su lugar enlazan al sitio.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  }
+}

@@ -3,7 +3,7 @@
 Browser extension for saving web pages as drafts in the WikiStow desktop app via native messaging ([ADR 0017](../../docs/adr/0017-web-clipper.md), [privacy](../../docs/web-clipper-privacy.md)).
 
 - **Stores:** [Chrome Web Store](https://chromewebstore.google.com/detail/wikistow-web-clipper/gldgjbchfcmlbbmjbgmamconolliokpj) (Chrome, Edge, Brave) and [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/wikistow-clipper/) (Firefox)
-- **Jump to:** [Building it](#building-it) | [Trying it](#trying-it) | [Tests](#tests) | [The stores' pictures](#the-stores-pictures) | [Versions](#versions)
+- **Jump to:** [Building it](#building-it) | [Trying it](#trying-it) | [Tests](#tests) | [Languages](#languages) | [The stores' pictures](#the-stores-pictures) | [Versions](#versions)
 
 ## Building it
 
@@ -38,7 +38,7 @@ node apps/clipper/scripts/check-source.ts  # verifies source zip reproduces dist
 <summary>Bundling details and linter notes</summary>
 
 - `vp pack` (Rolldown) bundles scripts unminified: `background.js` (`src/background.ts`), `capture.js` (`src/capture.ts` + Mozilla Readability), `area.js` (`src/area.ts`, screenshot area overlay), and `popup.js` (`src/popup/popup.ts`).
-- `scripts/assemble.ts` writes each build's `manifest.json` (`src/manifest.ts`) and copies popup HTML, CSS, and icons.
+- `scripts/assemble.ts` writes each build's `manifest.json` (`src/manifest.ts`) and copies popup HTML, CSS, icons, and `src/_locales`.
 - `scripts/check-source.ts` unpacks the source zip into a temp directory, runs its README commands, and asserts a byte-for-byte match against `dist/firefox` (also run by CI's `clipper` job).
 - `web-ext lint` emits two `innerHTML` warnings in `capture.js`: both come from Mozilla Readability running on a detached `document.implementation.createHTMLDocument` copy where nothing loads or executes.
 
@@ -61,6 +61,10 @@ node apps/clipper/scripts/check-source.ts  # verifies source zip reproduces dist
 | `pnpm -C apps/clipper e2e` | `chrome-test` build in Chromium against `e2e/fake-host.ts` (requires build first) |
 | `apps/desktop/e2e/clip.spec.ts` | End-to-end clipping into the real desktop app through the real native helper |
 | CI `clipper` job | `web-ext lint` on `dist/firefox` plus `scripts/check-source.ts` |
+
+## Languages
+
+The extension follows the browser's language, with no setting of its own, through the browser's extension i18n: `src/_locales/<language>/messages.json`, English (`en`) the default. The manifest names its text as `__MSG_…__`; the scripts read it with `words` and `counted` (`src/words.ts`), and the popup's page fills its own from `data-i18n` attributes. `node scripts/locales.ts check` checks the catalogs, and [translating](../../docs/translating.md) says how to change them. To try one, start Chromium with `--lang=de` (and `LANGUAGE=de` on Linux).
 
 ## The stores' pictures
 

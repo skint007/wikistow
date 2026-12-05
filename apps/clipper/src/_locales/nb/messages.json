@@ -1,0 +1,263 @@
+{
+  "language": {
+    "message": "nb"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "Lagre lenker, markeringer, artikler, hele sider og skjermbilder som utkast i WikiStow-skrivebordsappen din."
+  },
+  "actionTitle": {
+    "message": "Klipp til WikiStow"
+  },
+  "commandOpen": {
+    "message": "Åpne klipperen"
+  },
+  "commandSend": {
+    "message": "Send markeringen, eller ellers lenken, til WikiStow"
+  },
+  "menuLink": {
+    "message": "Send lenke til WikiStow"
+  },
+  "menuSelection": {
+    "message": "Send markering til WikiStow"
+  },
+  "popupHeading": {
+    "message": "Klipp til WikiStow"
+  },
+  "installLink": {
+    "message": "Slik installerer du den"
+  },
+  "openDraft": {
+    "message": "Åpne i WikiStow"
+  },
+  "modeLegend": {
+    "message": "Modus"
+  },
+  "modeLink": {
+    "message": "Lenke"
+  },
+  "modeSelection": {
+    "message": "Markering"
+  },
+  "modeArticle": {
+    "message": "Artikkel"
+  },
+  "modePage": {
+    "message": "Hele siden"
+  },
+  "screenshotGroup": {
+    "message": "Skjermbilde"
+  },
+  "modeVisible": {
+    "message": "Synlig område"
+  },
+  "modeArea": {
+    "message": "Velg et område"
+  },
+  "titleLabel": {
+    "message": "Tittel"
+  },
+  "noteLabel": {
+    "message": "Notat"
+  },
+  "tagsLabel": {
+    "message": "Etiketter"
+  },
+  "tagsPlaceholder": {
+    "message": "Skilt med komma"
+  },
+  "folderLegend": {
+    "message": "Mappe"
+  },
+  "folderSearch": {
+    "message": "Finn en mappe"
+  },
+  "save": {
+    "message": "Lagre i WikiStow"
+  },
+  "hostSummary": {
+    "message": "Hvilken WikiStow-app"
+  },
+  "hostHint": {
+    "message": "For deg som bruker både den stabile appen og betaen."
+  },
+  "hostAuto": {
+    "message": "Den som er åpen"
+  },
+  "lookingForApp": {
+    "message": "Ser etter WikiStow …"
+  },
+  "appMissing": {
+    "message": "Klipping krever WikiStow-skrivebordsappen på denne datamaskinen."
+  },
+  "appTooOld": {
+    "message": "Denne WikiStow er for gammel for utvidelsen. Oppdater WikiStow for å klippe."
+  },
+  "extensionTooOld": {
+    "message": "Denne WikiStow er nyere enn utvidelsen. Oppdater utvidelsen for å klippe."
+  },
+  "updateEither": {
+    "message": "Oppdater WikiStow eller utvidelsen for å klippe."
+  },
+  "appClosed": {
+    "message": "WikiStow er lukket."
+  },
+  "openApp": {
+    "message": "Åpne WikiStow"
+  },
+  "appStarting": {
+    "message": "Åpner WikiStow …"
+  },
+  "signedOut": {
+    "message": "Logg på WikiStow først."
+  },
+  "switchToApp": {
+    "message": "Bytt til WikiStow"
+  },
+  "lockedChosen": {
+    "message": "Bytt til WikiStow for å låse opp."
+  },
+  "lockedNoFolder": {
+    "message": "Lås opp WikiStow for å velge en mappe."
+  },
+  "offline": {
+    "message": "Frakoblet: lagres når WikiStow er tilkoblet igjen."
+  },
+  "spaceTop": {
+    "message": "Øverste nivå i området"
+  },
+  "folderSignedOut": {
+    "message": "Logg på WikiStow for å velge en mappe."
+  },
+  "folderClosed": {
+    "message": "Åpne WikiStow for å velge en mappe."
+  },
+  "noFolderMatches": {
+    "message": "Ingen mappe du kan legge til sider i, passer."
+  },
+  "typeToFind": {
+    "message": "Skriv for å finne en mappe."
+  },
+  "searchBusy": {
+    "message": "Det var mange søk. Vent litt, og skriv så igjen."
+  },
+  "searchFailed": {
+    "message": "WikiStow svarte ikke. Prøv igjen."
+  },
+  "choosing": {
+    "message": "Dra over siden for å velge området. Esc avbryter."
+  },
+  "sending": {
+    "message": "Sender til WikiStow …"
+  },
+  "waitingStart": {
+    "message": "Åpner WikiStow … Klippet lagres når den er åpen."
+  },
+  "waitingUnlock": {
+    "message": "Bytt til WikiStow for å låse opp. Klippet lagres når den er låst opp."
+  },
+  "stillWaitingStart": {
+    "message": "Venter fortsatt i WikiStow. Den lagrer klippet når den er åpen."
+  },
+  "stillWaitingUnlock": {
+    "message": "Venter fortsatt i WikiStow. Den lagrer klippet når den er låst opp."
+  },
+  "stillWaitingSave": {
+    "message": "Venter fortsatt i WikiStow, som lagrer klippet."
+  },
+  "savedTo": {
+    "message": "Lagret i $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "Lagret i WikiStow"
+  },
+  "notFaithful": {
+    "message": "Noe av det kan se annerledes ut enn på nettstedet. Sjekk utkastet."
+  },
+  "imagesSkipped_one": {
+    "message": "$COUNT$ bilde kunne ikke lagres, og lenker til nettstedet i stedet.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "imagesSkipped_other": {
+    "message": "$COUNT$ bilder kunne ikke lagres, og lenker til nettstedet i stedet.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow kan bare åpne sider som er klippet siden den ble åpnet."
+  },
+  "openFailed": {
+    "message": "WikiStow ble ikke åpnet."
+  },
+  "didntOpen": {
+    "message": "WikiStow ble ikke åpnet. Åpne den, og prøv igjen."
+  },
+  "tooLong": {
+    "message": "Dette er for langt til å klippe. Prøv «Artikkel», eller marker en del av det og klipp markeringen."
+  },
+  "noShot": {
+    "message": "WikiStow kan ikke ta skjermbilde av denne siden."
+  },
+  "switchTab": {
+    "message": "Bytt til den fanen, og prøv igjen."
+  },
+  "shotTooLargeArea": {
+    "message": "Dette skjermbildet er for stort til å klippe. Velg et mindre område."
+  },
+  "shotTooLarge": {
+    "message": "Dette skjermbildet er for stort til å klippe. Prøv «Velg et område»."
+  },
+  "zoomed": {
+    "message": "Knip siden tilbake til vanlig størrelse, og velg så et område."
+  },
+  "areaBlocked": {
+    "message": "Denne siden hindret «Velg et område» i å virke. Prøv «Synlig område»."
+  },
+  "stillLoading": {
+    "message": "Denne siden lastes fortsatt inn. Prøv igjen når den er ferdig, eller prøv «Lenke»."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow kan ikke klippe tekst som er markert i denne delen av siden. Prøv «Lenke»."
+  },
+  "cantClip": {
+    "message": "WikiStow kan ikke klippe denne siden. Prøv «Lenke»."
+  },
+  "noAddress": {
+    "message": "WikiStow kan ikke lese adressen til denne fanen."
+  },
+  "addressTooLong": {
+    "message": "Adressen til denne fanen er for lang til å klippe."
+  },
+  "selectFirst": {
+    "message": "Marker en del av siden først, eller velg en annen modus."
+  },
+  "saveFailed": {
+    "message": "WikiStow kunne ikke lagre klippet."
+  },
+  "connectionClosed": {
+    "message": "Tilkoblingen til WikiStow ble brutt før klippet ble lagret."
+  },
+  "noFolderYet": {
+    "message": "Velg en mappe her først. Etter det sender menyen og snarveien dit."
+  },
+  "areaHint": {
+    "message": "Dra over delen du vil klippe til WikiStow. Esc avbryter."
+  }
+}

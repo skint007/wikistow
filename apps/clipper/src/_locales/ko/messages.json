@@ -1,0 +1,254 @@
+{
+  "language": {
+    "message": "ko"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "링크, 선택 영역, 기사, 전체 페이지, 스크린샷을 WikiStow 데스크톱 앱에 초안으로 저장합니다."
+  },
+  "actionTitle": {
+    "message": "WikiStow에 클립"
+  },
+  "commandOpen": {
+    "message": "클리퍼 열기"
+  },
+  "commandSend": {
+    "message": "선택 영역(없으면 링크)을 WikiStow로 보내기"
+  },
+  "menuLink": {
+    "message": "링크를 WikiStow로 보내기"
+  },
+  "menuSelection": {
+    "message": "선택 영역을 WikiStow로 보내기"
+  },
+  "popupHeading": {
+    "message": "WikiStow에 클립"
+  },
+  "installLink": {
+    "message": "설치 방법"
+  },
+  "openDraft": {
+    "message": "WikiStow에서 열기"
+  },
+  "modeLegend": {
+    "message": "모드"
+  },
+  "modeLink": {
+    "message": "링크"
+  },
+  "modeSelection": {
+    "message": "선택 영역"
+  },
+  "modeArticle": {
+    "message": "기사"
+  },
+  "modePage": {
+    "message": "전체 페이지"
+  },
+  "screenshotGroup": {
+    "message": "스크린샷"
+  },
+  "modeVisible": {
+    "message": "보이는 영역"
+  },
+  "modeArea": {
+    "message": "영역 선택"
+  },
+  "titleLabel": {
+    "message": "제목"
+  },
+  "noteLabel": {
+    "message": "메모"
+  },
+  "tagsLabel": {
+    "message": "태그"
+  },
+  "tagsPlaceholder": {
+    "message": "쉼표로 구분"
+  },
+  "folderLegend": {
+    "message": "폴더"
+  },
+  "folderSearch": {
+    "message": "폴더 찾기"
+  },
+  "save": {
+    "message": "WikiStow에 저장"
+  },
+  "hostSummary": {
+    "message": "사용할 WikiStow 앱"
+  },
+  "hostHint": {
+    "message": "안정 버전과 베타를 모두 실행하는 경우에 사용합니다."
+  },
+  "hostAuto": {
+    "message": "열려 있는 앱"
+  },
+  "lookingForApp": {
+    "message": "WikiStow를 찾는 중…"
+  },
+  "appMissing": {
+    "message": "클립하려면 이 컴퓨터에 WikiStow 데스크톱 앱이 있어야 합니다."
+  },
+  "appTooOld": {
+    "message": "이 WikiStow는 확장 프로그램에 비해 너무 오래되었습니다. 클립하려면 WikiStow를 업데이트하세요."
+  },
+  "extensionTooOld": {
+    "message": "이 WikiStow는 확장 프로그램보다 최신입니다. 클립하려면 확장 프로그램을 업데이트하세요."
+  },
+  "updateEither": {
+    "message": "클립하려면 WikiStow나 확장 프로그램을 업데이트하세요."
+  },
+  "appClosed": {
+    "message": "WikiStow가 닫혀 있습니다."
+  },
+  "openApp": {
+    "message": "WikiStow 열기"
+  },
+  "appStarting": {
+    "message": "WikiStow를 여는 중…"
+  },
+  "signedOut": {
+    "message": "먼저 WikiStow에 로그인하세요."
+  },
+  "switchToApp": {
+    "message": "WikiStow로 전환"
+  },
+  "lockedChosen": {
+    "message": "잠금을 해제하려면 WikiStow로 전환하세요."
+  },
+  "lockedNoFolder": {
+    "message": "폴더를 선택하려면 WikiStow의 잠금을 해제하세요."
+  },
+  "offline": {
+    "message": "오프라인: WikiStow가 다시 온라인이 되면 저장됩니다."
+  },
+  "spaceTop": {
+    "message": "스페이스 최상위"
+  },
+  "folderSignedOut": {
+    "message": "폴더를 선택하려면 WikiStow에 로그인하세요."
+  },
+  "folderClosed": {
+    "message": "폴더를 선택하려면 WikiStow를 여세요."
+  },
+  "noFolderMatches": {
+    "message": "페이지를 추가할 수 있는 폴더 중 일치하는 폴더가 없습니다."
+  },
+  "typeToFind": {
+    "message": "입력해서 폴더를 찾으세요."
+  },
+  "searchBusy": {
+    "message": "검색이 너무 많습니다. 잠시 기다렸다가 다시 입력하세요."
+  },
+  "searchFailed": {
+    "message": "WikiStow가 응답하지 않았습니다. 다시 시도하세요."
+  },
+  "choosing": {
+    "message": "페이지 위를 드래그해 영역을 선택하세요. Esc를 누르면 취소됩니다."
+  },
+  "sending": {
+    "message": "WikiStow로 보내는 중…"
+  },
+  "waitingStart": {
+    "message": "WikiStow를 여는 중… 열리면 클립이 저장됩니다."
+  },
+  "waitingUnlock": {
+    "message": "잠금을 해제하려면 WikiStow로 전환하세요. 잠금이 해제되면 클립이 저장됩니다."
+  },
+  "stillWaitingStart": {
+    "message": "아직 WikiStow에서 기다리는 중입니다. 열리면 클립을 저장합니다."
+  },
+  "stillWaitingUnlock": {
+    "message": "아직 WikiStow에서 기다리는 중입니다. 잠금이 해제되면 클립을 저장합니다."
+  },
+  "stillWaitingSave": {
+    "message": "아직 WikiStow에서 기다리는 중이며, 클립을 저장하고 있습니다."
+  },
+  "savedTo": {
+    "message": "$PATH$에 저장했습니다",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "WikiStow에 저장했습니다"
+  },
+  "notFaithful": {
+    "message": "일부는 사이트와 다르게 보일 수 있습니다. 초안을 확인하세요."
+  },
+  "imagesSkipped_other": {
+    "message": "이미지 $COUNT$개를 저장하지 못해 대신 사이트로 연결합니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow는 실행된 이후에 클립한 페이지만 열 수 있습니다."
+  },
+  "openFailed": {
+    "message": "WikiStow가 열리지 않았습니다."
+  },
+  "didntOpen": {
+    "message": "WikiStow가 열리지 않았습니다. 앱을 연 다음 다시 시도하세요."
+  },
+  "tooLong": {
+    "message": "너무 길어서 클립할 수 없습니다. ‘기사’를 사용하거나, 일부를 선택해 선택 영역을 클립하세요."
+  },
+  "noShot": {
+    "message": "WikiStow는 이 페이지의 스크린샷을 찍을 수 없습니다."
+  },
+  "switchTab": {
+    "message": "그 탭으로 전환한 다음 다시 시도하세요."
+  },
+  "shotTooLargeArea": {
+    "message": "스크린샷이 너무 커서 클립할 수 없습니다. 더 작은 영역을 선택하세요."
+  },
+  "shotTooLarge": {
+    "message": "스크린샷이 너무 커서 클립할 수 없습니다. ‘영역 선택’을 사용해 보세요."
+  },
+  "zoomed": {
+    "message": "두 손가락으로 페이지를 원래 크기로 되돌린 다음 영역을 선택하세요."
+  },
+  "areaBlocked": {
+    "message": "이 페이지가 ‘영역 선택’을 막았습니다. ‘보이는 영역’을 사용해 보세요."
+  },
+  "stillLoading": {
+    "message": "이 페이지는 아직 로드 중입니다. 로드가 끝나면 다시 시도하거나 ‘링크’를 사용해 보세요."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow는 페이지의 이 부분에서 선택한 텍스트를 클립할 수 없습니다. ‘링크’를 사용해 보세요."
+  },
+  "cantClip": {
+    "message": "WikiStow는 이 페이지를 클립할 수 없습니다. ‘링크’를 사용해 보세요."
+  },
+  "noAddress": {
+    "message": "WikiStow가 이 탭의 주소를 읽을 수 없습니다."
+  },
+  "addressTooLong": {
+    "message": "이 탭의 주소가 너무 길어서 클립할 수 없습니다."
+  },
+  "selectFirst": {
+    "message": "먼저 페이지의 일부를 선택하거나 다른 모드를 고르세요."
+  },
+  "saveFailed": {
+    "message": "WikiStow가 클립을 저장하지 못했습니다."
+  },
+  "connectionClosed": {
+    "message": "클립이 저장되기 전에 WikiStow와의 연결이 끊겼습니다."
+  },
+  "noFolderYet": {
+    "message": "먼저 여기에서 폴더를 선택하세요. 그러면 메뉴와 단축키가 그 폴더로 보냅니다."
+  },
+  "areaHint": {
+    "message": "WikiStow에 클립할 부분을 드래그하세요. Esc를 누르면 취소됩니다."
+  }
+}

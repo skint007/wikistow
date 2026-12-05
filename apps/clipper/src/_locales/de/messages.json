@@ -1,0 +1,263 @@
+{
+  "language": {
+    "message": "de"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "Speichere Links, Auswahlen, Artikel, ganze Seiten und Screenshots als Entwürfe in deiner WikiStow-Desktop-App."
+  },
+  "actionTitle": {
+    "message": "In WikiStow clippen"
+  },
+  "commandOpen": {
+    "message": "Clipper öffnen"
+  },
+  "commandSend": {
+    "message": "Auswahl, sonst den Link, an WikiStow senden"
+  },
+  "menuLink": {
+    "message": "Link an WikiStow senden"
+  },
+  "menuSelection": {
+    "message": "Auswahl an WikiStow senden"
+  },
+  "popupHeading": {
+    "message": "In WikiStow clippen"
+  },
+  "installLink": {
+    "message": "So installierst du sie"
+  },
+  "openDraft": {
+    "message": "In WikiStow öffnen"
+  },
+  "modeLegend": {
+    "message": "Modus"
+  },
+  "modeLink": {
+    "message": "Link"
+  },
+  "modeSelection": {
+    "message": "Auswahl"
+  },
+  "modeArticle": {
+    "message": "Artikel"
+  },
+  "modePage": {
+    "message": "Ganze Seite"
+  },
+  "screenshotGroup": {
+    "message": "Screenshot"
+  },
+  "modeVisible": {
+    "message": "Sichtbarer Ausschnitt"
+  },
+  "modeArea": {
+    "message": "Ausschnitt wählen"
+  },
+  "titleLabel": {
+    "message": "Titel"
+  },
+  "noteLabel": {
+    "message": "Notiz"
+  },
+  "tagsLabel": {
+    "message": "Tags"
+  },
+  "tagsPlaceholder": {
+    "message": "Durch Kommas getrennt"
+  },
+  "folderLegend": {
+    "message": "Ordner"
+  },
+  "folderSearch": {
+    "message": "Ordner suchen"
+  },
+  "save": {
+    "message": "In WikiStow speichern"
+  },
+  "hostSummary": {
+    "message": "Welche WikiStow-App"
+  },
+  "hostHint": {
+    "message": "Für alle, die sowohl die stabile App als auch die Beta nutzen."
+  },
+  "hostAuto": {
+    "message": "Die gerade geöffnete"
+  },
+  "lookingForApp": {
+    "message": "WikiStow wird gesucht…"
+  },
+  "appMissing": {
+    "message": "Zum Clippen brauchst du die WikiStow-Desktop-App auf diesem Computer."
+  },
+  "appTooOld": {
+    "message": "Dieses WikiStow ist zu alt für die Erweiterung. Aktualisiere WikiStow, um zu clippen."
+  },
+  "extensionTooOld": {
+    "message": "Dieses WikiStow ist neuer als die Erweiterung. Aktualisiere die Erweiterung, um zu clippen."
+  },
+  "updateEither": {
+    "message": "Aktualisiere WikiStow oder die Erweiterung, um zu clippen."
+  },
+  "appClosed": {
+    "message": "WikiStow ist geschlossen."
+  },
+  "openApp": {
+    "message": "WikiStow öffnen"
+  },
+  "appStarting": {
+    "message": "WikiStow wird geöffnet…"
+  },
+  "signedOut": {
+    "message": "Melde dich zuerst bei WikiStow an."
+  },
+  "switchToApp": {
+    "message": "Zu WikiStow wechseln"
+  },
+  "lockedChosen": {
+    "message": "Wechsle zu WikiStow, um es zu entsperren."
+  },
+  "lockedNoFolder": {
+    "message": "Entsperre WikiStow, um einen Ordner zu wählen."
+  },
+  "offline": {
+    "message": "Offline: wird gespeichert, sobald WikiStow wieder online ist."
+  },
+  "spaceTop": {
+    "message": "Oberste Ebene des Bereichs"
+  },
+  "folderSignedOut": {
+    "message": "Melde dich bei WikiStow an, um einen Ordner zu wählen."
+  },
+  "folderClosed": {
+    "message": "Öffne WikiStow, um einen Ordner zu wählen."
+  },
+  "noFolderMatches": {
+    "message": "Kein passender Ordner, zu dem du Seiten hinzufügen kannst."
+  },
+  "typeToFind": {
+    "message": "Tippe, um einen Ordner zu finden."
+  },
+  "searchBusy": {
+    "message": "Das sind viele Suchen. Warte kurz und tippe dann erneut."
+  },
+  "searchFailed": {
+    "message": "WikiStow hat nicht geantwortet. Versuch es noch einmal."
+  },
+  "choosing": {
+    "message": "Zieh über die Seite, um den Ausschnitt zu wählen. Esc bricht ab."
+  },
+  "sending": {
+    "message": "Wird an WikiStow gesendet…"
+  },
+  "waitingStart": {
+    "message": "WikiStow wird geöffnet… Der Clip wird gespeichert, sobald es offen ist."
+  },
+  "waitingUnlock": {
+    "message": "Wechsle zu WikiStow, um es zu entsperren. Der Clip wird gespeichert, sobald es entsperrt ist."
+  },
+  "stillWaitingStart": {
+    "message": "Wartet noch in WikiStow. Es speichert den Clip, sobald es offen ist."
+  },
+  "stillWaitingUnlock": {
+    "message": "Wartet noch in WikiStow. Es speichert den Clip, sobald es entsperrt ist."
+  },
+  "stillWaitingSave": {
+    "message": "Wartet noch in WikiStow, das den Clip gerade speichert."
+  },
+  "savedTo": {
+    "message": "In $PATH$ gespeichert",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "In WikiStow gespeichert"
+  },
+  "notFaithful": {
+    "message": "Manches sieht vielleicht anders aus als auf der Website. Prüfe den Entwurf."
+  },
+  "imagesSkipped_one": {
+    "message": "$COUNT$ Bild konnte nicht gespeichert werden und verlinkt stattdessen auf die Website.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "imagesSkipped_other": {
+    "message": "$COUNT$ Bilder konnten nicht gespeichert werden und verlinken stattdessen auf die Website.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow kann nur Seiten öffnen, die seit seinem Start geclippt wurden."
+  },
+  "openFailed": {
+    "message": "WikiStow hat sich nicht geöffnet."
+  },
+  "didntOpen": {
+    "message": "WikiStow hat sich nicht geöffnet. Öffne es und versuch es dann noch einmal."
+  },
+  "tooLong": {
+    "message": "Das ist zu lang zum Clippen. Versuch es mit „Artikel“, oder wähle einen Teil aus und clippe die Auswahl."
+  },
+  "noShot": {
+    "message": "WikiStow kann von dieser Seite keinen Screenshot machen."
+  },
+  "switchTab": {
+    "message": "Wechsle zu diesem Tab und versuch es dann noch einmal."
+  },
+  "shotTooLargeArea": {
+    "message": "Dieser Screenshot ist zu groß zum Clippen. Wähle einen kleineren Ausschnitt."
+  },
+  "shotTooLarge": {
+    "message": "Dieser Screenshot ist zu groß zum Clippen. Versuch es mit „Ausschnitt wählen“."
+  },
+  "zoomed": {
+    "message": "Bring die Seite mit zwei Fingern wieder auf ihre normale Größe und wähle dann einen Ausschnitt."
+  },
+  "areaBlocked": {
+    "message": "Diese Seite hat „Ausschnitt wählen“ blockiert. Versuch es mit „Sichtbarer Ausschnitt“."
+  },
+  "stillLoading": {
+    "message": "Diese Seite lädt noch. Versuch es noch einmal, wenn sie fertig ist, oder versuch es mit „Link“."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow kann Text, der in diesem Teil der Seite ausgewählt ist, nicht clippen. Versuch es mit „Link“."
+  },
+  "cantClip": {
+    "message": "WikiStow kann diese Seite nicht clippen. Versuch es mit „Link“."
+  },
+  "noAddress": {
+    "message": "WikiStow kann die Adresse dieses Tabs nicht lesen."
+  },
+  "addressTooLong": {
+    "message": "Die Adresse dieses Tabs ist zu lang zum Clippen."
+  },
+  "selectFirst": {
+    "message": "Wähle zuerst einen Teil der Seite aus oder nimm einen anderen Modus."
+  },
+  "saveFailed": {
+    "message": "WikiStow konnte den Clip nicht speichern."
+  },
+  "connectionClosed": {
+    "message": "Die Verbindung zu WikiStow wurde getrennt, bevor der Clip gespeichert war."
+  },
+  "noFolderYet": {
+    "message": "Wähle hier zuerst einen Ordner. Danach senden Menü und Tastenkürzel dorthin."
+  },
+  "areaHint": {
+    "message": "Zieh über den Teil, der in WikiStow soll. Esc bricht ab."
+  }
+}

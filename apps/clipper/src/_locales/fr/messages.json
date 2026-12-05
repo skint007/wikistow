@@ -1,0 +1,272 @@
+{
+  "language": {
+    "message": "fr"
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper"
+  },
+  "extensionDescription": {
+    "message": "Enregistrez liens, sélections, articles, pages entières et captures d’écran en brouillons dans l’application de bureau WikiStow."
+  },
+  "actionTitle": {
+    "message": "Extraire vers WikiStow"
+  },
+  "commandOpen": {
+    "message": "Ouvrir l’outil d’extraction"
+  },
+  "commandSend": {
+    "message": "Envoyer la sélection, ou sinon le lien, à WikiStow"
+  },
+  "menuLink": {
+    "message": "Envoyer le lien à WikiStow"
+  },
+  "menuSelection": {
+    "message": "Envoyer la sélection à WikiStow"
+  },
+  "popupHeading": {
+    "message": "Extraire vers WikiStow"
+  },
+  "installLink": {
+    "message": "Comment l’installer"
+  },
+  "openDraft": {
+    "message": "Ouvrir dans WikiStow"
+  },
+  "modeLegend": {
+    "message": "Mode"
+  },
+  "modeLink": {
+    "message": "Lien"
+  },
+  "modeSelection": {
+    "message": "Sélection"
+  },
+  "modeArticle": {
+    "message": "Article"
+  },
+  "modePage": {
+    "message": "Page entière"
+  },
+  "screenshotGroup": {
+    "message": "Capture d’écran"
+  },
+  "modeVisible": {
+    "message": "Zone visible"
+  },
+  "modeArea": {
+    "message": "Choisir une zone"
+  },
+  "titleLabel": {
+    "message": "Titre"
+  },
+  "noteLabel": {
+    "message": "Note"
+  },
+  "tagsLabel": {
+    "message": "Étiquettes"
+  },
+  "tagsPlaceholder": {
+    "message": "Séparées par des virgules"
+  },
+  "folderLegend": {
+    "message": "Dossier"
+  },
+  "folderSearch": {
+    "message": "Trouver un dossier"
+  },
+  "save": {
+    "message": "Enregistrer dans WikiStow"
+  },
+  "hostSummary": {
+    "message": "Quelle application WikiStow"
+  },
+  "hostHint": {
+    "message": "Pour qui utilise à la fois l’application stable et la bêta."
+  },
+  "hostAuto": {
+    "message": "Celle qui est ouverte"
+  },
+  "lookingForApp": {
+    "message": "Recherche de WikiStow…"
+  },
+  "appMissing": {
+    "message": "L’extraction nécessite l’application de bureau WikiStow sur cet ordinateur."
+  },
+  "appTooOld": {
+    "message": "Ce WikiStow est trop ancien pour l’extension. Mettez WikiStow à jour pour extraire."
+  },
+  "extensionTooOld": {
+    "message": "Ce WikiStow est plus récent que l’extension. Mettez l’extension à jour pour extraire."
+  },
+  "updateEither": {
+    "message": "Mettez WikiStow ou l’extension à jour pour extraire."
+  },
+  "appClosed": {
+    "message": "WikiStow est fermé."
+  },
+  "openApp": {
+    "message": "Ouvrir WikiStow"
+  },
+  "appStarting": {
+    "message": "Ouverture de WikiStow…"
+  },
+  "signedOut": {
+    "message": "Connectez-vous d’abord à WikiStow."
+  },
+  "switchToApp": {
+    "message": "Passer à WikiStow"
+  },
+  "lockedChosen": {
+    "message": "Passez à WikiStow pour le déverrouiller."
+  },
+  "lockedNoFolder": {
+    "message": "Déverrouillez WikiStow pour choisir un dossier."
+  },
+  "offline": {
+    "message": "Hors ligne : enregistré dès que WikiStow sera de nouveau en ligne."
+  },
+  "spaceTop": {
+    "message": "Racine de l’espace"
+  },
+  "folderSignedOut": {
+    "message": "Connectez-vous à WikiStow pour choisir un dossier."
+  },
+  "folderClosed": {
+    "message": "Ouvrez WikiStow pour choisir un dossier."
+  },
+  "noFolderMatches": {
+    "message": "Aucun dossier où vous pouvez ajouter des pages ne correspond."
+  },
+  "typeToFind": {
+    "message": "Tapez pour trouver un dossier."
+  },
+  "searchBusy": {
+    "message": "Cela fait beaucoup de recherches. Patientez un instant, puis tapez à nouveau."
+  },
+  "searchFailed": {
+    "message": "WikiStow n’a pas répondu. Réessayez."
+  },
+  "choosing": {
+    "message": "Faites glisser sur la page pour choisir la zone. Échap pour annuler."
+  },
+  "sending": {
+    "message": "Envoi à WikiStow…"
+  },
+  "waitingStart": {
+    "message": "Ouverture de WikiStow… L’extrait sera enregistré une fois WikiStow ouvert."
+  },
+  "waitingUnlock": {
+    "message": "Passez à WikiStow pour le déverrouiller. L’extrait sera enregistré une fois WikiStow déverrouillé."
+  },
+  "stillWaitingStart": {
+    "message": "Toujours en attente dans WikiStow. Il enregistrera l’extrait une fois ouvert."
+  },
+  "stillWaitingUnlock": {
+    "message": "Toujours en attente dans WikiStow. Il enregistrera l’extrait une fois déverrouillé."
+  },
+  "stillWaitingSave": {
+    "message": "Toujours en attente dans WikiStow, qui enregistre l’extrait."
+  },
+  "savedTo": {
+    "message": "Enregistré dans $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
+    }
+  },
+  "savedToApp": {
+    "message": "Enregistré dans WikiStow"
+  },
+  "notFaithful": {
+    "message": "Certaines parties peuvent s’afficher autrement que sur le site. Vérifiez le brouillon."
+  },
+  "imagesSkipped_one": {
+    "message": "$COUNT$ image n’a pas pu être enregistrée ; elle renvoie au site à la place.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "imagesSkipped_other": {
+    "message": "$COUNT$ images n’ont pas pu être enregistrées ; elles renvoient au site à la place.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow ne peut ouvrir qu’une page extraite depuis son ouverture."
+  },
+  "openFailed": {
+    "message": "WikiStow ne s’est pas ouvert."
+  },
+  "didntOpen": {
+    "message": "WikiStow ne s’est pas ouvert. Ouvrez-le, puis réessayez."
+  },
+  "tooLong": {
+    "message": "C’est trop long pour être extrait. Essayez « Article », ou sélectionnez-en une partie et extrayez la sélection."
+  },
+  "noShot": {
+    "message": "WikiStow ne peut pas faire de capture d’écran de cette page."
+  },
+  "switchTab": {
+    "message": "Passez à cet onglet, puis réessayez."
+  },
+  "shotTooLargeArea": {
+    "message": "Cette capture d’écran est trop grande pour être extraite. Choisissez une zone plus petite."
+  },
+  "shotTooLarge": {
+    "message": "Cette capture d’écran est trop grande pour être extraite. Essayez « Choisir une zone »."
+  },
+  "zoomed": {
+    "message": "Ramenez la page à sa taille habituelle en pinçant, puis choisissez une zone."
+  },
+  "areaBlocked": {
+    "message": "Cette page a empêché « Choisir une zone » de fonctionner. Essayez « Zone visible »."
+  },
+  "stillLoading": {
+    "message": "Cette page est encore en cours de chargement. Réessayez une fois qu’elle est chargée, ou essayez « Lien »."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow ne peut pas extraire le texte sélectionné dans cette partie de la page. Essayez « Lien »."
+  },
+  "cantClip": {
+    "message": "WikiStow ne peut pas extraire cette page. Essayez « Lien »."
+  },
+  "noAddress": {
+    "message": "WikiStow ne peut pas lire l’adresse de cet onglet."
+  },
+  "addressTooLong": {
+    "message": "L’adresse de cet onglet est trop longue pour être extraite."
+  },
+  "selectFirst": {
+    "message": "Sélectionnez d’abord une partie de la page, ou choisissez un autre mode."
+  },
+  "saveFailed": {
+    "message": "WikiStow n’a pas pu enregistrer l’extrait."
+  },
+  "connectionClosed": {
+    "message": "La connexion à WikiStow s’est fermée avant l’enregistrement de l’extrait."
+  },
+  "noFolderYet": {
+    "message": "Choisissez d’abord un dossier ici. Le menu et le raccourci y enverront ensuite vos extraits."
+  },
+  "areaHint": {
+    "message": "Faites glisser sur la partie à extraire vers WikiStow. Échap pour annuler."
+  },
+  "imagesSkipped_many": {
+    "message": "$COUNT$ images n’ont pas pu être enregistrées ; elles renvoient au site à la place.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  }
+}

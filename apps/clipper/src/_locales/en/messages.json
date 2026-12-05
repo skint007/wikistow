@@ -1,0 +1,293 @@
+{
+  "language": {
+    "message": "en",
+    "description": "This catalog's language as a BCP 47 tag (en, pt-BR, zh-Hans), for the popup's lang attribute and for picking plural forms. Not shown."
+  },
+  "extensionName": {
+    "message": "WikiStow Web Clipper",
+    "description": "The extension's name, in the browser and the stores. At most 75 characters."
+  },
+  "extensionDescription": {
+    "message": "Save links, selections, articles, whole pages and screenshots to your WikiStow desktop app, as drafts.",
+    "description": "The extension's summary, in the browser and the stores. At most 132 characters."
+  },
+  "actionTitle": {
+    "message": "Clip to WikiStow",
+    "description": "The toolbar button's tooltip."
+  },
+  "commandOpen": {
+    "message": "Open the clipper",
+    "description": "A keyboard shortcut's name, in the browser's list of extension shortcuts."
+  },
+  "commandSend": {
+    "message": "Send the selection, or else the link, to WikiStow",
+    "description": "A keyboard shortcut's name, in the browser's list of extension shortcuts."
+  },
+  "menuLink": {
+    "message": "Send link to WikiStow",
+    "description": "The page's context menu item."
+  },
+  "menuSelection": {
+    "message": "Send selection to WikiStow",
+    "description": "The context menu item for selected text."
+  },
+  "popupHeading": {
+    "message": "Clip to WikiStow",
+    "description": "The popup's heading and page title."
+  },
+  "installLink": {
+    "message": "How to install it",
+    "description": "A link to how to install the WikiStow desktop app."
+  },
+  "openDraft": {
+    "message": "Open in WikiStow",
+    "description": "Button: shows the saved clip in the desktop app."
+  },
+  "modeLegend": {
+    "message": "Mode",
+    "description": "Heading over what to clip."
+  },
+  "modeLink": {
+    "message": "Link",
+    "description": "Mode: the page's address and title. Messages say \"Try Link.\" with this word."
+  },
+  "modeSelection": {
+    "message": "Selection",
+    "description": "Mode: the text selected on the page."
+  },
+  "modeArticle": {
+    "message": "Article",
+    "description": "Mode: the page's article alone. Messages say \"Try Article\" with this word."
+  },
+  "modePage": {
+    "message": "Whole page",
+    "description": "Mode: everything the page shows."
+  },
+  "screenshotGroup": {
+    "message": "Screenshot",
+    "description": "Screen reader name of the two screenshot modes."
+  },
+  "modeVisible": {
+    "message": "Visible area",
+    "description": "Mode: a screenshot of what the tab shows. Messages say \"Try Visible area.\" with this name."
+  },
+  "modeArea": {
+    "message": "Choose an area",
+    "description": "Mode: a screenshot of a part of the page the person drags out. Messages name it as \"Choose an area\"."
+  },
+  "titleLabel": {
+    "message": "Title",
+    "description": "Field label: the clip's title."
+  },
+  "noteLabel": {
+    "message": "Note",
+    "description": "Field label: a note saved with a link or screenshot."
+  },
+  "tagsLabel": {
+    "message": "Tags",
+    "description": "Field label."
+  },
+  "tagsPlaceholder": {
+    "message": "Separated by commas",
+    "description": "Placeholder in the Tags field."
+  },
+  "folderLegend": {
+    "message": "Folder",
+    "description": "Heading over the folder the clip goes to."
+  },
+  "folderSearch": {
+    "message": "Find a folder",
+    "description": "Placeholder and screen reader name of the folder search box."
+  },
+  "save": {
+    "message": "Save to WikiStow",
+    "description": "The popup's main button."
+  },
+  "hostSummary": {
+    "message": "Which WikiStow app",
+    "description": "A section that picks the stable app or the beta."
+  },
+  "hostHint": {
+    "message": "For someone who runs both the stable app and the beta.",
+    "description": "Under \"Which WikiStow app\"."
+  },
+  "hostAuto": {
+    "message": "Whichever is open",
+    "description": "Choice beside \"WikiStow\" and \"WikiStow Beta\", which aren't translated."
+  },
+  "lookingForApp": {
+    "message": "Looking for WikiStow…",
+    "description": "While the extension finds the desktop app."
+  },
+  "appMissing": {
+    "message": "Clipping needs the WikiStow desktop app on this computer.",
+    "description": "No desktop app was found."
+  },
+  "appTooOld": {
+    "message": "This WikiStow is too old for the extension. Update WikiStow to clip."
+  },
+  "extensionTooOld": {
+    "message": "This WikiStow is newer than the extension. Update the extension to clip."
+  },
+  "updateEither": {
+    "message": "Update WikiStow or the extension to clip."
+  },
+  "appClosed": {
+    "message": "WikiStow is closed.",
+    "description": "The desktop app isn't running."
+  },
+  "openApp": {
+    "message": "Open WikiStow",
+    "description": "Button: starts the desktop app."
+  },
+  "appStarting": {
+    "message": "Opening WikiStow…"
+  },
+  "signedOut": {
+    "message": "Sign in to WikiStow first."
+  },
+  "switchToApp": {
+    "message": "Switch to WikiStow",
+    "description": "Button: brings the desktop app forward."
+  },
+  "lockedChosen": {
+    "message": "Switch to WikiStow to unlock.",
+    "description": "The desktop app is locked, and a folder is chosen."
+  },
+  "lockedNoFolder": {
+    "message": "Unlock WikiStow to choose a folder."
+  },
+  "offline": {
+    "message": "Offline: saved once WikiStow is back online."
+  },
+  "spaceTop": {
+    "message": "The space’s top",
+    "description": "A folder choice: the top level of a space, which has no folder name."
+  },
+  "folderSignedOut": {
+    "message": "Sign in to WikiStow to choose a folder."
+  },
+  "folderClosed": {
+    "message": "Open WikiStow to choose a folder."
+  },
+  "noFolderMatches": {
+    "message": "No folder you can add pages to matches.",
+    "description": "The folder search found nothing."
+  },
+  "typeToFind": {
+    "message": "Type to find a folder."
+  },
+  "searchBusy": {
+    "message": "That’s a lot of searches. Wait a moment, then type again."
+  },
+  "searchFailed": {
+    "message": "WikiStow didn’t answer. Try again."
+  },
+  "choosing": {
+    "message": "Drag over the page to choose the area. Esc cancels."
+  },
+  "sending": {
+    "message": "Sending to WikiStow…"
+  },
+  "waitingStart": {
+    "message": "Opening WikiStow… The clip saves once it’s open."
+  },
+  "waitingUnlock": {
+    "message": "Switch to WikiStow to unlock. The clip saves once it’s unlocked."
+  },
+  "stillWaitingStart": {
+    "message": "Still waiting in WikiStow. It saves the clip once it’s open."
+  },
+  "stillWaitingUnlock": {
+    "message": "Still waiting in WikiStow. It saves the clip once it’s unlocked."
+  },
+  "stillWaitingSave": {
+    "message": "Still waiting in WikiStow, which is saving the clip."
+  },
+  "savedTo": {
+    "message": "Saved to $PATH$",
+    "description": "The clip was saved. The path is the folder's, as the person named it.",
+    "placeholders": {
+      "path": { "content": "$1", "example": "Personal / Recipes" }
+    }
+  },
+  "savedToApp": {
+    "message": "Saved to WikiStow"
+  },
+  "notFaithful": {
+    "message": "Some of it may look different from the site. Check the draft."
+  },
+  "imagesSkipped_one": {
+    "message": "$COUNT$ image couldn’t be saved, and links to the site instead.",
+    "placeholders": {
+      "count": { "content": "$1", "example": "1" }
+    }
+  },
+  "imagesSkipped_other": {
+    "message": "$COUNT$ images couldn’t be saved, and link to the site instead.",
+    "placeholders": {
+      "count": { "content": "$1", "example": "3" }
+    }
+  },
+  "cantOpenPage": {
+    "message": "WikiStow can open only a page clipped since it opened."
+  },
+  "openFailed": {
+    "message": "WikiStow didn’t open."
+  },
+  "didntOpen": {
+    "message": "WikiStow didn’t open. Open it, then try again."
+  },
+  "tooLong": {
+    "message": "This is too long to clip. Try Article, or select part of it and clip the selection."
+  },
+  "noShot": {
+    "message": "WikiStow can’t take a screenshot of this page."
+  },
+  "switchTab": {
+    "message": "Switch to that tab, then try again."
+  },
+  "shotTooLargeArea": {
+    "message": "This screenshot is too large to clip. Choose a smaller area."
+  },
+  "shotTooLarge": {
+    "message": "This screenshot is too large to clip. Try Choose an area."
+  },
+  "zoomed": {
+    "message": "Pinch the page back to its usual size, then choose an area."
+  },
+  "areaBlocked": {
+    "message": "This page stopped Choose an area from working. Try Visible area."
+  },
+  "stillLoading": {
+    "message": "This page is still loading. Try again once it has, or try Link."
+  },
+  "frameUnreachable": {
+    "message": "WikiStow can’t clip text selected in this part of the page. Try Link."
+  },
+  "cantClip": {
+    "message": "WikiStow can’t clip this page. Try Link."
+  },
+  "noAddress": {
+    "message": "WikiStow can’t read this tab’s address."
+  },
+  "addressTooLong": {
+    "message": "This tab’s address is too long to clip."
+  },
+  "selectFirst": {
+    "message": "Select some of the page first, or choose another mode."
+  },
+  "saveFailed": {
+    "message": "WikiStow couldn’t save the clip."
+  },
+  "connectionClosed": {
+    "message": "The connection to WikiStow closed before the clip was saved."
+  },
+  "noFolderYet": {
+    "message": "Choose a folder here first. Then the menu and the shortcut send to it."
+  },
+  "areaHint": {
+    "message": "Drag over the part to clip to WikiStow. Esc cancels.",
+    "description": "Shown over the page while the person drags out a screenshot's area."
+  }
+}

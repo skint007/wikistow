@@ -36,14 +36,19 @@ export function manifest(target: Target, options: ManifestOptions) {
   };
   return {
     manifest_version: 3,
-    name: 'WikiStow Web Clipper',
+    // In the browser's language, from _locales (src/words.ts).
+    name: '__MSG_extensionName__',
     short_name: 'WikiStow',
-    description:
-      'Save links, selections, articles, whole pages and screenshots to your WikiStow desktop app, as drafts.',
+    description: '__MSG_extensionDescription__',
+    default_locale: 'en',
     version: options.version,
     homepage_url: 'https://github.com/skint007/wikistow',
     icons,
-    action: { default_title: 'Clip to WikiStow', default_popup: 'popup.html', default_icon: icons },
+    action: {
+      default_title: '__MSG_actionTitle__',
+      default_popup: 'popup.html',
+      default_icon: icons,
+    },
     background:
       target === 'chrome' ? { service_worker: 'background.js' } : { scripts: ['background.js'] },
     permissions: [...PERMISSIONS],
@@ -51,13 +56,13 @@ export function manifest(target: Target, options: ManifestOptions) {
     commands: {
       _execute_action: {
         suggested_key: { default: 'Alt+Shift+W' },
-        description: 'Open the clipper',
+        description: '__MSG_commandOpen__',
       },
       send: {
         // Not S: on Windows, Firefox's menu bar takes Alt+Shift+S for
         // History, as it takes F, E, V, B, T and H for its other menus.
         suggested_key: { default: 'Alt+Shift+Y' },
-        description: 'Send the selection, or else the link, to WikiStow',
+        description: '__MSG_commandSend__',
       },
     },
     ...(target === 'chrome'
