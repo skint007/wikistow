@@ -831,7 +831,7 @@
     "by": "Geteilt von <1/>. {{changed}}",
     "leave": "Verlassen",
     "leaveTitle": "Diesen Entwurf verlassen?",
-    "leaveNote": "„<1/>“ verschwindet aus deiner Werkstatt, mit deinem Gespräch dazu. Sein Besitzer kann ihn wieder mit dir teilen."
+    "leaveNote": "„<1/>“ verschwindet aus deiner Werkstatt, mit deinem Gespräch dazu. Sein Eigentümer kann ihn wieder mit dir teilen."
   },
   "changed": {
     "justNow": "Gerade geändert",

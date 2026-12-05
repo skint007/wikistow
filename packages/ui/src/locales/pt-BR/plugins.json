@@ -854,7 +854,7 @@
     "by": "Compartilhado por <1/>. {{changed}}",
     "leave": "Sair",
     "leaveTitle": "Sair deste rascunho?",
-    "leaveNote": "“<1/>” sai da sua oficina, com sua conversa sobre ele. O dono pode compartilhá-lo com você de novo."
+    "leaveNote": "“<1/>” sai da sua oficina, com sua conversa sobre ele. O proprietário pode compartilhá-lo com você de novo."
   },
   "changed": {
     "justNow": "Alterado agora mesmo",
