@@ -287,7 +287,7 @@
       "publicLink": "il link pubblico di “<name/>”",
       "publicLinkMany_one": "{{count}} link pubblico",
       "publicLinkMany_other": "{{count}} link pubblici",
-      "publication": "gli aggiornamenti di “<name/>” pubblicata in <space/>",
+      "publication": "gli aggiornamenti della pagina “<name/>” pubblicata in <space/>",
       "publicationMany_one": "gli aggiornamenti di {{count}} pagina pubblicata in altri spazi",
       "publicationMany_other": "gli aggiornamenti di {{count}} pagine pubblicate in altri spazi",
       "unpublished": "la versione pubblicata di “<name/>”",
@@ -667,9 +667,12 @@
     "first_other": "Le prime {{shown}} di {{count}} pagine.",
     "total_one": "{{count}} pagina.",
     "total_other": "{{count}} pagine.",
+    "firstOnly_one": "È mostrata solo la prima di {{count}} pagine.",
+    "firstOnly_other": "È mostrata solo la prima di {{count}} pagine.",
     "buildingCount_many": "Creazione dell’indice di ricerca per questa tabella… {{done}} di {{count}} pagine",
     "first_many": "Le prime {{shown}} di {{count}} pagine.",
-    "total_many": "{{count}} pagine."
+    "total_many": "{{count}} pagine.",
+    "firstOnly_many": "È mostrata solo la prima di {{count}} pagine."
   },
   "reader": {
     "taskDone": "Fatto",

@@ -254,7 +254,7 @@ export function useReadingQueue(
       if (others.length > 0 || (publish && !change) || stalePublish || change?.failure) {
         return {
           outcome: 'unchanged',
-          dropped: changes.map((made) => leftOut(made, waitsOnDevice())),
+          dropped: changes.map((made) => leftOut(made, waitsOnDevice)),
         };
       }
       // Over the publication the first of them was ticked on, not one their own publish made.
@@ -286,10 +286,10 @@ export function useReadingQueue(
         (here ? kept : moved).push(made);
         if (!here && made.kind === 'property') cut = true;
       });
-      const left = moved.map((made) => leftOut(made, changedElsewhere()));
+      const left = moved.map((made) => leftOut(made, changedElsewhere));
       // Refused by the queue, as another tab changed the page since it was read
       // here: left out, never kept to go online later over that change (#700).
-      const everyChangeLeftOut = changes.map((made) => leftOut(made, changedElsewhere()));
+      const everyChangeLeftOut = changes.map((made) => leftOut(made, changedElsewhere));
       if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
       const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
       const based = revisePayload(draft.opened, {});

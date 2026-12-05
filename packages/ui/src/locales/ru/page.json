@@ -690,7 +690,11 @@
     "total_one": "{{count}} страница.",
     "total_few": "{{count}} страницы.",
     "total_many": "{{count}} страниц.",
-    "total_other": "{{count}} страницы."
+    "total_other": "{{count}} страницы.",
+    "firstOnly_one": "Показана только первая страница из {{count}}.",
+    "firstOnly_few": "Показана только первая страница из {{count}}.",
+    "firstOnly_many": "Показана только первая страница из {{count}}.",
+    "firstOnly_other": "Показана только первая страница из {{count}}."
   },
   "reader": {
     "taskDone": "Готово",

@@ -106,7 +106,7 @@
     },
     "finishUnknown": {
       "copied": "Cette app n’a pas pu savoir si la copie s’est terminée, elle s’y trouve donc peut-être déjà. Vérifiez la destination avant de le copier à nouveau.",
-      "moved": "Cette app n’a pas pu savoir si le déplacement s’est terminé, il s’y trouve donc peut-être déjà, et n’est plus ici. Vérifiez la destination avant de le déplacer à nouveau."
+      "moved": "Cette app n’a pas pu vérifier si le déplacement a abouti. Il est possible que l’élément soit déjà arrivé à destination et ne soit plus ici. Vérifiez la destination avant de le déplacer à nouveau."
     },
     "publishedElsewhere": {
       "copied": "Certaines pages qu’il contient ont été publiées ici depuis d’autres pages, donc rien n’a été copié. Une personne pouvant publier chacune d’elles la détache d’abord, avec Détacher pour modifier…",
@@ -287,7 +287,7 @@
       "publicLink": "le lien public de « <name/> »",
       "publicLinkMany_one": "{{count}} lien public",
       "publicLinkMany_other": "{{count}} liens publics",
-      "publication": "les mises à jour de « <name/> » publiée dans <space/>",
+      "publication": "les mises à jour de la page « <name/> » publiée dans <space/>",
       "publicationMany_one": "les mises à jour de {{count}} page publiée dans d’autres espaces",
       "publicationMany_other": "les mises à jour de {{count}} pages publiées dans d’autres espaces",
       "unpublished": "la version publiée de « <name/> »",
@@ -667,9 +667,12 @@
     "first_other": "Les {{shown}} premières sur {{count}} pages.",
     "total_one": "{{count}} page.",
     "total_other": "{{count}} pages.",
+    "firstOnly_one": "Seule la première des {{count}} pages est affichée.",
+    "firstOnly_other": "Seule la première des {{count}} pages est affichée.",
     "buildingCount_many": "Création de l’index de recherche pour ce tableau… {{done}} sur {{count}} pages",
     "first_many": "Les {{shown}} premières sur {{count}} pages.",
-    "total_many": "{{count}} pages."
+    "total_many": "{{count}} pages.",
+    "firstOnly_many": "Seule la première des {{count}} pages est affichée."
   },
   "reader": {
     "taskDone": "Fait",

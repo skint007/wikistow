@@ -236,6 +236,7 @@ export function detachMessage(error: unknown): string {
  */
 export function uploadMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === 'rate-limited') return say('uploadBusy');
+  if (error instanceof PageTooLarge) return tooLargeMessage(error);
   return errorMessage(error);
 }
 

@@ -627,7 +627,8 @@
     "page": "페이지",
     "none": "일치하는 페이지가 없습니다.",
     "first_other": "페이지 {{count}}개 중 처음 {{shown}}개.",
-    "total_other": "페이지 {{count}}개."
+    "total_other": "페이지 {{count}}개.",
+    "firstOnly_other": "페이지 {{count}}개 중 첫 번째만 표시합니다."
   },
   "reader": {
     "taskDone": "완료",

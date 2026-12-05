@@ -3,6 +3,7 @@ import { ApiError } from '@wikistow/client/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { i18n } from '../src/i18n';
 import {
+  leftOut,
   applyChanges,
   flushChanges,
   flushesUnderway,
@@ -145,6 +146,18 @@ describe('who may change a page while reading it', () => {
       hint: publicLinkHint(),
     });
     expect(rights({ offline: true, waiting: 'changed' })).toMatchObject({ allowed: false });
+  });
+
+  it('says a reason of its own for a change left out in the language shown when read', async () => {
+    const dropped = leftOut({ kind: 'task', offset: 0, line: '- [ ] jam', checked: true }, () =>
+      i18n.t('reading.leftOut.elsewhere', { ns: 'page' }),
+    );
+    await i18n.changeLanguage('de');
+    try {
+      expect(dropped.reason).toBe('Die Seite wurde inzwischen anderswo geändert.');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('says its hint in the language shown when it is read, not when it was worked out', async () => {

@@ -627,7 +627,8 @@
     "page": "页面",
     "none": "没有匹配的页面。",
     "first_other": "前 {{shown}} 个，共 {{count}} 个页面。",
-    "total_other": "{{count}} 个页面。"
+    "total_other": "{{count}} 个页面。",
+    "firstOnly_other": "只显示 {{count}} 个页面中的第一个。"
   },
   "reader": {
     "taskDone": "完成",

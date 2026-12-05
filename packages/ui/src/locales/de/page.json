@@ -648,7 +648,9 @@
     "first_one": "Die ersten {{shown}} von {{count}} Seite.",
     "first_other": "Die ersten {{shown}} von {{count}} Seiten.",
     "total_one": "{{count}} Seite.",
-    "total_other": "{{count}} Seiten."
+    "total_other": "{{count}} Seiten.",
+    "firstOnly_one": "Nur die erste von {{count}} Seiten wird angezeigt.",
+    "firstOnly_other": "Nur die erste von {{count}} Seiten wird angezeigt."
   },
   "reader": {
     "taskDone": "Erledigt",

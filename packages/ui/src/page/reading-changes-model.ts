@@ -67,14 +67,25 @@ export function madeIn(change: ReadingChange, shown: string, read: string): Read
 export type Dropped = { change: ReadingChange; reason: string };
 
 /**
- * `change` left out for `reason`: a tick without the text it was made in
+ * `change` left out for `reason` (this app's own words as a function, read
+ * when said): a tick without the text it was made in
  * (`madeIn`), as what a flush left out is kept to be said after the page
  * is left, and the page's whole text mustn't stay with it.
  */
-export function leftOut(change: ReadingChange, reason: string): Dropped {
-  if (change.kind !== 'task' || change.madeIn === undefined) return { change, reason };
-  const { madeIn: _, ...rest } = change;
-  return { change: rest, reason };
+export function leftOut(change: ReadingChange, reason: string | (() => string)): Dropped {
+  let kept = change;
+  if (change.kind === 'task' && change.madeIn !== undefined) {
+    const { madeIn: _, ...rest } = change;
+    kept = rest;
+  }
+  if (typeof reason === 'string') return { change: kept, reason };
+  // This app's own reason, said in the language shown whenever it's read.
+  return {
+    change: kept,
+    get reason() {
+      return reason();
+    },
+  };
 }
 
 /**

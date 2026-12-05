@@ -627,7 +627,8 @@
     "page": "ページ",
     "none": "一致するページはありません。",
     "first_other": "{{count}} ページ中、最初の {{shown}} ページ。",
-    "total_other": "{{count}} ページ。"
+    "total_other": "{{count}} ページ。",
+    "firstOnly_other": "{{count}} ページ中、最初の 1 ページだけを表示しています。"
   },
   "reader": {
     "taskDone": "完了",

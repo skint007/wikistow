@@ -150,7 +150,9 @@ export function QueryTable({
         {total === 0
           ? t('query.none')
           : drawn.length < total
-            ? t('query.first', { shown: drawn.length, count: total })
+            ? drawn.length === 1
+              ? t('query.firstOnly', { count: total })
+              : t('query.first', { shown: drawn.length, count: total })
             : t('query.total', { count: total })}
       </figcaption>
     </figure>
