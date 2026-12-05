@@ -1,3 +1,4 @@
+import { i18n } from '../i18n';
 import { folderPath, foldersById } from '../lib/folder-paths';
 
 /** A space or folder a plugin can be given, as the Page access picker lists it. */
@@ -26,7 +27,14 @@ export function accessPlaces(
     return [
       ...(top === null
         ? []
-        : [{ value: `${spaceId}:`, label: `${top} (whole space)`, spaceId, folderId: null }]),
+        : [
+            {
+              value: `${spaceId}:`,
+              label: i18n.t('pageAccess.wholeSpace', { ns: 'plugins', name: top }),
+              spaceId,
+              folderId: null,
+            },
+          ]),
       ...folders.map((folder) => ({
         value: `${spaceId}:${folder.id}`,
         label: [...(top === null ? [] : [top]), ...folderPath(byId, folder.id)].join(' / '),

@@ -3,7 +3,9 @@ import { ApiError } from '@wikistow/client/api';
 import { pluginDraftRoutes, pluginProposalRoutes } from '@wikistow/contracts';
 import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import type { z } from 'zod';
 import { Name } from '@/components/name';
 import { Badge } from '@/components/ui/badge';
@@ -18,15 +20,16 @@ import {
 } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/layout/auth-card';
 import { useAction } from '@/components/use-action';
-import { ago } from '../agents/model';
 import { chatStore } from '../ai/chat';
 import { api } from '../api';
 import { errorMessage } from '../errors';
+import { i18n, useT } from '../i18n';
+import { day } from '../lib/format';
 import { ChooseFolder, pathInFolder } from '../plugins/choose-folder';
 import { useClient } from '../vault/store';
 import { WorkshopChat } from './workshop-chat';
 import { ShareDraft, sharedDraftsQuery } from './share-draft';
-import { OLD_SERVER } from './workshop';
+import { oldServer } from './workshop';
 
 type DraftSummary = pluginDraftRoutes.DraftSummary;
 
@@ -73,6 +76,7 @@ export function useNewDraft(): {
   clear: () => void;
   dialog: ReactNode;
 } {
+  const { t } = useT('plugins');
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState<{
     from: DraftStart;
@@ -103,7 +107,7 @@ export function useNewDraft(): {
         failure.code === 'invalid-request' &&
         'binary' in from &&
         from.binary;
-      setError(old ? OLD_SERVER : errorMessage(failure));
+      setError(old ? oldServer() : errorMessage(failure));
       return false;
     } finally {
       await queryClient.invalidateQueries({ queryKey: draftsQuery.queryKey });
@@ -140,16 +144,19 @@ export function useNewDraft(): {
     <Dialog open={asking !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent locked={busy}>
         <DialogHeader>
-          <DialogTitle>Delete a draft to start this one?</DialogTitle>
+          <DialogTitle>{t('drafts.fullTitle')}</DialogTitle>
           <DialogDescription>
-            You have {pluginDraftRoutes.MAX_DRAFTS} drafts. Starting this one deletes “
-            <Name>{asking?.oldest.name ?? ''}</Name>”, the one changed longest ago, for anyone you
-            shared it with too.
+            <Trans
+              t={t}
+              i18nKey="drafts.fullNote"
+              count={pluginDraftRoutes.MAX_DRAFTS}
+              components={{ 1: <Name>{asking?.oldest.name ?? ''}</Name> }}
+            />
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => close()}>
-            Cancel
+            {t('drafts.cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -163,7 +170,7 @@ export function useNewDraft(): {
               });
             }}
           >
-            Delete it and start
+            {t('drafts.deleteAndStart')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -174,6 +181,8 @@ export function useNewDraft(): {
 }
 
 const {
+  DRAFT_BINARY_KINDS,
+  DRAFT_FILE_KINDS,
   draftPathProblem,
   isBinaryDraftPath,
   MAX_DRAFT_BINARY_FILE_BYTES,
@@ -182,18 +191,22 @@ const {
   MAX_DRAFT_FILES,
 } = pluginDraftRoutes;
 
+/** What a project folder's upload says went wrong, in the language shown. */
+const said = i18n.getFixedT(null, 'plugins', 'project');
+
 /** Why a draft can't take a chosen file of `size` bytes at `path`, or null when it can. */
 function draftFileProblem(path: string, size: number) {
-  const problem = draftPathProblem(path);
-  if (problem) return problem;
+  if (draftPathProblem(path))
+    return said('badPath', {
+      path,
+      kinds: DRAFT_FILE_KINDS.join(', '),
+      binary: DRAFT_BINARY_KINDS.join(', '),
+      folder: 'public/<name>',
+    });
   if (isBinaryDraftPath(path)) {
-    return size > MAX_DRAFT_BINARY_FILE_BYTES
-      ? `${path} is too large: a font or image in a draft is 1 MB at most.`
-      : null;
+    return size > MAX_DRAFT_BINARY_FILE_BYTES ? said('binaryTooLarge', { path }) : null;
   }
-  return size > MAX_DRAFT_FILE_BYTES
-    ? `${path} is too large: a draft file holds 256 KB at most.`
-    : null;
+  return size > MAX_DRAFT_FILE_BYTES ? said('fileTooLarge', { path }) : null;
 }
 
 /**
@@ -213,15 +226,15 @@ async function readProject(chosen: File[]): Promise<DraftStart> {
         !path.split('/').some((name) => name.startsWith('.')),
     );
   if (!files.some(({ path }) => path === MANIFEST_FILE))
-    throw new Error(`Choose a plugin project’s folder, with ${MANIFEST_FILE} at the top.`);
+    throw new Error(said('noManifest', { manifest: MANIFEST_FILE }));
   if (files.length > MAX_DRAFT_FILES)
-    throw new Error(`A draft holds ${MAX_DRAFT_FILES} files at most.`);
+    throw new Error(said('tooManyFiles', { count: MAX_DRAFT_FILES }));
   for (const { file, path } of files) {
     const problem = draftFileProblem(path, file.size);
     if (problem) throw new Error(problem);
   }
   if (files.reduce((total, { file }) => total + file.size, 0) > MAX_DRAFT_BYTES)
-    throw new Error('A draft holds 4 MB at most.');
+    throw new Error(said('tooLarge'));
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const binary = await Promise.all(
     files
@@ -239,9 +252,9 @@ async function readProject(chosen: File[]): Promise<DraftStart> {
         try {
           text = decoder.decode(await file.arrayBuffer());
         } catch {
-          throw new Error(`${path} isn’t text, so a draft can’t hold it.`);
+          throw new Error(said('notText', { path }));
         }
-        if (text.includes('\0')) throw new Error(`${path} isn’t text, so a draft can’t hold it.`);
+        if (text.includes('\0')) throw new Error(said('notText', { path }));
         return { path, text };
       }),
   );
@@ -249,10 +262,14 @@ async function readProject(chosen: File[]): Promise<DraftStart> {
   return binary.length > 0 ? { files: texts, binary } : { files: texts };
 }
 
-/** When a draft's files last changed, as the list says it. */
-function changed(iso: string) {
-  const said = ago(iso, new Date());
-  return /^\d+ (min|h|d)$/.test(said) ? `Changed ${said} ago` : `Changed ${said}`;
+/** When a draft's files last changed, as the list says it: "Changed 5 min ago". */
+function changed(t: TFunction<'plugins'>, iso: string) {
+  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return t('changed.justNow');
+  if (minutes < 60) return t('changed.minutes', { count: minutes });
+  if (minutes < 24 * 60) return t('changed.hours', { count: Math.floor(minutes / 60) });
+  if (minutes < 7 * 24 * 60) return t('changed.days', { count: Math.floor(minutes / (24 * 60)) });
+  return t('changed.on', { date: day(iso) });
 }
 
 /**
@@ -262,6 +279,7 @@ function changed(iso: string) {
  * while it is.
  */
 export function DraftsList({ open }: { open: string | null }) {
+  const { t } = useT('plugins');
   const queryClient = useQueryClient();
   const { data: drafts, error: listError } = useQuery(draftsQuery);
   const newDraft = useNewDraft();
@@ -288,13 +306,13 @@ export function DraftsList({ open }: { open: string | null }) {
   };
   const shown = newDraft.error ?? error;
   return (
-    <section aria-label="Plugin drafts" className="grid gap-3">
+    <section aria-label={t('drafts.label')} className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex-1 text-sm font-bold">Your plugin drafts</h2>
+        <h2 className="flex-1 text-sm font-bold">{t('drafts.title')}</h2>
         <ChooseFolder
-          label="Upload project folder…"
-          name="Project folder"
-          phone="Uploading a project folder needs a computer."
+          label={t('drafts.upload')}
+          name={t('drafts.folder')}
+          phone={t('drafts.phone')}
           onFolder={async (chosen) => {
             fresh();
             try {
@@ -312,17 +330,12 @@ export function DraftsList({ open }: { open: string | null }) {
             void newDraft.start({});
           }}
         >
-          New plugin
+          {t('drafts.new')}
         </Button>
       </div>
       {listError && <FormMessage>{errorMessage(listError)}</FormMessage>}
       {shown && <FormMessage>{shown}</FormMessage>}
-      {drafts?.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No drafts yet. Start a new plugin, and its files are saved here as the assistant writes
-          them.
-        </p>
-      )}
+      {drafts?.length === 0 && <p className="text-sm text-muted-foreground">{t('drafts.none')}</p>}
       {drafts && drafts.length > 0 && (
         <ul className="grid gap-2">
           {drafts.map((draft) => (
@@ -335,13 +348,13 @@ export function DraftsList({ open }: { open: string | null }) {
                 <Name>{draft.name}</Name>
               </strong>
               <span className="flex-1 text-xs text-muted-foreground">
-                {changed(draft.updatedAt)}
+                {changed(t, draft.updatedAt)}
               </span>
               <Button size="sm" variant="ghost" onClick={() => setSharing(draft)}>
-                Share…
+                {t('drafts.share')}
               </Button>
               {draft.id === open ? (
-                <Badge>Open</Badge>
+                <Badge>{t('drafts.isOpen')}</Badge>
               ) : (
                 <>
                   <Button
@@ -352,10 +365,10 @@ export function DraftsList({ open }: { open: string | null }) {
                       openWorkshop(draft.id);
                     }}
                   >
-                    Open
+                    {t('drafts.open')}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setDeleting(draft)}>
-                    Delete
+                    {t('drafts.delete')}
                   </Button>
                 </>
               )}
@@ -368,16 +381,18 @@ export function DraftsList({ open }: { open: string | null }) {
       <Dialog open={deleting !== null} onOpenChange={(next) => !next && setDeleting(null)}>
         <DialogContent locked={busy}>
           <DialogHeader>
-            <DialogTitle>Delete this draft?</DialogTitle>
+            <DialogTitle>{t('drafts.deleteTitle')}</DialogTitle>
             <DialogDescription>
-              “<Name>{deleting?.name ?? ''}</Name>”, its files and its workshop’s conversation are
-              deleted from your WikiStow server, for everyone you shared it with too. Versions you
-              published stay in the library.
+              <Trans
+                t={t}
+                i18nKey="drafts.deleteNote"
+                components={{ 1: <Name>{deleting?.name ?? ''}</Name> }}
+              />
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setDeleting(null)}>
-              Cancel
+              {t('drafts.cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -386,7 +401,7 @@ export function DraftsList({ open }: { open: string | null }) {
                 if (deleting) void remove(deleting);
               }}
             >
-              Delete
+              {t('drafts.delete')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -401,6 +416,7 @@ export function DraftsList({ open }: { open: string | null }) {
  * without any, or on a server without shared drafts.
  */
 export function SharedDraftsList({ open }: { open: string | null }) {
+  const { t } = useT('plugins');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const { data: shared } = useQuery(sharedDraftsQuery);
@@ -420,8 +436,8 @@ export function SharedDraftsList({ open }: { open: string | null }) {
     await queryClient.invalidateQueries({ queryKey: sharedDraftsQuery.queryKey });
   };
   return (
-    <section aria-label="Shared plugin drafts" className="grid gap-3">
-      <h2 className="text-sm font-bold">Drafts shared with you</h2>
+    <section aria-label={t('sharedDrafts.label')} className="grid gap-3">
+      <h2 className="text-sm font-bold">{t('sharedDrafts.title')}</h2>
       {error && <FormMessage>{error}</FormMessage>}
       <ul className="grid gap-2">
         {shared.map(({ draft, owner }) => (
@@ -434,10 +450,15 @@ export function SharedDraftsList({ open }: { open: string | null }) {
               <Name>{draft.name}</Name>
             </strong>
             <span className="flex-1 text-xs text-muted-foreground">
-              Shared by <Name>{owner.name}</Name>. {changed(draft.updatedAt)}
+              <Trans
+                t={t}
+                i18nKey="sharedDrafts.by"
+                values={{ changed: changed(t, draft.updatedAt) }}
+                components={{ 1: <Name>{owner.name}</Name> }}
+              />
             </span>
             {draft.id === open ? (
-              <Badge>Open</Badge>
+              <Badge>{t('drafts.isOpen')}</Badge>
             ) : (
               <>
                 <Button
@@ -448,10 +469,10 @@ export function SharedDraftsList({ open }: { open: string | null }) {
                     openWorkshop(draft.id, owner.name);
                   }}
                 >
-                  Open
+                  {t('drafts.open')}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setLeaving(draft)}>
-                  Leave
+                  {t('sharedDrafts.leave')}
                 </Button>
               </>
             )}
@@ -461,18 +482,21 @@ export function SharedDraftsList({ open }: { open: string | null }) {
       <Dialog open={leaving !== null} onOpenChange={(next) => !next && setLeaving(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Leave this draft?</DialogTitle>
+            <DialogTitle>{t('sharedDrafts.leaveTitle')}</DialogTitle>
             <DialogDescription>
-              “<Name>{leaving?.name ?? ''}</Name>” goes from your workshop, with your conversation
-              on it. Its owner can share it with you again.
+              <Trans
+                t={t}
+                i18nKey="sharedDrafts.leaveNote"
+                components={{ 1: <Name>{leaving?.name ?? ''}</Name> }}
+              />
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setLeaving(null)}>
-              Cancel
+              {t('drafts.cancel')}
             </Button>
             <Button variant="destructive" onClick={() => leaving && void leave(leaving)}>
-              Leave
+              {t('sharedDrafts.leave')}
             </Button>
           </DialogFooter>
         </DialogContent>

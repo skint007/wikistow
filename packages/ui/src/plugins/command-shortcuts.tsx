@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
-import { ScopePill, THIS_DEVICE } from '../settings/rows';
+import { ScopePill } from '../settings/rows';
 import { isApple } from '../shell/search-model';
 import { PaneCard } from './installed-parts';
 import { pluginName } from './places';
@@ -15,6 +15,8 @@ import {
   type CommandKey,
 } from './shortcuts';
 import { ErrorLine } from '@/components/use-action';
+import { desktop } from '../desktop';
+import { useT } from '../i18n';
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS']);
 
@@ -28,6 +30,7 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'C
  * command and keeps none, as while it is off.
  */
 export function CommandShortcuts({ pluginId }: { pluginId: string }) {
+  const { t } = useT('plugins');
   const { commands, plugins } = usePlugins();
   const shortcuts = usePluginShortcuts();
   const [recording, setRecording] = useState<string | null>(null);
@@ -68,7 +71,7 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
     const running = kept.filter((each) => each.running);
     const message = keys
       ? shortcutProblem(keys, command, running, shortcutLabel)
-      : 'That key can’t be a shortcut. Use a letter, a digit, punctuation or F1–F24.';
+      : t('commandKeys.badKey');
     if (message || !keys) {
       setProblem({ commandId: command.commandId, message: message ?? '' });
       return;
@@ -84,7 +87,7 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
       setProblem({
         commandId: command.commandId,
         keys: normal,
-        message: `${shortcutLabel(normal)} is kept for ${holder.title}, which isn’t running here. Press it again to take it.`,
+        message: t('commandKeys.keptFor', { keys: shortcutLabel(normal), title: holder.title }),
       });
       return;
     }
@@ -95,9 +98,9 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
 
   return (
     <PaneCard
-      title="Shortcuts"
-      label={`${name} shortcuts`}
-      pill={<ScopePill>{THIS_DEVICE}</ScopePill>}
+      title={t('commandKeys.title')}
+      label={t('commandKeys.label', { name })}
+      pill={<ScopePill>{desktop ? t('pane.thisComputer') : t('pane.thisBrowser')}</ScopePill>}
     >
       <ul className="grid gap-1.5">
         {own.map((command) => {
@@ -114,16 +117,16 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
                     variant="outline"
                     // Focused at once, to hear the keys pressed next.
                     autoFocus
-                    aria-label={`Press the keys for ${command.title}, or Escape`}
+                    aria-label={t('commandKeys.pressFor', { title: command.title })}
                     onKeyDown={(event) => pressed(key, event)}
                     onBlur={() => setRecording(null)}
                   >
-                    Press keys…
+                    {t('commandKeys.press')}
                   </Button>
                 ) : (
                   <>
                     {keys === undefined ? (
-                      <span className="text-muted-foreground">None</span>
+                      <span className="text-muted-foreground">{t('commandKeys.none')}</span>
                     ) : (
                       <kbd
                         aria-keyshortcuts={ariaShortcut(keys)}
@@ -135,22 +138,22 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={`Set a shortcut for ${command.title}`}
+                      aria-label={t('commandKeys.setFor', { title: command.title })}
                       onClick={() => {
                         setProblem(null);
                         setRecording(command.id);
                       }}
                     >
-                      Set
+                      {t('commandKeys.set')}
                     </Button>
                     {keys !== undefined && (
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label={`Clear the shortcut for ${command.title}`}
+                        aria-label={t('commandKeys.clearFor', { title: command.title })}
                         onClick={() => pluginShortcuts.set(key, null)}
                       >
-                        Clear
+                        {t('commandKeys.clear')}
                       </Button>
                     )}
                   </>
@@ -163,7 +166,7 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
         {unregistered.map(({ commandId, keys }) => (
           <li key={commandId} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {commandId}, a command it hasn’t registered now
+              {t('commandKeys.unregistered', { id: commandId })}
             </span>
             <kbd
               aria-keyshortcuts={ariaShortcut(keys)}
@@ -174,10 +177,10 @@ export function CommandShortcuts({ pluginId }: { pluginId: string }) {
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`Clear the shortcut for ${commandId}`}
+              aria-label={t('commandKeys.clearFor', { title: commandId })}
               onClick={() => pluginShortcuts.set({ pluginId, commandId }, null)}
             >
-              Clear
+              {t('commandKeys.clear')}
             </Button>
           </li>
         ))}

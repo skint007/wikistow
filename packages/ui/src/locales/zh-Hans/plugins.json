@@ -1,0 +1,897 @@
+{
+  "devices": {
+    "tag": {
+      "desktop": "桌面应用",
+      "browser": "浏览器",
+      "phone": "手机"
+    },
+    "partial": {
+      "desktop": "桌面应用（部分）",
+      "browser": "浏览器（部分）",
+      "phone": "手机（部分）"
+    },
+    "only": {
+      "desktop": "仅桌面应用",
+      "browser": "仅浏览器",
+      "phone": "仅手机"
+    },
+    "onlyPartial": {
+      "desktop": "仅桌面应用（部分）",
+      "browser": "仅浏览器（部分）",
+      "phone": "仅手机（部分）"
+    },
+    "tags": {
+      "notStated": "未说明设备",
+      "all": "所有设备",
+      "none": "无设备"
+    },
+    "onComputer": "在电脑上",
+    "sentence": {
+      "unstated": "它没有说明能在哪些设备上运行。",
+      "allFull": "它声称在所有设备上都能完全运行。",
+      "list": "它声称{{list}}。"
+    },
+    "works": {
+      "fully": {
+        "desktop": "在桌面应用中完全可用",
+        "browser": "在电脑浏览器中完全可用",
+        "phone": "在手机上完全可用"
+      },
+      "partly": {
+        "desktop": "在桌面应用中部分可用",
+        "browser": "在电脑浏览器中部分可用",
+        "phone": "在手机上部分可用"
+      },
+      "not": {
+        "desktop": "在桌面应用中不可用",
+        "browser": "在电脑浏览器中不可用",
+        "phone": "在手机上不可用"
+      }
+    },
+    "notHere": {
+      "desktop": "它声称不能在桌面应用中运行，而你正在使用桌面应用。你仍然可以继续。",
+      "browser": "它声称不能在电脑浏览器中运行，而你正在使用电脑浏览器。你仍然可以继续。",
+      "phone": "它声称不能在手机上运行，而你正在使用手机。你仍然可以继续。"
+    }
+  },
+  "ago": {
+    "today": "今天",
+    "yesterday": "昨天",
+    "days_other": "{{count}} 天前",
+    "weeks_other": "{{count}} 周前",
+    "months_other": "{{count}} 个月前",
+    "years_other": "{{count}} 年前"
+  },
+  "standing": {
+    "installed": "已安装",
+    "update": "有更新",
+    "attention": "需要处理"
+  },
+  "settingsDialog": {
+    "notSaved": "有一项设置未保存：{{error}}",
+    "open": "设置",
+    "title": "{{name}} 设置",
+    "note": "每项更改都会立即保存。"
+  },
+  "inline": {
+    "namesNone": "未指定属性",
+    "notAName": "不是属性名"
+  },
+  "safeMode": {
+    "banner": "<1>安全模式：</1>插件已关闭。",
+    "manage": "管理插件",
+    "turnOn": "重新开启插件",
+    "notice": "安全模式：没有插件在运行。"
+  },
+  "catalogNote": {
+    "byLogin": "来自公共插件目录，作者 {{name}}（@{{login}}）。",
+    "by": "来自公共插件目录，作者 {{name}}。",
+    "noAuthor": "来自公共插件目录；此服务器不知道它的作者。",
+    "signedBy": "{{name}}（@{{login}}）签署了这个版本，此服务器在添加前已用该签名核对了它的文件。",
+    "signedUnknown": "此服务器在添加前已用作者的签名核对了它的文件，但没有记下签名者。",
+    "source": "源代码：{{repo}}",
+    "noSource": "此服务器不知道它的源代码在哪里。",
+    "conflicts": "公共插件目录中也有 {{ids}}。此服务器自己的同 ID 插件先到，所以这里不跟随目录中的那个。"
+  },
+  "readme": {
+    "unread": "无法读取 README。",
+    "reading": "正在读取…",
+    "cut": "其余内容太长，这里不显示。"
+  },
+  "replaceable": {
+    "rail": {
+      "title": "导航栏",
+      "part": "导航栏"
+    },
+    "space": {
+      "sidebar": {
+        "title": "空间的页面树",
+        "part": "空间的页面树"
+      },
+      "home": {
+        "title": "空间的主页",
+        "part": "空间的主页"
+      }
+    },
+    "folder": {
+      "view": {
+        "title": "文件夹页面",
+        "part": "文件夹页面"
+      }
+    },
+    "page": {
+      "reader": {
+        "title": "阅读时的页面正文",
+        "part": "阅读时的页面正文"
+      }
+    },
+    "search": {
+      "results": {
+        "title": "搜索结果",
+        "part": "搜索结果"
+      }
+    }
+  },
+  "takesOver": {
+    "title": "接管",
+    "failed": "出了点问题。",
+    "tooMany_other": "{{name}} 已经交还了应用的 {{count}} 个部分。",
+    "partDrawn": "{{part}}：由 {{name}} 绘制。",
+    "partOwn": "{{part}}：应用自带。",
+    "fenceDrawn": "<1/> 代码块：由 <2/> 绘制。",
+    "fenceCode": "<1/> 代码块：显示为代码。",
+    "alsoClaimed": "{{names}} 也声明了它。",
+    "useOwn": "使用应用自带的",
+    "showCode": "显示为代码",
+    "use": "使用 {{name}}"
+  },
+  "claims": {
+    "partTwo": "<3/> 都替换了{{part}}。由 <2/> 绘制。",
+    "partMany": "<3/> 都替换了{{part}}。由 <2/> 绘制。",
+    "fenceTwo": "<3/> 都绘制 <1/> 代码块。由 <2/> 绘制。",
+    "fenceMany": "<3/> 都绘制 <1/> 代码块。由 <2/> 绘制。"
+  },
+  "fields": {
+    "notBoolean": "不是 true 或 false",
+    "chooseOne": "请选择一项",
+    "notAChoice": "不是可选项之一",
+    "enterDate": "请输入日期",
+    "notDate": "不是日期",
+    "enterNumber": "请输入数字",
+    "notNumber": "不是数字",
+    "atLeast": "至少 {{min}}",
+    "atMost": "最多 {{max}}",
+    "steps": "从 {{from}} 起以 {{step}} 为步长",
+    "listNote": "这是列表：请在页面属性中修改",
+    "calculationFailed": "计算失败",
+    "notSet": "无法设置"
+  },
+  "from": {
+    "catalog": "目录",
+    "by": "作者 {{name}}",
+    "serverOnlyYou": "此服务器，仅自己",
+    "server": "此服务器",
+    "library": "库",
+    "developmentComputer": "开发文件夹，这台电脑",
+    "developmentTab": "开发文件夹，此标签页",
+    "folder": "这台电脑上的文件夹",
+    "replacedByFolder": "在这里被文件夹安装替代",
+    "replacedByDevelopment": "在这里被开发文件夹替代",
+    "offComputer": "在这台电脑上已关闭",
+    "offBrowser": "在此浏览器中已关闭"
+  },
+  "levels": {
+    "theme": {
+      "label": "主题",
+      "trust": "它改变 WikiStow 的外观，可以隐藏或重新设计其中任何内容。它不运行代码。"
+    },
+    "script": {
+      "label": "脚本",
+      "trust": "它的代码在独立的沙盒中运行，无法联网。它只能访问你在“页面访问”中给它的页面，运行时间也有限制。"
+    },
+    "app": {
+      "label": "应用",
+      "trust": "它的代码在 WikiStow 内部以 WikiStow 自身的信任运行：它能读取此窗口显示的一切，并使用你在服务器上的账号。页面访问会限制它请求的范围，但这不是沙盒。只有在信任其作者时才安装。"
+    }
+  },
+  "access": {
+    "none": "不访问页面",
+    "read": "读取你选择的页面",
+    "write": "读取和修改你选择的页面中的草稿"
+  },
+  "installed": {
+    "note_other": "{{count}} 个插件，{{on}} 个已开启。点击一个查看它的页面、快捷键和设置。",
+    "filter": "筛选已安装",
+    "list": "已安装的插件",
+    "noMatch": "没有匹配的已安装插件。",
+    "none": "没有安装插件。",
+    "lockedLibrary": "解锁你的保险库，才能看到从库中安装的插件。你安装了哪些插件是加密的。",
+    "locked": "解锁你的保险库，才能看到你的插件。你安装了哪些插件是加密的。",
+    "safeModeDesktop": "如果插件弄坏了应用，按 Ctrl+Shift+Alt+P 可在不加载插件的情况下重启。",
+    "safeModeBrowser": "如果插件弄坏了应用，按 Ctrl+Shift+Alt+P，或在地址中加上 ?safe-mode，可在不加载插件的情况下打开此标签页。",
+    "enabled": "已启用 {{name}}"
+  },
+  "notices": {
+    "label": "插件通知",
+    "details": "详情",
+    "update": "更新…",
+    "install": "安装 {{version}}…",
+    "remove": "移除",
+    "newerCatalog": "版本 {{version}} 已在目录中。",
+    "newerLibrary": "版本 {{version}} 已在库中。",
+    "needs": "<1/> 需要处理。",
+    "needsPulled": "<1/> 需要处理。插件目录撤下了你安装的版本：<2/>",
+    "noLoad": "<1/> 无法加载。你安装的版本已不在库中。",
+    "noLoadPulled": "<1/> 无法加载。插件目录撤下了你安装的版本：<2/>",
+    "updateCatalog": "<1/> {{version}} 已在目录中。",
+    "updateLibrary": "<1/> {{version}} 已在库中。",
+    "replacedByFolder": "库中的 <1/> 不在这里运行。从这台电脑上的文件夹安装的插件替代了它，直到你移除那个插件。",
+    "replacedByDevelopment": "库中的 <1/> 不在这里运行。此标签页中加载的开发文件夹替代了它，直到你移除那个文件夹。"
+  },
+  "approval": {
+    "title": {
+      "install": "安装 {{name}} {{version}}？",
+      "update": "更新到 {{name}} {{version}}？",
+      "load": "加载 {{name}} {{version}}？",
+      "upload": "上传 {{name}} {{version}}？",
+      "publish": "发布 {{name}} {{version}}？"
+    },
+    "verb": {
+      "install": "安装",
+      "update": "更新",
+      "load": "加载",
+      "upload": "上传",
+      "publish": "发布"
+    },
+    "asks": {
+      "none": "它不请求访问页面。",
+      "read": "它请求读取你选择的页面。",
+      "write": "它请求读取和修改你选择的页面中的草稿。"
+    },
+    "replaces": "它用自己的版本替换{{parts}}。你可以在 设置 → 已安装 中重新使用应用自带的。",
+    "fences": "它会在你打开的每个页面上自行绘制 {{languages}} 代码块，无论是谁写的。你可以在 设置 → 已安装 中重新显示为代码。",
+    "developmentRead": "开发：每次“重新加载”时都会从 {{folder}} 重新读取代码，除非请求更多权限，否则不会再次询问。",
+    "developmentChoose": "开发：每次“重新加载”时你都要重新选择 {{folder}}，除非请求更多权限，否则不会再次询问。",
+    "developmentTab": "它只在此标签页中运行，直到你关闭或重新加载标签页，或将其移除。",
+    "hash": "此批准针对的文件 SHA-256：<1/>",
+    "cancel": "取消",
+    "replacesVersion": "它替换版本 {{version}}。",
+    "levelChanges": "它的信任级别从 {{from}} 变为 {{to}}。",
+    "accessChanges": "它请求的访问从“{{from}}”变为“{{to}}”。",
+    "same": "信任级别和页面访问保持不变。",
+    "catalogUnknown": "此服务器无法确认它是否来自公共插件目录。",
+    "catalogChecking": "正在确认它是否来自公共插件目录…"
+  },
+  "places": {
+    "notAvailable": "不可用",
+    "notRunning": "此页面来自一个当前未运行的插件。它可能已关闭，或正在启动。",
+    "manage": "管理插件",
+    "toolbar": "插件",
+    "panelFrom": "来自 {{name}}",
+    "sectionFrom": "来自 {{name}}。"
+  },
+  "views": {
+    "failed": "{{name}} 在这里出错了。",
+    "disable": "停用"
+  },
+  "trash": {
+    "title_other": "将 {{count}} 个页面移到回收站？",
+    "asks_other": "<1/> 请求将 {{count}} 个页面移到回收站。它们会在那里保留 30 天，在此之前你可以从回收站恢复。指向它们的公开链接将失效。",
+    "list": "要移到回收站的页面",
+    "unreadableFolder": "无法读取的文件夹",
+    "keep_other": "保留",
+    "move": "移到回收站"
+  },
+  "upload": {
+    "shared": "共享",
+    "onlyMe": "仅自己",
+    "whoSees": "谁能看到",
+    "sharedNote": "此服务器上的所有人都能在库中看到并安装它。",
+    "onlyMeNote": "只有你能在库中看到它。已经安装的人会继续保留它和它的更新。",
+    "plainText": "它的文件以明文形式存放在服务器上。",
+    "installs": "这会为你在所有设备上安装它。只有最先上传 {{id}} 的账号才能添加它的新版本。"
+  },
+  "refusal": {
+    "message": "它的脚本发送了应用不接受的消息。",
+    "messageWhy": "它的脚本发送了应用不接受的消息（{{why}}）。",
+    "kind": "它的脚本发送了此应用不认识的消息类型：可能需要更新版本的 WikiStow。",
+    "kindNamed": "它的脚本发送了此应用不认识的消息类型“{{type}}”：可能需要更新版本的 WikiStow。",
+    "blockField": "它的脚本中的一个块有此应用无法绘制的字段“{{field}}”：可能需要更新版本的 WikiStow。",
+    "blockFieldNamed": "它的脚本中的块“{{block}}”有此应用无法绘制的字段“{{field}}”：可能需要更新版本的 WikiStow。",
+    "inlineField": "它的脚本中的行内代码有此应用无法绘制的字段：可能需要更新版本的 WikiStow。",
+    "inlineFieldNamed": "它的脚本中的行内代码“{{span}}”有此应用无法绘制的字段：可能需要更新版本的 WikiStow。"
+  },
+  "script": {
+    "failed": "它的脚本出错了：{{message}}",
+    "didNotLoad": "它的脚本出错了：没有加载",
+    "sandboxStopped": "插件沙盒停止了响应",
+    "slowStart_other": "它的脚本启动用了超过 {{count}} 秒。",
+    "stopped": "它的脚本已停止；请在 设置 → 已安装 中重新开启。",
+    "notRunning": "它的脚本没有在运行",
+    "slow_other": "它的脚本用了超过 {{count}} 秒。",
+    "failedToStart": "它的脚本无法启动：{{message}}",
+    "tooManyFailures_other": "五分钟内失败 {{count}} 次后已停止。{{reason}}"
+  },
+  "declared": {
+    "notSaved": "未保存。",
+    "locked": "解锁你的保险库才能更改它的设置。",
+    "label": "{{name}} 设置",
+    "enterBetween": "请输入 {{min}} 到 {{max}} 之间的数字。",
+    "enterFrom": "请输入不小于 {{min}} 的数字。",
+    "enterTo": "请输入不大于 {{max}} 的数字。",
+    "enter": "请输入数字。"
+  },
+  "removal": {
+    "catalogUnknown": "此服务器无法确认它是否来自公共插件目录，因此没有移除任何内容。请重试。",
+    "version": "移除 {{name}} 的版本 {{version}}？",
+    "fromServer": "从此服务器移除 {{name}}？",
+    "fromLibrary": "从库中移除 {{name}}？",
+    "note": "它的文件会为所有人从服务器上删除。安装了它的浏览器将不再加载它；桌面应用会保留各自的副本。页面会保留它的块。",
+    "catalogKeeps": "公共插件目录会保留它，但此服务器不会再从目录中获取它。",
+    "cancel": "取消",
+    "remove": "移除"
+  },
+  "library": {
+    "tooManyFiles_other": "一个插件最多包含 {{count}} 个文件。",
+    "tooLarge": "一个插件最大 {{size}}。",
+    "otherFiles": "服务器返回了不同的文件，因此没有安装该插件。",
+    "locked": "请先解锁你的保险库。",
+    "gone": "你安装的版本已不在库中。",
+    "badPath": "无法上传 {{name}}：库插件中的文件和文件夹名称只能使用字母、数字、_、. 和 -。",
+    "noManifest": "此文件夹中没有可读取的 {{manifest}}。请选择已构建插件的文件夹（它的 dist）。"
+  },
+  "trashNotice": {
+    "later_other": "重新联网后，{{count}} 个页面会被移走。",
+    "waiting_other": "{{name}}：重新联网后，{{count}} 个页面会被移走。",
+    "moved_other": "{{name}} 将 {{count}} 个页面移到了回收站。"
+  },
+  "shortcuts": {
+    "app": {
+      "search": "搜索",
+      "commandPalette": "命令面板",
+      "safeMode": "安全模式",
+      "findOnPage": "在页面中查找",
+      "bold": "粗体",
+      "italic": "斜体",
+      "code": "代码",
+      "highlight": "高亮",
+      "strikethrough": "删除线",
+      "quote": "引用",
+      "codeBlock": "代码块",
+      "numberedList": "编号列表",
+      "bulletedList": "项目符号列表",
+      "taskList": "任务列表",
+      "text": "正文",
+      "heading1": "标题 1",
+      "heading2": "标题 2",
+      "heading3": "标题 3",
+      "heading4": "标题 4",
+      "heading5": "标题 5",
+      "heading6": "标题 6",
+      "undo": "撤销",
+      "redo": "重做",
+      "selectAll": "全选",
+      "copy": "复制",
+      "cut": "剪切",
+      "paste": "粘贴",
+      "pasteAsPlainText": "粘贴为纯文本",
+      "selectTheNextMatch": "选择下一个匹配项",
+      "undoTheSelection": "撤销选择",
+      "redoTheSelection": "重做选择",
+      "indentLess": "减少缩进",
+      "indentMore": "增加缩进",
+      "comment": "注释",
+      "indent": "缩进",
+      "deleteTheLine": "删除该行",
+      "matchingBracket": "匹配的括号",
+      "selectTheLine": "选择该行",
+      "blockComment": "块注释",
+      "tabFocusMode": "Tab 焦点模式",
+      "completions": "补全",
+      "lineStart": "行首",
+      "backACharacter": "后退一个字符",
+      "deleteForward": "向前删除",
+      "lineEnd": "行尾",
+      "forwardACharacter": "前进一个字符",
+      "deleteBack": "向后删除",
+      "deleteAWordBack": "向后删除一个词",
+      "deleteToTheLinesEnd": "删除到行尾",
+      "nextLine": "下一行",
+      "splitTheLine": "拆分该行",
+      "previousLine": "上一行",
+      "swapCharacters": "交换字符",
+      "pageDown": "向下翻页",
+      "reload": "重新加载",
+      "zoomIn": "放大",
+      "actualSize": "实际大小",
+      "fullScreen": "全屏",
+      "developerTools": "开发者工具",
+      "hideOthers": "隐藏其他",
+      "pasteAndMatchStyle": "粘贴并匹配样式",
+      "closeTheWindow": "关闭窗口",
+      "quit": "退出",
+      "newTab": "新建标签页",
+      "reopenATab": "重新打开标签页",
+      "newWindow": "新建窗口",
+      "newPrivateWindow": "新建隐私窗口",
+      "theAddressBar": "地址栏",
+      "print": "打印",
+      "saveThePage": "保存页面",
+      "openAFile": "打开文件",
+      "findNext": "查找下一个",
+      "findPrevious": "查找上一个",
+      "hideOrHistory": "隐藏或历史记录",
+      "downloads": "下载",
+      "minimize": "最小化",
+      "preferences": "偏好设置",
+      "tab1": "标签页 1",
+      "tab2": "标签页 2",
+      "tab3": "标签页 3",
+      "tab4": "标签页 4",
+      "tab5": "标签页 5",
+      "tab6": "标签页 6",
+      "tab7": "标签页 7",
+      "tab8": "标签页 8",
+      "lastTab": "最后一个标签页"
+    },
+    "typesText": "请按住 {{mod}} 再按一个键，或使用功能键，这样不会输入文字。",
+    "appOwn": "{{keys}} 是应用自己的：{{what}}。",
+    "taken": "{{keys}} 已用于运行 {{title}}。"
+  },
+  "commandKeys": {
+    "badKey": "这个键不能用作快捷键。请使用字母、数字、标点或 F1–F24。",
+    "keptFor": "{{keys}} 已留给 {{title}}，但它不在这里运行。再按一次即可接管。",
+    "title": "快捷键",
+    "label": "{{name}} 的快捷键",
+    "pressFor": "为 {{title}} 按下按键，或按 Escape",
+    "press": "请按键…",
+    "none": "无",
+    "setFor": "为 {{title}} 设置快捷键",
+    "set": "设置",
+    "clearFor": "清除 {{title}} 的快捷键",
+    "clear": "清除",
+    "unregistered": "{{id}}，一个当前未注册的命令"
+  },
+  "pageMenu": {
+    "label": "插件",
+    "panels": "面板",
+    "commands": "命令",
+    "itFailed": "失败了",
+    "commandFailed": "{{name}}：{{title}} 失败了。{{message}}",
+    "settingsFailed": "{{name}} 的设置没有打开。{{message}}",
+    "settings": "{{name}} 设置…",
+    "dismiss": "关闭"
+  },
+  "development": {
+    "chosenFolder": "你选择的文件夹",
+    "locked": "请先解锁你的保险库。",
+    "otherFiles": "服务器返回了不同的文件，因此没有加载该插件。",
+    "notWaiting": "该插件已不再等待批准。",
+    "notDevelopment": "只有开发中的插件才能重新加载。",
+    "chooseAgain": "请重新选择它的文件夹来重新加载。",
+    "otherId": "该文件夹现在包含的是 {{found}}，而不是 {{id}}。"
+  },
+  "runtime": {
+    "noUi": "它没有界面文件",
+    "noScript": "它没有脚本",
+    "handlerFailed": "它的 {{event}} 处理程序出错：{{message}}",
+    "noBlock": "它的清单没有声明块 {{type}}。",
+    "noInline": "它的清单没有声明行内代码 {{type}}。",
+    "noDefinition": "它的界面文件没有 definePlugin(…) 默认导出",
+    "startFailed": "它无法启动：{{message}}",
+    "viewFailed": "一个视图出错：{{message}}",
+    "drewNothing": "一个视图出错：它没有绘制任何内容"
+  },
+  "facts": {
+    "kind": "类型",
+    "aboutKind": "关于这个类型",
+    "asksFor": "请求",
+    "asks": {
+      "none": "不访问页面。",
+      "read": "读取你选择的页面。",
+      "write": "读取和修改你选择的页面中的草稿。"
+    },
+    "worksOn": "适用设备",
+    "notHere": {
+      "desktop": "它声称不能在桌面应用中运行，而你正在使用桌面应用。",
+      "browser": "它声称不能在电脑浏览器中运行，而你正在使用电脑浏览器。",
+      "phone": "它声称不能在手机上运行，而你正在使用手机。"
+    },
+    "aboutFrom": "关于来源",
+    "from": "来源",
+    "catalog": "目录",
+    "server": "此服务器的库，不是公共插件目录。由 {{owner}} 上传。",
+    "serverMine": "此服务器的库，不是公共插件目录。由 {{owner}}（你）上传。",
+    "onlyYou": "只有你能在库中看到它。",
+    "thisServer": "此服务器",
+    "library": "此服务器的库。",
+    "development": "开发文件夹 <1/>，每次“重新加载”时重新读取。",
+    "folder": "这台电脑上的文件夹。"
+  },
+  "versions": {
+    "label": "{{name}} 的版本",
+    "line": "{{version}}，{{date}}，{{size}}",
+    "lineInstalled": "{{version}}，{{date}}，{{size}}，你安装的版本",
+    "remove": "移除版本",
+    "pulled": "插件目录撤下了这个版本：{{why}}"
+  },
+  "about": {
+    "by": "作者 {{name}}",
+    "uploadedBy": "由 {{owner}} 上传",
+    "uploadedByMe": "由 {{owner}}（你）上传",
+    "updated": "更新于 <1/> · 版本 {{version}}",
+    "manage": "管理",
+    "install": "安装…",
+    "gone": "你安装的版本已不在库中，因此无法加载。页面会保留它的块。",
+    "pulledIt": "插件目录撤下了它：{{why}}",
+    "pulled": "插件目录撤下了你安装的版本：{{why}}",
+    "newerCatalog": "版本 {{version}} 已在目录中。你使用的是 {{mine}}。",
+    "newerLibrary": "版本 {{version}} 已在库中。你使用的是 {{mine}}。",
+    "readMe": "自述",
+    "versions_other": "{{count}} 个版本",
+    "change": "用助手修改",
+    "removeFromServer": "从此服务器移除",
+    "removeFromLibrary": "从库中移除"
+  },
+  "catalog": {
+    "signed": "每个版本都由作者签名，此服务器在添加前会核对签名。",
+    "locked": "解锁你的保险库才能查看目录。你安装了哪些插件是加密的。",
+    "unknown": "此服务器无法确认哪些插件来自公共插件目录，因此这里不列出任何插件。",
+    "tryAgain": "重试",
+    "asking": "正在向此服务器请求目录…",
+    "reading": "正在读取…",
+    "empty": "还没有插件。此服务器开始跟随公共插件目录后，其中的插件会显示在这里。",
+    "notFollowing": "此服务器不跟随公共插件目录。",
+    "stopped": "此服务器已停止跟随公共插件目录，因此这些插件在这里不会收到新版本。",
+    "search": "搜索目录",
+    "sort": "排序",
+    "sorts": {
+      "updated": "最近更新",
+      "name": "名称"
+    },
+    "kind": "类型",
+    "kinds": {
+      "all": "全部",
+      "theme": "主题",
+      "script": "脚本",
+      "app": "应用"
+    },
+    "worksHere": {
+      "desktop": "可在此桌面应用中运行",
+      "browser": "可在此浏览器中运行",
+      "phone": "可在此手机上运行"
+    },
+    "showing_other": "显示 {{count}} 个插件",
+    "noneHere": {
+      "desktop": "目录中没有匹配的插件声称能在此桌面应用中运行。",
+      "browser": "目录中没有匹配的插件声称能在此浏览器中运行。",
+      "phone": "目录中没有匹配的插件声称能在此手机上运行。"
+    },
+    "noMatch": "目录中没有匹配的插件。",
+    "list": "目录插件",
+    "updated": "更新于 <1/>"
+  },
+  "server": {
+    "locked": "解锁你的保险库才能查看此服务器上的插件。你安装了哪些插件是加密的。",
+    "filter": "筛选此服务器",
+    "desktopNote": "要从这台电脑添加插件，请在<1>已安装</1>中打开一个从文件夹安装的插件，然后选择“共享到库…”",
+    "upload": "上传插件文件夹…",
+    "folder": "插件文件夹",
+    "phone": "上传插件需要电脑。",
+    "waiting": "正在询问此服务器哪些插件来自公共插件目录。在它回答之前，这里只列出你上传的插件。",
+    "couldnt": "此服务器无法确认哪些插件来自公共插件目录，因此这里只列出你上传的插件。",
+    "waitingNewer": "正在询问此服务器哪些较新的插件来自公共插件目录。在它回答之前，这里可能缺少一些别人上传的插件。",
+    "couldntNewer": "此服务器暂时无法确认哪些插件来自公共插件目录，因此这里可能缺少一些别人上传的插件。",
+    "reading": "正在读取…",
+    "empty": "此服务器上还没有人上传插件。",
+    "noMatch": "此服务器上没有匹配的插件。",
+    "list": "此服务器上的插件",
+    "uploaded": "已上传并安装 {{name}} {{version}}。",
+    "row": "由 <2/> 上传 · 更新于 <1/>",
+    "rowMine": "由 <2/>（你）上传 · 更新于 <1/>"
+  },
+  "pageAccess": {
+    "wholeSpace": "{{name}}（整个空间）",
+    "failed": "出了点问题。",
+    "unnamed": "未命名空间",
+    "title": "页面访问",
+    "locked": "解锁你的保险库才能选择它的页面。",
+    "gone": "一个你已无法打开的位置",
+    "none": "还没有页面。",
+    "lineRead": "{{place}}：读取",
+    "lineWrite": "{{place}}：读取和写入",
+    "remove": "移除",
+    "where": "位置",
+    "choose": "选择空间或文件夹",
+    "access": "访问",
+    "read": "读取",
+    "write": "读取和写入",
+    "add": "添加"
+  },
+  "pane": {
+    "fromCatalog": "来自插件目录",
+    "fromLibrary": "来自库",
+    "developmentFolder": "一个开发文件夹",
+    "back": "已安装",
+    "updated": "更新于 {{date}}",
+    "version": "版本 {{version}}",
+    "locked": "保险库已锁定",
+    "notInstalled": "未安装",
+    "lockedNote": "解锁你的保险库才能查看此插件。你安装了哪些插件是加密的。",
+    "unknown": "你安装了此插件，但服务器没有说明它是什么，因此现在无法显示。",
+    "noneFromLibrary": "没有从库中安装 ID 为 <1/> 的插件。",
+    "noneWithId": "没有安装 ID 为 <1/> 的插件。",
+    "openFolderOne": "打开从文件夹安装的那个",
+    "openThatOne": "打开那个",
+    "replacedByFolder": "从这台电脑上的文件夹安装的插件在这里替代了它，直到你移除那个插件。",
+    "replacedByDevelopment": "此标签页中加载的开发文件夹在这里替代了它，直到你移除那个文件夹。",
+    "removeNamed": "移除 {{name}}",
+    "remove": "移除",
+    "thisComputer": "这台电脑",
+    "thisBrowser": "此浏览器",
+    "openLibrarys": "打开库中的那个",
+    "alsoLibrary": "你也从库中安装了 {{name}}。在你移除这个之前，这里由这个替代它。",
+    "runsOn": "运行于",
+    "account": "你的账号",
+    "accountNote": "你登录的每台设备",
+    "offComputer": "已在这台电脑上关闭。你的其他设备仍在运行它。",
+    "offBrowser": "已在此浏览器中关闭。你的其他设备仍在运行它。",
+    "offHereNote": "在这里关闭不会影响你的其他设备",
+    "onComputer": "这台电脑上的 {{name}}",
+    "onBrowser": "此浏览器中的 {{name}}",
+    "computerOnly": "仅这台电脑",
+    "tabOnly": "仅此标签页",
+    "chooseAgain": "每次“重新加载”时你都要重新选择 <1/>",
+    "readAgain": "每次“重新加载”时从 <1/> 重新读取",
+    "folderNote": "从这台电脑上的文件夹安装",
+    "themes": "主题",
+    "themesNote": "请在“外观”中选择一个，你可以先预览。",
+    "openAppearance": "打开外观",
+    "share": "共享到库…",
+    "about": "关于此插件",
+    "id": "ID",
+    "versions": "版本",
+    "shared": "已将 {{name}} {{version}} 共享到库并安装到你的所有设备上。",
+    "reloadChoose": "重新加载…",
+    "folderOf": "{{name}} 的文件夹",
+    "reloadPhone": "重新加载需要电脑。",
+    "reload": "重新加载"
+  },
+  "build": {
+    "assistant": "用助手构建一个",
+    "assistantNote": "描述一个插件，助手会在工作室里编写它",
+    "openWorkshop": "打开工作室",
+    "install": "从文件夹安装插件",
+    "installNote": "这台电脑上某个文件夹中已构建的插件，只在这台电脑上运行",
+    "chooseToInstall": "选择要安装的文件夹…",
+    "choose": "选择文件夹…",
+    "load": "加载开发文件夹",
+    "loadDesktop": "从这台电脑上的文件夹运行插件，每次“重新加载”时重新读取",
+    "loadPhone": "加载开发文件夹需要电脑。",
+    "loadLocked": "解锁你的保险库才能加载。",
+    "loadBrowser": "从这台电脑上的文件夹运行插件，仅在此标签页中",
+    "chooseToLoad": "选择要加载的文件夹…",
+    "developmentFolder": "开发文件夹",
+    "loadedComputer": "已在这台电脑上加载",
+    "loadedTab": "已在此标签页中加载",
+    "developmentFolders": "开发文件夹",
+    "breaks": "如果出了问题",
+    "withoutPlugins": "不加载插件打开",
+    "safeOn": "安全模式已开启：没有插件在运行。",
+    "safeOnTab": "此标签页已开启安全模式：没有插件在运行。",
+    "safeKeys": "按 Ctrl+Shift+Alt+P 可在不加载插件的情况下重启应用",
+    "safeKeysTab": "按 Ctrl+Shift+Alt+P，或在地址中加上 ?safe-mode，可在不加载插件的情况下打开此标签页",
+    "restart": "不加载插件重启",
+    "reloadWithout": "不加载插件重新加载"
+  },
+  "workshop": {
+    "disclosure": "在工作室中，你的消息、插件文件、示例页面以及预览显示的内容，会经由你的 WikiStow 服务器发送到 <1/> 的 AI 服务商。除非你把页面复制到预览中，否则你的页面都不会被发送。",
+    "disclosureKept": "插件文件会在助手编写时以草稿形式保存在你的 WikiStow 服务器上，对话、其版本和示例页面也会一并保存，方便你在任何设备上继续。和库中的插件一样，它们以明文形式存放在服务器上。你复制到预览中的页面不会被保存：对话只记录你复制过一个页面。助手写的内容会被保存，因此如果它复述了副本的某些部分，这些部分也会被保存。",
+    "title": "插件工作室",
+    "provider": "{{host}} 上的 {{model}}",
+    "openPreview": "打开预览",
+    "clear": "清除对话",
+    "end": "结束工作室",
+    "copyOwn": "这个草稿是 <1/> 的副本，使用你自己的新 ID <2/>。它会作为另一个插件发布：页面中 <3/> 的块和数据不属于它。",
+    "copy": "这个草稿是 <1/> 的副本，使用新 ID <2/>。它会作为另一个插件发布：页面中 <3/> 的块和数据不属于它。",
+    "oldServer": "你的 WikiStow 服务器还不会保存工作室的对话：结束工作室或重新加载时对话就会结束。",
+    "unread": "暂时无法读取与此草稿一起保存的对话，因此这次对话不会被保存。重新打开草稿即可从那里继续。",
+    "unreadable": "与此草稿一起保存的对话无法在此版本的应用中读取，因此会保持原样，这次对话不会被保存。“清除对话”会删除它并开始一个会被保存的新对话。",
+    "copiedOne": "已将你的一个页面复制到预览中。副本不会被保存。",
+    "copied": "已将“<1/>”复制到预览中",
+    "stopped": "已停止。已开始的构建不会生成版本，也不会预览任何内容。",
+    "stale": "此草稿的对话已在另一台设备上继续，因此这里的新内容不会被保存。请结束工作室并重新打开草稿，从那里继续。",
+    "clearTitle": "清除对话？",
+    "clearNote": "对话、其版本和示例页面将被删除，工作室会基于草稿文件重新开始，这些文件保持不变。",
+    "cancel": "取消",
+    "notSent": "无法发送。",
+    "notCopied": "无法复制该页面。",
+    "placeholder": "描述这个插件，或要修改的地方",
+    "offer": "将“<1/>”复制到预览中",
+    "offerCopied": "已将“<1/>”复制到预览中"
+  },
+  "workshopChat": {
+    "tooLong": "这段对话太长，无法与草稿一起保存：新内容不会被保存。清除对话即可开始一个会被保存的新对话。",
+    "notKept": "无法将对话与草稿一起保存：{{why}}",
+    "stillWriting": "回复仍在编写中。"
+  },
+  "shareDraft": {
+    "oldServer": "你的 WikiStow 服务器还不支持共享插件草稿。",
+    "title": "共享“<1/>”",
+    "note": "你共享的人会在他们的工作室中看到它。他们可以读取和修改其文件并预览，每人都有自己的对话；你移除某人的访问权限时，会删除此人的对话。只有你能发布或删除它。两个人修改同一个文件时，以最后一次修改为准。",
+    "share": "共享",
+    "already": "已经与此人共享。",
+    "with": "已共享给",
+    "remove": "移除",
+    "none": "没有与任何人共享。"
+  },
+  "when": {
+    "justNow": "刚刚",
+    "minutes_other": "{{count}} 分钟前",
+    "hours_other": "{{count}} 小时前",
+    "days_other": "{{count}} 天前",
+    "on": "{{date}}"
+  },
+  "propose": {
+    "label": "提议",
+    "sent": "你已于{{when}}将 <1/> 的副本提议给 <2/>。再次提议会改为发送此草稿当前的文件。",
+    "copy": "<2/> 的 <1/> 的副本。提议你的修改后，对方可以将其发布为新版本。",
+    "again": "再次提议…",
+    "to": "提议给 <2/>…",
+    "title": "提议给 <2/>？",
+    "note": "<2/> 会收到此草稿当前的文件，仍使用 ID <1/>。对方能看到你改了什么，可以将其作为自己的草稿打开并发布，或拒绝。对话、其版本和示例页面留在你这里。",
+    "cancel": "取消",
+    "propose": "提议"
+  },
+  "proposals": {
+    "label": "提议",
+    "title": "对你的插件的提议",
+    "from": "来自 <1/>，{{when}}",
+    "review": "查看"
+  },
+  "review": {
+    "title": "来自 <2/> 的 <1/>",
+    "note": "对你的插件 <1/> 的修改。将其作为你自己的草稿打开，在工作室中试用并发布，安装了该插件的所有人都会收到更新；你也可以拒绝。",
+    "base": {
+      "newest": "它基于你的最新版本。",
+      "older": "它基于比你的最新版本更旧的版本，因此从它发布的版本会缺少你之后的修改。",
+      "gone": "它所基于的版本已不在库中，因此每个文件都显示为新增。"
+    },
+    "noChanges": "它没有修改任何文件。",
+    "changed": "修改的文件",
+    "change": {
+      "added": "新增",
+      "changed": "修改",
+      "removed": "移除"
+    },
+    "decline": "拒绝",
+    "open": "作为草稿打开",
+    "binary": "字体或图片。"
+  },
+  "workshopModel": {
+    "oldServer": "你的 WikiStow 服务器还不接受插件草稿中的这些字体或图片。",
+    "failed": "出了点问题。",
+    "notOpen": "工作室未打开。",
+    "tooManyFiles_other": "一个草稿最多包含 {{count}} 个文件。",
+    "tooLarge": "一个草稿最大 4 MB。",
+    "notBinary": "{{path}} 不是字体或图片。",
+    "binaryTooLarge": "{{path}} 太大：草稿中的字体或图片最大 1 MB。",
+    "notBuilt": "版本 {{version}} 没有构建成功。",
+    "mismatch": "预览的副本与构建的版本不一致。",
+    "fromBefore": "版本 {{version}} 是以前的：它的构建没有保存，因此无法再次预览。",
+    "notPreviewable": "版本 {{version}} 没有构建成功，因此无法预览。",
+    "exportDesktop": "导出到文件夹需在桌面应用中进行。",
+    "badPath": "“{{path}}”不是草稿文件。请使用像 src/ui.tsx 这样不含“..”、以 {{kinds}} 之一结尾的相对路径；字体或图片请使用以 {{binary}} 之一结尾的 {{folder}}。"
+  },
+  "drafts": {
+    "fullTitle": "删除一个草稿来开始这个？",
+    "fullNote_other": "你有 {{count}} 个草稿。开始这个会删除最久未修改的“<1/>”，你共享过的人那里也会删除。",
+    "cancel": "取消",
+    "deleteAndStart": "删除并开始",
+    "label": "插件草稿",
+    "title": "你的插件草稿",
+    "upload": "上传项目文件夹…",
+    "folder": "项目文件夹",
+    "phone": "上传项目文件夹需要电脑。",
+    "new": "新插件",
+    "none": "还没有草稿。开始一个新插件后，助手编写的文件会保存在这里。",
+    "share": "共享…",
+    "isOpen": "已打开",
+    "open": "打开",
+    "delete": "删除",
+    "deleteTitle": "删除这个草稿？",
+    "deleteNote": "“<1/>”、它的文件和其工作室的对话会从你的 WikiStow 服务器上删除，你共享过的人那里也会删除。你发布过的版本会保留在库中。"
+  },
+  "sharedDrafts": {
+    "label": "共享的插件草稿",
+    "title": "与你共享的草稿",
+    "by": "由 <1/> 共享。{{changed}}",
+    "leave": "退出",
+    "leaveTitle": "退出这个草稿？",
+    "leaveNote": "“<1/>”会连同你关于它的对话一起从你的工作室中消失。所有者可以再次与你共享。"
+  },
+  "changed": {
+    "justNow": "刚刚修改",
+    "minutes_other": "{{count}} 分钟前修改",
+    "hours_other": "{{count}} 小时前修改",
+    "days_other": "{{count}} 天前修改",
+    "on": "修改于 {{date}}"
+  },
+  "project": {
+    "binaryTooLarge": "{{path}} 太大：草稿中的字体或图片最大 1 MB。",
+    "fileTooLarge": "{{path}} 太大：草稿文件最大 256 KB。",
+    "noManifest": "请选择插件项目的文件夹，{{manifest}} 需在最上层。",
+    "tooManyFiles_other": "一个草稿最多包含 {{count}} 个文件。",
+    "tooLarge": "一个草稿最大 4 MB。",
+    "notText": "{{path}} 不是文本，因此草稿无法包含它。",
+    "badPath": "“{{path}}”不是草稿文件。请使用像 src/ui.tsx 这样不含“..”、以 {{kinds}} 之一结尾的相对路径；字体或图片请使用以 {{binary}} 之一结尾的 {{folder}}。"
+  },
+  "preview": {
+    "failed": "出了点问题。",
+    "samples": "示例页面",
+    "sampleTitle": "示例",
+    "newSample": "新示例",
+    "noSamples": "还没有示例页面。请让助手创建一个，或从对话中把你的一个页面复制到预览。",
+    "notStarted": "工作室无法启动。",
+    "status": "预览状态",
+    "previewing": "正在预览 v{{version}}",
+    "unload": "卸下",
+    "onlyOwner": "只有 <1/> 能发布它。",
+    "opening": "正在打开草稿…",
+    "nothingBuilt": "还没有构建任何内容。请让助手做一个插件。",
+    "nothing": "预览中没有内容。",
+    "building": "正在构建…",
+    "seeIt": "在“此服务器”中查看",
+    "notBuilt": "v{{version}} 没有构建成功。",
+    "stillShows": "预览仍显示 v{{version}}。",
+    "stillShowsLast": "预览仍显示 v{{version}}，即最后一个构建成功的版本。",
+    "published": "已发布 {{name}} {{version}} 并安装到你的所有设备上。",
+    "idTaken": "插件 ID {{id}} 属于另一个账号。请让助手换一个 ID，然后重新发布。",
+    "publish": "发布…",
+    "diagnostics": "v{{version}} 诊断",
+    "warning": "警告：",
+    "appCode": "此版本包含应用代码。它会像已安装的应用插件一样，以你的信任在 WikiStow 内运行：可以读取此窗口显示的内容并使用你的账号。它的脚本和样式已经在运行。",
+    "runAppCode": "在此工作室中运行其应用代码",
+    "appCodeRuns": "此工作室的应用代码正以你的信任在预览中运行。",
+    "stopAppCode": "停止运行",
+    "theme": "主题",
+    "themeAcross": "整个应用的主题",
+    "notShown": "不显示",
+    "themeNote": "预览中：在安装并在设置中选中之前，不会选择任何主题。",
+    "samplePage": "示例页面 {{title}}",
+    "copyOf": "“{{title}}”的副本",
+    "sample": "示例页面",
+    "showIt": "显示方式",
+    "editor": "编辑器",
+    "reader": "阅读",
+    "page": "页面：{{title}}",
+    "rail": "导航栏",
+    "ownRail": "应用自带的导航栏",
+    "sidebar": "侧边栏",
+    "ownTree": "应用自带的页面树",
+    "spaceHome": "空间主页",
+    "settings": "设置",
+    "titlebar": "标题栏",
+    "otherPlaces": "它的其他位置",
+    "railGroup": "导航栏",
+    "versions": "版本",
+    "version": "版本 {{version}}",
+    "notKept": "未保存构建",
+    "didNotBuild": "构建失败",
+    "inPreview": "在预览中",
+    "preview": "预览",
+    "exported": "已将 v{{version}} 导出到 {{folder}}。",
+    "export": "导出…",
+    "hash": "SHA-256 {{hash}}",
+    "badName": "无法添加“{{name}}”：字体或图片的名称只能使用字母、数字、_、. 和 -，并以 {{kinds}} 之一结尾。请重命名后再添加。",
+    "files": "草稿文件",
+    "addFile": "添加文件…",
+    "fontOrImage": "字体或图片",
+    "addNote": "向 public/ 添加字体和图片（{{kinds}}，每个最大 1 MB）。助手可以列出和删除它们，但不能写入。",
+    "fileList": "文件",
+    "binaryFile": "字体或图片，{{size}}，位于构建后插件的 {{path}}。"
+  },
+  "rendered": {
+    "unreadable": "此插件无法读取该页面。"
+  }
+}

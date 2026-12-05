@@ -1,0 +1,924 @@
+{
+  "devices": {
+    "tag": {
+      "desktop": "Skrivebordsapp",
+      "browser": "Nettleser",
+      "phone": "Telefon"
+    },
+    "partial": {
+      "desktop": "Skrivebordsapp delvis",
+      "browser": "Nettleser delvis",
+      "phone": "Telefon delvis"
+    },
+    "only": {
+      "desktop": "Bare skrivebordsapp",
+      "browser": "Bare nettleser",
+      "phone": "Bare telefon"
+    },
+    "onlyPartial": {
+      "desktop": "Bare skrivebordsapp delvis",
+      "browser": "Bare nettleser delvis",
+      "phone": "Bare telefon delvis"
+    },
+    "tags": {
+      "notStated": "Enheter ikke oppgitt",
+      "all": "Alle enheter",
+      "none": "Ingen enheter"
+    },
+    "onComputer": "På en datamaskin",
+    "sentence": {
+      "unstated": "Det sier ikke hvilke enheter det virker på.",
+      "allFull": "Det sier at det virker fullt ut på alle enheter.",
+      "list": "Det sier at det virker {{list}}."
+    },
+    "works": {
+      "fully": {
+        "desktop": "fullt ut i skrivebordsappen",
+        "browser": "fullt ut i nettleseren på en datamaskin",
+        "phone": "fullt ut på en telefon"
+      },
+      "partly": {
+        "desktop": "delvis i skrivebordsappen",
+        "browser": "delvis i nettleseren på en datamaskin",
+        "phone": "delvis på en telefon"
+      },
+      "not": {
+        "desktop": "ikke i skrivebordsappen",
+        "browser": "ikke i nettleseren på en datamaskin",
+        "phone": "ikke på en telefon"
+      }
+    },
+    "notHere": {
+      "desktop": "Det sier at det ikke virker i skrivebordsappen, som er det du bruker. Du kan likevel fortsette.",
+      "browser": "Det sier at det ikke virker i nettleseren på en datamaskin, som er det du bruker. Du kan likevel fortsette.",
+      "phone": "Det sier at det ikke virker på en telefon, som er det du bruker. Du kan likevel fortsette."
+    }
+  },
+  "ago": {
+    "today": "i dag",
+    "yesterday": "i går",
+    "days_one": "for {{count}} dag siden",
+    "days_other": "for {{count}} dager siden",
+    "weeks_one": "for {{count}} uke siden",
+    "weeks_other": "for {{count}} uker siden",
+    "months_one": "for {{count}} måned siden",
+    "months_other": "for {{count}} måneder siden",
+    "years_one": "for 1 år siden",
+    "years_other": "for {{count}} år siden"
+  },
+  "standing": {
+    "installed": "Installert",
+    "update": "Oppdatering",
+    "attention": "Trenger oppmerksomhet"
+  },
+  "settingsDialog": {
+    "notSaved": "En innstilling ble ikke lagret: {{error}}",
+    "open": "Innstillinger",
+    "title": "Innstillinger for {{name}}",
+    "note": "Hver endring lagres med en gang."
+  },
+  "inline": {
+    "namesNone": "Navngir ingen egenskap",
+    "notAName": "Ikke navnet på en egenskap"
+  },
+  "safeMode": {
+    "banner": "<1>Sikkermodus:</1> programtillegg er slått av.",
+    "manage": "Administrer programtillegg",
+    "turnOn": "Slå programtillegg på igjen",
+    "notice": "Sikkermodus: ingen programtillegg kjører."
+  },
+  "catalogNote": {
+    "byLogin": "Fra den offentlige katalogen for programtillegg, av {{name}} (@{{login}}).",
+    "by": "Fra den offentlige katalogen for programtillegg, av {{name}}.",
+    "noAuthor": "Fra den offentlige katalogen for programtillegg; denne serveren kjenner ikke opphavspersonen.",
+    "signedBy": "{{name}} (@{{login}}) signerte denne versjonen, og denne serveren sjekket filene mot signaturen før den la den til.",
+    "signedUnknown": "Denne serveren sjekket filene mot opphavspersonens signatur før den la den til, men tok ikke vare på hvem som signerte.",
+    "source": "Kildekoden, {{repo}}",
+    "noSource": "Denne serveren vet ikke hvor kildekoden er.",
+    "conflicts": "Den offentlige katalogen for programtillegg har også {{ids}}. Serverens eget programtillegg med den ID-en var her først, så katalogens følges ikke her."
+  },
+  "readme": {
+    "unread": "README-filen kunne ikke leses.",
+    "reading": "Leser …",
+    "cut": "Resten er for langt til å vises her."
+  },
+  "replaceable": {
+    "rail": {
+      "title": "Hovedlinjen",
+      "part": "hovedlinjen"
+    },
+    "space": {
+      "sidebar": {
+        "title": "Sidetreet i et område",
+        "part": "sidetreet i et område"
+      },
+      "home": {
+        "title": "Startsiden i et område",
+        "part": "startsiden i et område"
+      }
+    },
+    "folder": {
+      "view": {
+        "title": "Siden til en mappe",
+        "part": "siden til en mappe"
+      }
+    },
+    "page": {
+      "reader": {
+        "title": "Teksten på en side slik den leses",
+        "part": "teksten på en side slik den leses"
+      }
+    },
+    "search": {
+      "results": {
+        "title": "Søkeresultatene",
+        "part": "søkeresultatene"
+      }
+    }
+  },
+  "takesOver": {
+    "title": "Tar over",
+    "failed": "Noe gikk galt.",
+    "tooMany_one": "{{name}} har allerede gitt tilbake {{count}} del av appen.",
+    "tooMany_other": "{{name}} har allerede gitt tilbake {{count}} deler av appen.",
+    "partDrawn": "{{part}}: {{name}} tegner den.",
+    "partOwn": "{{part}}: appens egen.",
+    "fenceDrawn": "<1/>-blokker: <2/> tegner dem.",
+    "fenceCode": "<1/>-blokker: vist som kode.",
+    "alsoClaimed": "Også gjort krav på av {{names}}.",
+    "useOwn": "Bruk appens egen",
+    "showCode": "Vis som kode",
+    "use": "Bruk {{name}}"
+  },
+  "claims": {
+    "partTwo": "<3/> erstatter begge {{part}}. <2/> tegner den.",
+    "partMany": "<3/> erstatter alle {{part}}. <2/> tegner den.",
+    "fenceTwo": "<3/> tegner begge <1/>-kodeblokker. <2/> tegner dem.",
+    "fenceMany": "<3/> tegner alle <1/>-kodeblokker. <2/> tegner dem."
+  },
+  "fields": {
+    "notBoolean": "Verken sant eller usant",
+    "chooseOne": "Velg en",
+    "notAChoice": "Ikke et av valgene",
+    "enterDate": "Skriv inn en dato",
+    "notDate": "Ikke en dato",
+    "enterNumber": "Skriv inn et tall",
+    "notNumber": "Ikke et tall",
+    "atLeast": "Minst {{min}}",
+    "atMost": "Høyst {{max}}",
+    "steps": "I steg på {{step}} fra {{from}}",
+    "listNote": "En liste: endre den i sidens egenskaper",
+    "calculationFailed": "Beregningen mislyktes",
+    "notSet": "Den kunne ikke settes"
+  },
+  "from": {
+    "catalog": "Katalog",
+    "by": "av {{name}}",
+    "serverOnlyYou": "Denne serveren, bare deg",
+    "server": "Denne serveren",
+    "library": "Bibliotek",
+    "developmentComputer": "Utviklingsmappe, denne datamaskinen",
+    "developmentTab": "Utviklingsmappe, denne fanen",
+    "folder": "En mappe på denne datamaskinen",
+    "replacedByFolder": "en installasjon fra mappe erstatter det her",
+    "replacedByDevelopment": "en utviklingsmappe erstatter det her",
+    "offComputer": "av på denne datamaskinen",
+    "offBrowser": "av i denne nettleseren"
+  },
+  "levels": {
+    "theme": {
+      "label": "Tema",
+      "trust": "Det endrer hvordan WikiStow ser ut, og kan skjule eller endre stilen på hva som helst. Det kjører ingen kode."
+    },
+    "script": {
+      "label": "Skript",
+      "trust": "Koden kjører i en egen sandkasse, uten nettverk. Den når bare sidene du gir den under Sidetilgang, og arbeidet har en tidsgrense."
+    },
+    "app": {
+      "label": "App",
+      "trust": "Koden kjører inne i WikiStow med samme tillit som WikiStow: den kan lese alt dette vinduet viser og bruke kontoen din på serveren. Sidetilgang begrenser hva den ber om, men er ingen sandkasse. Installer det bare hvis du stoler på den som laget det."
+    }
+  },
+  "access": {
+    "none": "ingen sider",
+    "read": "å lese sidene du velger",
+    "write": "å lese og endre utkast i sidene du velger"
+  },
+  "installed": {
+    "note_one": "{{count}} programtillegg, {{on}} på. Klikk på et for sidene, snarveiene og innstillingene.",
+    "note_other": "{{count}} programtillegg, {{on}} på. Klikk på et for sidene, snarveiene og innstillingene.",
+    "filter": "Filtrer installerte",
+    "list": "Installerte programtillegg",
+    "noMatch": "Ingen installerte programtillegg passer.",
+    "none": "Ingen programtillegg er installert.",
+    "lockedLibrary": "Lås opp hvelvet for å se programtilleggene du installerte fra biblioteket. Hvilke du installerte, er kryptert.",
+    "locked": "Lås opp hvelvet for å se programtilleggene dine. Hvilke du installerte, er kryptert.",
+    "safeModeDesktop": "Hvis et programtillegg ødelegger appen, starter Ctrl+Shift+Alt+P den på nytt uten programtillegg.",
+    "safeModeBrowser": "Hvis et programtillegg ødelegger appen, åpner Ctrl+Shift+Alt+P, eller ?safe-mode i adressen, denne fanen uten programtillegg.",
+    "enabled": "{{name}} på"
+  },
+  "notices": {
+    "label": "Varsler om programtillegg",
+    "details": "Detaljer",
+    "update": "Oppdater …",
+    "install": "Installer {{version}} …",
+    "remove": "Fjern",
+    "newerCatalog": "Versjon {{version}} er i katalogen.",
+    "newerLibrary": "Versjon {{version}} er i biblioteket.",
+    "needs": "<1/> trenger oppmerksomhet.",
+    "needsPulled": "<1/> trenger oppmerksomhet. Katalogen trakk tilbake versjonen du installerte: <2/>",
+    "noLoad": "<1/> lastes ikke. Versjonen du installerte, er ikke lenger i biblioteket.",
+    "noLoadPulled": "<1/> lastes ikke. Katalogen trakk tilbake versjonen du installerte: <2/>",
+    "updateCatalog": "<1/> {{version}} er i katalogen.",
+    "updateLibrary": "<1/> {{version}} er i biblioteket.",
+    "replacedByFolder": "<1/> fra biblioteket kjører ikke her. Et programtillegg installert fra en mappe på denne datamaskinen erstatter det, til du fjerner det.",
+    "replacedByDevelopment": "<1/> fra biblioteket kjører ikke her. En utviklingsmappe lastet i denne fanen erstatter det, til du fjerner den."
+  },
+  "approval": {
+    "title": {
+      "install": "Installere {{name}} {{version}}?",
+      "update": "Oppdatere {{name}} {{version}}?",
+      "load": "Laste inn {{name}} {{version}}?",
+      "upload": "Laste opp {{name}} {{version}}?",
+      "publish": "Publisere {{name}} {{version}}?"
+    },
+    "verb": {
+      "install": "Installer",
+      "update": "Oppdater",
+      "load": "Last inn",
+      "upload": "Last opp",
+      "publish": "Publiser"
+    },
+    "asks": {
+      "none": "Det ber ikke om noen sider.",
+      "read": "Det ber om å lese sidene du velger.",
+      "write": "Det ber om å lese og endre utkast i sidene du velger."
+    },
+    "replaces": "Det erstatter {{parts}} med sine egne. Du kan bruke appens egne igjen under Innstillinger → Installert.",
+    "fences": "Det tegner {{languages}}-kodeblokker selv, på hver side du åpner, uansett hvem som skrev dem. Du kan vise dem som kode igjen under Innstillinger → Installert.",
+    "developmentRead": "Utvikling: koden leses på nytt fra {{folder}} ved hver Last inn på nytt, uten å spørre igjen med mindre det ber om mer.",
+    "developmentChoose": "Utvikling: du velger {{folder}} på nytt ved hver Last inn på nytt, uten å spørre igjen med mindre det ber om mer.",
+    "developmentTab": "Det kjører bare i denne fanen, til du lukker eller laster inn fanen på nytt eller fjerner det.",
+    "hash": "SHA-256 for filene, som denne godkjenningen gjelder: <1/>",
+    "cancel": "Avbryt",
+    "replacesVersion": "Det erstatter versjon {{version}}.",
+    "levelChanges": "Tillitsnivået endres fra {{from}} til {{to}}.",
+    "accessChanges": "Det ba om «{{from}}», og ber nå om «{{to}}».",
+    "same": "Tillitsnivå og sidetilgang er uendret.",
+    "catalogUnknown": "Denne serveren kunne ikke si om det kommer fra den offentlige katalogen for programtillegg.",
+    "catalogChecking": "Sjekker om det kommer fra den offentlige katalogen for programtillegg …"
+  },
+  "places": {
+    "notAvailable": "Ikke tilgjengelig",
+    "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter.",
+    "manage": "Administrer programtillegg",
+    "toolbar": "Programtillegg",
+    "panelFrom": "Fra {{name}}",
+    "sectionFrom": "Fra {{name}}."
+  },
+  "views": {
+    "failed": "{{name}} mislyktes her.",
+    "disable": "Slå av"
+  },
+  "trash": {
+    "title_one": "Flytte en side til papirkurven?",
+    "title_other": "Flytte {{count}} sider til papirkurven?",
+    "asks_one": "<1/> ber om å flytte denne siden til papirkurven. Den blir der i 30 dager, og til da kan du gjenopprette den fra papirkurven. En offentlig lenke til den slutter å virke.",
+    "asks_other": "<1/> ber om å flytte disse {{count}} sidene til papirkurven. De blir der i 30 dager, og til da kan du gjenopprette dem fra papirkurven. Offentlige lenker til dem slutter å virke.",
+    "list": "Sider som flyttes til papirkurven",
+    "unreadableFolder": "Uleselig mappe",
+    "keep_one": "Behold den",
+    "keep_other": "Behold dem",
+    "move": "Flytt til papirkurven"
+  },
+  "upload": {
+    "shared": "Delt",
+    "onlyMe": "Bare meg",
+    "whoSees": "Hvem som ser det",
+    "sharedNote": "Alle på denne serveren kan se det i biblioteket og installere det.",
+    "onlyMeNote": "Bare du ser det i biblioteket. Alle som allerede har installert det, beholder det og oppdateringene.",
+    "plainText": "Filene ligger som klartekst på serveren.",
+    "installs": "Dette installerer det for deg, på alle enhetene dine. Bare kontoen som først lastet opp {{id}}, kan legge til versjoner av det."
+  },
+  "refusal": {
+    "message": "Skriptet sendte en melding appen ikke godtar.",
+    "messageWhy": "Skriptet sendte en melding appen ikke godtar ({{why}}).",
+    "kind": "Skriptet sendte en type melding denne appen ikke kjenner: det trenger kanskje en nyere WikiStow.",
+    "kindNamed": "Skriptet sendte en type melding, «{{type}}», som denne appen ikke kjenner: det trenger kanskje en nyere WikiStow.",
+    "blockField": "En blokk i skriptet har et felt, «{{field}}», som denne appen ikke kan tegne: det trenger kanskje en nyere WikiStow.",
+    "blockFieldNamed": "Blokken «{{block}}» i skriptet har et felt, «{{field}}», som denne appen ikke kan tegne: det trenger kanskje en nyere WikiStow.",
+    "inlineField": "Innebygd kode i skriptet har et felt denne appen ikke kan tegne: det trenger kanskje en nyere WikiStow.",
+    "inlineFieldNamed": "Den innebygde koden «{{span}}» i skriptet har et felt denne appen ikke kan tegne: det trenger kanskje en nyere WikiStow."
+  },
+  "script": {
+    "failed": "Skriptet mislyktes: {{message}}",
+    "didNotLoad": "Skriptet mislyktes: det ble ikke lastet",
+    "sandboxStopped": "Sandkassen for programtillegg sluttet å svare",
+    "slowStart_one": "Skriptet brukte mer enn {{count}} sekund på å starte.",
+    "slowStart_other": "Skriptet brukte mer enn {{count}} sekunder på å starte.",
+    "stopped": "Skriptet stoppet; slå det på igjen under Innstillinger → Installert.",
+    "notRunning": "Skriptet kjører ikke",
+    "slow_one": "Skriptet brukte mer enn {{count}} sekund.",
+    "slow_other": "Skriptet brukte mer enn {{count}} sekunder.",
+    "failedToStart": "Skriptet kunne ikke starte: {{message}}",
+    "tooManyFailures_one": "Stoppet etter {{count}} feil på fem minutter. {{reason}}",
+    "tooManyFailures_other": "Stoppet etter {{count}} feil på fem minutter. {{reason}}"
+  },
+  "declared": {
+    "notSaved": "Det ble ikke lagret.",
+    "locked": "Lås opp hvelvet for å endre innstillingene.",
+    "label": "Innstillinger for {{name}}",
+    "enterBetween": "Skriv inn et tall fra {{min}} til {{max}}.",
+    "enterFrom": "Skriv inn et tall fra {{min}}.",
+    "enterTo": "Skriv inn et tall opptil {{max}}.",
+    "enter": "Skriv inn et tall."
+  },
+  "removal": {
+    "catalogUnknown": "Denne serveren kunne ikke si om det kommer fra den offentlige katalogen for programtillegg, så ingenting ble fjernet. Prøv igjen.",
+    "version": "Fjerne versjon {{version}} av {{name}}?",
+    "fromServer": "Fjerne {{name}} fra denne serveren?",
+    "fromLibrary": "Fjerne {{name}} fra biblioteket?",
+    "note": "Filene slettes fra serveren for alle. Nettlesere som installerte det, slutter å laste det; skrivebordsapper beholder kopien sin. Sider beholder blokkene.",
+    "catalogKeeps": "Den offentlige katalogen beholder det, men denne serveren henter det ikke fra katalogen igjen.",
+    "cancel": "Avbryt",
+    "remove": "Fjern"
+  },
+  "library": {
+    "tooManyFiles_one": "Et programtillegg har høyst {{count}} fil.",
+    "tooManyFiles_other": "Et programtillegg har høyst {{count}} filer.",
+    "tooLarge": "Et programtillegg er høyst {{size}}.",
+    "otherFiles": "Serveren svarte med andre filer, så programtillegget ble ikke installert.",
+    "locked": "Lås opp hvelvet først.",
+    "gone": "Versjonen du installerte, er ikke lenger i biblioteket.",
+    "badPath": "{{name}} kan ikke lastes opp: fil- og mappenavn i et programtillegg i biblioteket bruker bare bokstaver, sifre, _, . og -.",
+    "noManifest": "Denne mappen har ingen lesbar {{manifest}}. Velg mappen til et ferdig bygget programtillegg (dist-mappen)."
+  },
+  "trashNotice": {
+    "later_one": "En side flyttes når du er på nett igjen.",
+    "later_other": "{{count}} sider flyttes når du er på nett igjen.",
+    "waiting_one": "{{name}}: en side flyttes når du er på nett igjen.",
+    "waiting_other": "{{name}}: {{count}} sider flyttes når du er på nett igjen.",
+    "moved_one": "{{name}} flyttet en side til papirkurven.",
+    "moved_other": "{{name}} flyttet {{count}} sider til papirkurven."
+  },
+  "shortcuts": {
+    "app": {
+      "search": "Søk",
+      "commandPalette": "Kommandopalett",
+      "safeMode": "Sikkermodus",
+      "findOnPage": "Finn på siden",
+      "bold": "Fet",
+      "italic": "Kursiv",
+      "code": "Kode",
+      "highlight": "Uthev",
+      "strikethrough": "Gjennomstreking",
+      "quote": "Sitat",
+      "codeBlock": "Kodeblokk",
+      "numberedList": "Nummerert liste",
+      "bulletedList": "Punktliste",
+      "taskList": "Oppgaveliste",
+      "text": "Tekst",
+      "heading1": "Overskrift 1",
+      "heading2": "Overskrift 2",
+      "heading3": "Overskrift 3",
+      "heading4": "Overskrift 4",
+      "heading5": "Overskrift 5",
+      "heading6": "Overskrift 6",
+      "undo": "Angre",
+      "redo": "Gjør om",
+      "selectAll": "Merk alt",
+      "copy": "Kopier",
+      "cut": "Klipp ut",
+      "paste": "Lim inn",
+      "pasteAsPlainText": "Lim inn som ren tekst",
+      "selectTheNextMatch": "Merk neste treff",
+      "undoTheSelection": "Angre merkingen",
+      "redoTheSelection": "Gjør om merkingen",
+      "indentLess": "Mindre innrykk",
+      "indentMore": "Mer innrykk",
+      "comment": "Kommentar",
+      "indent": "Rykk inn",
+      "deleteTheLine": "Slett linjen",
+      "matchingBracket": "Tilsvarende klamme",
+      "selectTheLine": "Merk linjen",
+      "blockComment": "Blokkommentar",
+      "tabFocusMode": "Tab-fokusmodus",
+      "completions": "Fullføringer",
+      "lineStart": "Linjestart",
+      "backACharacter": "Ett tegn tilbake",
+      "deleteForward": "Slett fremover",
+      "lineEnd": "Linjeslutt",
+      "forwardACharacter": "Ett tegn frem",
+      "deleteBack": "Slett bakover",
+      "deleteAWordBack": "Slett et ord bakover",
+      "deleteToTheLinesEnd": "Slett til slutten av linjen",
+      "nextLine": "Neste linje",
+      "splitTheLine": "Del linjen",
+      "previousLine": "Forrige linje",
+      "swapCharacters": "Bytt tegn",
+      "pageDown": "Side ned",
+      "reload": "Last inn på nytt",
+      "zoomIn": "Zoom inn",
+      "actualSize": "Faktisk størrelse",
+      "fullScreen": "Fullskjerm",
+      "developerTools": "Utviklerverktøy",
+      "hideOthers": "Skjul andre",
+      "pasteAndMatchStyle": "Lim inn og tilpass stil",
+      "closeTheWindow": "Lukk vinduet",
+      "quit": "Avslutt",
+      "newTab": "Ny fane",
+      "reopenATab": "Åpne en fane igjen",
+      "newWindow": "Nytt vindu",
+      "newPrivateWindow": "Nytt privat vindu",
+      "theAddressBar": "Adresselinjen",
+      "print": "Skriv ut",
+      "saveThePage": "Lagre siden",
+      "openAFile": "Åpne en fil",
+      "findNext": "Finn neste",
+      "findPrevious": "Finn forrige",
+      "hideOrHistory": "Skjul eller logg",
+      "downloads": "Nedlastinger",
+      "minimize": "Minimer",
+      "preferences": "Innstillinger",
+      "tab1": "Fane 1",
+      "tab2": "Fane 2",
+      "tab3": "Fane 3",
+      "tab4": "Fane 4",
+      "tab5": "Fane 5",
+      "tab6": "Fane 6",
+      "tab7": "Fane 7",
+      "tab8": "Fane 8",
+      "lastTab": "Siste fane"
+    },
+    "typesText": "Hold {{mod}} sammen med en tast, eller bruk en funksjonstast, så den ikke skriver tekst.",
+    "appOwn": "{{keys}} tilhører appen: {{what}}.",
+    "taken": "{{keys}} kjører allerede {{title}}."
+  },
+  "commandKeys": {
+    "badKey": "Den tasten kan ikke være en snarvei. Bruk en bokstav, et siffer, et skilletegn eller F1–F24.",
+    "keptFor": "{{keys}} er holdt av for {{title}}, som ikke kjører her. Trykk den igjen for å ta den.",
+    "title": "Snarveier",
+    "label": "Snarveier for {{name}}",
+    "pressFor": "Trykk tastene for {{title}}, eller Esc",
+    "press": "Trykk taster …",
+    "none": "Ingen",
+    "setFor": "Angi en snarvei for {{title}}",
+    "set": "Angi",
+    "clearFor": "Fjern snarveien for {{title}}",
+    "clear": "Fjern",
+    "unregistered": "{{id}}, en kommando det ikke har registrert nå"
+  },
+  "pageMenu": {
+    "label": "Programtillegg",
+    "panels": "Paneler",
+    "commands": "Kommandoer",
+    "itFailed": "Det mislyktes",
+    "commandFailed": "{{name}}: {{title}} mislyktes. {{message}}",
+    "settingsFailed": "Innstillingene for {{name}} ble ikke åpnet. {{message}}",
+    "settings": "Innstillinger for {{name}} …",
+    "dismiss": "Lukk"
+  },
+  "development": {
+    "chosenFolder": "mappen du valgte",
+    "locked": "Lås opp hvelvet først.",
+    "otherFiles": "Serveren svarte med andre filer, så programtillegget ble ikke lastet.",
+    "notWaiting": "Det programtillegget venter ikke lenger på godkjenning.",
+    "notDevelopment": "Bare et utviklingsprogramtillegg lastes inn på nytt.",
+    "chooseAgain": "Velg mappen igjen for å laste det inn på nytt.",
+    "otherId": "Den mappen inneholder nå {{found}}, ikke {{id}}."
+  },
+  "runtime": {
+    "noUi": "Det har ingen grensesnittfil",
+    "noScript": "Det har ikke noe skript",
+    "handlerFailed": "Behandleren for {{event}} mislyktes: {{message}}",
+    "noBlock": "Manifestet gjør ikke krav på noen blokk {{type}}.",
+    "noInline": "Manifestet gjør ikke krav på noen innebygd kode {{type}}.",
+    "noDefinition": "Grensesnittfilen har ingen standardeksport med definePlugin(…)",
+    "startFailed": "Det kunne ikke starte: {{message}}",
+    "viewFailed": "En visning mislyktes: {{message}}",
+    "drewNothing": "En visning mislyktes: den tegnet ingenting"
+  },
+  "facts": {
+    "kind": "Type",
+    "aboutKind": "Om denne typen",
+    "asksFor": "Ber om",
+    "asks": {
+      "none": "Ingen sider.",
+      "read": "Å lese sidene du velger.",
+      "write": "Å lese og endre utkast i sidene du velger."
+    },
+    "worksOn": "Virker på",
+    "notHere": {
+      "desktop": "Det sier at det ikke virker i skrivebordsappen, som er det du bruker.",
+      "browser": "Det sier at det ikke virker i nettleseren på en datamaskin, som er det du bruker.",
+      "phone": "Det sier at det ikke virker på en telefon, som er det du bruker."
+    },
+    "aboutFrom": "Om hvor det kommer fra",
+    "from": "Fra",
+    "catalog": "Katalog",
+    "server": "Biblioteket på denne serveren, ikke den offentlige katalogen. Lastet opp av {{owner}}.",
+    "serverMine": "Biblioteket på denne serveren, ikke den offentlige katalogen. Lastet opp av {{owner}} (deg).",
+    "onlyYou": "Bare du ser det i biblioteket.",
+    "thisServer": "Denne serveren",
+    "library": "Biblioteket på denne serveren.",
+    "development": "Utviklingsmappen <1/>, lest på nytt ved hver Last inn på nytt.",
+    "folder": "En mappe på denne datamaskinen."
+  },
+  "versions": {
+    "label": "Versjoner av {{name}}",
+    "line": "{{version}}, {{date}}, {{size}}",
+    "lineInstalled": "{{version}}, {{date}}, {{size}}, den du installerte",
+    "remove": "Fjern versjonen",
+    "pulled": "Katalogen trakk tilbake denne versjonen: {{why}}"
+  },
+  "about": {
+    "by": "Av {{name}}",
+    "uploadedBy": "Lastet opp av {{owner}}",
+    "uploadedByMe": "Lastet opp av {{owner}} (deg)",
+    "updated": "Oppdatert <1/> · Versjon {{version}}",
+    "manage": "Administrer",
+    "install": "Installer …",
+    "gone": "Versjonen du installerte, er ikke lenger i biblioteket, så den lastes ikke. Sider beholder blokkene.",
+    "pulledIt": "Katalogen trakk den tilbake: {{why}}",
+    "pulled": "Katalogen trakk tilbake versjonen du installerte: {{why}}",
+    "newerCatalog": "Versjon {{version}} er i katalogen. Du har {{mine}}.",
+    "newerLibrary": "Versjon {{version}} er i biblioteket. Du har {{mine}}.",
+    "readMe": "Les meg",
+    "versions_one": "1 versjon",
+    "versions_other": "{{count}} versjoner",
+    "change": "Endre med assistenten",
+    "removeFromServer": "Fjern fra denne serveren",
+    "removeFromLibrary": "Fjern fra biblioteket"
+  },
+  "catalog": {
+    "signed": "Hver versjon er signert av opphavspersonen, og denne serveren sjekker signaturen før den legges til.",
+    "locked": "Lås opp hvelvet for å se katalogen. Hvilke programtillegg du installerte, er kryptert.",
+    "unknown": "Denne serveren kunne ikke si hvilke programtillegg som kommer fra den offentlige katalogen, så ingen vises her.",
+    "tryAgain": "Prøv igjen",
+    "asking": "Spør denne serveren om katalogen …",
+    "reading": "Leser …",
+    "empty": "Ingen programtillegg ennå. Programtillegg fra den offentlige katalogen vises her når denne serveren har fulgt den.",
+    "notFollowing": "Denne serveren følger ikke den offentlige katalogen for programtillegg.",
+    "stopped": "Denne serveren har sluttet å følge den offentlige katalogen, så disse programtilleggene får ingen nye versjoner her.",
+    "search": "Søk i katalogen",
+    "sort": "Sorter",
+    "sorts": {
+      "updated": "Nylig oppdatert",
+      "name": "Navn"
+    },
+    "kind": "Type",
+    "kinds": {
+      "all": "Alle",
+      "theme": "Temaer",
+      "script": "Skript",
+      "app": "Apper"
+    },
+    "worksHere": {
+      "desktop": "Virker i denne skrivebordsappen",
+      "browser": "Virker i denne nettleseren",
+      "phone": "Virker på denne telefonen"
+    },
+    "showing_one": "Viser 1 programtillegg",
+    "showing_other": "Viser {{count}} programtillegg",
+    "noneHere": {
+      "desktop": "Ingen programtillegg i katalogen som passer, sier at det virker i denne skrivebordsappen.",
+      "browser": "Ingen programtillegg i katalogen som passer, sier at det virker i denne nettleseren.",
+      "phone": "Ingen programtillegg i katalogen som passer, sier at det virker på denne telefonen."
+    },
+    "noMatch": "Ingen programtillegg i katalogen passer.",
+    "list": "Programtillegg i katalogen",
+    "updated": "Oppdatert <1/>"
+  },
+  "server": {
+    "locked": "Lås opp hvelvet for å se programtilleggene på denne serveren. Hvilke du installerte, er kryptert.",
+    "filter": "Filtrer denne serveren",
+    "desktopNote": "For å legge til et fra denne datamaskinen, åpne et programtillegg du installerte fra en mappe under <1>Installert</1> og velg Del til biblioteket …",
+    "upload": "Last opp en programtilleggsmappe …",
+    "folder": "Programtilleggsmappe",
+    "phone": "Å laste opp et programtillegg krever en datamaskin.",
+    "waiting": "Spør denne serveren hvilke programtillegg som kommer fra den offentlige katalogen. Til den svarer, vises bare programtilleggene du lastet opp, her.",
+    "couldnt": "Denne serveren kunne ikke si hvilke programtillegg som kommer fra den offentlige katalogen, så bare programtilleggene du lastet opp, vises her.",
+    "waitingNewer": "Spør denne serveren hvilke av de nyere programtilleggene som kommer fra den offentlige katalogen. Til den svarer, kan noen som andre lastet opp, mangle her.",
+    "couldntNewer": "Denne serveren kunne ikke si akkurat nå hvilke programtillegg som kommer fra den offentlige katalogen, så noen som andre lastet opp, kan mangle her.",
+    "reading": "Leser …",
+    "empty": "Ingen på denne serveren har lastet opp et programtillegg ennå.",
+    "noMatch": "Ingen programtillegg på denne serveren passer.",
+    "list": "Programtillegg på denne serveren",
+    "uploaded": "Lastet opp og installert {{name}} {{version}}.",
+    "row": "Lastet opp av <2/> · Oppdatert <1/>",
+    "rowMine": "Lastet opp av <2/> (deg) · Oppdatert <1/>"
+  },
+  "pageAccess": {
+    "wholeSpace": "{{name}} (hele området)",
+    "failed": "Noe gikk galt.",
+    "unnamed": "Område uten navn",
+    "title": "Sidetilgang",
+    "locked": "Lås opp hvelvet for å velge sidene.",
+    "gone": "Et sted du ikke lenger kan åpne",
+    "none": "Ingen sider ennå.",
+    "lineRead": "{{place}}: lese",
+    "lineWrite": "{{place}}: lese og skrive",
+    "remove": "Fjern",
+    "where": "Hvor",
+    "choose": "Velg et område eller en mappe",
+    "access": "Tilgang",
+    "read": "Lese",
+    "write": "Lese og skrive",
+    "add": "Legg til"
+  },
+  "pane": {
+    "fromCatalog": "Fra katalogen",
+    "fromLibrary": "Fra biblioteket",
+    "developmentFolder": "En utviklingsmappe",
+    "back": "Installert",
+    "updated": "Oppdatert {{date}}",
+    "version": "Versjon {{version}}",
+    "locked": "Hvelvet er låst",
+    "notInstalled": "Ikke installert",
+    "lockedNote": "Lås opp hvelvet for å se dette programtillegget. Hvilke du installerte, er kryptert.",
+    "unknown": "Du installerte dette programtillegget, men serveren sa ikke hva det er, så det kan ikke vises nå.",
+    "noneFromLibrary": "Ingen programtillegg med ID-en <1/> er installert fra biblioteket.",
+    "noneWithId": "Ingen programtillegg med ID-en <1/> er installert.",
+    "openFolderOne": "Åpne det som er installert fra en mappe",
+    "openThatOne": "Åpne det",
+    "replacedByFolder": "Et programtillegg installert fra en mappe på denne datamaskinen erstatter det her, til du fjerner det.",
+    "replacedByDevelopment": "En utviklingsmappe lastet i denne fanen erstatter det her, til du fjerner den.",
+    "removeNamed": "Fjern {{name}}",
+    "remove": "Fjern",
+    "thisComputer": "Denne datamaskinen",
+    "thisBrowser": "Denne nettleseren",
+    "openLibrarys": "Åpne bibliotekets",
+    "alsoLibrary": "Du installerte også {{name}} fra biblioteket. Dette erstatter det her, til du fjerner dette.",
+    "runsOn": "Kjører på",
+    "account": "Kontoen din",
+    "accountNote": "Hver enhet du logger på",
+    "offComputer": "Av på denne datamaskinen. De andre enhetene dine kjører det fortsatt.",
+    "offBrowser": "Av i denne nettleseren. De andre enhetene dine kjører det fortsatt.",
+    "offHereNote": "Å slå av her påvirker ikke de andre enhetene dine",
+    "onComputer": "{{name}} på denne datamaskinen",
+    "onBrowser": "{{name}} i denne nettleseren",
+    "computerOnly": "Bare denne datamaskinen",
+    "tabOnly": "Bare denne fanen",
+    "chooseAgain": "Du velger <1/> på nytt ved hver Last inn på nytt",
+    "readAgain": "Lest på nytt fra <1/> ved hver Last inn på nytt",
+    "folderNote": "Installert fra en mappe på denne datamaskinen",
+    "themes": "Temaer",
+    "themesNote": "Velg et under Utseende, der du kan forhåndsvise det først.",
+    "openAppearance": "Åpne Utseende",
+    "share": "Del til biblioteket …",
+    "about": "Om dette programtillegget",
+    "id": "ID",
+    "versions": "Versjoner",
+    "shared": "Delte {{name}} {{version}} til biblioteket og installerte det på alle enhetene dine.",
+    "reloadChoose": "Last inn på nytt …",
+    "folderOf": "Mappen til {{name}}",
+    "reloadPhone": "Å laste inn på nytt krever en datamaskin.",
+    "reload": "Last inn på nytt"
+  },
+  "build": {
+    "assistant": "Bygg et med assistenten",
+    "assistantNote": "Beskriv et programtillegg, så skriver assistenten det i verkstedet",
+    "openWorkshop": "Åpne verkstedet",
+    "install": "Installer et programtillegg fra en mappe",
+    "installNote": "Et ferdig bygget programtillegg i en mappe på denne datamaskinen, som bare kjører på denne datamaskinen",
+    "chooseToInstall": "Velg mappe å installere …",
+    "choose": "Velg mappe …",
+    "load": "Last inn en utviklingsmappe",
+    "loadDesktop": "Kjører et programtillegg fra en mappe på denne datamaskinen, lest på nytt ved hver Last inn på nytt",
+    "loadPhone": "Å laste inn en utviklingsmappe krever en datamaskin.",
+    "loadLocked": "Lås opp hvelvet for å laste inn en.",
+    "loadBrowser": "Kjører et programtillegg fra en mappe på denne datamaskinen, bare i denne fanen",
+    "chooseToLoad": "Velg mappe å laste inn …",
+    "developmentFolder": "Utviklingsmappe",
+    "loadedComputer": "Lastet inn på denne datamaskinen",
+    "loadedTab": "Lastet inn i denne fanen",
+    "developmentFolders": "Utviklingsmapper",
+    "breaks": "Hvis noe går i stykker",
+    "withoutPlugins": "Åpne uten programtillegg",
+    "safeOn": "Sikkermodus er på: ingen programtillegg kjører.",
+    "safeOnTab": "Sikkermodus er på i denne fanen: ingen programtillegg kjører.",
+    "safeKeys": "Ctrl+Shift+Alt+P starter appen på nytt uten programtillegg",
+    "safeKeysTab": "Ctrl+Shift+Alt+P, eller ?safe-mode i adressen, åpner denne fanen uten programtillegg",
+    "restart": "Start på nytt uten programtillegg",
+    "reloadWithout": "Last inn på nytt uten programtillegg"
+  },
+  "workshop": {
+    "disclosure": "I verkstedet går meldingene dine, filene til programtillegget, eksempelsidene og det forhåndsvisningen viser, gjennom WikiStow-serveren din til KI-leverandøren på <1/>. Ingen av sidene dine sendes med mindre du kopierer dem inn i forhåndsvisningen.",
+    "disclosureKept": "Filene til programtillegget lagres som et utkast på WikiStow-serveren din mens assistenten skriver dem, og samtalen, versjonene og eksempelsidene lagres sammen med det, så du kan fortsette fra hvilken som helst enhet. Som programtillegg i biblioteket ligger de som klartekst på serveren. En side du kopierer inn i forhåndsvisningen, lagres ikke: samtalen noterer bare at du kopierte en. Det assistenten skriver, lagres, så hvis den gjentar deler av en kopi, lagres de delene.",
+    "title": "Verksted for programtillegg",
+    "provider": "{{model}} hos {{host}}",
+    "openPreview": "Åpne forhåndsvisningen",
+    "clear": "Tøm samtalen",
+    "end": "Avslutt verkstedet",
+    "copyOwn": "Dette utkastet er en kopi av <1/>, med en ny egen ID, <2/>. Det publiseres som et annet programtillegg: blokker og data fra <3/> på sider er ikke dets egne.",
+    "copy": "Dette utkastet er en kopi av <1/>, med en ny ID, <2/>. Det publiseres som et annet programtillegg: blokker og data fra <3/> på sider er ikke dets egne.",
+    "oldServer": "WikiStow-serveren din lagrer ikke samtalen i verkstedet ennå: den slutter når du avslutter verkstedet eller laster inn på nytt.",
+    "unread": "Samtalen som er lagret med dette utkastet, kunne ikke leses akkurat nå, så denne lagres ikke. Åpne utkastet igjen for å fortsette fra den.",
+    "unreadable": "Samtalen som er lagret med dette utkastet, kan ikke leses i denne versjonen av appen, så den blir som den er, og denne lagres ikke. Tøm samtalen sletter den og starter en som lagres.",
+    "copiedOne": "Kopierte en av sidene dine inn i forhåndsvisningen. Kopien lagres ikke.",
+    "copied": "Kopierte «<1/>» inn i forhåndsvisningen",
+    "stopped": "Stoppet. En bygging den hadde startet, lager ingen versjon og forhåndsviser ingenting.",
+    "stale": "Samtalen om dette utkastet fortsatte på en annen enhet, så det som er nytt her, lagres ikke. Avslutt verkstedet og åpne utkastet igjen for å fortsette derfra.",
+    "clearTitle": "Tømme samtalen?",
+    "clearNote": "Samtalen, versjonene og eksempelsidene slettes, og verkstedet begynner på nytt med filene i utkastet, som blir som de er.",
+    "cancel": "Avbryt",
+    "notSent": "Kunne ikke sende det.",
+    "notCopied": "Kunne ikke kopiere den siden.",
+    "placeholder": "Beskriv programtillegget, eller hva som skal endres",
+    "offer": "Kopier «<1/>» inn i forhåndsvisningen",
+    "offerCopied": "Kopierte «<1/>» inn i forhåndsvisningen"
+  },
+  "workshopChat": {
+    "tooLong": "Denne samtalen er for lang til å lagres med utkastet: det som er nytt, lagres ikke. Tøm samtalen for å starte en som lagres.",
+    "notKept": "Samtalen kunne ikke lagres med utkastet: {{why}}",
+    "stillWriting": "Et svar skrives fortsatt."
+  },
+  "shareDraft": {
+    "oldServer": "WikiStow-serveren din deler ikke utkast til programtillegg ennå.",
+    "title": "Del «<1/>»",
+    "note": "De du deler det med, ser det i verkstedet sitt. De kan lese og endre filene og forhåndsvise det, hver med sin egen samtale; fjerner du en person, slettes samtalen til den personen. Bare du publiserer eller sletter det. Når to endrer samme fil, gjelder den siste endringen.",
+    "share": "Del",
+    "already": "Det er allerede delt med denne personen.",
+    "with": "Delt med",
+    "remove": "Fjern",
+    "none": "Det er ikke delt med noen."
+  },
+  "when": {
+    "justNow": "akkurat nå",
+    "minutes_one": "for {{count}} min siden",
+    "minutes_other": "for {{count}} min siden",
+    "hours_one": "for {{count}} t siden",
+    "hours_other": "for {{count}} t siden",
+    "days_one": "for {{count}} d siden",
+    "days_other": "for {{count}} d siden",
+    "on": "{{date}}"
+  },
+  "propose": {
+    "label": "Foreslå",
+    "sent": "Du foreslo en kopi av <1/> for <2/> {{when}}. Å foreslå igjen sender i stedet filene i dette utkastet slik de er nå.",
+    "copy": "En kopi av <1/> fra <2/>. Foreslå endringene dine, så kan personen publisere dem som en ny versjon.",
+    "again": "Foreslå igjen …",
+    "to": "Foreslå for <2/> …",
+    "title": "Foreslå for <2/>?",
+    "note": "<2/> får filene i dette utkastet slik de er nå, igjen under ID-en <1/>. Personen ser hva du endret, og kan åpne det som sitt eget utkast for å publisere det, eller avslå det. Samtalen, versjonene og eksempelsidene blir hos deg.",
+    "cancel": "Avbryt",
+    "propose": "Foreslå"
+  },
+  "proposals": {
+    "label": "Forslag",
+    "title": "Forslag til programtilleggene dine",
+    "from": "Fra <1/>, {{when}}",
+    "review": "Se gjennom"
+  },
+  "review": {
+    "title": "<1/> fra <2/>",
+    "note": "En endring i programtillegget ditt <1/>. Åpne den som ditt eget utkast for å prøve den i verkstedet og publisere den, som tilbyr oppdateringen til alle som har installert programtillegget, eller avslå den.",
+    "base": {
+      "newest": "Den bygger på den nyeste versjonen din.",
+      "older": "Den bygger på en eldre versjon enn den nyeste, så en versjon publisert fra den mangler det du har endret siden.",
+      "gone": "Versjonen den bygger på, er ikke lenger i biblioteket, så hver fil vises som lagt til."
+    },
+    "noChanges": "Den endrer ingen filer.",
+    "changed": "Endrede filer",
+    "change": {
+      "added": "Lagt til",
+      "changed": "Endret",
+      "removed": "Fjernet"
+    },
+    "decline": "Avslå",
+    "open": "Åpne som utkast",
+    "binary": "En skrift eller et bilde."
+  },
+  "workshopModel": {
+    "oldServer": "WikiStow-serveren din tar ennå ikke imot disse skriftene eller bildene i utkast til programtillegg.",
+    "failed": "Noe gikk galt.",
+    "notOpen": "Verkstedet er ikke åpent.",
+    "tooManyFiles_one": "Et utkast har høyst {{count}} fil.",
+    "tooManyFiles_other": "Et utkast har høyst {{count}} filer.",
+    "tooLarge": "Et utkast er høyst 4 MB.",
+    "notBinary": "{{path}} er verken en skrift eller et bilde.",
+    "binaryTooLarge": "{{path}} er for stor: en skrift eller et bilde i et utkast er høyst 1 MB.",
+    "notBuilt": "Versjon {{version}} ble ikke bygget.",
+    "mismatch": "Forhåndsvisningens kopi passer ikke med den bygde versjonen.",
+    "fromBefore": "Versjon {{version}} er fra før: byggingen er ikke lagret, så den kan ikke forhåndsvises igjen.",
+    "notPreviewable": "Versjon {{version}} ble ikke bygget, så den kan ikke forhåndsvises.",
+    "exportDesktop": "Eksport til en mappe gjøres i skrivebordsappen.",
+    "badPath": "«{{path}}» er ikke en utkastfil. Bruk en relativ sti som src/ui.tsx, uten «..», som slutter på {{kinds}}, eller for en skrift eller et bilde {{folder}} som slutter på {{binary}}."
+  },
+  "drafts": {
+    "fullTitle": "Slette et utkast for å starte dette?",
+    "fullNote_one": "Du har {{count}} utkast. Å starte dette sletter «<1/>», det som er endret for lengst siden, også for dem du har delt det med.",
+    "fullNote_other": "Du har {{count}} utkast. Å starte dette sletter «<1/>», det som er endret for lengst siden, også for dem du har delt det med.",
+    "cancel": "Avbryt",
+    "deleteAndStart": "Slett det og start",
+    "label": "Utkast til programtillegg",
+    "title": "Utkastene dine til programtillegg",
+    "upload": "Last opp prosjektmappe …",
+    "folder": "Prosjektmappe",
+    "phone": "Å laste opp en prosjektmappe krever en datamaskin.",
+    "new": "Nytt programtillegg",
+    "none": "Ingen utkast ennå. Start et nytt programtillegg, så lagres filene her mens assistenten skriver dem.",
+    "share": "Del …",
+    "isOpen": "Åpent",
+    "open": "Åpne",
+    "delete": "Slett",
+    "deleteTitle": "Slette dette utkastet?",
+    "deleteNote": "«<1/>», filene og samtalen i verkstedet slettes fra WikiStow-serveren din, også for dem du har delt det med. Versjoner du har publisert, blir i biblioteket."
+  },
+  "sharedDrafts": {
+    "label": "Delte utkast til programtillegg",
+    "title": "Utkast delt med deg",
+    "by": "Delt av <1/>. {{changed}}",
+    "leave": "Forlat",
+    "leaveTitle": "Forlate dette utkastet?",
+    "leaveNote": "«<1/>» forsvinner fra verkstedet ditt, sammen med samtalen din om det. Eieren kan dele det med deg igjen."
+  },
+  "changed": {
+    "justNow": "Endret akkurat nå",
+    "minutes_one": "Endret for {{count}} min siden",
+    "minutes_other": "Endret for {{count}} min siden",
+    "hours_one": "Endret for {{count}} t siden",
+    "hours_other": "Endret for {{count}} t siden",
+    "days_one": "Endret for {{count}} d siden",
+    "days_other": "Endret for {{count}} d siden",
+    "on": "Endret {{date}}"
+  },
+  "project": {
+    "binaryTooLarge": "{{path}} er for stor: en skrift eller et bilde i et utkast er høyst 1 MB.",
+    "fileTooLarge": "{{path}} er for stor: en utkastfil er høyst 256 KB.",
+    "noManifest": "Velg mappen til et programtilleggsprosjekt, med {{manifest}} øverst.",
+    "tooManyFiles_one": "Et utkast har høyst {{count}} fil.",
+    "tooManyFiles_other": "Et utkast har høyst {{count}} filer.",
+    "tooLarge": "Et utkast er høyst 4 MB.",
+    "notText": "{{path}} er ikke tekst, så et utkast kan ikke inneholde den.",
+    "badPath": "«{{path}}» er ikke en utkastfil. Bruk en relativ sti som src/ui.tsx, uten «..», som slutter på {{kinds}}, eller for en skrift eller et bilde {{folder}} som slutter på {{binary}}."
+  },
+  "preview": {
+    "failed": "Noe gikk galt.",
+    "samples": "Eksempelsider",
+    "sampleTitle": "Eksempel",
+    "newSample": "Nytt eksempel",
+    "noSamples": "Ingen eksempelsider ennå. Be assistenten om en, eller kopier en av sidene dine inn i forhåndsvisningen fra samtalen.",
+    "notStarted": "Verkstedet kunne ikke starte.",
+    "status": "Status for forhåndsvisningen",
+    "previewing": "Forhåndsviser v{{version}}",
+    "unload": "Fjern fra forhåndsvisningen",
+    "onlyOwner": "Bare <1/> publiserer det.",
+    "opening": "Åpner utkastet …",
+    "nothingBuilt": "Ingenting er bygget ennå. Be assistenten om et programtillegg.",
+    "nothing": "Ingenting er i forhåndsvisningen.",
+    "building": "Bygger …",
+    "seeIt": "Se det under Denne serveren",
+    "notBuilt": "v{{version}} ble ikke bygget.",
+    "stillShows": "Forhåndsvisningen viser fortsatt v{{version}}.",
+    "stillShowsLast": "Forhåndsvisningen viser fortsatt v{{version}}, den siste versjonen som ble bygget.",
+    "published": "Publiserte {{name}} {{version}} og installerte det på alle enhetene dine.",
+    "idTaken": "En annen konto eier programtilleggs-ID-en {{id}}. Be assistenten gi det en annen ID, og publiser igjen.",
+    "publish": "Publiser …",
+    "diagnostics": "Diagnostikk for v{{version}}",
+    "warning": "Advarsel:",
+    "appCode": "Denne versjonen har appkode. Den kjører inne i WikiStow med din tillit, som et installert App-programtillegg: den kan lese det dette vinduet viser og bruke kontoen din. Skriptet og stilene kjører allerede.",
+    "runAppCode": "Kjør appkoden i dette verkstedet",
+    "appCodeRuns": "Appkoden i dette verkstedet kjører i forhåndsvisningen, med din tillit.",
+    "stopAppCode": "Slutt å kjøre den",
+    "theme": "Tema",
+    "themeAcross": "Tema i hele appen",
+    "notShown": "Ikke vist",
+    "themeNote": "Forhåndsviser: ingenting er valgt før det er installert og valgt i Innstillinger.",
+    "samplePage": "Eksempelside {{title}}",
+    "copyOf": "En kopi av «{{title}}»",
+    "sample": "Eksempelside",
+    "showIt": "Vis som",
+    "editor": "Redigering",
+    "reader": "Lesing",
+    "page": "Side: {{title}}",
+    "rail": "Hovedlinjen",
+    "ownRail": "Appens egen hovedlinje",
+    "sidebar": "Sidefelt",
+    "ownTree": "Appens eget sidetre",
+    "spaceHome": "Områdets startside",
+    "settings": "Innstillinger",
+    "titlebar": "Tittellinje",
+    "otherPlaces": "De andre stedene",
+    "railGroup": "Hovedlinje",
+    "versions": "Versjoner",
+    "version": "Versjon {{version}}",
+    "notKept": "Bygging ikke lagret",
+    "didNotBuild": "Ble ikke bygget",
+    "inPreview": "I forhåndsvisningen",
+    "preview": "Forhåndsvis",
+    "exported": "Eksporterte v{{version}} til {{folder}}.",
+    "export": "Eksporter …",
+    "hash": "SHA-256 {{hash}}",
+    "badName": "«{{name}}» kan ikke legges til: navnet på en skrift eller et bilde bruker bare bokstaver, sifre, _, . og -, og slutter på {{kinds}}. Gi det nytt navn og legg det til igjen.",
+    "files": "Filer i utkastet",
+    "addFile": "Legg til fil …",
+    "fontOrImage": "Skrift eller bilde",
+    "addNote": "Legg til skrifter og bilder ({{kinds}}, 1 MB hver) i public/. Assistenten kan liste og slette dem, men ikke skrive dem.",
+    "fileList": "Filer",
+    "binaryFile": "En skrift eller et bilde, {{size}}, på {{path}} i det bygde programtillegget."
+  },
+  "rendered": {
+    "unreadable": "Dette programtillegget kan ikke lese den siden."
+  }
+}

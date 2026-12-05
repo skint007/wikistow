@@ -1,18 +1,19 @@
 import type { InstalledPlugin } from '@wikistow/contracts';
-import { blockLanguage, isReplaceable, REGIONS } from '@wikistow/plugin-sdk';
+import { blockLanguage, isReplaceable, REGIONS, type Replacements } from '@wikistow/plugin-sdk';
 import { fencePart } from '@wikistow/plugin-sdk/manifest';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { useAppPlugins } from './app-plugins';
 import { Notice, PaneCard } from './installed-parts';
-import { REPLACED } from './places';
 import { usePlugins, type PluginsSnapshot } from './runtime';
 import { refOf, type AnyPluginStore } from './store';
-import { listed } from '../lib/format';
+import { i18n, textLocale, useT } from '../i18n';
 
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const listed = (names: string[]) =>
+  new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(names);
 
 /** The most parts of the app one plugin's approval gives back (`ownParts`), regions and languages. */
 const MAX_OWN_PARTS = 20;
@@ -31,7 +32,7 @@ export type Claim = {
   kind: 'part' | 'fence';
   /** What a plugin's `ownParts` holds for it: the region, or the language's fence part. */
   part: string;
-  /** The part by the name this app knows, as "a space’s home page", or the language. */
+  /** The part of the app (a region), or the language. */
   what: string;
   /** The enabled plugins that claim it, in the runtime's order. */
   claiming: InstalledPlugin[];
@@ -60,9 +61,7 @@ export function claimsOf(
       const drawing = claiming.find((plugin) => !plugin.ownParts.includes(region)) ?? null;
       const drawer = replaced[region]?.pluginId;
       const running = claiming.find((plugin) => plugin.manifest.id === drawer) ?? null;
-      return [
-        { kind: 'part', part: region, what: REPLACED[region].part, claiming, drawing, running },
-      ];
+      return [{ kind: 'part', part: region, what: region, claiming, drawing, running }];
     });
   // Only plugins that draw the block here, running with it registered, can draw the language.
   const draws = (plugin: InstalledPlugin, language: string) => {
@@ -119,7 +118,11 @@ async function choose(
     // What an approval keeps: more would make it unreadable.
     if (claim.kind === 'fence' && next.length > MAX_OWN_PARTS)
       throw new Error(
-        `${plugin.manifest.name} already has ${MAX_OWN_PARTS} parts of the app given back.`,
+        i18n.t('takesOver.tooMany', {
+          ns: 'plugins',
+          name: plugin.manifest.name,
+          count: MAX_OWN_PARTS,
+        }),
       );
     await store.setOwnParts(refOf(plugin), next);
   }
@@ -142,6 +145,7 @@ const same = (a: InstalledPlugin) => (b: InstalledPlugin) =>
  * or in safe mode, where nothing replaces anything and every block is code.
  */
 export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
+  const { t } = useT('plugins');
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const snapshot = usePlugins();
   const [error, setError] = useState<string | null>(null);
@@ -158,13 +162,13 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
       try {
         await choose(pluginStore, claim, own, chosen);
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : 'Something went wrong.');
+        setError(failure instanceof Error ? failure.message : t('takesOver.failed'));
       }
       await pluginRuntime.refresh();
     })();
 
   return (
-    <PaneCard title="Takes over">
+    <PaneCard title={t('takesOver.title')}>
       <ul className="grid gap-2">
         {claims.map((claim) => {
           const { claiming, drawing } = claim;
@@ -173,22 +177,34 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
             <li key={claim.part} className="flex flex-wrap items-center gap-2">
               <span className="min-w-48 flex-1 wrap-anywhere">
                 {claim.kind === 'part' ? (
-                  <>
-                    {capitalized(claim.what)}:{' '}
-                    {drawing ? `${drawing.manifest.name} draws it.` : 'the app’s own.'}
-                  </>
+                  drawing ? (
+                    t('takesOver.partDrawn', {
+                      part: t(`replaceable.${claim.what as keyof Replacements}.title`),
+                      name: drawing.manifest.name,
+                    })
+                  ) : (
+                    t('takesOver.partOwn', {
+                      part: t(`replaceable.${claim.what as keyof Replacements}.title`),
+                    })
+                  )
                 ) : (
                   <>
-                    <code>{claim.what}</code> blocks:{' '}
-                    {drawing ? `${drawing.manifest.name} draws them.` : 'shown as code.'}
+                    <Trans
+                      t={t}
+                      i18nKey={drawing ? 'takesOver.fenceDrawn' : 'takesOver.fenceCode'}
+                      components={{
+                        1: <code>{claim.what}</code>,
+                        2: <>{drawing?.manifest.name}</>,
+                      }}
+                    />
                     {claiming.length > 1 &&
-                      ` Also claimed by ${listed(others.map((each) => each.manifest.name))}.`}
+                      ` ${t('takesOver.alsoClaimed', { names: listed(others.map((each) => each.manifest.name)) })}`}
                   </>
                 )}
               </span>
               {drawing && (
                 <Button size="sm" variant="outline" onClick={() => act(claim, claiming)}>
-                  {claim.kind === 'part' ? 'Use the app’s own' : 'Show as code'}
+                  {claim.kind === 'part' ? t('takesOver.useOwn') : t('takesOver.showCode')}
                 </Button>
               )}
               {others.map((each) => (
@@ -200,7 +216,7 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
                   className="h-auto min-h-8 max-w-full py-1 text-left wrap-anywhere whitespace-normal"
                   onClick={() => act(claim, claiming.slice(0, claiming.indexOf(each)), each)}
                 >
-                  Use {each.manifest.name}
+                  {t('takesOver.use', { name: each.manifest.name })}
                 </Button>
               ))}
             </li>
@@ -221,6 +237,7 @@ export function TakesOver({ plugin }: { plugin: InstalledPlugin }) {
  * or none of them has given a view. None in safe mode.
  */
 export function ClaimNotices() {
+  const { t } = useT('plugins');
   const snapshot = usePlugins();
   if (snapshot.safeMode) return null;
   return claimsOf(
@@ -231,27 +248,40 @@ export function ClaimNotices() {
     const { claiming, running: drawing } = claim;
     if (claiming.length < 2 || !drawing) return null;
     const names = listed(claiming.map((each) => each.manifest.name));
-    const all = claiming.length === 2 ? 'both' : 'all';
+    const two = claiming.length === 2;
+    const key =
+      claim.kind === 'part'
+        ? two
+          ? 'claims.partTwo'
+          : 'claims.partMany'
+        : two
+          ? 'claims.fenceTwo'
+          : 'claims.fenceMany';
     return (
       <li key={claim.part}>
         <Notice>
-          {claim.kind === 'part' ? (
-            <>
-              {names} {all} replace {claim.what}.{' '}
-            </>
-          ) : (
-            <>
-              {names} {all} draw <code>{claim.what}</code> code blocks.{' '}
-            </>
-          )}
-          <Link
-            to="/settings/installed/$pluginId"
-            params={{ pluginId: drawing.manifest.id }}
-            className="font-bold text-primary underline"
-          >
-            {drawing.manifest.name}
-          </Link>{' '}
-          {claim.kind === 'part' ? 'draws it.' : 'draws them.'}
+          <Trans
+            t={t}
+            i18nKey={key}
+            values={
+              claim.kind === 'part'
+                ? { part: t(`replaceable.${claim.what as keyof Replacements}.part`) }
+                : {}
+            }
+            components={{
+              1: <code>{claim.what}</code>,
+              2: (
+                <Link
+                  to="/settings/installed/$pluginId"
+                  params={{ pluginId: drawing.manifest.id }}
+                  className="font-bold text-primary underline"
+                >
+                  {drawing.manifest.name}
+                </Link>
+              ),
+              3: <>{names}</>,
+            }}
+          />
         </Notice>
       </li>
     );

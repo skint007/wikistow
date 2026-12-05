@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { useT } from '../i18n';
 import { useAppPlugins } from './app-plugins';
 import { usePlugins } from './runtime';
 
@@ -9,6 +11,7 @@ import { usePlugins } from './runtime';
  * Installed, where each plugin can be turned off or removed.
  */
 export function SafeModeBanner() {
+  const { t } = useT('plugins');
   const { safeMode } = usePlugins();
   const { runtime } = useAppPlugins();
   if (!safeMode) return null;
@@ -18,12 +21,14 @@ export function SafeModeBanner() {
       data-region="safe-mode"
       className="fixed right-4 bottom-4 z-50 flex max-[899px]:left-4 flex-wrap items-center gap-2 rounded-card bg-card px-4 py-2 text-sm shadow-card"
     >
-      <strong>Safe mode:</strong> plugins are off.
+      <span>
+        <Trans t={t} i18nKey="safeMode.banner" components={{ 1: <strong /> }} />
+      </span>
       <Button asChild size="sm" variant="outline">
-        <Link to="/settings/installed">Manage plugins</Link>
+        <Link to="/settings/installed">{t('safeMode.manage')}</Link>
       </Button>
       <Button size="sm" variant="outline" onClick={() => void runtime.setSafeMode(false)}>
-        Turn plugins back on
+        {t('safeMode.turnOn')}
       </Button>
     </div>
   );
@@ -31,14 +36,15 @@ export function SafeModeBanner() {
 
 /** Says safe mode is on, with the way out, in Settings where the installed plugins are listed. */
 export function SafeModeNotice() {
+  const { t } = useT('plugins');
   const { runtime: pluginRuntime } = useAppPlugins();
   const { safeMode } = usePlugins();
   if (!safeMode) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      Safe mode: no plugins are running.
+      {t('safeMode.notice')}
       <Button size="sm" variant="outline" onClick={() => void pluginRuntime.setSafeMode(false)}>
-        Turn plugins back on
+        {t('safeMode.turnOn')}
       </Button>
     </div>
   );

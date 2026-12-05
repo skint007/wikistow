@@ -14,10 +14,12 @@ import { FormMessage } from '@/components/layout/auth-card';
 import { Input } from '@/components/ui/input';
 import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
+import { i18n, useT } from '../i18n';
 import { useVault } from '../vault/store';
 import { usePluginRuntime, usePlugins } from './runtime';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : 'It wasn’t saved.');
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : i18n.t('declared.notSaved', { ns: 'plugins' });
 
 /** Why each field's newest save failed, by its key. */
 export type SaveFailures = Readonly<Record<string, string>>;
@@ -43,6 +45,7 @@ export function DeclaredSettings({
    */
   failed?: [SaveFailures, Dispatch<SetStateAction<SaveFailures>>];
 }) {
+  const { t } = useT('plugins');
   const runtime = usePluginRuntime();
   // Drawn again as the settings change, here or from the plugin.
   usePlugins();
@@ -52,9 +55,7 @@ export function DeclaredSettings({
   const fields = plugin.manifest.settings ?? [];
   if (fields.length === 0) return null;
   if (vault.status !== 'unlocked') {
-    return (
-      <p className="text-sm text-muted-foreground">Unlock your vault to change its settings.</p>
-    );
+    return <p className="text-sm text-muted-foreground">{t('declared.locked')}</p>;
   }
   const values = runtime.settings(plugin);
   /**
@@ -87,7 +88,7 @@ export function DeclaredSettings({
   };
   return (
     <section
-      aria-label={`${plugin.manifest.name} settings`}
+      aria-label={t('declared.label', { name: plugin.manifest.name })}
       className="grid gap-3 rounded-control bg-muted/50 p-3 text-sm"
     >
       {fields.map((field) => (
@@ -186,6 +187,7 @@ function TypedSetting({
   value: Json | undefined;
   onSave: (value: Json) => Promise<boolean>;
 }) {
+  const { t } = useT('plugins');
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [text, setText] = useState(shown);
   const [wrong, setWrong] = useState(false);
@@ -247,15 +249,15 @@ function TypedSetting({
   const latest = useRef(commit);
   latest.current = commit;
   useEffect(() => () => latest.current(), []);
-  const range =
-    field.type === 'number' && (field.min !== undefined || field.max !== undefined)
-      ? [
-          field.min !== undefined && `from ${field.min}`,
-          field.max !== undefined && `to ${field.max}`,
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : null;
+  const { min, max } = field.type === 'number' ? field : {};
+  const enter =
+    min !== undefined && max !== undefined
+      ? t('declared.enterBetween', { min, max })
+      : min !== undefined
+        ? t('declared.enterFrom', { min })
+        : max !== undefined
+          ? t('declared.enterTo', { max })
+          : t('declared.enter');
   return (
     <>
       <Input
@@ -271,7 +273,7 @@ function TypedSetting({
       />
       {wrong && (
         <p role="alert" className="text-destructive">
-          {range ? `Enter a number ${range}.` : 'Enter a number.'}
+          {enter}
         </p>
       )}
     </>

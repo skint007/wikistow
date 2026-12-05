@@ -13,8 +13,9 @@ import { drawnByApp, updatedBy } from './in-place';
 import { createRoot } from 'react-dom/client';
 import { cn } from '@/lib/utils';
 import { propertyNamed, type BlockProperties } from './block-properties';
-import { boundSet, checkField, FieldControl, type Checked } from './field-control';
+import { boundSet, checkField, FieldControl, type Checked, type FieldText } from './field-control';
 import { ErrorLine } from '@/components/use-action';
+import { i18n, useT } from '../i18n';
 import { perLocale } from '../i18n/format';
 
 /*
@@ -63,7 +64,8 @@ function withField(source: string, id: string, text: string): string {
 export type ReadField = { text: string } & Checked;
 
 /** What a field bound to a list shows under it: it can't stand for one, so it only shows it. */
-export const LIST_NOTE = 'A list: change it in the page’s properties';
+export const listNote = (say: FieldText = i18n.getFixedT(null, 'plugins', 'fields')) =>
+  say('listNote');
 
 /**
  * What a field bound to a property shows for the page's value, if it has
@@ -90,17 +92,19 @@ export function readFields(
   spec: Pick<BlockSpec, 'fields'>,
   source: string,
   properties: BlockProperties = null,
+  /** The words its problems are said in, as `checkField` takes them. */
+  say?: FieldText,
 ): Record<string, ReadField> {
   const written = fieldTexts(source);
   return Object.fromEntries(
     Object.entries(spec.fields).map(([field, declared]) => {
       const bound = boundText(declared, properties);
-      if (bound?.list) return [field, { text: bound.text, value: null, problem: LIST_NOTE }];
+      if (bound?.list) return [field, { text: bound.text, value: null, problem: listNote(say) }];
       const text =
         bound?.text ??
         written.get(field) ??
         (declared.default === undefined ? '' : String(declared.default));
-      return [field, { text, ...checkField(declared, text) }];
+      return [field, { text, ...checkField(declared, text, say) }];
     }),
   );
 }
@@ -140,7 +144,10 @@ function useCalculation(calculate: Calculate, page: PageRef, values: Record<stri
           result = { outputs: await calculate(page, next) };
         } catch (error) {
           result = {
-            error: error instanceof PluginError ? error.message : 'Its calculation failed',
+            error:
+              error instanceof PluginError
+                ? error.message
+                : i18n.t('fields.calculationFailed', { ns: 'plugins' }),
           };
         }
         if (live.current) setResults(result);
@@ -154,6 +161,8 @@ function useCalculation(calculate: Calculate, page: PageRef, values: Record<stri
 /** What `useFields` is given: a block's props, as its form takes them. */
 type FieldsProps = Pick<BlockProps, 'source' | 'setSource' | 'properties' | 'setProperty'> & {
   spec: Pick<BlockSpec, 'fields'>;
+  /** The words its problems are said in: the language shown unless given (the workshop's English). */
+  say?: FieldText | undefined;
 };
 
 /**
@@ -171,8 +180,11 @@ export function useFields({
   // Missing in props from an app older than them, as a view of ours never is.
   properties = null,
   setProperty = null,
+  say,
 }: FieldsProps) {
-  const [first] = useState(() => readFields(spec, source, properties));
+  // Its problems are said in the language shown, so they change with it.
+  const { i18n: shown } = useT('plugins');
+  const [first] = useState(() => readFields(spec, source, properties, say));
   const [texts, setTexts] = useState(() =>
     Object.fromEntries(Object.entries(first).map(([field, { text }]) => [field, text])),
   );
@@ -199,7 +211,7 @@ export function useFields({
   const [drawnWith] = useState(properties);
   useEffect(() => {
     if (properties === drawnWith) return;
-    const read = readFields(spec, source, properties);
+    const read = readFields(spec, source, properties, say);
     const now: Record<string, string> = {};
     for (const [field, { property }] of Object.entries(spec.fields)) {
       if (property === undefined) continue;
@@ -236,11 +248,12 @@ export function useFields({
         Object.entries(spec.fields).map(([field, declared]) => [
           field,
           lists.has(field)
-            ? { value: null, problem: LIST_NOTE }
-            : checkField(declared, texts[field] ?? ''),
+            ? { value: null, problem: listNote(say) }
+            : checkField(declared, texts[field] ?? '', say),
         ]),
       ),
-    [spec, texts, lists],
+    // The language shown: its problems are said in it.
+    [spec, texts, lists, shown.language],
   );
   const values = useMemo(
     () =>
@@ -279,7 +292,8 @@ export function useFields({
       onPage.current[field] = set;
       typed.current.delete(field);
     } catch (error) {
-      const reason = error instanceof PluginError ? error.message : 'It couldn’t be set';
+      const reason =
+        error instanceof PluginError ? error.message : i18n.t('fields.notSet', { ns: 'plugins' });
       setRefused((now) => ({ ...now, [field]: reason }));
     }
   };
@@ -295,7 +309,8 @@ function BlockForm({
   setSource,
   properties,
   setProperty,
-}: BlockProps & { spec: BlockSpec; calculate: Calculate }) {
+  say,
+}: BlockProps & { spec: BlockSpec; calculate: Calculate; say: FieldText | undefined }) {
   const id = useId();
   const { texts, checked, values, refused, list, change, commit } = useFields({
     spec,
@@ -303,6 +318,7 @@ function BlockForm({
     setSource,
     properties,
     setProperty,
+    say,
   });
   const results = useCalculation(calculate, page, values);
 
@@ -371,13 +387,18 @@ function BlockForm({
  * app draws it, so it takes new props in place (`drawnByApp`), drawn
  * again only for new text or another page.
  */
-export const formView = (spec: BlockSpec, calculate: Calculate): View<BlockProps> =>
+export const formView = (
+  spec: BlockSpec,
+  calculate: Calculate,
+  /** The words its fields' problems are said in, as `readFields` takes them. */
+  say?: FieldText,
+): View<BlockProps> =>
   drawnByApp((element: HTMLElement, props: BlockProps) => {
     const box = document.createElement('div');
     element.append(box);
     const root = createRoot(box);
     const draw = (next: BlockProps) =>
-      root.render(<BlockForm spec={spec} calculate={calculate} {...next} />);
+      root.render(<BlockForm spec={spec} calculate={calculate} say={say} {...next} />);
     draw(props);
     const ends = updatedBy(element, draw);
     // Not while the host is rendering, which may be what removes the view.

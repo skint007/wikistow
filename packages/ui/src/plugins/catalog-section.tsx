@@ -3,6 +3,7 @@ import type { Device } from '@wikistow/plugin-sdk/manifest';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { memo, useDeferredValue, useEffect, useId, useMemo, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,11 +11,12 @@ import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
 import { meQuery } from '../api';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { SettingsPage, useKeptInSettings } from '../settings/rows';
 import { useVault } from '../vault/store';
 import { AboutPlugin } from './about-plugin';
 import { useAppPlugins } from './app-plugins';
-import { LEVELS } from './approval';
+
 import {
   catalogEntries,
   daysAgo,
@@ -26,7 +28,7 @@ import {
   type CatalogView,
 } from './catalog-model';
 import { CatalogConflicts } from './catalog-note';
-import { DEVICE_LABELS, useDevice } from './devices';
+import { useDevice } from './devices';
 import { installedOf, standingOf, type Standing } from './installed';
 import { StandingBadge } from './installed-parts';
 import { catalogQuery, libraryQuery } from './library';
@@ -36,17 +38,9 @@ import { day } from '../lib/format';
 /** What the grid shows until the person chooses otherwise. */
 const VIEW: CatalogView = { query: '', kind: 'all', here: false, sort: 'updated' };
 
-const KINDS: readonly { kind: CatalogKind; label: string }[] = [
-  { kind: 'all', label: 'All' },
-  { kind: 'theme', label: 'Themes' },
-  { kind: 'script', label: 'Scripts' },
-  { kind: 'app', label: 'Apps' },
-];
+const KINDS: readonly CatalogKind[] = ['all', 'theme', 'script', 'app'];
 
-const SORTS: readonly { value: CatalogSort; label: string }[] = [
-  { value: 'updated', label: 'Recently updated' },
-  { value: 'name', label: 'Name' },
-];
+const SORTS: readonly CatalogSort[] = ['updated', 'name'];
 
 const NOTE = 'text-sm text-muted-foreground';
 
@@ -60,25 +54,22 @@ const NOTE = 'text-sm text-muted-foreground';
  * while the vault is open.
  */
 export function CatalogSection() {
+  const { t } = useT('plugins');
   const vault = useVault();
   return (
     <SettingsPage id="catalog" wide>
-      <p className={`-mt-2 px-1.5 ${NOTE}`}>
-        Each version is signed by its author, and this server checks that signature before adding
-        it.
-      </p>
+      <p className={`-mt-2 px-1.5 ${NOTE}`}>{t('catalog.signed')}</p>
       {vault.status === 'unlocked' ? (
         <Catalog ctx={vault.ctx} />
       ) : (
-        <p className={`px-1.5 ${NOTE}`}>
-          Unlock your vault to see the catalog. Which plugins you installed is encrypted.
-        </p>
+        <p className={`px-1.5 ${NOTE}`}>{t('catalog.locked')}</p>
       )}
     </SettingsPage>
   );
 }
 
 function Catalog({ ctx }: { ctx: ClientContext }) {
+  const { t } = useT('plugins');
   const { store: pluginStore, runtime: pluginRuntime } = useAppPlugins();
   const { data: library, error: listError } = useQuery(libraryQuery(ctx));
   const {
@@ -118,7 +109,6 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
   };
   // Read here, not in a card, which is drawn again only when what it shows changes.
   const now = Date.now();
-  const thisDevice = `this ${DEVICE_LABELS[device].toLowerCase()}`;
   const admin = me?.account.role === 'admin';
 
   return (
@@ -127,34 +117,26 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
       {!catalog &&
         (catalogUnknown ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1.5">
-            <p className={NOTE}>
-              This server couldn’t say which plugins come from the public plugin catalog, so none is
-              listed here.
-            </p>
+            <p className={NOTE}>{t('catalog.unknown')}</p>
             <Button size="sm" variant="outline" disabled={asking} onClick={() => void askAgain()}>
-              Try again
+              {t('catalog.tryAgain')}
             </Button>
           </div>
         ) : (
-          <p className={`px-1.5 ${NOTE}`}>Asking this server for the catalog…</p>
+          <p className={`px-1.5 ${NOTE}`}>{t('catalog.asking')}</p>
         ))}
       {admin && <CatalogConflicts catalog={catalog} />}
-      {catalog && !library && !listError && <p className={`px-1.5 ${NOTE}`}>Reading…</p>}
+      {catalog && !library && !listError && (
+        <p className={`px-1.5 ${NOTE}`}>{t('catalog.reading')}</p>
+      )}
       {catalog && entries?.length === 0 && (
         <p className={`px-1.5 ${NOTE}`}>
-          {catalog.following
-            ? 'No plugins yet. Plugins from the public plugin catalog show here once this server has followed it.'
-            : 'This server doesn’t follow the public plugin catalog.'}
+          {catalog.following ? t('catalog.empty') : t('catalog.notFollowing')}
         </p>
       )}
       {catalog && entries && entries.length > 0 && (
         <>
-          {!catalog.following && (
-            <p className={`px-1.5 ${NOTE}`}>
-              This server has stopped following the public plugin catalog, so these plugins get no
-              new versions here.
-            </p>
-          )}
+          {!catalog.following && <p className={`px-1.5 ${NOTE}`}>{t('catalog.stopped')}</p>}
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <label className="relative min-w-44 flex-1">
@@ -165,35 +147,35 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
                 />
                 <Input
                   type="search"
-                  aria-label="Search the catalog"
-                  placeholder="Search the catalog"
+                  aria-label={t('catalog.search')}
+                  placeholder={t('catalog.search')}
                   value={view.query}
                   onChange={(event) => setView({ ...view, query: event.target.value })}
                   className="rounded-control border-border bg-card pl-9 shadow-none dark:bg-card"
                 />
               </label>
               <Picker
-                label="Sort"
+                label={t('catalog.sort')}
                 className="w-auto bg-card"
                 value={view.sort}
-                options={SORTS}
+                options={SORTS.map((value) => ({ value, label: t(`catalog.sorts.${value}`) }))}
                 onChange={(chosen) => setView({ ...view, sort: chosen })}
               />
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <div role="group" aria-label="Kind" className="flex flex-wrap gap-0.5">
+              <div role="group" aria-label={t('catalog.kind')} className="flex flex-wrap gap-0.5">
                 {KINDS.map((each) => (
                   <button
-                    key={each.kind}
+                    key={each}
                     type="button"
-                    aria-pressed={view.kind === each.kind}
-                    onClick={() => setView({ ...view, kind: each.kind })}
+                    aria-pressed={view.kind === each}
+                    onClick={() => setView({ ...view, kind: each })}
                     className="group inline-flex h-8 items-center gap-1.5 rounded-row px-2.5 text-sm font-bold whitespace-nowrap text-subtle-foreground outline-offset-[-2px] hover:tint active:tint-strong aria-pressed:bg-primary-soft aria-pressed:text-primary-ink aria-pressed:hover:bg-none aria-pressed:active:bg-none"
                   >
-                    {each.label}
+                    {t(`catalog.kinds.${each}`)}
                     <span className="rounded-full bg-muted px-[7px] text-xs leading-[18px] text-muted-foreground group-aria-pressed:bg-transparent group-aria-pressed:px-0 group-aria-pressed:text-primary-ink">
                       <span className="sr-only">, </span>
-                      {counts[each.kind]}
+                      {counts[each]}
                     </span>
                   </button>
                 ))}
@@ -203,22 +185,20 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
                   checked={view.here}
                   onCheckedChange={(on) => setView({ ...view, here: on })}
                 />
-                Works on {thisDevice}
+                {t(`catalog.worksHere.${device}`)}
               </label>
               <p role="status" className="ml-auto px-1 text-[13px] text-muted-foreground">
-                Showing {shown.length === 1 ? '1 plugin' : `${shown.length} plugins`}
+                {t('catalog.showing', { count: shown.length })}
               </p>
             </div>
           </div>
           {shown.length === 0 ? (
             <p className={`px-1.5 py-4 ${NOTE}`}>
-              {view.here
-                ? `No plugin in the catalog that matches says it works on ${thisDevice}.`
-                : 'No plugin in the catalog matches.'}
+              {view.here ? t(`catalog.noneHere.${device}`) : t('catalog.noMatch')}
             </p>
           ) : (
             <ul
-              aria-label="Catalog plugins"
+              aria-label={t('catalog.list')}
               className="grid grid-cols-[repeat(auto-fill,minmax(min(14.75rem,100%),1fr))] gap-3"
             >
               {shown.map((entry) => (
@@ -227,7 +207,7 @@ function Catalog({ ctx }: { ctx: ClientContext }) {
                   entry={entry}
                   standing={standing(entry)}
                   device={device}
-                  updated={daysAgo(entry.updated, now)}
+                  updated={daysAgo(t, entry.updated, now)}
                   onOpen={setOpen}
                 />
               ))}
@@ -261,10 +241,11 @@ const CatalogCard = memo(function CatalogCard({
   updated: string;
   onOpen: (pluginId: string) => void;
 }) {
+  const { t } = useT('plugins');
   const name = useId();
   const rest = useId();
   const { manifest } = entry.newest;
-  const elsewhere = forOtherDevices(manifest, device);
+  const elsewhere = forOtherDevices(t, manifest, device);
   return (
     <li className="grid">
       <button
@@ -294,14 +275,21 @@ const CatalogCard = memo(function CatalogCard({
           <span className="text-[13px] wrap-anywhere text-muted-foreground">
             {entry.from.author && (
               <>
-                By {entry.from.author.name}
+                {t('about.by', { name: entry.from.author.name })}
                 <br />
               </>
             )}
-            Updated{' '}
-            <time dateTime={entry.newest.uploadedAt} title={day(entry.updated)}>
-              {updated}
-            </time>
+            <Trans
+              t={t}
+              i18nKey="catalog.updated"
+              components={{
+                1: (
+                  <time dateTime={entry.newest.uploadedAt} title={day(entry.updated)}>
+                    {updated}
+                  </time>
+                ),
+              }}
+            />
           </span>
           {manifest.description && (
             <span className="mt-2 line-clamp-4 text-sm leading-snug wrap-anywhere">
@@ -309,7 +297,7 @@ const CatalogCard = memo(function CatalogCard({
             </span>
           )}
           <span className="mt-auto pt-2 text-xs text-muted-foreground">
-            {LEVELS[entry.kind].label}
+            {t(`levels.${entry.kind}.label`)}
             {elsewhere && ` · ${elsewhere}`}
           </span>
         </span>

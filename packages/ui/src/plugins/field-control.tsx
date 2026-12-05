@@ -6,6 +6,8 @@ import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
 import { useRef } from 'react';
 import { cn } from '@/lib/utils';
+import type { TFunction } from 'i18next';
+import { i18n } from '../i18n';
 import { typedValue } from '../page/property-model';
 
 /*
@@ -19,8 +21,28 @@ import { typedValue } from '../page/property-model';
 /** A field's value as read from its text, or what's wrong with it. */
 export type Checked = { value: FieldValue; problem: null } | { value: null; problem: string };
 
+type Problem =
+  | 'notBoolean'
+  | 'chooseOne'
+  | 'notAChoice'
+  | 'enterDate'
+  | 'notDate'
+  | 'enterNumber'
+  | 'notNumber'
+  | 'atLeast'
+  | 'atMost'
+  | 'steps';
+
+/** The words a field's problems are said in: the language shown, unless given English. */
+export type FieldText = TFunction<'plugins', 'fields'>;
+
 /** `field`'s value in `text`, as the fence is read again: trimmed. */
-export function checkField(field: BlockField, text: string): Checked {
+export function checkField(
+  field: BlockField,
+  text: string,
+  say: FieldText = i18n.getFixedT(null, 'plugins', 'fields'),
+): Checked {
+  const said = (problem: Problem, values: Record<string, number> = {}) => say(problem, values);
   const trimmed = text.trim();
   switch (field.type) {
     case 'text':
@@ -30,30 +52,30 @@ export function checkField(field: BlockField, text: string): Checked {
       const word = trimmed.toLowerCase();
       if (word === '' || word === 'false') return { value: false, problem: null };
       if (word === 'true') return { value: true, problem: null };
-      return { value: null, problem: 'Not true or false' };
+      return { value: null, problem: said('notBoolean') };
     }
     case 'choice':
-      if (trimmed === '') return { value: null, problem: 'Choose one' };
+      if (trimmed === '') return { value: null, problem: said('chooseOne') };
       return field.options.some(({ value }) => value === trimmed)
         ? { value: trimmed, problem: null }
-        : { value: null, problem: 'Not one of its choices' };
+        : { value: null, problem: said('notAChoice') };
     case 'date':
-      if (trimmed === '') return { value: null, problem: 'Enter a date' };
+      if (trimmed === '') return { value: null, problem: said('enterDate') };
       return isPropertyDate(trimmed)
         ? { value: trimmed.slice(0, 10), problem: null }
-        : { value: null, problem: 'Not a date' };
+        : { value: null, problem: said('notDate') };
     case 'number': {
-      if (trimmed === '') return { value: null, problem: 'Enter a number' };
+      if (trimmed === '') return { value: null, problem: said('enterNumber') };
       const value = Number(trimmed);
-      if (!Number.isFinite(value)) return { value: null, problem: 'Not a number' };
+      if (!Number.isFinite(value)) return { value: null, problem: said('notNumber') };
       if (field.min !== undefined && value < field.min)
-        return { value: null, problem: `At least ${field.min}` };
+        return { value: null, problem: said('atLeast', { min: field.min }) };
       if (field.max !== undefined && value > field.max)
-        return { value: null, problem: `At most ${field.max}` };
+        return { value: null, problem: said('atMost', { max: field.max }) };
       // Between two steps, a slider's thumb would rest on another value than the one used.
       const step = field.step ?? 1;
       if (field.slider && !onStep(value, field.min ?? 0, step))
-        return { value: null, problem: `In steps of ${step} from ${field.min ?? 0}` };
+        return { value: null, problem: said('steps', { step, from: field.min ?? 0 }) };
       return { value, problem: null };
     }
   }

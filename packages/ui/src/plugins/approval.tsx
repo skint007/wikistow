@@ -1,10 +1,7 @@
-import {
-  isReplaceable,
-  type Manifest,
-  type PageAccess,
-  type TrustLevel,
-} from '@wikistow/plugin-sdk';
+import { isReplaceable, type Manifest } from '@wikistow/plugin-sdk';
+import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,37 +15,18 @@ import {
 import { desktop } from '../desktop';
 import { useAppPlugins } from './app-plugins';
 import { ApprovalDevices } from './devices';
-import { REPLACED } from './places';
 import type { ApprovalRequest } from './store';
-import { listed } from '../lib/format';
+import { textLocale, useT } from '../i18n';
 
-export const LEVELS: Record<TrustLevel, { label: string; trust: string }> = {
-  theme: {
-    label: 'Theme',
-    trust:
-      'It changes how WikiStow looks, and can hide or restyle anything in it. It runs no code.',
-  },
-  script: {
-    label: 'Script',
-    trust:
-      'Its code runs in a sandbox of its own, with no network. It reaches only the pages you give it in Page access, and its work is time-limited.',
-  },
-  app: {
-    label: 'App',
-    trust:
-      'Its code runs inside WikiStow with WikiStow’s own trust: it can read everything this window shows and use your account on the server. Page access limits what it asks for, but it isn’t a sandbox. Install it only if you trust whoever made it.',
-  },
-};
-
-export const ACCESS: Record<PageAccess, string> = {
-  none: 'no pages',
-  read: 'reading the pages you choose',
-  write: 'reading and changing drafts in the pages you choose',
-};
+const listed = (items: string[]) =>
+  new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(items);
 
 /** The parts of the app a manifest replaces, by the names this app knows. */
-const replacedParts = (manifest: Manifest) =>
-  (manifest.replaces ?? []).filter(isReplaceable).map((region) => REPLACED[region].part);
+const replacedParts = (t: TFunction<'plugins'>, manifest: Manifest) =>
+  (manifest.replaces ?? []).filter(isReplaceable).map((region) => t(`replaceable.${region}.part`));
+
+/** What confirming an approval does, as its button says it. */
+export type ApprovalVerb = 'install' | 'update' | 'load' | 'upload' | 'publish';
 
 /** The bare fence languages a manifest claims (`fences`), in its order. */
 const fencesOf = (manifest: Manifest) => Object.keys(manifest.fences ?? {});
@@ -71,22 +49,26 @@ export function Approval<T extends ApprovalRequest>({
   candidate: T | null;
   onDone: () => void;
   onApprove: (candidate: T) => Promise<void>;
-  verb?: string;
+  verb?: ApprovalVerb;
   children?: ReactNode;
 }) {
+  const { t } = useT('plugins');
   const { store: pluginStore } = useAppPlugins();
   // A browser without the File System Access picker asks for the folder again.
   const keepsFolder = pluginStore.development?.keepsFolder ?? true;
-  const level = candidate ? LEVELS[candidate.level] : null;
-  const verb =
-    action ?? (candidate?.replaces ? 'Update' : candidate?.development ? 'Load' : 'Install');
+  const verb: ApprovalVerb =
+    action ?? (candidate?.replaces ? 'update' : candidate?.development ? 'load' : 'install');
+  const parts = candidate ? replacedParts(t, candidate.manifest) : [];
   return (
     <Dialog open={candidate !== null} onOpenChange={(open) => !open && onDone()}>
-      {candidate && level && (
+      {candidate && (
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {verb} {candidate.manifest.name} {candidate.manifest.version}?
+              {t(`approval.title.${verb}`, {
+                name: candidate.manifest.name,
+                version: candidate.manifest.version,
+              })}
             </DialogTitle>
             <DialogDescription>
               {candidate.manifest.description ?? candidate.manifest.id}
@@ -94,48 +76,42 @@ export function Approval<T extends ApprovalRequest>({
           </DialogHeader>
           <div className="grid gap-2 text-sm">
             <p>
-              <Badge variant="secondary">{level.label}</Badge> {level.trust}
+              <Badge variant="secondary">{t(`levels.${candidate.level}.label`)}</Badge>{' '}
+              {t(`levels.${candidate.level}.trust`)}
             </p>
-            <p>It asks for {ACCESS[candidate.manifest.access]}.</p>
+            <p>{t(`approval.asks.${candidate.manifest.access}`)}</p>
             <ApprovalDevices platforms={candidate.manifest.platforms} />
-            {replacedParts(candidate.manifest).length > 0 && (
-              <p>
-                It replaces {listed(replacedParts(candidate.manifest))} with its own. You can use
-                the app’s own again in Settings → Installed.
-              </p>
-            )}
+            {parts.length > 0 && <p>{t('approval.replaces', { parts: listed(parts) })}</p>}
             {fencesOf(candidate.manifest).length > 0 && (
-              <p>
-                It draws {listed(fencesOf(candidate.manifest))} code blocks as its own, on every
-                page you open, whoever wrote them. You can show them as code again in Settings →
-                Installed.
-              </p>
+              <p>{t('approval.fences', { languages: listed(fencesOf(candidate.manifest)) })}</p>
             )}
             {candidate.replaces && <Replaces candidate={candidate} />}
             {candidate.development && (
               <p>
-                Development:{' '}
-                {keepsFolder
-                  ? `its code is read from ${candidate.development} again at each Reload`
-                  : `you choose ${candidate.development} again at each Reload`}
-                , without asking again unless it asks for more.
-                {!desktop &&
-                  ' It runs in this tab only, until you close or reload the tab or remove it.'}
+                {t(keepsFolder ? 'approval.developmentRead' : 'approval.developmentChoose', {
+                  folder: candidate.development,
+                })}
+                {!desktop && ` ${t('approval.developmentTab')}`}
               </p>
             )}
             {candidate.hash && (
               <p className="text-muted-foreground">
-                Its files’ SHA-256, which this approval is for:{' '}
-                <code className="break-all">{candidate.hash}</code>
+                <Trans
+                  t={t}
+                  i18nKey="approval.hash"
+                  components={{ 1: <code className="break-all">{candidate.hash}</code> }}
+                />
               </p>
             )}
             {children}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={onDone}>
-              Cancel
+              {t('approval.cancel')}
             </Button>
-            <Button onClick={() => void onApprove(candidate).then(onDone)}>{verb}</Button>
+            <Button onClick={() => void onApprove(candidate).then(onDone)}>
+              {t(`approval.verb.${verb}`)}
+            </Button>
           </DialogFooter>
         </DialogContent>
       )}
@@ -145,26 +121,31 @@ export function Approval<T extends ApprovalRequest>({
 
 /** The version an update replaces, and whether its trust level or page access change. */
 function Replaces({ candidate }: { candidate: ApprovalRequest }) {
+  const { t } = useT('plugins');
   const { replaces } = candidate;
   if (!replaces) return null;
   const levelChanges = replaces.level !== candidate.level;
   const accessChanges = replaces.access !== candidate.manifest.access;
   return (
     <p>
-      It replaces version {replaces.version}.{' '}
+      {t('approval.replacesVersion', { version: replaces.version })}{' '}
       {levelChanges && (
         <strong>
-          Its trust level changes from {LEVELS[replaces.level].label} to{' '}
-          {LEVELS[candidate.level].label}.{' '}
+          {t('approval.levelChanges', {
+            from: t(`levels.${replaces.level}.label`),
+            to: t(`levels.${candidate.level}.label`),
+          })}{' '}
         </strong>
       )}
       {accessChanges && (
         <strong>
-          It asked for {ACCESS[replaces.access]}, and now asks for{' '}
-          {ACCESS[candidate.manifest.access]}.
+          {t('approval.accessChanges', {
+            from: t(`access.${replaces.access}`),
+            to: t(`access.${candidate.manifest.access}`),
+          })}
         </strong>
       )}
-      {!levelChanges && !accessChanges && 'Its trust level and page access stay the same.'}
+      {!levelChanges && !accessChanges && t('approval.same')}
     </p>
   );
 }

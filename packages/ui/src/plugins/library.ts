@@ -10,8 +10,8 @@ import {
   type InstalledPlugin,
   type PluginUploadFile,
 } from '@wikistow/contracts';
-import { checkPlugin } from '@wikistow/plugin-sdk/files';
-import { trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
+import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
+import { MANIFEST_FILE, trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -29,6 +29,10 @@ import {
   type PluginStore,
 } from './store';
 import { bytes as formatBytes } from '../lib/format';
+import { i18n } from '../i18n';
+
+/** What the library says went wrong, in the language shown. */
+const said = i18n.getFixedT(null, 'plugins', 'library');
 
 /** What every library query's key starts with, to show the library afresh after a change. */
 export const LIBRARY_KEY = ['plugin-library'];
@@ -140,13 +144,13 @@ export type FolderFile = { file: File; path: string; shown: string };
  */
 export async function readFolder(chosen: readonly FolderFile[]): Promise<PluginUploadFile[]> {
   if (chosen.length > pluginRoutes.MAX_VERSION_FILES)
-    throw new Error(`A plugin holds at most ${pluginRoutes.MAX_VERSION_FILES} files.`);
+    throw new Error(said('tooManyFiles', { count: pluginRoutes.MAX_VERSION_FILES }));
   const bytes = chosen.reduce((total, { file }) => total + file.size, 0);
   if (bytes > pluginRoutes.MAX_VERSION_BYTES)
-    throw new Error(`A plugin holds at most ${formatBytes(pluginRoutes.MAX_VERSION_BYTES)}.`);
+    throw new Error(said('tooLarge', { size: formatBytes(pluginRoutes.MAX_VERSION_BYTES) }));
   for (const { path, shown } of chosen) {
-    const problem = pluginRoutes.uploadPathProblem(path, shown);
-    if (problem) throw new Error(problem);
+    if (pluginRoutes.uploadPathProblem(path, shown))
+      throw new Error(said('badPath', { name: shown }));
   }
   return Promise.all(
     chosen.map(async ({ file, path }) => ({
@@ -160,7 +164,12 @@ export async function readFolder(chosen: readonly FolderFile[]): Promise<PluginU
 export async function readUpload(files: readonly PluginUploadFile[]): Promise<PluginUpload> {
   const { manifest, hash } = await checkPlugin(
     new Map(files.map(({ path, data }) => [path, data])),
-  );
+  ).catch((error: unknown) => {
+    // The SDK's words for a folder with no manifest, said in the language shown.
+    throw error instanceof Error && error.message === noManifest().message
+      ? new Error(said('noManifest', { manifest: MANIFEST_FILE }))
+      : error;
+  });
   return { files, manifest, hash };
 }
 
@@ -183,8 +192,7 @@ export async function uploadAndInstall(
       ...(visibility && { visibility }),
     },
   });
-  if (version.hash !== hash)
-    throw new Error('The server answered with different files, so the plugin wasn’t installed.');
+  if (version.hash !== hash) throw new Error(said('otherFiles'));
   await store.approve(libraryRequest({ manifest, hash }));
   return version;
 }
@@ -207,7 +215,7 @@ export const approvedPlugins = (
 
 const openCtx = () => {
   const vault = vaultStore.get();
-  if (vault.status !== 'unlocked') throw new Error('Unlock your vault first.');
+  if (vault.status !== 'unlocked') throw new Error(said('locked'));
   return vault.ctx;
 };
 
@@ -315,7 +323,7 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
 
   async function turnOffHere(id: string, off: boolean) {
     const vault = vaultStore.get();
-    if (vault.status !== 'unlocked') throw new Error('Unlock your vault first.');
+    if (vault.status !== 'unlocked') throw new Error(said('locked'));
     const others = (await offHere.get(vault)).filter((each) => each !== id);
     await offHere.set(vault, off ? [...others, id] : others);
   }
@@ -373,7 +381,7 @@ export function browserStore(): AppPluginStore {
     const unavailable = Object.fromEntries(
       approvals
         .filter(({ id }) => !plugins.some((plugin) => plugin.manifest.id === id))
-        .map(({ id }) => [id, 'The version you installed is no longer in the library.']),
+        .map(({ id }) => [id, said('gone')]),
     );
     return { plugins, unavailable };
   }, browserOffHere);

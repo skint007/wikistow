@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useT } from '../i18n';
+import { DrewNothing } from './drew-nothing';
 import type { PluginRuntime } from './runtime';
 import { usePluginRuntime } from './runtime';
 
@@ -52,7 +54,7 @@ export function drawView<Props>(
     undo = view(element, props);
     // Drawn into the element, or into a shadow root it attached there.
     if (fallBack && !element.hasChildNodes() && !element.shadowRoot?.hasChildNodes())
-      throw new Error('it drew nothing');
+      throw new DrewNothing();
   } catch (error) {
     runtime.viewFailed(pluginId, error);
     if (fallBack) {
@@ -76,12 +78,13 @@ export function drawView<Props>(
 
 /** Says a plugin's view failed where it is, with Disable. */
 export function FailedNote({ name, disable }: { name: string; disable: () => void }) {
+  const { t } = useT('plugins');
   return (
     <Alert variant="destructive">
       <AlertDescription className="flex flex-wrap items-center gap-2">
-        {name} failed here.
+        {t('views.failed', { name })}
         <Button size="sm" variant="outline" onClick={disable}>
-          Disable
+          {t('views.disable')}
         </Button>
       </AlertDescription>
     </Alert>

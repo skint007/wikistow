@@ -144,6 +144,12 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | source mode | modo código | mode source | Quelltextmodus | modo código | modalità sorgente | 源码模式 | ソースモード | 소스 모드 | режим исходного текста | kildemodus |
 | live editing | edición en directo | édition en direct | Live-Bearbeitung | edição ao vivo | modifica dal vivo | 实时编辑 | ライブ編集 | 실시간 편집 | совместное редактирование | direkteredigering |
 | merge | combinar | fusionner | zusammenführen | mesclar | unire | 合并 | マージ | 병합 | объединить | slå sammen |
+| library (a server's plugins) | biblioteca | bibliothèque | Bibliothek | biblioteca | libreria | 库 | ライブラリ | 라이브러리 | библиотека | bibliotek |
+| public plugin catalog | catálogo público de plugins | catalogue public de plugins | öffentlicher Plugin-Katalog | catálogo público de plugins | catalogo pubblico dei plugin | 公共插件目录 | 公開プラグインカタログ | 공개 플러그인 카탈로그 | общий каталог плагинов | offentlig katalog for programtillegg |
+| workshop | taller | atelier | Werkstatt | oficina | laboratorio | 工作室 | ワークショップ | 워크숍 | мастерская | verksted |
+| safe mode | modo seguro | mode sans échec | abgesicherter Modus | modo seguro | modalità provvisoria | 安全模式 | セーフモード | 안전 모드 | безопасный режим | sikkermodus |
+| trust level | nivel de confianza | niveau de confiance | Vertrauensstufe | nível de confiança | livello di fiducia | 信任级别 | 信頼レベル | 신뢰 수준 | уровень доверия | tillitsnivå |
+| page access | acceso a páginas | accès aux pages | Seitenzugriff | acesso às páginas | accesso alle pagine | 页面访问 | ページへのアクセス | 페이지 접근 | доступ к страницам | sidetilgang |
 
 ## Adding text
 

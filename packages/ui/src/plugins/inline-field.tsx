@@ -2,6 +2,7 @@ import { isPropertyName } from '@wikistow/client';
 import type { BlockField, BlockProps, View } from '@wikistow/plugin-sdk';
 import { useId, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
+import { useT } from '../i18n';
 import { useFields } from './block-form';
 import { FieldControl } from './field-control';
 import { drawnByApp, updatedBy } from './in-place';
@@ -36,6 +37,7 @@ function InlineField({
   properties,
   setProperty,
 }: BlockProps & { field: BlockField }) {
+  const { t } = useT('plugins');
   const id = useId();
   const named = source.trim();
   const property = spanProperty(field, source);
@@ -50,7 +52,7 @@ function InlineField({
     setProperty,
   });
   if (property === undefined) {
-    const problem = named === '' ? 'Names no property' : 'Not a property’s name';
+    const problem = named === '' ? t('inline.namesNone') : t('inline.notAName');
     return (
       <code className="text-destructive" title={problem}>
         {named || field.label}

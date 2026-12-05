@@ -12,6 +12,7 @@ import type {
   View,
 } from '@wikistow/plugin-sdk';
 import { Link } from '@tanstack/react-router';
+import type { TFunction } from 'i18next';
 import { History, type LucideIcon } from 'lucide-react';
 import { use, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
@@ -21,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useT } from '../i18n';
 import { HistorySheet } from '../page/history-sheet';
 import { TableOfContents, type Heading } from '../page/table-of-contents';
 import {
@@ -136,6 +138,8 @@ export type PlaceInputs = {
 type Drawing<R extends keyof Regions> = PlaceInputs[R] & {
   items: Contribution<R>[];
   nameOf: (pluginId: string) => string;
+  /** The `plugins` catalog's text, in the language shown. */
+  t: TFunction<'plugins'>;
 };
 
 /** A plugin's name, for what is said about it. */
@@ -156,17 +160,15 @@ const PLACES: { [R in keyof Regions]: (drawing: Drawing<R>) => ReactNode } = {
         open={open}
       />
     )),
-  'app.view': ({ items, pluginId, viewId, props, nameOf }) => {
+  'app.view': ({ items, pluginId, viewId, props, nameOf, t }) => {
     const view = items.find((item) => item.pluginId === pluginId && item.id === viewId);
     if (!view) {
       return (
         <div className="grid gap-2">
-          <h1 className="text-[32px] leading-tight font-extrabold">Not available</h1>
-          <p className="text-sm text-muted-foreground">
-            This page comes from a plugin that isn’t running now. It may be off, or starting.
-          </p>
+          <h1 className="text-[32px] leading-tight font-extrabold">{t('places.notAvailable')}</h1>
+          <p className="text-sm text-muted-foreground">{t('places.notRunning')}</p>
           <Link to="/settings/installed" className="text-sm font-bold text-primary">
-            Manage plugins
+            {t('places.manage')}
           </Link>
         </div>
       );
@@ -187,11 +189,11 @@ const PLACES: { [R in keyof Regions]: (drawing: Drawing<R>) => ReactNode } = {
   },
   'page.toolbar': ({ items, shown, nameOf }) => pageViews('page.toolbar', items, shown, nameOf),
   // A group of their own, set off from the format controls before it, if any.
-  'editor.toolbar': ({ items, shown, nameOf }) =>
+  'editor.toolbar': ({ items, shown, nameOf, t }) =>
     items.length > 0 && (
       <div
         role="group"
-        aria-label="Plugins"
+        aria-label={t('places.toolbar')}
         data-region="editor.toolbar"
         className="flex flex-wrap items-center gap-0.5 not-first:ml-1 not-first:border-l not-first:border-input not-first:pl-1.5"
       >
@@ -230,7 +232,7 @@ const PLACES: { [R in keyof Regions]: (drawing: Drawing<R>) => ReactNode } = {
       )
     ),
   // The page's own panels are sheets of their own; a plugin's opens in a dialog. One shows at a time.
-  'page.panel': ({ items, shown, open, onOpenChange, own, nameOf }) => {
+  'page.panel': ({ items, shown, open, onOpenChange, own, nameOf, t }) => {
     // A panel whose plugin stopped closes.
     const showing = items.find((panel) => panelKey(panel) === open);
     return (
@@ -249,7 +251,9 @@ const PLACES: { [R in keyof Regions]: (drawing: Drawing<R>) => ReactNode } = {
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>{showing.title}</DialogTitle>
-                <DialogDescription>From {nameOf(showing.pluginId)}</DialogDescription>
+                <DialogDescription>
+                  {t('places.panelFrom', { name: nameOf(showing.pluginId) })}
+                </DialogDescription>
               </DialogHeader>
               <PageView
                 pluginId={showing.pluginId}
@@ -264,7 +268,7 @@ const PLACES: { [R in keyof Regions]: (drawing: Drawing<R>) => ReactNode } = {
       </>
     );
   },
-  'settings.section': ({ items, pluginId, nameOf }) =>
+  'settings.section': ({ items, pluginId, nameOf, t }) =>
     items
       .filter((section) => section.pluginId === pluginId)
       .map(({ id, title, view }) => (
@@ -275,7 +279,9 @@ const PLACES: { [R in keyof Regions]: (drawing: Drawing<R>) => ReactNode } = {
         >
           <div>
             <h3 className="font-bold">{title}</h3>
-            <p className="text-muted-foreground">From {nameOf(pluginId)}.</p>
+            <p className="text-muted-foreground">
+              {t('places.sectionFrom', { name: nameOf(pluginId) })}
+            </p>
           </div>
           <SettingsView pluginId={pluginId} name={nameOf(pluginId)} view={view} />
         </section>
@@ -318,11 +324,13 @@ function SettingsView({
  */
 export function Place<R extends keyof Regions>(props: { name: R } & PlaceInputs[R]) {
   const { regions, plugins } = usePlugins();
+  const { t } = useT('plugins');
   const draw = PLACES[props.name];
   return draw({
     ...props,
     items: regions[props.name],
     nameOf: (pluginId) => pluginName(plugins, pluginId),
+    t,
   });
 }
 
@@ -433,40 +441,35 @@ export type ReplaceInputs = {
 type ReplacementProps<R extends keyof Replacements> = Parameters<Replacements[R]['view']>[1];
 
 /**
- * Each region plugins can replace: the app's part it is, as the approval
- * dialog and Settings name it, and what a replacing view is given there,
+ * Each region plugins can replace (the approval dialog and Settings name
+ * it from the `plugins` catalog's `replaceable`): what a replacing view is given there,
  * read through the plugin's own page access, or null where it has none
  * (ADR 0011, decision 4).
  */
 export const REPLACED: {
   [R in keyof Replacements]: {
-    part: string;
     props: (reach: PluginPages, inputs: ReplaceInputs[R]) => Promise<ReplacementProps<R> | null>;
     /** The view with its props, to draw. */
     bind: (view: Replacements[R]['view'], props: ReplacementProps<R>) => View<null>;
   };
 } = {
   rail: {
-    part: 'the rail',
     // It reads nothing of its own: `host.app` gives the spaces it may see.
     props: async () => NO_RAIL,
     bind: (view, props) => (element) => view(element, props),
   },
   'space.sidebar': {
-    part: 'a space’s page tree',
     // Only where it reads the whole space, so nothing there goes missing from the sidebar.
     props: async ({ pages, readsAll }, { spaceId }) =>
       readsAll(spaceId) ? { spaceId, tree: await pages.tree(spaceId) } : null,
     bind: (view, props) => (element) => view(element, props),
   },
   'space.home': {
-    part: 'a space’s home page',
     props: async ({ spaces }, { spaceId }) =>
       (await spaces()).some((space) => space.spaceId === spaceId) ? { spaceId } : null,
     bind: (view, props) => (element) => view(element, props),
   },
   'folder.view': {
-    part: 'a folder’s page',
     props: async ({ pages }, { spaceId, folderId }) => ({
       folder: { spaceId, folderId },
       entries: await pages.list({ spaceId, folderId }),
@@ -474,7 +477,6 @@ export const REPLACED: {
     bind: (view, props) => (element) => view(element, props),
   },
   'page.reader': {
-    part: 'a page’s text as read',
     props: async ({ pages, handle }, { page, revision, markdown }) =>
       (await pages.tree(page.spaceId)).some(
         (entry) => entry.kind === 'page' && entry.pageId === page.pageId,
@@ -484,7 +486,6 @@ export const REPLACED: {
     bind: (view, props) => (element) => view(element, props),
   },
   'search.results': {
-    part: 'the search results',
     // Only where it has page access, and can read every result, so none goes missing.
     props: async ({ pages, spaces }, { query, results }) => {
       if ((await spaces()).length === 0) return null;

@@ -12,6 +12,10 @@ import { vaultStore } from '../vault/store';
 import { folderFiles } from './choose-folder';
 import { readFolder, readUpload, type FolderFile, type PluginUpload } from './library';
 import type { ChosenFolder, DevelopmentFolders, PluginListing, PluginStore } from './store';
+import { i18n } from '../i18n';
+
+/** What development folders say, in the language shown. */
+const said = i18n.getFixedT(null, 'plugins', 'development');
 
 declare global {
   interface Window {
@@ -62,7 +66,7 @@ async function readChosen(folder: ChosenFolder) {
   const [first] = folder.files;
   return {
     // A folder input's paths start with the chosen folder's own name.
-    name: first?.webkitRelativePath.split('/')[0] || 'the folder you chose',
+    name: first?.webkitRelativePath.split('/')[0] || said('chosenFolder'),
     upload: await readUpload(await readFolder(folderFiles(folder.files))),
   };
 }
@@ -97,7 +101,7 @@ type Pending = {
 
 const openAccount = () => {
   const vault = vaultStore.get();
-  if (vault.status !== 'unlocked') throw new Error('Unlock your vault first.');
+  if (vault.status !== 'unlocked') throw new Error(said('locked'));
   return vault.vault.accountId;
 };
 
@@ -107,8 +111,7 @@ async function send({ manifest, files, hash }: PluginUpload) {
     params: { pluginId: manifest.id },
     body: { files: files.map(({ path, data }) => ({ path, data: toBase64(data) })) },
   });
-  if (stored.hash !== hash)
-    throw new Error('The server answered with different files, so the plugin wasn’t loaded.');
+  if (stored.hash !== hash) throw new Error(said('otherFiles'));
 }
 
 /**
@@ -192,7 +195,7 @@ export function developmentStore(): PluginStore<PluginCandidate> & {
     // Loading or approving more turns it on, as on the desktop, keeping its other choices.
     async approve({ token }) {
       if (!pending || pending.token !== token || pending.accountId !== openAccount())
-        throw new Error('That plugin is no longer waiting to be approved.');
+        throw new Error(said('notWaiting'));
       const { upload, folder, handle, accountId } = pending;
       pending = null;
       await send(upload);
@@ -245,12 +248,12 @@ export function developmentStore(): PluginStore<PluginCandidate> & {
       },
       async reload(id, folder) {
         const plugin = find(id);
-        if (!plugin) throw new Error('Only a development plugin reloads.');
+        if (!plugin) throw new Error(said('notDevelopment'));
         const chosen = folder ?? (plugin.handle && { handle: plugin.handle });
-        if (!chosen) throw new Error('Choose its folder again to reload it.');
+        if (!chosen) throw new Error(said('chooseAgain'));
         const { name, upload } = await readChosen(chosen);
         if (upload.manifest.id !== id)
-          throw new Error(`That folder now holds ${upload.manifest.id}, not ${id}.`);
+          throw new Error(said('otherId', { found: upload.manifest.id, id }));
         const handle = 'handle' in chosen ? chosen.handle : plugin.handle;
         const next = { access: upload.manifest.access, level: trustLevel(upload.manifest) };
         if (asksMore(plugin.approved, next))

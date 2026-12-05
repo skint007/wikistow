@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { FormMessage } from '@/components/layout/auth-card';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { useVault } from '../vault/store';
 import { useAppPlugins } from './app-plugins';
 import { CatalogNote } from './catalog-note';
@@ -85,6 +86,7 @@ function LibraryApproval({
   onDone: () => void;
   onApprove: (request: LibraryRequest) => Promise<void>;
 }) {
+  const { t } = useT('plugins');
   // Asked only once there is a version to approve, which a locked vault never has.
   const { data: catalog, isError } = useQuery({ ...catalogQuery, enabled: request !== null });
   const from = request && catalog?.plugins.find((plugin) => plugin.id === request.id);
@@ -93,9 +95,7 @@ function LibraryApproval({
       {request && from && <CatalogNote plugin={from} hash={request.hash} />}
       {request && !catalog && (
         <p className="text-sm text-muted-foreground">
-          {isError
-            ? 'This server couldn’t say whether it comes from the public plugin catalog.'
-            : 'Checking whether it comes from the public plugin catalog…'}
+          {isError ? t('approval.catalogUnknown') : t('approval.catalogChecking')}
         </p>
       )}
     </Approval>

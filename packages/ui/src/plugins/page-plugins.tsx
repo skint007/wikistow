@@ -13,6 +13,7 @@ import { panelKey, pluginName, type OpenPanel } from './places';
 import { useAppPlugins } from './app-plugins';
 import { usePluginRuntime, usePlugins, type ShownPage } from './runtime';
 import { desktop } from '../desktop';
+import { useT } from '../i18n';
 import { useNeedsConnection } from '../shell/availability';
 
 /**
@@ -55,6 +56,7 @@ export function PagePlugins({
     // The editor's functions are new each render; the editor behind them isn't.
   }, [editing, spaceId, pageId]);
 
+  const { t } = useT('plugins');
   const nameOf = (pluginId: string) => pluginName(plugins, pluginId);
 
   if (commands.length === 0 && panels.length === 0 && withSettings.length === 0) return null;
@@ -64,12 +66,13 @@ export function PagePlugins({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" aria-label="Plugins">
-            <Puzzle strokeWidth={1.75} /> <span className="max-[899px]:sr-only">Plugins</span>
+          <Button variant="ghost" size="sm" aria-label={t('pageMenu.label')}>
+            <Puzzle strokeWidth={1.75} />{' '}
+            <span className="max-[899px]:sr-only">{t('pageMenu.label')}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" aria-label="Plugins">
-          {panels.length > 0 && <DropdownMenuLabel>Panels</DropdownMenuLabel>}
+        <DropdownMenuContent align="end" aria-label={t('pageMenu.label')}>
+          {panels.length > 0 && <DropdownMenuLabel>{t('pageMenu.panels')}</DropdownMenuLabel>}
           {panels.map((panel) => (
             <DropdownMenuItem
               key={`${panel.pluginId}:${panel.id}`}
@@ -79,15 +82,21 @@ export function PagePlugins({
             </DropdownMenuItem>
           ))}
           {panels.length > 0 && commands.length > 0 && <DropdownMenuSeparator />}
-          {commands.length > 0 && <DropdownMenuLabel>Commands</DropdownMenuLabel>}
+          {commands.length > 0 && <DropdownMenuLabel>{t('pageMenu.commands')}</DropdownMenuLabel>}
           {commands.map((command) => (
             <DropdownMenuItem
               key={`${command.pluginId}:${command.id}`}
               {...select(() => {
                 setNotice(null);
                 runtime.runCommand(command.pluginId, command.id, shown).catch((error: unknown) => {
-                  const message = error instanceof Error ? error.message : 'It failed';
-                  setNotice(`${nameOf(command.pluginId)}: ${command.title} failed. ${message}`);
+                  const message = error instanceof Error ? error.message : t('pageMenu.itFailed');
+                  setNotice(
+                    t('pageMenu.commandFailed', {
+                      name: nameOf(command.pluginId),
+                      title: command.title,
+                      message,
+                    }),
+                  );
                 });
               })}
             >
@@ -104,12 +113,12 @@ export function PagePlugins({
               onSelect={() => {
                 setNotice(null);
                 runtime.openSettings(manifest.id).catch((error: unknown) => {
-                  const message = error instanceof Error ? error.message : 'It failed';
-                  setNotice(`${manifest.name} settings didn’t open. ${message}`);
+                  const message = error instanceof Error ? error.message : t('pageMenu.itFailed');
+                  setNotice(t('pageMenu.settingsFailed', { name: manifest.name, message }));
                 });
               }}
             >
-              {manifest.name} settings…
+              {t('pageMenu.settings', { name: manifest.name })}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -118,7 +127,7 @@ export function PagePlugins({
         <p role="alert" className="basis-full text-sm text-destructive">
           {notice}{' '}
           <button type="button" className="underline" onClick={() => setNotice(null)}>
-            Dismiss
+            {t('pageMenu.dismiss')}
           </button>
         </p>
       )}

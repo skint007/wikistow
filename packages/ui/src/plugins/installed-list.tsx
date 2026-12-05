@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,9 +9,10 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { SettingsPage, useKeptInSettings } from '../settings/rows';
 import { useAppPlugins } from './app-plugins';
-import { LEVELS } from './approval';
+
 import {
   fromLine,
   matches,
@@ -26,15 +28,9 @@ import { Notice, StandingBadge } from './installed-parts';
 import { libraryRequest } from './library';
 import { SafeModeNotice } from './safe-mode-banner';
 import { ClaimNotices } from './takes-over';
-import { count as countOf } from '../lib/format';
 
 /** Which plugin's pane is open, so its row takes the focus on the way back from it. */
 export const OPENED_KEY = 'installed-opened';
-
-/** The safe mode shortcut, said under the list. */
-export const SAFE_MODE_LINE = desktop
-  ? 'If a plugin breaks the app, Ctrl+Shift+Alt+P restarts it without plugins.'
-  : 'If a plugin breaks the app, Ctrl+Shift+Alt+P, or ?safe-mode in the address, opens this tab without plugins.';
 
 /**
  * Settings → Installed: every plugin installed here as one plain list,
@@ -49,6 +45,7 @@ export const SAFE_MODE_LINE = desktop
  * while the vault is open: which ones are installed is encrypted.
  */
 export function InstalledSection() {
+  const { t } = useT('plugins');
   const { entries, ctx, loading, listError, safeMode } = useInstalled();
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
@@ -78,17 +75,13 @@ export function InstalledSection() {
   return (
     <SettingsPage
       id="installed"
-      note={
-        count > 0
-          ? `${countOf(count, 'plugin')}, ${safeMode ? 0 : on} on. Click one for its pages, shortcuts and settings.`
-          : undefined
-      }
+      note={count > 0 ? t('installed.note', { count, on: safeMode ? 0 : on }) : undefined}
       action={
         entries.length > 0 && (
           <Input
             type="search"
-            aria-label="Filter installed"
-            placeholder="Filter installed"
+            aria-label={t('installed.filter')}
+            placeholder={t('installed.filter')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             // On the pane's own background, not in a card: the card's colour sets it off.
@@ -109,7 +102,7 @@ export function InstalledSection() {
         (shown.length > 0 ? (
           <ul
             ref={list}
-            aria-label="Installed plugins"
+            aria-label={t('installed.list')}
             className="divide-y divide-border rounded-card bg-card shadow-card"
           >
             {shown.map((entry) => (
@@ -123,19 +116,19 @@ export function InstalledSection() {
             ))}
           </ul>
         ) : (
-          <p className="px-1.5 text-sm text-muted-foreground">No installed plugin matches.</p>
+          <p className="px-1.5 text-sm text-muted-foreground">{t('installed.noMatch')}</p>
         ))}
       {entries.length === 0 && ctx && !loading && !listError && (
-        <p className="px-1.5 text-sm text-muted-foreground">No plugins are installed.</p>
+        <p className="px-1.5 text-sm text-muted-foreground">{t('installed.none')}</p>
       )}
       {!ctx && (
         <p className="px-1.5 text-sm text-muted-foreground">
-          {pluginStore.folders
-            ? 'Unlock your vault to see the plugins you installed from the library. Which ones you installed is encrypted.'
-            : 'Unlock your vault to see your plugins. Which ones you installed is encrypted.'}
+          {pluginStore.folders ? t('installed.lockedLibrary') : t('installed.locked')}
         </p>
       )}
-      <p className="px-1.5 text-[13px] text-muted-foreground">{SAFE_MODE_LINE}</p>
+      <p className="px-1.5 text-[13px] text-muted-foreground">
+        {desktop ? t('installed.safeModeDesktop') : t('installed.safeModeBrowser')}
+      </p>
       {actions.dialog}
     </SettingsPage>
   );
@@ -153,9 +146,12 @@ export function KindBadge({
   entry: InstalledEntry;
   outline?: boolean;
 }) {
+  const { t } = useT('plugins');
   return (
     entry.plugin && (
-      <Badge variant={outline ? 'outline' : 'secondary'}>{LEVELS[entry.plugin.level].label}</Badge>
+      <Badge variant={outline ? 'outline' : 'secondary'}>
+        {t(`levels.${entry.plugin.level}.label`)}
+      </Badge>
     )
   );
 }
@@ -179,6 +175,7 @@ function Row({
   entry: InstalledEntry;
   onEnabled: (enabled: boolean) => void;
 }) {
+  const { t } = useT('plugins');
   const badges = useId();
   const from = useId();
   return (
@@ -205,7 +202,7 @@ function Row({
           </span>
         </div>
         <div id={from} className="text-[13px] wrap-anywhere text-muted-foreground">
-          {fromLine(entry)}
+          {fromLine(t, entry)}
         </div>
       </div>
       {entry.plugin && (
@@ -213,7 +210,7 @@ function Row({
           // Above the row's link, which covers the row.
           className="relative"
           checked={entry.plugin.enabled}
-          aria-label={`${entry.name} enabled`}
+          aria-label={t('installed.enabled', { name: entry.name })}
           onCheckedChange={onEnabled}
         />
       )}
@@ -226,18 +223,18 @@ function Row({
   );
 }
 
-/** What the plugin catalog pulling an entry's version says, in a notice above the list. */
-const pulledText = (entry: InstalledEntry) =>
-  entry.pulled && `The plugin catalog pulled the version you installed: ${entry.pulled}`;
-
-/** Why an entry needs the person, in one line for its notice above the list. */
-function attentionText(entry: InstalledEntry) {
-  const pulled = pulledText(entry);
-  if (!entry.plugin)
-    return `doesn’t load. ${pulled ?? 'The version you installed is no longer in the library.'}`;
-  // Its load problem is said after this, as an alert of its own.
-  return ['needs attention.', pulled].filter(Boolean).join(' ');
-}
+/**
+ * Why an entry needs the person, in one line for its notice above the
+ * list, after its name in bold: as when the plugin catalog pulled its version.
+ */
+const attentionKey = (entry: InstalledEntry) =>
+  entry.plugin
+    ? entry.pulled
+      ? 'notices.needsPulled'
+      : 'notices.needs'
+    : entry.pulled
+      ? 'notices.noLoadPulled'
+      : 'notices.noLoad';
 
 /**
  * The notices above the list: for each plugin that needs the person, why,
@@ -255,6 +252,8 @@ function Notices({
   actions: InstalledActions;
   onRemove: (entry: InstalledEntry) => void;
 }) {
+  const { t } = useT('plugins');
+  const named = (entry: InstalledEntry) => ({ 1: <strong>{entry.name}</strong> });
   const details = (entry: InstalledEntry, describes: string) => (
     <Button size="sm" variant="outline" asChild>
       <Link
@@ -263,7 +262,7 @@ function Notices({
         search={paneSearch(entry)}
         aria-describedby={describes}
       >
-        Details
+        {t('notices.details')}
       </Link>
     </Button>
   );
@@ -276,15 +275,17 @@ function Notices({
           entry.update && actions.ask(libraryRequest(entry.update, entry.plugin?.manifest ?? null))
         }
       >
-        {entry.plugin ? 'Update…' : `Install ${entry.update.manifest.version}…`}
+        {entry.plugin
+          ? t('notices.update')
+          : t('notices.install', { version: entry.update.manifest.version })}
       </Button>
     );
-  const where = (entry: InstalledEntry) => (entry.from.kind === 'catalog' ? 'catalog' : 'library');
+  const inCatalog = (entry: InstalledEntry) => entry.from.kind === 'catalog';
   /** The newer version waiting, named where its Update… sits in a notice about something else. */
   const newer = (entry: InstalledEntry) =>
     entry.plugin &&
     entry.update &&
-    ` Version ${entry.update.manifest.version} is in the ${where(entry)}.`;
+    ` ${t(inCatalog(entry) ? 'notices.newerCatalog' : 'notices.newerLibrary', { version: entry.update.manifest.version })}`;
   const items = entries.flatMap((entry) => [
     ...(needsAttention(entry)
       ? [
@@ -301,13 +302,17 @@ function Notices({
                     aria-describedby={describes}
                     onClick={() => onRemove(entry)}
                   >
-                    Remove
+                    {t('notices.remove')}
                   </Button>
                   {details(entry, describes)}
                 </>
               )}
             >
-              <strong>{entry.name}</strong> {attentionText(entry)}
+              <Trans
+                t={t}
+                i18nKey={attentionKey(entry)}
+                components={{ ...named(entry), 2: <>{entry.pulled}</> }}
+              />
               {/* Announced as it happens, as a plugin failing while this list shows. */}
               {entry.plugin && entry.problem && (
                 <>
@@ -323,8 +328,12 @@ function Notices({
         ? [
             <li key={`${entry.key}:update`}>
               <Notice tone="update" actions={(describes) => update(entry, describes)}>
-                <strong>{entry.name}</strong> {entry.update.manifest.version} is in the{' '}
-                {where(entry)}.
+                <Trans
+                  t={t}
+                  i18nKey={inCatalog(entry) ? 'notices.updateCatalog' : 'notices.updateLibrary'}
+                  values={{ version: entry.update.manifest.version }}
+                  components={named(entry)}
+                />
               </Notice>
             </li>,
           ]
@@ -333,17 +342,18 @@ function Notices({
       ? [
           <li key={`${entry.key}:replaced`}>
             <Notice actions={(describes) => details(entry, describes)}>
-              <strong>{entry.name}</strong> from the library doesn’t run here.{' '}
-              {desktop
-                ? 'A plugin installed from a folder on this computer replaces it, until you remove that one.'
-                : 'A development folder loaded in this tab replaces it, until you remove that one.'}
+              <Trans
+                t={t}
+                i18nKey={desktop ? 'notices.replacedByFolder' : 'notices.replacedByDevelopment'}
+                components={named(entry)}
+              />
             </Notice>
           </li>,
         ]
       : []),
   ]);
   return (
-    <ul aria-label="Plugin notices" className="grid gap-2 empty:hidden">
+    <ul aria-label={t('notices.label')} className="grid gap-2 empty:hidden">
       {items}
       <ClaimNotices />
     </ul>

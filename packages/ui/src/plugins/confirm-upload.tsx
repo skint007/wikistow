@@ -2,20 +2,23 @@ import type { ClientContext } from '@wikistow/client';
 import type { pluginRoutes } from '@wikistow/contracts';
 import { platformWarnings } from '@wikistow/plugin-sdk/manifest';
 import { useQuery } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { Picker } from '@/components/ui/picker';
 import { useAppPlugins } from './app-plugins';
 import { Warning } from './devices';
 import { libraryQuery, libraryRequest, privatePluginsQuery, type PluginUpload } from './library';
 import { Approval } from './approval';
+import { useT } from '../i18n';
 
 type Visibility = pluginRoutes.PluginVisibility;
 
 /** Who a library plugin is listed to, as its owner chooses: everyone on the server, or only them. */
-export const VISIBILITY = [
-  { value: 'shared', label: 'Shared' },
-  { value: 'private', label: 'Only me' },
-] as const;
+export const visibilities = (t: TFunction<'plugins'>) =>
+  [
+    { value: 'shared', label: t('upload.shared') },
+    { value: 'private', label: t('upload.onlyMe') },
+  ] as const;
 
 /**
  * Confirm uploading a plugin to the library (ADR 0004), whichever way it
@@ -30,17 +33,18 @@ export const VISIBILITY = [
 export function ConfirmUpload({
   ctx,
   upload,
-  verb = 'Upload',
+  verb = 'upload',
   onDone,
   onUpload,
 }: {
   ctx: ClientContext;
   upload: PluginUpload | null;
   /** What confirming says it does, such as Publish in the workshop. */
-  verb?: string;
+  verb?: 'upload' | 'publish';
   onDone: () => void;
   onUpload: (upload: PluginUpload, visibility: Visibility | undefined) => Promise<void>;
 }) {
+  const { t } = useT('plugins');
   const { store: pluginStore } = useAppPlugins();
   const { data: library } = useQuery(libraryQuery(ctx));
   const { data: onlyMe, isError } = useQuery(privatePluginsQuery);
@@ -76,22 +80,17 @@ export function ConfirmUpload({
         <Warning key={warning}>{warning}</Warning>
       ))}
       <Picker
-        label="Who sees it"
+        label={t('upload.whoSees')}
         className="w-auto justify-self-start"
         value={visibility}
-        options={VISIBILITY}
+        options={visibilities(t)}
         onChange={(chosen) => upload && setChoice({ upload, visibility: chosen })}
       />
       <p>
-        {visibility === 'shared'
-          ? 'Everyone on this server can see it in the library and install it.'
-          : 'Only you see it in the library. Anyone who already installed it keeps it and its updates.'}{' '}
-        Its files are plain text on the server.
+        {visibility === 'shared' ? t('upload.sharedNote') : t('upload.onlyMeNote')}{' '}
+        {t('upload.plainText')}
       </p>
-      <p>
-        This installs it for you, on all your devices. Only the account that first uploaded {id} can
-        add versions of it.
-      </p>
+      <p>{t('upload.installs', { id })}</p>
     </Approval>
   );
 }
