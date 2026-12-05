@@ -13,7 +13,7 @@ import { drawnByApp, updatedBy } from './in-place';
 import { createRoot } from 'react-dom/client';
 import { cn } from '@/lib/utils';
 import { propertyNamed, type BlockProperties } from './block-properties';
-import { boundSet, checkField, FieldControl, type Checked } from './field-control';
+import { boundSet, checkField, FieldControl, type Checked, type FieldText } from './field-control';
 import { ErrorLine } from '@/components/use-action';
 import { i18n, useT } from '../i18n';
 import { perLocale } from '../i18n/format';
@@ -64,7 +64,8 @@ function withField(source: string, id: string, text: string): string {
 export type ReadField = { text: string } & Checked;
 
 /** What a field bound to a list shows under it: it can't stand for one, so it only shows it. */
-export const listNote = () => i18n.t('fields.listNote', { ns: 'plugins' });
+export const listNote = (say: FieldText = i18n.getFixedT(null, 'plugins', 'fields')) =>
+  say('listNote');
 
 /**
  * What a field bound to a property shows for the page's value, if it has
@@ -91,17 +92,19 @@ export function readFields(
   spec: Pick<BlockSpec, 'fields'>,
   source: string,
   properties: BlockProperties = null,
+  /** The words its problems are said in, as `checkField` takes them. */
+  say?: FieldText,
 ): Record<string, ReadField> {
   const written = fieldTexts(source);
   return Object.fromEntries(
     Object.entries(spec.fields).map(([field, declared]) => {
       const bound = boundText(declared, properties);
-      if (bound?.list) return [field, { text: bound.text, value: null, problem: listNote() }];
+      if (bound?.list) return [field, { text: bound.text, value: null, problem: listNote(say) }];
       const text =
         bound?.text ??
         written.get(field) ??
         (declared.default === undefined ? '' : String(declared.default));
-      return [field, { text, ...checkField(declared, text) }];
+      return [field, { text, ...checkField(declared, text, say) }];
     }),
   );
 }

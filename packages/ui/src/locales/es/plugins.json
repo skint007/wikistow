@@ -306,7 +306,7 @@
     "whoSees": "Quién lo ve",
     "sharedNote": "Todos en este servidor pueden verlo en la biblioteca e instalarlo.",
     "onlyMeNote": "Solo tú lo ves en la biblioteca. Quien ya lo haya instalado lo conserva, con sus actualizaciones.",
-    "plainText": "Sus archivos están en texto plano en el servidor.",
+    "plainText": "Sus archivos se guardan en el servidor sin cifrar.",
     "installs": "Esto lo instala para ti, en todos tus dispositivos. Solo la cuenta que subió {{id}} por primera vez puede añadir versiones."
   },
   "refusal": {
@@ -722,7 +722,7 @@
   },
   "workshop": {
     "disclosure": "En el taller, tus mensajes, los archivos del plugin, sus páginas de ejemplo y lo que muestra su vista previa pasan por tu servidor WikiStow al proveedor de IA en <1/>. No se envía ninguna de tus páginas salvo que la copies en la vista previa.",
-    "disclosureKept": "Los archivos del plugin se guardan como borrador en tu servidor WikiStow a medida que el asistente los escribe, y la conversación, sus versiones y sus páginas de ejemplo se guardan con él, para que puedas seguir desde cualquier dispositivo. Como los plugins de la biblioteca, están en texto plano en el servidor. Una página que copies en la vista previa no se guarda: la conversación solo anota que copiaste una. Lo que escribe el asistente sí se guarda, así que si repite parte de una copia, esa parte se guarda.",
+    "disclosureKept": "Los archivos del plugin se guardan como borrador en tu servidor WikiStow a medida que el asistente los escribe, y la conversación, sus versiones y sus páginas de ejemplo se guardan con él, para que puedas seguir desde cualquier dispositivo. Como los plugins de la biblioteca, se guardan en el servidor sin cifrar. Una página que copies en la vista previa no se guarda: la conversación solo anota que copiaste una. Lo que escribe el asistente sí se guarda, así que si repite parte de una copia, esa parte se guarda.",
     "title": "Taller de plugins",
     "provider": "{{model}} en {{host}}",
     "openPreview": "Abrir la vista previa",

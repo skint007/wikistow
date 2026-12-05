@@ -362,6 +362,8 @@ export type PluginReach = {
 export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
   const { session, code = servedCode } = reach;
   const said = reach.english ? englishText : shownText;
+  // What its blocks' results say of their fields, which the workshop's report carries too.
+  const fieldText = reach.english ? i18n.getFixedT('en', 'plugins', 'fields') : undefined;
   const loaded = new Map<string, Loaded>();
   /** Installed but not running: disabled, or everything in safe mode. Listed for Settings. */
   let idle: InstalledPlugin[] = [];
@@ -807,7 +809,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
               part: 'script',
               view: formView(spec, calculate),
               async results(page, source, properties) {
-                const fields = readFields(spec, source, properties);
+                const fields = readFields(spec, source, properties, fieldText);
                 const values = Object.fromEntries(
                   Object.entries(fields).flatMap(([field, { value }]) =>
                     value === null ? [] : [[field, value]],

@@ -6,6 +6,7 @@ import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
 import { useRef } from 'react';
 import { cn } from '@/lib/utils';
+import type { TFunction } from 'i18next';
 import { i18n } from '../i18n';
 import { typedValue } from '../page/property-model';
 
@@ -32,12 +33,16 @@ type Problem =
   | 'atMost'
   | 'steps';
 
-/** What's wrong with a field's text, in the language shown. */
-const said = (problem: Problem, values?: Record<string, number>) =>
-  i18n.t(`fields.${problem}`, { ns: 'plugins', ...values });
+/** The words a field's problems are said in: the language shown, unless given English. */
+export type FieldText = TFunction<'plugins', 'fields'>;
 
 /** `field`'s value in `text`, as the fence is read again: trimmed. */
-export function checkField(field: BlockField, text: string): Checked {
+export function checkField(
+  field: BlockField,
+  text: string,
+  say: FieldText = i18n.getFixedT(null, 'plugins', 'fields'),
+): Checked {
+  const said = (problem: Problem, values: Record<string, number> = {}) => say(problem, values);
   const trimmed = text.trim();
   switch (field.type) {
     case 'text':
