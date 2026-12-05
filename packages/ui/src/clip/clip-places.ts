@@ -4,6 +4,7 @@
 // Pure, so it is table-tested.
 import type { ClipFolder } from '@wikistow/contracts';
 import type { FolderId, SpaceId } from '@wikistow/client';
+import { i18n } from '../i18n';
 import { copyDestinations } from '../page/move-model';
 import { nameOf, type Tree } from '../sharing/names';
 
@@ -30,7 +31,9 @@ export const samePlace = (
  */
 export function clipPlaces(trees: readonly { spaceId: SpaceId; tree: Tree }[]): ClipPlace[] {
   return trees.flatMap(({ spaceId, tree }) => {
-    const space = tree.space ? (nameOf(tree.space.metadata) ?? 'Space') : null;
+    const space = tree.space
+      ? (nameOf(tree.space.metadata) ?? i18n.t('clip.unreadableSpace'))
+      : null;
     const places = copyDestinations({
       space: tree.space && { role: tree.space.role, opened: tree.space.metadata !== null },
       shares: tree.shares,

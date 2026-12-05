@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { ClipBrowser, ClippingState, DesktopBridge } from '@wikistow/contracts';
+import { Trans } from 'react-i18next';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Switch } from '@/components/ui/switch';
 import { errorMessage } from '../errors';
+import { textLocale, useT } from '../i18n';
 import { useVault } from '../vault/store';
+import type { TFunction } from 'i18next';
 import { SettingRow } from './rows';
-import { listed } from '../lib/format';
 
 const BROWSER_NAMES: Record<ClipBrowser, string> = {
   chrome: 'Chrome',
@@ -18,20 +20,22 @@ const BROWSER_NAMES: Record<ClipBrowser, string> = {
 
 const clippingKey = ['desktop-clipping'];
 
-function clippingState(state: ClippingState | undefined) {
+function clippingState(t: TFunction<'settings'>, state: ClippingState | undefined) {
   if (!state) return null;
-  if (!state.on) return 'Browser extensions can’t reach WikiStow on this computer.';
+  if (!state.on) return t('clipping.off');
   switch (state.problem) {
     case 'translocated':
-      return 'Move WikiStow into Applications, then open it again, to clip from your browser.';
+      return t('clipping.translocated');
     case 'development':
-      return 'This copy sets up no browser. To try clipping in a development build, build the helper with scripts/clip-host.sh and start it with --clip-manifests.';
+      return t('clipping.development');
     case 'unavailable':
-      return 'WikiStow couldn’t start listening for your browser. Quit and open it again to try again.';
+      return t('clipping.unavailable');
   }
-  return state.browsers.length === 0
-    ? 'The WikiStow extension can save pages here as drafts. No browser it works with is set up on this computer yet; WikiStow looks again each time it opens.'
-    : `The WikiStow extension in ${listed(state.browsers.map((browser) => BROWSER_NAMES[browser]))} can save pages here as drafts.`;
+  if (state.browsers.length === 0) return t('clipping.noBrowser');
+  const browsers = new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(
+    state.browsers.map((browser) => BROWSER_NAMES[browser]),
+  );
+  return t('clipping.browsers', { browsers });
 }
 
 /**
@@ -41,6 +45,7 @@ function clippingState(state: ClippingState | undefined) {
  * this session's last ten clips, each a link to its draft (decision 3).
  */
 export function BrowserClipping({ desktop }: { desktop: DesktopBridge }) {
+  const { t } = useT('settings');
   const queryClient = useQueryClient();
   // The clips' titles and paths are the vault's: shown only while it's
   // open, and asked for again as it opens or locks.
@@ -60,10 +65,10 @@ export function BrowserClipping({ desktop }: { desktop: DesktopBridge }) {
   return (
     <SettingRow
       id="browser-clipping"
-      state={clippingState(data)}
+      state={clippingState(t, data)}
       action={
         <Switch
-          aria-label="Browser clipping"
+          aria-label={t('rows.browser-clipping.name')}
           checked={data?.on ?? false}
           disabled={!data || change.isPending}
           onCheckedChange={(on) => change.mutate(on)}
@@ -73,20 +78,28 @@ export function BrowserClipping({ desktop }: { desktop: DesktopBridge }) {
       {change.error && <FormMessage>{errorMessage(change.error)}</FormMessage>}
       {unlocked && data && data.recent.length > 0 && (
         <div className="grid gap-1">
-          <h4 className="text-[13px] font-bold text-muted-foreground">
-            Clipped since WikiStow opened
-          </h4>
-          <ul aria-label="Clipped since WikiStow opened" className="grid gap-0.5 text-sm">
+          <h4 className="text-[13px] font-bold text-muted-foreground">{t('clipping.recent')}</h4>
+          <ul aria-label={t('clipping.recent')} className="grid gap-0.5 text-sm">
             {data.recent.map((clip) => (
               <li key={`${clip.spaceId}/${clip.pageId}`} className="truncate">
-                <Link
-                  to="/s/$spaceId/p/$pageId"
-                  params={{ spaceId: clip.spaceId, pageId: clip.pageId }}
-                  className="quiet-link"
-                >
-                  {clip.title}
-                </Link>{' '}
-                <span className="text-muted-foreground">in {clip.path}</span>
+                {/* The title and path are elements, never values: Trans reads tags in its values. */}
+                <Trans
+                  t={t}
+                  i18nKey="clipping.clip"
+                  components={{
+                    title: (
+                      <Link
+                        to="/s/$spaceId/p/$pageId"
+                        params={{ spaceId: clip.spaceId, pageId: clip.pageId }}
+                        className="quiet-link"
+                      >
+                        {clip.title}
+                      </Link>
+                    ),
+                    where: <span className="text-muted-foreground" />,
+                    path: <>{clip.path}</>,
+                  }}
+                />
               </li>
             ))}
           </ul>

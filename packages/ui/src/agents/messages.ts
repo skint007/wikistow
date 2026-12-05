@@ -1,35 +1,35 @@
 import { CryptoError } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { i18n } from '../i18n';
 import { sharingMessage } from '../sharing/messages';
 
 // Where agent steps differ from sharing ones. The rest are the same words.
-const REFUSED: Partial<Record<ApiError['code'], string>> = {
-  'not-found':
-    'No agent is waiting with that code. Check it against the CLI, or start again there: codes last ten minutes.',
-  'rate-limited': 'Too many wrong codes for now. Wait ten minutes, then try again.',
-  'enrollment-state':
-    'This enrollment has moved on: it expired, was cancelled, or was already approved. Start again in the CLI.',
-  duplicate: 'Another of your agents has that name. Pick another.',
-  forbidden: 'You can’t give an agent more access than you have there.',
-  'binding-mismatch':
-    'The server turned this enrollment down as not matching, so nothing changed. Start again in the CLI.',
-};
+// Each code's text is in the `settings` catalog, under `agents.refused` and
+// `agents.stopped`.
+const REFUSED = new Set<ApiError['code']>([
+  'not-found',
+  'rate-limited',
+  'enrollment-state',
+  'duplicate',
+  'forbidden',
+  'binding-mismatch',
+]);
 
-const STOPPED: Partial<Record<CryptoError['code'], string>> = {
-  'binding-mismatch':
-    'This enrollment can’t be approved any more: it expired or was refused. Start again in the CLI.',
-  'fingerprint-mismatch':
-    'The agent’s keys changed since the fingerprint was shown, so nothing was approved. Start again in the CLI.',
-  'wrong-recipient': 'That agent isn’t on your list any more. Look at the list again.',
-  'region-mismatch':
-    'This folder became a share, or stopped being one, while you were working. Pick it again.',
-};
+const STOPPED = new Set<CryptoError['code']>([
+  'binding-mismatch',
+  'fingerprint-mismatch',
+  'wrong-recipient',
+  'region-mismatch',
+]);
 
-/** A short message for a failed agent action, in this app's own words. */
+/** A short message for a failed agent action, in this app's own words, in the language shown. */
 export function agentMessage(error: unknown): string {
   if (error instanceof PartlyDone || error instanceof RecordAhead) return error.message;
-  if (error instanceof ApiError && REFUSED[error.code]) return REFUSED[error.code] ?? '';
-  if (error instanceof CryptoError && STOPPED[error.code]) return STOPPED[error.code] ?? '';
+  // The keys are made from codes, which the catalog's types can't follow.
+  if (error instanceof ApiError && REFUSED.has(error.code))
+    return i18n.t(`agents.refused.${error.code}` as 'agents.refused.not-found');
+  if (error instanceof CryptoError && STOPPED.has(error.code))
+    return i18n.t(`agents.stopped.${error.code}` as 'agents.stopped.binding-mismatch');
   return sharingMessage(error);
 }
 
@@ -42,9 +42,7 @@ export class PartlyDone extends Error {
   readonly failed: readonly string[];
 
   constructor(agentId: string, failed: readonly string[], cause: unknown) {
-    super(
-      `The agent is approved, but ${failed.length === 1 ? 'one folder' : `${failed.length} folders`} couldn’t be added: ${agentMessage(cause)} Add ${failed.length === 1 ? 'it' : 'them'} again on the Agents page.`,
-    );
+    super(i18n.t('agents.partlyDone', { count: failed.length, error: agentMessage(cause) }));
     this.name = 'PartlyDone';
     this.agentId = agentId;
     this.failed = failed;
@@ -58,10 +56,7 @@ export class PartlyDone extends Error {
  */
 export class RecordAhead extends Error {
   constructor(repair: boolean, cause: unknown) {
-    super(
-      `Your own record is updated, but the server isn’t yet. Try again${repair ? ', or use the button by the folder below' : ''}.`,
-      { cause },
-    );
+    super(repair ? i18n.t('agents.recordAheadRepair') : i18n.t('agents.recordAhead'), { cause });
     this.name = 'RecordAhead';
   }
 }

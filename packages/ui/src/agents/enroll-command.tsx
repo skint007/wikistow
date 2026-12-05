@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { installationQuery } from '../api';
+import { useT } from '../i18n';
 
 /**
  * What starts an enrollment against this server, as the CLI wants it
@@ -16,6 +17,7 @@ export const enrollCommand = (origin: string) => `wikistow agent enroll --server
  * terminal on the agent's computer, with a button that copies it.
  */
 export function EnrollCommand() {
+  const { t } = useT('settings');
   const { data } = useQuery(installationQuery);
   const command = enrollCommand(data?.origin ?? location.origin);
   const [copied, setCopied] = useState(false);
@@ -36,7 +38,7 @@ export function EnrollCommand() {
         }
       >
         {copied ? <Check strokeWidth={1.75} /> : <Copy strokeWidth={1.75} />}
-        {copied ? 'Copied' : 'Copy'}
+        {copied ? t('agents.enroll.copied') : t('agents.enroll.copy')}
       </Button>
     </div>
   );

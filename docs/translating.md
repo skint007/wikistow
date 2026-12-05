@@ -150,6 +150,12 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | safe mode | modo seguro | mode sans échec | abgesicherter Modus | modo seguro | modalità provvisoria | 安全模式 | セーフモード | 안전 모드 | безопасный режим | sikkermodus |
 | trust level | nivel de confianza | niveau de confiance | Vertrauensstufe | nível de confiança | livello di fiducia | 信任级别 | 信頼レベル | 신뢰 수준 | уровень доверия | tillitsnivå |
 | page access | acceso a páginas | accès aux pages | Seitenzugriff | acesso às páginas | accesso alle pagine | 页面访问 | ページへのアクセス | 페이지 접근 | доступ к страницам | sidetilgang |
+| Settings | Ajustes | Paramètres | Einstellungen | Configurações | Impostazioni | 设置 | 設定 | 설정 | Настройки | Innstillinger |
+| share (a shared folder) | recurso compartido | partage | Freigabe | compartilhamento | condivisione | 共享 | 共有 | 공유 | общий ресурс | deling |
+| assistant | asistente | assistant | Assistent | assistente | assistente | 助手 | アシスタント | 어시스턴트 | ассистент | assistent |
+| fingerprint | huella | empreinte | Fingerabdruck | impressão digital | impronta | 指纹 | フィンガープリント | 지문 | отпечаток | fingeravtrykk |
+| revoke | revocar | révoquer | widerrufen | revogar | revocare | 撤销 | 取り消す | 권한 취소 | отозвать | tilbakekalle |
+| enroll (an agent) | registrar | inscrire | registrieren | registrar | registrare | 注册 | 登録 | 등록 | зарегистрировать | registrere |
 
 ## Adding text
 

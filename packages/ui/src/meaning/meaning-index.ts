@@ -13,6 +13,7 @@ import {
   type Vector8,
 } from '@wikistow/client';
 import { KEEP_AT_MOST_MS, KEEP_MS } from '../data/index-tracker';
+import { formatLocale, i18n } from '../i18n';
 import { paced, systemClock, type Clock, type Paced } from '../lib/paced';
 import { cutFrom } from './cut-from';
 import { ModelUnavailable, RETRY_MS } from './embedder';
@@ -42,10 +43,18 @@ export const BUSY_WAIT_MS = 250;
 /** How far the vectors have got: pages with vectors, of the pages the word index holds. */
 export type MeaningStatus = { pages: number; total: number };
 
-/** "By meaning: 340 of 1,200 pages so far" while pages are left to embed, else null. */
+/**
+ * "By meaning: 340 of 1,200 pages so far" while pages are left to embed,
+ * else null, in the language shown.
+ */
 export function meaningProgress(status: MeaningStatus | null): string | null {
   if (!status || status.pages >= status.total) return null;
-  return `By meaning: ${status.pages.toLocaleString('en')} of ${status.total.toLocaleString('en')} pages so far`;
+  return i18n.t('meaning.progress', {
+    ns: 'settings',
+    count: status.total,
+    done: status.pages.toLocaleString(formatLocale()),
+    total: status.total.toLocaleString(formatLocale()),
+  });
 }
 
 /** Where this device keeps the vectors, sealed (`sealMeaningIndex`). */

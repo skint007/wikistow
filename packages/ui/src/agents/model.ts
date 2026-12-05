@@ -4,6 +4,7 @@ import { folderChain, foldersById } from '../lib/folder-paths';
 import type { Access } from '../sharing/model';
 import { shareCovering, shareTarget } from '../sharing/model';
 import { day } from '../lib/format';
+import { i18n } from '../i18n';
 
 const ACCESS_ORDER: readonly Access[] = ['reader', 'editor', 'publisher'];
 
@@ -275,14 +276,16 @@ export function withPick<P extends PickPlace>(
 
 /**
  * How long ago `iso` was, as the status pills say it: "just now", "5 min",
- * "3 h", "2 d", then the date.
+ * "3 h", "2 d", then the date, in the language shown.
  */
 export function ago(iso: string, now: Date): string {
   const minutes = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
-  if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} d`;
+  if (minutes < 1) return i18n.t('agents.ago.now', { ns: 'settings' });
+  if (minutes < 60) return i18n.t('agents.ago.minutes', { ns: 'settings', count: minutes });
+  if (minutes < 24 * 60)
+    return i18n.t('agents.ago.hours', { ns: 'settings', count: Math.floor(minutes / 60) });
+  if (minutes < 7 * 24 * 60)
+    return i18n.t('agents.ago.days', { ns: 'settings', count: Math.floor(minutes / (24 * 60)) });
   return day(iso);
 }
 

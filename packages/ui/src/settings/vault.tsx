@@ -1,6 +1,7 @@
 import { changeVaultPassphrase, type ClientContext, type UnlockedVault } from '@wikistow/client';
 import { ApiError, outcomeUnknown, type ApiClient } from '@wikistow/client/api';
 import { vaultRoutes } from '@wikistow/contracts';
+import type { TFunction } from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { submitData } from '@/components/form/submit';
 import { FormMessage } from '@/components/layout/auth-card';
@@ -11,6 +12,7 @@ import { api } from '../api';
 import { useReauth } from '../auth/reauth';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
 import { vaultMessage } from '../vault/messages';
@@ -21,28 +23,28 @@ import { workerVaultCrypto } from '../vault/worker-crypto';
 import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
 import { useSettingsText } from './text';
 
-const IDLE_OPTIONS = [
-  { value: 'off', label: 'Off' },
-  ...IDLE_DELAYS.map((minutes) => ({
-    value: String(minutes),
-    label: minutes === 60 ? '1 hour' : `${minutes} minutes`,
-  })),
-];
-
 export function IdleLock() {
+  const { t } = useT('settings');
   const settingText = useSettingsText().setting;
   const minutes = useIdleLockDelay();
+  const options = [
+    { value: 'off', label: t('vault.idle.off') },
+    ...IDLE_DELAYS.map((delay) => ({
+      value: String(delay),
+      label: delay === 60 ? t('vault.idle.hour') : t('vault.idle.minutes', { count: delay }),
+    })),
+  ];
   return (
     <SettingRow
       id="lock-when-idle"
-      state="Locks your vault when nobody is using WikiStow"
+      state={t('vault.idle.state')}
       info={settingText('lock-when-idle').explanation}
       action={
         <Picker
-          label="Lock after"
+          label={t('vault.idle.label')}
           className="w-36"
           value={minutes === null ? 'off' : String(minutes)}
-          options={IDLE_OPTIONS}
+          options={options}
           onChange={(value) => idleLockDelay.set(value === 'off' ? null : Number(value))}
         />
       }
@@ -56,6 +58,7 @@ export function IdleLock() {
  * open; a lock, sign-out or passphrase change turns it off.
  */
 export function RememberUnlock() {
+  const { t } = useT('settings');
   const settingText = useSettingsText().setting;
   const vault = useVault();
   const remembered = useRememberedInBrowser();
@@ -73,17 +76,11 @@ export function RememberUnlock() {
   return (
     <SettingRow
       id="remember-unlock"
-      state={
-        <>
-          Skips the passphrase on later visits. Anyone using this browser profile can read your
-          vault.
-          {locked && !remembered && ' Unlock your vault to turn it on.'}
-        </>
-      }
+      state={locked && !remembered ? t('vault.remember.stateLocked') : t('vault.remember.state')}
       info={settingText('remember-unlock').explanation}
       action={
         <Switch
-          aria-label="Remember unlock"
+          aria-label={t('rows.remember-unlock.name')}
           checked={remembered}
           disabled={locked && !remembered}
           onCheckedChange={(on) => void change(on)}
@@ -111,27 +108,26 @@ type Outcome = { tone: 'error' | 'notice'; text: string };
  * stops remembering the unlock, so a later visit asks for the new one.
  */
 export function ChangePassphrase() {
+  const { t } = useT('settings');
   return (
-    <FormRow id="change-passphrase" state="Your keys and recovery key stay the same" label="Change">
+    <FormRow id="change-passphrase" state={t('vault.passphrase.state')}>
       <PassphraseForm />
     </FormRow>
   );
 }
 
-const CHANGED = 'Your passphrase is changed, and your other devices are signed out.';
-
 /** What a failed change says. Nothing changed in any of these. */
-function failure(caught: unknown): string {
+function failure(t: TFunction<'settings'>, caught: unknown): string {
   if (caught instanceof Refused) return caught.message;
   if (caught instanceof ApiError && caught.code === 'stale-vault-version')
-    return 'Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again.';
+    return t('vault.passphrase.stale');
   // As a change made on another device does to this one.
-  if (caught instanceof ApiError && caught.status === 401)
-    return 'You were signed out, so your passphrase didn’t change here. If you changed it on another device, sign in again and unlock with that one.';
+  if (caught instanceof ApiError && caught.status === 401) return t('vault.passphrase.signedOut');
   return vaultMessage(caught);
 }
 
 function PassphraseForm() {
+  const { t } = useT('settings');
   const vault = useVault();
   const withReauth = useReauth();
   const remembered = useRememberedInBrowser();
@@ -175,7 +171,7 @@ function PassphraseForm() {
           () => false,
         ));
       throw new Refused(
-        `The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Keep your vault open, and once you’re back online, change it again.${forgot ? ' This browser no longer remembers your unlock.' : ''}`,
+        forgot ? t('vault.passphrase.unknownForgot') : t('vault.passphrase.unknown'),
       );
     });
     // From here the passphrase is changed, whatever this device manages next.
@@ -185,7 +181,7 @@ function PassphraseForm() {
     // Unlocking offline takes the new passphrase from now on (ADR 0009,
     // decision 5); failing that, the next check with the server keeps it.
     await keepChangedWrapper(changed).catch(() => {});
-    if (desktop) return CHANGED;
+    if (desktop) return t('vault.passphrase.changed');
     // A browser remembering the unlock asks for the new passphrase next visit.
     // Its copy names the old version, so it would no longer open anyway.
     const forgot =
@@ -194,9 +190,7 @@ function PassphraseForm() {
         () => true,
         () => false,
       ));
-    return forgot
-      ? `${CHANGED} This browser no longer remembers your unlock: turn Remember unlock on again if you want it.`
-      : CHANGED;
+    return forgot ? t('vault.passphrase.changedForgot') : t('vault.passphrase.changed');
   }
 
   async function submit(form: FormData) {
@@ -209,7 +203,7 @@ function PassphraseForm() {
         // Nothing typed stays in the page once it's sent.
         formRef.current?.reset();
       },
-      (caught: unknown) => setOutcome({ tone: 'error', text: failure(caught) }),
+      (caught: unknown) => setOutcome({ tone: 'error', text: failure(t, caught) }),
     );
     sending = run;
     void run.finally(() => {
@@ -230,24 +224,18 @@ function PassphraseForm() {
   }, []);
 
   if (vault.status !== 'unlocked') {
-    return (
-      <p className="text-sm">
-        Unlock your vault first. If you lost your passphrase, use your recovery key.
-      </p>
-    );
+    return <p className="text-sm">{t('vault.passphrase.locked')}</p>;
   }
   return (
     <form ref={formRef} onSubmit={submitData(submit)} className="grid max-w-sm gap-4">
       <Explanation of="change-passphrase" />
       <p className="text-sm text-muted-foreground">
-        This signs you out on your other devices.
-        {!desktop && remembered && ' This browser stops remembering your unlock.'} A device that is
-        offline still opens with your old passphrase until it is back online.
+        {!desktop && remembered ? t('vault.passphrase.noteRemembered') : t('vault.passphrase.note')}
       </p>
       <PassphraseFields idPrefix="change-" />
       {outcome && <FormMessage tone={outcome.tone}>{outcome.text}</FormMessage>}
       <Button type="submit" disabled={busy} className="justify-self-start">
-        {busy ? 'Changing…' : 'Change passphrase'}
+        {busy ? t('vault.passphrase.changing') : t('vault.passphrase.submit')}
       </Button>
     </form>
   );

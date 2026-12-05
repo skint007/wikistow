@@ -2,6 +2,7 @@ import type { FolderId, SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { failedToLoad, LoadFailed } from '@/components/load-failed';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
@@ -11,11 +12,11 @@ import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { grantOf, type Access } from '../sharing/model';
 import { nameOf } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
-import { AccessSelect } from '../sharing/person-finder';
 import { ErrorLine } from '@/components/use-action';
+import { textLocale, useT } from '../i18n';
 import { useClient } from '../vault/store';
+import { AgentAccessPicker } from './access-picker';
 import { accessUpTo, ancestorsOf, placesIn, type Place } from './model';
-import { listed } from '../lib/format';
 
 /** A folder or space picked for an agent, with its access, and how it is named on screen. */
 export type ChosenPick = {
@@ -34,9 +35,6 @@ export type ChosenPick = {
 // The Folder list's value for the whole space: IDs are never empty.
 const SPACE = '';
 
-const SPACE_GONE = 'The space you picked is no longer available. Choose again.';
-const FOLDER_GONE = 'The folder you picked is no longer available. Choose again.';
-
 /**
  * The spaces this person can pick in, each named so two can be told
  * apart: the ones they own or hold whole by their name, then each space
@@ -45,13 +43,14 @@ const FOLDER_GONE = 'The folder you picked is no longer available. Choose again.
  * order and the first is the pick form's default.
  */
 export function useSpaceNames(): { spaceId: SpaceId; name: string }[] {
+  const { t, i18n } = useT('settings');
   const ctx = useClient();
   const { data: spaces } = useQuery(spacesQuery(ctx));
   const { data: sharedWithMe } = useQuery(sharedWithMeQuery(ctx));
   return useMemo(() => {
     const listed = (spaces ?? []).map((space) => ({
       spaceId: space.id,
-      name: nameOf(space.metadata) ?? 'A space this app can’t read',
+      name: nameOf(space.metadata) ?? t('agents.pick.unreadableSpace'),
     }));
     const known = new Set(listed.map((s) => s.spaceId));
     const folders = new Map<SpaceId, { by: string | null; roots: string[] }>();
@@ -65,15 +64,21 @@ export function useSpaceNames(): { spaceId: SpaceId; name: string }[] {
         by: item.sharedBy?.label ?? null,
         roots: [],
       };
-      entry.roots.push(nameOf(item.root) ?? 'a folder this app can’t read');
+      entry.roots.push(nameOf(item.root) ?? t('agents.pick.unreadableFolder'));
       folders.set(item.share.spaceId, entry);
     }
     const shared = [...folders].map(([spaceId, { by, roots }]) => ({
       spaceId,
-      name: `Shared with you by ${by ?? 'an owner'}: ${roots.sort((a, b) => a.localeCompare(b)).join(', ')}`,
+      name: t('agents.pick.sharedBy', {
+        by: by ?? t('agents.pick.anOwner'),
+        folders: new Intl.ListFormat(textLocale(), { type: 'unit' }).format(
+          roots.sort((a, b) => a.localeCompare(b)),
+        ),
+      }),
     }));
     return [...listed.sort(byName), ...shared.sort(byName)];
-  }, [spaces, sharedWithMe]);
+    // The language too: the names are its words.
+  }, [spaces, sharedWithMe, t, i18n.language]);
 }
 
 const byName = (a: { spaceId: string; name: string }, b: { spaceId: string; name: string }) =>
@@ -86,7 +91,7 @@ const byName = (a: { spaceId: string; name: string }, b: { spaceId: string; name
  * becoming a share.
  */
 export function PickForm({
-  submitLabel = 'Add',
+  submitLabel,
   disabled = false,
   onPick,
 }: {
@@ -94,6 +99,8 @@ export function PickForm({
   disabled?: boolean;
   onPick: (pick: ChosenPick) => void;
 }) {
+  const { t } = useT('settings');
+  submitLabel ??= t('agents.pick.add');
   const id = useId();
   const ctx = useClient();
   // Spaces this person owns or holds whole, then those they hold folders of.
@@ -124,18 +131,16 @@ export function PickForm({
   return (
     <div className="grid gap-3 rounded-control border p-3">
       {nowhere && !failed && (
-        <p className="text-sm text-muted-foreground">
-          There’s nowhere to pick yet. Make a space, or ask someone to share a folder with you.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('agents.pick.nowhere')}</p>
       )}
-      <LoadFailed what="the spaces you can pick in" queries={[spaces, sharedWithMe]} />
+      <LoadFailed what={t('agents.pick.spacesWhat')} queries={[spaces, sharedWithMe]} />
       {!nowhere && (
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-space`}>Space</Label>
+          <Label htmlFor={`${id}-space`}>{t('agents.pick.space')}</Label>
           <Picker
             id={`${id}-space`}
-            label="Space"
-            placeholder="Choose a space"
+            label={t('agents.pick.space')}
+            placeholder={t('agents.pick.chooseSpace')}
             value={chosen}
             options={spaceOptions.map((space) => ({
               value: space.spaceId,
@@ -150,7 +155,7 @@ export function PickForm({
               setAccess('reader');
             }}
           />
-          <ErrorLine error={spaceId !== null && !chosen ? SPACE_GONE : null} />
+          <ErrorLine error={spaceId !== null && !chosen ? t('agents.pick.spaceGone') : null} />
         </div>
       )}
       {chosen && (
@@ -193,6 +198,7 @@ function PlaceInSpace({
   disabled: boolean;
   onPick: (pick: ChosenPick) => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const treeLoad = useQuery(treeQuery(ctx, spaceId));
   const tree = treeLoad.data;
@@ -228,71 +234,74 @@ function PlaceInSpace({
     if (picked === undefined && first) onPicked(first.folderId);
   }, [picked, first, onPicked]);
   if (failedToLoad(treeLoad)) {
-    return <LoadFailed what="the folders in this space" queries={[treeLoad]} />;
+    return <LoadFailed what={t('agents.pick.foldersWhat')} queries={[treeLoad]} />;
   }
   if (standing === 'checking' || !found) {
-    return <p className="text-sm text-muted-foreground">Looking at what you can reach here…</p>;
+    return <p className="text-sm text-muted-foreground">{t('agents.pick.looking')}</p>;
   }
   if (standing === 'unconfirmed') {
-    return (
-      <p className="text-sm text-muted-foreground">
-        You’re an owner of this space, but you haven’t confirmed who added you yet. Open the space
-        and confirm first, then pick its folders for an agent.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t('agents.pick.unconfirmed')}</p>;
   }
   const { places, unpickable } = found;
   const place: Place<FolderId> | undefined =
     picked === undefined ? places[0] : places.find((p) => p.folderId === picked);
   if (places.length === 0) {
-    return <p className="text-sm text-muted-foreground">There’s nothing here you can pick.</p>;
+    return <p className="text-sm text-muted-foreground">{t('agents.pick.nothing')}</p>;
   }
   // While nothing is picked, the access list (off then) shows the access
   // chosen as it is, so it can't come back changed when a folder is picked.
   const allowed = accessUpTo(place?.max ?? 'publisher');
   const shown = allowed.includes(access) ? access : 'reader';
   const label = (p: Pick<Place, 'path'>) =>
-    p.path.length === 0 ? 'Everything shared with you here' : p.path.map(plainText).join(' › ');
+    p.path.length === 0 ? t('agents.pick.everything') : p.path.map(plainText).join(' › ');
+  const optionLabel = (p: Place<FolderId>) => {
+    const named = p.folderId === null ? t('agents.pick.wholeSpace', { label: label(p) }) : label(p);
+    return p.newShare ? t('agents.pick.notShared', { label: named }) : named;
+  };
 
   return (
     <>
       <div className="grid gap-1.5">
-        <Label htmlFor={`${idPrefix}-place`}>Folder</Label>
+        <Label htmlFor={`${idPrefix}-place`}>{t('agents.pick.folder')}</Label>
         <Picker
           id={`${idPrefix}-place`}
-          label="Folder"
-          placeholder="Choose a folder"
+          label={t('agents.pick.folder')}
+          placeholder={t('agents.pick.chooseFolder')}
           value={place ? (place.folderId ?? SPACE) : null}
-          options={places.map((p) => ({
-            value: p.folderId ?? SPACE,
-            label: `${p.folderId === null ? `${label(p)} (whole space)` : label(p)}${p.newShare ? ' — not shared yet' : ''}`,
-          }))}
+          options={places.map((p) => ({ value: p.folderId ?? SPACE, label: optionLabel(p) }))}
           disabled={disabled}
           onChange={(value) => {
             const next = places.find((p) => (p.folderId ?? SPACE) === value);
             if (next) onPicked(next.folderId);
           }}
         />
-        <ErrorLine error={place ? null : FOLDER_GONE} />
+        <ErrorLine error={place ? null : t('agents.pick.folderGone')} />
       </div>
       {place?.newShare && (
         <p className="rounded-control bg-muted p-3 text-sm">
-          “<Name>{place.path.at(-1) ?? 'This space'}</Name>” isn’t shared yet. Picking it makes it a
-          share, with this agent as its only member besides the space’s owners, who will see it in
-          Share. After that, folders inside it can’t be shared on their own.
+          <Trans
+            t={t}
+            i18nKey="agents.pick.newShare"
+            components={{ name: <Name>{place.path.at(-1) ?? t('agents.pick.thisSpace')}</Name> }}
+          />
         </p>
       )}
       {unpickable.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {listed(unpickable.map((u) => (u.folderId === null ? 'The whole space' : label(u))))}{' '}
-          {unpickable.length === 1 ? 'holds' : 'hold'} a shared folder, so{' '}
-          {unpickable.length === 1 ? 'it' : 'they'} can’t be picked. Pick that folder instead.
+          {t('agents.pick.unpickable', {
+            count: unpickable.length,
+            places: new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(
+              unpickable.map((u) =>
+                u.folderId === null ? t('agents.pick.theWholeSpace') : label(u),
+              ),
+            ),
+          })}
         </p>
       )}
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${idPrefix}-access`}>Access</Label>
-          <AccessSelect
+          <Label htmlFor={`${idPrefix}-access`}>{t('agents.pick.access')}</Label>
+          <AgentAccessPicker
             id={`${idPrefix}-access`}
             value={shown}
             allowed={allowed}
@@ -321,14 +330,13 @@ function PlaceInSpace({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Reader: reads published pages. Editor: also reads and changes drafts. Editor + publish: can
-        also publish.
-        {place?.newShare === false && ' The folder’s owners will see this agent in Share.'}
+        {place?.newShare === false
+          ? t('agents.pick.accessNoteShared')
+          : t('agents.pick.accessNote')}
       </p>
       {place && place.max !== 'publisher' && (
         <p className="text-xs text-muted-foreground">
-          You’re {place.max === 'reader' ? 'a reader' : 'an editor without publish'} here, so your
-          agent can’t be given more.
+          {place.max === 'reader' ? t('agents.pick.maxReader') : t('agents.pick.maxEditor')}
         </p>
       )}
     </>

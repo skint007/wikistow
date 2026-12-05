@@ -13,6 +13,7 @@ import {
 } from '@wikistow/client';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,7 +30,8 @@ import { nameOf } from '../sharing/names';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { sharingMessage } from '../sharing/messages';
 import { PLAIN, useClient } from '../vault/store';
-import { listedNodes } from '../lib/format';
+import { i18n, useT } from '../i18n';
+import { listedInText } from './listed-nodes';
 
 /**
  * A space this person owns: alone or with other owners, whether anyone
@@ -103,7 +105,9 @@ function useOwned(ctx: ClientContext) {
   const { data: spaces } = useQuery(spacesQuery(ctx));
   const named = (owned ?? []).map((space) => ({
     ...space,
-    name: nameOf(spaces?.find((s) => s.id === space.spaceId)?.metadata ?? null) ?? 'A space',
+    name:
+      nameOf(spaces?.find((s) => s.id === space.spaceId)?.metadata ?? null) ??
+      i18n.t('rotated.aSpace'),
   }));
   return {
     isPending,
@@ -117,8 +121,27 @@ function useOwned(ctx: ClientContext) {
   };
 }
 
+/** Spaces' names, each in its own style, joined as the language shown joins a list. */
 const list = (spaces: readonly { spaceId: string; name: string }[]) =>
-  listedNodes(spaces.map((space) => <Name key={space.spaceId}>{space.name}</Name>));
+  listedInText(spaces.map((space) => <Name key={space.spaceId}>{space.name}</Name>));
+
+/** A sentence of the catalog with spaces' names in it, at its `<spaces/>`. */
+function WithSpaces({
+  i18nKey,
+  spaces,
+}: {
+  i18nKey:
+    | 'rotated.before.shared'
+    | 'rotated.before.alone'
+    | 'rotated.before.unchecked'
+    | 'rotated.after.confirm'
+    | 'rotated.after.waiting';
+  spaces: readonly { spaceId: string; name: string }[];
+}) {
+  const { t } = useT('settings');
+  // The names are elements, never values: Trans reads tags in its values.
+  return <Trans t={t} i18nKey={i18nKey} components={{ spaces: <>{list(spaces)}</> }} />;
+}
 
 /**
  * Before the person confirms: what happens in each space they own (item 7
@@ -127,15 +150,15 @@ const list = (spaces: readonly { spaceId: string; name: string }[]) =>
  * had but open nothing new.
  */
 export function SpacesBeforeRotation({ ctx }: { ctx: ClientContext }) {
+  const { t } = useT('settings');
   const { isPending, isError, refetch, alone, shared, unchecked } = useOwned(ctx);
-  if (isPending) return <p className="text-muted-foreground">Checking the spaces you own…</p>;
+  if (isPending) return <p className="text-muted-foreground">{t('rotated.before.checking')}</p>;
   if (isError) {
     return (
       <p className="flex flex-wrap items-center gap-2 text-destructive">
-        This app couldn’t check which spaces you own, so it can’t say what your new keys change
-        there yet.
+        {t('rotated.before.failed')}
         <Button size="xs" variant="outline" onClick={() => void refetch()}>
-          Try again
+          {t('rotated.retry')}
         </Button>
       </p>
     );
@@ -143,29 +166,21 @@ export function SpacesBeforeRotation({ ctx }: { ctx: ClientContext }) {
   if (alone.length === 0 && shared.length === 0 && unchecked.length === 0) return null;
   return (
     <div className="grid gap-2" data-testid="rotation-spaces">
-      <p className="font-bold">The spaces you own</p>
-      <p>
-        Your new keys don’t make you an owner by themselves. Once they’re made, your app gives each
-        of your shared folders new keys, and asks you who keeps them.
-      </p>
+      <p className="font-bold">{t('rotated.before.title')}</p>
+      <p>{t('rotated.before.intro')}</p>
       {shared.length > 0 && (
         <p>
-          In {list(shared)}, which you own with others, nobody else opens what you share with your
-          new keys until another owner adds you again. Their apps will offer it.
+          <WithSpaces i18nKey="rotated.before.shared" spaces={shared} />
         </p>
       )}
       {alone.length > 0 && (
         <p>
-          In {list(alone)}, which you own alone, nobody can add you again. The people you share them
-          with keep what they could already read, but open nothing new there. To share it again, the
-          app offers to copy each one into a new space, shared with nobody until you share it.
+          <WithSpaces i18nKey="rotated.before.alone" spaces={alone} />
         </p>
       )}
       {unchecked.length > 0 && (
         <p>
-          This app couldn’t check who else owns {list(unchecked)}. If you own one alone, its people
-          open nothing new there after this; if you own it with others, another owner adds you
-          again.
+          <WithSpaces i18nKey="rotated.before.unchecked" spaces={unchecked} />
         </p>
       )}
     </div>
@@ -177,6 +192,7 @@ export function SpacesBeforeRotation({ ctx }: { ctx: ClientContext }) {
  * space owned alone with Copy into a new space.
  */
 export function SpacesAfterRotation({ ctx }: { ctx: ClientContext }) {
+  const { t } = useT('settings');
   const owned = useOwned(ctx);
   // A space made since the rotation, at the new key, needs no copy.
   const alone = owned.alone.filter((space) => space.earlierKey);
@@ -196,50 +212,37 @@ export function SpacesAfterRotation({ ctx }: { ctx: ClientContext }) {
     <div className="grid gap-3" data-testid="rotation-after">
       {finishingFailed ? (
         <p className="flex flex-wrap items-center gap-2 text-destructive">
-          This app couldn’t check your shared folders.
+          {t('rotated.after.failedCheck')}
           <Button size="xs" variant="outline" onClick={() => void refetch()}>
-            Try again
+            {t('rotated.retry')}
           </Button>
         </p>
       ) : toFinish === null ? (
-        <p className="text-muted-foreground">Checking your shared folders…</p>
+        <p className="text-muted-foreground">{t('rotated.after.checking')}</p>
       ) : toFinish > 0 ? (
         <div className="grid gap-2">
-          <p>
-            {toFinish === 1
-              ? 'A shared folder still uses keys your old key opens.'
-              : `${toFinish} shared folders still use keys your old key opens.`}
-          </p>
+          <p>{t('rotated.after.toFinish', { count: toFinish })}</p>
           <Button size="sm" className="justify-self-start" onClick={() => setFinishOpen(true)}>
-            Move them to your new keys
+            {t('rotated.after.finish')}
           </Button>
         </div>
       ) : waiting.length === 0 && confirming.length === 0 ? (
-        <p>Your shared folders use your new keys.</p>
+        <p>{t('rotated.after.done')}</p>
       ) : null}
       {confirming.length > 0 && (
         <p data-testid="rotation-confirm-owner">
-          In {list(confirming)}, confirm who added you as an owner: open the space. Until you do,
-          its shared folders keep keys your old key opens.
+          <WithSpaces i18nKey="rotated.after.confirm" spaces={confirming} />
         </p>
       )}
-      {failed && (
-        <p className="text-destructive">
-          This app couldn’t work out new keys for some of them. It tries again each time you unlock.
-        </p>
-      )}
+      {failed && <p className="text-destructive">{t('rotated.after.failed')}</p>}
       {waiting.length > 0 && (
         <p data-testid="rotation-waits-for-owner">
-          In {list(waiting)}, which you own with others, nobody else opens what you share with your
-          new keys until another owner adds you again. Their apps offer it.
+          <WithSpaces i18nKey="rotated.after.waiting" spaces={waiting} />
         </p>
       )}
       {alone.length > 0 && (
         <div className="grid gap-2">
-          <p>
-            You own these spaces alone, so the people you share them with open nothing new there. To
-            share one again, copy it into a new space, then share that.
-          </p>
+          <p>{t('rotated.after.alone')}</p>
           <ul className="grid gap-1">
             {alone.map((space) => (
               <li key={space.spaceId} className="flex flex-wrap items-center gap-2">
@@ -249,7 +252,7 @@ export function SpacesAfterRotation({ ctx }: { ctx: ClientContext }) {
                   variant="outline"
                   onClick={() => setCopying({ spaceId: space.spaceId, name: space.name })}
                 >
-                  Copy into a new space
+                  {t('rotated.after.copy')}
                 </Button>
               </li>
             ))}
@@ -289,15 +292,16 @@ function CopyAloneDialog({
   onMade: (into: { spaceId: SpaceId; name: string }) => void;
   onClose: () => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const queryClient = useQueryClient();
-  const [newName, setNewName] = useState(`${name} (copy)`);
+  const [newName, setNewName] = useState(() => t('rotated.copy.name', { name }));
   const { busy, error, run } = useAction(sharingMessage);
   // Held open while the copy runs, so it is seen through.
   const { locked, hold } = useHoldOpen();
   const make = () =>
     run(async () => {
-      const trimmed = newName.trim() || `${name} (copy)`;
+      const trimmed = newName.trim() || t('rotated.copy.name', { name });
       const created = await spaceOperations.createSpace(ctx, { name: trimmed });
       await queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
       onMade({ spaceId: created, name: trimmed });
@@ -308,12 +312,13 @@ function CopyAloneDialog({
         <HoldOpen value={hold}>
           <DialogHeader>
             <DialogTitle>
-              Copy <Name>{name}</Name> into a new space
+              <Trans
+                t={t}
+                i18nKey="rotated.copy.title"
+                components={{ name: <Name>{name}</Name> }}
+              />
             </DialogTitle>
-            <DialogDescription>
-              The copy carries everything the space holds, whoever wrote it, signed again as yours.
-              It’s shared with nobody until you share it.
-            </DialogDescription>
+            <DialogDescription>{t('rotated.copy.description')}</DialogDescription>
           </DialogHeader>
           {made ? (
             <ConfirmCopy
@@ -336,7 +341,7 @@ function CopyAloneDialog({
               }}
             >
               <label className="grid gap-1">
-                <span className="font-bold">Name of the new space</span>
+                <span className="font-bold">{t('rotated.copy.label')}</span>
                 <input
                   className="rounded-control border border-input bg-background px-3 py-2"
                   value={newName}
@@ -346,10 +351,10 @@ function CopyAloneDialog({
               <ErrorLine error={error} />
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-                  Cancel
+                  {t('row.cancel')}
                 </Button>
                 <Button type="submit" disabled={busy}>
-                  Make the new space
+                  {t('rotated.copy.make')}
                 </Button>
               </div>
             </form>

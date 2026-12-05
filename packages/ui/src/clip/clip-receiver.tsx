@@ -35,6 +35,7 @@ import { useConnection } from '../data/connection';
 import { pageWriter } from '../data/offline-changes';
 import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { desktop } from '../desktop';
+import { i18n, useT } from '../i18n';
 import { showNotice } from '../page/undo-notice';
 import { createStore } from '../lib/store';
 import { keptValue, type KeptValue } from '../shell/kept-value';
@@ -296,7 +297,7 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
               ),
           ),
       }).catch((): Saved => ({
-        outcome: { ok: false, code: 'failed', message: 'WikiStow couldn’t save the clip.' },
+        outcome: { ok: false, code: 'failed', message: i18n.t('clip.receiver.failed') },
         place: null,
       }));
       setAsking(null);
@@ -312,7 +313,11 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
       waiting.set(waiting.get().filter((one) => one.id !== next.id));
       if (!outcome.ok) {
         const title = clipTitle(next);
-        showNotice({ ctx, message: `“${title}” wasn’t saved. ${outcome.message}`, failed: true });
+        showNotice({
+          ctx,
+          message: i18n.t('clip.receiver.notSaved', { title, message: outcome.message }),
+          failed: true,
+        });
         return;
       }
       if (place) keepRecentPlace(ctx, accountId, place);
@@ -320,12 +325,13 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
       showNotice({
         ctx,
         message: outcome.path
-          ? `Saved “${outcome.title}” to ${outcome.path}`
-          : `Saved “${outcome.title}”`,
-        ...(outcome.faithful
-          ? {}
-          : { notes: 'Some of it may look different from the site. Check the draft.' }),
-        action: { label: 'Open', run: () => openPage(outcome.spaceId, outcome.pageId) },
+          ? i18n.t('clip.receiver.savedTo', { title: outcome.title, path: outcome.path })
+          : i18n.t('clip.receiver.saved', { title: outcome.title }),
+        ...(outcome.faithful ? {} : { notes: i18n.t('clip.receiver.different') }),
+        action: {
+          label: i18n.t('clip.receiver.open'),
+          run: () => openPage(outcome.spaceId, outcome.pageId),
+        },
       });
     };
     // However it ends, the next clip gets its turn.
@@ -358,6 +364,7 @@ function ChoosePlace({
   recent: readonly { spaceId: string; folderId: string | null }[];
   onDone: (place: ClipPlace | null) => void;
 }) {
+  const { t } = useT('settings');
   const id = useId();
   const [query, setQuery] = useState('');
   const found = useMemo(
@@ -369,20 +376,18 @@ function ChoosePlace({
     <Dialog open onOpenChange={(open) => !open && onDone(null)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Where should “{asking.title}” go?</DialogTitle>
-          <DialogDescription>
-            The folder it was clipped to is gone, or you can’t add pages to it any more.
-          </DialogDescription>
+          <DialogTitle>{t('clip.choose.title', { title: asking.title })}</DialogTitle>
+          <DialogDescription>{t('clip.choose.description')}</DialogDescription>
         </DialogHeader>
         <Input
           id={`${id}-search`}
-          aria-label="Find a folder"
-          placeholder="Find a folder"
+          aria-label={t('clip.choose.find')}
+          placeholder={t('clip.choose.find')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           autoFocus
         />
-        <ul className="grid max-h-72 gap-1 overflow-y-auto" aria-label="Folders">
+        <ul className="grid max-h-72 gap-1 overflow-y-auto" aria-label={t('clip.choose.folders')}>
           {shown.map((place) => (
             <li key={`${place.spaceId}/${place.folderId ?? ''}`}>
               <Button
@@ -397,12 +402,12 @@ function ChoosePlace({
         </ul>
         {shown.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {query.trim() ? 'No folder you can add pages to matches.' : 'Type to find a folder.'}
+            {query.trim() ? t('clip.choose.noMatch') : t('clip.choose.type')}
           </p>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onDone(null)}>
-            Don’t save it
+            {t('clip.choose.dontSave')}
           </Button>
         </DialogFooter>
       </DialogContent>

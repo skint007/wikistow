@@ -4,6 +4,7 @@ import { desktopRoutes } from '@wikistow/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import QRCode from 'react-qr-code';
+import { Trans } from 'react-i18next';
 import { z } from 'zod';
 import { Field } from '@/components/form/field';
 import { FormMessage } from '@/components/layout/auth-card';
@@ -20,31 +21,48 @@ import { authClient } from '../auth/client';
 import { useReauth } from '../auth/reauth';
 import { desktop } from '../desktop';
 import { errorMessage, unwrap } from '../errors';
+import { formatLocale, useT } from '../i18n';
 import { useNeedsConnection } from '../shell/availability';
 import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
-import { useSettingsText } from './text';
+import { useSettingsText, type SettingsKey } from './text';
 import { day } from '../lib/format';
 
 const NewPassword = z
   .object({
-    current: z.string().min(1, 'Enter your current password'),
-    password: z.string().min(12, 'Use at least 12 characters').max(256),
+    current: z.string().min(1, 'signIn.password.currentEmpty' satisfies SettingsKey),
+    password: z
+      .string()
+      .min(12, 'signIn.password.short' satisfies SettingsKey)
+      .max(256, 'signIn.password.long' satisfies SettingsKey),
     confirm: z.string(),
   })
   .refine((v) => v.password === v.confirm, {
     path: ['confirm'],
-    message: 'The passwords don’t match',
+    message: 'signIn.password.mismatch' satisfies SettingsKey,
   });
 
+/**
+ * A form error's text: the messages these forms' checks give are keys of
+ * the catalog, and any other (as zod's own) shows as it is.
+ */
+function useFieldError() {
+  const { t, i18n } = useT('settings');
+  return (message: string | undefined) =>
+    message && i18n.exists(message, { ns: 'settings' }) ? t(message as SettingsKey) : message;
+}
+
 export function ChangePassword() {
+  const { t } = useT('settings');
   return (
-    <FormRow id="password" state="Changing it signs you out everywhere else">
+    <FormRow id="password" state={t('signIn.password.state')}>
       <PasswordForm />
     </FormRow>
   );
 }
 
 function PasswordForm() {
+  const { t } = useT('settings');
+  const fieldError = useFieldError();
   const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: string } | null>(null);
   const form = useForm({
     resolver: zodResolver(NewPassword),
@@ -63,7 +81,7 @@ function PasswordForm() {
         }),
       );
       form.reset();
-      setMessage({ tone: 'notice', text: 'Password changed. Other devices are signed out.' });
+      setMessage({ tone: 'notice', text: t('signIn.password.changed') });
     } catch (caught) {
       setMessage({ tone: 'error', text: errorMessage(caught) });
     }
@@ -74,31 +92,31 @@ function PasswordForm() {
       <Explanation of="password" />
       <Field
         id="current"
-        label="Current password"
+        label={t('signIn.password.current')}
         type="password"
         autoComplete="current-password"
-        error={errors.current?.message}
+        error={fieldError(errors.current?.message)}
         {...form.register('current')}
       />
       <Field
         id="new-password"
-        label="New password"
+        label={t('signIn.password.new')}
         type="password"
         autoComplete="new-password"
-        error={errors.password?.message}
+        error={fieldError(errors.password?.message)}
         {...form.register('password')}
       />
       <Field
         id="confirm-password"
-        label="Repeat new password"
+        label={t('signIn.password.repeat')}
         type="password"
         autoComplete="new-password"
-        error={errors.confirm?.message}
+        error={fieldError(errors.confirm?.message)}
         {...form.register('confirm')}
       />
       {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
       <Button type="submit" disabled={isSubmitting} className="justify-self-start">
-        Change password
+        {t('signIn.password.submit')}
       </Button>
     </form>
   );
@@ -107,6 +125,7 @@ function PasswordForm() {
 type Setup = { uri: string; backupCodes: string[] };
 
 export function TwoFactor() {
+  const { t } = useT('settings');
   const { data: session } = authClient.useSession();
   const enabled = session?.user.twoFactorEnabled === true;
   // Kept for as long as Settings is open, so a setup under way and new
@@ -117,9 +136,9 @@ export function TwoFactor() {
   return (
     <FormRow
       id="two-factor"
-      state={enabled ? 'On: a code from an authenticator app at every sign-in' : 'Off'}
-      label="Manage"
-      close="Close"
+      state={enabled ? t('signIn.twoFactor.on') : t('signIn.twoFactor.off')}
+      label={t('row.manage')}
+      close={t('row.close')}
     >
       <TwoFactorFlow setup={setup} setSetup={setSetup} codes={codes} setCodes={setCodes} />
     </FormRow>
@@ -138,6 +157,7 @@ function TwoFactorFlow({
   codes: string[] | null;
   setCodes: (codes: string[] | null) => void;
 }) {
+  const { t } = useT('settings');
   const { data: session, refetch } = authClient.useSession();
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +224,7 @@ function TwoFactorFlow({
       {codes && <BackupCodes codes={codes} />}
       <Field
         id="2fa-password"
-        label="Password"
+        label={t('signIn.twoFactor.password')}
         type="password"
         autoComplete="current-password"
         {...password.register('password')}
@@ -214,14 +234,14 @@ function TwoFactorFlow({
         {enabled ? (
           <>
             <Button variant="outline" onClick={regenerate}>
-              New backup codes
+              {t('signIn.twoFactor.newCodes')}
             </Button>
             <Button variant="destructive" onClick={disable}>
-              Turn off
+              {t('signIn.twoFactor.turnOff')}
             </Button>
           </>
         ) : (
-          <Button onClick={start}>Set up two-factor</Button>
+          <Button onClick={start}>{t('signIn.twoFactor.setUp')}</Button>
         )}
       </div>
     </div>
@@ -229,6 +249,8 @@ function TwoFactorFlow({
 }
 
 function ConfirmSetup({ setup, onDone }: { setup: Setup; onDone: () => Promise<void> }) {
+  const { t } = useT('settings');
+  const fieldError = useFieldError();
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
@@ -237,7 +259,7 @@ function ConfirmSetup({ setup, onDone }: { setup: Setup; onDone: () => Promise<v
         code: z
           .string()
           .trim()
-          .regex(/^\d{6}$/, 'Enter the 6-digit code'),
+          .regex(/^\d{6}$/, 'signIn.twoFactor.codeShape' satisfies SettingsKey),
       }),
     ),
     defaultValues: { code: '' },
@@ -257,42 +279,45 @@ function ConfirmSetup({ setup, onDone }: { setup: Setup; onDone: () => Promise<v
 
   return (
     <form onSubmit={submit} className="grid max-w-sm gap-4" noValidate>
-      <p className="text-sm">
-        Scan this with your authenticator app, then enter the code it shows.
-      </p>
+      <p className="text-sm">{t('signIn.twoFactor.scan')}</p>
       <div className="w-48 rounded-control bg-white p-3">
-        <QRCode value={setup.uri} size={168} title="Authenticator setup code" />
+        <QRCode value={setup.uri} size={168} title={t('signIn.twoFactor.qr')} />
       </div>
       {secret && (
         <p className="text-sm text-muted-foreground">
-          Or enter this key: <code className="font-mono text-foreground">{secret}</code>
+          <Trans
+            t={t}
+            i18nKey="signIn.twoFactor.key"
+            components={{ key: <code className="font-mono text-foreground">{secret}</code> }}
+          />
         </p>
       )}
       <Field
         id="totp-code"
-        label="Code"
+        label={t('signIn.twoFactor.code')}
         inputMode="numeric"
         autoComplete="one-time-code"
-        error={errors.code?.message}
+        error={fieldError(errors.code?.message)}
         {...form.register('code')}
       />
       {error && <FormMessage>{error}</FormMessage>}
       <Button type="submit" disabled={isSubmitting} className="justify-self-start">
-        Turn on
+        {t('signIn.twoFactor.turnOn')}
       </Button>
     </form>
   );
 }
 
 function BackupCodes({ codes }: { codes: string[] }) {
+  const { t } = useT('settings');
   return (
     <div className="grid gap-2 rounded-control bg-muted p-3">
-      <p className="text-sm font-bold">Backup codes</p>
-      <p className="text-sm text-muted-foreground">
-        Each works once if you lose your phone. Store them somewhere safe; they won’t be shown
-        again.
-      </p>
-      <ul aria-label="Backup codes" className="grid grid-cols-2 gap-1 font-mono text-sm">
+      <p className="text-sm font-bold">{t('signIn.twoFactor.codes')}</p>
+      <p className="text-sm text-muted-foreground">{t('signIn.twoFactor.codesNote')}</p>
+      <ul
+        aria-label={t('signIn.twoFactor.codes')}
+        className="grid grid-cols-2 gap-1 font-mono text-sm"
+      >
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
@@ -306,14 +331,13 @@ const passkeysQuery = {
   queryFn: async () => unwrap(await authClient.passkey.listUserPasskeys()),
 };
 
-const passkeyCount = (count: number) => (count === 1 ? '1 passkey' : `${count} passkeys`);
-
 /**
  * Passkeys sign in without the password or a code. Added here in a browser;
  * the desktop app's pages aren't on the server's address, which a passkey
  * belongs to, so there it only lists and removes them.
  */
 export function Passkeys() {
+  const { t } = useT('settings');
   const { data, error } = useQuery(passkeysQuery);
   return (
     <FormRow
@@ -322,13 +346,13 @@ export function Passkeys() {
         error ? (
           <span className="text-destructive">{errorMessage(error)}</span>
         ) : !data ? null : data.length === 0 ? (
-          'None'
+          t('signIn.passkeys.none')
         ) : (
-          passkeyCount(data.length)
+          t('signIn.passkeys.count', { count: data.length })
         )
       }
-      label="Manage"
-      close="Close"
+      label={t('row.manage')}
+      close={t('row.close')}
     >
       <PasskeyList />
     </FormRow>
@@ -336,6 +360,7 @@ export function Passkeys() {
 }
 
 function PasskeyList() {
+  const { t } = useT('settings');
   const queryClient = useQueryClient();
   const { data: passkeys } = useQuery(passkeysQuery);
   const refresh = () => queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
@@ -350,24 +375,32 @@ function PasskeyList() {
     <div ref={list} tabIndex={-1} className="grid max-w-md gap-4 outline-none">
       <Explanation of="passkeys" />
       {passkeys && passkeys.length > 0 && (
-        <ul aria-label="Passkeys" className="grid gap-2">
+        <ul aria-label={t('rows.passkeys.name')} className="grid gap-2">
           {passkeys.map((passkey) => (
             <li key={passkey.id} className="flex items-center justify-between gap-3 text-sm">
               <span className="min-w-0">
-                <span className="block truncate font-bold">{passkey.name || 'Passkey'}</span>
-                <span className="text-muted-foreground">Added {day(passkey.createdAt)}</span>
+                <span className="block truncate font-bold">
+                  {passkey.name || t('signIn.passkeys.unnamed')}
+                </span>
+                <span className="text-muted-foreground">
+                  {t('signIn.passkeys.added', { day: day(passkey.createdAt) })}
+                </span>
               </span>
               <Button
                 variant="outline"
                 size="sm"
                 disabled={remove.isPending}
-                aria-label={`Remove ${passkey.name || 'passkey'}`}
+                aria-label={
+                  passkey.name
+                    ? t('signIn.passkeys.removeName', { name: passkey.name })
+                    : t('signIn.passkeys.removeUnnamed')
+                }
                 onClick={() => {
                   list.current?.focus();
                   remove.mutate(passkey.id);
                 }}
               >
-                Remove
+                {t('signIn.passkeys.remove')}
               </Button>
             </li>
           ))}
@@ -375,17 +408,11 @@ function PasskeyList() {
       )}
       {remove.error && <FormMessage>{errorMessage(remove.error)}</FormMessage>}
       {desktop ? (
-        <p className="text-sm text-muted-foreground">
-          To add a passkey, open WikiStow in your browser. It signs this app in too, from the
-          browser.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('signIn.passkeys.desktop')}</p>
       ) : typeof window.PublicKeyCredential !== 'function' ? (
         // Browsers leave passkeys out on pages that aren't secure (http://
         // other than localhost), as well as where they have none.
-        <p className="text-sm text-muted-foreground">
-          This browser can’t add passkeys here. Passkeys need a browser that has them, and a server
-          address that starts with https://.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('signIn.passkeys.unsupported')}</p>
       ) : (
         <AddPasskey onAdded={refresh} />
       )}
@@ -394,6 +421,7 @@ function PasskeyList() {
 }
 
 function AddPasskey({ onAdded }: { onAdded: () => Promise<void> }) {
+  const { t } = useT('settings');
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
   const form = useForm({ defaultValues: { name: '' } });
@@ -421,14 +449,14 @@ function AddPasskey({ onAdded }: { onAdded: () => Promise<void> }) {
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <Field
         id="passkey-name"
-        label="Name (optional)"
-        placeholder="Like “Work laptop”"
+        label={t('signIn.passkeys.name')}
+        placeholder={t('signIn.passkeys.namePlaceholder')}
         maxLength={100}
         {...form.register('name')}
       />
       {error && <FormMessage>{error}</FormMessage>}
       <Button type="submit" disabled={isSubmitting} className="justify-self-start">
-        Add a passkey
+        {t('signIn.passkeys.add')}
       </Button>
     </form>
   );
@@ -441,6 +469,7 @@ const desktopSessionsQuery = {
 
 /** How many desktop apps are signed in, with Review opening the list to sign each out. */
 export function DesktopApps() {
+  const { t } = useT('settings');
   const settingText = useSettingsText().setting;
   // Signing a desktop app out is the server's to do (ADR 0009, decision 8).
   const needs = useNeedsConnection();
@@ -455,15 +484,17 @@ export function DesktopApps() {
         error ? (
           <span className="text-destructive">{errorMessage(error)}</span>
         ) : !sessions ? null : count === 0 ? (
-          'None'
+          t('signIn.desktop.none')
+        ) : sessions.some((session) => session.current) ? (
+          t('signIn.desktop.countHere', { count, number: count.toLocaleString(formatLocale()) })
         ) : (
-          `${count} signed in${sessions.some((session) => session.current) ? ', including this app' : ''}`
+          t('signIn.desktop.count', { count, number: count.toLocaleString(formatLocale()) })
         )
       }
       action={
         count > 0 && (
           <Button size="sm" variant="outline" {...needs.click(() => setReviewing(true))}>
-            Review
+            {t('signIn.desktop.review')}
           </Button>
         )
       }
@@ -471,7 +502,7 @@ export function DesktopApps() {
         <Dialog open={reviewing} onOpenChange={setReviewing}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Desktop apps</DialogTitle>
+              <DialogTitle>{settingText('desktop-apps').name}</DialogTitle>
               <DialogDescription>{settingText('desktop-apps').explanation}</DialogDescription>
             </DialogHeader>
             {sessions && <DesktopSessions sessions={sessions} />}
@@ -483,6 +514,7 @@ export function DesktopApps() {
 }
 
 function DesktopSessions({ sessions }: { sessions: desktopRoutes.DesktopSession[] }) {
+  const { t } = useT('settings');
   const queryClient = useQueryClient();
   const signOut = useMutation({
     mutationFn: (sessionId: string) =>
@@ -490,15 +522,23 @@ function DesktopSessions({ sessions }: { sessions: desktopRoutes.DesktopSession[
     onSettled: () => queryClient.invalidateQueries({ queryKey: desktopSessionsQuery.queryKey }),
   });
   if (sessions.length === 0)
-    return <p className="text-sm text-muted-foreground">No desktop app is signed in.</p>;
+    return <p className="text-sm text-muted-foreground">{t('signIn.desktop.empty')}</p>;
   return (
     <div className="grid gap-3">
       <ul className="grid gap-2" data-testid="desktop-sessions">
         {sessions.map((session) => (
           <li key={session.id} className="flex items-center justify-between gap-3 text-sm">
             <span>
-              Signed in {day(session.createdAt)}
-              {session.current && <strong> (this app)</strong>}
+              {session.current ? (
+                <Trans
+                  t={t}
+                  i18nKey="signIn.desktop.signedInHere"
+                  values={{ day: day(session.createdAt) }}
+                  components={{ here: <strong /> }}
+                />
+              ) : (
+                t('signIn.desktop.signedIn', { day: day(session.createdAt) })
+              )}
             </span>
             <Button
               variant="outline"
@@ -506,7 +546,7 @@ function DesktopSessions({ sessions }: { sessions: desktopRoutes.DesktopSession[
               disabled={signOut.isPending}
               onClick={() => signOut.mutate(session.id)}
             >
-              Sign out
+              {t('signIn.desktop.signOut')}
             </Button>
           </li>
         ))}

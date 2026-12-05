@@ -75,6 +75,100 @@
     "plugin-themes": {
       "name": "Thèmes des plugins",
       "explanation": "Les thèmes ajoutés par vos plugins. Prévisualisez-en un avant de l’utiliser."
+    },
+    "name": {
+      "name": "Nom",
+      "explanation": "Les autres le voient quand ils partagent avec vous. Personne d’autre sur ce serveur ne peut utiliser le même nom.",
+      "words": "pseudo affichage utilisateur",
+      "open": "Modifier le nom"
+    },
+    "avatar": {
+      "name": "Avatar",
+      "explanation": "Une image, ou votre initiale sur une couleur. Toute personne qui a le lien de l’image peut la voir.",
+      "words": "photo profil image"
+    },
+    "email": {
+      "name": "E-mail",
+      "explanation": "Vous vous connectez avec, et les messages sur votre compte y arrivent. Une nouvelle adresse fonctionne dès que vous ouvrez le lien que nous y envoyons.",
+      "open": "Modifier l’e-mail"
+    },
+    "password": {
+      "name": "Mot de passe",
+      "explanation": "Le modifier vous déconnecte partout ailleurs. La phrase secrète de votre coffre reste la même.",
+      "open": "Modifier le mot de passe"
+    },
+    "two-factor": {
+      "name": "Connexion à deux facteurs",
+      "explanation": "Un code d’une application d’authentification à chaque connexion, avec des codes de secours si vous perdez votre téléphone.",
+      "words": "deux facteurs vérification authentification",
+      "open": "Gérer la connexion à deux facteurs"
+    },
+    "passkeys": {
+      "name": "Clés d’accès",
+      "explanation": "Connectez-vous avec une empreinte, votre visage ou une clé de sécurité, sans mot de passe ni code.",
+      "words": "biométrie passkey clé de sécurité",
+      "open": "Gérer les clés d’accès"
+    },
+    "desktop-apps": {
+      "name": "Applications de bureau",
+      "explanation": "Les ordinateurs connectés avec l’application de bureau WikiStow. En déconnecter un ici met fin à sa session là-bas.",
+      "words": "appareils sessions"
+    },
+    "lock-when-idle": {
+      "name": "Verrouiller en cas d’inactivité",
+      "explanation": "Verrouille le coffre quand personne n’utilise WikiStow. Ce que vous tapez est enregistré d’abord.",
+      "words": "délai verrouillage automatique inactif"
+    },
+    "remember-unlock": {
+      "name": "Mémoriser le déverrouillage",
+      "explanation": "Ouvre votre coffre lors des visites suivantes sans la phrase secrète, jusqu’à ce que vous le verrouilliez ou vous déconnectiez. Toute personne qui peut utiliser ce profil de navigateur peut le lire."
+    },
+    "change-passphrase": {
+      "name": "Phrase secrète",
+      "explanation": "Choisissez une nouvelle phrase secrète pour déverrouiller votre coffre. Vos clés et votre clé de récupération restent les mêmes.",
+      "words": "mot de passe modifier",
+      "open": "Modifier la phrase secrète"
+    },
+    "replace-keys": {
+      "name": "Remplacer mes clés",
+      "explanation": "Si vos clés ont pu fuiter, créez-en de nouvelles. Vous choisissez une nouvelle phrase secrète et recevez une nouvelle clé de récupération.",
+      "words": "renouveler compromis volé"
+    },
+    "replaced-keys": {
+      "name": "Personnes qui ont remplacé leurs clés",
+      "explanation": "Cette application les a suivies vers leurs nouvelles clés. Vérifiez une nouvelle empreinte avec elles, ou signalez que ce n’était pas elles.",
+      "words": "contacts vérifier",
+      "open": "Examiner les personnes qui ont remplacé leurs clés"
+    },
+    "ask-before-moving": {
+      "name": "Demander avant de déplacer",
+      "explanation": "Déposer une page ou un dossier ouvre « Déplacer vers… », et vous appuyez sur « Déplacer ». Désactivé, un dépôt le déplace aussitôt, avec « Annuler ».",
+      "words": "glisser confirmer"
+    },
+    "show-properties": {
+      "name": "Afficher les propriétés",
+      "explanation": "Affiche d’emblée les propriétés d’une page ouvertes, et non réduites à une ligne.",
+      "words": "étiquettes champs"
+    },
+    "browser-clipping": {
+      "name": "Extraits depuis le navigateur",
+      "explanation": "Si l’extension WikiStow de votre navigateur peut enregistrer des pages sur cet ordinateur comme brouillons.",
+      "words": "web clipper extension extrait capture"
+    },
+    "keep-for-offline": {
+      "name": "Garder hors ligne",
+      "explanation": "Toutes les pages, ou seulement celles que vous ouvrez ici. Les pages restent lisibles sur cet appareil après qu’on vous en a retiré l’accès, jusqu’à ce que l’application soit de nouveau en ligne.",
+      "words": "télécharger synchroniser"
+    },
+    "search-by-meaning": {
+      "name": "Recherche par le sens",
+      "explanation": "Trouve les pages proches par le sens de ce que vous cherchez, sous les pages qui en contiennent les mots. Vos pages sont indexées en arrière-plan sur cet appareil, et rien de ce que vous cherchez ou écrivez ne le quitte. Le désactiver supprime cet index.",
+      "words": "sémantique sens"
+    },
+    "ai-provider": {
+      "name": "Fournisseur d’IA",
+      "explanation": "Le fournisseur d’IA auquel ce serveur envoie les conversations de l’assistant, son modèle, une vérification de connexion, et où vont vos messages.",
+      "words": "ia modèle de langage"
     }
   },
   "appearance": {
@@ -116,5 +210,698 @@
       "preview": "Aperçu",
       "previewName": "Aperçu de {{name}}"
     }
+  },
+  "here": {
+    "thisComputer": "Cet ordinateur",
+    "thisBrowser": "Ce navigateur",
+    "onThisComputer": "Sur cet ordinateur",
+    "onThisBrowser": "Dans ce navigateur"
+  },
+  "row": {
+    "about": "À propos de {{name}}",
+    "aboutThis": "À propos de ce paramètre",
+    "change": "Modifier",
+    "cancel": "Annuler",
+    "manage": "Gérer",
+    "close": "Fermer"
+  },
+  "account": {
+    "name": {
+      "label": "Nouveau nom",
+      "empty": "Saisissez votre nom",
+      "long": "Utilisez au plus 100 caractères",
+      "plain": "Un nom ne peut pas contenir de caractères de contrôle ou de sens du texte",
+      "submit": "Modifier le nom",
+      "changed": "Nom modifié. Les personnes qui vous ont déjà dans leurs contacts gardent le nom qu’elles ont enregistré pour vous."
+    },
+    "email": {
+      "label": "Nouvel e-mail",
+      "submit": "Modifier l’e-mail",
+      "invalid": "Saisissez une adresse e-mail",
+      "same": "C’est déjà votre e-mail",
+      "sent": "Nous avons envoyé un lien à <email/>. Votre e-mail change quand vous l’ouvrez. D’ici là, continuez d’utiliser <current/>."
+    }
+  },
+  "pages": {
+    "askBeforeMoving": {
+      "on": "Déposer une page ou un dossier ouvre « Déplacer vers… », et vous appuyez sur « Déplacer »",
+      "off": "Déposer une page ou un dossier le déplace aussitôt, avec « Annuler »"
+    },
+    "showProperties": {
+      "state": "Affiche les propriétés d’une page ouvertes, et non réduites à une ligne"
+    }
+  },
+  "offline": {
+    "keep": {
+      "every": "Toutes les pages",
+      "opened": "Pages que j’ouvre",
+      "keyless": "Un trousseau est nécessaire pour garder les pages d’un lancement à l’autre",
+      "progress": "Pages gardées hors ligne : {{done}} sur {{total}}",
+      "usage_one": "{{pages}} page, {{size}}",
+      "usage_other": "{{pages}} pages, {{size}}",
+      "everyState": "Toutes les pages que vous pouvez ouvrir",
+      "openedState": "Seulement les pages que vous ouvrez ici",
+      "safari": "Ajoutez WikiStow à votre écran d’accueil avant de compter dessus hors ligne : Safari efface le stockage d’un site après sept jours sans visite. Les modifications faites hors ligne dans Safari ne sont envoyées que depuis Safari.",
+      "usage_many": "{{pages}} pages, {{size}}"
+    }
+  },
+  "meaning": {
+    "progress_one": "Par le sens : {{done}} sur {{total}} page pour l’instant",
+    "progress_other": "Par le sens : {{done}} sur {{total}} pages pour l’instant",
+    "state": {
+      "phone": "Pas encore sur téléphone",
+      "keyring": "Nécessite « Garder hors ligne » sur « Toutes les pages », ce qui nécessite ici un trousseau.",
+      "everyPage": "Nécessite « Garder hors ligne » sur « Toutes les pages » : réindexer à chaque session prendrait plusieurs minutes.",
+      "does": "Trouve les pages par ce qu’elles veulent dire, pas seulement par leurs mots",
+      "doesDownload": "Trouve les pages par ce qu’elles veulent dire, pas seulement par leurs mots. Télécharge 26 Mo une fois.",
+      "indexed_one": "{{total}} page indexée",
+      "indexed_other": "Les {{total}} pages sont indexées",
+      "indexed_many": "Les {{total}} pages sont indexées"
+    },
+    "progress_many": "Par le sens : {{done}} sur {{total}} pages pour l’instant"
+  },
+  "clipping": {
+    "off": "Les extensions de navigateur ne peuvent pas joindre WikiStow sur cet ordinateur.",
+    "translocated": "Déplacez WikiStow dans Applications, puis rouvrez-le, pour extraire depuis votre navigateur.",
+    "development": "Cette copie ne configure aucun navigateur. Pour essayer les extraits dans une version de développement, compilez l’assistant avec scripts/clip-host.sh et lancez-le avec --clip-manifests.",
+    "unavailable": "WikiStow n’a pas pu commencer à écouter votre navigateur. Quittez-le et rouvrez-le pour réessayer.",
+    "noBrowser": "L’extension WikiStow peut enregistrer des pages ici comme brouillons. Aucun navigateur compatible n’est encore configuré sur cet ordinateur ; WikiStow vérifie à nouveau à chaque ouverture.",
+    "browsers": "L’extension WikiStow dans {{browsers}} peut enregistrer des pages ici comme brouillons.",
+    "recent": "Extrait depuis l’ouverture de WikiStow",
+    "clip": "<title/> <where>dans <path/></where>"
+  },
+  "vault": {
+    "idle": {
+      "label": "Verrouiller après",
+      "state": "Verrouille votre coffre quand personne n’utilise WikiStow",
+      "off": "Désactivé",
+      "hour": "1 heure",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "minutes_many": "{{count}} minutes"
+    },
+    "remember": {
+      "state": "Évite la phrase secrète lors des visites suivantes. Toute personne qui utilise ce profil de navigateur peut lire votre coffre.",
+      "stateLocked": "Évite la phrase secrète lors des visites suivantes. Toute personne qui utilise ce profil de navigateur peut lire votre coffre. Déverrouillez votre coffre pour l’activer."
+    },
+    "passphrase": {
+      "state": "Vos clés et votre clé de récupération restent les mêmes",
+      "locked": "Déverrouillez d’abord votre coffre. Si vous avez perdu votre phrase secrète, utilisez votre clé de récupération.",
+      "note": "Cela vous déconnecte sur vos autres appareils. Un appareil hors ligne s’ouvre encore avec votre ancienne phrase secrète jusqu’à ce qu’il soit de nouveau en ligne.",
+      "noteRemembered": "Cela vous déconnecte sur vos autres appareils. Ce navigateur cesse de mémoriser votre déverrouillage. Un appareil hors ligne s’ouvre encore avec votre ancienne phrase secrète jusqu’à ce qu’il soit de nouveau en ligne.",
+      "submit": "Modifier la phrase secrète",
+      "changing": "Modification…",
+      "changed": "Votre phrase secrète est modifiée, et vos autres appareils sont déconnectés.",
+      "changedForgot": "Votre phrase secrète est modifiée, et vos autres appareils sont déconnectés. Ce navigateur ne mémorise plus votre déverrouillage : réactivez « Mémoriser le déverrouillage » si vous le souhaitez.",
+      "stale": "Votre coffre a changé entre-temps sur un autre appareil, donc votre phrase secrète n’a pas changé. Verrouillez votre coffre, déverrouillez-le avec la phrase secrète qu’il demande maintenant, et réessayez.",
+      "signedOut": "Vous avez été déconnecté, donc votre phrase secrète n’a pas changé ici. Si vous l’avez modifiée sur un autre appareil, reconnectez-vous et déverrouillez avec celle-là.",
+      "unknown": "Le serveur n’a pas répondu, donc WikiStow ne peut pas savoir si votre phrase secrète a changé. Gardez votre coffre ouvert et, une fois de nouveau en ligne, modifiez-la encore.",
+      "unknownForgot": "Le serveur n’a pas répondu, donc WikiStow ne peut pas savoir si votre phrase secrète a changé. Gardez votre coffre ouvert et, une fois de nouveau en ligne, modifiez-la encore. Ce navigateur ne mémorise plus votre déverrouillage."
+    }
+  },
+  "signIn": {
+    "password": {
+      "state": "Le modifier vous déconnecte partout ailleurs",
+      "current": "Mot de passe actuel",
+      "new": "Nouveau mot de passe",
+      "repeat": "Répétez le nouveau mot de passe",
+      "submit": "Modifier le mot de passe",
+      "changed": "Mot de passe modifié. Les autres appareils sont déconnectés.",
+      "currentEmpty": "Saisissez votre mot de passe actuel",
+      "short": "Utilisez au moins 12 caractères",
+      "mismatch": "Les mots de passe ne correspondent pas",
+      "long": "Utilisez au plus 256 caractères"
+    },
+    "twoFactor": {
+      "on": "Activée : un code d’une application d’authentification à chaque connexion",
+      "off": "Désactivée",
+      "password": "Mot de passe",
+      "newCodes": "Nouveaux codes de secours",
+      "turnOff": "Désactiver",
+      "setUp": "Configurer les deux facteurs",
+      "scan": "Scannez ceci avec votre application d’authentification, puis saisissez le code qu’elle affiche.",
+      "qr": "Code de configuration de l’authentification",
+      "key": "Ou saisissez cette clé : <key/>",
+      "code": "Code",
+      "codeShape": "Saisissez le code à 6 chiffres",
+      "turnOn": "Activer",
+      "codes": "Codes de secours",
+      "codesNote": "Chacun fonctionne une fois si vous perdez votre téléphone. Conservez-les en lieu sûr ; ils ne seront plus affichés."
+    },
+    "passkeys": {
+      "none": "Aucune",
+      "count_one": "{{count}} clé d’accès",
+      "count_other": "{{count}} clés d’accès",
+      "unnamed": "Clé d’accès",
+      "added": "Ajoutée le {{day}}",
+      "remove": "Supprimer",
+      "removeName": "Supprimer {{name}}",
+      "removeUnnamed": "Supprimer la clé d’accès",
+      "desktop": "Pour ajouter une clé d’accès, ouvrez WikiStow dans votre navigateur. Cela connecte aussi cette application, depuis le navigateur.",
+      "unsupported": "Ce navigateur ne peut pas ajouter de clés d’accès ici. Il faut un navigateur qui les prend en charge, et une adresse de serveur qui commence par https://.",
+      "name": "Nom (facultatif)",
+      "namePlaceholder": "Par exemple « Portable du travail »",
+      "add": "Ajouter une clé d’accès",
+      "count_many": "{{count}} clés d’accès"
+    },
+    "desktop": {
+      "none": "Aucune",
+      "count_one": "{{number}} connectée",
+      "count_other": "{{number}} connectées",
+      "countHere_one": "{{number}} connectée, dont cette application",
+      "countHere_other": "{{number}} connectées, dont cette application",
+      "review": "Examiner",
+      "empty": "Aucune application de bureau n’est connectée.",
+      "signedIn": "Connectée le {{day}}",
+      "signedInHere": "Connectée le {{day}}<here> (cette application)</here>",
+      "signOut": "Déconnecter",
+      "count_many": "{{number}} connectées",
+      "countHere_many": "{{number}} connectées, dont cette application"
+    }
+  },
+  "nav": {
+    "title": "Paramètres",
+    "attention_one": "{{count}} demande votre attention",
+    "attention_other": "{{count}} demandent votre attention",
+    "attention_many": "{{count}} demandent votre attention"
+  },
+  "search": {
+    "label": "Rechercher dans les paramètres",
+    "clear": "Effacer la recherche",
+    "nothing": "Aucun paramètre ne correspond.",
+    "results_one": "{{count}} résultat",
+    "results_other": "{{count}} résultats",
+    "resultsLabel": "Résultats",
+    "results_many": "{{count}} résultats"
+  },
+  "replaceKeys": {
+    "state": {
+      "landed": "Vos clés sont remplacées. Verrouillez votre coffre, puis déverrouillez-le avec votre nouvelle phrase secrète.",
+      "finished": "Vos clés ont été remplacées, et vos dossiers partagés utilisent les nouvelles.",
+      "unfinished": "Vos clés ont été remplacées. Le passage de ce que vous partagez aux nouvelles clés n’est pas terminé : d’ici là, les personnes avec qui vous partagez utilisent vos anciennes clés.",
+      "ready": "Pour le cas où vos clés auraient fuité"
+    },
+    "start": "Commencer",
+    "startLabel": "Commencer à remplacer mes clés",
+    "description": "Pour le cas où vos clés auraient fuité : de nouvelles clés, une nouvelle phrase secrète et une nouvelle clé de récupération.",
+    "locked": "Déverrouillez d’abord votre coffre. Si vous avez perdu votre phrase secrète, utilisez votre clé de récupération.",
+    "listChanged": "Quelque chose a changé sur un autre appareil, par exemple un agent inscrit. Vérifiez la liste et réessayez.",
+    "agentRevoked": "Un agent que vous avez coché a été révoqué entre-temps. Vérifiez la liste et réessayez.",
+    "off": "Ce serveur ne permet à personne de remplacer ses clés pour le moment.",
+    "reused": "Choisissez une phrase secrète que vous n’avez pas encore utilisée pour votre coffre.",
+    "alreadySent": "De nouvelles clés ont déjà été envoyées. Fermez ceci et rouvrez-le pour voir comment cela s’est passé.",
+    "intro": {
+      "what": "Cela crée de nouvelles clés pour vous, et un nouveau coffre : une nouvelle phrase secrète et une nouvelle clé de récupération. Vos anciennes clés y restent, uniquement pour ouvrir ce qui a été partagé avec elles. Vos autres appareils sont déconnectés, et l’édition en direct dans vos espaces s’arrête, pour reprendre avec les nouvelles clés.",
+      "shared": "Dans les dossiers que d’autres partagent avec vous, vous continuez de lire ce que vous pouviez lire, et vous pourrez de nouveau modifier dès qu’un propriétaire vous donnera accès avec vos nouvelles clés. Leurs applications le proposent.",
+      "update": "Mettez à jour WikiStow sur vos autres appareils, ainsi que la commande <code>wikistow</code> qu’utilisent vos agents, avant de continuer : les anciennes versions ne peuvent pas ouvrir votre nouveau coffre."
+    },
+    "agents": {
+      "legend": "Agents à garder",
+      "loading": "Chargement de vos agents…",
+      "none": "Vous n’avez aucun agent à garder.",
+      "check": "Tout agent que vous ne cochez pas est révoqué. Avant d’en cocher un, lancez <code>wikistow whoami</code> sur son ordinateur et vérifiez qu’il affiche le même identifiant : quelqu’un qui détient vos anciennes clés pourrait avoir donné à son propre agent le nom de l’un des vôtres.",
+      "enrolled": "<name/>, inscrit le {{day}}",
+      "others": "Ceux-ci sont révoqués : WikiStow les fait tourner, ou vos contacts ne les listent pas.",
+      "chat": "Les agents que WikiStow fait tourner pour le chat des pages sont révoqués, et recréés la prochaine fois que vous l’utilisez."
+    },
+    "password": "Modifier aussi le mot de passe avec lequel je me connecte, si quelqu’un le connaît peut-être. Cela met aussi fin à l’accès de chaque agent, y compris ceux que vous gardez, et vous devrez les réinscrire.",
+    "make": "Créer de nouvelles clés",
+    "making": "Création de nouvelles clés…",
+    "lockedMeanwhile": "Votre coffre s’est verrouillé, donc rien n’a été envoyé. Déverrouillez-le et recommencez.",
+    "exists": "Vos clés ont déjà été remplacées, peut-être sur un autre appareil. Verrouillez votre coffre et déverrouillez-le à nouveau.",
+    "refused": "{{error}} Rien n’a changé, et la clé de récupération ci-dessus ne fonctionnera pas : recommencez et enregistrez la nouvelle.",
+    "noAnswer": "Aucune réponse claire. Réessayez : les mêmes clés sont envoyées.",
+    "lockedBefore": "Votre coffre s’est verrouillé avant l’envoi des nouvelles clés, donc rien n’a changé.",
+    "again": "Recommencer",
+    "save": {
+      "title": "Enregistrez votre nouvelle clé de récupération",
+      "warning": "Si vous oubliez votre nouvelle phrase secrète, cette clé est le seul moyen de rentrer. Votre ancienne clé de récupération cesse de fonctionner une fois vos clés remplacées. Votre nouvelle clé de récupération ne sera plus affichée.",
+      "confirm": "Pour confirmer que vous l’avez enregistrée, saisissez deux de ses groupes.",
+      "group": "Groupe {{number}}",
+      "mismatch": "Ces groupes ne correspondent pas. Vérifiez la clé que vous avez enregistrée.",
+      "replacing": "Remplacement…"
+    },
+    "notOpened": "Vos clés sont remplacées, et votre nouvelle clé de récupération fonctionne, mais cet onglet n’a pas pu ouvrir le nouveau coffre. Verrouillez votre coffre, puis déverrouillez-le avec votre nouvelle phrase secrète.",
+    "done": {
+      "title": "Vos clés sont remplacées.",
+      "devices": "Vos autres appareils sont déconnectés. Quand ils se reconnectent, déverrouillez-les avec votre nouvelle phrase secrète.",
+      "password": "Modifier votre mot de passe maintenant"
+    }
+  },
+  "rotated": {
+    "aSpace": "Un espace",
+    "retry": "Réessayer",
+    "before": {
+      "checking": "Vérification des espaces qui vous appartiennent…",
+      "failed": "Cette application n’a pas pu vérifier quels espaces vous appartiennent, et ne peut donc pas encore dire ce que vos nouvelles clés y changent.",
+      "title": "Les espaces qui vous appartiennent",
+      "intro": "Vos nouvelles clés ne font pas de vous un propriétaire à elles seules. Une fois créées, votre application donne de nouvelles clés à chacun de vos dossiers partagés, et vous demande qui les garde.",
+      "shared": "Dans <spaces/>, que vous possédez avec d’autres, personne d’autre n’ouvre ce que vous partagez avec vos nouvelles clés tant qu’un autre propriétaire ne vous a pas rajouté. Leurs applications le proposeront.",
+      "alone": "Dans <spaces/>, que vous possédez seul, personne ne peut vous rajouter. Les personnes avec qui vous les partagez gardent ce qu’elles pouvaient déjà lire, mais n’y ouvrent rien de nouveau. Pour partager à nouveau, l’application propose de copier chacun dans un nouvel espace, partagé avec personne tant que vous ne le partagez pas.",
+      "unchecked": "Cette application n’a pas pu vérifier qui d’autre possède <spaces/>. Si vous êtes l’unique propriétaire de l’un de ces espaces, ses membres n’y ouvriront plus rien de nouveau ensuite ; si vous le possédez avec d’autres, un autre propriétaire vous rajoute."
+    },
+    "after": {
+      "failedCheck": "Cette application n’a pas pu vérifier vos dossiers partagés.",
+      "checking": "Vérification de vos dossiers partagés…",
+      "toFinish_one": "Un dossier partagé utilise encore des clés que votre ancienne clé ouvre.",
+      "toFinish_other": "{{count}} dossiers partagés utilisent encore des clés que votre ancienne clé ouvre.",
+      "finish": "Les passer à vos nouvelles clés",
+      "done": "Vos dossiers partagés utilisent vos nouvelles clés.",
+      "confirm": "Dans <spaces/>, confirmez qui vous a ajouté comme propriétaire : ouvrez l’espace. D’ici là, ses dossiers partagés gardent des clés que votre ancienne clé ouvre.",
+      "failed": "Cette application n’a pas pu établir de nouvelles clés pour certains d’entre eux. Elle réessaie à chaque déverrouillage.",
+      "waiting": "Dans <spaces/>, que vous possédez avec d’autres, personne d’autre n’ouvre ce que vous partagez avec vos nouvelles clés tant qu’un autre propriétaire ne vous a pas rajouté. Leurs applications le proposent.",
+      "alone": "Vous possédez seul ces espaces, donc les personnes avec qui vous les partagez n’y ouvrent rien de nouveau. Pour en partager un à nouveau, copiez-le dans un nouvel espace, puis partagez celui-ci.",
+      "copy": "Copier dans un nouvel espace",
+      "toFinish_many": "{{count}} dossiers partagés utilisent encore des clés que votre ancienne clé ouvre."
+    },
+    "copy": {
+      "name": "{{name}} (copie)",
+      "title": "Copier <name/> dans un nouvel espace",
+      "description": "La copie emporte tout ce que contient l’espace, quel qu’en soit l’auteur, signé à nouveau à votre nom. Elle n’est partagée avec personne tant que vous ne la partagez pas.",
+      "label": "Nom du nouvel espace",
+      "make": "Créer le nouvel espace"
+    }
+  },
+  "aiFailure": {
+    "key-rejected": "Le fournisseur d’IA a refusé la clé d’API de ce serveur. Demandez à la personne qui gère votre serveur WikiStow de vérifier la clé.",
+    "model-unknown": "Le fournisseur d’IA ne propose pas le modèle demandé par ce serveur. Demandez à la personne qui gère votre serveur WikiStow de vérifier le modèle.",
+    "rate-limited": "Le fournisseur d’IA est occupé ou limite les requêtes. Attendez une minute et réessayez.",
+    "unavailable": "Votre serveur WikiStow n’a pas obtenu de réponse du fournisseur d’IA. Réessayez dans un instant. Si cela continue, demandez à la personne qui gère votre serveur WikiStow de vérifier l’URL de base.",
+    "too-long": "Cette conversation est trop longue pour le modèle. Commencez-en une nouvelle, ou incluez moins.",
+    "failed": "Le fournisseur d’IA n’a pas pu répondre.",
+    "off": "L’IA n’est pas configurée sur ce serveur.",
+    "signed-out": "Votre session a pris fin. Reconnectez-vous pour utiliser l’assistant.",
+    "busy": "Vous avez envoyé beaucoup de requêtes d’IA au cours de la dernière minute. Attendez une minute et réessayez.",
+    "network": "Cette application n’a pas pu joindre votre serveur WikiStow. Vérifiez votre connexion et réessayez.",
+    "step-limit": "L’assistant a fait autant d’étapes qu’il le peut d’un coup. Envoyez un message pour qu’il continue.",
+    "said": "{{text}} Le fournisseur a répondu : « {{detail}} »"
+  },
+  "ai": {
+    "disclosure": {
+      "where": "Quand vous utilisez l’assistant, vos messages, toute page que vous incluez et les pages qu’il lit dans ses dossiers passent par votre serveur WikiStow vers le fournisseur d’IA à l’adresse <host/>. Le serveur les transmet sans les garder.",
+      "kept": "Une conversation n’est gardée que dans cet onglet ou cette fenêtre de l’application. La recharger ou la fermer, commencer une nouvelle conversation, verrouiller votre coffre ou vous déconnecter la fait perdre."
+    },
+    "settings": {
+      "off": "Non configuré",
+      "offState": "Il n’y a pas d’assistant tant que la personne qui gère ce serveur n’a pas connecté de fournisseur d’IA",
+      "style": {
+        "openai": "API compatible OpenAI",
+        "anthropic": "API Messages d’Anthropic"
+      },
+      "state": "<model/> sur {{host}}, réponses jusqu’à {{tokens}} jetons",
+      "checking": "Vérification…",
+      "connected": "✓ Connecté",
+      "check": "Vérifier la connexion",
+      "where": "Où vont les messages"
+    }
+  },
+  "chat": {
+    "title": "Assistant",
+    "close": "Fermer l’assistant",
+    "statusFailed": "Impossible de vérifier si l’IA est configurée.",
+    "off": "L’IA n’est pas configurée sur ce serveur, donc il n’y a pas d’assistant. La personne qui gère le serveur peut connecter un fournisseur d’IA.",
+    "choose": {
+      "intro": "Un assistant trouve, lit et rédige des pages pour vous, dans les dossiers que vous lui donnez. Il a ses propres clés, ne fait jamais plus que vous ne pouvez, et ne change rien tant que vous n’avez pas approuvé.",
+      "start": "Commencer une conversation",
+      "add": "Ajouter un assistant",
+      "build": "Créer un plugin"
+    },
+    "opening": "Ouverture de {{name}}…",
+    "openFailed": "Impossible d’ouvrir cet assistant : {{failure}}",
+    "revoked": "Cet assistant a été révoqué : il ne peut plus rien lire ni modifier, et ses propositions ont été abandonnées. Ce qu’il a déjà envoyé au fournisseur d’IA ne peut pas être rappelé.",
+    "unreadable": "Cet assistant ne peut pas lire cette page.",
+    "about": {
+      "model": "{{model}} sur {{host}}",
+      "new": "Nouvelle conversation",
+      "place": "<name/> ({{access}})",
+      "unnamed": "un dossier sans nom",
+      "access": {
+        "reader": "lecteur",
+        "editor": "éditeur"
+      },
+      "worksIn": "Travaille dans <places/>",
+      "readsIn": "Travaille dans <places/>. Il ne peut lire que les pages publiées.",
+      "changed": "Modifié : <pages/>"
+    },
+    "seen": "Pages consultées : <pages/>",
+    "stopped": "Arrêté. Rien n’a été modifié.",
+    "stoppedChanged": "Arrêté. Les modifications que vous avez approuvées avant l’arrêt restent faites.",
+    "included": "« <title/> » inclus",
+    "include": "Inclure « <title/> »",
+    "including": "« <title/> » sera inclus",
+    "placeholder": "Posez une question sur vos pages, ou demandez une modification",
+    "sendFailed": "Impossible d’envoyer ce message.",
+    "label": {
+      "newPage": "Nouvelle page « {{title}} »",
+      "edit": "Modifier « {{title}} »",
+      "rename": "Renommer « {{from}} » en « {{title}} »",
+      "newFolder": "Nouveau dossier « {{name}} »",
+      "move": "Déplacer « {{name}} » vers {{where}}"
+    },
+    "proposal": {
+      "label": "Proposition {{id}}",
+      "state": {
+        "pending": "En attente de vous",
+        "applying": "Application…",
+        "merging": "Fusion…",
+        "done": "Appliquée",
+        "rejected": "Refusée",
+        "dropped": "Abandonnée",
+        "notApplied": "Non appliquée"
+      },
+      "approveAll_one": "Tout approuver ({{count}})",
+      "approveAll_other": "Tout approuver ({{count}})",
+      "approveAllNote": "Chaque modification est faite séparément, dans l’ordre. Si l’une ne peut pas être faite, les autres le sont quand même.",
+      "approve": "Approuver",
+      "reject": "Refuser",
+      "newDraft": "Un nouveau brouillon dans <where/>.",
+      "newFolder": "Un nouveau dossier dans <where/>.",
+      "move": "De <from/> vers <where/>, avec tout ce qu’il contient.",
+      "edit": "Un nouveau brouillon de cette page, par-dessus le brouillon qu’il a lu.",
+      "approveAll_many": "Tout approuver ({{count}})"
+    },
+    "untitled": "Sans titre",
+    "working": "L’assistant travaille…",
+    "toolFailed": "{{activity}} : {{output}}",
+    "tool": {
+      "list_places": "A listé les dossiers qu’il peut utiliser",
+      "list_pages": "A listé des pages",
+      "search": "A cherché « {{query}} »",
+      "read_page": "A lu une page",
+      "propose_new_page": "A proposé une nouvelle page « {{title}} »",
+      "propose_page_edit": "A proposé une modification",
+      "propose_new_folder": "A proposé un nouveau dossier « {{name}} »",
+      "propose_move": "A proposé un déplacement",
+      "list_files": "A listé les fichiers du brouillon",
+      "read_file": "A lu {{path}}",
+      "write_file": "A écrit {{path}}",
+      "delete_file": "A supprimé {{path}}",
+      "build_plugin": "A compilé le plugin",
+      "preview_version": "A changé la version dans l’aperçu",
+      "read_preview": "A regardé l’aperçu",
+      "write_sample_page": "A écrit la page d’exemple « {{title}} »",
+      "run_command": "A lancé {{command}} sur une page d’exemple",
+      "sdk_reference": "A lu la référence du SDK des plugins"
+    },
+    "toolUnnamed": {
+      "read_file": "A lu un fichier",
+      "write_file": "A écrit un fichier",
+      "delete_file": "A supprimé un fichier",
+      "run_command": "A lancé une commande sur une page d’exemple"
+    },
+    "composer": {
+      "height": "Hauteur de la zone de texte",
+      "message": "Message",
+      "stop": "Arrêter",
+      "send": "Envoyer"
+    },
+    "diff": {
+      "label": "Modifications",
+      "unchanged_one": "⋯ {{count}} inchangée",
+      "unchanged_other": "⋯ {{count}} inchangées",
+      "unchanged_many": "⋯ {{count}} inchangées"
+    },
+    "refusal": {
+      "revoked": "Cet agent a été révoqué.",
+      "stopped": "Vous avez arrêté cette réponse.",
+      "pending": "{{number}} propositions attendent déjà votre examen."
+    }
+  },
+  "chatMerge": {
+    "title": "Fusionner la modification de {{name}}",
+    "merging": "Fusion…",
+    "tooLarge": "{{error}} Revenez en arrière et raccourcissez-la."
+  },
+  "agents": {
+    "ago": {
+      "now": "à l’instant",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} h",
+      "hours_other": "{{count}} h",
+      "days_one": "{{count}} j",
+      "days_other": "{{count}} j",
+      "minutes_many": "{{count}} min",
+      "hours_many": "{{count}} h",
+      "days_many": "{{count}} j"
+    },
+    "refused": {
+      "not-found": "Aucun agent n’attend avec ce code. Comparez-le avec celui de la CLI, ou recommencez là-bas : les codes durent dix minutes.",
+      "rate-limited": "Trop de codes erronés pour l’instant. Attendez dix minutes, puis réessayez.",
+      "enrollment-state": "Cette inscription a évolué : elle a expiré, a été annulée ou a déjà été approuvée. Recommencez dans la CLI.",
+      "duplicate": "Un autre de vos agents porte ce nom. Choisissez-en un autre.",
+      "forbidden": "Vous ne pouvez pas donner à un agent plus d’accès que vous n’en avez là.",
+      "binding-mismatch": "Le serveur a refusé cette inscription car elle ne correspondait pas, donc rien n’a changé. Recommencez dans la CLI."
+    },
+    "stopped": {
+      "binding-mismatch": "Cette inscription ne peut plus être approuvée : elle a expiré ou a été refusée. Recommencez dans la CLI.",
+      "fingerprint-mismatch": "Les clés de l’agent ont changé depuis l’affichage de l’empreinte, donc rien n’a été approuvé. Recommencez dans la CLI.",
+      "wrong-recipient": "Cet agent n’est plus dans votre liste. Regardez la liste à nouveau.",
+      "region-mismatch": "Ce dossier est devenu un partage, ou a cessé d’en être un, pendant que vous travailliez. Choisissez-le à nouveau."
+    },
+    "partlyDone_one": "L’agent est approuvé, mais un dossier n’a pas pu être ajouté : {{error}} Ajoutez-le à nouveau sur la page Agents.",
+    "partlyDone_other": "L’agent est approuvé, mais {{count}} dossiers n’ont pas pu être ajoutés : {{error}} Ajoutez-les à nouveau sur la page Agents.",
+    "recordAhead": "Votre propre registre est à jour, mais pas encore le serveur. Réessayez.",
+    "recordAheadRepair": "Votre propre registre est à jour, mais pas encore le serveur. Réessayez, ou utilisez le bouton à côté du dossier ci-dessous.",
+    "fingerprint": "Empreinte d’inscription : {{value}}",
+    "activity": {
+      "title": "Activité des agents",
+      "edited": "a modifié <title/> · {{when}}",
+      "draftOnly": "Brouillon seulement, pas encore publié",
+      "published": "Dans la version publiée"
+    },
+    "name": {
+      "forYou": "(pour vous)",
+      "forSomeone": "(pour quelqu’un)",
+      "forPerson": "(pour <person/>)",
+      "quoted": "« <name/> »",
+      "anAgent": "un agent",
+      "personServed": "Son nom tel que le serveur l’a",
+      "served": "Le nom que sa personne lui a donné, tel que le serveur l’a"
+    },
+    "access": {
+      "reader": "Lecteur",
+      "editor": "Éditeur",
+      "publisher": "Éditeur + publication"
+    },
+    "card": {
+      "enrolled": "Inscrit le {{day}} · aucune modification pour l’instant",
+      "enrolledEdited": "Inscrit le {{day}} · dernière modification : {{when}}",
+      "live": "Actif",
+      "revoked": "Révoqué le {{day}}",
+      "revoke": "Révoquer",
+      "reach": "Ce que {{name}} peut atteindre",
+      "nothing": "Rien pour l’instant : il peut seulement vérifier qui il est.",
+      "setBackDone": "« <label/> » est revenu à {{access}}, comme votre registre le permet.",
+      "changed": "L’accès à « <label/> » a changé.",
+      "removedUnrecorded": "Le serveur ne liste plus « <label/> » pour lui, comme le dit votre registre.",
+      "removed": "« <label/> » n’est plus à sa portée. Il garde les clés qu’il avait ; de nouvelles seront proposées aux propriétaires du dossier.",
+      "give": "Donner l’accès",
+      "added": "Il peut maintenant atteindre « <label/> ».",
+      "addFolder": "Ajouter un dossier",
+      "demoted": "Il ne peut plus que lire « <label/> ». Il garde les brouillons qu’il pouvait déjà lire. Demandez aux propriétaires du dossier de renouveler ses clés si cela compte.",
+      "demotedOwner": "Il ne peut plus que lire « <label/> ». Il garde les brouillons qu’il pouvait déjà lire. Renouvelez les clés du dossier pour qu’il ne puisse pas lire les brouillons enregistrés à partir de maintenant.",
+      "rotate": "Renouveler les clés",
+      "unreadable": "Un dossier que cette application ne peut pas lire",
+      "inSpace": "dans <space/>",
+      "serverSays": "{{access}}, selon le serveur",
+      "accessTo": "Accès à {{label}}",
+      "takeAway": "Retirer {{label}}",
+      "unrecorded": "Le serveur liste ceci pour lui, mais pas votre propre registre, donc vos applications ne lui donnent aucune clé ici.",
+      "roleDiffers": "Le serveur indique {{listed}} ici, mais votre propre registre autorise {{recorded}}.",
+      "removeAccess": "Retirer cet accès",
+      "setBack": "Revenir à {{access}}"
+    },
+    "groups": {
+      "title": "Par des groupes",
+      "confirmed": "Il a maintenant les dossiers du groupe.",
+      "leftConfirmed": "Il ne fait plus partie du groupe. Il garde les clés qu’il avait ; de nouvelles seront proposées aux propriétaires des dossiers.",
+      "left": "Il ne fait plus partie du groupe.",
+      "unreadableSpace": "un espace que cette application ne peut pas lire",
+      "spaceBy": "un espace dont <person/> partage des dossiers avec vous",
+      "someSpace": "un espace dans lequel vous avez des dossiers",
+      "unopenable": "Un dossier que vous ne pouvez pas ouvrir",
+      "through": "Par un groupe dans <where/> :",
+      "added": "Un propriétaire l’a ajouté à un groupe dans <where/>. Il n’obtient ces dossiers que si vous confirmez :",
+      "empty": "Le groupe n’a pas encore de dossiers.",
+      "confirm": "Confirmer",
+      "takeOut": "Retirer du groupe",
+      "decline": "Refuser"
+    },
+    "revoke": {
+      "title": "Révoquer <name/> ?",
+      "revokedTitle": "<name/> est révoqué",
+      "note": "Ses identifiants cessent aussitôt de fonctionner : dès sa prochaine requête, il ne peut plus rien lire, enregistrer ni publier ici. C’est irréversible ; pour réutiliser cet ordinateur, inscrivez un nouvel agent.",
+      "revokedNote": "Ses identifiants ne fonctionnent plus, et vos applications ne lui donneront plus de clés.",
+      "folders": "Dossiers qu’il pouvait lire",
+      "keysBefore": "Il garde les clés qu’il a déjà, donc tout ce qu’il pouvait lire jusqu’ici peut encore se trouver sur cet ordinateur. Ensuite, vous pourrez donner de nouvelles clés à ces dossiers, pour qu’il ne puisse rien lire de ce qui sera enregistré à partir de là :",
+      "keysAfter": "Il garde les clés qu’il a déjà, donc tout ce qu’il pouvait lire jusqu’ici peut encore se trouver sur cet ordinateur. De nouvelles clés pour ces dossiers le tiennent à l’écart de tout ce qui sera enregistré à partir de maintenant :",
+      "revoking": "Révocation…",
+      "done": "Terminé",
+      "rotated": "Nouvelles clés créées",
+      "unconfirmed": "Confirmez que vous possédez cet espace, puis renouvelez ses clés",
+      "owners": "De nouvelles clés seront proposées à ses propriétaires"
+    },
+    "enroll": {
+      "copy": "Copier",
+      "copied": "Copié"
+    },
+    "pick": {
+      "unreadableSpace": "Un espace que cette application ne peut pas lire",
+      "unreadableFolder": "un dossier que cette application ne peut pas lire",
+      "sharedBy": "Partagé avec vous par {{by}} : {{folders}}",
+      "anOwner": "un propriétaire",
+      "add": "Ajouter",
+      "nowhere": "Il n’y a encore rien à choisir. Créez un espace, ou demandez à quelqu’un de partager un dossier avec vous.",
+      "spacesWhat": "les espaces dans lesquels vous pouvez choisir",
+      "foldersWhat": "les dossiers de cet espace",
+      "space": "Espace",
+      "chooseSpace": "Choisir un espace",
+      "spaceGone": "L’espace choisi n’est plus disponible. Choisissez à nouveau.",
+      "folderGone": "Le dossier choisi n’est plus disponible. Choisissez à nouveau.",
+      "looking": "Recherche de ce que vous pouvez atteindre ici…",
+      "unconfirmed": "Vous êtes propriétaire de cet espace, mais vous n’avez pas encore confirmé qui vous a ajouté. Ouvrez l’espace et confirmez d’abord, puis choisissez ses dossiers pour un agent.",
+      "nothing": "Il n’y a rien ici que vous puissiez choisir.",
+      "everything": "Tout ce qui est partagé avec vous ici",
+      "wholeSpace": "{{label}} (espace entier)",
+      "notShared": "{{label}} — pas encore partagé",
+      "folder": "Dossier",
+      "chooseFolder": "Choisir un dossier",
+      "thisSpace": "Cet espace",
+      "newShare": "« <name/> » n’est pas encore partagé. Le choisir en fait un partage, avec cet agent comme seul membre en plus des propriétaires de l’espace, qui le verront dans Partager. Ensuite, les dossiers qu’il contient ne pourront plus être partagés séparément.",
+      "theWholeSpace": "L’espace entier",
+      "unpickable_one": "{{places}} contient un dossier partagé et ne peut donc pas être choisi. Choisissez plutôt ce dossier.",
+      "unpickable_other": "{{places}} contiennent un dossier partagé et ne peuvent donc pas être choisis. Choisissez plutôt ce dossier.",
+      "access": "Accès",
+      "accessNote": "Lecteur : lit les pages publiées. Éditeur : lit et modifie aussi les brouillons. Éditeur + publication : peut aussi publier.",
+      "accessNoteShared": "Lecteur : lit les pages publiées. Éditeur : lit et modifie aussi les brouillons. Éditeur + publication : peut aussi publier. Les propriétaires du dossier verront cet agent dans Partager.",
+      "maxReader": "Vous êtes lecteur ici, donc votre agent ne peut pas recevoir plus.",
+      "maxEditor": "Vous êtes éditeur sans publication ici, donc votre agent ne peut pas recevoir plus.",
+      "unpickable_many": "{{places}} contiennent un dossier partagé et ne peuvent donc pas être choisis. Choisissez plutôt ce dossier."
+    },
+    "add": {
+      "everything": "Tout ce qui est partagé avec vous là-bas",
+      "title": "Ajouter un agent",
+      "intro": "Dans un terminal sur l’ordinateur où tourne l’agent, lancez cette commande. Saisissez ensuite le code de recherche qu’elle affiche.",
+      "guide": "Première fois ? Suivez le guide de configuration.",
+      "code": "Code de recherche",
+      "lookingUp": "Recherche…",
+      "next": "Suivant",
+      "keepOpen": "{{step}} Laissez ceci ouvert jusqu’à la fin.",
+      "approving": "Approbation et scellement des clés pour l’agent…",
+      "makingShare": "« {{label}} » devient un partage…",
+      "placeholder": "Par exemple, notes du portable",
+      "name": "Nommer l’agent",
+      "taken": "Un autre de vos agents porte ce nom.",
+      "revokedName": "Un agent révoqué portait ce nom. Il sera renommé « <name/> ».",
+      "reach": "Ce qu’il peut atteindre",
+      "merged": "« <inner/> » se trouve dans « <outer/> », qui devient un seul partage, donc l’agent l’atteint par là, en tant que {{access}}.",
+      "never": "Il ne peut jamais faire plus que vous là-bas. Vous pourrez changer cela plus tard.",
+      "noPicks": "Rien pour l’instant. Sans dossier, l’agent peut seulement vérifier qui il est.",
+      "becomesShare": "· devient un partage",
+      "remove": "Retirer {{label}}"
+    },
+    "compare": {
+      "ended": {
+        "expired": "Cette inscription a expiré. Recommencez dans la CLI.",
+        "cancelled": "La CLI a abandonné cette inscription. Recommencez là-bas.",
+        "rejected": "Cette inscription a été refusée. Recommencez dans la CLI."
+      },
+      "ordinals": {
+        "first": "premier",
+        "second": "deuxième",
+        "third": "troisième",
+        "fourth": "quatrième",
+        "fifth": "cinquième",
+        "sixth": "sixième",
+        "seventh": "septième",
+        "eighth": "huitième",
+        "ninth": "neuvième",
+        "tenth": "dixième"
+      },
+      "title": "Comparez les empreintes",
+      "description": "L’ordinateur de votre agent affiche aussi une empreinte. Vérifiez que les dix groupes correspondent à celle-ci. Si un groupe diffère, quelqu’un d’autre essaie peut-être de se connecter : choisissez « Elles ne correspondent pas ». Valable jusqu’à {{until}}.",
+      "forCode": "Pour le code de recherche <code/>, que votre CLI affiche aussi.",
+      "checkFailed": "Impossible de vérifier la CLI : {{error}} Nouvelle tentative en cours.",
+      "cliYes": "yes a été tapé dans la CLI. Vérifiez quand même chaque groupe ci-dessus avec la CLI avant d’approuver.",
+      "waiting": "En attente de la CLI : une fois que les empreintes correspondent, tapez yes là-bas.",
+      "typeGroup": "Saisissez le {{ordinal}} groupe de l’empreinte affichée par votre CLI",
+      "groupMismatch": "Ce n’est pas le {{ordinal}} groupe ici. Vérifiez que vous l’avez recopié depuis la CLI ; s’il diffère vraiment, les empreintes ne correspondent pas : choisissez « Elles ne correspondent pas ».",
+      "groupNote": "« Approuver » se débloque dès qu’il correspond.",
+      "noMatch": "Elles ne correspondent pas",
+      "approve": "Les empreintes correspondent, approuver"
+    },
+    "inApp": {
+      "title": "Ajouter un assistant de chat",
+      "description": "Un assistant travaille dans le chat des pages comme un agent avec ses propres clés, uniquement dans les dossiers que vous choisissez, et n’y fait jamais plus que vous ne pouvez. Cette application crée ses clés et l’inscrit elle-même, donc il n’y a aucun code à saisir.",
+      "placeholder": "Par exemple, Assistant",
+      "add": "Ajouter l’assistant"
+    },
+    "approved": {
+      "title": "<name/> est approuvé",
+      "inApp": "Il est prêt à être utilisé dans le chat des pages.",
+      "cli": "La CLI récupère ses identifiants lors de sa prochaine vérification et termine toute seule."
+    },
+    "partlyDone_many": "L’agent est approuvé, mais {{count}} dossiers n’ont pas pu être ajoutés : {{error}} Ajoutez-les à nouveau sur la page Agents."
+  },
+  "clip": {
+    "unreadableSpace": "Espace",
+    "saved": {
+      "tooLong": "C’est trop long pour une seule page. Extrayez seulement l’article, ou sélectionnez-en une partie et extrayez la sélection.",
+      "shotFailed": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez.",
+      "shotFailedKept": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez. Sa page garde votre note et le lien.",
+      "shotUnreadable": "WikiStow n’a pas pu lire cette capture d’écran.",
+      "shotUnreadableKept": "WikiStow n’a pas pu lire cette capture d’écran. Sa page garde votre note et le lien.",
+      "shotTooLarge": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Choisissez une zone plus petite.",
+      "shotTooLargeKept": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Sa page garde votre note et le lien.",
+      "noFolders": "WikiStow n’a pas pu charger vos dossiers.",
+      "noChoice": "L’extrait n’a pas été enregistré : aucun dossier n’a été choisi.",
+      "folderGone": "Ce dossier n’existe plus, ou vous ne pouvez pas y ajouter de pages. Choisissez-en un autre.",
+      "notAllowed": "Vous ne pouvez plus ajouter de pages à ce dossier. Choisissez-en un autre.",
+      "failed": "WikiStow n’a pas pu enregistrer l’extrait. Réessayez.",
+      "unreadable": "WikiStow n’a pas pu lire cet extrait.",
+      "properties": "L’adresse ou les étiquettes de cet extrait ne peuvent pas être écrites comme ses propriétés.",
+      "changed": "Sa page a changé depuis que WikiStow l’a créée, donc la capture d’écran n’a pas été ajoutée. Vérifiez si elle l’affiche.",
+      "offline": "WikiStow n’a pas pu voir sa page hors ligne, donc la capture d’écran n’a pas été ajoutée. Sa page garde votre note et le lien."
+    },
+    "receiver": {
+      "failed": "WikiStow n’a pas pu enregistrer l’extrait.",
+      "notSaved": "« {{title}} » n’a pas été enregistré. {{message}}",
+      "savedTo": "« {{title}} » enregistré dans {{path}}",
+      "saved": "« {{title}} » enregistré",
+      "different": "Une partie peut sembler différente du site. Vérifiez le brouillon.",
+      "open": "Ouvrir"
+    },
+    "choose": {
+      "title": "Où mettre « {{title}} » ?",
+      "description": "Le dossier dans lequel il a été extrait n’existe plus, ou vous ne pouvez plus y ajouter de pages.",
+      "find": "Trouver un dossier",
+      "folders": "Dossiers",
+      "noMatch": "Aucun dossier où vous pouvez ajouter des pages ne correspond.",
+      "type": "Tapez pour trouver un dossier.",
+      "dontSave": "Ne pas l’enregistrer"
+    }
+  },
+  "whatsNew": {
+    "title": "Nouveautés",
+    "intro": "Ce que chaque version de WikiStow a changé, de la plus récente à la plus ancienne. Vous utilisez la version {{version}}.",
+    "releases": "Versions",
+    "find": "Trouver une version ou un changement",
+    "noun": "versions",
+    "placeholder": "Tapez une version, une date ou un mot",
+    "more_one": "(et {{count}} autre)",
+    "more_other": "(et {{count}} autres)",
+    "prerelease": "Préversion",
+    "thisVersion": "✓ Cette version",
+    "category": {
+      "upgrade": "Notes de mise à niveau",
+      "features": "Fonctionnalités",
+      "fixes": "Corrections",
+      "optimizations": "Optimisations",
+      "polish": "Finitions de l’interface",
+      "maintenance": "Maintenance"
+    },
+    "allChanges": "Tous les changements de la version {{version}}",
+    "more_many": "(et {{count}} autres)"
   }
 }

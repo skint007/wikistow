@@ -17,6 +17,7 @@ import { accountRoutes, vaultRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
 import { FormMessage } from '@/components/layout/auth-card';
@@ -24,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { api, installationQuery, meQuery } from '../api';
 import { useReauth } from '../auth/reauth';
 import { errorMessage } from '../errors';
+import { i18n, useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { vaultMessage } from '../vault/messages';
 import { tellKeysReplaced } from '../data/kept-store';
@@ -64,8 +66,9 @@ let pending: Held | null = null;
 type Outcome =
   | { kind: 'done'; password: boolean }
   | { kind: 'not-opened' }
-  | { kind: 'dropped'; message: string }
-  | { kind: 'again'; message: string };
+  // Messages are made as they're shown, in the language shown then.
+  | { kind: 'dropped'; message: () => string }
+  | { kind: 'again'; message: () => string };
 
 /**
  * The last send's outcome once it landed, shown again if the panel opens
@@ -109,6 +112,7 @@ export function useReplaceKeysShown() {
 }
 
 export function ReplaceKeys() {
+  const { t } = useT('settings');
   const { data: installation } = useQuery(installationQuery);
   const vault = useVault();
   const { data: me } = useQuery(meQuery);
@@ -133,12 +137,12 @@ export function ReplaceKeys() {
     !owned.some((s) => s.waitsForReAdd || s.confirmFirst);
   const state =
     landed && !retired
-      ? 'Your keys are replaced. Lock your vault, and unlock it with your new passphrase.'
+      ? t('replaceKeys.state.landed')
       : retired && finishedSharing
-        ? 'Your keys were replaced, and your shared folders use the new ones.'
+        ? t('replaceKeys.state.finished')
         : retired
-          ? 'Your keys were replaced. Moving what you share to the new keys isn’t finished: until it is, people you share with use your earlier keys.'
-          : 'For when your keys may have leaked';
+          ? t('replaceKeys.state.unfinished')
+          : t('replaceKeys.state.ready');
   return (
     <SettingRow
       id="replace-keys"
@@ -147,12 +151,12 @@ export function ReplaceKeys() {
         <Button
           size="sm"
           variant="outline"
-          aria-label="Start replace my keys"
+          aria-label={t('replaceKeys.startLabel')}
           aria-haspopup="dialog"
           // What it changes is the server's: offline it waits (ADR 0009, decision 8).
           {...needs.click(() => setShown(true))}
         >
-          Start
+          {t('replaceKeys.start')}
         </Button>
       }
       dialog={
@@ -165,11 +169,8 @@ export function ReplaceKeys() {
             closesOnEscape={false}
           >
             <DialogHeader>
-              <DialogTitle>Replace my keys</DialogTitle>
-              <DialogDescription>
-                For when your keys may have leaked: new keys, a new passphrase and a new recovery
-                key.
-              </DialogDescription>
+              <DialogTitle>{t('rows.replace-keys.name')}</DialogTitle>
+              <DialogDescription>{t('replaceKeys.description')}</DialogDescription>
             </DialogHeader>
             {vault.status === 'unlocked' ? (
               <ReplaceKeysFlow
@@ -179,9 +180,7 @@ export function ReplaceKeys() {
                 onClose={() => setShown(false)}
               />
             ) : (
-              <p className="text-sm">
-                Unlock your vault first. If you lost your passphrase, use your recovery key.
-              </p>
+              <p className="text-sm">{t('replaceKeys.locked')}</p>
             )}
           </DialogContent>
         </Dialog>
@@ -200,10 +199,10 @@ const agentRevoked = (caught: unknown) =>
 
 function prepareMessage(caught: unknown): string {
   if (listChanged(caught)) {
-    return 'Something changed on another device, such as an agent enrolled. Check the list, and try again.';
+    return i18n.t('replaceKeys.listChanged');
   }
   if (agentRevoked(caught)) {
-    return 'An agent you ticked was revoked meanwhile. Check the list, and try again.';
+    return i18n.t('replaceKeys.agentRevoked');
   }
   return vaultMessage(caught);
 }
@@ -220,6 +219,7 @@ function ReplaceKeysFlow({
   /** Closes the dialog, as to go on to another setting. */
   onClose: () => void;
 }) {
+  const { t } = useT('settings');
   const [step, setStep] = useState<'choose' | 'save' | 'done'>(() =>
     finishedNow()?.kind === 'done' ? 'done' : current() ? 'save' : 'choose',
   );
@@ -256,9 +256,7 @@ function ReplaceKeysFlow({
           <Choose ctx={ctx} vault={vault} onPrepared={() => setStep('save')} />
         </HoldOpen>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          This server doesn’t let anyone replace their keys now.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('replaceKeys.off')}</p>
       )}
     </div>
   );
@@ -273,6 +271,7 @@ function Choose({
   vault: UnlockedVault;
   onPrepared: () => void;
 }) {
+  const { t } = useT('settings');
   // The spaces the person owns, named before they confirm (`SpacesBeforeRotation`).
   const owned = useQuery(ownedQuery(ctx));
   // Names from the contacts record: under PLAIN, so a lock drops them.
@@ -329,7 +328,7 @@ function Choose({
               throw error;
             },
           );
-        if (reused) return setError('Choose a passphrase you haven’t used for your vault.');
+        if (reused) return setError(t('replaceKeys.reused'));
         if (vaultStore.epoch() !== epoch) return;
         const keepable = (agents.data?.keepable ?? []).map((agent) => agent.agentId);
         const others = (agents.data?.others ?? []).map((agent) => agent.agentId);
@@ -347,9 +346,7 @@ function Choose({
         if (vaultStore.epoch() !== epoch || mine !== preparing || sending) {
           zeroVault(prepared.vault);
           if (sending) {
-            setError(
-              'New keys were already sent. Close this and open it again to see how that went.',
-            );
+            setError(t('replaceKeys.alreadySent'));
           }
           return;
         }
@@ -376,36 +373,25 @@ function Choose({
 
   return (
     <form onSubmit={submitData(submit)} className="grid max-w-xl gap-4 text-sm">
+      <p>{t('replaceKeys.intro.what')}</p>
+      <p>{t('replaceKeys.intro.shared')}</p>
       <p>
-        This makes new keys for you, and a new vault: a new passphrase and a new recovery key. Your
-        earlier keys stay in it, only to open what was shared with them. Your other devices are
-        signed out, and live editing in your spaces stops, to start again with the new keys.
-      </p>
-      <p>
-        In folders other people share with you, you keep reading what you could, and edit again once
-        an owner gives you access at your new keys. Their apps offer it.
-      </p>
-      <p>
-        Update WikiStow on your other devices, and the <code>wikistow</code> command your agents
-        use, before you go on: older versions can’t open your new vault.
+        <Trans t={t} i18nKey="replaceKeys.intro.update" components={{ code: <code /> }} />
       </p>
       <SpacesBeforeRotation ctx={ctx} />
       <fieldset className="grid gap-2">
-        <legend className="mb-1 font-bold">Agents to keep</legend>
+        <legend className="mb-1 font-bold">{t('replaceKeys.agents.legend')}</legend>
         {agents.isPending ? (
-          <p className="text-muted-foreground">Loading your agents…</p>
+          <p className="text-muted-foreground">{t('replaceKeys.agents.loading')}</p>
         ) : agents.error ? (
           <FormMessage>{errorMessage(agents.error)}</FormMessage>
         ) : (
           <>
             {agents.data.keepable.length === 0 ? (
-              <p className="text-muted-foreground">You have no agents to keep.</p>
+              <p className="text-muted-foreground">{t('replaceKeys.agents.none')}</p>
             ) : (
               <p className="text-muted-foreground">
-                Every agent you don’t tick is revoked. Before you tick one, run{' '}
-                <code>wikistow whoami</code> on its computer and check it prints the same ID:
-                someone holding your earlier keys could have named their own agent after one of
-                yours.
+                <Trans t={t} i18nKey="replaceKeys.agents.check" components={{ code: <code /> }} />
               </p>
             )}
             {agents.data.keepable.map((agent) => (
@@ -417,7 +403,7 @@ function Choose({
                   onChange={(event) => toggle(agent.agentId, event.target.checked)}
                 />
                 <span>
-                  <span className="font-bold">{agent.name}</span>, enrolled {day(agent.enrolledAt)}
+                  <AgentEnrolled name={agent.name} day={day(agent.enrolledAt)} />
                   <br />
                   <code className="break-all text-muted-foreground">{agent.agentId}</code>
                 </span>
@@ -425,13 +411,10 @@ function Choose({
             ))}
             {agents.data.others.length > 0 && (
               <div className="grid gap-1">
-                <p className="text-muted-foreground">
-                  These are revoked: WikiStow runs them, or your contacts don’t list them.
-                </p>
+                <p className="text-muted-foreground">{t('replaceKeys.agents.others')}</p>
                 {agents.data.others.map((agent) => (
                   <p key={agent.agentId}>
-                    <span className="font-bold">{agent.name}</span>, enrolled{' '}
-                    {day(agent.enrolledAt)}
+                    <AgentEnrolled name={agent.name} day={day(agent.enrolledAt)} />
                     <br />
                     <code className="break-all text-muted-foreground">{agent.agentId}</code>
                   </p>
@@ -440,10 +423,7 @@ function Choose({
             )}
           </>
         )}
-        <p className="text-muted-foreground">
-          The agents WikiStow runs for the page chat are revoked, and made again when you next use
-          it.
-        </p>
+        <p className="text-muted-foreground">{t('replaceKeys.agents.chat')}</p>
       </fieldset>
       <label className="flex items-start gap-2">
         <input
@@ -452,10 +432,7 @@ function Choose({
           checked={password}
           onChange={(event) => setPassword(event.target.checked)}
         />
-        <span>
-          Change the password I sign in with too, if someone may know it. That also ends every
-          agent’s access, the ones you keep included, so you enroll them again.
-        </span>
+        <span>{t('replaceKeys.password')}</span>
       </label>
       <PassphraseFields />
       {error && <FormMessage>{error}</FormMessage>}
@@ -465,9 +442,23 @@ function Choose({
         disabled={busy || agents.isPending || Boolean(agents.error) || !owned.isSuccess}
         className="justify-self-start"
       >
-        {busy ? 'Making new keys…' : 'Make new keys'}
+        {busy ? t('replaceKeys.making') : t('replaceKeys.make')}
       </Button>
     </form>
+  );
+}
+
+/** "Name, enrolled Dec 4, 2026", the name in bold. */
+function AgentEnrolled({ name, day }: { name: string; day: string }) {
+  const { t } = useT('settings');
+  // The name is an element, never a value: Trans reads tags in its values.
+  return (
+    <Trans
+      t={t}
+      i18nKey="replaceKeys.agents.enrolled"
+      values={{ day }}
+      components={{ name: <span className="font-bold">{name}</span> }}
+    />
   );
 }
 
@@ -539,7 +530,7 @@ async function sendAndFinish(
     if (caught instanceof LockedMeanwhile) {
       return {
         kind: 'dropped',
-        message: 'Your vault locked, so nothing was sent. Unlock it and start again.',
+        message: () => i18n.t('replaceKeys.lockedMeanwhile'),
       };
     }
     // A first send whose answer was lost may have landed: a refusal now,
@@ -554,18 +545,18 @@ async function sendAndFinish(
         zeroVault(prepared.vault);
         return {
           kind: 'dropped',
-          message:
+          message: () =>
             caught.code === 'rotation-exists'
-              ? 'Your keys were replaced already, maybe on another device. Lock your vault and unlock again.'
-              : `${errorMessage(caught)} Nothing changed, and the recovery key above won’t work: start again, and save the new one.`,
+              ? i18n.t('replaceKeys.exists')
+              : i18n.t('replaceKeys.refused', { error: errorMessage(caught) }),
         };
       }
       return {
         kind: 'again',
-        message:
+        message: () =>
           caught instanceof ApiError && caught.code === 'reauth-required'
             ? vaultMessage(caught)
-            : 'There was no clear answer. Try again: the same keys are sent.',
+            : i18n.t('replaceKeys.noAnswer'),
       };
     }
   }
@@ -632,13 +623,15 @@ function SaveAndSend({
   onSent: (changePassword: boolean) => void;
   onRestart: () => void;
 }) {
+  const { t } = useT('settings');
   const queryClient = useQueryClient();
   const withReauth = useReauth();
   const [held] = useState(current);
   const groups = held?.prepared.recoveryKey.split('-') ?? [];
   const [asked] = useState(() => pickGroups(groups.length));
-  const [error, setError] = useState<string | null>(
-    finishedNow()?.kind === 'not-opened' ? NOT_OPENED : null,
+  // Kept as what makes it, so it is said in the language shown as it shows.
+  const [error, setError] = useState<(() => string) | null>(() =>
+    finishedNow()?.kind === 'not-opened' ? notOpened : null,
   );
   const [busy, setBusy] = useState(false);
   // Sent and landed, or dropped: never sent again.
@@ -649,10 +642,10 @@ function SaveAndSend({
     if (outcome.kind === 'done') return onSent(outcome.password);
     if (outcome.kind === 'not-opened') {
       setDropped(true);
-      return setError(NOT_OPENED);
+      return setError(() => notOpened);
     }
     if (outcome.kind === 'dropped') setDropped(true);
-    setError(outcome.message);
+    setError(() => outcome.message);
   };
   // A send this panel didn't start, as before it was closed and opened again.
   useEffect(() => {
@@ -664,12 +657,12 @@ function SaveAndSend({
 
   if (!held) {
     return finishedNow()?.kind === 'not-opened' || landedFor !== null ? (
-      <p className="text-sm">{NOT_OPENED}</p>
+      <p className="text-sm">{notOpened()}</p>
     ) : (
       <div className="grid gap-3 text-sm">
-        <p>Your vault locked before the new keys were sent, so nothing changed.</p>
+        <p>{t('replaceKeys.lockedBefore')}</p>
         <Button size="sm" className="justify-self-start" onClick={onRestart}>
-          Start again
+          {t('replaceKeys.again')}
         </Button>
       </div>
     );
@@ -682,7 +675,7 @@ function SaveAndSend({
       return typeof value === 'string' ? value.trim().toLowerCase() : '';
     });
     if (typed.some((value, i) => value !== groups[asked[i] ?? -1])) {
-      return setError('Those groups don’t match. Check the key you saved.');
+      return setError(() => () => i18n.t('replaceKeys.save.mismatch'));
     }
     setBusy(true);
     setError(null);
@@ -691,38 +684,35 @@ function SaveAndSend({
 
   return (
     <form onSubmit={submitData(submit)} className="grid max-w-xl gap-4 text-sm">
-      <p className="font-bold">Save your new recovery key</p>
-      <p>
-        If you forget your new passphrase, this key is the only way back in. Your old recovery key
-        stops working once your keys are replaced. It won’t be shown again.
-      </p>
+      <p className="font-bold">{t('replaceKeys.save.title')}</p>
+      <p>{t('replaceKeys.save.warning')}</p>
       <p
         data-testid="rotation-recovery-key"
         className="rounded-control bg-muted p-3 font-mono break-words"
       >
         {groups.join(' ')}
       </p>
-      <p>To confirm you saved it, type two of its groups.</p>
+      <p>{t('replaceKeys.save.confirm')}</p>
       <div className="grid grid-cols-2 gap-3">
         {asked.map((index) => (
           <Field
             key={index}
             id={`rotation-group-${index}`}
             name={`rotation-group-${index}`}
-            label={`Group ${index + 1}`}
+            label={t('replaceKeys.save.group', { number: index + 1 })}
             spellCheck={false}
             required
           />
         ))}
       </div>
-      {error && <FormMessage>{error}</FormMessage>}
+      {error && <FormMessage>{error()}</FormMessage>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy || dropped}>
-          {busy ? 'Replacing…' : 'Replace my keys'}
+          {busy ? t('replaceKeys.save.replacing') : t('rows.replace-keys.name')}
         </Button>
         {dropped && landedFor === null && error && (
           <Button type="button" variant="outline" onClick={onRestart}>
-            Start again
+            {t('replaceKeys.again')}
           </Button>
         )}
       </div>
@@ -730,18 +720,15 @@ function SaveAndSend({
   );
 }
 
-const NOT_OPENED =
-  'Your keys are replaced, and your new recovery key works, but this tab couldn’t open the new vault. Lock your vault, and unlock it with your new passphrase.';
+const notOpened = () => i18n.t('replaceKeys.notOpened');
 
 function Replaced({ password, onClose }: { password: boolean; onClose: () => void }) {
+  const { t } = useT('settings');
   const navigate = useNavigate();
   return (
     <div className="grid gap-3 text-sm" role="status">
-      <p className="font-bold">Your keys are replaced.</p>
-      <p>
-        Your other devices are signed out. When they sign in again, unlock them with your new
-        passphrase.
-      </p>
+      <p className="font-bold">{t('replaceKeys.done.title')}</p>
+      <p>{t('replaceKeys.done.devices')}</p>
       {password && (
         <Button
           size="sm"
@@ -752,7 +739,7 @@ function Replaced({ password, onClose }: { password: boolean; onClose: () => voi
             void navigate({ to: '/settings/sign-in', hash: 'password' });
           }}
         >
-          Change your password now
+          {t('replaceKeys.done.password')}
         </Button>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { foldDiff, lineDiff } from './chat-model';
 
 /**
@@ -7,6 +8,7 @@ import { foldDiff, lineDiff } from './chat-model';
  * out once for each pair; `after` whole when either is too long to diff.
  */
 export function LineDiff({ before, after }: { before: string; after: string }) {
+  const { t } = useT('settings');
   const diff = useMemo(() => {
     const lines = lineDiff(before, after);
     return lines && foldDiff(lines);
@@ -14,13 +16,13 @@ export function LineDiff({ before, after }: { before: string; after: string }) {
   if (!diff) return <Text>{after}</Text>;
   return (
     <pre
-      aria-label="Changes"
+      aria-label={t('chat.diff.label')}
       className="max-h-64 overflow-auto rounded-control bg-muted p-2 font-mono text-xs whitespace-pre-wrap"
     >
       {diff.map((line, index) =>
         line.kind === 'fold' ? (
           <div key={index} className="text-muted-foreground">
-            ⋯ {line.count} unchanged
+            {t('chat.diff.unchanged', { count: line.count })}
           </div>
         ) : (
           <div

@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { notCredential } from '@/components/ui/input';
 import { composing, isEnter } from '@/lib/composing';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { settingElement } from './rows';
 import { searchSettings, type SettingsResult } from './search-model';
 import type { SettingId } from './sections';
@@ -153,6 +154,7 @@ export function openResult(router: AnyRouter, { to, row }: SettingsResult, keys:
  * keys are on from the box itself.
  */
 export function SettingsSearch({ children }: { children: ReactNode }) {
+  const { t } = useT('settings');
   const router = useRouter();
   const sections = useShownSettings();
   const [query, setQuery] = useState('');
@@ -228,7 +230,7 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
           ref={box}
           role="combobox"
           data-settings-search
-          aria-label="Search settings"
+          aria-label={t('search.label')}
           aria-expanded={results.length > 0}
           aria-controls={results.length > 0 ? listId : undefined}
           aria-activedescendant={results[active] ? optionId(results[active].key) : undefined}
@@ -237,7 +239,7 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
           spellCheck={false}
           enterKeyHint="search"
           maxLength={100}
-          placeholder="Search settings"
+          placeholder={t('search.label')}
           value={query}
           onChange={(event) => type(event.target.value)}
           onKeyDown={(event) => {
@@ -259,7 +261,7 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
         {query !== '' && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t('search.clear')}
             onClick={clear}
             className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:tint active:tint-strong max-[899px]:size-9"
           >
@@ -278,10 +280,8 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
       >
         {searching &&
           (results.length === 0
-            ? 'Nothing in Settings matches.'
-            : results.length === 1
-              ? '1 result'
-              : `${results.length} results`)}
+            ? t('search.nothing')
+            : t('search.results', { count: results.length }))}
       </p>
       {!searching && (
         <div
@@ -304,7 +304,7 @@ export function SettingsSearch({ children }: { children: ReactNode }) {
         <ul
           id={listId}
           role="listbox"
-          aria-label="Results"
+          aria-label={t('search.resultsLabel')}
           data-settings-results
           className="grid gap-0.5 pt-2"
         >

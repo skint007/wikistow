@@ -1,4 +1,5 @@
 import type { AiMessage } from '@wikistow/client';
+import type { TFunction } from 'i18next';
 import { z } from 'zod';
 
 const Fields = z.record(z.string(), z.unknown());
@@ -66,52 +67,63 @@ export function foldDiff(
   return out;
 }
 
-/** What a tool call did, in a few words, for the chat's activity lines. */
-export function toolActivity(name: string, input: unknown): string {
+/** The tools whose activity line the catalog has, under `chat.tool`. */
+const TOOLS = new Set([
+  'list_places',
+  'list_pages',
+  'search',
+  'read_page',
+  'propose_new_page',
+  'propose_page_edit',
+  'propose_new_folder',
+  'propose_move',
+  'list_files',
+  'read_file',
+  'write_file',
+  'delete_file',
+  'build_plugin',
+  'preview_version',
+  'read_preview',
+  'write_sample_page',
+  'run_command',
+  'sdk_reference',
+] as const);
+
+type Tool = typeof TOOLS extends Set<infer T> ? T : never;
+
+/**
+ * What a tool call did, in a few words, for the chat's activity lines, in
+ * the language shown: "Searched for “soup”". A tool the catalog doesn't
+ * know shows its name.
+ */
+export function toolActivity(t: TFunction<'settings'>, name: string, input: unknown): string {
   const fields = Fields.safeParse(input).data;
   const field = (key: string) => {
     const value = fields?.[key];
     return typeof value === 'string' ? value : null;
   };
-  switch (name) {
-    case 'list_places':
-      return 'Listed the folders it can use';
-    case 'list_pages':
-      return 'Listed pages';
-    case 'search':
-      return `Searched for “${field('query') ?? ''}”`;
-    case 'read_page':
-      return 'Read a page';
-    case 'propose_new_page':
-      return `Proposed a new page “${field('title') ?? ''}”`;
-    case 'propose_page_edit':
-      return 'Proposed an edit';
-    case 'propose_new_folder':
-      return `Proposed a new folder “${field('name') ?? ''}”`;
-    case 'propose_move':
-      return 'Proposed a move';
-    case 'list_files':
-      return 'Listed the draft’s files';
+  if (!TOOLS.has(name as Tool)) return name;
+  const tool = name as Tool;
+  switch (tool) {
     case 'read_file':
-      return `Read ${field('path') ?? 'a file'}`;
     case 'write_file':
-      return `Wrote ${field('path') ?? 'a file'}`;
-    case 'delete_file':
-      return `Deleted ${field('path') ?? 'a file'}`;
-    case 'build_plugin':
-      return 'Built the plugin';
-    case 'preview_version':
-      return 'Changed the version in the preview';
-    case 'read_preview':
-      return 'Looked at the preview';
-    case 'write_sample_page':
-      return `Wrote the sample page “${field('title') ?? ''}”`;
-    case 'run_command':
-      return `Ran ${field('command') ?? 'a command'} on a sample page`;
-    case 'sdk_reference':
-      return 'Read the plugin SDK’s reference';
+    case 'delete_file': {
+      const path = field('path');
+      // An empty path is shown as given, as a missing one isn't.
+      return path !== null ? t(`chat.tool.${tool}`, { path }) : t(`chat.toolUnnamed.${tool}`);
+    }
+    case 'run_command': {
+      const command = field('command');
+      return command !== null
+        ? t('chat.tool.run_command', { command })
+        : t('chat.toolUnnamed.run_command');
+    }
     default:
-      return name;
+      return t(`chat.tool.${tool}`, {
+        query: field('query') ?? '',
+        title: field('title') ?? '',
+        name: field('name') ?? '',
+      });
   }
 }
 

@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import type { Device } from '@wikistow/plugin-sdk/manifest';
 import { desktop } from '../desktop';
 import { keepEveryPage } from '../data/keeper';
 import { keptStore } from '../data/kept-store';
+import { formatLocale } from '../i18n';
 import { deviceSwitch, useDeviceSwitch, type DeviceSwitch } from '../shell/device-switch';
 import { usePhoneLayout } from '../shell/phone-layout';
 import { meaningProgress, type MeaningStatus } from './meaning-index';
@@ -83,25 +85,27 @@ export const useMeaningOffer = (): MeaningOffer | null => useMeaningPlace()?.off
  * the rest.
  */
 export function meaningSettingState(
+  t: TFunction<'settings'>,
   offer: MeaningOffer,
   { on, desktop, status }: { on: boolean; desktop: boolean; status: MeaningStatus | null },
 ): string {
   switch (offer) {
     case 'phone':
-      return 'Not on phones yet';
+      return t('meaning.state.phone');
     case 'keyring':
-      return 'Needs Keep for offline on Every page, which needs a keyring here.';
+      return t('meaning.state.keyring');
     case 'every-page':
-      return 'Needs Keep for offline on Every page: indexing again each session would take minutes.';
+      return t('meaning.state.everyPage');
     case 'offered': {
-      const does = 'Finds pages by what they mean, not only by their words';
-      if (!on) return desktop ? does : `${does}. Downloads 26 MB once.`;
+      const does = t('meaning.state.does');
+      if (!on) return desktop ? does : t('meaning.state.doesDownload');
       const progress = meaningProgress(status);
       if (progress) return progress;
       if (!status || status.total === 0) return does;
-      return status.total === 1
-        ? '1 page indexed'
-        : `All ${status.total.toLocaleString('en')} pages indexed`;
+      return t('meaning.state.indexed', {
+        count: status.total,
+        total: status.total.toLocaleString(formatLocale()),
+      });
     }
   }
 }

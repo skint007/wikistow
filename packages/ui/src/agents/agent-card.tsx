@@ -2,19 +2,21 @@ import { agentOperations, type FolderId, type ShareId, type SpaceId } from '@wik
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { runCommand } from '../commands/command';
 import { pickForAgent, removeAgentPick } from '../commands/agent-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { agentGroupsQuery, refreshAccess, treeQuery } from '../data/queries';
-import { ACCESS_LABELS, accessChange, accessOf, grantOf, type Access } from '../sharing/model';
+import { useT } from '../i18n';
+import { accessChange, accessOf, grantOf, type Access } from '../sharing/model';
 import { nameOf, shareName } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
 import { RotateKeysDialog } from '../sharing/rotate-keys-dialog';
-import { AccessSelect } from '../sharing/person-finder';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
+import { AgentAccessPicker } from './access-picker';
 import { AgentGroups } from './agent-groups';
 import { ownAgentName } from './agent-name';
 import { pickPath } from './add-agent-dialog';
@@ -40,6 +42,7 @@ type Grant = ListedAgent['grants'][number];
  * change that or revoke it.
  */
 export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: () => void }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
@@ -92,8 +95,12 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
             <Name>{name}</Name>
           </span>
           <span className="text-sm text-muted-foreground">
-            Enrolled {day(agent.enrolledAt)} ·{' '}
-            {agent.lastEditAt ? `last edit ${ago(agent.lastEditAt, new Date())}` : 'no edits yet'}
+            {agent.lastEditAt
+              ? t('agents.card.enrolledEdited', {
+                  day: day(agent.enrolledAt),
+                  when: ago(agent.lastEditAt, new Date()),
+                })
+              : t('agents.card.enrolled', { day: day(agent.enrolledAt) })}
           </span>
         </span>
         <span
@@ -103,21 +110,24 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
               : 'rounded-full bg-muted px-2.5 py-[3px] text-[12.5px] font-bold text-muted-foreground'
           }
         >
-          {live ? 'Live' : `Revoked ${day(agent.revokedAt ?? agent.enrolledAt)}`}
+          {live
+            ? t('agents.card.live')
+            : t('agents.card.revoked', { day: day(agent.revokedAt ?? agent.enrolledAt) })}
         </span>
         {live && (
           <Button size="sm" variant="outline" className="text-destructive" onClick={onRevoke}>
-            Revoke
+            {t('agents.card.revoke')}
           </Button>
         )}
       </div>
       {live && (
-        <section aria-label={`What ${plainText(name)} can reach`} className="grid gap-2">
+        <section
+          aria-label={t('agents.card.reach', { name: plainText(name) })}
+          className="grid gap-2"
+        >
           {agent.grants.length === 0 ? (
             !groups.some((group) => group.confirmed) && (
-              <p className="text-sm text-muted-foreground">
-                Nothing yet: it can only check who it is.
-              </p>
+              <p className="text-sm text-muted-foreground">{t('agents.card.nothing')}</p>
             )
           ) : (
             <ul className="grid gap-1">
@@ -145,10 +155,12 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
                           env,
                         ),
                       setBack ? (
-                        <>
-                          “<Name>{label}</Name>” is back to {ACCESS_LABELS[to]}, as your record
-                          allows.
-                        </>
+                        <Trans
+                          t={t}
+                          i18nKey="agents.card.setBackDone"
+                          values={{ access: t(`agents.access.${to}`) }}
+                          components={{ label: <Name>{label}</Name> }}
+                        />
                       ) : accessChange(from, to).kind === 'demote' ? (
                         <Demoted
                           spaceId={grant.spaceId}
@@ -158,9 +170,11 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
                           }
                         />
                       ) : (
-                        <>
-                          Access to “<Name>{label}</Name>” changed.
-                        </>
+                        <Trans
+                          t={t}
+                          i18nKey="agents.card.changed"
+                          components={{ label: <Name>{label}</Name> }}
+                        />
                       ),
                     )
                   }
@@ -173,15 +187,17 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
                           env,
                         ),
                       unrecorded ? (
-                        <>
-                          The server no longer lists “<Name>{label}</Name>” for it, as your record
-                          says.
-                        </>
+                        <Trans
+                          t={t}
+                          i18nKey="agents.card.removedUnrecorded"
+                          components={{ label: <Name>{label}</Name> }}
+                        />
                       ) : (
-                        <>
-                          “<Name>{label}</Name>” is no longer its to reach. It keeps the keys it
-                          had; the folder’s owners will be offered new ones.
-                        </>
+                        <Trans
+                          t={t}
+                          i18nKey="agents.card.removed"
+                          components={{ label: <Name>{label}</Name> }}
+                        />
                       ),
                     )
                   }
@@ -203,14 +219,16 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
           {adding ? (
             <div className="grid gap-2">
               <PickForm
-                submitLabel="Give access"
+                submitLabel={t('agents.card.give')}
                 disabled={busy}
                 onPick={(pick) =>
                   void act(
                     () => runCommand(pickForAgent, { agentId, pick }, env),
-                    <>
-                      It can reach “<Name>{pickPath(pick)}</Name>” now.
-                    </>,
+                    <Trans
+                      t={t}
+                      i18nKey="agents.card.added"
+                      components={{ label: <Name>{pickPath(pick)}</Name> }}
+                    />,
                     false,
                   ).then((ok) => ok && setAdding(false))
                 }
@@ -222,7 +240,7 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
                   disabled={busy}
                   onClick={() => setAdding(false)}
                 >
-                  Cancel
+                  {t('row.cancel')}
                 </Button>
               </div>
             </div>
@@ -236,7 +254,7 @@ export function AgentCard({ agent, onRevoke }: { agent: ListedAgent; onRevoke: (
                   setAdding(true);
                 }}
               >
-                <Plus strokeWidth={1.75} /> Add a folder
+                <Plus strokeWidth={1.75} /> {t('agents.card.addFolder')}
               </Button>
             </div>
           )}
@@ -268,18 +286,20 @@ function Demoted({
   label: string;
   onRotate: () => void;
 }) {
+  const { t } = useT('settings');
   const owner = useOwnerStanding(spaceId) === 'owner';
   return (
     <span className="flex flex-wrap items-center gap-2">
       <span className="min-w-0 flex-1">
-        It reads “<Name>{label}</Name>” only now. It keeps the drafts it could already read.{' '}
-        {owner
-          ? 'Rotate the folder’s keys so it can’t read drafts saved from now on.'
-          : 'Ask the folder’s owners to rotate its keys if that matters.'}
+        <Trans
+          t={t}
+          i18nKey={owner ? 'agents.card.demotedOwner' : 'agents.card.demoted'}
+          components={{ label: <Name>{label}</Name> }}
+        />
       </span>
       {owner && (
         <Button size="xs" variant="outline" onClick={onRotate}>
-          Rotate keys
+          {t('agents.card.rotate')}
         </Button>
       )}
     </span>
@@ -314,6 +334,7 @@ function GrantRow({
   ) => void;
   onRemove: (label: string, unrecorded: boolean) => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, grant.spaceId));
   const space = useSpaceNames().find((s) => s.spaceId === grant.spaceId)?.name ?? null;
@@ -322,7 +343,7 @@ function GrantRow({
     grant.folderId === null
       ? shareName(tree, share?.rootId ?? null)
       : (nameOf(tree?.folders.find((f) => f.id === grant.folderId)?.metadata) ??
-        'A folder this app can’t read');
+        t('agents.card.unreadable'));
   // What the server lists, which the record may not back.
   const listed = accessOf(grant);
   const max = share ? accessIn(share) : listed;
@@ -345,17 +366,23 @@ function GrantRow({
           {space !== null && space !== label && (
             <span className="text-muted-foreground">
               {' '}
-              in <Name>{space}</Name>
+              <Trans
+                t={t}
+                i18nKey="agents.card.inSpace"
+                components={{ space: <Name>{space}</Name> }}
+              />
             </span>
           )}
         </span>
         {unrecorded ? (
-          <span className="text-muted-foreground">{ACCESS_LABELS[listed]}, says the server</span>
+          <span className="text-muted-foreground">
+            {t('agents.card.serverSays', { access: t(`agents.access.${listed}`) })}
+          </span>
         ) : (
           <>
-            <AccessSelect
+            <AgentAccessPicker
               id={`grant-${grant.shareId}`}
-              label={`Access to ${plainText(label)}`}
+              label={t('agents.card.accessTo', { label: plainText(label) })}
               value={shown}
               allowed={allowed.includes(shown) ? allowed : [...allowed, shown]}
               disabled={disabled || !share}
@@ -364,7 +391,7 @@ function GrantRow({
             <Button
               size="icon"
               variant="ghost"
-              aria-label={`Take away ${plainText(label)}`}
+              aria-label={t('agents.card.takeAway', { label: plainText(label) })}
               disabled={disabled}
               onClick={() => onRemove(label, false)}
             >
@@ -377,8 +404,11 @@ function GrantRow({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="min-w-0 flex-1 text-muted-foreground">
             {unrecorded
-              ? 'The server lists this for it, but your own record doesn’t, so your apps give it no keys here.'
-              : `The server lists ${ACCESS_LABELS[listed]} here, but your own record allows ${ACCESS_LABELS[setBack ?? listed]}.`}
+              ? t('agents.card.unrecorded')
+              : t('agents.card.roleDiffers', {
+                  listed: t(`agents.access.${listed}`),
+                  recorded: t(`agents.access.${setBack ?? listed}`),
+                })}
           </span>
           {unrecorded ? (
             <Button
@@ -387,7 +417,7 @@ function GrantRow({
               disabled={disabled}
               onClick={() => onRemove(label, true)}
             >
-              Remove this access
+              {t('agents.card.removeAccess')}
             </Button>
           ) : (
             setBack &&
@@ -398,7 +428,7 @@ function GrantRow({
                 disabled={disabled}
                 onClick={() => onChange(setBack, listed, label, folderId, true)}
               >
-                Set back to {ACCESS_LABELS[setBack]}
+                {t('agents.card.setBack', { access: t(`agents.access.${setBack}`) })}
               </Button>
             )
           )}

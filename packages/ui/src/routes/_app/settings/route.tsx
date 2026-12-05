@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useT } from '../../../i18n';
 import { OneOpen } from '../../../settings/rows';
 import { isSectionList, sectionAt, sectionOf } from '../../../settings/sections';
 import { SettingsNav } from '../../../settings/settings-nav';
@@ -26,6 +27,7 @@ export const Route = createFileRoute('/_app/settings')({ component: Settings });
  * section shows it alone, with a link back to the list.
  */
 function Settings() {
+  const { t } = useT('settings');
   const phone = usePhoneLayout();
   useSettingsPreviewEnds();
   // What the pane shows goes by the route shown, not the address: the
@@ -112,7 +114,7 @@ function Settings() {
                 className="mb-1.5 inline-flex min-h-9 items-center gap-1 rounded-row pr-2.5 pl-1 text-sm font-bold text-subtle-foreground hover:tint active:tint-strong"
               >
                 <ChevronLeft className="size-4" strokeWidth={1.75} />
-                Settings
+                {t('nav.title')}
               </Link>
             )}
             <Outlet />

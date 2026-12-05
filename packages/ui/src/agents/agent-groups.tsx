@@ -1,13 +1,15 @@
 import type { agentOperations, IdentityId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { confirmAgentGroup, leaveAgentGroup } from '../commands/agent-commands';
 import { runCommand } from '../commands/command';
 import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess, sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
-import { ACCESS_LABELS, accessOf, type Access } from '../sharing/model';
+import { useT } from '../i18n';
+import { accessOf, type Access } from '../sharing/model';
 import { nameOf, shareName } from '../sharing/names';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
@@ -33,6 +35,7 @@ export function AgentGroups({
   agentId: IdentityId;
   groups: readonly Listing[];
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<ReactNode>(null);
@@ -53,8 +56,8 @@ export function AgentGroups({
     });
   if (groups.length === 0 && !notice) return null;
   return (
-    <section aria-label="Through groups" className="grid gap-2">
-      <h3 className="text-sm font-bold text-subtle-foreground">Through groups</h3>
+    <section aria-label={t('agents.groups.title')} className="grid gap-2">
+      <h3 className="text-sm font-bold text-subtle-foreground">{t('agents.groups.title')}</h3>
       <ul className="grid gap-1">
         {groups.map((group) => {
           const confirmed = group.confirmed && recorded(group);
@@ -66,17 +69,12 @@ export function AgentGroups({
               confirmed={confirmed}
               disabled={busy}
               onConfirm={() =>
-                act(
-                  () => runCommand(confirmAgentGroup, where, env),
-                  'It has the group’s folders now.',
-                )
+                act(() => runCommand(confirmAgentGroup, where, env), t('agents.groups.confirmed'))
               }
               onLeave={() =>
                 act(
                   () => runCommand(leaveAgentGroup, where, env),
-                  confirmed
-                    ? 'It’s out of the group. It keeps the keys it had; the folders’ owners will be offered new ones.'
-                    : 'It’s out of the group.',
+                  confirmed ? t('agents.groups.leftConfirmed') : t('agents.groups.left'),
                 )
               }
             />
@@ -99,18 +97,17 @@ export function AgentGroups({
  * since its name isn't theirs to read (protocol section 7.7).
  */
 function useSpaceLabel(spaceId: string): ReactNode {
+  const { t } = useT('settings');
   const ctx = useClient();
   const { data: spaces } = useQuery(spacesQuery(ctx));
   const { data: shared } = useQuery(sharedWithMeQuery(ctx));
   const space = spaces?.find((s) => s.id === spaceId);
-  if (space) return <Name>{nameOf(space.metadata) ?? 'a space this app can’t read'}</Name>;
+  if (space) return <Name>{nameOf(space.metadata) ?? t('agents.groups.unreadableSpace')}</Name>;
   const by = shared?.find((item) => item.share.spaceId === spaceId)?.sharedBy?.label;
   return by ? (
-    <>
-      a space <Name>{by}</Name> shares folders of with you
-    </>
+    <Trans t={t} i18nKey="agents.groups.spaceBy" components={{ person: <Name>{by}</Name> }} />
   ) : (
-    'a space you have folders in'
+    t('agents.groups.someSpace')
   );
 }
 
@@ -131,6 +128,7 @@ function GroupEntry({
   onConfirm: () => void;
   onLeave: () => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, group.spaceId));
   const where = useSpaceLabel(group.spaceId);
@@ -140,21 +138,21 @@ function GroupEntry({
     const given = !confirmed || group.drafts ? accessOf(held) : 'reader';
     return {
       shareId: held.shareId,
-      label: share ? shareName(tree, share.rootId) : 'A folder you can’t open',
+      label: share ? shareName(tree, share.rootId) : t('agents.groups.unopenable'),
       access: share ? lesser(given, accessIn(share)) : given,
     };
   });
   return (
     <li className="grid gap-1.5 rounded-row bg-muted px-3 py-2 text-sm">
       <p>
-        {confirmed ? (
-          <>Through a group in {where}:</>
-        ) : (
-          <>An owner added it to a group in {where}. It gets these folders only if you confirm:</>
-        )}
+        <Trans
+          t={t}
+          i18nKey={confirmed ? 'agents.groups.through' : 'agents.groups.added'}
+          components={{ where: <>{where}</> }}
+        />
       </p>
       {folders.length === 0 ? (
-        <p className="text-muted-foreground">The group has no folders yet.</p>
+        <p className="text-muted-foreground">{t('agents.groups.empty')}</p>
       ) : (
         <ul className="grid gap-0.5">
           {folders.map((folder) => (
@@ -162,7 +160,7 @@ function GroupEntry({
               <span className="min-w-0 truncate font-bold">
                 <Name>{folder.label}</Name>
               </span>
-              <span className="text-muted-foreground">{ACCESS_LABELS[folder.access]}</span>
+              <span className="text-muted-foreground">{t(`agents.access.${folder.access}`)}</span>
             </li>
           ))}
         </ul>
@@ -170,11 +168,11 @@ function GroupEntry({
       <div className="flex flex-wrap gap-2">
         {!confirmed && (
           <Button size="xs" disabled={disabled} onClick={onConfirm}>
-            Confirm
+            {t('agents.groups.confirm')}
           </Button>
         )}
         <Button size="xs" variant="outline" disabled={disabled} onClick={onLeave}>
-          {confirmed ? 'Take out of group' : 'Decline'}
+          {confirmed ? t('agents.groups.takeOut') : t('agents.groups.decline')}
         </Button>
       </div>
     </li>

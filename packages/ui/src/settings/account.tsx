@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { accountRoutes } from '@wikistow/contracts';
 import { useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Field } from '@/components/form/field';
@@ -10,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../api';
 import { useReauth } from '../auth/reauth';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 import { Explanation, FormRow } from './rows';
 
 const NewName = z.object({ name: accountRoutes.DisplayName });
@@ -28,6 +30,7 @@ export function ChangeName() {
 }
 
 function NameForm({ current }: { current: string }) {
+  const { t } = useT('settings');
   const queryClient = useQueryClient();
   const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: string } | null>(null);
   const form = useForm({ resolver: zodResolver(NewName), defaultValues: { name: current } });
@@ -44,7 +47,7 @@ function NameForm({ current }: { current: string }) {
       ]);
       setMessage({
         tone: 'notice',
-        text: 'Name changed. People who already have you as a contact keep the name they saved for you.',
+        text: t('account.name.changed'),
       });
     } catch (caught) {
       setMessage({ tone: 'error', text: errorMessage(caught) });
@@ -56,20 +59,30 @@ function NameForm({ current }: { current: string }) {
       <Explanation of="name" />
       <Field
         id="new-name"
-        label="New name"
+        label={t('account.name.label')}
         autoComplete="name"
-        error={errors.name?.message}
+        // `DisplayName`'s checks, by their kind: its messages are the contract's English.
+        error={
+          errors.name &&
+          (errors.name.type === 'too_small'
+            ? t('account.name.empty')
+            : errors.name.type === 'too_big'
+              ? t('account.name.long')
+              : errors.name.type === 'custom'
+                ? t('account.name.plain')
+                : errors.name.message)
+        }
         {...form.register('name')}
       />
       {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
       <Button type="submit" disabled={isSubmitting} className="justify-self-start">
-        Change name
+        {t('account.name.submit')}
       </Button>
     </form>
   );
 }
 
-const NewEmail = z.object({ email: z.string().trim().email('Enter an email address') });
+const NewEmail = z.object({ email: z.string().trim().email('account.email.invalid') });
 
 /**
  * The account's address, and asking to change it after confirming it's
@@ -86,31 +99,27 @@ export function ChangeEmail() {
 }
 
 function EmailForm({ current }: { current: string | undefined }) {
+  const { t } = useT('settings');
   const withReauth = useReauth();
-  const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: ReactNode } | null>(
-    null,
-  );
+  // The notice keeps the addresses, and says its sentence as it is drawn, in the language shown then.
+  const [message, setMessage] = useState<
+    | { tone: 'error'; text: ReactNode }
+    | { tone: 'notice'; sentTo: string; current: string | undefined }
+    | null
+  >(null);
   const form = useForm({ resolver: zodResolver(NewEmail), defaultValues: { email: '' } });
   const { errors, isSubmitting } = form.formState;
 
   const submit = form.handleSubmit(async ({ email }) => {
     setMessage(null);
     if (email.toLowerCase() === current) {
-      form.setError('email', { message: 'That’s already your email' });
+      form.setError('email', { message: 'account.email.same' });
       return;
     }
     try {
       await withReauth(() => api.call(accountRoutes.requestEmailChange, { body: { email } }));
       form.reset();
-      setMessage({
-        tone: 'notice',
-        text: (
-          <>
-            We sent a link to <strong>{email}</strong>. Your email changes when you open it. Until
-            then, keep using {current}.
-          </>
-        ),
-      });
+      setMessage({ tone: 'notice', sentTo: email, current });
     } catch (caught) {
       setMessage({ tone: 'error', text: errorMessage(caught) });
     }
@@ -121,15 +130,32 @@ function EmailForm({ current }: { current: string | undefined }) {
       <Explanation of="email" />
       <Field
         id="new-email"
-        label="New email"
+        label={t('account.email.label')}
         type="email"
         autoComplete="email"
-        error={errors.email?.message}
+        // Its messages are keys (`NewEmail`, the same-address check).
+        error={errors.email?.message && t(errors.email.message as 'account.email.invalid')}
         {...form.register('email')}
       />
-      {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
+      {message && (
+        <FormMessage tone={message.tone}>
+          {message.tone === 'error' ? (
+            message.text
+          ) : (
+            <Trans
+              t={t}
+              i18nKey="account.email.sent"
+              // Elements, never values: Trans reads tags in its values.
+              components={{
+                email: <strong>{message.sentTo}</strong>,
+                current: <>{message.current}</>,
+              }}
+            />
+          )}
+        </FormMessage>
+      )}
       <Button type="submit" disabled={isSubmitting} className="justify-self-start">
-        Change email
+        {t('account.email.submit')}
       </Button>
     </form>
   );

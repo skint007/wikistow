@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { i18n, useT } from '../i18n';
 import { chatStore, useChatStore } from './chat';
 import { ChatMerges, useMergeOpen } from './chat-merge';
 import { ChatPanel } from './chat-panel';
@@ -44,13 +45,14 @@ export function ChatColumn() {
 }
 
 function ChatShown({ open, wide }: { open: boolean; wide: boolean }) {
+  const { t } = useT('settings');
   if (!open) return null;
   const close = () => chatStore.setOpen(false);
   if (wide) return <ChatPanel onClose={close} />;
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent side="right" className="h-full p-0" showCloseButton={false}>
-        <DialogTitle className="sr-only">Assistant</DialogTitle>
+        <DialogTitle className="sr-only">{t('chat.title')}</DialogTitle>
         <ChatPanel onClose={close} />
       </DialogContent>
     </Dialog>
@@ -59,6 +61,7 @@ function ChatShown({ open, wide }: { open: boolean; wide: boolean }) {
 
 /** Opens and closes the chat, when the server has AI. */
 export function AssistantButton() {
+  const { t } = useT('settings');
   const { data } = useQuery(aiStatusQuery);
   const { open } = useChatStore();
   const needs = useNeedsConnection();
@@ -73,7 +76,7 @@ export function AssistantButton() {
         ? { onClick: () => chatStore.setOpen(false) }
         : needs.click(() => chatStore.setOpen(true)))}
     >
-      <Sparkles strokeWidth={1.75} /> <span className="max-[899px]:sr-only">Assistant</span>
+      <Sparkles strokeWidth={1.75} /> <span className="max-[899px]:sr-only">{t('chat.title')}</span>
     </Button>
   );
 }
@@ -81,7 +84,7 @@ export function AssistantButton() {
 /** Offer the page on screen to the chat while it's shown. It goes only if the person includes it. */
 export function useChatPage(spaceId: SpaceId, pageId: PageId, title: string | null) {
   useEffect(() => {
-    chatStore.setPage({ spaceId, pageId, title: title ?? 'Untitled' });
+    chatStore.setPage({ spaceId, pageId, title: title ?? i18n.t('chat.untitled') });
     return () => {
       if (chatStore.get().page?.pageId === pageId) chatStore.setPage(null);
     };

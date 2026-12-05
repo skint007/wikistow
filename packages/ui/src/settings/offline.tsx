@@ -4,18 +4,16 @@ import { Switch } from '@/components/ui/switch';
 import { keepChanged, keepEveryPage, useKeeping } from '../data/keeper';
 import { keptStore } from '../data/kept-store';
 import { desktop } from '../desktop';
+import { formatLocale, useT } from '../i18n';
 import { useMeaningStatus } from '../meaning/background';
 import { meaningSettingState, searchByMeaning, useMeaningOffer } from '../meaning/setting';
 import { useDeviceSwitch } from '../shell/device-switch';
 import { PLAIN, useVault } from '../vault/store';
 import { SettingRow } from './rows';
 import { useSettingsText } from './text';
-import { bytes, count } from '../lib/format';
+import { bytes } from '../lib/format';
 
-const KEEP_OPTIONS = [
-  { value: 'every', label: 'Every page' },
-  { value: 'opened', label: 'Pages I open' },
-] as const;
+const KEEP_VALUES = ['every', 'opened'] as const;
 
 /**
  * **Keep for offline** (ADR 0009, decision 1): every page, or the pages
@@ -24,6 +22,7 @@ const KEEP_OPTIONS = [
  * between launches, so the choice is off there.
  */
 export function KeepForOffline() {
+  const { t } = useT('settings');
   const settingText = useSettingsText().setting;
   const vault = useVault();
   const every = useDeviceSwitch(keepEveryPage());
@@ -38,7 +37,8 @@ export function KeepForOffline() {
     queryFn: () => ctx?.keptContent?.usage() ?? null,
     enabled: ctx !== null,
   });
-  function change(value: (typeof KEEP_OPTIONS)[number]['value']) {
+  const options = KEEP_VALUES.map((value) => ({ value, label: t(`offline.keep.${value}`) }));
+  function change(value: (typeof KEEP_VALUES)[number]) {
     keepEveryPage().set(value === 'every');
     // Asked once kept: a browser may clear storage it wasn't asked to keep.
     if (value === 'every' && !desktop) void navigator.storage?.persist?.().catch(() => false);
@@ -50,22 +50,29 @@ export function KeepForOffline() {
       id="keep-for-offline"
       state={
         keyless
-          ? 'Needs a keyring to keep pages between launches'
+          ? t('offline.keep.keyless')
           : progress
-            ? `Keeping pages for offline: ${progress.pages.toLocaleString('en')} of ${progress.total.toLocaleString('en')}`
+            ? t('offline.keep.progress', {
+                done: progress.pages.toLocaleString(formatLocale()),
+                total: progress.total.toLocaleString(formatLocale()),
+              })
             : usage
-              ? `${count(usage.pages, 'page')}, ${bytes(usage.bytes)}`
+              ? t('offline.keep.usage', {
+                  count: usage.pages,
+                  pages: usage.pages.toLocaleString(formatLocale()),
+                  size: bytes(usage.bytes),
+                })
               : every
-                ? 'Every page you can open'
-                : 'Only the pages you open here'
+                ? t('offline.keep.everyState')
+                : t('offline.keep.openedState')
       }
       info={settingText('keep-for-offline').explanation}
       action={
         <Picker
-          label="Keep for offline"
+          label={t('rows.keep-for-offline.name')}
           className="w-40"
           value={every && !keyless ? 'every' : 'opened'}
-          options={KEEP_OPTIONS}
+          options={options}
           disabled={keyless}
           onChange={change}
         />
@@ -73,11 +80,7 @@ export function KeepForOffline() {
     >
       {/* A warning to act on before relying on it, so it isn't behind the info button. */}
       {!keyless && onIPhoneOrIPad() && (
-        <p className="text-[13px] text-muted-foreground">
-          Add WikiStow to your home screen before relying on it offline: Safari deletes a site’s
-          storage after seven days without a visit. Changes made offline in Safari are sent only
-          from Safari.
-        </p>
+        <p className="text-[13px] text-muted-foreground">{t('offline.keep.safari')}</p>
       )}
     </SettingRow>
   );
@@ -92,6 +95,7 @@ export function KeepForOffline() {
  * files the browser kept.
  */
 export function SearchByMeaning() {
+  const { t } = useT('settings');
   const settingText = useSettingsText().setting;
   const on = useDeviceSwitch(searchByMeaning());
   const offer = useMeaningOffer();
@@ -104,11 +108,15 @@ export function SearchByMeaning() {
   return (
     <SettingRow
       id="search-by-meaning"
-      state={meaningSettingState(offer, { on, desktop: desktop !== null, status })}
+      state={meaningSettingState(t, offer, { on, desktop: desktop !== null, status })}
       info={offer === 'offered' && settingText('search-by-meaning').explanation}
       action={
         offer === 'offered' && (
-          <Switch aria-label="Search by meaning" checked={on} onCheckedChange={change} />
+          <Switch
+            aria-label={t('rows.search-by-meaning.name')}
+            checked={on}
+            onCheckedChange={change}
+          />
         )
       }
     />

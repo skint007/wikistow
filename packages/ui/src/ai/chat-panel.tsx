@@ -3,12 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Bot, FileText, Plus, Puzzle, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { Picker } from '@/components/ui/picker';
 import { cn } from '@/lib/utils';
 import { AddAgentDialog } from '../agents/add-agent-dialog';
 import type { ReadingLinks } from '../comments/comment-text';
+import { useT } from '../i18n';
+import { listedInText } from '../settings/listed-nodes';
 import { useClient } from '../vault/store';
 import { saveOpenDraft } from '../page/use-draft-session';
 import { contentChanged } from '../data/content-changed';
@@ -20,6 +23,8 @@ import {
   AgentChat,
   chatStore,
   labelOf,
+  MAX_PENDING,
+  refusalKey,
   useChatStore,
   type ChatState,
   type PageRef,
@@ -31,7 +36,7 @@ import { ReplyText, useSpacesLinks } from './reply-text';
 import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
-import { listedNodes } from '../lib/format';
+import { aiFailureOf } from './failure';
 
 /**
  * The page chat (wikistow.md, AI assistant): a conversation with one of
@@ -41,19 +46,20 @@ import { listedNodes } from '../lib/format';
  * here for the person to approve or reject each.
  */
 export function ChatPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useT('settings');
   const { data: status, error } = useQuery(aiStatusQuery);
   const { chat } = useChatStore();
   return (
     <aside
-      aria-label="Assistant"
+      aria-label={t('chat.title')}
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-card bg-card shadow-card"
     >
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <Sparkles className="size-4 text-primary" strokeWidth={1.75} />
-        <h2 className="flex-1 font-extrabold">Assistant</h2>
+        <h2 className="flex-1 font-extrabold">{t('chat.title')}</h2>
         <button
           type="button"
-          aria-label="Close the assistant"
+          aria-label={t('chat.close')}
           onClick={onClose}
           className="grid size-8 place-items-center rounded-control hover:tint active:tint-strong"
         >
@@ -62,12 +68,9 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       </header>
       <KeepsComposerHeight>
         {error ? (
-          <p className="p-4 text-sm text-destructive">Couldn’t check whether AI is set up.</p>
+          <p className="p-4 text-sm text-destructive">{t('chat.statusFailed')}</p>
         ) : !status ? null : !status.enabled ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            AI isn’t set up on this server, so there’s no assistant. The person who runs the server
-            can connect an AI provider.
-          </p>
+          <p className="p-4 text-sm text-muted-foreground">{t('chat.off')}</p>
         ) : chat instanceof WorkshopChat ? (
           <WorkshopConversation key={chat.workshop.id} chat={chat} provider={status} />
         ) : chat ? (
@@ -82,6 +85,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
 
 /** Pick which assistant to talk to, or add one. */
 function ChooseAgent({ host }: { host: string }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -103,20 +107,17 @@ function ChooseAgent({ host }: { host: string }) {
   return (
     <div className="grid content-start gap-4 overflow-y-auto p-4">
       {agents.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          An assistant finds, reads and drafts pages for you, in the folders you give it. It has its
-          own keys, never does more than you can, and changes nothing until you approve it.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('chat.choose.intro')}</p>
       ) : (
         <div className="grid gap-2">
           <Picker
-            label="Assistant"
+            label={t('chat.title')}
             value={agentId}
             options={agents.map((a) => ({ value: a.agentId, label: a.name, icon: Bot }))}
             onChange={setAgentId}
           />
           <Button disabled={!agentId} onClick={() => agentId && start(agentId)}>
-            Start a conversation
+            {t('chat.choose.start')}
           </Button>
         </div>
       )}
@@ -124,11 +125,11 @@ function ChooseAgent({ host }: { host: string }) {
         variant={agents.length === 0 ? 'default' : 'secondary'}
         onClick={() => setAdding(true)}
       >
-        <Plus strokeWidth={1.75} /> Add an assistant
+        <Plus strokeWidth={1.75} /> {t('chat.choose.add')}
       </Button>
       {!safeMode && (
         <Button variant="outline" onClick={() => void navigate({ to: '/workshop' })}>
-          <Puzzle strokeWidth={1.75} /> Build a plugin
+          <Puzzle strokeWidth={1.75} /> {t('chat.choose.build')}
         </Button>
       )}
       <AiDisclosure host={host} />
@@ -149,6 +150,7 @@ function ChooseAgent({ host }: { host: string }) {
 type Provider = { host: string; model: string };
 
 function Conversation({ chat, provider }: { chat: AgentChat; provider: Provider }) {
+  const { t } = useT('settings');
   const state = useSyncExternalStore(chat.subscribe, chat.state);
   const session = chat.session();
   return (
@@ -156,14 +158,17 @@ function Conversation({ chat, provider }: { chat: AgentChat; provider: Provider 
       <About state={state} provider={provider} />
       {state.phase === 'opening' && (
         <p role="status" className="p-4 text-sm text-muted-foreground">
-          Opening {state.agent.name}…
+          {t('chat.opening', { name: state.agent.name })}
         </p>
       )}
       {state.failure && (
         <p role="alert" className="mx-4 mt-3 text-sm text-destructive">
           {state.phase === 'failed'
-            ? `Couldn’t open this assistant: ${state.failure}`
-            : state.failure}
+            ? t('chat.openFailed', { failure: state.failure })
+            : // Drawn afresh, so it follows the language shown.
+              state.phase === 'revoked'
+              ? t('chat.revoked')
+              : state.failure}
         </p>
       )}
       {session && <Messages session={session} chat={chat} state={state} host={provider.host} />}
@@ -173,6 +178,25 @@ function Conversation({ chat, provider }: { chat: AgentChat; provider: Provider 
 
 /** Which provider, assistant and folders this chat uses, and the pages it changed. */
 function About({ state, provider }: { state: ChatState; provider: Provider }) {
+  const { t } = useT('settings');
+  // The names are elements, never values: Trans reads tags in its values.
+  const places = listedInText(
+    state.scope.map((place, index) => (
+      <span key={`${place.spaceId}:${index}`}>
+        <Trans
+          t={t}
+          i18nKey="chat.about.place"
+          values={{
+            access:
+              place.access === 'reader' || place.access === 'editor'
+                ? t(`chat.about.access.${place.access}`)
+                : place.access,
+          }}
+          components={{ name: <Name>{place.name ?? t('chat.about.unnamed')}</Name> }}
+        />
+      </span>
+    )),
+  );
   return (
     <div className="grid gap-1.5 border-b px-4 py-2.5 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -182,43 +206,49 @@ function About({ state, provider }: { state: ChatState; provider: Provider }) {
             <Name>{state.agent.name}</Name>
           </strong>
         </span>
-        <span>
-          {provider.model} at {provider.host}
-        </span>
+        <span>{t('chat.about.model', { model: provider.model, host: provider.host })}</span>
         <button
           type="button"
           onClick={() => chatStore.end()}
           className="ml-auto font-bold text-primary hover:underline"
         >
-          New conversation
+          {t('chat.about.new')}
         </button>
       </div>
       {state.scope.length > 0 && (
         <p>
-          Works in{' '}
-          {listedNodes(
-            state.scope.map((place, index) => (
-              <span key={`${place.spaceId}:${index}`}>
-                <Name>{place.name ?? 'an unnamed folder'}</Name> ({place.access})
-              </span>
-            )),
-          )}
-          {!state.canEdit && '. It can only read published pages.'}
+          <Trans
+            t={t}
+            i18nKey={state.canEdit ? 'chat.about.worksIn' : 'chat.about.readsIn'}
+            components={{ places: <>{places}</> }}
+          />
         </p>
       )}
       {state.changed.length > 0 && (
         <p>
-          Changed:{' '}
-          {state.changed.map((changed, index) => (
-            <span key={index}>
-              {index > 0 && ', '}
-              {changed.pageId ? (
-                <PageLink page={{ ...changed, pageId: changed.pageId, title: changed.label }} />
-              ) : (
-                <Name>{changed.label}</Name>
-              )}
-            </span>
-          ))}
+          <Trans
+            t={t}
+            i18nKey="chat.about.changed"
+            components={{
+              pages: (
+                <>
+                  {listedInText(
+                    state.changed.map((changed, index) =>
+                      changed.pageId ? (
+                        <PageLink
+                          key={index}
+                          page={{ ...changed, pageId: changed.pageId, title: changed.label }}
+                        />
+                      ) : (
+                        <Name key={index}>{changed.label}</Name>
+                      ),
+                    ),
+                    'unit',
+                  )}
+                </>
+              ),
+            }}
+          />
         </p>
       )}
     </div>
@@ -249,6 +279,7 @@ function Messages({
   state: ChatState;
   host: string;
 }) {
+  const { t } = useT('settings');
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
   const end = useRef<HTMLDivElement>(null);
@@ -289,24 +320,28 @@ function Messages({
         <ApproveAll chat={chat} proposals={state.proposals} busy={state.applying} />
         {state.seen.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            Pages it looked at:{' '}
-            {state.seen.map((page, index) => (
-              <span key={page.pageId}>
-                {index > 0 && ', '}
-                <PageLink page={page} />
-              </span>
-            ))}
+            <Trans
+              t={t}
+              i18nKey="chat.seen"
+              components={{
+                pages: (
+                  <>
+                    {listedInText(
+                      state.seen.map((page) => <PageLink key={page.pageId} page={page} />),
+                      'unit',
+                    )}
+                  </>
+                ),
+              }}
+            />
           </p>
         )}
         {ai.finish === 'stopped' && (
           <p role="status" className="text-xs text-muted-foreground">
-            Stopped.{' '}
-            {state.changed.length > 0
-              ? 'Changes you approved before stopping stay made.'
-              : 'Nothing was changed.'}
+            {state.changed.length > 0 ? t('chat.stoppedChanged') : t('chat.stopped')}
           </p>
         )}
-        <ErrorLine error={ai.failure?.message} />
+        <ErrorLine error={ai.failure && aiFailureOf(t, ai.failure)} />
         <div ref={end} />
       </div>
       <Composer
@@ -326,13 +361,18 @@ function UserMessage({
   text: string;
   turn: ChatState['turns'][number] | undefined;
 }) {
+  const { t } = useT('settings');
   return (
     <div className="grid justify-items-end gap-1">
       {turn?.context && (
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <FileText className="size-3" strokeWidth={1.75} />
           <span>
-            Included “<Name>{turn.context.title}</Name>”
+            <Trans
+              t={t}
+              i18nKey="chat.included"
+              components={{ title: <Name>{turn.context.title}</Name> }}
+            />
           </span>
         </span>
       )}
@@ -383,18 +423,19 @@ function AssistantMessage({
   );
 }
 
-const STATE_LABELS: Record<ProposalItem['state'], string> = {
-  pending: 'Waiting for you',
-  applying: 'Applying…',
-  merging: 'Merging…',
-  done: 'Applied',
-  rejected: 'Rejected',
-  dropped: 'Dropped',
-  stale: 'Not applied',
-  refused: 'Not applied',
-  failed: 'Not applied',
-  revoked: 'Dropped',
-};
+/** The catalog's word for each state a proposal can be in, under `chat.proposal.state`. */
+const STATE_LABELS = {
+  pending: 'pending',
+  applying: 'applying',
+  merging: 'merging',
+  done: 'done',
+  rejected: 'rejected',
+  dropped: 'dropped',
+  stale: 'notApplied',
+  refused: 'notApplied',
+  failed: 'notApplied',
+  revoked: 'dropped',
+} as const satisfies Record<ProposalItem['state'], string>;
 
 /** With more than one proposal waiting, approve them all at once. */
 function ApproveAll({
@@ -406,6 +447,7 @@ function ApproveAll({
   proposals: readonly ProposalItem[];
   busy: boolean;
 }) {
+  const { t } = useT('settings');
   const pending = proposals.filter((item) => item.state === 'pending');
   if (pending.length < 2) return null;
   return (
@@ -420,11 +462,9 @@ function ApproveAll({
           )
         }
       >
-        Approve all {pending.length}
+        {t('chat.proposal.approveAll', { count: pending.length })}
       </Button>
-      <p className="text-xs text-muted-foreground">
-        Each change is made on its own, in order. If one can’t be made, the others still are.
-      </p>
+      <p className="text-xs text-muted-foreground">{t('chat.proposal.approveAllNote')}</p>
     </div>
   );
 }
@@ -439,10 +479,11 @@ function ProposalCard({
   chat: AgentChat;
   busy: boolean;
 }) {
+  const { t } = useT('settings');
   const { proposal, state, message } = item;
   return (
     <article
-      aria-label={`Proposal ${proposal.id}`}
+      aria-label={t('chat.proposal.label', { id: proposal.id })}
       className="grid gap-2 rounded-card border p-3 text-sm"
     >
       <header className="flex items-start gap-2">
@@ -457,7 +498,7 @@ function ProposalCard({
               : 'bg-muted text-muted-foreground',
           )}
         >
-          {STATE_LABELS[state]}
+          {t(`chat.proposal.state.${STATE_LABELS[state]}`)}
         </span>
       </header>
       {proposal.summary && (
@@ -474,7 +515,7 @@ function ProposalCard({
             disabled={busy}
             onClick={() => void chat.approve([proposal.id], saveOpenDraft)}
           >
-            Approve
+            {t('chat.proposal.approve')}
           </Button>
           <Button
             size="sm"
@@ -482,7 +523,7 @@ function ProposalCard({
             disabled={busy}
             onClick={() => chat.reject(proposal.id)}
           >
-            Reject
+            {t('chat.proposal.reject')}
           </Button>
         </div>
       )}
@@ -492,12 +533,17 @@ function ProposalCard({
 
 /** Exactly what approving it does: where, and the text, or the change to it. */
 function ProposalDetail({ proposal }: { proposal: ProposalItem['proposal'] }) {
+  const { t } = useT('settings');
   switch (proposal.kind) {
     case 'create-page':
       return (
         <>
           <p className="text-xs">
-            A new draft in <Name>{proposal.where}</Name>.
+            <Trans
+              t={t}
+              i18nKey="chat.proposal.newDraft"
+              components={{ where: <Name>{proposal.where}</Name> }}
+            />
           </p>
           <Text>{proposal.markdown}</Text>
         </>
@@ -505,13 +551,24 @@ function ProposalDetail({ proposal }: { proposal: ProposalItem['proposal'] }) {
     case 'create-folder':
       return (
         <p className="text-xs">
-          A new folder in <Name>{proposal.where}</Name>.
+          <Trans
+            t={t}
+            i18nKey="chat.proposal.newFolder"
+            components={{ where: <Name>{proposal.where}</Name> }}
+          />
         </p>
       );
     case 'move':
       return (
         <p className="text-xs">
-          From <Name>{proposal.from}</Name> to <Name>{proposal.where}</Name>, with everything in it.
+          <Trans
+            t={t}
+            i18nKey="chat.proposal.move"
+            components={{
+              from: <Name>{proposal.from}</Name>,
+              where: <Name>{proposal.where}</Name>,
+            }}
+          />
         </p>
       );
     case 'edit-page':
@@ -521,9 +578,10 @@ function ProposalDetail({ proposal }: { proposal: ProposalItem['proposal'] }) {
 
 /** An edit's change to the draft, as a line diff. */
 function EditDetail({ before, after }: { before: string; after: string }) {
+  const { t } = useT('settings');
   return (
     <>
-      <p className="text-xs">A new draft of this page, on top of the draft it read.</p>
+      <p className="text-xs">{t('chat.proposal.edit')}</p>
       {before !== after && <LineDiff before={before} after={after} />}
     </>
   );
@@ -547,6 +605,7 @@ function Composer({
   applying: boolean;
   disabled: boolean;
 }) {
+  const { t } = useT('settings');
   const { page } = useChatStore();
   const [text, setText] = useState('');
   const [included, setIncluded] = useState<string | null>(null);
@@ -572,7 +631,15 @@ function Composer({
       await sent;
     } catch (caught) {
       setText(message);
-      setError(caught instanceof Error ? caught.message : 'Couldn’t send that.');
+      // The chat's own refusal, written for the model, shows translated here too.
+      const refusal = caught instanceof Error ? refusalKey(caught.message) : null;
+      setError(
+        refusal
+          ? t(refusal, { number: MAX_PENDING })
+          : caught instanceof Error
+            ? caught.message
+            : t('chat.sendFailed'),
+      );
     } finally {
       setSending(false);
       setStarting(false);
@@ -582,7 +649,7 @@ function Composer({
     <ChatComposer
       text={text}
       onText={setText}
-      placeholder="Ask about your pages, or ask for a change"
+      placeholder={t('chat.placeholder')}
       offer={
         page && (
           <button
@@ -598,7 +665,11 @@ function Composer({
           >
             <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span className="truncate">
-              {including ? 'Including' : 'Include'} “<Name>{page.title}</Name>”
+              <Trans
+                t={t}
+                i18nKey={including ? 'chat.including' : 'chat.include'}
+                components={{ title: <Name>{page.title}</Name> }}
+              />
             </span>
           </button>
         )

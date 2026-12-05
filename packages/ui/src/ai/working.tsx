@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 
 const DOTS = ['[animation-delay:0ms]', '[animation-delay:150ms]', '[animation-delay:300ms]'];
 
@@ -10,6 +11,7 @@ const DOTS = ['[animation-delay:0ms]', '[animation-delay:150ms]', '[animation-de
  * readers may keep quiet until it's no longer busy.
  */
 export function Working({ working }: { working: boolean }) {
+  const { t } = useT('settings');
   return (
     <p
       role="status"
@@ -28,7 +30,7 @@ export function Working({ working }: { working: boolean }) {
               />
             ))}
           </span>
-          Assistant is working…
+          {t('chat.working')}
         </>
       )}
     </p>
