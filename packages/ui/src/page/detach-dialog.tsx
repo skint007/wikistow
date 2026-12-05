@@ -1,7 +1,6 @@
 import type { pageOperations } from '@wikistow/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,6 +18,7 @@ import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-ac
 import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { detachMessage } from './messages';
+import { Named } from './named';
 
 /**
  * Detach a page published from another page (protocol section 13), for
@@ -65,7 +65,7 @@ export function DetachDialog({
           <div className="grid gap-4">
             <DialogHeader>
               <DialogTitle>
-                <Trans t={t} i18nKey="detach.title" components={{ name: <Name>{title}</Name> }} />
+                <Trans t={t} i18nKey="detach.title" components={{ name: <Named text={title} /> }} />
               </DialogTitle>
               <DialogDescription>{t('detach.description')}</DialogDescription>
             </DialogHeader>

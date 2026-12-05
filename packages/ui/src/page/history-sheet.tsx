@@ -3,7 +3,6 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useNavigate } from '@tanstack/react-router';
 import { Fragment, useState } from 'react';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,6 +21,7 @@ import { ErrorLine } from '@/components/use-action';
 import { dayTime } from '../lib/format';
 import { useT } from '../i18n';
 import { changeText, type Change } from './change-text';
+import { Named } from './named';
 
 /** How many versions history lists at first, and adds each time more are asked for. */
 const LISTED = 20;
@@ -220,7 +220,7 @@ export function HistorySheet({
                             ) : version.publisher.name === null ? (
                               <>{t('history.someone')}</>
                             ) : (
-                              <Name>{version.publisher.name}</Name>
+                              <Named text={version.publisher.name} />
                             ),
                         }}
                       />

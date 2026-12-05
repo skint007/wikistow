@@ -27,6 +27,7 @@ import {
   restoring,
   undoCopy,
 } from './quiet-moves';
+import { Named } from './named';
 
 /** Where the person chose to put it: a space, by the name they saw, and a place in it. */
 export type Chosen = { spaceId: SpaceId; spaceName: string; place: Destination<FolderId> };
@@ -266,7 +267,7 @@ export function ConfirmCopy({
             <Trans
               t={t}
               i18nKey="confirmCopy.toTop"
-              components={{ strong: <strong />, space: <Name>{chosen.spaceName}</Name> }}
+              components={{ strong: <strong />, space: <Named text={chosen.spaceName} /> }}
             />
           ) : (
             <Trans

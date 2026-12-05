@@ -9,7 +9,6 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -27,6 +26,7 @@ import { useOffline } from '../data/connection';
 import { i18n, useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { noteTrashed } from './trash-notice';
+import { Named } from './named';
 
 /** Delete page, from the page's menu or its row in the sidebar. */
 export function DeletePageDialog({
@@ -54,7 +54,7 @@ export function DeletePageDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            <Trans t={t} i18nKey="delete.title" components={{ name: <Name>{title}</Name> }} />
+            <Trans t={t} i18nKey="delete.title" components={{ name: <Named text={title} /> }} />
           </DialogTitle>
           <DialogDescription>{deleteNote({ made, offline })}</DialogDescription>
         </DialogHeader>

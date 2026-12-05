@@ -2,7 +2,6 @@ import type { pageOperations, RevisionId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId } from 'react';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,6 +21,7 @@ import { PLAIN, useClient } from '../vault/store';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { unpublishMessage } from './messages';
 import { Place, usePlaces } from './published-copies';
+import { Named } from './named';
 
 /**
  * Unpublish a page (protocol section 11), for someone who can publish it:
@@ -120,7 +120,7 @@ function Confirm({
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          <Trans t={t} i18nKey="unpublish.title" components={{ name: <Name>{title}</Name> }} />
+          <Trans t={t} i18nKey="unpublish.title" components={{ name: <Named text={title} /> }} />
         </DialogTitle>
         <DialogDescription>{t('unpublish.description')}</DialogDescription>
       </DialogHeader>

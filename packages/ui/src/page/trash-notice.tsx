@@ -7,11 +7,11 @@ import {
 } from '@wikistow/client';
 import type { QueryClient } from '@tanstack/react-query';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
 import { contentChanged } from '../data/content-changed';
 import { trashQuery } from '../data/queries';
 import { useT } from '../i18n';
 import { showNotice } from './undo-notice';
+import { Named } from './named';
 
 /** Something just moved to the trash, which the notice offers to put back. */
 type Trashed = {
@@ -24,7 +24,7 @@ type Trashed = {
 
 function TrashedMessage({ name }: { name: string }) {
   const { t } = useT('page');
-  return <Trans t={t} i18nKey="notice.trashed" components={{ name: <Name>{name}</Name> }} />;
+  return <Trans t={t} i18nKey="notice.trashed" components={{ name: <Named text={name} /> }} />;
 }
 
 /** Say that a page or folder went to the trash, with Undo, which restores it (`UndoNotice`). */

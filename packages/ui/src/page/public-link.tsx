@@ -8,7 +8,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Globe } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -28,6 +27,7 @@ import { i18n, useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { diagramPng } from './diagrams';
 import { publicLinkMessage } from './messages';
+import { Named } from './named';
 
 /** A version just published, which the Publish confirmation uploads without opening it again. */
 type Published = NonNullable<
@@ -231,7 +231,7 @@ function LinkSteps({
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            <Trans t={t} i18nKey="publicLink.title" components={{ name: <Name>{title}</Name> }} />
+            <Trans t={t} i18nKey="publicLink.title" components={{ name: <Named text={title} /> }} />
           </DialogTitle>
           <DialogDescription>
             {links.isError ? errorMessage(links.error) : t('publicLink.checking')}
@@ -246,7 +246,7 @@ function LinkSteps({
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            <Trans t={t} i18nKey="publicLink.title" components={{ name: <Name>{title}</Name> }} />
+            <Trans t={t} i18nKey="publicLink.title" components={{ name: <Named text={title} /> }} />
           </DialogTitle>
           <DialogDescription>{t('publicLink.unpublished')}</DialogDescription>
         </DialogHeader>
@@ -267,7 +267,7 @@ function LinkSteps({
             <Trans
               t={t}
               i18nKey="publicLink.share.title"
-              components={{ name: <Name>{title}</Name> }}
+              components={{ name: <Named text={title} /> }}
             />
           </DialogTitle>
           <DialogDescription>{t('publicLink.share.description')}</DialogDescription>
@@ -297,7 +297,7 @@ function LinkSteps({
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          <Trans t={t} i18nKey="publicLink.title" components={{ name: <Name>{title}</Name> }} />
+          <Trans t={t} i18nKey="publicLink.title" components={{ name: <Named text={title} /> }} />
         </DialogTitle>
         <DialogDescription>{t('publicLink.on.description')}</DialogDescription>
       </DialogHeader>
@@ -501,7 +501,7 @@ function PublishSteps({
           <Trans
             t={t}
             i18nKey="publicLink.publish.title"
-            components={{ name: <Name>{title}</Name> }}
+            components={{ name: <Named text={title} /> }}
           />
         </DialogTitle>
         <DialogDescription>{t('publicLink.publish.description')}</DialogDescription>

@@ -27,6 +27,7 @@ import { useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { endMessage } from './messages';
 import { placesOf, type Located, type Step } from './published-copies-model';
+import { Named } from './named';
 
 /**
  * Where each copy is (`placesOf`), while `shown`, or null until it can be
@@ -158,7 +159,7 @@ export function PublishedCopiesDialog({
           <div className="grid gap-4">
             <DialogHeader>
               <DialogTitle>
-                <Trans t={t} i18nKey="copies.title" components={{ name: <Name>{title}</Name> }} />
+                <Trans t={t} i18nKey="copies.title" components={{ name: <Named text={title} /> }} />
               </DialogTitle>
               <DialogDescription>{t('copies.description')}</DialogDescription>
             </DialogHeader>

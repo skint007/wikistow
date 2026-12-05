@@ -61,6 +61,7 @@ import {
   useQuietMove,
   type Drop,
 } from './quiet-moves';
+import { Named } from './named';
 
 /**
  * What is being moved or copied: a page or a folder, by the name the
@@ -273,7 +274,7 @@ function MoveSteps({
           <Trans
             t={t}
             i18nKey={`move.title.${action}`}
-            components={{ name: <Name>{moving.name}</Name> }}
+            components={{ name: <Named text={moving.name} /> }}
           />
         </DialogTitle>
         <DialogDescription>{t(`move.description.${action}.${moving.kind}`)}</DialogDescription>
@@ -356,7 +357,7 @@ function SpaceSteps({
           <Trans
             t={t}
             i18nKey={`move.space.title.${moving.action}`}
-            components={{ name: <Name>{moving.name}</Name> }}
+            components={{ name: <Named text={moving.name} /> }}
           />
         </DialogTitle>
         <DialogDescription>{t(`move.space.description.${moving.action}`)}</DialogDescription>
@@ -432,7 +433,7 @@ function AskDeleteSpace({
                 ))}
               </strong>
             ),
-            name: <Name>{name}</Name>,
+            name: <Named text={name} />,
           }}
         />
       </p>

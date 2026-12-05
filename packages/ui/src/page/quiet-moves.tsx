@@ -38,6 +38,7 @@ import { moveRoute, type Moving } from './move-dialog';
 import { pageReader } from './page-reader';
 import { showNotice, type Notice } from './undo-notice';
 import { listedNodes } from './listed-nodes';
+import { Named } from './named';
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
@@ -155,7 +156,7 @@ export function MoveNotesLines({ notes }: { notes: MoveNotes | null }) {
               key={key}
               t={t}
               i18nKey={`notes.ends.${key}`}
-              components={{ name: <Name>{names[0] ?? ''}</Name> }}
+              components={{ name: <Named text={names[0] ?? ''} /> }}
             />,
           ]
         : [t(`notes.ends.${key}Many`, { count: names.length })];
@@ -172,8 +173,8 @@ export function MoveNotesLines({ notes }: { notes: MoveNotes | null }) {
                 t={t}
                 i18nKey="notes.ends.publication"
                 components={{
-                  name: <Name>{publication.page}</Name>,
-                  space: <Name>{publication.space}</Name>,
+                  name: <Named text={publication.page} />,
+                  space: <Named text={publication.space} />,
                 }}
               />,
             ]
@@ -196,7 +197,7 @@ export function MoveNotesLines({ notes }: { notes: MoveNotes | null }) {
                   ? 'notes.reaches.membersFolder'
                   : 'notes.reaches.members'
             }
-            components={{ name: <Name>{reaches.name}</Name> }}
+            components={{ name: <Named text={reaches.name} /> }}
           />
         </p>
       )}
@@ -228,7 +229,7 @@ function PlaceLabel({ to, sameSpace }: { to: Chosen; sameSpace: boolean }) {
   ));
   if (sameSpace) {
     return to.place.parentId === null ? (
-      <Trans t={t} i18nKey="notice.top" components={{ space: <Name>{to.spaceName}</Name> }} />
+      <Trans t={t} i18nKey="notice.top" components={{ space: <Named text={to.spaceName} /> }} />
     ) : (
       path
     );
@@ -255,7 +256,7 @@ function MovedMessage({
       t={t}
       i18nKey={copy ? 'notice.copied' : 'notice.moved'}
       components={{
-        name: <Name>{name}</Name>,
+        name: <Named text={name} />,
         place: <PlaceLabel to={to} sameSpace={sameSpace} />,
       }}
     />
@@ -269,7 +270,7 @@ function OwnerOnly({ spaceName, copy }: { spaceName: string; copy: boolean }) {
     <Trans
       t={t}
       i18nKey={copy ? 'notice.ownerDeletes' : 'notice.ownerMoves'}
-      components={{ space: <Name>{spaceName}</Name> }}
+      components={{ space: <Named text={spaceName} /> }}
     />
   );
 }
@@ -281,7 +282,7 @@ function MovingMessage({ name, copy }: { name: string; copy: boolean }) {
     <Trans
       t={t}
       i18nKey={copy ? 'notice.copying' : 'notice.moving'}
-      components={{ name: <Name>{name}</Name> }}
+      components={{ name: <Named text={name} /> }}
     />
   );
 }

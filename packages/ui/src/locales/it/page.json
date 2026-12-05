@@ -495,7 +495,7 @@
     "publishedIn_one": "È pubblicata in un altro spazio",
     "publishedIn_other": "È pubblicata in {{count}} altri spazi",
     "blocked": "<place/>, in un punto in cui non puoi pubblicare",
-    "copiesNote": "Annullare la pubblicazione qui non le cambia. Per far sì che una non venga più aggiornata da questa pagina, terminala da “Pubblicata in altri … spazi” in cima alla pagina.",
+    "copiesNote": "Annullare la pubblicazione qui non le cambia. Per far sì che una non venga più aggiornata da questa pagina, terminala da “Pubblicata in …” in cima alla pagina.",
     "keep": {
       "copy": "Tu e gli altri editor conservate tutte le versioni. I lettori potranno rivederla quando la sua origine verrà ripubblicata lì (finché qui è ancora la copia di quella pagina), o quando qualcuno la scollegherà e la pubblicherà. I lettori vedranno allora solo ciò che verrà pubblicato da quel momento.",
       "page": "Tu e gli altri editor conservate la bozza e tutte le versioni. Se la pubblichi di nuovo, i lettori vedranno solo ciò che pubblicherai da quel momento."

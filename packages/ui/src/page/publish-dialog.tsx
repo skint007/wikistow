@@ -39,6 +39,7 @@ import { READ_BUDGET_MS } from './markdown-worker';
 import { pageReader } from './page-reader';
 import { publicationMessage } from './messages';
 import { publishPlaces, publishSpaces, type PublishPlace } from './publish-model';
+import { Named } from './named';
 
 /** The version being published: the one on screen, or the one opening the page shows. */
 export type Version = { revisionId: RevisionId; audience: 'draft' | 'published' };
@@ -84,7 +85,11 @@ export function PublishDialog({
           <div className="grid gap-4">
             <DialogHeader>
               <DialogTitle>
-                <Trans t={t} i18nKey="publish.title" components={{ name: <Name>{title}</Name> }} />
+                <Trans
+                  t={t}
+                  i18nKey="publish.title"
+                  components={{ name: <Named text={title} /> }}
+                />
               </DialogTitle>
               <DialogDescription>{t(`publish.description.${version.audience}`)}</DialogDescription>
             </DialogHeader>
@@ -527,7 +532,7 @@ function EndElsewhere({
         <Trans
           t={t}
           i18nKey="publish.elsewhere.heading"
-          components={{ space: <Name>{spaceName}</Name> }}
+          components={{ space: <Named text={spaceName} /> }}
         />
       </p>
       <p className="text-sm text-muted-foreground">{t('publish.elsewhere.note')}</p>

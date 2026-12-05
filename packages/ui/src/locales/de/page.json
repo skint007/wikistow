@@ -487,7 +487,7 @@
     "publishedIn_one": "Sie ist in einem anderen Bereich veröffentlicht",
     "publishedIn_other": "Sie ist in {{count}} anderen Bereichen veröffentlicht",
     "blocked": "<place/>, an einem Ort, an dem du nicht veröffentlichen kannst",
-    "copiesNote": "Das Aufheben der Veröffentlichung hier ändert sie nicht. Um zu verhindern, dass eine davon aus dieser Seite aktualisiert wird, beende sie über „In … anderen Bereichen veröffentlicht“ oben auf der Seite.",
+    "copiesNote": "Das Aufheben der Veröffentlichung hier ändert sie nicht. Um zu verhindern, dass eine davon aus dieser Seite aktualisiert wird, beende sie über „In … veröffentlicht“ oben auf der Seite.",
     "keep": {
       "copy": "Du und die anderen Bearbeiter behalten jede Version. Leser können sie wieder sehen, sobald ihre Quelle erneut dorthin veröffentlicht wird (solange sie hier noch die Kopie jener Seite ist), oder sobald jemand sie löst und veröffentlicht. Leser sehen dann nur, was ab dann veröffentlicht wird.",
       "page": "Du und die anderen Bearbeiter behalten den Entwurf und jede Version. Wenn du sie erneut veröffentlichst, sehen Leser nur, was du ab dann veröffentlichst."
