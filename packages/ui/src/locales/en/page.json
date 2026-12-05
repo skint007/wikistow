@@ -298,7 +298,7 @@
     "endsAndHistory": "It ends <list/>, and its earlier versions and comments don’t go with it.",
     "history": "Its earlier versions and comments don’t go with it.",
     "unreadable_one": "This app can’t read one item here, so it won’t move this across: you’d be giving access to something you can’t check.",
-    "unreadable_other": "This app can’t read {{count, number}} items here, so it won’t move this across: you’d be giving access to something you can’t check."
+    "unreadable_other": "This app can’t read {{count}} items here, so it won’t move this across: you’d be giving access to something you can’t check."
   },
   "notice": {
     "top": "the top of <space/>",
@@ -363,8 +363,8 @@
       "label": "Links readers there may not open",
       "heading": "Links readers there may not be able to open",
       "unread": "This page’s links couldn’t be read, so some may not open there.",
-      "count_one": "{{count, number}} link",
-      "count_other": "{{count, number}} links",
+      "count_one": "{{count}} link",
+      "count_other": "{{count}} links",
       "note": "The pages they point at aren’t published with it."
     },
     "noRecall": "<strong>Copies can’t be recalled.</strong> Once it’s published there, anyone who can read it there can keep what they read or download.",
@@ -431,29 +431,30 @@
     }
   },
   "places": {
+    "separator": ", ",
     "alone": {
       "unreadableFolder": "Unreadable folder",
       "unreadableSpace": "Unreadable space",
       "anotherSpace": "Another space",
       "sharedFolder": "{{folder}} (a folder shared with you)",
-      "holding_one": "The space holding {{folders}} (a folder shared with you)",
-      "holding_other": "The space holding {{folders}} (folders shared with you)"
+      "holdingOne": "The space holding {{folders}} (a folder shared with you)",
+      "holdingMany": "The space holding {{folders}} (folders shared with you)"
     },
     "inSentence": {
       "unreadableFolder": "an unreadable folder",
       "unreadableSpace": "an unreadable space",
       "anotherSpace": "another space",
       "sharedFolder": "{{folder}} (a folder shared with you)",
-      "holding_one": "the space holding {{folders}} (a folder shared with you)",
-      "holding_other": "the space holding {{folders}} (folders shared with you)"
+      "holdingOne": "the space holding {{folders}} (a folder shared with you)",
+      "holdingMany": "the space holding {{folders}} (folders shared with you)"
     }
   },
   "copies": {
     "ended": "Ended the copy in {{where}}.",
     "alreadyEnded": "The copy in {{where}} had already ended.",
     "noneLeft": "None are left.",
-    "othersLeft_one": "{{count, number}} other is still listed.",
-    "othersLeft_other": "{{count, number}} others are still listed.",
+    "othersLeft_one": "{{count}} other is still listed.",
+    "othersLeft_other": "{{count}} others are still listed.",
     "refused": "You can no longer publish this page, so you can’t see or end its copies.",
     "title": "Where “<name/>” is published",
     "description": "Copies of this page in other spaces. Each gets only the versions published to it from this page.",
@@ -484,7 +485,7 @@
     "checking": "Checking where else it’s published…",
     "checkFailed": "Couldn’t check where else it’s published.",
     "publishedIn_one": "It’s published in another space",
-    "publishedIn_other": "It’s published in {{count, number}} other spaces",
+    "publishedIn_other": "It’s published in {{count}} other spaces",
     "blocked": "<place/>, somewhere you can’t publish",
     "copiesNote": "Unpublishing here doesn’t change them. To stop one being updated from this page, end it from “Published in …” near the top of the page.",
     "keep": {
@@ -514,12 +515,12 @@
   },
   "history": {
     "change": {
-      "ticked_one": "ticked {{count, number}}",
-      "ticked_other": "ticked {{count, number}}",
-      "unticked_one": "unticked {{count, number}}",
-      "unticked_other": "unticked {{count, number}}",
-      "more_one": "{{count, number}} more",
-      "more_other": "{{count, number}} more",
+      "ticked_one": "ticked {{count}}",
+      "ticked_other": "ticked {{count}}",
+      "unticked_one": "unticked {{count}}",
+      "unticked_other": "unticked {{count}}",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
       "list": "{{items}} and {{last}}",
       "comma": ", ",
       "changed": "changed {{names}}",
@@ -537,10 +538,10 @@
     "view": "View",
     "restoring": "Restoring…",
     "restore": "Restore as draft",
-    "showEarlier_one": "Show {{count, number}} earlier change while reading",
-    "showEarlier_other": "Show {{count, number}} earlier changes while reading",
-    "hideEarlier_one": "Hide {{count, number}} earlier change while reading",
-    "hideEarlier_other": "Hide {{count, number}} earlier changes while reading",
+    "showEarlier_one": "Show {{count}} earlier change while reading",
+    "showEarlier_other": "Show {{count}} earlier changes while reading",
+    "hideEarlier_one": "Hide {{count}} earlier change while reading",
+    "hideEarlier_other": "Hide {{count}} earlier changes while reading",
     "readersStart": "Readers see only the versions above",
     "older": "Show older versions",
     "none": "Not published yet."
@@ -610,11 +611,11 @@
     "title": "Properties",
     "why": "Shown as text: {{reason}}",
     "asText": "Properties (as text)",
-    "count_one": "Properties · {{count, number}}",
-    "count_other": "Properties · {{count, number}}",
+    "count_one": "Properties · {{count}}",
+    "count_other": "Properties · {{count}}",
     "showFewer": "Show fewer",
-    "showMore_one": "Show {{count, number}} more",
-    "showMore_other": "Show {{count, number}} more",
+    "showMore_one": "Show {{count}} more",
+    "showMore_other": "Show {{count}} more",
     "couldNotChange": "Couldn’t change {{label}}. {{reason}}",
     "add": "Add property",
     "exists": "There is already a property {{key}}.",
@@ -631,15 +632,15 @@
   "query": {
     "noIndex": "This table can’t be shown: the search index couldn’t be built.",
     "noFolders": "This table can’t be shown: the space’s folders couldn’t be loaded.",
-    "buildingCount_one": "Building the search index for this table… {{done, number}} of {{count, number}} page",
-    "buildingCount_other": "Building the search index for this table… {{done, number}} of {{count, number}} pages",
+    "buildingCount_one": "Building the search index for this table… {{done}} of {{count}} pages",
+    "buildingCount_other": "Building the search index for this table… {{done}} of {{count}} pages",
     "building": "Building the search index for this table…",
     "page": "Page",
     "none": "No pages match.",
-    "first_one": "The first {{shown, number}} of {{count, number}} page.",
-    "first_other": "The first {{shown, number}} of {{count, number}} pages.",
-    "total_one": "{{count, number}} page.",
-    "total_other": "{{count, number}} pages."
+    "first_one": "The first {{shown}} of {{count}} page.",
+    "first_other": "The first {{shown}} of {{count}} pages.",
+    "total_one": "{{count}} page.",
+    "total_other": "{{count}} pages."
   },
   "reader": {
     "taskDone": "Done",

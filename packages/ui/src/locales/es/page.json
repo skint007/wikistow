@@ -303,8 +303,8 @@
     "endsAndHistory": "Termina <list/>, y sus versiones anteriores y comentarios no van con él.",
     "history": "Sus versiones anteriores y comentarios no van con él.",
     "unreadable_one": "Esta app no puede leer un elemento de aquí, así que no lo moverá al otro lado: darías acceso a algo que no puedes comprobar.",
-    "unreadable_other": "Esta app no puede leer {{count, number}} elementos de aquí, así que no lo moverá al otro lado: darías acceso a algo que no puedes comprobar.",
-    "unreadable_many": "Esta app no puede leer {{count, number}} elementos de aquí, así que no lo moverá al otro lado: darías acceso a algo que no puedes comprobar."
+    "unreadable_other": "Esta app no puede leer {{count}} elementos de aquí, así que no lo moverá al otro lado: darías acceso a algo que no puedes comprobar.",
+    "unreadable_many": "Esta app no puede leer {{count}} elementos de aquí, así que no lo moverá al otro lado: darías acceso a algo que no puedes comprobar."
   },
   "notice": {
     "top": "la parte superior de <space/>",
@@ -369,10 +369,10 @@
       "label": "Enlaces que los lectores de allí quizá no abran",
       "heading": "Enlaces que los lectores de allí quizá no puedan abrir",
       "unread": "No se pudieron leer los enlaces de esta página, así que puede que algunos no se abran allí.",
-      "count_one": "{{count, number}} enlace",
-      "count_other": "{{count, number}} enlaces",
+      "count_one": "{{count}} enlace",
+      "count_other": "{{count}} enlaces",
       "note": "Las páginas a las que apuntan no se publican con ella.",
-      "count_many": "{{count, number}} enlaces"
+      "count_many": "{{count}} enlaces"
     },
     "noRecall": "<strong>Las copias no se pueden recuperar.</strong> Una vez publicada allí, cualquiera que pueda leerla allí puede quedarse con lo que lea o descargue.",
     "back": "Atrás",
@@ -443,26 +443,25 @@
       "unreadableSpace": "Espacio ilegible",
       "anotherSpace": "Otro espacio",
       "sharedFolder": "{{folder}} (una carpeta compartida contigo)",
-      "holding_one": "El espacio que contiene {{folders}} (una carpeta compartida contigo)",
-      "holding_other": "El espacio que contiene {{folders}} (carpetas compartidas contigo)",
-      "holding_many": "El espacio que contiene {{folders}} (carpetas compartidas contigo)"
+      "holdingOne": "El espacio que contiene {{folders}} (una carpeta compartida contigo)",
+      "holdingMany": "El espacio que contiene {{folders}} (carpetas compartidas contigo)"
     },
     "inSentence": {
       "unreadableFolder": "una carpeta ilegible",
       "unreadableSpace": "un espacio ilegible",
       "anotherSpace": "otro espacio",
       "sharedFolder": "{{folder}} (una carpeta compartida contigo)",
-      "holding_one": "el espacio que contiene {{folders}} (una carpeta compartida contigo)",
-      "holding_other": "el espacio que contiene {{folders}} (carpetas compartidas contigo)",
-      "holding_many": "el espacio que contiene {{folders}} (carpetas compartidas contigo)"
-    }
+      "holdingOne": "el espacio que contiene {{folders}} (una carpeta compartida contigo)",
+      "holdingMany": "el espacio que contiene {{folders}} (carpetas compartidas contigo)"
+    },
+    "separator": ", "
   },
   "copies": {
     "ended": "Se terminó la copia en {{where}}.",
     "alreadyEnded": "La copia en {{where}} ya había terminado.",
     "noneLeft": "No queda ninguna.",
-    "othersLeft_one": "Aún aparece {{count, number}} más.",
-    "othersLeft_other": "Aún aparecen {{count, number}} más.",
+    "othersLeft_one": "Aún aparece {{count}} más.",
+    "othersLeft_other": "Aún aparecen {{count}} más.",
     "refused": "Ya no puedes publicar esta página, así que no puedes ver ni terminar sus copias.",
     "title": "Dónde está publicada «<name/>»",
     "description": "Copias de esta página en otros espacios. Cada una recibe solo las versiones que se publican en ella desde esta página.",
@@ -485,7 +484,7 @@
     "open": "Abrirla allí",
     "endLabel": "Terminar esta copia en {{where}}…",
     "end": "Terminar esta copia…",
-    "othersLeft_many": "Aún aparecen {{count, number}} más."
+    "othersLeft_many": "Aún aparecen {{count}} más."
   },
   "unpublish": {
     "title": "¿Despublicar «<name/>»?",
@@ -494,7 +493,7 @@
     "checking": "Comprobando dónde más está publicada…",
     "checkFailed": "No se pudo comprobar dónde más está publicada.",
     "publishedIn_one": "Está publicada en otro espacio",
-    "publishedIn_other": "Está publicada en {{count, number}} espacios más",
+    "publishedIn_other": "Está publicada en {{count}} espacios más",
     "blocked": "<place/>, en un lugar donde no puedes publicar",
     "copiesNote": "Despublicarla aquí no las cambia. Para que una deje de actualizarse desde esta página, termínala desde «Publicada en … espacios más» cerca de la parte superior de la página.",
     "keep": {
@@ -503,7 +502,7 @@
     },
     "cancel": "Cancelar",
     "button": "Despublicar",
-    "publishedIn_many": "Está publicada en {{count, number}} espacios más"
+    "publishedIn_many": "Está publicada en {{count}} espacios más"
   },
   "delete": {
     "title": "¿Eliminar «<name/>»?",
@@ -525,19 +524,19 @@
   },
   "history": {
     "change": {
-      "ticked_one": "marcó {{count, number}}",
-      "ticked_other": "marcó {{count, number}}",
-      "unticked_one": "desmarcó {{count, number}}",
-      "unticked_other": "desmarcó {{count, number}}",
-      "more_one": "{{count, number}} más",
-      "more_other": "{{count, number}} más",
+      "ticked_one": "marcó {{count}}",
+      "ticked_other": "marcó {{count}}",
+      "unticked_one": "desmarcó {{count}}",
+      "unticked_other": "desmarcó {{count}}",
+      "more_one": "{{count}} más",
+      "more_other": "{{count}} más",
       "list": "{{items}} y {{last}}",
       "comma": ", ",
       "changed": "cambió {{names}}",
       "whileReading": "Cambiada al leer",
-      "ticked_many": "marcó {{count, number}}",
-      "unticked_many": "desmarcó {{count, number}}",
-      "more_many": "{{count, number}} más"
+      "ticked_many": "marcó {{count}}",
+      "unticked_many": "desmarcó {{count}}",
+      "more_many": "{{count}} más"
     },
     "title": "Historial",
     "description": "Versiones publicadas.",
@@ -551,15 +550,15 @@
     "view": "Ver",
     "restoring": "Restaurando…",
     "restore": "Restaurar como borrador",
-    "showEarlier_one": "Mostrar {{count, number}} cambio anterior al leer",
-    "showEarlier_other": "Mostrar {{count, number}} cambios anteriores al leer",
-    "hideEarlier_one": "Ocultar {{count, number}} cambio anterior al leer",
-    "hideEarlier_other": "Ocultar {{count, number}} cambios anteriores al leer",
+    "showEarlier_one": "Mostrar {{count}} cambio anterior al leer",
+    "showEarlier_other": "Mostrar {{count}} cambios anteriores al leer",
+    "hideEarlier_one": "Ocultar {{count}} cambio anterior al leer",
+    "hideEarlier_other": "Ocultar {{count}} cambios anteriores al leer",
     "readersStart": "Los lectores solo ven las versiones de arriba",
     "older": "Mostrar versiones anteriores",
     "none": "Aún no publicada.",
-    "showEarlier_many": "Mostrar {{count, number}} cambios anteriores al leer",
-    "hideEarlier_many": "Ocultar {{count, number}} cambios anteriores al leer"
+    "showEarlier_many": "Mostrar {{count}} cambios anteriores al leer",
+    "hideEarlier_many": "Ocultar {{count}} cambios anteriores al leer"
   },
   "toc": {
     "title": "En esta página"
@@ -626,11 +625,11 @@
     "title": "Propiedades",
     "why": "Se muestra como texto: {{reason}}",
     "asText": "Propiedades (como texto)",
-    "count_one": "Propiedades · {{count, number}}",
-    "count_other": "Propiedades · {{count, number}}",
+    "count_one": "Propiedades · {{count}}",
+    "count_other": "Propiedades · {{count}}",
     "showFewer": "Mostrar menos",
-    "showMore_one": "Mostrar {{count, number}} más",
-    "showMore_other": "Mostrar {{count, number}} más",
+    "showMore_one": "Mostrar {{count}} más",
+    "showMore_other": "Mostrar {{count}} más",
     "couldNotChange": "No se pudo cambiar {{label}}. {{reason}}",
     "add": "Añadir propiedad",
     "exists": "Ya hay una propiedad {{key}}.",
@@ -643,24 +642,24 @@
     "ends": "Una línea con solo --- o ... termina las propiedades. Lo que sigue forma parte de la página.",
     "asRows": "Mostrar como filas",
     "removeAll": "Quitar propiedades",
-    "count_many": "Propiedades · {{count, number}}",
-    "showMore_many": "Mostrar {{count, number}} más"
+    "count_many": "Propiedades · {{count}}",
+    "showMore_many": "Mostrar {{count}} más"
   },
   "query": {
     "noIndex": "Esta tabla no se puede mostrar: no se pudo crear el índice de búsqueda.",
     "noFolders": "Esta tabla no se puede mostrar: no se pudieron cargar las carpetas del espacio.",
-    "buildingCount_one": "Creando el índice de búsqueda para esta tabla… {{done, number}} de {{count, number}} página",
-    "buildingCount_other": "Creando el índice de búsqueda para esta tabla… {{done, number}} de {{count, number}} páginas",
+    "buildingCount_one": "Creando el índice de búsqueda para esta tabla… {{done}} de {{count}} página",
+    "buildingCount_other": "Creando el índice de búsqueda para esta tabla… {{done}} de {{count}} páginas",
     "building": "Creando el índice de búsqueda para esta tabla…",
     "page": "Página",
     "none": "Ninguna página coincide.",
-    "first_one": "Las primeras {{shown, number}} de {{count, number}} página.",
-    "first_other": "Las primeras {{shown, number}} de {{count, number}} páginas.",
-    "total_one": "{{count, number}} página.",
-    "total_other": "{{count, number}} páginas.",
-    "buildingCount_many": "Creando el índice de búsqueda para esta tabla… {{done, number}} de {{count, number}} páginas",
-    "first_many": "Las primeras {{shown, number}} de {{count, number}} páginas.",
-    "total_many": "{{count, number}} páginas."
+    "first_one": "Las primeras {{shown}} de {{count}} página.",
+    "first_other": "Las primeras {{shown}} de {{count}} páginas.",
+    "total_one": "{{count}} página.",
+    "total_other": "{{count}} páginas.",
+    "buildingCount_many": "Creando el índice de búsqueda para esta tabla… {{done}} de {{count}} páginas",
+    "first_many": "Las primeras {{shown}} de {{count}} páginas.",
+    "total_many": "{{count}} páginas."
   },
   "reader": {
     "taskDone": "Hecho",

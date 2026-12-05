@@ -292,7 +292,7 @@
     "endsOnly": "이 작업으로 <list/>이(가) 끝납니다.",
     "endsAndHistory": "이 작업으로 <list/>이(가) 끝나며, 이전 버전과 댓글은 함께 옮겨지지 않습니다.",
     "history": "이전 버전과 댓글은 함께 옮겨지지 않습니다.",
-    "unreadable_other": "이 앱이 여기 있는 항목 {{count, number}}개를 읽을 수 없어 옮기지 않습니다. 확인할 수 없는 것에 접근 권한을 주게 되기 때문입니다."
+    "unreadable_other": "이 앱이 여기 있는 항목 {{count}}개를 읽을 수 없어 옮기지 않습니다. 확인할 수 없는 것에 접근 권한을 주게 되기 때문입니다."
   },
   "notice": {
     "top": "<space/>의 최상위",
@@ -357,7 +357,7 @@
       "label": "그곳 독자가 열지 못할 수 있는 링크",
       "heading": "그곳 독자가 열지 못할 수 있는 링크",
       "unread": "이 페이지의 링크를 읽을 수 없어 그곳에서 일부가 열리지 않을 수 있습니다.",
-      "count_other": "링크 {{count, number}}개",
+      "count_other": "링크 {{count}}개",
       "note": "링크가 가리키는 페이지는 함께 게시되지 않습니다."
     },
     "noRecall": "<strong>복사본은 회수할 수 없습니다.</strong> 그곳에 게시되면, 그곳에서 읽을 수 있는 사람은 누구나 읽거나 내려받은 내용을 간직할 수 있습니다.",
@@ -429,21 +429,24 @@
       "unreadableSpace": "읽을 수 없는 스페이스",
       "anotherSpace": "다른 스페이스",
       "sharedFolder": "{{folder}} (공유받은 폴더)",
-      "holding_other": "{{folders}}이(가) 있는 스페이스 (공유받은 폴더)"
+      "holdingOne": "{{folders}}이(가) 있는 스페이스 (공유받은 폴더)",
+      "holdingMany": "{{folders}}이(가) 있는 스페이스 (공유받은 폴더)"
     },
     "inSentence": {
       "unreadableFolder": "읽을 수 없는 폴더",
       "unreadableSpace": "읽을 수 없는 스페이스",
       "anotherSpace": "다른 스페이스",
       "sharedFolder": "{{folder}} (공유받은 폴더)",
-      "holding_other": "{{folders}}이(가) 있는 스페이스 (공유받은 폴더)"
-    }
+      "holdingOne": "{{folders}}이(가) 있는 스페이스 (공유받은 폴더)",
+      "holdingMany": "{{folders}}이(가) 있는 스페이스 (공유받은 폴더)"
+    },
+    "separator": ", "
   },
   "copies": {
     "ended": "{{where}}의 복사본을 끝냈습니다.",
     "alreadyEnded": "{{where}}의 복사본은 이미 끝나 있었습니다.",
     "noneLeft": "남은 복사본이 없습니다.",
-    "othersLeft_other": "목록에 아직 {{count, number}}개가 더 있습니다.",
+    "othersLeft_other": "목록에 아직 {{count}}개가 더 있습니다.",
     "refused": "더 이상 이 페이지를 게시할 수 없어 복사본을 보거나 끝낼 수 없습니다.",
     "title": "'<name/>'이(가) 게시된 곳",
     "description": "다른 스페이스에 있는 이 페이지의 복사본입니다. 각 복사본은 이 페이지에서 그곳으로 게시한 버전만 받습니다.",
@@ -473,7 +476,7 @@
     "noRecall": "<strong>복사본은 회수할 수 없습니다.</strong> 이미 페이지를 읽었거나 페이지 또는 첨부 파일을 내려받은 사람은 가진 것을 그대로 간직합니다. 다른 스페이스에 게시한 복사본은 그곳 독자를 위해 남습니다.",
     "checking": "다른 게시 위치를 확인하는 중…",
     "checkFailed": "다른 게시 위치를 확인할 수 없습니다.",
-    "publishedIn_other": "다른 스페이스 {{count, number}}곳에도 게시되어 있습니다",
+    "publishedIn_other": "다른 스페이스 {{count}}곳에도 게시되어 있습니다",
     "blocked": "<place/>, 게시할 수 없는 위치",
     "copiesNote": "여기서 게시를 취소해도 그 복사본들은 바뀌지 않습니다. 이 페이지에서 더 이상 업데이트되지 않게 하려면 페이지 위쪽의 '다른 스페이스 …개에 게시됨'에서 끝내세요.",
     "keep": {
@@ -503,9 +506,9 @@
   },
   "history": {
     "change": {
-      "ticked_other": "{{count, number}}개 체크",
-      "unticked_other": "{{count, number}}개 체크 해제",
-      "more_other": "외 {{count, number}}개",
+      "ticked_other": "{{count}}개 체크",
+      "unticked_other": "{{count}}개 체크 해제",
+      "more_other": "외 {{count}}개",
       "list": "{{items}} 및 {{last}}",
       "comma": ", ",
       "changed": "{{names}} 변경",
@@ -523,8 +526,8 @@
     "view": "보기",
     "restoring": "복원하는 중…",
     "restore": "초안으로 복원",
-    "showEarlier_other": "읽는 중 이전 변경 {{count, number}}개 보기",
-    "hideEarlier_other": "읽는 중 이전 변경 {{count, number}}개 숨기기",
+    "showEarlier_other": "읽는 중 이전 변경 {{count}}개 보기",
+    "hideEarlier_other": "읽는 중 이전 변경 {{count}}개 숨기기",
     "readersStart": "독자는 위의 버전만 볼 수 있습니다",
     "older": "이전 버전 보기",
     "none": "아직 게시되지 않았습니다."
@@ -594,9 +597,9 @@
     "title": "속성",
     "why": "텍스트로 표시됨: {{reason}}",
     "asText": "속성 (텍스트)",
-    "count_other": "속성 · {{count, number}}",
+    "count_other": "속성 · {{count}}",
     "showFewer": "간단히 보기",
-    "showMore_other": "{{count, number}}개 더 보기",
+    "showMore_other": "{{count}}개 더 보기",
     "couldNotChange": "{{label}}을(를) 바꿀 수 없습니다. {{reason}}",
     "add": "속성 추가",
     "exists": "{{key}} 속성이 이미 있습니다.",
@@ -613,12 +616,12 @@
   "query": {
     "noIndex": "이 표를 표시할 수 없습니다: 검색 색인을 만들 수 없습니다.",
     "noFolders": "이 표를 표시할 수 없습니다: 스페이스의 폴더를 불러올 수 없습니다.",
-    "buildingCount_other": "이 표의 검색 색인을 만드는 중… 페이지 {{count, number}}개 중 {{done, number}}개",
+    "buildingCount_other": "이 표의 검색 색인을 만드는 중… 페이지 {{count}}개 중 {{done}}개",
     "building": "이 표의 검색 색인을 만드는 중…",
     "page": "페이지",
     "none": "일치하는 페이지가 없습니다.",
-    "first_other": "페이지 {{count, number}}개 중 처음 {{shown, number}}개.",
-    "total_other": "페이지 {{count, number}}개."
+    "first_other": "페이지 {{count}}개 중 처음 {{shown}}개.",
+    "total_other": "페이지 {{count}}개."
   },
   "reader": {
     "taskDone": "완료",

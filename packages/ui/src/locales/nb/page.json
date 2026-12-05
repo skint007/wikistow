@@ -298,7 +298,7 @@
     "endsAndHistory": "Det avslutter <list/>, og tidligere versjoner og kommentarer blir ikke med.",
     "history": "Tidligere versjoner og kommentarer blir ikke med.",
     "unreadable_one": "Denne appen kan ikke lese ett element her, så den flytter ikke dette over: Du ville gi tilgang til noe du ikke kan sjekke.",
-    "unreadable_other": "Denne appen kan ikke lese {{count, number}} elementer her, så den flytter ikke dette over: Du ville gi tilgang til noe du ikke kan sjekke."
+    "unreadable_other": "Denne appen kan ikke lese {{count}} elementer her, så den flytter ikke dette over: Du ville gi tilgang til noe du ikke kan sjekke."
   },
   "notice": {
     "top": "øverst i <space/>",
@@ -363,8 +363,8 @@
       "label": "Lenker leserne der kanskje ikke kan åpne",
       "heading": "Lenker leserne der kanskje ikke kan åpne",
       "unread": "Lenkene på denne siden kunne ikke leses, så noen åpnes kanskje ikke der.",
-      "count_one": "{{count, number}} lenke",
-      "count_other": "{{count, number}} lenker",
+      "count_one": "{{count}} lenke",
+      "count_other": "{{count}} lenker",
       "note": "Sidene de peker til, publiseres ikke sammen med den."
     },
     "noRecall": "<strong>Kopier kan ikke hentes tilbake.</strong> Når den er publisert der, kan alle som kan lese den der, beholde det de leser eller laster ned.",
@@ -436,24 +436,25 @@
       "unreadableSpace": "Uleselig område",
       "anotherSpace": "Et annet område",
       "sharedFolder": "{{folder}} (en mappe som er delt med deg)",
-      "holding_one": "Området som har {{folders}} (en mappe som er delt med deg)",
-      "holding_other": "Området som har {{folders}} (mapper som er delt med deg)"
+      "holdingOne": "Området som har {{folders}} (en mappe som er delt med deg)",
+      "holdingMany": "Området som har {{folders}} (mapper som er delt med deg)"
     },
     "inSentence": {
       "unreadableFolder": "en uleselig mappe",
       "unreadableSpace": "et uleselig område",
       "anotherSpace": "et annet område",
       "sharedFolder": "{{folder}} (en mappe som er delt med deg)",
-      "holding_one": "området som har {{folders}} (en mappe som er delt med deg)",
-      "holding_other": "området som har {{folders}} (mapper som er delt med deg)"
-    }
+      "holdingOne": "området som har {{folders}} (en mappe som er delt med deg)",
+      "holdingMany": "området som har {{folders}} (mapper som er delt med deg)"
+    },
+    "separator": ", "
   },
   "copies": {
     "ended": "Avsluttet kopien i {{where}}.",
     "alreadyEnded": "Kopien i {{where}} var allerede avsluttet.",
     "noneLeft": "Det er ingen igjen.",
-    "othersLeft_one": "{{count, number}} annen står fortsatt i listen.",
-    "othersLeft_other": "{{count, number}} andre står fortsatt i listen.",
+    "othersLeft_one": "{{count}} annen står fortsatt i listen.",
+    "othersLeft_other": "{{count}} andre står fortsatt i listen.",
     "refused": "Du kan ikke lenger publisere denne siden, så du kan verken se eller avslutte kopiene av den.",
     "title": "Hvor «<name/>» er publisert",
     "description": "Kopier av denne siden i andre områder. Hver av dem får bare versjonene som publiseres til den fra denne siden.",
@@ -484,7 +485,7 @@
     "checking": "Sjekker hvor ellers den er publisert …",
     "checkFailed": "Kunne ikke sjekke hvor ellers den er publisert.",
     "publishedIn_one": "Den er publisert i et annet område",
-    "publishedIn_other": "Den er publisert i {{count, number}} andre områder",
+    "publishedIn_other": "Den er publisert i {{count}} andre områder",
     "blocked": "<place/>, et sted der du ikke kan publisere",
     "copiesNote": "Å avpublisere her endrer dem ikke. For å hindre at én av dem oppdateres fra denne siden, avslutt den fra «Publisert i … andre områder» øverst på siden.",
     "keep": {
@@ -514,12 +515,12 @@
   },
   "history": {
     "change": {
-      "ticked_one": "krysset av {{count, number}}",
-      "ticked_other": "krysset av {{count, number}}",
-      "unticked_one": "fjernet {{count, number}} avkrysning",
-      "unticked_other": "fjernet {{count, number}} avkrysninger",
-      "more_one": "{{count, number}} til",
-      "more_other": "{{count, number}} til",
+      "ticked_one": "krysset av {{count}}",
+      "ticked_other": "krysset av {{count}}",
+      "unticked_one": "fjernet {{count}} avkrysning",
+      "unticked_other": "fjernet {{count}} avkrysninger",
+      "more_one": "{{count}} til",
+      "more_other": "{{count}} til",
       "list": "{{items}} og {{last}}",
       "comma": ", ",
       "changed": "endret {{names}}",
@@ -537,10 +538,10 @@
     "view": "Vis",
     "restoring": "Gjenoppretter …",
     "restore": "Gjenopprett som utkast",
-    "showEarlier_one": "Vis {{count, number}} tidligere endring under lesing",
-    "showEarlier_other": "Vis {{count, number}} tidligere endringer under lesing",
-    "hideEarlier_one": "Skjul {{count, number}} tidligere endring under lesing",
-    "hideEarlier_other": "Skjul {{count, number}} tidligere endringer under lesing",
+    "showEarlier_one": "Vis {{count}} tidligere endring under lesing",
+    "showEarlier_other": "Vis {{count}} tidligere endringer under lesing",
+    "hideEarlier_one": "Skjul {{count}} tidligere endring under lesing",
+    "hideEarlier_other": "Skjul {{count}} tidligere endringer under lesing",
     "readersStart": "Leserne ser bare versjonene over",
     "older": "Vis eldre versjoner",
     "none": "Ikke publisert ennå."
@@ -610,11 +611,11 @@
     "title": "Egenskaper",
     "why": "Vises som tekst: {{reason}}",
     "asText": "Egenskaper (som tekst)",
-    "count_one": "Egenskaper · {{count, number}}",
-    "count_other": "Egenskaper · {{count, number}}",
+    "count_one": "Egenskaper · {{count}}",
+    "count_other": "Egenskaper · {{count}}",
     "showFewer": "Vis færre",
-    "showMore_one": "Vis {{count, number}} til",
-    "showMore_other": "Vis {{count, number}} til",
+    "showMore_one": "Vis {{count}} til",
+    "showMore_other": "Vis {{count}} til",
     "couldNotChange": "Kunne ikke endre {{label}}. {{reason}}",
     "add": "Legg til egenskap",
     "exists": "Det finnes allerede en egenskap {{key}}.",
@@ -631,15 +632,15 @@
   "query": {
     "noIndex": "Denne tabellen kan ikke vises: Søkeindeksen kunne ikke bygges.",
     "noFolders": "Denne tabellen kan ikke vises: Mappene i området kunne ikke lastes inn.",
-    "buildingCount_one": "Bygger søkeindeksen for denne tabellen … {{done, number}} av {{count, number}} side",
-    "buildingCount_other": "Bygger søkeindeksen for denne tabellen … {{done, number}} av {{count, number}} sider",
+    "buildingCount_one": "Bygger søkeindeksen for denne tabellen … {{done}} av {{count}} side",
+    "buildingCount_other": "Bygger søkeindeksen for denne tabellen … {{done}} av {{count}} sider",
     "building": "Bygger søkeindeksen for denne tabellen …",
     "page": "Side",
     "none": "Ingen sider passer.",
-    "first_one": "De første {{shown, number}} av {{count, number}} side.",
-    "first_other": "De første {{shown, number}} av {{count, number}} sider.",
-    "total_one": "{{count, number}} side.",
-    "total_other": "{{count, number}} sider."
+    "first_one": "De første {{shown}} av {{count}} side.",
+    "first_other": "De første {{shown}} av {{count}} sider.",
+    "total_one": "{{count}} side.",
+    "total_other": "{{count}} sider."
   },
   "reader": {
     "taskDone": "Ferdig",

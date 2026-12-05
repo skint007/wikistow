@@ -2,7 +2,6 @@ import type { SpaceId } from '@wikistow/client';
 import type { TFunction } from 'i18next';
 import { plainText } from '../components/name';
 import type { ListedCopy } from '../data/queries';
-import { textLocale } from '../i18n';
 
 /** What the person holds in the spaces copies are in, to name those whose names they can't read. */
 export type Holdings = {
@@ -96,15 +95,12 @@ function words(t: TFunction<'page'>, form: 'alone' | 'inSentence'): Words {
     anotherSpace: () => [t(`places.${form}.anotherSpace`)],
     sharedFolder: (folder) => fill(t(`places.${form}.sharedFolder`, marks('folder')), { folder }),
     holding: (folders) => {
-      // Joined as the language lists things, with each name kept apart.
-      const list = new Intl.ListFormat(textLocale(), { type: 'unit', style: 'short' });
-      let next = 0;
-      const joined = list
-        .formatToParts(folders.map((_, i) => String(i)))
-        .flatMap((part) => (part.type === 'element' ? (folders[next++] ?? []) : [part.value]));
-      return fill(t(`places.${form}.holding`, { ...marks('folders'), count: folders.length }), {
-        folders: joined,
-      });
+      // Names apart, each kept whole, as the language separates them.
+      const separator = t('places.separator');
+      const joined = folders.flatMap((step, i) => (i > 0 ? [separator, ...step] : step));
+      // By how many, not a plural form: Russian's "one" form also takes 21.
+      const key = folders.length === 1 ? 'holdingOne' : 'holdingMany';
+      return fill(t(`places.${form}.${key}`, marks('folders')), { folders: joined });
     },
   };
 }

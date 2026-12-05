@@ -292,7 +292,7 @@
     "endsOnly": "这会结束<list/>。",
     "endsAndHistory": "这会结束<list/>，并且它的更早版本和评论不会一同转移。",
     "history": "它的更早版本和评论不会一同转移。",
-    "unreadable_other": "本应用无法读取这里的 {{count, number}} 项内容，因此不会把它移过去：你将会授予对你无法检查的内容的访问权限。"
+    "unreadable_other": "本应用无法读取这里的 {{count}} 项内容，因此不会把它移过去：你将会授予对你无法检查的内容的访问权限。"
   },
   "notice": {
     "top": "<space/> 的顶层",
@@ -357,7 +357,7 @@
       "label": "那里的读者可能打不开的链接",
       "heading": "那里的读者可能无法打开的链接",
       "unread": "无法读取此页面的链接，所以其中一些在那里可能打不开。",
-      "count_other": "{{count, number}} 个链接",
+      "count_other": "{{count}} 个链接",
       "note": "它们指向的页面不会一同发布。"
     },
     "noRecall": "<strong>副本无法收回。</strong>一旦发布到那里，任何能在那里阅读它的人都可以保留他们阅读或下载的内容。",
@@ -429,21 +429,24 @@
       "unreadableSpace": "无法读取的空间",
       "anotherSpace": "另一个空间",
       "sharedFolder": "{{folder}}（与你共享的文件夹）",
-      "holding_other": "包含 {{folders}} 的空间（与你共享的文件夹）"
+      "holdingOne": "包含 {{folders}} 的空间（与你共享的文件夹）",
+      "holdingMany": "包含 {{folders}} 的空间（与你共享的文件夹）"
     },
     "inSentence": {
       "unreadableFolder": "一个无法读取的文件夹",
       "unreadableSpace": "一个无法读取的空间",
       "anotherSpace": "另一个空间",
       "sharedFolder": "{{folder}}（与你共享的文件夹）",
-      "holding_other": "包含 {{folders}} 的空间（与你共享的文件夹）"
-    }
+      "holdingOne": "包含 {{folders}} 的空间（与你共享的文件夹）",
+      "holdingMany": "包含 {{folders}} 的空间（与你共享的文件夹）"
+    },
+    "separator": "、"
   },
   "copies": {
     "ended": "已结束 {{where}} 中的副本。",
     "alreadyEnded": "{{where}} 中的副本已经结束。",
     "noneLeft": "已没有剩余的副本。",
-    "othersLeft_other": "列表中还有 {{count, number}} 个其他副本。",
+    "othersLeft_other": "列表中还有 {{count}} 个其他副本。",
     "refused": "你已无法再发布此页面，因此无法查看或结束它的副本。",
     "title": "“<name/>”的发布位置",
     "description": "此页面在其他空间中的副本。每个副本只接收从此页面发布给它的版本。",
@@ -473,7 +476,7 @@
     "noRecall": "<strong>副本无法收回。</strong>已经读过此页面，或下载了它或其附件的人，会保留他们已有的内容。发布到其他空间的副本会留在那里，供那里的读者阅读。",
     "checking": "正在检查它还发布在哪些地方…",
     "checkFailed": "无法检查它还发布在哪些地方。",
-    "publishedIn_other": "它还发布在另外 {{count, number}} 个空间中",
+    "publishedIn_other": "它还发布在另外 {{count}} 个空间中",
     "blocked": "<place/>，位于你无法发布的位置",
     "copiesNote": "在这里取消发布不会改变它们。若要让某个副本不再从此页面更新，请在页面顶部附近的“已发布到另外…个空间”中结束它。",
     "keep": {
@@ -503,9 +506,9 @@
   },
   "history": {
     "change": {
-      "ticked_other": "勾选了 {{count, number}} 项",
-      "unticked_other": "取消勾选了 {{count, number}} 项",
-      "more_other": "另外 {{count, number}} 项",
+      "ticked_other": "勾选了 {{count}} 项",
+      "unticked_other": "取消勾选了 {{count}} 项",
+      "more_other": "另外 {{count}} 项",
       "list": "{{items}}和{{last}}",
       "comma": "、",
       "changed": "更改了{{names}}",
@@ -523,8 +526,8 @@
     "view": "查看",
     "restoring": "正在恢复…",
     "restore": "恢复为草稿",
-    "showEarlier_other": "显示 {{count, number}} 个更早的阅读时更改",
-    "hideEarlier_other": "隐藏 {{count, number}} 个更早的阅读时更改",
+    "showEarlier_other": "显示 {{count}} 个更早的阅读时更改",
+    "hideEarlier_other": "隐藏 {{count}} 个更早的阅读时更改",
     "readersStart": "读者只能看到以上版本",
     "older": "显示更早的版本",
     "none": "尚未发布。"
@@ -594,9 +597,9 @@
     "title": "属性",
     "why": "以文本显示：{{reason}}",
     "asText": "属性（文本）",
-    "count_other": "属性 · {{count, number}}",
+    "count_other": "属性 · {{count}}",
     "showFewer": "收起",
-    "showMore_other": "再显示 {{count, number}} 个",
+    "showMore_other": "再显示 {{count}} 个",
     "couldNotChange": "无法更改 {{label}}。{{reason}}",
     "add": "添加属性",
     "exists": "已有名为 {{key}} 的属性。",
@@ -613,12 +616,12 @@
   "query": {
     "noIndex": "无法显示此表格：无法建立搜索索引。",
     "noFolders": "无法显示此表格：无法加载空间中的文件夹。",
-    "buildingCount_other": "正在为此表格建立搜索索引… 已完成 {{done, number}}/{{count, number}} 个页面",
+    "buildingCount_other": "正在为此表格建立搜索索引… 已完成 {{done}}/{{count}} 个页面",
     "building": "正在为此表格建立搜索索引…",
     "page": "页面",
     "none": "没有匹配的页面。",
-    "first_other": "前 {{shown, number}} 个，共 {{count, number}} 个页面。",
-    "total_other": "{{count, number}} 个页面。"
+    "first_other": "前 {{shown}} 个，共 {{count}} 个页面。",
+    "total_other": "{{count}} 个页面。"
   },
   "reader": {
     "taskDone": "完成",

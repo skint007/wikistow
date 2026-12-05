@@ -271,7 +271,7 @@
     }
   },
   "notes": {
-    "anotherSpace": "ein anderer Bereich",
+    "anotherSpace": "einem anderen Bereich",
     "reaches": {
       "owners": "Eigentümer von <name/> werden es lesen können.",
       "members": "Mitglieder von <name/> werden es lesen können.",
@@ -298,7 +298,7 @@
     "endsAndHistory": "Es beendet <list/>, und seine früheren Versionen und Kommentare kommen nicht mit.",
     "history": "Seine früheren Versionen und Kommentare kommen nicht mit.",
     "unreadable_one": "Diese App kann hier ein Element nicht lesen, daher verschiebt sie dies nicht hinüber: Du würdest Zugriff auf etwas geben, das du nicht prüfen kannst.",
-    "unreadable_other": "Diese App kann hier {{count, number}} Elemente nicht lesen, daher verschiebt sie dies nicht hinüber: Du würdest Zugriff auf etwas geben, das du nicht prüfen kannst."
+    "unreadable_other": "Diese App kann hier {{count}} Elemente nicht lesen, daher verschiebt sie dies nicht hinüber: Du würdest Zugriff auf etwas geben, das du nicht prüfen kannst."
   },
   "notice": {
     "top": "ganz oben in <space/>",
@@ -363,8 +363,8 @@
       "label": "Links, die Leser dort vielleicht nicht öffnen können",
       "heading": "Links, die Leser dort vielleicht nicht öffnen können",
       "unread": "Die Links dieser Seite konnten nicht gelesen werden, daher öffnen sich dort vielleicht einige nicht.",
-      "count_one": "{{count, number}} Link",
-      "count_other": "{{count, number}} Links",
+      "count_one": "{{count}} Link",
+      "count_other": "{{count}} Links",
       "note": "Die Seiten, auf die sie verweisen, werden nicht mit veröffentlicht."
     },
     "noRecall": "<strong>Kopien lassen sich nicht zurückholen.</strong> Sobald sie dort veröffentlicht ist, kann jeder, der sie dort lesen kann, behalten, was er liest oder herunterlädt.",
@@ -436,24 +436,25 @@
       "unreadableSpace": "Unlesbarer Bereich",
       "anotherSpace": "Anderer Bereich",
       "sharedFolder": "{{folder}} (ein mit dir geteilter Ordner)",
-      "holding_one": "Der Bereich mit {{folders}} (ein mit dir geteilter Ordner)",
-      "holding_other": "Der Bereich mit {{folders}} (mit dir geteilte Ordner)"
+      "holdingOne": "Der Bereich mit {{folders}} (ein mit dir geteilter Ordner)",
+      "holdingMany": "Der Bereich mit {{folders}} (mit dir geteilte Ordner)"
     },
     "inSentence": {
       "unreadableFolder": "einem unlesbaren Ordner",
       "unreadableSpace": "einem unlesbaren Bereich",
       "anotherSpace": "einem anderen Bereich",
       "sharedFolder": "{{folder}} (ein mit dir geteilter Ordner)",
-      "holding_one": "dem Bereich mit {{folders}} (ein mit dir geteilter Ordner)",
-      "holding_other": "dem Bereich mit {{folders}} (mit dir geteilte Ordner)"
-    }
+      "holdingOne": "dem Bereich mit {{folders}} (ein mit dir geteilter Ordner)",
+      "holdingMany": "dem Bereich mit {{folders}} (mit dir geteilte Ordner)"
+    },
+    "separator": ", "
   },
   "copies": {
     "ended": "Die Kopie in {{where}} wurde beendet.",
     "alreadyEnded": "Die Kopie in {{where}} war bereits beendet.",
     "noneLeft": "Keine ist mehr übrig.",
-    "othersLeft_one": "{{count, number}} weitere ist noch aufgeführt.",
-    "othersLeft_other": "{{count, number}} weitere sind noch aufgeführt.",
+    "othersLeft_one": "{{count}} weitere ist noch aufgeführt.",
+    "othersLeft_other": "{{count}} weitere sind noch aufgeführt.",
     "refused": "Du kannst diese Seite nicht mehr veröffentlichen, daher kannst du ihre Kopien weder sehen noch beenden.",
     "title": "Wo „<name/>“ veröffentlicht ist",
     "description": "Kopien dieser Seite in anderen Bereichen. Jede bekommt nur die Versionen, die aus dieser Seite dorthin veröffentlicht werden.",
@@ -484,7 +485,7 @@
     "checking": "Wird geprüft, wo sie sonst noch veröffentlicht ist…",
     "checkFailed": "Es konnte nicht geprüft werden, wo sie sonst noch veröffentlicht ist.",
     "publishedIn_one": "Sie ist in einem anderen Bereich veröffentlicht",
-    "publishedIn_other": "Sie ist in {{count, number}} anderen Bereichen veröffentlicht",
+    "publishedIn_other": "Sie ist in {{count}} anderen Bereichen veröffentlicht",
     "blocked": "<place/>, an einem Ort, an dem du nicht veröffentlichen kannst",
     "copiesNote": "Das Aufheben der Veröffentlichung hier ändert sie nicht. Um zu verhindern, dass eine davon aus dieser Seite aktualisiert wird, beende sie über „In … anderen Bereichen veröffentlicht“ oben auf der Seite.",
     "keep": {
@@ -514,12 +515,12 @@
   },
   "history": {
     "change": {
-      "ticked_one": "{{count, number}} abgehakt",
-      "ticked_other": "{{count, number}} abgehakt",
-      "unticked_one": "{{count, number}} Haken entfernt",
-      "unticked_other": "{{count, number}} Haken entfernt",
-      "more_one": "{{count, number}} weitere",
-      "more_other": "{{count, number}} weitere",
+      "ticked_one": "{{count}} abgehakt",
+      "ticked_other": "{{count}} abgehakt",
+      "unticked_one": "{{count}} Haken entfernt",
+      "unticked_other": "{{count}} Haken entfernt",
+      "more_one": "{{count}} weitere",
+      "more_other": "{{count}} weitere",
       "list": "{{items}} und {{last}}",
       "comma": ", ",
       "changed": "{{names}} geändert",
@@ -537,10 +538,10 @@
     "view": "Ansehen",
     "restoring": "Wird wiederhergestellt…",
     "restore": "Als Entwurf wiederherstellen",
-    "showEarlier_one": "{{count, number}} frühere Änderung beim Lesen anzeigen",
-    "showEarlier_other": "{{count, number}} frühere Änderungen beim Lesen anzeigen",
-    "hideEarlier_one": "{{count, number}} frühere Änderung beim Lesen ausblenden",
-    "hideEarlier_other": "{{count, number}} frühere Änderungen beim Lesen ausblenden",
+    "showEarlier_one": "{{count}} frühere Änderung beim Lesen anzeigen",
+    "showEarlier_other": "{{count}} frühere Änderungen beim Lesen anzeigen",
+    "hideEarlier_one": "{{count}} frühere Änderung beim Lesen ausblenden",
+    "hideEarlier_other": "{{count}} frühere Änderungen beim Lesen ausblenden",
     "readersStart": "Leser sehen nur die Versionen darüber",
     "older": "Ältere Versionen anzeigen",
     "none": "Noch nicht veröffentlicht."
@@ -610,11 +611,11 @@
     "title": "Eigenschaften",
     "why": "Als Text angezeigt: {{reason}}",
     "asText": "Eigenschaften (als Text)",
-    "count_one": "Eigenschaften · {{count, number}}",
-    "count_other": "Eigenschaften · {{count, number}}",
+    "count_one": "Eigenschaften · {{count}}",
+    "count_other": "Eigenschaften · {{count}}",
     "showFewer": "Weniger anzeigen",
-    "showMore_one": "{{count, number}} weitere anzeigen",
-    "showMore_other": "{{count, number}} weitere anzeigen",
+    "showMore_one": "{{count}} weitere anzeigen",
+    "showMore_other": "{{count}} weitere anzeigen",
     "couldNotChange": "{{label}} konnte nicht geändert werden. {{reason}}",
     "add": "Eigenschaft hinzufügen",
     "exists": "Es gibt bereits eine Eigenschaft {{key}}.",
@@ -631,15 +632,15 @@
   "query": {
     "noIndex": "Diese Tabelle kann nicht angezeigt werden: Der Suchindex konnte nicht erstellt werden.",
     "noFolders": "Diese Tabelle kann nicht angezeigt werden: Die Ordner des Bereichs konnten nicht geladen werden.",
-    "buildingCount_one": "Suchindex für diese Tabelle wird erstellt… {{done, number}} von {{count, number}} Seite",
-    "buildingCount_other": "Suchindex für diese Tabelle wird erstellt… {{done, number}} von {{count, number}} Seiten",
+    "buildingCount_one": "Suchindex für diese Tabelle wird erstellt… {{done}} von {{count}} Seite",
+    "buildingCount_other": "Suchindex für diese Tabelle wird erstellt… {{done}} von {{count}} Seiten",
     "building": "Suchindex für diese Tabelle wird erstellt…",
     "page": "Seite",
     "none": "Keine Seiten passen.",
-    "first_one": "Die ersten {{shown, number}} von {{count, number}} Seite.",
-    "first_other": "Die ersten {{shown, number}} von {{count, number}} Seiten.",
-    "total_one": "{{count, number}} Seite.",
-    "total_other": "{{count, number}} Seiten."
+    "first_one": "Die ersten {{shown}} von {{count}} Seite.",
+    "first_other": "Die ersten {{shown}} von {{count}} Seiten.",
+    "total_one": "{{count}} Seite.",
+    "total_other": "{{count}} Seiten."
   },
   "reader": {
     "taskDone": "Erledigt",

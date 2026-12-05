@@ -1,6 +1,7 @@
 import { newPayload, taskItems } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { i18n } from '../src/i18n';
 import {
   applyChanges,
   flushChanges,
@@ -144,6 +145,16 @@ describe('who may change a page while reading it', () => {
       hint: publicLinkHint(),
     });
     expect(rights({ offline: true, waiting: 'changed' })).toMatchObject({ allowed: false });
+  });
+
+  it('says its hint in the language shown when it is read, not when it was worked out', async () => {
+    const pinned = rights({ pinned: true });
+    await i18n.changeLanguage('de');
+    try {
+      expect(pinned.allowed ? null : pinned.hint).toMatch(/^Öffne die neueste Version/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('is nobody else, with a hint saying why where there is one to give', () => {

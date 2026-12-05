@@ -90,6 +90,19 @@ const say = i18n.getFixedT(null, 'page', 'reading');
 export const publicLinkHint = () => say('hint.publicLink');
 
 /**
+ * Rights refused with the hint `key`, read in the language shown each time
+ * it's drawn, so rights kept across a change of language say it in the new one.
+ */
+const hinted = (
+  key: 'copy' | 'older' | 'pinned' | 'cantPublish' | 'publicLink' | 'draftChanges',
+): ReadingRights => ({
+  allowed: false,
+  get hint() {
+    return say(`hint.${key}`);
+  },
+});
+
+/**
  * Whether `viewer` may change the page while reading the version
  * `revision` of `view`: an editor who can publish, on the latest
  * publication of a page with a draft, while the draft has no changes,
@@ -125,18 +138,14 @@ export function readingRights({
   if (view !== 'published' || viewer.role === 'reader') return { allowed: false, hint: null };
   const now = availability('tick', { offline, waiting });
   if (!now.allowed) return now;
-  if (heads.draftHead === null)
-    return {
-      allowed: false,
-      hint: say('hint.copy'),
-    };
-  if (revision !== heads.publishedHead) return { allowed: false, hint: say('hint.older') };
-  if (pinned) return { allowed: false, hint: say('hint.pinned') };
-  if (!viewer.canPublish) return { allowed: false, hint: say('hint.cantPublish') };
+  if (heads.draftHead === null) return hinted('copy');
+  if (revision !== heads.publishedHead) return hinted('older');
+  if (pinned) return hinted('pinned');
+  if (!viewer.canPublish) return hinted('cantPublish');
   // Offline, links not known are checked as the publish is sent, as a publish waiting is (#331).
   if (publicLink === null && !offline) return { allowed: false, hint: null };
-  if (publicLink) return { allowed: false, hint: publicLinkHint() };
-  if (heads.draftChanges) return { allowed: false, hint: say('hint.draftChanges') };
+  if (publicLink) return hinted('publicLink');
+  if (heads.draftChanges) return hinted('draftChanges');
   return { allowed: true };
 }
 

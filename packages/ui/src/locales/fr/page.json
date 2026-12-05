@@ -303,8 +303,8 @@
     "endsAndHistory": "Cela met fin à <list/>, et ses versions antérieures et commentaires ne suivent pas.",
     "history": "Ses versions antérieures et commentaires ne suivent pas.",
     "unreadable_one": "Cette app ne peut pas lire un élément ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier.",
-    "unreadable_other": "Cette app ne peut pas lire {{count, number}} éléments ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier.",
-    "unreadable_many": "Cette app ne peut pas lire {{count, number}} éléments ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier."
+    "unreadable_other": "Cette app ne peut pas lire {{count}} éléments ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier.",
+    "unreadable_many": "Cette app ne peut pas lire {{count}} éléments ici, donc elle ne le déplacera pas de l’autre côté : vous donneriez accès à quelque chose que vous ne pouvez pas vérifier."
   },
   "notice": {
     "top": "la racine de <space/>",
@@ -369,10 +369,10 @@
       "label": "Liens que les lecteurs là-bas ne pourront peut-être pas ouvrir",
       "heading": "Liens que les lecteurs là-bas ne pourront peut-être pas ouvrir",
       "unread": "Les liens de cette page n’ont pas pu être lus, certains ne s’ouvriront donc peut-être pas là-bas.",
-      "count_one": "{{count, number}} lien",
-      "count_other": "{{count, number}} liens",
+      "count_one": "{{count}} lien",
+      "count_other": "{{count}} liens",
       "note": "Les pages vers lesquelles ils pointent ne sont pas publiées avec elle.",
-      "count_many": "{{count, number}} liens"
+      "count_many": "{{count}} liens"
     },
     "noRecall": "<strong>Les copies ne peuvent pas être rappelées.</strong> Une fois la page publiée là-bas, toute personne qui peut la lire là-bas peut garder ce qu’elle lit ou télécharge.",
     "back": "Retour",
@@ -443,26 +443,25 @@
       "unreadableSpace": "Espace illisible",
       "anotherSpace": "Autre espace",
       "sharedFolder": "{{folder}} (un dossier partagé avec vous)",
-      "holding_one": "L’espace contenant {{folders}} (un dossier partagé avec vous)",
-      "holding_other": "L’espace contenant {{folders}} (des dossiers partagés avec vous)",
-      "holding_many": "L’espace contenant {{folders}} (des dossiers partagés avec vous)"
+      "holdingOne": "L’espace contenant {{folders}} (un dossier partagé avec vous)",
+      "holdingMany": "L’espace contenant {{folders}} (des dossiers partagés avec vous)"
     },
     "inSentence": {
       "unreadableFolder": "un dossier illisible",
       "unreadableSpace": "un espace illisible",
       "anotherSpace": "un autre espace",
       "sharedFolder": "{{folder}} (un dossier partagé avec vous)",
-      "holding_one": "l’espace contenant {{folders}} (un dossier partagé avec vous)",
-      "holding_other": "l’espace contenant {{folders}} (des dossiers partagés avec vous)",
-      "holding_many": "l’espace contenant {{folders}} (des dossiers partagés avec vous)"
-    }
+      "holdingOne": "l’espace contenant {{folders}} (un dossier partagé avec vous)",
+      "holdingMany": "l’espace contenant {{folders}} (des dossiers partagés avec vous)"
+    },
+    "separator": ", "
   },
   "copies": {
     "ended": "Il a été mis fin à la copie dans {{where}}.",
     "alreadyEnded": "La copie dans {{where}} avait déjà pris fin.",
     "noneLeft": "Il n’en reste aucune.",
-    "othersLeft_one": "{{count, number}} autre est encore listée.",
-    "othersLeft_other": "{{count, number}} autres sont encore listées.",
+    "othersLeft_one": "{{count}} autre est encore listée.",
+    "othersLeft_other": "{{count}} autres sont encore listées.",
     "refused": "Vous ne pouvez plus publier cette page, vous ne pouvez donc ni voir ni arrêter ses copies.",
     "title": "Où « <name/> » est publiée",
     "description": "Copies de cette page dans d’autres espaces. Chacune ne reçoit que les versions qui y sont publiées depuis cette page.",
@@ -485,16 +484,16 @@
     "open": "L’ouvrir là-bas",
     "endLabel": "Mettre fin à cette copie dans {{where}}…",
     "end": "Mettre fin à cette copie…",
-    "othersLeft_many": "{{count, number}} autres sont encore listées."
+    "othersLeft_many": "{{count}} autres sont encore listées."
   },
   "unpublish": {
     "title": "Dépublier « <name/> » ?",
     "description": "Les lecteurs perdent l’accès à la page et à son historique publié.",
-    "noRecall": "<strong>Les copies ne peuvent pas être rappelées.</strong> Toute personne ayant déjà lu la page, ou l’ayant téléchargée avec ses pièces jointes, garde ce qu’elle a. Les copies publiées dans d’autres espaces y restent, pour leurs lecteurs.",
+    "noRecall": "<strong>Les copies ne peuvent pas être rappelées.</strong> Toute personne ayant déjà lu ou téléchargé la page, ou téléchargé ses pièces jointes, garde ce qu’elle a. Les copies publiées dans d’autres espaces y restent, pour leurs lecteurs.",
     "checking": "Vérification des autres endroits où elle est publiée…",
     "checkFailed": "Impossible de vérifier où d’autre elle est publiée.",
     "publishedIn_one": "Elle est publiée dans un autre espace",
-    "publishedIn_other": "Elle est publiée dans {{count, number}} autres espaces",
+    "publishedIn_other": "Elle est publiée dans {{count}} autres espaces",
     "blocked": "<place/>, à un endroit où vous ne pouvez pas publier",
     "copiesNote": "La dépublier ici ne les change pas. Pour qu’une copie ne soit plus mise à jour depuis cette page, mettez-y fin depuis « Publiée dans … autres espaces » en haut de la page.",
     "keep": {
@@ -503,7 +502,7 @@
     },
     "cancel": "Annuler",
     "button": "Dépublier",
-    "publishedIn_many": "Elle est publiée dans {{count, number}} autres espaces"
+    "publishedIn_many": "Elle est publiée dans {{count}} autres espaces"
   },
   "delete": {
     "title": "Supprimer « <name/> » ?",
@@ -525,19 +524,19 @@
   },
   "history": {
     "change": {
-      "ticked_one": "{{count, number}} coché",
-      "ticked_other": "{{count, number}} cochés",
-      "unticked_one": "{{count, number}} décoché",
-      "unticked_other": "{{count, number}} décochés",
-      "more_one": "{{count, number}} autre",
-      "more_other": "{{count, number}} autres",
+      "ticked_one": "{{count}} coché",
+      "ticked_other": "{{count}} cochés",
+      "unticked_one": "{{count}} décoché",
+      "unticked_other": "{{count}} décochés",
+      "more_one": "{{count}} autre",
+      "more_other": "{{count}} autres",
       "list": "{{items}} et {{last}}",
       "comma": ", ",
       "changed": "{{names}} modifié",
       "whileReading": "Modifiée pendant la lecture",
-      "ticked_many": "{{count, number}} cochés",
-      "unticked_many": "{{count, number}} décochés",
-      "more_many": "{{count, number}} autres"
+      "ticked_many": "{{count}} cochés",
+      "unticked_many": "{{count}} décochés",
+      "more_many": "{{count}} autres"
     },
     "title": "Historique",
     "description": "Versions publiées.",
@@ -551,15 +550,15 @@
     "view": "Voir",
     "restoring": "Restauration…",
     "restore": "Restaurer comme brouillon",
-    "showEarlier_one": "Afficher {{count, number}} modification antérieure faite pendant la lecture",
-    "showEarlier_other": "Afficher {{count, number}} modifications antérieures faites pendant la lecture",
-    "hideEarlier_one": "Masquer {{count, number}} modification antérieure faite pendant la lecture",
-    "hideEarlier_other": "Masquer {{count, number}} modifications antérieures faites pendant la lecture",
+    "showEarlier_one": "Afficher {{count}} modification antérieure faite pendant la lecture",
+    "showEarlier_other": "Afficher {{count}} modifications antérieures faites pendant la lecture",
+    "hideEarlier_one": "Masquer {{count}} modification antérieure faite pendant la lecture",
+    "hideEarlier_other": "Masquer {{count}} modifications antérieures faites pendant la lecture",
     "readersStart": "Les lecteurs ne voient que les versions ci-dessus",
     "older": "Afficher les versions plus anciennes",
     "none": "Pas encore publiée.",
-    "showEarlier_many": "Afficher {{count, number}} modifications antérieures faites pendant la lecture",
-    "hideEarlier_many": "Masquer {{count, number}} modifications antérieures faites pendant la lecture"
+    "showEarlier_many": "Afficher {{count}} modifications antérieures faites pendant la lecture",
+    "hideEarlier_many": "Masquer {{count}} modifications antérieures faites pendant la lecture"
   },
   "toc": {
     "title": "Sur cette page"
@@ -626,11 +625,11 @@
     "title": "Propriétés",
     "why": "Affichées comme texte : {{reason}}",
     "asText": "Propriétés (comme texte)",
-    "count_one": "Propriétés · {{count, number}}",
-    "count_other": "Propriétés · {{count, number}}",
+    "count_one": "Propriétés · {{count}}",
+    "count_other": "Propriétés · {{count}}",
     "showFewer": "Afficher moins",
-    "showMore_one": "Afficher {{count, number}} de plus",
-    "showMore_other": "Afficher {{count, number}} de plus",
+    "showMore_one": "Afficher {{count}} de plus",
+    "showMore_other": "Afficher {{count}} de plus",
     "couldNotChange": "Impossible de modifier {{label}}. {{reason}}",
     "add": "Ajouter une propriété",
     "exists": "Il existe déjà une propriété {{key}}.",
@@ -643,24 +642,24 @@
     "ends": "Une ligne contenant seulement --- ou ... termine les propriétés. Ce qui suit fait partie de la page.",
     "asRows": "Afficher en lignes",
     "removeAll": "Retirer les propriétés",
-    "count_many": "Propriétés · {{count, number}}",
-    "showMore_many": "Afficher {{count, number}} de plus"
+    "count_many": "Propriétés · {{count}}",
+    "showMore_many": "Afficher {{count}} de plus"
   },
   "query": {
     "noIndex": "Ce tableau ne peut pas être affiché : l’index de recherche n’a pas pu être créé.",
     "noFolders": "Ce tableau ne peut pas être affiché : les dossiers de l’espace n’ont pas pu être chargés.",
-    "buildingCount_one": "Création de l’index de recherche pour ce tableau… {{done, number}} sur {{count, number}} page",
-    "buildingCount_other": "Création de l’index de recherche pour ce tableau… {{done, number}} sur {{count, number}} pages",
+    "buildingCount_one": "Création de l’index de recherche pour ce tableau… {{done}} sur {{count}} page",
+    "buildingCount_other": "Création de l’index de recherche pour ce tableau… {{done}} sur {{count}} pages",
     "building": "Création de l’index de recherche pour ce tableau…",
     "page": "Page",
     "none": "Aucune page ne correspond.",
-    "first_one": "Les {{shown, number}} premières sur {{count, number}} page.",
-    "first_other": "Les {{shown, number}} premières sur {{count, number}} pages.",
-    "total_one": "{{count, number}} page.",
-    "total_other": "{{count, number}} pages.",
-    "buildingCount_many": "Création de l’index de recherche pour ce tableau… {{done, number}} sur {{count, number}} pages",
-    "first_many": "Les {{shown, number}} premières sur {{count, number}} pages.",
-    "total_many": "{{count, number}} pages."
+    "first_one": "Les {{shown}} premières sur {{count}} page.",
+    "first_other": "Les {{shown}} premières sur {{count}} pages.",
+    "total_one": "{{count}} page.",
+    "total_other": "{{count}} pages.",
+    "buildingCount_many": "Création de l’index de recherche pour ce tableau… {{done}} sur {{count}} pages",
+    "first_many": "Les {{shown}} premières sur {{count}} pages.",
+    "total_many": "{{count}} pages."
   },
   "reader": {
     "taskDone": "Fait",
