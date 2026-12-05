@@ -1,5 +1,5 @@
 {
-  "id": "1162000f-a1f2-4ab3-88c5-d08b598aaef4",
+  "id": "3d7fa656-49ea-4b1d-9201-2b93018fc1d1",
   "prevId": "30d69961-84e7-426a-850d-7175362515dc",
   "version": "7",
   "dialect": "postgresql",
@@ -1171,6 +1171,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'system'"
+        },
+        "language_chosen_at": {
+          "name": "language_chosen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "space_order": {
           "name": "space_order",

@@ -302,6 +302,7 @@ export function mountAccountRoutes(
       role: principal.role,
       theme: principal.theme,
       language: principal.language,
+      languageChosenAt: principal.languageChosenAt?.toISOString() ?? null,
       avatar: await avatarOf(db, principal.accountId),
     },
     session: { createdAt: principal.sessionCreatedAt.toISOString() },
@@ -385,8 +386,11 @@ export function mountAccountRoutes(
   });
 
   routes.account(accountRoutes.setLanguage, async ({ body }, { principal }) => {
-    await setLanguage(db, principal.accountId, body.language);
-    return { language: body.language };
+    const kept = await setLanguage(db, principal.accountId, body.language, new Date(body.chosenAt));
+    return {
+      language: accountRoutes.Language.catch('system').parse(kept.language),
+      chosenAt: kept.chosenAt?.toISOString() ?? null,
+    };
   });
 
   // Only the signed-in person changes their own avatar: the account comes

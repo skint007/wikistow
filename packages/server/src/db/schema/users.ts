@@ -38,6 +38,12 @@ export const users = pgTable(
      */
     language: text().notNull().default('system'),
     /**
+     * When the person made the choice `language` holds, by their device's
+     * clock, or null before any. A save of an earlier choice, arriving late,
+     * changes nothing (`setLanguage`).
+     */
+    languageChosenAt: timestamptz(),
+    /**
      * Space IDs in the order the person put their spaces, home space aside.
      * Listing spaces sorts by it (`listSpaces`); IDs aren't secret.
      */

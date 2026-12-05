@@ -187,16 +187,12 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
-  queryFn: async ({ signal }) => {
+  queryFn: async () => {
     try {
-      // Given up on, as a save of the account's language does to reads that
-      // left before it, it keeps nothing: what it read may be out of date.
-      const me = await api.call(accountRoutes.me, {}, { signal });
-      if (signal.aborted) throw signal.reason;
+      const me = await api.call(accountRoutes.me);
       await keepMe(me);
       return me;
     } catch (error) {
-      if (signal.aborted) throw error;
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         await forgetKeptMe();
         return null;

@@ -6,8 +6,9 @@ import { meQuery } from '../src/api.ts';
 import { i18n } from '../src/i18n';
 import { LanguageProvider, useLanguage, type Choice } from '../src/i18n/language.tsx';
 
-// The language provider (#918): the order the account's saves land in, a
-// save that fails, and a quick change of mind while a language loads.
+// The language provider (#918): the choice made last wins whatever order
+// saves and reads arrive in, a save that fails, and a quick change of mind
+// while a language loads.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -16,6 +17,7 @@ afterEach(async () => {
   for (const unmount of unmounts.splice(0)) unmount();
   vi.restoreAllMocks();
   window.localStorage.removeItem('wikistow.language');
+  window.localStorage.removeItem('wikistow.languageChosenAt');
   await i18n.changeLanguage('en');
 });
 
@@ -27,11 +29,11 @@ function Probe() {
 }
 
 /** The `/api/me` answer for `name`'s account, whose language is `language`. */
-const IDS: Record<string, string> = {
+const IDS = {
   ada: '00000000-0000-4000-8000-00000000000a',
   bea: '00000000-0000-4000-8000-00000000000b',
 };
-const account = (name: 'ada' | 'bea', language: string) =>
+const account = (name: 'ada' | 'bea', language: string, languageChosenAt: string | null = null) =>
   ({
     account: {
       id: IDS[name],
@@ -41,6 +43,7 @@ const account = (name: 'ada' | 'bea', language: string) =>
       role: 'user',
       theme: 'system',
       language,
+      languageChosenAt,
     },
   }) as never;
 
@@ -73,29 +76,38 @@ const accountLanguage = (client: QueryClient) =>
   (client.getQueryData(meQuery.queryKey) as { account: { language: string } }).account.language;
 
 /**
- * Answer each `PUT /api/me/language` by `answer`, recording the languages
- * as they arrive, and `GET /api/me` with the language last saved.
+ * A server that keeps the choice made last, as the real one does, answering
+ * each `PUT /api/me/language` once `hold(language)` settles, and recording
+ * the languages as they arrive.
  */
-function server(answer: (language: string) => Promise<Response>) {
+function server(hold: (language: string) => Promise<'ok' | 'fail'> = async () => 'ok') {
   const arrived: string[] = [];
-  let saved = 'system';
+  let saved = { language: 'system', chosenAt: null as string | null };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString(), location.href);
     if (url.pathname === '/api/me')
       return Response.json({
-        ...(account('ada', saved) as object),
+        ...(account('ada', saved.language, saved.chosenAt) as object),
         session: { createdAt: new Date().toISOString() },
         identity: null,
       });
     if (url.pathname !== '/api/me/language')
       return Response.json({ error: 'not-found' }, { status: 404 });
-    const { language } = JSON.parse(init?.body as string) as { language: string };
-    arrived.push(language);
-    const response = await answer(language);
-    if (response.ok) saved = language;
-    return response;
+    const body = JSON.parse(init?.body as string) as { language: string; chosenAt: string };
+    arrived.push(body.language);
+    if ((await hold(body.language)) === 'fail')
+      return Response.json({ error: 'internal' }, { status: 500 });
+    if (saved.chosenAt === null || saved.chosenAt < body.chosenAt) saved = body;
+    return Response.json(saved);
   });
   return arrived;
+}
+
+/** A promise and what settles it. */
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open };
 }
 
 const pick = (choice: Choice) =>
@@ -104,81 +116,65 @@ const pick = (choice: Choice) =>
     await Promise.resolve();
   });
 
-it('saves one choice at a time, sending only the latest of those that waited', async () => {
-  let release!: () => void;
-  const slow = new Promise<void>((resolve) => (release = resolve));
+it('keeps the choice made last when an earlier save arrives after it', async () => {
+  const norwegian = gate();
   const arrived = server(async (language) => {
-    // The first save is slow; were the others sent beside it, one could land after.
-    if (language === 'nb') await slow;
-    return Response.json({ language });
+    if (language === 'nb') await norwegian.opened;
+    return 'ok';
   });
   const client = await draw();
   await pick('nb');
   await pick('de');
-  await pick('fr');
-  expect(arrived).toEqual(['nb']);
-  release();
-  await expect.poll(() => accountLanguage(client)).toBe('fr');
-  expect(arrived).toEqual(['nb', 'fr']);
-  expect(held.choice).toBe('fr');
-  expect(held.unsaved).toBeNull();
+  await expect.poll(() => accountLanguage(client)).toBe('de');
+  norwegian.open();
+  await expect.poll(() => arrived).toEqual(['nb', 'de']);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(accountLanguage(client)).toBe('de');
+  expect(held.choice).toBe('de');
 });
 
-it('says when a choice couldn’t be saved, keeps it over the account’s, and tries it again', async () => {
-  let release!: () => void;
-  const slow = new Promise<void>((resolve) => (release = resolve));
-  let fail = true;
-  const arrived = server(async (language) => {
-    if (language === 'de') {
-      await slow;
-      return Response.json({ language });
-    }
-    return fail
-      ? Response.json({ error: 'internal' }, { status: 500 })
-      : Response.json({ language });
-  });
+it('takes the account’s choice only when it was made after this device’s', async () => {
+  server();
   const client = await draw();
-  await pick('de');
   await pick('fr');
-  release();
-  await expect.poll(() => held.unsaved).toBe('fr');
-  // The account answers with German, which it took: French still shows here.
+  const mine = Date.parse(window.localStorage.getItem('wikistow.languageChosenAt')!);
+  // An answer read before the choice, or kept for offline, says System.
   await act(async () => {
-    client.setQueryData(meQuery.queryKey, account('ada', 'de'));
+    client.setQueryData(
+      meQuery.queryKey,
+      account('ada', 'system', new Date(mine - 1000).toISOString()),
+    );
   });
   expect(held.choice).toBe('fr');
+  // Another device chose German later.
+  await act(async () => {
+    client.setQueryData(
+      meQuery.queryKey,
+      account('ada', 'de', new Date(mine + 1000).toISOString()),
+    );
+  });
+  expect(held.choice).toBe('de');
+});
+
+it('says when a choice couldn’t be saved, and tries it again', async () => {
+  let fail = true;
+  const arrived = server(async () => (fail ? 'fail' : 'ok'));
+  const client = await draw();
+  await pick('nb');
+  await expect.poll(() => held.unsaved).toBe('nb');
+  expect(held.choice).toBe('nb');
+  expect(accountLanguage(client)).toBe('system');
   fail = false;
   await act(async () => {
     held.setLanguage(held.unsaved!);
   });
-  await expect.poll(() => accountLanguage(client)).toBe('fr');
-  expect(arrived).toEqual(['de', 'fr', 'fr']);
+  await expect.poll(() => accountLanguage(client)).toBe('nb');
+  expect(arrived).toEqual(['nb', 'nb']);
   expect(held.unsaved).toBeNull();
 });
 
-it('never sends a choice made for an account once another has signed in', async () => {
-  let release!: () => void;
-  const slow = new Promise<void>((resolve) => (release = resolve));
-  const arrived = server(async (language) => {
-    if (language === 'nb') await slow;
-    return Response.json({ language });
-  });
-  const client = await draw();
-  await pick('nb');
-  await pick('de');
-  await act(async () => {
-    client.setQueryData(meQuery.queryKey, account('bea', 'system'));
-  });
-  release();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(arrived).toEqual(['nb']);
-  expect(accountLanguage(client)).toBe('system');
-  // Bea's own language shows, not the choice made for Ada.
-  expect(held.choice).toBe('system');
-});
-
 it('shows the latest choice when it changes back while another language loads', async () => {
-  server(async (language) => Response.json({ language }));
+  server();
   await draw();
   await pick('ja');
   await pick('en');

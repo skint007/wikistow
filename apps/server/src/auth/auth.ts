@@ -284,6 +284,7 @@ export function createAuth({
         suspendedAt: { type: 'date', input: false, required: false },
         theme: { type: 'string', input: false, required: true, defaultValue: 'system' },
         language: { type: 'string', input: false, required: true, defaultValue: 'system' },
+        languageChosenAt: { type: 'date', input: false, required: false },
       },
     },
     emailAndPassword: {

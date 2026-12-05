@@ -30,13 +30,29 @@ export type Choice = LanguageChoice | typeof PSEUDO;
 const isChoice = (value: unknown): value is Choice =>
   value === PSEUDO || accountRoutes.LANGUAGES.some((language) => language === value);
 
+/** A choice, and when it was made (an ISO time), or null for one this device never made. */
+type Kept = { choice: Choice; chosenAt: string | null };
+
+const CHOSEN_AT_KEY = 'wikistow.languageChosenAt';
+
 /** The choice this browser last showed, for the first paint and the screens before sign-in. */
-function stored(): Choice {
+function stored(): Kept {
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
-    return isChoice(value) ? value : 'system';
+    const at = window.localStorage.getItem(CHOSEN_AT_KEY);
+    return isChoice(value) ? { choice: value, chosenAt: at } : { choice: 'system', chosenAt: null };
   } catch {
-    return 'system';
+    return { choice: 'system', chosenAt: null };
+  }
+}
+
+function keep({ choice, chosenAt }: Kept) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, choice);
+    if (chosenAt === null) window.localStorage.removeItem(CHOSEN_AT_KEY);
+    else window.localStorage.setItem(CHOSEN_AT_KEY, chosenAt);
+  } catch {
+    // Not fatal: the next load follows the account, or the system.
   }
 }
 
@@ -90,7 +106,7 @@ async function show(choice: Choice): Promise<void> {
  */
 export async function languageReady(): Promise<void> {
   try {
-    await show(stored());
+    await show(stored().choice);
   } catch {
     // English, bundled, shows instead.
   }
@@ -105,125 +121,45 @@ type LanguageContext = {
 };
 const Context = createContext<LanguageContext | null>(null);
 
-type Saved = { language: LanguageChoice; accountId: string };
-
-/**
- * Saves the language to the account, one request at a time: a choice made
- * while one is on its way waits, and only the latest waiting is sent, so
- * the account ends on the last choice. A choice is sent only while the
- * account it was made for is still the one signed in. Like every write, a
- * save keeps no deadline (ADR 0009, decision 4): one given up on could still
- * land after the next.
- */
-export function languageSaver(
-  send: (language: LanguageChoice) => Promise<unknown>,
-  signedIn: () => string | null,
-  told: { saved(saved: Saved): void; failed(saved: Saved): void },
-) {
-  let sending: Saved | null = null;
-  let waiting: Saved | null = null;
-  async function pump() {
-    while (waiting) {
-      const next: Saved = waiting;
-      waiting = null;
-      if (signedIn() !== next.accountId) continue;
-      sending = next;
-      try {
-        await send(next.language);
-        if (!waiting) told.saved(next);
-      } catch {
-        if (!waiting) told.failed(next);
-      }
-      sending = null;
-    }
-  }
-  return {
-    save(saved: Saved) {
-      const idle = sending === null && waiting === null;
-      waiting = saved;
-      if (idle) void pump();
-    },
-    /** Whether a choice made for `accountId` is on its way or waiting. */
-    busy: (accountId: string | null) =>
-      sending?.accountId === accountId || waiting?.accountId === accountId,
-    /** Forget a waiting choice, as when another account signs in. */
-    drop() {
-      waiting = null;
-    },
-  };
-}
-
 /**
  * Shows the app in the person's language. The browser remembers the last
- * choice for the first paint; the account's wins once it loads, and changes
- * are saved to the account, as the theme is. The pseudo-language stays on
- * this device. The desktop app's menus follow it too.
+ * choice for the first paint, with when it was made. Changes are saved to
+ * the account, and the account's choice shows here when it was made after
+ * this device's: the choice made last wins on every device, whatever order
+ * saves and reads arrive in, and an answer read earlier, or kept for
+ * opening offline, never undoes a later choice. The pseudo-language stays
+ * on this device. The desktop app's menus follow it too.
  */
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [choice, setLocal] = useState<Choice>(stored);
+  const [local, setLocal] = useState<Kept>(stored);
+  const { choice, chosenAt } = local;
   // Bumped as the device's languages change, which `System` follows.
   const [deviceChanges, setDeviceChanges] = useState(0);
   // The choice the account couldn't take, which shows here only.
   const [unsaved, setUnsaved] = useState<LanguageChoice | null>(null);
   const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
-  const accountId = me?.account.id ?? null;
-  const signedIn = useRef(accountId);
-  signedIn.current = accountId;
-
-  const [saver] = useState(() =>
-    languageSaver(
-      (language) => api.call(accountRoutes.setLanguage, { body: { language } }),
-      () => signedIn.current,
-      {
-        saved({ language, accountId: saver }) {
-          if (signedIn.current !== saver) return;
-          setUnsaved(null);
-          // A read already on its way may have left before the save: it's
-          // given up, so it neither shows nor keeps the old language. The
-          // account is shown at once with the language saved, then read
-          // again, which keeps the answer for opening offline, or, after a
-          // sign-out, forgets it.
-          void queryClient.cancelQueries({ queryKey: meQuery.queryKey }).then(() => {
-            if (queryClient.getQueryData(meQuery.queryKey)?.account.id !== saver) return;
-            queryClient.setQueryData(meQuery.queryKey, (old) =>
-              old ? { ...old, account: { ...old.account, language } } : old,
-            );
-            void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
-          });
-        },
-        failed({ language, accountId: saver }) {
-          if (signedIn.current === saver) setUnsaved(language);
-        },
-      },
-    ),
-  );
+  const latest = useRef(chosenAt);
+  latest.current = chosenAt;
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, choice);
-    } catch {
-      // Not fatal: the next load follows the system.
-    }
+    keep(local);
     void show(choice).catch(() => {
       // A catalog that won't load: the text stays as it was.
     });
-  }, [choice, deviceChanges]);
+  }, [local, choice, deviceChanges]);
 
-  // Another account signed in: nothing chosen for the last one is sent.
+  // The account's choice, when it was made after this device's.
+  const account = me?.account;
+  const accountLanguage = account?.language;
+  const accountChosenAt = account?.languageChosenAt ?? null;
   useEffect(() => {
-    saver.drop();
+    if (!accountLanguage || accountChosenAt === null) return;
+    const mine = latest.current;
+    if (mine !== null && mine >= accountChosenAt) return;
+    setLocal({ choice: accountLanguage, chosenAt: accountChosenAt });
     setUnsaved(null);
-  }, [saver, accountId]);
-
-  // The account's choice wins once it loads, but not over the
-  // pseudo-language here, nor over a choice of this device's that is still
-  // being saved or that the account couldn't take.
-  const accountLanguage = me?.account.language;
-  useEffect(() => {
-    if (!accountLanguage || saver.busy(accountId) || unsaved !== null) return;
-    setLocal((local) => (local === PSEUDO ? local : accountLanguage));
-  }, [saver, accountLanguage, accountId, unsaved]);
+  }, [accountLanguage, accountChosenAt]);
 
   // `System` follows the device as its languages change.
   useEffect(() => {
@@ -233,14 +169,39 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('languagechange', changed);
   }, [choice]);
 
+  const signedIn = account !== undefined && account !== null;
   const setLanguage = useCallback(
     (next: Choice) => {
-      setLocal(next);
+      // Later than this device's last choice, even within one millisecond.
+      const last = latest.current === null ? 0 : Date.parse(latest.current);
+      const at = new Date(Math.max(Date.now(), last + 1)).toISOString();
+      latest.current = at;
+      setLocal({ choice: next, chosenAt: at });
       setUnsaved(null);
-      if (accountId === null || next === PSEUDO) return;
-      saver.save({ language: next, accountId });
+      if (!signedIn || next === PSEUDO) return;
+      void api.call(accountRoutes.setLanguage, { body: { language: next, chosenAt: at } }).then(
+        (kept) => {
+          // What the account holds now, for this session: the next read
+          // of the account brings the same, and keeps it for offline.
+          queryClient.setQueryData(meQuery.queryKey, (old) =>
+            old && (old.account.languageChosenAt ?? '') <= (kept.chosenAt ?? '')
+              ? {
+                  ...old,
+                  account: {
+                    ...old.account,
+                    language: kept.language,
+                    languageChosenAt: kept.chosenAt,
+                  },
+                }
+              : old,
+          );
+        },
+        () => {
+          if (latest.current === at) setUnsaved(next);
+        },
+      );
     },
-    [saver, accountId],
+    [signedIn, queryClient],
   );
 
   return (

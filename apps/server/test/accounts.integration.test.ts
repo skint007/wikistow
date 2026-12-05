@@ -336,32 +336,48 @@ describe('avatars', () => {
 });
 
 describe('the app’s language', () => {
-  const setLanguage = (browser: Browser, language: string) =>
-    browser.request('/api/me/language', { method: 'PUT', json: { language } });
-  const language = async (browser: Browser) =>
-    ((await (await browser.request('/api/me')).json()) as { account: { language: string } }).account
-      .language;
+  const at = (seconds: number) => new Date(Date.UTC(2026, 11, 4, 12, 0, seconds)).toISOString();
+  const setLanguage = (browser: Browser, language: string, chosenAt = at(0)) =>
+    browser.request('/api/me/language', { method: 'PUT', json: { language, chosenAt } });
+  const kept = async (browser: Browser) =>
+    (
+      (await (await browser.request('/api/me')).json()) as {
+        account: { language: string; languageChosenAt: string | null };
+      }
+    ).account;
 
   it('follows the device until the person picks one, and keeps their pick', async () => {
     const { browser } = await signedInAccount();
-    expect(await language(browser)).toBe('system');
-    const set = await setLanguage(browser, 'nb');
+    expect(await kept(browser)).toMatchObject({ language: 'system', languageChosenAt: null });
+    const set = await setLanguage(browser, 'nb', at(1));
     expect(set.status).toBe(200);
-    expect(await set.json()).toEqual({ language: 'nb' });
-    expect(await language(browser)).toBe('nb');
+    expect(await set.json()).toEqual({ language: 'nb', chosenAt: at(1) });
     // Another sign-in, as on another device, gets the same.
-    expect(await language(browser.clone())).toBe('nb');
+    expect(await kept(browser.clone())).toEqual(
+      expect.objectContaining({ language: 'nb', languageChosenAt: at(1) }),
+    );
+  });
+
+  it('keeps the choice made last, whatever order the saves arrive in', async () => {
+    const { browser } = await signedInAccount();
+    await setLanguage(browser, 'de', at(5));
+    // Chosen before German, arriving after it: it changes nothing.
+    const late = await setLanguage(browser, 'fr', at(4));
+    expect(await late.json()).toEqual({ language: 'de', chosenAt: at(5) });
+    expect(await kept(browser)).toMatchObject({ language: 'de', languageChosenAt: at(5) });
+    await setLanguage(browser, 'system', at(6));
+    expect(await kept(browser)).toMatchObject({ language: 'system', languageChosenAt: at(6) });
   });
 
   it('refuses a language the app doesn’t list', async () => {
     const { browser } = await signedInAccount();
     expect((await setLanguage(browser, 'tlh')).status).toBe(400);
-    expect(await language(browser)).toBe('system');
+    expect((await kept(browser)).language).toBe('system');
   });
 
   it('reads a language it no longer lists as the device’s', async () => {
     const { browser, email } = await signedInAccount();
     await t.db.update(schema.users).set({ language: 'tlh' }).where(eq(schema.users.email, email));
-    expect(await language(browser)).toBe('system');
+    expect((await kept(browser)).language).toBe('system');
   });
 });

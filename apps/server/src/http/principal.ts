@@ -12,6 +12,7 @@ export type Principal = {
   role: 'user' | 'admin';
   theme: (typeof accountRoutes.THEMES)[number];
   language: (typeof accountRoutes.LANGUAGES)[number];
+  languageChosenAt: Date | null;
   sessionId: string;
   sessionCreatedAt: Date;
   /** When this session's holder last signed in with every factor; null if never. */
@@ -54,6 +55,7 @@ export async function requirePrincipal(auth: Auth, c: Context<AppEnv>): Promise<
     theme: theme.data,
     // A language this server no longer lists follows the device's.
     language: accountRoutes.Language.catch('system').parse(user.language),
+    languageChosenAt: user.languageChosenAt ?? null,
     sessionId: session.id,
     sessionCreatedAt: session.createdAt,
     authenticatedAt: session.authenticatedAt ?? null,

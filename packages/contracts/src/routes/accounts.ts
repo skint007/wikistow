@@ -155,6 +155,8 @@ export const me = {
        * newer server lists that this app doesn't have.
        */
       language: Language.catch('system'),
+      /** When the person chose `language`, by their device's clock; null before any choice. */
+      languageChosenAt: z.iso.datetime().nullable().catch(null),
       /** Null when the account shows its initials, as with servers from before avatars. */
       avatar: AvatarId.nullable().default(null),
     }),
@@ -232,10 +234,15 @@ export const setTheme = {
   response: z.object({ theme: Theme }),
 } as const satisfies RouteDef;
 
-/** The language the app is shown in, on every device of the account. */
+/**
+ * The language the app is shown in, on every device of the account.
+ * `chosenAt` is when the person chose it, by their device's clock: the
+ * account keeps the choice made last, so a save that arrives after a later
+ * one changes nothing. Answers what the account holds then.
+ */
 export const setLanguage = {
   method: 'PUT',
   path: '/api/me/language',
-  body: z.object({ language: Language }),
-  response: z.object({ language: Language }),
+  body: z.object({ language: Language, chosenAt: z.iso.datetime() }),
+  response: z.object({ language: Language, chosenAt: z.iso.datetime().nullable() }),
 } as const satisfies RouteDef;
