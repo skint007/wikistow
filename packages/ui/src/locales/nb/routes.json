@@ -191,7 +191,7 @@
     "revoke": "Tilbakekall økter og agenter",
     "revokeTitle": "Tilbakekalle økter og agenter?",
     "revoked": "{{name}} er logget av overalt, og agentene til kontoen er koblet fra.",
-    "revokeConfirm": "<name/> logges av på alle enheter, og alle agenter som er registrert, slutter å virke med en gang, for godt. Agentene beholder nøklene de allerede har, men kan ikke hente noe mer; for å bruke en igjen må <name/> registrere den på nytt. Hvelvet og sidene endres ikke.",
+    "revokeConfirm": "<name/> logges av på alle enheter, og alle agenter vedkommende har registrert, slutter å virke med en gang, for godt. Agentene beholder nøklene de allerede har, men kan ikke hente noe mer; for å bruke en igjen må <name/> registrere den på nytt. Hvelvet og sidene endres ikke.",
     "resend": "Send bekreftelses-e-post på nytt",
     "resent": "Sendte en ny lenke til {{email}}."
   },

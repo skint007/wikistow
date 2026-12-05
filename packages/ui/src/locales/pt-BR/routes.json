@@ -154,7 +154,7 @@
     "didntDoIt": "Não fui eu",
     "didItNote": "Se foi você, desbloqueie com a frase secreta que escolheu na época. Até lá, este dispositivo mantém o que tinha.",
     "notThemTitle": "Outra pessoa tem suas chaves",
-    "notThemDescription": "Quem substituiu suas chaves tinha as anteriores. As pessoas com quem você compartilha agora veem as chaves dela como suas.",
+    "notThemDescription": "Quem substituiu suas chaves tinha as anteriores. As pessoas com quem você compartilha agora veem as chaves dessa pessoa como se fossem suas.",
     "warnPeople": "Avise pessoalmente as pessoas com quem você compartilha, não pelo WikiStow, para que parem de compartilhar com essas chaves. Seus agentes também seguem as novas chaves.",
     "changePasswordNote": "Altere a senha da sua conta, o que encerra a sessão de todos e acaba com o acesso de todos os agentes, e avise quem administra seu servidor. Este dispositivo não assina nem sela mais nada com suas chaves.",
     "changePassword": "Alterar sua senha",

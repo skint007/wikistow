@@ -191,7 +191,7 @@
     "revoke": "Sitzungen und Agenten widerrufen",
     "revokeTitle": "Sitzungen und Agenten widerrufen?",
     "revoked": "{{name}} ist überall abgemeldet, und die zugehörigen Agenten sind getrennt.",
-    "revokeConfirm": "<name/> wird auf jedem Gerät abgemeldet, und jeder angemeldete Agent hört sofort und endgültig auf zu arbeiten. Die Agenten behalten Schlüssel, die sie schon haben, können aber nichts mehr abrufen; um einen wieder zu nutzen, meldet <name/> ihn neu an. Tresor und Seiten ändern sich nicht.",
+    "revokeConfirm": "<name/> wird auf jedem Gerät abgemeldet, und jeder Agent, den diese Person angemeldet hat, hört sofort und endgültig auf zu arbeiten. Die Agenten behalten Schlüssel, die sie schon haben, können aber nichts mehr abrufen; um einen wieder zu nutzen, meldet <name/> ihn neu an. Tresor und Seiten ändern sich nicht.",
     "resend": "Bestätigungs-E-Mail erneut senden",
     "resent": "Ein neuer Link wurde an {{email}} gesendet."
   },

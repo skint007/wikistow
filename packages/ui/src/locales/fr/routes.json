@@ -193,7 +193,7 @@
     "revoke": "Révoquer les sessions et les agents",
     "revokeTitle": "Révoquer les sessions et les agents ?",
     "revoked": "{{name}} est déconnecté partout, et ses agents sont coupés.",
-    "revokeConfirm": "<name/> est déconnecté sur tous ses appareils, et chaque agent enregistré cesse de fonctionner immédiatement et définitivement. Les agents gardent les clés qu’ils détiennent déjà, mais ne peuvent plus rien récupérer ; pour réutiliser un agent, <name/> doit l’enregistrer de nouveau. Son coffre et ses pages ne changent pas.",
+    "revokeConfirm": "<name/> est déconnecté sur tous ses appareils, et chaque agent que cette personne a enregistré cesse de fonctionner immédiatement et définitivement. Les agents gardent les clés qu’ils détiennent déjà, mais ne peuvent plus rien récupérer ; pour réutiliser un agent, <name/> doit l’enregistrer de nouveau. Son coffre et ses pages ne changent pas.",
     "resend": "Renvoyer l’e-mail de vérification",
     "resent": "Un nouveau lien a été envoyé à {{email}}."
   },
