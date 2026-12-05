@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { i18n } from '../src/i18n';
 import { searchSettings } from '../src/settings/search-model';
-import { SETTINGS_SECTIONS, type Setting, type SettingId } from '../src/settings/sections';
-import type { ShownSection } from '../src/settings/shown';
+import type { SettingId } from '../src/settings/sections';
+import { shownSections, type ShownSection } from '../src/settings/shown-sections';
+import { settingsTextIn } from '../src/settings/text';
 
 // Settings' search (#792): what a query finds among the settings a device
 // shows, and in which order.
 
 /** Every section, without the rows named: what a device that leaves those out shows. */
 const shownWithout = (...left: SettingId[]): ShownSection[] =>
-  SETTINGS_SECTIONS.map((section) => ({
-    ...section,
-    rows: section.rows.filter((row) => !left.includes(row.id)),
-  }));
+  shownSections(settingsTextIn(i18n), (id) => !left.includes(id));
 const ALL = shownWithout();
 
 /** What a query finds, as the sidebar lists it: each name with what is under it. */
@@ -179,18 +178,29 @@ describe('searching Settings', () => {
 
   it('keeps the other words to what the name and explanation don’t already say', () => {
     const plain = (text: string) => text.toLowerCase().replace(/-/g, ' ');
-    for (const section of SETTINGS_SECTIONS) {
+    for (const section of ALL) {
       const said = plain(`${section.title} ${section.note}`);
       for (const word of plain(section.words).split(' '))
         expect(said.split(/[^a-z0-9]+/), `${section.id}: ${word}`).not.toContain(word);
-      const rows: readonly Setting[] = section.rows;
-      for (const row of rows) {
+      for (const row of section.rows) {
         const told = plain(`${row.name} ${row.explanation}`).split(/[^a-z0-9]+/);
-        for (const word of plain(row.words ?? '')
-          .split(' ')
-          .filter(Boolean))
+        for (const word of plain(row.words).split(' ').filter(Boolean))
           expect(told, `${row.id}: ${word}`).not.toContain(word);
       }
     }
+  });
+});
+
+describe('searching Settings in another language', () => {
+  it('finds a setting by its translated words, and still by the English ones', async () => {
+    const norwegian = i18n.cloneInstance();
+    await norwegian.changeLanguage('nb');
+    const sections = shownSections(settingsTextIn(norwegian), () => true);
+    const names = (query: string) => searchSettings(sections, query).map((result) => result.name);
+    expect(names('språk')).toContain('Språk');
+    expect(names('mørk')).toContain('Fargepalett');
+    // English search words still find it, as "dark" does here.
+    expect(names('dark')).toContain('Fargepalett');
+    expect(searchSettings(sections, 'tema')[0]?.under).toBe('Utseende');
   });
 });

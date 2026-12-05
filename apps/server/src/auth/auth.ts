@@ -283,6 +283,7 @@ export function createAuth({
         role: { type: 'string', input: false, required: true, defaultValue: 'user' },
         suspendedAt: { type: 'date', input: false, required: false },
         theme: { type: 'string', input: false, required: true, defaultValue: 'system' },
+        language: { type: 'string', input: false, required: true, defaultValue: 'system' },
       },
     },
     emailAndPassword: {

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { AvatarSettings } from '../account/avatar-settings';
 import { AiSettings } from '../ai/ai-settings';
 import { desktop } from '../desktop';
+import { LanguageRow } from '../i18n/language-row';
 import { ReplacedKeysRow } from '../sharing/follow-notice';
 import { PaletteRow, PluginThemesRow } from '../theme/theme-picker';
 import { ChangeEmail, ChangeName } from './account';
@@ -29,6 +30,7 @@ const ROWS: Record<SettingId, ComponentType> = {
   'change-passphrase': ChangePassphrase,
   'replace-keys': ReplaceKeys,
   'replaced-keys': ReplacedKeysRow,
+  language: LanguageRow,
   palette: PaletteRow,
   'plugin-themes': PluginThemesRow,
   'ask-before-moving': AskBeforeMoves,

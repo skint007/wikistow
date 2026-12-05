@@ -227,6 +227,10 @@ Available in `activate` and all views; missing on older apps (`host.app?.`). Scr
 
 **Workshop preview:** `location` is the sample page shown; `navigate` opens a sample page, the plugin's own page, or its settings (`unsupported` elsewhere); `spaces.list()` returns the samples' one space (`workshop-samples`) if the manifest requests page access; `renderMarkdown` renders without files or links.
 
+### Language (app only)
+
+The app shows its own text in the language picked in **Settings -> Appearance**, and sets it as `<html lang>`: a BCP 47 tag such as `en`, `de`, `nb`, `pt-BR` or `zh-Hans`. App code that draws its own text can follow it with `appLanguage()`, which reads it, and `onAppLanguageChange(listener)`, which calls `listener` with each new tag and returns what stops it. Text a plugin draws is its own to translate; the app translates none of it. Scripts get no language.
+
 ### Blocks (`host.blocks`) and inline code (`host.inline`)
 
 #### App plugins: custom views

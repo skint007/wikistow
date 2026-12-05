@@ -2,6 +2,7 @@ import type { Marked } from '@wikistow/client';
 import { z } from 'zod';
 import { keptValue } from '../shell/kept-value';
 import type { Requirement } from './command';
+import { perLocale } from '../i18n/format';
 
 /**
  * A command the palette offers where it is: what the button or menu item
@@ -99,7 +100,7 @@ export function fuzzyMatch(
   return { score, highlights };
 }
 
-const collator = new Intl.Collator(undefined, { sensitivity: 'base' });
+const collator = perLocale((locale) => new Intl.Collator(locale, { sensitivity: 'base' }));
 
 /**
  * What the palette lists for `query`: each command whose requirements hold
@@ -131,7 +132,7 @@ export function paletteRows(
   return rows
     .sort(
       (a, b) =>
-        b.score - a.score || a.used - b.used || collator.compare(a.entry.title, b.entry.title),
+        b.score - a.score || a.used - b.used || collator().compare(a.entry.title, b.entry.title),
     )
     .map(({ entry, title }) => ({ entry, title }));
 }

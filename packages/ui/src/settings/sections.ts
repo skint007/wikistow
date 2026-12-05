@@ -14,21 +14,16 @@ import {
 } from 'lucide-react';
 
 /**
- * One setting: a row of Settings. `name` is the row's heading and
- * `explanation` the fuller text about it, which the row shows where the
- * person acts on it (its form, its dialog, or behind its info button).
- * Search reads both, and its `words`.
+ * One setting: a row of Settings. Its text is in the `settings` catalog,
+ * under `rows.<id>`: `name` is the row's heading and `explanation` the
+ * fuller text about it, which the row shows where the person acts on it
+ * (its form, its dialog, or behind its info button). `words` are other
+ * words a person might search for it by, such as "2fa", which neither its
+ * name nor its explanation has; never shown. `useSettingsText` reads them.
  */
 export type Setting = {
   /** Unique across Settings. `/settings/<section>#<id>` opens the row's form, if it has one. */
   id: string;
-  name: string;
-  explanation: string;
-  /**
-   * Other words a person might search for it by, which neither its name nor
-   * its explanation has, such as "2fa". Never shown.
-   */
-  words?: string;
   /**
    * Kept on this device only, not with the account. Such rows sit in a card
    * of their own, headed "On this browser" or "On this computer".
@@ -36,12 +31,8 @@ export type Setting = {
   here?: true;
 };
 
-/** The headings the sidebar lists its sections under. */
-export const SECTION_GROUPS = [
-  { id: 'you', title: 'You' },
-  { id: 'app', title: 'This app' },
-  { id: 'plugins', title: 'Plugins' },
-] as const;
+/** The headings the sidebar lists its sections under; their titles are `groups.<id>` in the catalog. */
+export const SECTION_GROUPS = [{ id: 'you' }, { id: 'app' }, { id: 'plugins' }] as const;
 
 export type SectionGroup = (typeof SECTION_GROUPS)[number]['id'];
 
@@ -52,236 +43,78 @@ export type SectionGroup = (typeof SECTION_GROUPS)[number]['id'];
  * `/settings#…` links all read it. A row some devices leave out is still
  * listed here; `useShownSettings` (`shown.ts`) leaves those out.
  *
- * The Plugins sections hold no rows: each draws its own page. Search finds
- * one by its title, its note and its `words`: other words a person might
- * search for it by, which are never shown.
+ * A section's title, note and `words` are in the `settings` catalog, under
+ * `sections.<id>`. The Plugins sections hold no rows: each draws its own
+ * page. Search finds one by its title, its note and its `words`: other
+ * words a person might search for it by, which are never shown.
  */
 export const SETTINGS_SECTIONS = [
   {
     id: 'account',
     group: 'you',
     to: '/settings/account',
-    title: 'Account',
-    note: 'How people see you, and your email',
-    words: 'profile',
     icon: User,
-    rows: [
-      {
-        id: 'name',
-        name: 'Name',
-        explanation:
-          'People see it when they share with you. Nobody else on this server can use the same name.',
-        words: 'username display',
-      },
-      {
-        id: 'avatar',
-        name: 'Avatar',
-        explanation:
-          'A picture, or your initial on a colour. Anyone with the picture’s link can see it.',
-        words: 'photo profile image',
-      },
-      {
-        id: 'email',
-        name: 'Email',
-        explanation:
-          'You sign in with it, and mail about your account goes there. A new address works once you open the link we send to it.',
-      },
-    ],
+    rows: [{ id: 'name' }, { id: 'avatar' }, { id: 'email' }],
   },
   {
     id: 'sign-in',
     group: 'you',
     to: '/settings/sign-in',
-    title: 'Sign-in',
-    note: 'How you sign in, and where you are signed in',
-    words: 'security login',
     icon: LogIn,
-    rows: [
-      {
-        id: 'password',
-        name: 'Password',
-        explanation:
-          'Changing it signs you out everywhere else. Your vault passphrase stays the same.',
-      },
-      {
-        id: 'two-factor',
-        name: 'Two-factor sign-in',
-        explanation:
-          'A code from an authenticator app at every sign-in, with backup codes for when you lose your phone.',
-        words: '2fa mfa totp otp verification',
-      },
-      {
-        id: 'passkeys',
-        name: 'Passkeys',
-        explanation:
-          'Sign in with a fingerprint, face or security key, without the password or a code.',
-        words: 'webauthn biometric',
-      },
-      {
-        id: 'desktop-apps',
-        name: 'Desktop apps',
-        explanation:
-          'Computers signed in with the WikiStow desktop app. Signing one out here ends its session there.',
-        words: 'devices sessions',
-      },
-    ],
+    rows: [{ id: 'password' }, { id: 'two-factor' }, { id: 'passkeys' }, { id: 'desktop-apps' }],
   },
   {
     id: 'vault',
     group: 'you',
     to: '/settings/vault',
-    title: 'Vault and keys',
-    note: 'Locking your vault, and the keys that open it',
-    words: 'security encryption',
     icon: KeyRound,
     rows: [
-      {
-        id: 'lock-when-idle',
-        name: 'Lock when idle',
-        explanation: 'Locks the vault with nobody using WikiStow. Typing is saved first.',
-        words: 'timeout autolock inactive',
-        here: true,
-      },
-      {
-        id: 'remember-unlock',
-        name: 'Remember unlock',
-        explanation:
-          'Opens your vault on later visits without the passphrase, until you lock it or sign out. Anyone who can use this browser profile can read it.',
-        here: true,
-      },
-      {
-        id: 'change-passphrase',
-        name: 'Passphrase',
-        explanation:
-          'Choose a new passphrase to unlock your vault with. Your keys and your recovery key stay the same.',
-        words: 'password change',
-      },
-      {
-        id: 'replace-keys',
-        name: 'Replace my keys',
-        explanation:
-          'If your keys may have leaked, make new ones. You choose a new passphrase and get a new recovery key.',
-        words: 'rotate compromised stolen',
-      },
-      {
-        id: 'replaced-keys',
-        name: 'People who replaced their keys',
-        explanation:
-          'This app followed them to their new keys. Check a new fingerprint with them, or say it wasn’t them.',
-        words: 'contacts verify',
-      },
+      { id: 'lock-when-idle', here: true },
+      { id: 'remember-unlock', here: true },
+      { id: 'change-passphrase' },
+      { id: 'replace-keys' },
+      { id: 'replaced-keys' },
     ],
   },
   {
     id: 'appearance',
     group: 'app',
     to: '/settings/appearance',
-    title: 'Appearance',
-    note: 'How WikiStow looks',
-    words: 'theme look',
     icon: Palette,
-    rows: [
-      {
-        id: 'palette',
-        name: 'Palette',
-        explanation:
-          'Light, Midnight slate, Warm charcoal or OLED black, or whichever your system uses. It follows your account, on every device.',
-        words: 'theme dark mode colours colors',
-      },
-      {
-        id: 'plugin-themes',
-        name: 'Plugin themes',
-        explanation: 'Themes your plugins add. Preview one before you use it.',
-        here: true,
-      },
-    ],
+    rows: [{ id: 'language' }, { id: 'palette' }, { id: 'plugin-themes', here: true }],
   },
   {
     id: 'pages',
     group: 'app',
     to: '/settings/pages',
-    title: 'Pages',
-    note: 'Working with pages and folders',
-    words: 'notes documents',
     icon: FileText,
     rows: [
-      {
-        id: 'ask-before-moving',
-        name: 'Ask before moving',
-        explanation:
-          'Dropping a page or folder opens Move to…, for you to press Move. Off, a drop moves it at once, with Undo.',
-        words: 'drag confirm',
-        here: true,
-      },
-      {
-        id: 'show-properties',
-        name: 'Show properties',
-        explanation: 'Starts a page’s properties open, not collapsed to one line.',
-        words: 'tags fields',
-        here: true,
-      },
-      {
-        id: 'browser-clipping',
-        name: 'Browser clipping',
-        explanation:
-          'Whether the WikiStow extension in your browser can save pages to this computer as drafts.',
-        words: 'web clipper',
-        here: true,
-      },
+      { id: 'ask-before-moving', here: true },
+      { id: 'show-properties', here: true },
+      { id: 'browser-clipping', here: true },
     ],
   },
   {
     id: 'offline',
     group: 'app',
     to: '/settings/offline',
-    title: 'Offline and search',
-    note: 'What this device keeps',
-    words: 'storage',
     icon: HardDrive,
     rows: [
-      {
-        id: 'keep-for-offline',
-        name: 'Keep for offline',
-        explanation:
-          'Every page, or only the pages you open here. Pages stay readable on this device after someone removes your access, until the app is back online.',
-        words: 'download sync',
-        here: true,
-      },
-      {
-        id: 'search-by-meaning',
-        name: 'Search by meaning',
-        explanation:
-          'Finds pages close in meaning to what you search for, below the pages with its words. It indexes your pages in the background on this device, and nothing you search for or write leaves it. Turning it off deletes that index.',
-        words: 'semantic',
-        here: true,
-      },
+      { id: 'keep-for-offline', here: true },
+      { id: 'search-by-meaning', here: true },
     ],
   },
   {
     id: 'ai',
     group: 'app',
     to: '/settings/ai',
-    title: 'AI assistant',
-    note: 'Set up by whoever runs the server',
-    words: 'chat',
     icon: Sparkles,
-    rows: [
-      {
-        id: 'ai-provider',
-        name: 'AI provider',
-        explanation:
-          'The AI provider this server sends the assistant’s conversations to, its model, a connection check, and where your messages go.',
-        words: 'llm',
-      },
-    ],
+    rows: [{ id: 'ai-provider' }],
   },
   {
     id: 'installed',
     group: 'plugins',
     to: '/settings/installed',
-    title: 'Installed',
-    note: 'The plugins you installed',
-    words: 'manage update remove uninstall page access shortcuts',
     icon: Puzzle,
     rows: [],
   },
@@ -289,9 +122,6 @@ export const SETTINGS_SECTIONS = [
     id: 'catalog',
     group: 'plugins',
     to: '/settings/catalog',
-    title: 'Catalog',
-    note: 'Plugins from the public plugin catalog',
-    words: 'community browse find install add',
     icon: LayoutGrid,
     rows: [],
   },
@@ -299,9 +129,6 @@ export const SETTINGS_SECTIONS = [
     id: 'this-server',
     group: 'plugins',
     to: '/settings/this-server',
-    title: 'This server',
-    note: 'Plugins that people on this server uploaded',
-    words: 'upload library shared only me',
     icon: Server,
     rows: [],
   },
@@ -309,9 +136,6 @@ export const SETTINGS_SECTIONS = [
     id: 'build-and-test',
     group: 'plugins',
     to: '/settings/build-and-test',
-    title: 'Build and test',
-    note: 'For making plugins, and for when one misbehaves',
-    words: 'development folder workshop assistant load reload safe mode broken restart',
     icon: Hammer,
     rows: [],
   },
@@ -319,9 +143,6 @@ export const SETTINGS_SECTIONS = [
   id: string;
   group: SectionGroup;
   to: string;
-  title: string;
-  note: string;
-  words: string;
   icon: LucideIcon;
   rows: readonly Setting[];
 }[];
@@ -338,7 +159,7 @@ const ROWS: ReadonlyMap<string, Setting & { id: SettingId }> = new Map(
   SETTINGS_SECTIONS.flatMap((section) => section.rows.map((row) => [row.id, row] as const)),
 );
 
-/** The setting with this ID: its name and its explanation. */
+/** The setting with this ID. Its text comes from `useSettingsText`. */
 export const settingOf = (id: SettingId) => ROWS.get(id) as Setting & { id: SettingId };
 
 /**

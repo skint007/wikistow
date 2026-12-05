@@ -1,0 +1,118 @@
+{
+  "groups": {
+    "you": "Vous",
+    "app": "Cette app",
+    "plugins": "Plugins"
+  },
+  "sections": {
+    "account": {
+      "title": "Compte",
+      "note": "Comment les autres vous voient, et votre adresse e-mail",
+      "words": "profil"
+    },
+    "sign-in": {
+      "title": "Connexion",
+      "note": "Comment vous vous connectez, et où vous êtes connecté",
+      "words": "sécurité identifiant"
+    },
+    "vault": {
+      "title": "Coffre et clés",
+      "note": "Verrouiller votre coffre, et les clés qui l’ouvrent",
+      "words": "sécurité chiffrement"
+    },
+    "appearance": {
+      "title": "Apparence",
+      "note": "L’aspect de WikiStow, et sa langue",
+      "words": "thème aspect langue traduction"
+    },
+    "pages": {
+      "title": "Pages",
+      "note": "Travailler avec les pages et les dossiers",
+      "words": "notes documents"
+    },
+    "offline": {
+      "title": "Hors ligne et recherche",
+      "note": "Ce que cet appareil conserve",
+      "words": "stockage"
+    },
+    "ai": {
+      "title": "Assistant IA",
+      "note": "Configuré par la personne qui gère le serveur",
+      "words": "discussion chat"
+    },
+    "installed": {
+      "title": "Installés",
+      "note": "Les plugins que vous avez installés",
+      "words": "gérer mettre à jour retirer désinstaller accès pages raccourcis"
+    },
+    "catalog": {
+      "title": "Catalogue",
+      "note": "Les plugins du catalogue public",
+      "words": "communauté parcourir chercher installer ajouter"
+    },
+    "this-server": {
+      "title": "Ce serveur",
+      "note": "Les plugins envoyés par des personnes de ce serveur",
+      "words": "envoyer bibliothèque partagés moi seulement"
+    },
+    "build-and-test": {
+      "title": "Créer et tester",
+      "note": "Pour créer des plugins, et quand l’un d’eux se comporte mal",
+      "words": "développement dossier atelier assistant charger recharger mode sans échec cassé redémarrer"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "Langue",
+      "explanation": "La langue dans laquelle WikiStow affiche ses menus, boutons et messages, sur tous les appareils où vous vous connectez. Système utilise la langue de votre appareil. Vos pages restent dans la langue où vous les avez écrites.",
+      "words": "traduction paramètres régionaux"
+    },
+    "palette": {
+      "name": "Palette",
+      "explanation": "Clair, Ardoise nocturne, Charbon chaud ou Noir OLED, ou celle qu’utilise votre système. Elle suit votre compte, sur tous vos appareils.",
+      "words": "thème mode sombre couleurs"
+    },
+    "plugin-themes": {
+      "name": "Thèmes des plugins",
+      "explanation": "Les thèmes ajoutés par vos plugins. Prévisualisez-en un avant de l’utiliser."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Langue",
+      "system": "Système",
+      "systemState": "Suit votre appareil : {{language}}",
+      "state": "Suit votre compte, sur tous vos appareils",
+      "machine": "Traduction automatique.",
+      "machineNote": "Cette traduction a été faite automatiquement et peut sembler maladroite par endroits.",
+      "improve": "Aidez à l’améliorer",
+      "pseudo": "Pseudo-langue (pour les tests)"
+    },
+    "palette": {
+      "label": "Thème",
+      "state": "Suit votre compte, sur tous vos appareils",
+      "previewing": "Aperçu de {{name}}. Rien ne change tant que vous ne l’utilisez pas.",
+      "previewingUnknown": "Aperçu d’un thème. Rien ne change tant que vous ne l’utilisez pas.",
+      "use": "Utiliser {{name}}",
+      "stopPreview": "Arrêter l’aperçu",
+      "pluginOn": "{{name}} est actif ici. Le thème de votre compte est {{theme}}.",
+      "useHere": "Utiliser {{theme}} ici"
+    },
+    "themes": {
+      "system": "Système",
+      "light": "Clair",
+      "slate": "Ardoise nocturne",
+      "warm": "Charbon chaud",
+      "oled": "Noir OLED"
+    },
+    "pluginThemes": {
+      "label": "Thèmes des plugins",
+      "inUse": "{{name}} est utilisé",
+      "none": "Prévisualisez-en un avant de l’utiliser",
+      "dark": "Sombre, de {{plugin}}",
+      "light": "Clair, de {{plugin}}",
+      "preview": "Aperçu",
+      "previewName": "Aperçu de {{name}}"
+    }
+  }
+}

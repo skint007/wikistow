@@ -22,7 +22,7 @@ import { desktop } from '../desktop';
 import { errorMessage, unwrap } from '../errors';
 import { useNeedsConnection } from '../shell/availability';
 import { Explanation, FormRow, SettingRow, useKeptInSettings } from './rows';
-import { settingOf } from './sections';
+import { useSettingsText } from './text';
 import { day } from '../lib/format';
 
 const NewPassword = z
@@ -441,6 +441,7 @@ const desktopSessionsQuery = {
 
 /** How many desktop apps are signed in, with Review opening the list to sign each out. */
 export function DesktopApps() {
+  const settingText = useSettingsText().setting;
   // Signing a desktop app out is the server's to do (ADR 0009, decision 8).
   const needs = useNeedsConnection();
   const { data, error } = useQuery(desktopSessionsQuery);
@@ -471,7 +472,7 @@ export function DesktopApps() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Desktop apps</DialogTitle>
-              <DialogDescription>{settingOf('desktop-apps').explanation}</DialogDescription>
+              <DialogDescription>{settingText('desktop-apps').explanation}</DialogDescription>
             </DialogHeader>
             {sessions && <DesktopSessions sessions={sessions} />}
           </DialogContent>

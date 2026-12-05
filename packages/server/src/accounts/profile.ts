@@ -11,6 +11,15 @@ export async function setTheme(db: Database, accountId: string, theme: Theme): P
   await db.update(users).set({ theme }).where(eq(users.id, accountId));
 }
 
+/** The app's language, like the theme, is an account setting kept as plain data. */
+export async function setLanguage(
+  db: Database,
+  accountId: string,
+  language: string,
+): Promise<void> {
+  await db.update(users).set({ language }).where(eq(users.id, accountId));
+}
+
 /**
  * An account name in its stored form: trimmed, with each run of whitespace
  * inside it one space. Names are unique ignoring case (`USERS_NAME_UNIQUE`).

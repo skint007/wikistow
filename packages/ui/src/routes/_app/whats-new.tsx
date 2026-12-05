@@ -12,6 +12,7 @@ import {
   matchingHighlights,
   searchWords,
 } from '../../whats-new/search';
+import { formatLocale } from '../../i18n/format';
 
 export const Route = createFileRoute('/_app/whats-new')({ component: WhatsNew });
 
@@ -24,7 +25,7 @@ const { releases } = parseChangelog(changelog);
 const installed = __APP_VERSION__.split('+')[0];
 
 const day = (date: string) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
+  new Date(`${date}T00:00:00Z`).toLocaleDateString(formatLocale(), {
     dateStyle: 'long',
     timeZone: 'UTC',
   });

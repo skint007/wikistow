@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { i18n } from '../src/i18n';
 import {
   isSectionList,
   SECTION_GROUPS,
@@ -10,6 +11,11 @@ import {
   type Setting,
   type SettingId,
 } from '../src/settings/sections';
+import { shownSections } from '../src/settings/shown-sections';
+import { settingsTextIn } from '../src/settings/text';
+
+// Every section and row with its English text from the catalog.
+const SHOWN = shownSections(settingsTextIn(i18n), () => true);
 
 // Settings' sections (#791): one list of every section and the rows it
 // holds, which the sidebar, each section's page and the old links read.
@@ -18,10 +24,18 @@ describe('the sections of Settings', () => {
   it('holds every setting in exactly one section, under a name of its own', () => {
     const rows = SETTINGS_SECTIONS.flatMap((section): readonly Setting[] => section.rows);
     expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
-    expect(new Set(rows.map((row) => row.name)).size).toBe(rows.length);
-    for (const row of rows) {
-      expect(row.explanation.length).toBeGreaterThan(20);
-      expect(settingOf(row.id as SettingId)).toBe(row);
+    for (const row of rows) expect(settingOf(row.id as SettingId)).toBe(row);
+    // Each with text of its own in the catalog.
+    const named = SHOWN.flatMap((section) => section.rows);
+    expect(new Set(named.map((row) => row.name)).size).toBe(rows.length);
+    for (const row of named) {
+      expect(row.name, row.id).not.toBe('');
+      expect(row.explanation.length, row.id).toBeGreaterThan(20);
+    }
+    for (const section of SHOWN) {
+      expect(section.title, section.id).not.toBe('');
+      expect(section.note, section.id).not.toBe('');
+      expect(section.groupTitle, section.id).not.toBe('');
     }
     // A row's name never doubles as a section's address or an old group's.
     const sections: string[] = SETTINGS_SECTIONS.map((section) => section.id);
@@ -29,11 +43,9 @@ describe('the sections of Settings', () => {
   });
 
   it('lists them as the issue does', () => {
-    const names = (id: Parameters<typeof sectionOf>[0]) => {
-      const rows: readonly Setting[] = sectionOf(id).rows;
-      return rows.map((row) => row.name);
-    };
-    expect(SETTINGS_SECTIONS.map((section) => section.title)).toEqual([
+    const names = (id: Parameters<typeof sectionOf>[0]) =>
+      SHOWN.find((section) => section.id === id)?.rows.map((row) => row.name);
+    expect(SHOWN.map((section) => section.title)).toEqual([
       'Account',
       'Sign-in',
       'Vault and keys',
@@ -60,7 +72,7 @@ describe('the sections of Settings', () => {
       'Replace my keys',
       'People who replaced their keys',
     ]);
-    expect(names('appearance')).toEqual(['Palette', 'Plugin themes']);
+    expect(names('appearance')).toEqual(['Language', 'Palette', 'Plugin themes']);
     expect(names('pages')).toEqual(['Ask before moving', 'Show properties', 'Browser clipping']);
     expect(names('offline')).toEqual(['Keep for offline', 'Search by meaning']);
     expect(names('ai')).toEqual(['AI provider']);

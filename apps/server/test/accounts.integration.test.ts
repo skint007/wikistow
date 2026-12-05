@@ -334,3 +334,34 @@ describe('avatars', () => {
     expect((await upload(browser, streamed)).status).toBe(413);
   });
 });
+
+describe('the app’s language', () => {
+  const setLanguage = (browser: Browser, language: string) =>
+    browser.request('/api/me/language', { method: 'PUT', json: { language } });
+  const language = async (browser: Browser) =>
+    ((await (await browser.request('/api/me')).json()) as { account: { language: string } }).account
+      .language;
+
+  it('follows the device until the person picks one, and keeps their pick', async () => {
+    const { browser } = await signedInAccount();
+    expect(await language(browser)).toBe('system');
+    const set = await setLanguage(browser, 'nb');
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({ language: 'nb' });
+    expect(await language(browser)).toBe('nb');
+    // Another sign-in, as on another device, gets the same.
+    expect(await language(browser.clone())).toBe('nb');
+  });
+
+  it('refuses a language the app doesn’t list', async () => {
+    const { browser } = await signedInAccount();
+    expect((await setLanguage(browser, 'tlh')).status).toBe(400);
+    expect(await language(browser)).toBe('system');
+  });
+
+  it('reads a language it no longer lists as the device’s', async () => {
+    const { browser, email } = await signedInAccount();
+    await t.db.update(schema.users).set({ language: 'tlh' }).where(eq(schema.users.email, email));
+    expect(await language(browser)).toBe('system');
+  });
+});

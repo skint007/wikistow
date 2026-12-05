@@ -121,11 +121,3 @@ export function useTheme(): ThemeContext {
   if (!context) throw new Error('useTheme outside ThemeProvider');
   return context;
 }
-
-export const THEME_LABELS: Record<Theme, string> = {
-  system: 'System',
-  light: 'Light',
-  slate: 'Midnight slate',
-  warm: 'Warm charcoal',
-  oled: 'OLED black',
-};

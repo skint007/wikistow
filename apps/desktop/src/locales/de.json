@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "WikiStow beenden",
+    "edit": "Bearbeiten",
+    "find": "Suchen …",
+    "speech": "Sprachausgabe",
+    "view": "Darstellung",
+    "reload": "Neu laden",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "actualSize": "Originalgröße",
+    "fullScreen": "Vollbild ein/aus",
+    "developerTools": "Entwicklerwerkzeuge",
+    "closeWindow": "Fenster schließen"
+  },
+  "context": {
+    "noSuggestions": "Keine Vorschläge",
+    "addToDictionary": "Zum Wörterbuch hinzufügen",
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einfügen",
+    "selectAll": "Alles auswählen"
+  }
+}

@@ -9,7 +9,7 @@ import { meaningSettingState, searchByMeaning, useMeaningOffer } from '../meanin
 import { useDeviceSwitch } from '../shell/device-switch';
 import { PLAIN, useVault } from '../vault/store';
 import { SettingRow } from './rows';
-import { settingOf } from './sections';
+import { useSettingsText } from './text';
 import { bytes, count } from '../lib/format';
 
 const KEEP_OPTIONS = [
@@ -24,6 +24,7 @@ const KEEP_OPTIONS = [
  * between launches, so the choice is off there.
  */
 export function KeepForOffline() {
+  const settingText = useSettingsText().setting;
   const vault = useVault();
   const every = useDeviceSwitch(keepEveryPage());
   const { progress, runs } = useKeeping();
@@ -58,7 +59,7 @@ export function KeepForOffline() {
                 ? 'Every page you can open'
                 : 'Only the pages you open here'
       }
-      info={settingOf('keep-for-offline').explanation}
+      info={settingText('keep-for-offline').explanation}
       action={
         <Picker
           label="Keep for offline"
@@ -91,6 +92,7 @@ export function KeepForOffline() {
  * files the browser kept.
  */
 export function SearchByMeaning() {
+  const settingText = useSettingsText().setting;
   const on = useDeviceSwitch(searchByMeaning());
   const offer = useMeaningOffer();
   const status = useMeaningStatus();
@@ -103,7 +105,7 @@ export function SearchByMeaning() {
     <SettingRow
       id="search-by-meaning"
       state={meaningSettingState(offer, { on, desktop: desktop !== null, status })}
-      info={offer === 'offered' && settingOf('search-by-meaning').explanation}
+      info={offer === 'offered' && settingText('search-by-meaning').explanation}
       action={
         offer === 'offered' && (
           <Switch aria-label="Search by meaning" checked={on} onCheckedChange={change} />

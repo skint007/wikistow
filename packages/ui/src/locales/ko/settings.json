@@ -1,0 +1,118 @@
+{
+  "groups": {
+    "you": "나",
+    "app": "이 앱",
+    "plugins": "플러그인"
+  },
+  "sections": {
+    "account": {
+      "title": "계정",
+      "note": "다른 사람에게 보이는 모습과 이메일",
+      "words": "프로필"
+    },
+    "sign-in": {
+      "title": "로그인",
+      "note": "로그인 방법과 로그인된 곳",
+      "words": "보안 로그인"
+    },
+    "vault": {
+      "title": "보관함과 키",
+      "note": "보관함 잠금과 보관함을 여는 키",
+      "words": "보안 암호화"
+    },
+    "appearance": {
+      "title": "모양",
+      "note": "WikiStow의 모양과 언어",
+      "words": "테마 모양 언어 번역"
+    },
+    "pages": {
+      "title": "페이지",
+      "note": "페이지와 폴더 다루기",
+      "words": "노트 메모 문서"
+    },
+    "offline": {
+      "title": "오프라인과 검색",
+      "note": "이 기기에 보관하는 것",
+      "words": "저장공간"
+    },
+    "ai": {
+      "title": "AI 어시스턴트",
+      "note": "서버 운영자가 설정합니다",
+      "words": "채팅"
+    },
+    "installed": {
+      "title": "설치됨",
+      "note": "설치한 플러그인",
+      "words": "관리 업데이트 제거 삭제 페이지 접근 단축키"
+    },
+    "catalog": {
+      "title": "카탈로그",
+      "note": "공개 플러그인 카탈로그의 플러그인",
+      "words": "커뮤니티 둘러보기 찾기 설치 추가"
+    },
+    "this-server": {
+      "title": "이 서버",
+      "note": "이 서버 사람들이 올린 플러그인",
+      "words": "업로드 라이브러리 공유 나만"
+    },
+    "build-and-test": {
+      "title": "만들기와 테스트",
+      "note": "플러그인을 만들 때, 그리고 플러그인이 말썽일 때",
+      "words": "개발 폴더 워크숍 어시스턴트 불러오기 다시 불러오기 안전 모드 고장 다시 시작"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "언어",
+      "explanation": "WikiStow가 메뉴, 버튼, 메시지를 보여 주는 언어입니다. 로그인하는 모든 기기에 적용됩니다. ‘시스템’은 기기의 언어를 사용합니다. 페이지는 작성한 언어 그대로 남습니다.",
+      "words": "번역 로캘"
+    },
+    "palette": {
+      "name": "색상 테마",
+      "explanation": "라이트, 미드나이트 슬레이트, 웜 차콜, OLED 블랙, 또는 시스템 설정을 따릅니다. 계정에 저장되어 모든 기기에 적용됩니다.",
+      "words": "테마 다크 모드 색상"
+    },
+    "plugin-themes": {
+      "name": "플러그인 테마",
+      "explanation": "플러그인이 추가한 테마입니다. 사용하기 전에 미리 볼 수 있습니다."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "언어",
+      "system": "시스템",
+      "systemState": "기기 설정을 따름: {{language}}",
+      "state": "계정에 저장되어 모든 기기에 적용됩니다",
+      "machine": "기계 번역입니다.",
+      "machineNote": "이 번역은 기계로 만들어져서 어색한 부분이 있을 수 있습니다.",
+      "improve": "개선에 참여하기",
+      "pseudo": "의사 언어(테스트용)"
+    },
+    "palette": {
+      "label": "테마",
+      "state": "계정에 저장되어 모든 기기에 적용됩니다",
+      "previewing": "{{name}} 미리 보는 중입니다. 사용하기 전까지는 아무것도 바뀌지 않습니다.",
+      "previewingUnknown": "테마를 미리 보는 중입니다. 사용하기 전까지는 아무것도 바뀌지 않습니다.",
+      "use": "{{name}} 사용",
+      "stopPreview": "미리 보기 중지",
+      "pluginOn": "여기서는 {{name}}을(를) 사용 중입니다. 계정의 테마는 {{theme}}입니다.",
+      "useHere": "여기서 {{theme}} 사용"
+    },
+    "themes": {
+      "system": "시스템",
+      "light": "라이트",
+      "slate": "미드나이트 슬레이트",
+      "warm": "웜 차콜",
+      "oled": "OLED 블랙"
+    },
+    "pluginThemes": {
+      "label": "플러그인 테마",
+      "inUse": "{{name}} 사용 중",
+      "none": "사용하기 전에 미리 볼 수 있습니다",
+      "dark": "다크, {{plugin}} 제공",
+      "light": "라이트, {{plugin}} 제공",
+      "preview": "미리 보기",
+      "previewName": "{{name}} 미리 보기"
+    }
+  }
+}

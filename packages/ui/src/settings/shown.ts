@@ -4,12 +4,11 @@ import { useMeaningOffer } from '../meaning/setting';
 import { useUncheckedFollows } from '../sharing/follow-notice';
 import { usePluginThemes } from '../theme/theme-picker';
 import { useReplaceKeysShown } from './replace-keys';
-import { SETTINGS_SECTIONS, type Setting, type SettingId, type SettingsSection } from './sections';
+import type { SettingId } from './sections';
+import { shownSections, type ShownSection } from './shown-sections';
+import { useSettingsText } from './text';
 
-/** A section of Settings with only the rows this device shows now. */
-export type ShownSection = Omit<SettingsSection, 'rows'> & {
-  rows: readonly (Setting & { id: SettingId })[];
-};
+export type { ShownSection } from './shown-sections';
 
 /**
  * Every section of Settings, each with the rows this device shows now, in
@@ -24,6 +23,7 @@ export function useShownSettings(): readonly ShownSection[] {
   const themes = usePluginThemes().length > 0;
   const replaceKeys = useReplaceKeysShown();
   const follows = useUncheckedFollows().length > 0;
+  const text = useSettingsText();
   return useMemo(() => {
     /** The rows some devices, servers or accounts leave out. The rest always show. */
     const shown: Partial<Record<SettingId, boolean>> = {
@@ -36,9 +36,6 @@ export function useShownSettings(): readonly ShownSection[] {
       // Not on phones yet, and not before the device's store is known.
       'search-by-meaning': meaning !== null && meaning !== 'phone',
     };
-    return SETTINGS_SECTIONS.map((section) => ({
-      ...section,
-      rows: section.rows.filter((row) => shown[row.id] ?? true),
-    }));
-  }, [meaning, themes, replaceKeys, follows]);
+    return shownSections(text, (id) => shown[id] ?? true);
+  }, [meaning, themes, replaceKeys, follows, text]);
 }

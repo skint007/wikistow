@@ -37,8 +37,8 @@ env:
   POSTGRES_ADMIN_URL: postgres://wikistow:wikistow@postgres:5432/postgres
 
 jobs:
-  # Format, lint, and type checks, one version everywhere, and its changelog
-  # entry (docs/releasing.md#the-changelog).
+  # Format, lint, and type checks, one version everywhere, its changelog
+  # entry (docs/releasing.md#the-changelog), and the translations.
   check:
     runs-on: ubuntu-24.04
     # Both images are glibc, so the same lockfile installs the native binaries
@@ -52,6 +52,8 @@ jobs:
       - run: ./node_modules/.bin/vp check
       - run: node scripts/version.ts
       - run: node scripts/changelog.ts
+      # Every translation keeps English's keys, placeholders and plurals (docs/translating.md).
+      - run: node scripts/locales.ts check
       # The landing page builds: it names the release, has each file it
       # loads, and loads nothing from another server.
       - run: scripts/landing-page.sh "$RUNNER_TEMP/page" 0.0.0

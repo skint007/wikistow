@@ -1,5 +1,5 @@
-import { SECTION_GROUPS, type SectionId, type SettingId, type SettingsSection } from './sections';
-import type { ShownSection } from './shown';
+import type { SectionId, SettingId, SettingsSection } from './sections';
+import type { ShownSection } from './shown-sections';
 
 /** What a search of Settings found: one setting, or a whole section. */
 export type SettingsResult = {
@@ -53,15 +53,14 @@ export function searchSettings(sections: readonly ShownSection[], query: string)
   };
   for (const section of sections) {
     const at = { section: section.id, to: section.to };
-    const group = SECTION_GROUPS.find((each) => each.id === section.group);
     consider(
-      { ...at, key: section.id, name: section.title, under: group?.title ?? '', row: null },
+      { ...at, key: section.id, name: section.title, under: section.groupTitle, row: null },
       `${section.note} ${section.words}`,
     );
     for (const row of section.rows)
       consider(
         { ...at, key: row.id, name: row.name, under: section.title, row: row.id },
-        `${row.explanation} ${row.words ?? ''}`,
+        `${row.explanation} ${row.words}`,
       );
   }
   return [...byName, ...byRest];

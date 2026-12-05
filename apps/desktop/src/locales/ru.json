@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "Завершить WikiStow",
+    "edit": "Правка",
+    "find": "Найти…",
+    "speech": "Речь",
+    "view": "Вид",
+    "reload": "Перезагрузить",
+    "zoomIn": "Увеличить",
+    "zoomOut": "Уменьшить",
+    "actualSize": "Фактический размер",
+    "fullScreen": "Полноэкранный режим",
+    "developerTools": "Инструменты разработчика",
+    "closeWindow": "Закрыть окно"
+  },
+  "context": {
+    "noSuggestions": "Нет вариантов",
+    "addToDictionary": "Добавить в словарь",
+    "cut": "Вырезать",
+    "copy": "Копировать",
+    "paste": "Вставить",
+    "selectAll": "Выделить всё"
+  }
+}

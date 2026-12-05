@@ -18,6 +18,7 @@ import {
   schema,
   setAvatar,
   setName,
+  setLanguage,
   setTheme,
   type AccountFailure,
   type Database,
@@ -300,6 +301,7 @@ export function mountAccountRoutes(
       name: principal.name,
       role: principal.role,
       theme: principal.theme,
+      language: principal.language,
       avatar: await avatarOf(db, principal.accountId),
     },
     session: { createdAt: principal.sessionCreatedAt.toISOString() },
@@ -380,6 +382,11 @@ export function mountAccountRoutes(
   routes.account(accountRoutes.setTheme, async ({ body }, { principal }) => {
     await setTheme(db, principal.accountId, body.theme);
     return { theme: body.theme };
+  });
+
+  routes.account(accountRoutes.setLanguage, async ({ body }, { principal }) => {
+    await setLanguage(db, principal.accountId, body.language);
+    return { language: body.language };
   });
 
   // Only the signed-in person changes their own avatar: the account comes

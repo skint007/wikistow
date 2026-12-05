@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { propertyNamed, type BlockProperties } from './block-properties';
 import { boundSet, checkField, FieldControl, type Checked } from './field-control';
 import { ErrorLine } from '@/components/use-action';
+import { perLocale } from '../i18n/format';
 
 /*
  * A block a script fills in (#260): the host draws its fields from the
@@ -104,8 +105,8 @@ export function readFields(
   );
 }
 
-const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 10 });
-const show = (value: OutputValue) => (typeof value === 'number' ? NUMBER.format(value) : value);
+const NUMBER = perLocale((locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 10 }));
+const show = (value: OutputValue) => (typeof value === 'number' ? NUMBER().format(value) : value);
 
 type Results = { outputs: Record<string, OutputResult> } | { error: string };
 

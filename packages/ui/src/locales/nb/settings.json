@@ -1,0 +1,118 @@
+{
+  "groups": {
+    "you": "Deg",
+    "app": "Denne appen",
+    "plugins": "Programtillegg"
+  },
+  "sections": {
+    "account": {
+      "title": "Konto",
+      "note": "Hvordan andre ser deg, og e-postadressen din",
+      "words": "profil"
+    },
+    "sign-in": {
+      "title": "Pålogging",
+      "note": "Hvordan du logger på, og hvor du er pålogget",
+      "words": "sikkerhet innlogging"
+    },
+    "vault": {
+      "title": "Hvelv og nøkler",
+      "note": "Låse hvelvet ditt, og nøklene som åpner det",
+      "words": "sikkerhet kryptering"
+    },
+    "appearance": {
+      "title": "Utseende",
+      "note": "Hvordan WikiStow ser ut, og språket",
+      "words": "tema utseende språk oversettelse"
+    },
+    "pages": {
+      "title": "Sider",
+      "note": "Arbeide med sider og mapper",
+      "words": "notater dokumenter"
+    },
+    "offline": {
+      "title": "Frakoblet og søk",
+      "note": "Hva denne enheten tar vare på",
+      "words": "lagring"
+    },
+    "ai": {
+      "title": "KI-assistent",
+      "note": "Satt opp av den som drifter serveren",
+      "words": "chat prat"
+    },
+    "installed": {
+      "title": "Installert",
+      "note": "Programtilleggene du har installert",
+      "words": "administrere oppdatere fjerne avinstallere sidetilgang snarveier"
+    },
+    "catalog": {
+      "title": "Katalog",
+      "note": "Programtillegg fra den offentlige katalogen",
+      "words": "fellesskap bla finn installer legg til"
+    },
+    "this-server": {
+      "title": "Denne serveren",
+      "note": "Programtillegg som folk på denne serveren har lastet opp",
+      "words": "last opp bibliotek delt bare meg"
+    },
+    "build-and-test": {
+      "title": "Bygg og test",
+      "note": "For å lage programtillegg, og for når ett oppfører seg rart",
+      "words": "utvikling mappe verksted assistent last inn last inn på nytt sikkermodus ødelagt start på nytt"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "Språk",
+      "explanation": "Språket WikiStow viser menyer, knapper og meldinger på, på alle enheter du logger på. System bruker språket på enheten din. Sidene dine forblir på språket du skrev dem på.",
+      "words": "oversettelse lokalitet"
+    },
+    "palette": {
+      "name": "Fargepalett",
+      "explanation": "Lys, Midnattsskifer, Varm kull eller OLED-svart, eller den systemet ditt bruker. Den følger kontoen din, på alle enheter.",
+      "words": "tema mørk modus farger"
+    },
+    "plugin-themes": {
+      "name": "Temaer fra programtillegg",
+      "explanation": "Temaer programtilleggene dine legger til. Forhåndsvis et før du bruker det."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Språk",
+      "system": "System",
+      "systemState": "Følger enheten din: {{language}}",
+      "state": "Følger kontoen din, på alle enheter",
+      "machine": "Maskinoversatt.",
+      "machineNote": "Denne oversettelsen er laget av en maskin og kan lese litt rart enkelte steder.",
+      "improve": "Hjelp til med å forbedre den",
+      "pseudo": "Pseudospråk (for testing)"
+    },
+    "palette": {
+      "label": "Tema",
+      "state": "Følger kontoen din, på alle enheter",
+      "previewing": "Forhåndsviser {{name}}. Ingenting endres før du tar det i bruk.",
+      "previewingUnknown": "Forhåndsviser et tema. Ingenting endres før du tar det i bruk.",
+      "use": "Bruk {{name}}",
+      "stopPreview": "Stopp forhåndsvisning",
+      "pluginOn": "{{name}} er på her. Kontoens tema er {{theme}}.",
+      "useHere": "Bruk {{theme}} her"
+    },
+    "themes": {
+      "system": "System",
+      "light": "Lys",
+      "slate": "Midnattsskifer",
+      "warm": "Varm kull",
+      "oled": "OLED-svart"
+    },
+    "pluginThemes": {
+      "label": "Temaer fra programtillegg",
+      "inUse": "{{name}} er i bruk",
+      "none": "Forhåndsvis et før du bruker det",
+      "dark": "Mørkt, fra {{plugin}}",
+      "light": "Lyst, fra {{plugin}}",
+      "preview": "Forhåndsvis",
+      "previewName": "Forhåndsvis {{name}}"
+    }
+  }
+}

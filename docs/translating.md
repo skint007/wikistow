@@ -1,0 +1,171 @@
+# Translating WikiStow
+
+WikiStow shows its own text (menus, buttons, settings, messages) in the language picked in **Settings → Appearance → Language**. **System** follows the device's language. The choice follows the account, on every device. People's pages are never translated.
+
+- **Improving a translation:** [Catalogs](#catalogs) · [Improving a language](#improving-a-language) · [Style](#style) · [Glossary](#glossary)
+- **Writing app text:** [Adding text](#adding-text) · [Plurals and markup](#plurals-and-markup) · [Dates and numbers](#dates-and-numbers)
+- **Languages:** [Adding a language](#adding-a-language) · [Trying a language](#trying-a-language) · [The check](#the-check)
+
+## Languages
+
+| Code | Language | Translated by |
+| --- | --- | --- |
+| `en` | English | The source |
+| `es` | Spanish | Machine |
+| `fr` | French | Machine |
+| `de` | German | Machine |
+| `pt-BR` | Portuguese (Brazil) | Machine |
+| `it` | Italian | Machine |
+| `zh-Hans` | Chinese (Simplified) | Machine |
+| `ja` | Japanese | Machine |
+| `ko` | Korean | Machine |
+| `ru` | Russian | Machine |
+| `nb` | Norwegian Bokmål | Machine |
+
+"Machine" means an AI model wrote it and no fluent speaker has checked it yet. The picker says so beside these languages and links here. Each language is hidden from the picker until all its text is translated, and then ships in a beta ([#917](https://github.com/skint007/wikistow/issues/917)).
+
+Right-to-left languages, such as Arabic and Hebrew, need layout work first and aren't offered yet.
+
+## Catalogs
+
+Each language's text is a set of JSON files, its catalogs:
+
+| What | Where |
+| --- | --- |
+| The app (web and desktop) | `packages/ui/src/locales/<code>/<namespace>.json`, one namespace per area of the app, such as `settings` |
+| The desktop app's own menus | `apps/desktop/src/locales/<code>.json` |
+| The list of languages | `packages/ui/src/locales/languages.json` |
+
+English (`en`) is the source. Every other language has the same keys, each with its own text:
+
+```json
+{
+  "appearance": {
+    "palette": {
+      "use": "Bruk {{name}}",
+      "pluginOn": "{{name}} er på her. Kontoens tema er {{theme}}."
+    }
+  }
+}
+```
+
+A key a language doesn't have shows English. The app loads only the catalogs of the language it shows.
+
+## Improving a language
+
+1. Edit the language's catalogs. Change only the text, never a key.
+2. Keep every `{{placeholder}}`, `$t(nesting)` and `<tag>` exactly as English has it. Move them where the sentence needs them.
+3. Run `node scripts/locales.ts check`.
+4. Open a pull request. Say which language you read, and how well.
+
+When a fluent speaker has read a whole language through, they set its `"machine"` to `false` in `languages.json`, and the picker stops calling it machine-translated.
+
+`node scripts/locales.ts missing <code>` lists the English keys a language has no text for yet.
+
+## Style
+
+WikiStow's English is plain and short: everyday words, short sentences, no jargon a person doesn't need. Write each language the same way, as a fluent speaker would write it, not word for word.
+
+Each language addresses the reader one way, everywhere:
+
+| Language | Address |
+| --- | --- |
+| Spanish | *tú* |
+| French | *vous* |
+| German | *du* |
+| Portuguese (Brazil) | *você* |
+| Italian | *tu* |
+| Chinese (Simplified) | 你 |
+| Japanese | です/ます, without naming the reader where it can be left out |
+| Korean | 합니다 for statements, without naming the reader where it can be left out |
+| Russian | *вы*, lower case |
+| Norwegian Bokmål | *du* |
+
+Keep warnings about keys, passphrases and losing data as strong as the English. Keep product names (WikiStow, OLED) as they are.
+
+## Glossary
+
+Use the same word for a thing on every screen of a language. Add a term here when a translation settles one.
+
+| English | es | fr | de | pt-BR | it | zh-Hans | ja | ko | ru | nb |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| vault | bóveda | coffre | Tresor | cofre | cassaforte | 保险库 | 保管庫 | 보관함 | хранилище | hvelv |
+| passphrase | frase de contraseña | phrase secrète | Passphrase | frase secreta | passphrase | 密码短语 | パスフレーズ | 암호 문구 | кодовая фраза | passordfrase |
+| recovery key | clave de recuperación | clé de récupération | Wiederherstellungsschlüssel | chave de recuperação | chiave di recupero | 恢复密钥 | 回復キー | 복구 키 | ключ восстановления | gjenopprettingsnøkkel |
+| key | clave | clé | Schlüssel | chave | chiave | 密钥 | 鍵 | 키 | ключ | nøkkel |
+| page | página | page | Seite | página | pagina | 页面 | ページ | 페이지 | страница | side |
+| folder | carpeta | dossier | Ordner | pasta | cartella | 文件夹 | フォルダ | 폴더 | папка | mappe |
+| draft | borrador | brouillon | Entwurf | rascunho | bozza | 草稿 | 下書き | 초안 | черновик | utkast |
+| publish | publicar | publier | veröffentlichen | publicar | pubblicare | 发布 | 公開する | 게시 | опубликовать | publisere |
+| sign in | iniciar sesión | se connecter | anmelden | entrar | accedere | 登录 | サインイン | 로그인 | войти | logge på |
+| plugin | plugin | plugin | Plugin | plugin | plugin | 插件 | プラグイン | 플러그인 | плагин | programtillegg |
+| theme | tema | thème | Design | tema | tema | 主题 | テーマ | 테마 | тема | tema |
+| System (the choice) | Sistema | Système | System | Sistema | Sistema | 跟随系统 | システム | 시스템 | Системный | System |
+
+## Adding text
+
+The app's text is never written inline. Each string is a key in an English catalog, drawn with `useT`:
+
+```tsx
+import { useT } from '../i18n';
+
+function UseHere({ theme }: { theme: string }) {
+  const { t } = useT('settings');
+  return <Button>{t('appearance.palette.useHere', { theme })}</Button>;
+}
+```
+
+- **Keys** are grouped by where the text is (`appearance.palette.useHere`), not by what it says. TypeScript checks every key against the English catalog.
+- **Namespaces** are areas of the app. Add one by adding its English file and listing it in `ENGLISH` in `packages/ui/src/i18n/i18n.ts`.
+- **Whole sentences.** Never build a sentence from pieces (`` `${t('use')} ${name}` ``): word order differs between languages. Put the whole sentence in one string, with placeholders.
+- **Every language at once.** A PR that adds or changes English text writes that text in every language too. The check fails on a translation that no longer matches English's placeholders.
+- **Not translated:** what people wrote (page text, names, plugin text), the changelog, and identifiers shown as code.
+
+The desktop app's main process draws only its menus. Their text is in `apps/desktop/src/locales/`, read with `wordsFor` (`apps/desktop/src/words.ts`).
+
+## Plurals and markup
+
+Counts use plural keys: English has `_one` and `_other`, and each language has the forms its grammar needs (Russian `_one`, `_few`, `_many` and `_other`; Japanese, Chinese and Korean `_other` alone). Pass `count`:
+
+```json
+{ "pages_one": "One page", "pages_other": "{{count}} pages" }
+```
+
+```tsx
+t('pages', { count: 3 });
+```
+
+A sentence with a link or bold text in it uses `<Trans>` from `react-i18next`, with numbered tags in the string (`"Read <1>the guide</1>"`), so the whole sentence stays in one string.
+
+## Dates and numbers
+
+Write dates with `day`, `dayTime` and `time` from `packages/ui/src/lib/format.ts`. Anywhere else that formats for a person, pass `formatLocale()` (`packages/ui/src/i18n/format.ts`) where `toLocaleString` or `Intl` took `undefined`. It is the chosen language, or under System the device's own locale with its region. A formatter kept for a module's life goes in `perLocale`.
+
+## Adding a language
+
+1. Add its BCP 47 code to `LANGUAGES` in `packages/contracts/src/routes/accounts.ts`.
+2. Add it to `packages/ui/src/locales/languages.json`, with its own name, `"machine"` as it is, and `"shipped": false`.
+3. Add its catalogs: a folder in `packages/ui/src/locales/`, and a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`.
+4. If devices name it by other tags, add them to `ALIASES` in `packages/ui/src/i18n/languages.ts`.
+5. Add a column to the [glossary](#glossary) and a row to the address table under [Style](#style).
+6. Once `node scripts/locales.ts check --complete` passes and screens look right in it, set `"shipped": true`.
+
+## Trying a language
+
+A development build (`vp dev`) lists every language in the picker, shipped or not, and the pseudo-language. In any other build, run this in the browser console, then reload:
+
+```js
+localStorage.setItem('wikistow.languagePreview', '1');
+```
+
+The **pseudo-language** shows English accented, bracketed and about a third longer: `⟦Úšé Ĺíĝĥţ ĥéŕé·····⟧`. Text left out of the catalogs shows plain, and text that gets cut off shows its missing bracket. It stays on the device, never with the account.
+
+## The check
+
+`node scripts/locales.ts check` runs in CI ([releasing](releasing.md)). It fails on:
+
+- a key English doesn't have;
+- text that doesn't keep English's placeholders, nesting and tags (a plural's `_one` may leave out `{{count}}`);
+- a plural form the language doesn't have, or one it needs and lacks;
+- empty text;
+- a missing key, in a shipped language only. `--complete` fails on one in any language, and runs before languages ship.

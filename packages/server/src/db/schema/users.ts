@@ -14,7 +14,7 @@ export const USERS_NAME_UNIQUE = 'users_name_unique';
 
 /**
  * Accounts. Better Auth reads and writes the core columns; `role`,
- * `suspendedAt`, and `theme` are app fields Better Auth exposes as read-only.
+ * `suspendedAt`, `theme` and `language` are app fields Better Auth exposes as read-only.
  * Emails are stored lowercased.
  */
 export const users = pgTable(
@@ -31,6 +31,12 @@ export const users = pgTable(
     /** Set while an administrator has suspended the account. */
     suspendedAt: timestamptz(),
     theme: text({ enum: THEMES }).notNull().default('system'),
+    /**
+     * A BCP 47 tag the app lists, or `system`. No check constraint, so a
+     * new language needs no migration; the server reads a tag it doesn't
+     * list as `system` (`principal.ts`).
+     */
+    language: text().notNull().default('system'),
     /**
      * Space IDs in the order the person put their spaces, home space aside.
      * Listing spaces sorts by it (`listSpaces`); IDs aren't secret.

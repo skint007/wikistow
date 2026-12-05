@@ -23,6 +23,27 @@ export const InvitationToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 export const THEMES = ['system', 'light', 'slate', 'warm', 'oled'] as const;
 export const Theme = z.enum(THEMES);
+/**
+ * The languages the app can be shown in, by BCP 47 tag, and `system`, which
+ * follows the device's. Kept with the account as the theme is. A language
+ * listed here may still be hidden from the app's picker until its
+ * translation is finished (`packages/ui/src/i18n/languages.ts`).
+ */
+export const LANGUAGES = [
+  'system',
+  'en',
+  'es',
+  'fr',
+  'de',
+  'pt-BR',
+  'it',
+  'zh-Hans',
+  'ja',
+  'ko',
+  'ru',
+  'nb',
+] as const;
+export const Language = z.enum(LANGUAGES);
 export const Role = z.enum(['user', 'admin']);
 
 /**
@@ -129,6 +150,8 @@ export const me = {
       name: z.string(),
       role: Role,
       theme: Theme,
+      /** `system` from servers older than the setting. */
+      language: Language.default('system'),
       /** Null when the account shows its initials, as with servers from before avatars. */
       avatar: AvatarId.nullable().default(null),
     }),
@@ -204,4 +227,12 @@ export const setTheme = {
   path: '/api/me/theme',
   body: z.object({ theme: Theme }),
   response: z.object({ theme: Theme }),
+} as const satisfies RouteDef;
+
+/** The language the app is shown in, on every device of the account. */
+export const setLanguage = {
+  method: 'PUT',
+  path: '/api/me/language',
+  body: z.object({ language: Language }),
+  response: z.object({ language: Language }),
 } as const satisfies RouteDef;

@@ -1,0 +1,118 @@
+{
+  "groups": {
+    "you": "Tú",
+    "app": "Esta app",
+    "plugins": "Plugins"
+  },
+  "sections": {
+    "account": {
+      "title": "Cuenta",
+      "note": "Cómo te ven los demás, y tu correo",
+      "words": "perfil"
+    },
+    "sign-in": {
+      "title": "Inicio de sesión",
+      "note": "Cómo inicias sesión, y dónde tienes la sesión iniciada",
+      "words": "seguridad acceso entrar"
+    },
+    "vault": {
+      "title": "Bóveda y claves",
+      "note": "Bloquear tu bóveda, y las claves que la abren",
+      "words": "seguridad cifrado"
+    },
+    "appearance": {
+      "title": "Apariencia",
+      "note": "Cómo se ve WikiStow, y su idioma",
+      "words": "tema aspecto idioma traducción"
+    },
+    "pages": {
+      "title": "Páginas",
+      "note": "Trabajar con páginas y carpetas",
+      "words": "notas documentos"
+    },
+    "offline": {
+      "title": "Sin conexión y búsqueda",
+      "note": "Lo que guarda este dispositivo",
+      "words": "almacenamiento"
+    },
+    "ai": {
+      "title": "Asistente de IA",
+      "note": "Lo configura quien gestiona el servidor",
+      "words": "chat"
+    },
+    "installed": {
+      "title": "Instalados",
+      "note": "Los plugins que instalaste",
+      "words": "gestionar actualizar quitar desinstalar acceso páginas atajos"
+    },
+    "catalog": {
+      "title": "Catálogo",
+      "note": "Plugins del catálogo público de plugins",
+      "words": "comunidad explorar buscar instalar añadir"
+    },
+    "this-server": {
+      "title": "Este servidor",
+      "note": "Plugins que subieron personas de este servidor",
+      "words": "subir biblioteca compartidos solo yo"
+    },
+    "build-and-test": {
+      "title": "Crear y probar",
+      "note": "Para crear plugins, y para cuando uno falla",
+      "words": "desarrollo carpeta taller asistente cargar recargar modo seguro roto reiniciar"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "Idioma",
+      "explanation": "El idioma en que WikiStow muestra sus menús, botones y mensajes, en todos los dispositivos donde inicies sesión. Sistema usa el idioma de tu dispositivo. Tus páginas siguen en el idioma en que las escribiste.",
+      "words": "traducción región"
+    },
+    "palette": {
+      "name": "Paleta",
+      "explanation": "Claro, Pizarra medianoche, Carbón cálido o Negro OLED, o la que use tu sistema. Sigue a tu cuenta, en todos tus dispositivos.",
+      "words": "tema modo oscuro colores"
+    },
+    "plugin-themes": {
+      "name": "Temas de plugins",
+      "explanation": "Temas que añaden tus plugins. Previsualiza uno antes de usarlo."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Idioma",
+      "system": "Sistema",
+      "systemState": "Sigue a tu dispositivo: {{language}}",
+      "state": "Sigue a tu cuenta, en todos tus dispositivos",
+      "machine": "Traducción automática.",
+      "machineNote": "Esta traducción se hizo de forma automática y puede sonar extraña en algunos sitios.",
+      "improve": "Ayuda a mejorarla",
+      "pseudo": "Pseudoidioma (para pruebas)"
+    },
+    "palette": {
+      "label": "Tema",
+      "state": "Sigue a tu cuenta, en todos tus dispositivos",
+      "previewing": "Previsualizando {{name}}. Nada cambia hasta que lo uses.",
+      "previewingUnknown": "Previsualizando un tema. Nada cambia hasta que lo uses.",
+      "use": "Usar {{name}}",
+      "stopPreview": "Detener la vista previa",
+      "pluginOn": "{{name}} está activo aquí. El tema de tu cuenta es {{theme}}.",
+      "useHere": "Usar {{theme}} aquí"
+    },
+    "themes": {
+      "system": "Sistema",
+      "light": "Claro",
+      "slate": "Pizarra medianoche",
+      "warm": "Carbón cálido",
+      "oled": "Negro OLED"
+    },
+    "pluginThemes": {
+      "label": "Temas de plugins",
+      "inUse": "{{name}} está en uso",
+      "none": "Previsualiza uno antes de usarlo",
+      "dark": "Oscuro, de {{plugin}}",
+      "light": "Claro, de {{plugin}}",
+      "preview": "Vista previa",
+      "previewName": "Previsualizar {{name}}"
+    }
+  }
+}

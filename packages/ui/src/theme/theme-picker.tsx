@@ -8,9 +8,10 @@ import {
   setTheme as setThemeCommand,
 } from '../commands/ui-commands';
 import { usePlugins, type PluginThemeOption } from '../plugins/runtime';
+import { useT } from '../i18n';
 import { SettingRow } from '../settings/rows';
 import { pluginTheme, usePluginTheme } from './plugin-theme';
-import { THEME_LABELS, useTheme, type Theme } from './theme';
+import { useTheme, type Theme } from './theme';
 
 const env = { satisfies: requirementsHere() };
 
@@ -59,6 +60,8 @@ export function useSettingsPreviewEnds() {
  * of one, started under Plugin themes, says so here.
  */
 export function PaletteRow() {
+  const { t } = useT('settings');
+  const label = (each: Theme) => t(`appearance.themes.${each}`);
   const { theme, setTheme } = useTheme();
   const themes = usePluginThemes();
   const { preview } = usePluginTheme();
@@ -67,8 +70,8 @@ export function PaletteRow() {
   // Null for a theme no enabled plugin lists, such as one whose plugin was just turned off.
   const previewing = preview && (themes.find((option) => option.href === preview.href) ?? null);
   return (
-    <SettingRow id="palette" state="Follows your account, on every device">
-      <div role="group" aria-label="Theme" className="flex flex-wrap gap-2">
+    <SettingRow id="palette" state={t('appearance.palette.state')}>
+      <div role="group" aria-label={t('appearance.palette.label')} className="flex flex-wrap gap-2">
         {accountRoutes.THEMES.map((choice) => {
           const on = !using && choice === theme;
           return (
@@ -82,7 +85,7 @@ export function PaletteRow() {
               }
             >
               <Swatch theme={choice} />
-              {THEME_LABELS[choice]}
+              {label(choice)}
             </Button>
           );
         })}
@@ -93,25 +96,27 @@ export function PaletteRow() {
           className="flex flex-wrap items-center gap-2 rounded-control bg-muted p-3 text-sm"
         >
           <span className="flex-1">
-            Previewing {previewing?.name ?? 'a theme'}. Nothing changes until you use it.
+            {previewing
+              ? t('appearance.palette.previewing', { name: previewing.name })
+              : t('appearance.palette.previewingUnknown')}
           </span>
           {previewing && (
             <Button size="sm" onClick={() => choose(previewing)}>
-              Use {previewing.name}
+              {t('appearance.palette.use', { name: previewing.name })}
             </Button>
           )}
           <Button size="sm" variant="outline" onClick={() => pluginTheme.preview(null)}>
-            Stop preview
+            {t('appearance.palette.stopPreview')}
           </Button>
         </div>
       ) : (
         using && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="flex-1 text-muted-foreground">
-              {using.name} is on here. Your account’s theme is {THEME_LABELS[theme]}.
+              {t('appearance.palette.pluginOn', { name: using.name, theme: label(theme) })}
             </span>
             <Button size="sm" variant="outline" onClick={() => choose(null)}>
-              Use {THEME_LABELS[theme]} here
+              {t('appearance.palette.useHere', { theme: label(theme) })}
             </Button>
           </div>
         )
@@ -125,14 +130,19 @@ export function PaletteRow() {
  * computer or in this browser. One can be previewed before it is used.
  */
 export function PluginThemesRow() {
+  const { t } = useT('settings');
   const themes = usePluginThemes();
   const using = useThemeInUse(themes);
   return (
     <SettingRow
       id="plugin-themes"
-      state={using ? `${using.name} is in use` : 'Preview one before you use it'}
+      state={
+        using
+          ? t('appearance.pluginThemes.inUse', { name: using.name })
+          : t('appearance.pluginThemes.none')
+      }
     >
-      <ul aria-label="Plugin themes" className="grid gap-2">
+      <ul aria-label={t('appearance.pluginThemes.label')} className="grid gap-2">
         {themes.map((option) => {
           const on = using === option;
           return (
@@ -149,16 +159,18 @@ export function PluginThemesRow() {
                 {option.name}
               </Button>
               <span className="text-sm text-muted-foreground">
-                {option.base === 'dark' ? 'Dark' : 'Light'}, from {option.pluginName}
+                {option.base === 'dark'
+                  ? t('appearance.pluginThemes.dark', { plugin: option.pluginName })
+                  : t('appearance.pluginThemes.light', { plugin: option.pluginName })}
               </span>
               {!on && (
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={`Preview ${option.name}`}
+                  aria-label={t('appearance.pluginThemes.previewName', { name: option.name })}
                   onClick={() => pluginTheme.preview({ base: option.base, href: option.href })}
                 >
-                  Preview
+                  {t('appearance.pluginThemes.preview')}
                 </Button>
               )}
             </li>

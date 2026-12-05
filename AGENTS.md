@@ -21,6 +21,13 @@ Read [testing](docs/testing.md) before you add, change or fix a test.
 - A new test goes red without the change it covers. A skip, deletion or loosened assertion says why in the PR.
 - A flake fix names its root cause and waits for a signal the user would see. A new sleep or longer timeout carries a comment saying why no signal exists.
 
+## Translations
+
+The app's text lives in catalogs, translated into every language the app has ([translating](docs/translating.md)).
+
+- Write new app or desktop-menu text as a catalog key, never inline. Run `node scripts/locales.ts check` after.
+- A PR that adds or changes English text in a catalog updates every language's text for it in the same PR. A screen not moved to the catalogs yet ([#917](https://github.com/skint007/wikistow/issues/917)) keeps its inline English until its area's issue moves it.
+
 ## Releasing
 
 Follow `docs/releasing.md`. These rules cover where a release can stall.

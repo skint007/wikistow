@@ -445,6 +445,11 @@ export type DesktopBridge = {
   update(): Promise<DesktopUpdate | null>;
   /** Do what the titlebar's button or menu item asks of the window. */
   windowAction(action: WindowAction): Promise<void>;
+  /**
+   * The language the pages show, as a BCP 47 tag, for the app's own menus
+   * to follow. Main shows English for a tag it has no text for.
+   */
+  setLanguage(language: string): Promise<void>;
   windowState(): Promise<WindowState>;
   /**
    * Hear of each change to `windowState`, as the window is maximized,
@@ -538,6 +543,7 @@ export const DESKTOP_CHANNELS = {
   workshopExport: 'wikistow:workshop-export',
   update: 'wikistow:update',
   windowAction: 'wikistow:window-action',
+  setLanguage: 'wikistow:set-language',
   windowState: 'wikistow:window-state',
   onWindowState: 'wikistow:window-state-changed',
   onFind: 'wikistow:find',

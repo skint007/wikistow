@@ -1,0 +1,24 @@
+{
+  "menu": {
+    "quit": "Quit WikiStow",
+    "edit": "Edit",
+    "find": "Find…",
+    "speech": "Speech",
+    "view": "View",
+    "reload": "Reload",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "actualSize": "Actual Size",
+    "fullScreen": "Toggle Full Screen",
+    "developerTools": "Developer Tools",
+    "closeWindow": "Close Window"
+  },
+  "context": {
+    "noSuggestions": "No suggestions",
+    "addToDictionary": "Add to dictionary",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select All"
+  }
+}

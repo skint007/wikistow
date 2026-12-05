@@ -7,7 +7,9 @@ import { installedEntries, needsAttention } from '../plugins/installed';
 import { catalogQuery, libraryQuery } from '../plugins/library';
 import { usePlugins } from '../plugins/runtime';
 import { useVault } from '../vault/store';
-import { SECTION_GROUPS, SETTINGS_SECTIONS, type SectionId } from './sections';
+import { SECTION_GROUPS, type SectionId } from './sections';
+import { useShownSettings } from './shown';
+import { useSettingsText } from './text';
 import { SettingsSearch } from './settings-search';
 
 const LINK =
@@ -30,6 +32,8 @@ export function SettingsNav({
   ref?: Ref<HTMLElement>;
   className?: string;
 }) {
+  const sections = useShownSettings();
+  const text = useSettingsText();
   return (
     <nav
       ref={ref}
@@ -42,24 +46,26 @@ export function SettingsNav({
       <h1 className="px-2 text-[22px] leading-tight font-extrabold">Settings</h1>
       <SettingsSearch>
         {SECTION_GROUPS.map((group) => (
-          <SectionGroup key={group.id} title={group.title}>
-            {SETTINGS_SECTIONS.filter((section) => section.group === group.id).map((section) => (
-              <li key={section.id}>
-                <Link
-                  to={section.to}
-                  data-section={section.id}
-                  aria-current={section.id === current ? 'page' : undefined}
-                  className={LINK}
-                >
-                  <section.icon className="size-4 shrink-0" strokeWidth={1.75} />
-                  <span className="min-w-0 flex-1 truncate">{section.title}</span>
-                  {section.id === 'installed' && <InstalledCount />}
-                  {(section.id === 'catalog' || section.id === 'this-server') && (
-                    <LibraryCount of={section.id} />
-                  )}
-                </Link>
-              </li>
-            ))}
+          <SectionGroup key={group.id} title={text.group(group.id)}>
+            {sections
+              .filter((section) => section.group === group.id)
+              .map((section) => (
+                <li key={section.id}>
+                  <Link
+                    to={section.to}
+                    data-section={section.id}
+                    aria-current={section.id === current ? 'page' : undefined}
+                    className={LINK}
+                  >
+                    <section.icon className="size-4 shrink-0" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{section.title}</span>
+                    {section.id === 'installed' && <InstalledCount />}
+                    {(section.id === 'catalog' || section.id === 'this-server') && (
+                      <LibraryCount of={section.id} />
+                    )}
+                  </Link>
+                </li>
+              ))}
           </SectionGroup>
         ))}
       </SettingsSearch>

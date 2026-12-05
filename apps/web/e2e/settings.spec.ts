@@ -19,7 +19,7 @@ const SECTIONS = [
     path: '/settings/vault',
     rows: ['Lock when idle', 'Remember unlock', 'Passphrase', 'Replace my keys'],
   },
-  { link: 'Appearance', path: '/settings/appearance', rows: ['Palette'] },
+  { link: 'Appearance', path: '/settings/appearance', rows: ['Language', 'Palette'] },
   { link: 'Pages', path: '/settings/pages', rows: ['Ask before moving', 'Show properties'] },
   {
     link: 'Offline and search',

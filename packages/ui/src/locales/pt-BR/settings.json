@@ -1,0 +1,118 @@
+{
+  "groups": {
+    "you": "Você",
+    "app": "Este app",
+    "plugins": "Plugins"
+  },
+  "sections": {
+    "account": {
+      "title": "Conta",
+      "note": "Como as pessoas veem você, e seu e-mail",
+      "words": "perfil"
+    },
+    "sign-in": {
+      "title": "Login",
+      "note": "Como você entra, e onde está conectado",
+      "words": "segurança entrar acesso"
+    },
+    "vault": {
+      "title": "Cofre e chaves",
+      "note": "Bloquear seu cofre, e as chaves que o abrem",
+      "words": "segurança criptografia"
+    },
+    "appearance": {
+      "title": "Aparência",
+      "note": "A aparência do WikiStow, e seu idioma",
+      "words": "tema visual idioma tradução"
+    },
+    "pages": {
+      "title": "Páginas",
+      "note": "Trabalhar com páginas e pastas",
+      "words": "notas documentos"
+    },
+    "offline": {
+      "title": "Offline e busca",
+      "note": "O que este dispositivo guarda",
+      "words": "armazenamento"
+    },
+    "ai": {
+      "title": "Assistente de IA",
+      "note": "Configurado por quem administra o servidor",
+      "words": "chat conversa"
+    },
+    "installed": {
+      "title": "Instalados",
+      "note": "Os plugins que você instalou",
+      "words": "gerenciar atualizar remover desinstalar acesso páginas atalhos"
+    },
+    "catalog": {
+      "title": "Catálogo",
+      "note": "Plugins do catálogo público de plugins",
+      "words": "comunidade explorar buscar instalar adicionar"
+    },
+    "this-server": {
+      "title": "Este servidor",
+      "note": "Plugins que pessoas deste servidor enviaram",
+      "words": "enviar biblioteca compartilhados só eu"
+    },
+    "build-and-test": {
+      "title": "Criar e testar",
+      "note": "Para criar plugins, e para quando um deles dá problema",
+      "words": "desenvolvimento pasta oficina assistente carregar recarregar modo seguro quebrado reiniciar"
+    }
+  },
+  "rows": {
+    "language": {
+      "name": "Idioma",
+      "explanation": "O idioma em que o WikiStow mostra menus, botões e mensagens, em todos os dispositivos em que você entrar. Sistema usa o idioma do seu dispositivo. Suas páginas continuam no idioma em que você as escreveu.",
+      "words": "tradução localidade"
+    },
+    "palette": {
+      "name": "Paleta",
+      "explanation": "Claro, Ardósia noturna, Carvão quente ou Preto OLED, ou o que seu sistema usar. Acompanha sua conta, em todos os dispositivos.",
+      "words": "tema modo escuro cores"
+    },
+    "plugin-themes": {
+      "name": "Temas de plugins",
+      "explanation": "Temas que seus plugins adicionam. Visualize um antes de usá-lo."
+    }
+  },
+  "appearance": {
+    "language": {
+      "label": "Idioma",
+      "system": "Sistema",
+      "systemState": "Acompanha seu dispositivo: {{language}}",
+      "state": "Acompanha sua conta, em todos os dispositivos",
+      "machine": "Tradução automática.",
+      "machineNote": "Esta tradução foi feita automaticamente e pode soar estranha em alguns pontos.",
+      "improve": "Ajude a melhorá-la",
+      "pseudo": "Pseudoidioma (para testes)"
+    },
+    "palette": {
+      "label": "Tema",
+      "state": "Acompanha sua conta, em todos os dispositivos",
+      "previewing": "Visualizando {{name}}. Nada muda até você usá-lo.",
+      "previewingUnknown": "Visualizando um tema. Nada muda até você usá-lo.",
+      "use": "Usar {{name}}",
+      "stopPreview": "Parar a visualização",
+      "pluginOn": "{{name}} está ativo aqui. O tema da sua conta é {{theme}}.",
+      "useHere": "Usar {{theme}} aqui"
+    },
+    "themes": {
+      "system": "Sistema",
+      "light": "Claro",
+      "slate": "Ardósia noturna",
+      "warm": "Carvão quente",
+      "oled": "Preto OLED"
+    },
+    "pluginThemes": {
+      "label": "Temas de plugins",
+      "inUse": "{{name}} está em uso",
+      "none": "Visualize um antes de usá-lo",
+      "dark": "Escuro, de {{plugin}}",
+      "light": "Claro, de {{plugin}}",
+      "preview": "Visualizar",
+      "previewName": "Visualizar {{name}}"
+    }
+  }
+}

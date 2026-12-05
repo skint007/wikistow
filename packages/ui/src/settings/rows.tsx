@@ -17,7 +17,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { desktop } from '../desktop';
 import { useNeedsConnection } from '../shell/availability';
-import { sectionOf, settingOf, type SectionId, type SettingId } from './sections';
+import type { SectionId, SettingId } from './sections';
+import { useSettingsText } from './text';
 
 /** What a setting kept on this device only is marked with. Unmarked settings follow the account. */
 export const THIS_DEVICE = desktop ? 'This computer' : 'This browser';
@@ -91,7 +92,7 @@ export function SettingsPage({
   children: ReactNode;
 }) {
   const heading = useId();
-  const { title, note } = sectionOf(id);
+  const { title, note } = useSettingsText().section(id);
   return (
     <section
       aria-labelledby={heading}
@@ -143,7 +144,8 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
   const stateId = useId();
   const infoId = useId();
   const [told, setTold] = useState(false);
-  const setting = id ? settingOf(id) : null;
+  const text = useSettingsText();
+  const setting = id ? text.setting(id) : null;
   const shownName = name ?? setting?.name;
   return (
     <div data-setting={id}>
@@ -340,7 +342,7 @@ export function FormRow({
 } & Omit<RowProps, 'id' | 'name' | 'action' | 'info' | 'children' | 'dialog'>) {
   const { open, setOpen } = useOpenedRow();
   const needs = useNeedsConnection();
-  const { name } = settingOf(id);
+  const { name } = useSettingsText().setting(id);
   const shown = open === id;
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -396,5 +398,6 @@ export function FormRow({
 
 /** A setting's fuller explanation, as the first lines of its form. */
 export function Explanation({ of }: { of: SettingId }) {
-  return <p className="text-sm text-muted-foreground">{settingOf(of).explanation}</p>;
+  const settingText = useSettingsText().setting;
+  return <p className="text-sm text-muted-foreground">{settingText(of).explanation}</p>;
 }
