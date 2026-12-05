@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { dropsKeptVectors, meaningOffer, meaningSettingState } from '../src/meaning/setting';
+import { i18n } from '../src/i18n';
+
+const t = i18n.getFixedT('en', 'settings');
 
 describe('where search by meaning is offered (ADR 0016, decision 5)', () => {
   it('offers it in the desktop app with a keyring, and a computer’s browser, keeping every page', () => {
@@ -33,31 +36,43 @@ describe('where search by meaning is offered (ADR 0016, decision 5)', () => {
 
   it('says what it does, and what it needs where it isn’t offered', () => {
     // One line each (#791): the row's info button says the rest.
-    expect(meaningSettingState('offered', { on: false, desktop: false, status: null })).toBe(
+    expect(meaningSettingState(t, 'offered', { on: false, desktop: false, status: null })).toBe(
       'Finds pages by what they mean, not only by their words. Downloads 26 MB once.',
     );
-    expect(meaningSettingState('offered', { on: false, desktop: true, status: null })).toBe(
+    expect(meaningSettingState(t, 'offered', { on: false, desktop: true, status: null })).toBe(
       'Finds pages by what they mean, not only by their words',
     );
-    expect(meaningSettingState('offered', { on: true, desktop: true, status: null })).toBe(
+    expect(meaningSettingState(t, 'offered', { on: true, desktop: true, status: null })).toBe(
       'Finds pages by what they mean, not only by their words',
     );
     expect(
-      meaningSettingState('offered', { on: true, desktop: true, status: { pages: 3, total: 10 } }),
+      meaningSettingState(t, 'offered', {
+        on: true,
+        desktop: true,
+        status: { pages: 3, total: 10 },
+      }),
     ).toBe('By meaning: 3 of 10 pages so far');
     expect(
-      meaningSettingState('offered', { on: true, desktop: false, status: { pages: 2, total: 2 } }),
+      meaningSettingState(t, 'offered', {
+        on: true,
+        desktop: false,
+        status: { pages: 2, total: 2 },
+      }),
     ).toBe('All 2 pages indexed');
     expect(
-      meaningSettingState('offered', { on: true, desktop: false, status: { pages: 1, total: 1 } }),
+      meaningSettingState(t, 'offered', {
+        on: true,
+        desktop: false,
+        status: { pages: 1, total: 1 },
+      }),
     ).toBe('1 page indexed');
-    expect(meaningSettingState('every-page', { on: true, desktop: false, status: null })).toBe(
+    expect(meaningSettingState(t, 'every-page', { on: true, desktop: false, status: null })).toBe(
       'Needs Keep for offline on Every page: indexing again each session would take minutes.',
     );
-    expect(meaningSettingState('keyring', { on: true, desktop: true, status: null })).toBe(
+    expect(meaningSettingState(t, 'keyring', { on: true, desktop: true, status: null })).toBe(
       'Needs Keep for offline on Every page, which needs a keyring here.',
     );
-    expect(meaningSettingState('phone', { on: false, desktop: false, status: null })).toBe(
+    expect(meaningSettingState(t, 'phone', { on: false, desktop: false, status: null })).toBe(
       'Not on phones yet',
     );
   });

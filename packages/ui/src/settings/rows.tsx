@@ -16,17 +16,31 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { desktop } from '../desktop';
+import { i18n, useT } from '../i18n';
 import { useNeedsConnection } from '../shell/availability';
 import type { SectionId, SettingId } from './sections';
 import { useSettingsText } from './text';
 
-/** What a setting kept on this device only is marked with. Unmarked settings follow the account. */
-export const THIS_DEVICE = desktop ? 'This computer' : 'This browser';
+/**
+ * What a setting kept on this device only is marked with, "This computer"
+ * or "This browser", in the language shown. Unmarked settings follow the
+ * account. Read at render, never kept.
+ */
+export const thisDevice = (): string =>
+  desktop
+    ? i18n.t('here.thisComputer', { ns: 'settings' })
+    : i18n.t('here.thisBrowser', { ns: 'settings' });
 
-/** The heading over a card of settings kept on this device only. */
-export const ON_THIS_DEVICE = desktop ? 'On this computer' : 'On this browser';
+/** The heading over a card of settings kept on this device only, as `thisDevice`. */
+export const onThisDevice = (): string =>
+  desktop
+    ? i18n.t('here.onThisComputer', { ns: 'settings' })
+    : i18n.t('here.onThisBrowser', { ns: 'settings' });
 
-export function ScopePill({ children = THIS_DEVICE }: { children?: ReactNode }) {
+export function ScopePill({ children }: { children?: ReactNode }) {
+  // Redrawn as the language changes.
+  useT('settings');
+  children ??= thisDevice();
   return (
     <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold whitespace-nowrap text-subtle-foreground">
       {children}
@@ -48,7 +62,8 @@ export function SettingsCard({
   children: ReactNode;
 }) {
   const heading = useId();
-  const head = title ?? (here ? ON_THIS_DEVICE : null);
+  useT('settings');
+  const head = title ?? (here ? onThisDevice() : null);
   return (
     <div
       role={head ? 'group' : undefined}
@@ -144,6 +159,7 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
   const stateId = useId();
   const infoId = useId();
   const [told, setTold] = useState(false);
+  const { t } = useT('settings');
   const text = useSettingsText();
   const setting = id ? text.setting(id) : null;
   const shownName = name ?? setting?.name;
@@ -158,7 +174,13 @@ export function SettingRow({ id, name, state, info, icon, action, children, dial
             </h3>
             {info && (
               <InfoButton
-                label={`About ${typeof shownName === 'string' ? shownName : (setting?.name ?? 'this setting')}`}
+                label={
+                  typeof shownName === 'string' || setting
+                    ? t('row.about', {
+                        name: typeof shownName === 'string' ? shownName : setting?.name,
+                      })
+                    : t('row.aboutThis')
+                }
                 shown={told}
                 controls={told ? infoId : undefined}
                 onClick={() => setTold(!told)}
@@ -327,8 +349,8 @@ const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]:not([tab
  */
 export function FormRow({
   id,
-  label = 'Change',
-  close = 'Cancel',
+  label,
+  close,
   offline = false,
   children,
   ...row
@@ -342,7 +364,12 @@ export function FormRow({
 } & Omit<RowProps, 'id' | 'name' | 'action' | 'info' | 'children' | 'dialog'>) {
   const { open, setOpen } = useOpenedRow();
   const needs = useNeedsConnection();
-  const { name } = useSettingsText().setting(id);
+  const { t } = useT('settings');
+  label ??= t('row.change');
+  close ??= t('row.cancel');
+  // "Change email", read where the row's name isn't seen with it. The keys
+  // are made from IDs; every row with a form has its `open`.
+  const opens = t(`rows.${id}.open` as 'rows.email.open');
   const shown = open === id;
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -363,8 +390,7 @@ export function FormRow({
       action={
         <Button
           ref={button}
-          // "Change email", read where the row's name isn't seen with it.
-          aria-label={shown ? undefined : `${label} ${name.toLowerCase()}`}
+          aria-label={shown ? undefined : opens}
           size="sm"
           variant={shown ? 'ghost' : 'outline'}
           aria-expanded={shown}

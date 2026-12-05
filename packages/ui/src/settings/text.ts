@@ -1,6 +1,10 @@
+import type { ParseKeys } from 'i18next';
 import { useMemo } from 'react';
 import { i18n as appI18n, useT } from '../i18n';
 import type { SectionGroup, SectionId, SettingId } from './sections';
+
+/** A key of the `settings` catalog, for a message kept as its key until shown. */
+export type SettingsKey = ParseKeys<'settings'>;
 
 /** A section's text, from the `settings` catalog's `sections.<id>`. */
 export type SectionText = { title: string; note: string; words: string };

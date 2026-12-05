@@ -1,6 +1,7 @@
 import type { IdentityId, ShareId, SpaceId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +19,7 @@ import { refreshAccess, treeQuery } from '../data/queries';
 import { shareNameById } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { agentMessage } from './messages';
 
@@ -99,36 +101,25 @@ function RevokeBody({
   onClose: () => void;
   onRotate: (share: ShareRef) => void;
 }) {
+  const { t } = useT('settings');
   const { busy, error, run } = useAction(agentMessage);
   return (
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          {revoked ? (
-            <>
-              <Name>{agent.name}</Name> is revoked
-            </>
-          ) : (
-            <>
-              Revoke <Name>{agent.name}</Name>?
-            </>
-          )}
+          <Trans
+            t={t}
+            i18nKey={revoked ? 'agents.revoke.revokedTitle' : 'agents.revoke.title'}
+            components={{ name: <Name>{agent.name}</Name> }}
+          />
         </DialogTitle>
         <DialogDescription>
-          {revoked
-            ? 'Its credential no longer works, and your apps won’t give it keys again.'
-            : 'Its credential stops working at once: from its next request, it can’t read, save or publish anything here. This can’t be undone; to use that computer again, enroll a new agent.'}
+          {revoked ? t('agents.revoke.revokedNote') : t('agents.revoke.note')}
         </DialogDescription>
       </DialogHeader>
       {agent.shares.length > 0 && (
-        <section aria-label="Folders it could read" className="grid gap-2 text-sm">
-          <p>
-            It keeps the keys it already has, so whatever it could read until now may still be on
-            that computer.{' '}
-            {revoked
-              ? 'New keys for these folders keep it out of anything saved from now on:'
-              : 'Afterwards, you can give these folders new keys, so it can’t read anything saved from then on:'}
-          </p>
+        <section aria-label={t('agents.revoke.folders')} className="grid gap-2 text-sm">
+          <p>{revoked ? t('agents.revoke.keysAfter') : t('agents.revoke.keysBefore')}</p>
           <ul className="grid gap-1">
             {agent.shares.map((share) => (
               <ShareRow
@@ -145,21 +136,21 @@ function RevokeBody({
       <ErrorLine error={error} />
       {busy && (
         <p role="status" className="text-sm font-bold">
-          Revoking…
+          {t('agents.revoke.revoking')}
         </p>
       )}
       <DialogFooter>
         {revoked ? (
           <Button autoFocus onClick={onClose}>
-            Done
+            {t('agents.revoke.done')}
           </Button>
         ) : (
           <>
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              Cancel
+              {t('row.cancel')}
             </Button>
             <Button variant="destructive" disabled={busy} onClick={() => void run(onRevoke)}>
-              Revoke
+              {t('agents.card.revoke')}
             </Button>
           </>
         )}
@@ -180,6 +171,7 @@ function ShareRow({
   rotated: boolean;
   onRotate: () => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const { data: tree } = useQuery(treeQuery(ctx, share.spaceId));
   const standing = useOwnerStanding(share.spaceId);
@@ -190,18 +182,18 @@ function ShareRow({
         <Name>{shareNameById(tree, share.shareId)}</Name>
       </span>
       {rotated
-        ? note('New keys made')
+        ? note(t('agents.revoke.rotated'))
         : standing === 'owner'
           ? revoked && (
               <Button size="xs" variant="outline" onClick={onRotate}>
-                Rotate keys
+                {t('agents.card.rotate')}
               </Button>
             )
           : standing === 'unconfirmed'
-            ? note('Confirm your ownership of this space, then rotate its keys')
+            ? note(t('agents.revoke.unconfirmed'))
             : standing === 'checking'
               ? null
-              : note('Its owners will be offered new keys')}
+              : note(t('agents.revoke.owners'))}
     </li>
   );
 }

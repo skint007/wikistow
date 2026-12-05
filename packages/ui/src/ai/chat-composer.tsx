@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ErrorLine } from '@/components/use-action';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { deviceStore } from '../shell/device-store';
 import { vaultStore } from '../vault/store';
 import { chatStore } from './chat';
@@ -33,12 +34,14 @@ export function ToolCallLine({
   /** Its result (`toolResults`), or none while it runs. */
   result: { output: string; isError: boolean } | undefined;
 }) {
+  const { t } = useT('settings');
+  const activity = toolActivity(t, call.name, call.input);
   return (
     <p className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
       <span aria-hidden>{result ? (result.isError ? '✕' : '✓') : '…'}</span>
       <span className={cn(result?.isError && 'text-destructive')}>
-        {toolActivity(call.name, call.input)}
-        {result?.isError && `: ${result.output}`}
+        {/* What a tool answered is the model's, in English. */}
+        {result?.isError ? t('chat.toolFailed', { activity, output: result.output }) : activity}
       </span>
     </p>
   );
@@ -168,6 +171,7 @@ export function ChatComposer({
   onSend: () => void;
   onStop: () => void;
 }) {
+  const { t } = useT('settings');
   const box = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLTextAreaElement>(null);
   const [limit, setLimit] = useKeptLimit(null);
@@ -281,7 +285,7 @@ export function ChatComposer({
           <div
             role="separator"
             aria-orientation="horizontal"
-            aria-label="Text box height"
+            aria-label={t('chat.composer.height')}
             aria-valuemin={fit ? least : undefined}
             aria-valuemax={fit ? Math.round(tallest) : undefined}
             aria-valuenow={height}
@@ -359,7 +363,7 @@ export function ChatComposer({
           {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}
           <Textarea
             ref={box}
-            aria-label="Message"
+            aria-label={t('chat.composer.message')}
             value={text}
             rows={2}
             disabled={disabled}
@@ -376,11 +380,11 @@ export function ChatComposer({
         </div>
         {running ? (
           <Button type="button" variant="secondary" onClick={onStop}>
-            <Square strokeWidth={1.75} /> Stop
+            <Square strokeWidth={1.75} /> {t('chat.composer.stop')}
           </Button>
         ) : (
           <Button type="submit" disabled={!canSend}>
-            Send
+            {t('chat.composer.send')}
           </Button>
         )}
       </div>

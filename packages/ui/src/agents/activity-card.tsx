@@ -1,6 +1,8 @@
 import type { ClientContext, spaceOperations } from '@wikistow/client';
 import { Bot } from 'lucide-react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
+import { useT } from '../i18n';
 import { AgentName, agentPersonName } from './agent-name';
 import { ago } from './model';
 
@@ -23,8 +25,9 @@ export function AgentActivityCard({
   title: string;
   onOpen: () => void;
 }) {
+  const { t } = useT('settings');
   return (
-    <section aria-label="Agent activity" className="shrink-0">
+    <section aria-label={t('agents.activity.title')} className="shrink-0">
       <button
         type="button"
         onClick={onOpen}
@@ -32,7 +35,9 @@ export function AgentActivityCard({
       >
         <Bot aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={1.75} />
         <span className="grid min-w-0 gap-0.5">
-          <span className="text-xs font-bold text-subtle-foreground">Agent activity</span>
+          <span className="text-xs font-bold text-subtle-foreground">
+            {t('agents.activity.title')}
+          </span>
           <span className="truncate font-bold">
             <AgentName
               ctx={ctx}
@@ -43,10 +48,15 @@ export function AgentActivityCard({
             />
           </span>
           <span className="truncate">
-            edited <Name>{title}</Name> · {ago(activity.at, new Date())}
+            <Trans
+              t={t}
+              i18nKey="agents.activity.edited"
+              values={{ when: ago(activity.at, new Date()) }}
+              components={{ title: <Name>{title}</Name> }}
+            />
           </span>
           <span className="text-xs text-subtle-foreground">
-            {activity.draftOnly ? 'Draft only, not published yet' : 'In the published version'}
+            {activity.draftOnly ? t('agents.activity.draftOnly') : t('agents.activity.published')}
           </span>
         </span>
       </button>

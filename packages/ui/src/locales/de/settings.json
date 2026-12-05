@@ -75,6 +75,100 @@
     "plugin-themes": {
       "name": "Plugin-Designs",
       "explanation": "Designs, die deine Plugins hinzufügen. Sieh dir eines in der Vorschau an, bevor du es verwendest."
+    },
+    "name": {
+      "name": "Name",
+      "explanation": "Andere sehen ihn, wenn sie etwas mit dir teilen. Niemand sonst auf diesem Server kann denselben Namen verwenden.",
+      "words": "benutzername anzeigename",
+      "open": "Name ändern"
+    },
+    "avatar": {
+      "name": "Avatar",
+      "explanation": "Ein Bild oder dein Anfangsbuchstabe auf einer Farbe. Jeder mit dem Link zum Bild kann es sehen.",
+      "words": "foto profil bild"
+    },
+    "email": {
+      "name": "E-Mail",
+      "explanation": "Damit meldest du dich an, und Nachrichten zu deinem Konto gehen dorthin. Eine neue Adresse gilt, sobald du den Link öffnest, den wir an sie senden.",
+      "open": "E-Mail ändern"
+    },
+    "password": {
+      "name": "Passwort",
+      "explanation": "Eine Änderung meldet dich überall sonst ab. Deine Tresor-Passphrase bleibt gleich.",
+      "open": "Passwort ändern"
+    },
+    "two-factor": {
+      "name": "Zwei-Faktor-Anmeldung",
+      "explanation": "Ein Code aus einer Authenticator-App bei jeder Anmeldung, mit Backup-Codes für den Fall, dass du dein Handy verlierst.",
+      "words": "zwei faktor bestätigung authentifizierung",
+      "open": "Zwei-Faktor-Anmeldung verwalten"
+    },
+    "passkeys": {
+      "name": "Passkeys",
+      "explanation": "Melde dich mit Fingerabdruck, Gesicht oder Sicherheitsschlüssel an, ohne Passwort oder Code.",
+      "words": "biometrie sicherheitsschlüssel",
+      "open": "Passkeys verwalten"
+    },
+    "desktop-apps": {
+      "name": "Desktop-Apps",
+      "explanation": "Computer, die mit der WikiStow-Desktop-App angemeldet sind. Wenn du einen hier abmeldest, endet dort seine Sitzung.",
+      "words": "geräte sitzungen"
+    },
+    "lock-when-idle": {
+      "name": "Bei Inaktivität sperren",
+      "explanation": "Sperrt den Tresor, wenn niemand WikiStow verwendet. Was du tippst, wird vorher gespeichert.",
+      "words": "zeitlimit automatisch sperre inaktiv"
+    },
+    "remember-unlock": {
+      "name": "Entsperrung merken",
+      "explanation": "Öffnet deinen Tresor bei späteren Besuchen ohne Passphrase, bis du ihn sperrst oder dich abmeldest. Jeder, der dieses Browserprofil nutzen kann, kann ihn lesen."
+    },
+    "change-passphrase": {
+      "name": "Passphrase",
+      "explanation": "Wähle eine neue Passphrase, mit der du deinen Tresor entsperrst. Deine Schlüssel und dein Wiederherstellungsschlüssel bleiben gleich.",
+      "words": "passwort ändern",
+      "open": "Passphrase ändern"
+    },
+    "replace-keys": {
+      "name": "Meine Schlüssel ersetzen",
+      "explanation": "Wenn deine Schlüssel nach außen gelangt sein könnten, erstelle neue. Du wählst eine neue Passphrase und bekommst einen neuen Wiederherstellungsschlüssel.",
+      "words": "erneuern kompromittiert gestohlen"
+    },
+    "replaced-keys": {
+      "name": "Personen, die ihre Schlüssel ersetzt haben",
+      "explanation": "Diese App ist ihnen zu ihren neuen Schlüsseln gefolgt. Prüfe einen neuen Fingerabdruck mit ihnen oder sag, dass sie es nicht waren.",
+      "words": "kontakte prüfen",
+      "open": "Personen prüfen, die ihre Schlüssel ersetzt haben"
+    },
+    "ask-before-moving": {
+      "name": "Vor dem Verschieben fragen",
+      "explanation": "Wenn du eine Seite oder einen Ordner ablegst, öffnet sich „Verschieben nach…“, und du drückst „Verschieben“. Wenn aus, verschiebt das Ablegen sofort, mit „Rückgängig“.",
+      "words": "ziehen bestätigen"
+    },
+    "show-properties": {
+      "name": "Eigenschaften anzeigen",
+      "explanation": "Zeigt die Eigenschaften einer Seite zu Beginn geöffnet, nicht auf eine Zeile eingeklappt.",
+      "words": "tags felder"
+    },
+    "browser-clipping": {
+      "name": "Clips aus dem Browser",
+      "explanation": "Ob die WikiStow-Erweiterung in deinem Browser Seiten als Entwürfe auf diesem Computer speichern kann.",
+      "words": "web clipper erweiterung"
+    },
+    "keep-for-offline": {
+      "name": "Für offline behalten",
+      "explanation": "Jede Seite oder nur die Seiten, die du hier öffnest. Seiten bleiben auf diesem Gerät lesbar, nachdem jemand deinen Zugriff entfernt hat, bis die App wieder online ist.",
+      "words": "herunterladen synchronisieren"
+    },
+    "search-by-meaning": {
+      "name": "Nach Bedeutung suchen",
+      "explanation": "Findet Seiten, die dem Gesuchten in der Bedeutung nahekommen, unter den Seiten mit seinen Wörtern. Deine Seiten werden im Hintergrund auf diesem Gerät indiziert, und nichts, wonach du suchst oder was du schreibst, verlässt es. Ausschalten löscht diesen Index.",
+      "words": "semantisch bedeutung"
+    },
+    "ai-provider": {
+      "name": "KI-Anbieter",
+      "explanation": "Der KI-Anbieter, an den dieser Server die Unterhaltungen des Assistenten sendet, sein Modell, eine Verbindungsprüfung und wohin deine Nachrichten gehen.",
+      "words": "ki sprachmodell"
     }
   },
   "appearance": {
@@ -116,5 +210,671 @@
       "preview": "Vorschau",
       "previewName": "Vorschau von {{name}}"
     }
+  },
+  "here": {
+    "thisComputer": "Dieser Computer",
+    "thisBrowser": "Dieser Browser",
+    "onThisComputer": "Auf diesem Computer",
+    "onThisBrowser": "In diesem Browser"
+  },
+  "row": {
+    "about": "Über {{name}}",
+    "aboutThis": "Über diese Einstellung",
+    "change": "Ändern",
+    "cancel": "Abbrechen",
+    "manage": "Verwalten",
+    "close": "Schließen"
+  },
+  "account": {
+    "name": {
+      "label": "Neuer Name",
+      "submit": "Name ändern",
+      "changed": "Name geändert. Wer dich schon als Kontakt hat, behält den Namen, den er für dich gespeichert hat."
+    },
+    "email": {
+      "label": "Neue E-Mail",
+      "submit": "E-Mail ändern",
+      "invalid": "Gib eine E-Mail-Adresse ein",
+      "same": "Das ist bereits deine E-Mail",
+      "sent": "Wir haben einen Link an <1>{{email}}</1> gesendet. Deine E-Mail ändert sich, wenn du ihn öffnest. Bis dahin verwende weiter {{current}}."
+    }
+  },
+  "pages": {
+    "askBeforeMoving": {
+      "on": "Beim Ablegen einer Seite oder eines Ordners öffnet sich „Verschieben nach…“, und du drückst „Verschieben“",
+      "off": "Eine abgelegte Seite oder ein Ordner wird sofort verschoben, mit „Rückgängig“"
+    },
+    "showProperties": {
+      "state": "Zeigt die Eigenschaften einer Seite geöffnet, nicht auf eine Zeile eingeklappt"
+    }
+  },
+  "offline": {
+    "keep": {
+      "every": "Jede Seite",
+      "opened": "Seiten, die ich öffne",
+      "keyless": "Braucht einen Schlüsselbund, um Seiten zwischen Starts zu behalten",
+      "progress": "Seiten werden für offline behalten: {{done}} von {{total}}",
+      "usage_one": "{{pages}} Seite, {{size}}",
+      "usage_other": "{{pages}} Seiten, {{size}}",
+      "everyState": "Jede Seite, die du öffnen kannst",
+      "openedState": "Nur die Seiten, die du hier öffnest",
+      "safari": "Füge WikiStow deinem Home-Bildschirm hinzu, bevor du dich offline darauf verlässt: Safari löscht den Speicher einer Website nach sieben Tagen ohne Besuch. Offline in Safari gemachte Änderungen werden nur aus Safari gesendet."
+    }
+  },
+  "meaning": {
+    "progress_one": "Nach Bedeutung: bisher {{done}} von {{total}} Seite",
+    "progress_other": "Nach Bedeutung: bisher {{done}} von {{total}} Seiten",
+    "state": {
+      "phone": "Noch nicht auf Handys",
+      "keyring": "Braucht „Für offline behalten“ auf „Jede Seite“, was hier einen Schlüsselbund braucht.",
+      "everyPage": "Braucht „Für offline behalten“ auf „Jede Seite“: jede Sitzung neu zu indizieren würde Minuten dauern.",
+      "does": "Findet Seiten nach dem, was sie bedeuten, nicht nur nach ihren Wörtern",
+      "doesDownload": "Findet Seiten nach dem, was sie bedeuten, nicht nur nach ihren Wörtern. Lädt einmalig 26 MB herunter.",
+      "indexed_one": "{{total}} Seite indiziert",
+      "indexed_other": "Alle {{total}} Seiten indiziert"
+    }
+  },
+  "clipping": {
+    "off": "Browsererweiterungen erreichen WikiStow auf diesem Computer nicht.",
+    "translocated": "Verschiebe WikiStow in „Programme“ und öffne es erneut, um aus deinem Browser zu clippen.",
+    "development": "Diese Kopie richtet keinen Browser ein. Um Clips in einem Entwicklungs-Build zu testen, baue den Helfer mit scripts/clip-host.sh und starte ihn mit --clip-manifests.",
+    "unavailable": "WikiStow konnte nicht anfangen, auf deinen Browser zu hören. Beende es und öffne es erneut, um es noch einmal zu versuchen.",
+    "noBrowser": "Die WikiStow-Erweiterung kann Seiten hier als Entwürfe speichern. Auf diesem Computer ist noch kein Browser eingerichtet, mit dem sie funktioniert; WikiStow sucht bei jedem Start erneut.",
+    "browsers": "Die WikiStow-Erweiterung in {{browsers}} kann Seiten hier als Entwürfe speichern.",
+    "recent": "Geclippt, seit WikiStow geöffnet ist",
+    "clip": "<title/> <where>in <path/></where>"
+  },
+  "vault": {
+    "idle": {
+      "label": "Sperren nach",
+      "state": "Sperrt deinen Tresor, wenn niemand WikiStow verwendet",
+      "off": "Aus",
+      "hour": "1 Stunde",
+      "minutes_one": "{{count}} Minute",
+      "minutes_other": "{{count}} Minuten"
+    },
+    "remember": {
+      "state": "Überspringt die Passphrase bei späteren Besuchen. Jeder, der dieses Browserprofil nutzt, kann deinen Tresor lesen.",
+      "stateLocked": "Überspringt die Passphrase bei späteren Besuchen. Jeder, der dieses Browserprofil nutzt, kann deinen Tresor lesen. Entsperre deinen Tresor, um es einzuschalten."
+    },
+    "passphrase": {
+      "state": "Deine Schlüssel und dein Wiederherstellungsschlüssel bleiben gleich",
+      "locked": "Entsperre zuerst deinen Tresor. Wenn du deine Passphrase verloren hast, verwende deinen Wiederherstellungsschlüssel.",
+      "note": "Das meldet dich auf deinen anderen Geräten ab. Ein Gerät, das offline ist, öffnet sich weiter mit deiner alten Passphrase, bis es wieder online ist.",
+      "noteRemembered": "Das meldet dich auf deinen anderen Geräten ab. Dieser Browser merkt sich deine Entsperrung nicht mehr. Ein Gerät, das offline ist, öffnet sich weiter mit deiner alten Passphrase, bis es wieder online ist.",
+      "submit": "Passphrase ändern",
+      "changing": "Wird geändert…",
+      "changed": "Deine Passphrase ist geändert, und deine anderen Geräte sind abgemeldet.",
+      "changedForgot": "Deine Passphrase ist geändert, und deine anderen Geräte sind abgemeldet. Dieser Browser merkt sich deine Entsperrung nicht mehr: Schalte „Entsperrung merken“ wieder ein, wenn du es möchtest.",
+      "stale": "Dein Tresor hat sich inzwischen auf einem anderen Gerät geändert, deshalb wurde deine Passphrase nicht geändert. Sperre deinen Tresor, entsperre ihn mit der Passphrase, die er jetzt verlangt, und versuche es erneut.",
+      "signedOut": "Du wurdest abgemeldet, deshalb wurde deine Passphrase hier nicht geändert. Wenn du sie auf einem anderen Gerät geändert hast, melde dich wieder an und entsperre mit dieser.",
+      "unknown": "Der Server hat nicht geantwortet, daher weiß WikiStow nicht, ob deine Passphrase geändert wurde. Lass deinen Tresor offen und ändere sie erneut, sobald du wieder online bist.",
+      "unknownForgot": "Der Server hat nicht geantwortet, daher weiß WikiStow nicht, ob deine Passphrase geändert wurde. Lass deinen Tresor offen und ändere sie erneut, sobald du wieder online bist. Dieser Browser merkt sich deine Entsperrung nicht mehr."
+    }
+  },
+  "signIn": {
+    "password": {
+      "state": "Eine Änderung meldet dich überall sonst ab",
+      "current": "Aktuelles Passwort",
+      "new": "Neues Passwort",
+      "repeat": "Neues Passwort wiederholen",
+      "submit": "Passwort ändern",
+      "changed": "Passwort geändert. Andere Geräte sind abgemeldet.",
+      "currentEmpty": "Gib dein aktuelles Passwort ein",
+      "short": "Verwende mindestens 12 Zeichen",
+      "mismatch": "Die Passwörter stimmen nicht überein"
+    },
+    "twoFactor": {
+      "on": "An: ein Code aus einer Authenticator-App bei jeder Anmeldung",
+      "off": "Aus",
+      "password": "Passwort",
+      "newCodes": "Neue Backup-Codes",
+      "turnOff": "Ausschalten",
+      "setUp": "Zwei-Faktor einrichten",
+      "scan": "Scanne das mit deiner Authenticator-App und gib dann den Code ein, den sie zeigt.",
+      "qr": "Einrichtungscode für die Authenticator-App",
+      "key": "Oder gib diesen Schlüssel ein: <key/>",
+      "code": "Code",
+      "codeShape": "Gib den 6-stelligen Code ein",
+      "turnOn": "Einschalten",
+      "codes": "Backup-Codes",
+      "codesNote": "Jeder funktioniert einmal, falls du dein Handy verlierst. Bewahre sie sicher auf; sie werden nicht noch einmal angezeigt."
+    },
+    "passkeys": {
+      "none": "Keine",
+      "count_one": "1 Passkey",
+      "count_other": "{{count}} Passkeys",
+      "unnamed": "Passkey",
+      "added": "Hinzugefügt am {{day}}",
+      "remove": "Entfernen",
+      "removeName": "{{name}} entfernen",
+      "removeUnnamed": "Passkey entfernen",
+      "desktop": "Um einen Passkey hinzuzufügen, öffne WikiStow in deinem Browser. Das meldet auch diese App an, über den Browser.",
+      "unsupported": "Dieser Browser kann hier keine Passkeys hinzufügen. Passkeys brauchen einen Browser, der sie unterstützt, und eine Serveradresse, die mit https:// beginnt.",
+      "name": "Name (optional)",
+      "namePlaceholder": "Etwa „Arbeitslaptop“",
+      "add": "Passkey hinzufügen"
+    },
+    "desktop": {
+      "none": "Keine",
+      "count_one": "{{number}} angemeldet",
+      "count_other": "{{number}} angemeldet",
+      "countHere_one": "{{number}} angemeldet, einschließlich dieser App",
+      "countHere_other": "{{number}} angemeldet, einschließlich dieser App",
+      "review": "Prüfen",
+      "empty": "Keine Desktop-App ist angemeldet.",
+      "signedIn": "Angemeldet am {{day}}",
+      "signedInHere": "Angemeldet am {{day}}<here> (diese App)</here>",
+      "signOut": "Abmelden"
+    }
+  },
+  "nav": {
+    "title": "Einstellungen",
+    "attention_one": "1 braucht Aufmerksamkeit",
+    "attention_other": "{{count}} brauchen Aufmerksamkeit"
+  },
+  "search": {
+    "label": "Einstellungen durchsuchen",
+    "clear": "Suche leeren",
+    "nothing": "Nichts in den Einstellungen passt.",
+    "results_one": "1 Ergebnis",
+    "results_other": "{{count}} Ergebnisse",
+    "resultsLabel": "Ergebnisse"
+  },
+  "replaceKeys": {
+    "state": {
+      "landed": "Deine Schlüssel sind ersetzt. Sperre deinen Tresor und entsperre ihn mit deiner neuen Passphrase.",
+      "finished": "Deine Schlüssel wurden ersetzt, und deine geteilten Ordner verwenden die neuen.",
+      "unfinished": "Deine Schlüssel wurden ersetzt. Das Umstellen dessen, was du teilst, auf die neuen Schlüssel ist nicht fertig: Bis dahin verwenden Personen, mit denen du teilst, deine früheren Schlüssel.",
+      "ready": "Für den Fall, dass deine Schlüssel nach außen gelangt sind"
+    },
+    "start": "Starten",
+    "startLabel": "Meine Schlüssel ersetzen starten",
+    "description": "Für den Fall, dass deine Schlüssel nach außen gelangt sind: neue Schlüssel, eine neue Passphrase und ein neuer Wiederherstellungsschlüssel.",
+    "locked": "Entsperre zuerst deinen Tresor. Wenn du deine Passphrase verloren hast, verwende deinen Wiederherstellungsschlüssel.",
+    "listChanged": "Auf einem anderen Gerät hat sich etwas geändert, etwa ein neu registrierter Agent. Prüfe die Liste und versuche es erneut.",
+    "agentRevoked": "Ein Agent, den du angehakt hast, wurde inzwischen widerrufen. Prüfe die Liste und versuche es erneut.",
+    "off": "Dieser Server lässt im Moment niemanden seine Schlüssel ersetzen.",
+    "reused": "Wähle eine Passphrase, die du für deinen Tresor noch nicht verwendet hast.",
+    "alreadySent": "Neue Schlüssel wurden bereits gesendet. Schließe das und öffne es erneut, um zu sehen, wie es ausgegangen ist.",
+    "intro": {
+      "what": "Das erstellt neue Schlüssel für dich und einen neuen Tresor: eine neue Passphrase und einen neuen Wiederherstellungsschlüssel. Deine früheren Schlüssel bleiben darin, nur um zu öffnen, was mit ihnen geteilt wurde. Deine anderen Geräte werden abgemeldet, und die Live-Bearbeitung in deinen Bereichen endet, um mit den neuen Schlüsseln neu zu beginnen.",
+      "shared": "In Ordnern, die andere mit dir teilen, liest du weiter, was du lesen konntest, und bearbeitest wieder, sobald ein Eigentümer dir Zugriff mit deinen neuen Schlüsseln gibt. Ihre Apps bieten es an.",
+      "update": "Aktualisiere WikiStow auf deinen anderen Geräten und den Befehl <code>wikistow</code>, den deine Agenten verwenden, bevor du weitermachst: Ältere Versionen können deinen neuen Tresor nicht öffnen."
+    },
+    "agents": {
+      "legend": "Agenten, die bleiben",
+      "loading": "Deine Agenten werden geladen…",
+      "none": "Du hast keine Agenten, die bleiben könnten.",
+      "check": "Jeder Agent, den du nicht anhakst, wird widerrufen. Bevor du einen anhakst, führe <code>wikistow whoami</code> auf seinem Computer aus und prüfe, ob er dieselbe ID ausgibt: Wer deine früheren Schlüssel hat, könnte seinen eigenen Agenten nach einem deiner Agenten benannt haben.",
+      "enrolled": "<name/>, registriert am {{day}}",
+      "others": "Diese werden widerrufen: WikiStow führt sie aus, oder deine Kontakte führen sie nicht.",
+      "chat": "Die Agenten, die WikiStow für den Seiten-Chat ausführt, werden widerrufen und neu erstellt, wenn du ihn das nächste Mal verwendest."
+    },
+    "password": "Auch das Passwort ändern, mit dem ich mich anmelde, falls jemand es kennen könnte. Das beendet auch den Zugriff jedes Agenten, auch der behaltenen, sodass du sie neu registrierst.",
+    "make": "Neue Schlüssel erstellen",
+    "making": "Neue Schlüssel werden erstellt…",
+    "lockedMeanwhile": "Dein Tresor wurde gesperrt, daher wurde nichts gesendet. Entsperre ihn und beginne von vorn.",
+    "exists": "Deine Schlüssel wurden bereits ersetzt, vielleicht auf einem anderen Gerät. Sperre deinen Tresor und entsperre ihn erneut.",
+    "refused": "{{error}} Nichts hat sich geändert, und der Wiederherstellungsschlüssel oben funktioniert nicht: Beginne von vorn und speichere den neuen.",
+    "noAnswer": "Es gab keine klare Antwort. Versuche es erneut: Es werden dieselben Schlüssel gesendet.",
+    "lockedBefore": "Dein Tresor wurde gesperrt, bevor die neuen Schlüssel gesendet wurden, daher hat sich nichts geändert.",
+    "again": "Von vorn beginnen",
+    "save": {
+      "title": "Speichere deinen neuen Wiederherstellungsschlüssel",
+      "warning": "Wenn du deine neue Passphrase vergisst, ist dieser Schlüssel der einzige Weg zurück. Dein alter Wiederherstellungsschlüssel funktioniert nicht mehr, sobald deine Schlüssel ersetzt sind. Er wird nicht noch einmal angezeigt.",
+      "confirm": "Um zu bestätigen, dass du ihn gespeichert hast, tippe zwei seiner Gruppen ein.",
+      "group": "Gruppe {{number}}",
+      "mismatch": "Diese Gruppen stimmen nicht überein. Prüfe den Schlüssel, den du gespeichert hast.",
+      "replacing": "Wird ersetzt…"
+    },
+    "notOpened": "Deine Schlüssel sind ersetzt, und dein neuer Wiederherstellungsschlüssel funktioniert, aber dieser Tab konnte den neuen Tresor nicht öffnen. Sperre deinen Tresor und entsperre ihn mit deiner neuen Passphrase.",
+    "done": {
+      "title": "Deine Schlüssel sind ersetzt.",
+      "devices": "Deine anderen Geräte sind abgemeldet. Wenn sie sich wieder anmelden, entsperre sie mit deiner neuen Passphrase.",
+      "password": "Jetzt dein Passwort ändern"
+    }
+  },
+  "rotated": {
+    "aSpace": "Ein Bereich",
+    "retry": "Erneut versuchen",
+    "before": {
+      "checking": "Die Bereiche, die dir gehören, werden geprüft…",
+      "failed": "Diese App konnte nicht prüfen, welche Bereiche dir gehören, und kann daher noch nicht sagen, was deine neuen Schlüssel dort ändern.",
+      "title": "Die Bereiche, die dir gehören",
+      "intro": "Deine neuen Schlüssel machen dich nicht von selbst zum Eigentümer. Sobald sie erstellt sind, gibt deine App jedem deiner geteilten Ordner neue Schlüssel und fragt dich, wer sie behält.",
+      "shared": "In <spaces/>, die dir mit anderen gehören, öffnet niemand sonst, was du mit deinen neuen Schlüsseln teilst, bis ein anderer Eigentümer dich wieder hinzufügt. Ihre Apps werden es anbieten.",
+      "alone": "In <spaces/>, die dir allein gehören, kann dich niemand wieder hinzufügen. Die Personen, mit denen du sie teilst, behalten, was sie schon lesen konnten, öffnen dort aber nichts Neues. Um wieder zu teilen, bietet die App an, jeden in einen neuen Bereich zu kopieren, der mit niemandem geteilt ist, bis du ihn teilst.",
+      "unchecked": "Diese App konnte nicht prüfen, wem <spaces/> sonst noch gehört. Gehört dir einer allein, öffnen seine Personen danach dort nichts Neues; gehört er dir mit anderen, fügt dich ein anderer Eigentümer wieder hinzu."
+    },
+    "after": {
+      "failedCheck": "Diese App konnte deine geteilten Ordner nicht prüfen.",
+      "checking": "Deine geteilten Ordner werden geprüft…",
+      "toFinish_one": "Ein geteilter Ordner verwendet noch Schlüssel, die dein alter Schlüssel öffnet.",
+      "toFinish_other": "{{count}} geteilte Ordner verwenden noch Schlüssel, die dein alter Schlüssel öffnet.",
+      "finish": "Auf deine neuen Schlüssel umstellen",
+      "done": "Deine geteilten Ordner verwenden deine neuen Schlüssel.",
+      "confirm": "Bestätige in <spaces/>, wer dich als Eigentümer hinzugefügt hat: Öffne den Bereich. Bis du das tust, behalten seine geteilten Ordner Schlüssel, die dein alter Schlüssel öffnet.",
+      "failed": "Diese App konnte für einige davon keine neuen Schlüssel ermitteln. Sie versucht es bei jedem Entsperren erneut.",
+      "waiting": "In <spaces/>, die dir mit anderen gehören, öffnet niemand sonst, was du mit deinen neuen Schlüsseln teilst, bis ein anderer Eigentümer dich wieder hinzufügt. Ihre Apps bieten es an.",
+      "alone": "Diese Bereiche gehören dir allein, daher öffnen die Personen, mit denen du sie teilst, dort nichts Neues. Um einen wieder zu teilen, kopiere ihn in einen neuen Bereich und teile diesen.",
+      "copy": "In einen neuen Bereich kopieren"
+    },
+    "copy": {
+      "name": "{{name}} (Kopie)",
+      "title": "<name/> in einen neuen Bereich kopieren",
+      "description": "Die Kopie enthält alles, was der Bereich enthält, egal wer es geschrieben hat, neu signiert als deines. Sie ist mit niemandem geteilt, bis du sie teilst.",
+      "label": "Name des neuen Bereichs",
+      "make": "Neuen Bereich erstellen"
+    }
+  },
+  "aiFailure": {
+    "key-rejected": "Der KI-Anbieter hat den API-Schlüssel dieses Servers abgelehnt. Bitte die Person, die deinen WikiStow-Server betreibt, den Schlüssel zu prüfen.",
+    "model-unknown": "Der KI-Anbieter bietet das Modell nicht an, das dieser Server verlangt. Bitte die Person, die deinen WikiStow-Server betreibt, das Modell zu prüfen.",
+    "rate-limited": "Der KI-Anbieter ist ausgelastet oder begrenzt Anfragen. Warte eine Minute und versuche es erneut.",
+    "unavailable": "Dein WikiStow-Server hat keine Antwort vom KI-Anbieter bekommen. Versuche es gleich noch einmal. Wenn es weiter passiert, bitte die Person, die deinen WikiStow-Server betreibt, die Basis-URL zu prüfen.",
+    "too-long": "Diese Unterhaltung ist zu lang für das Modell. Beginne eine neue oder füge weniger hinzu.",
+    "failed": "Der KI-Anbieter konnte nicht antworten.",
+    "off": "KI ist auf diesem Server nicht eingerichtet.",
+    "signed-out": "Deine Sitzung ist beendet. Melde dich erneut an, um den Assistenten zu verwenden.",
+    "busy": "Du hast in der letzten Minute viele KI-Anfragen gesendet. Warte eine Minute und versuche es erneut.",
+    "network": "Diese App konnte deinen WikiStow-Server nicht erreichen. Prüfe deine Verbindung und versuche es erneut.",
+    "step-limit": "Der Assistent hat so viele Schritte gemacht, wie er auf einmal darf. Sende eine Nachricht, damit er weitermacht.",
+    "said": "{{text}} Der Anbieter sagte: „{{detail}}“"
+  },
+  "ai": {
+    "disclosure": {
+      "where": "Wenn du den Assistenten verwendest, gehen deine Nachrichten, jede Seite, die du hinzufügst, und die Seiten, die er in seinen Ordnern liest, über deinen WikiStow-Server an den KI-Anbieter unter <host/>. Der Server gibt sie weiter, ohne sie zu behalten.",
+      "kept": "Eine Unterhaltung wird nur in diesem Tab oder App-Fenster behalten. Neu laden oder schließen, eine neue Unterhaltung beginnen, deinen Tresor sperren oder dich abmelden lässt sie verloren gehen."
+    },
+    "settings": {
+      "off": "Nicht eingerichtet",
+      "offState": "Es gibt keinen Assistenten, bis die Person, die diesen Server betreibt, einen KI-Anbieter verbindet",
+      "style": {
+        "openai": "OpenAI-kompatible API",
+        "anthropic": "Anthropic Messages API"
+      },
+      "state": "<model/> unter {{host}}, Antworten bis zu {{tokens}} Tokens",
+      "checking": "Wird geprüft…",
+      "connected": "✓ Verbunden",
+      "check": "Verbindung prüfen",
+      "where": "Wohin es geht"
+    }
+  },
+  "chat": {
+    "title": "Assistent",
+    "close": "Assistenten schließen",
+    "statusFailed": "Konnte nicht prüfen, ob KI eingerichtet ist.",
+    "off": "KI ist auf diesem Server nicht eingerichtet, daher gibt es keinen Assistenten. Die Person, die den Server betreibt, kann einen KI-Anbieter verbinden.",
+    "choose": {
+      "intro": "Ein Assistent findet, liest und entwirft Seiten für dich, in den Ordnern, die du ihm gibst. Er hat eigene Schlüssel, tut nie mehr, als du kannst, und ändert nichts, bevor du zustimmst.",
+      "start": "Unterhaltung beginnen",
+      "add": "Assistenten hinzufügen",
+      "build": "Ein Plugin bauen"
+    },
+    "opening": "{{name}} wird geöffnet…",
+    "openFailed": "Konnte diesen Assistenten nicht öffnen: {{failure}}",
+    "revoked": "Dieser Assistent wurde widerrufen, daher kann er jetzt nichts mehr lesen oder ändern, und seine Vorschläge wurden verworfen. Was er schon an den KI-Anbieter gesendet hat, lässt sich nicht zurückholen.",
+    "unreadable": "Dieser Assistent kann diese Seite nicht lesen.",
+    "about": {
+      "model": "{{model}} unter {{host}}",
+      "new": "Neue Unterhaltung",
+      "place": "<name/> ({{access}})",
+      "unnamed": "ein unbenannter Ordner",
+      "access": {
+        "reader": "Leser",
+        "editor": "Bearbeiter"
+      },
+      "worksIn": "Arbeitet in <places/>",
+      "readsIn": "Arbeitet in <places/>. Er kann nur veröffentlichte Seiten lesen.",
+      "changed": "Geändert: <pages/>"
+    },
+    "seen": "Angesehene Seiten: <pages/>",
+    "stopped": "Gestoppt. Nichts wurde geändert.",
+    "stoppedChanged": "Gestoppt. Änderungen, denen du vor dem Stoppen zugestimmt hast, bleiben bestehen.",
+    "included": "„<title/>“ hinzugefügt",
+    "include": "„<title/>“ hinzufügen",
+    "including": "„<title/>“ wird hinzugefügt",
+    "placeholder": "Frag nach deinen Seiten oder bitte um eine Änderung",
+    "sendFailed": "Konnte das nicht senden.",
+    "label": {
+      "newPage": "Neue Seite „{{title}}“",
+      "edit": "„{{title}}“ bearbeiten",
+      "rename": "„{{from}}“ in „{{title}}“ umbenennen",
+      "newFolder": "Neuer Ordner „{{name}}“",
+      "move": "„{{name}}“ nach {{where}} verschieben"
+    },
+    "proposal": {
+      "label": "Vorschlag {{id}}",
+      "state": {
+        "pending": "Wartet auf dich",
+        "applying": "Wird angewendet…",
+        "merging": "Wird zusammengeführt…",
+        "done": "Angewendet",
+        "rejected": "Abgelehnt",
+        "dropped": "Verworfen",
+        "notApplied": "Nicht angewendet"
+      },
+      "approveAll_one": "Allen {{count}} zustimmen",
+      "approveAll_other": "Allen {{count}} zustimmen",
+      "approveAllNote": "Jede Änderung wird einzeln vorgenommen, der Reihe nach. Wenn eine nicht klappt, werden die anderen trotzdem vorgenommen.",
+      "approve": "Zustimmen",
+      "reject": "Ablehnen",
+      "newDraft": "Ein neuer Entwurf in <where/>.",
+      "newFolder": "Ein neuer Ordner in <where/>.",
+      "move": "Von <from/> nach <where/>, mit allem darin.",
+      "edit": "Ein neuer Entwurf dieser Seite, auf Basis des Entwurfs, den er gelesen hat."
+    },
+    "untitled": "Ohne Titel",
+    "working": "Der Assistent arbeitet…",
+    "toolFailed": "{{activity}}: {{output}}",
+    "tool": {
+      "list_places": "Hat die Ordner aufgelistet, die er verwenden kann",
+      "list_pages": "Hat Seiten aufgelistet",
+      "search": "Hat nach „{{query}}“ gesucht",
+      "read_page": "Hat eine Seite gelesen",
+      "propose_new_page": "Hat eine neue Seite „{{title}}“ vorgeschlagen",
+      "propose_page_edit": "Hat eine Bearbeitung vorgeschlagen",
+      "propose_new_folder": "Hat einen neuen Ordner „{{name}}“ vorgeschlagen",
+      "propose_move": "Hat ein Verschieben vorgeschlagen",
+      "list_files": "Hat die Dateien des Entwurfs aufgelistet",
+      "read_file": "Hat {{path}} gelesen",
+      "write_file": "Hat {{path}} geschrieben",
+      "delete_file": "Hat {{path}} gelöscht",
+      "build_plugin": "Hat das Plugin gebaut",
+      "preview_version": "Hat die Version in der Vorschau geändert",
+      "read_preview": "Hat sich die Vorschau angesehen",
+      "write_sample_page": "Hat die Beispielseite „{{title}}“ geschrieben",
+      "run_command": "Hat {{command}} auf einer Beispielseite ausgeführt",
+      "sdk_reference": "Hat die Referenz des Plugin-SDK gelesen"
+    },
+    "toolUnnamed": {
+      "read_file": "Hat eine Datei gelesen",
+      "write_file": "Hat eine Datei geschrieben",
+      "delete_file": "Hat eine Datei gelöscht",
+      "run_command": "Hat einen Befehl auf einer Beispielseite ausgeführt"
+    },
+    "composer": {
+      "height": "Höhe des Textfelds",
+      "message": "Nachricht",
+      "stop": "Stopp",
+      "send": "Senden"
+    },
+    "diff": {
+      "label": "Änderungen",
+      "unchanged_one": "⋯ {{count}} unverändert",
+      "unchanged_other": "⋯ {{count}} unverändert"
+    }
+  },
+  "chatMerge": {
+    "title": "Bearbeitung von {{name}} zusammenführen",
+    "merging": "Wird zusammengeführt…",
+    "tooLarge": "{{error}} Geh zurück und kürze es."
+  },
+  "agents": {
+    "ago": {
+      "now": "gerade eben",
+      "minutes_one": "{{count}} Min.",
+      "minutes_other": "{{count}} Min.",
+      "hours_one": "{{count}} Std.",
+      "hours_other": "{{count}} Std.",
+      "days_one": "{{count}} T.",
+      "days_other": "{{count}} T."
+    },
+    "refused": {
+      "not-found": "Kein Agent wartet mit diesem Code. Vergleiche ihn mit der CLI oder beginne dort von vorn: Codes gelten zehn Minuten.",
+      "rate-limited": "Vorerst zu viele falsche Codes. Warte zehn Minuten und versuche es dann erneut.",
+      "enrollment-state": "Diese Registrierung ist weitergegangen: Sie ist abgelaufen, wurde abgebrochen oder schon bestätigt. Beginne in der CLI von vorn.",
+      "duplicate": "Ein anderer deiner Agenten hat diesen Namen. Wähle einen anderen.",
+      "forbidden": "Du kannst einem Agenten dort nicht mehr Zugriff geben, als du selbst hast.",
+      "binding-mismatch": "Der Server hat diese Registrierung als nicht passend abgelehnt, daher hat sich nichts geändert. Beginne in der CLI von vorn."
+    },
+    "stopped": {
+      "binding-mismatch": "Diese Registrierung kann nicht mehr bestätigt werden: Sie ist abgelaufen oder wurde abgelehnt. Beginne in der CLI von vorn.",
+      "fingerprint-mismatch": "Die Schlüssel des Agenten haben sich geändert, seit der Fingerabdruck angezeigt wurde, daher wurde nichts bestätigt. Beginne in der CLI von vorn.",
+      "wrong-recipient": "Dieser Agent steht nicht mehr auf deiner Liste. Sieh dir die Liste noch einmal an.",
+      "region-mismatch": "Dieser Ordner wurde zu einer Freigabe oder ist keine mehr, während du gearbeitet hast. Wähle ihn erneut."
+    },
+    "partlyDone_one": "Der Agent ist bestätigt, aber ein Ordner konnte nicht hinzugefügt werden: {{error}} Füge ihn auf der Seite „Agenten“ erneut hinzu.",
+    "partlyDone_other": "Der Agent ist bestätigt, aber {{count}} Ordner konnten nicht hinzugefügt werden: {{error}} Füge sie auf der Seite „Agenten“ erneut hinzu.",
+    "recordAhead": "Dein eigener Eintrag ist aktualisiert, der Server aber noch nicht. Versuche es erneut.",
+    "recordAheadRepair": "Dein eigener Eintrag ist aktualisiert, der Server aber noch nicht. Versuche es erneut oder verwende die Schaltfläche beim Ordner unten.",
+    "fingerprint": "Fingerabdruck der Registrierung: {{value}}",
+    "activity": {
+      "title": "Agentenaktivität",
+      "edited": "hat <title/> bearbeitet · {{when}}",
+      "draftOnly": "Nur der Entwurf, noch nicht veröffentlicht",
+      "published": "In der veröffentlichten Version"
+    },
+    "name": {
+      "forYou": "(für dich)",
+      "forSomeone": "(für jemanden)",
+      "forPerson": "(für <person/>)",
+      "quoted": "„<name/>“",
+      "anAgent": "ein Agent",
+      "personServed": "Ihr Name, wie der Server ihn hat",
+      "served": "Der Name, den seine Person ihm gab, wie der Server ihn hat"
+    },
+    "access": {
+      "reader": "Leser",
+      "editor": "Bearbeiter",
+      "publisher": "Bearbeiter + veröffentlichen"
+    },
+    "card": {
+      "enrolled": "Registriert am {{day}} · noch keine Bearbeitungen",
+      "enrolledEdited": "Registriert am {{day}} · letzte Bearbeitung: {{when}}",
+      "live": "Aktiv",
+      "revoked": "Widerrufen am {{day}}",
+      "revoke": "Widerrufen",
+      "reach": "Was {{name}} erreichen kann",
+      "nothing": "Noch nichts: Er kann nur prüfen, wer er ist.",
+      "setBackDone": "„<label/>“ ist wieder auf {{access}}, wie dein Eintrag es erlaubt.",
+      "changed": "Zugriff auf „<label/>“ geändert.",
+      "removedUnrecorded": "Der Server führt „<label/>“ nicht mehr für ihn, wie dein Eintrag sagt.",
+      "removed": "„<label/>“ ist nicht mehr für ihn erreichbar. Er behält die Schlüssel, die er hatte; den Eigentümern des Ordners werden neue angeboten.",
+      "give": "Zugriff geben",
+      "added": "Er kann „<label/>“ jetzt erreichen.",
+      "addFolder": "Ordner hinzufügen",
+      "demoted": "Er kann „<label/>“ jetzt nur noch lesen. Er behält die Entwürfe, die er schon lesen konnte. Bitte die Eigentümer des Ordners, seine Schlüssel zu erneuern, wenn das wichtig ist.",
+      "demotedOwner": "Er kann „<label/>“ jetzt nur noch lesen. Er behält die Entwürfe, die er schon lesen konnte. Erneuere die Schlüssel des Ordners, damit er ab jetzt gespeicherte Entwürfe nicht lesen kann.",
+      "rotate": "Schlüssel erneuern",
+      "unreadable": "Ein Ordner, den diese App nicht lesen kann",
+      "inSpace": "in <space/>",
+      "serverSays": "{{access}}, sagt der Server",
+      "accessTo": "Zugriff auf {{label}}",
+      "takeAway": "{{label}} entziehen",
+      "unrecorded": "Der Server führt das für ihn, aber dein eigener Eintrag nicht, daher geben deine Apps ihm hier keine Schlüssel.",
+      "roleDiffers": "Der Server führt hier {{listed}}, aber dein eigener Eintrag erlaubt {{recorded}}.",
+      "removeAccess": "Diesen Zugriff entfernen",
+      "setBack": "Auf {{access}} zurücksetzen"
+    },
+    "groups": {
+      "title": "Über Gruppen",
+      "confirmed": "Er hat jetzt die Ordner der Gruppe.",
+      "leftConfirmed": "Er ist nicht mehr in der Gruppe. Er behält die Schlüssel, die er hatte; den Eigentümern der Ordner werden neue angeboten.",
+      "left": "Er ist nicht mehr in der Gruppe.",
+      "unreadableSpace": "ein Bereich, den diese App nicht lesen kann",
+      "spaceBy": "ein Bereich, aus dem <person/> Ordner mit dir teilt",
+      "someSpace": "ein Bereich, in dem du Ordner hast",
+      "unopenable": "Ein Ordner, den du nicht öffnen kannst",
+      "through": "Über eine Gruppe in <where/>:",
+      "added": "Ein Eigentümer hat ihn zu einer Gruppe in <where/> hinzugefügt. Er bekommt diese Ordner nur, wenn du bestätigst:",
+      "empty": "Die Gruppe hat noch keine Ordner.",
+      "confirm": "Bestätigen",
+      "takeOut": "Aus der Gruppe nehmen",
+      "decline": "Ablehnen"
+    },
+    "revoke": {
+      "title": "<name/> widerrufen?",
+      "revokedTitle": "<name/> ist widerrufen",
+      "note": "Seine Zugangsdaten funktionieren sofort nicht mehr: Ab seiner nächsten Anfrage kann er hier nichts lesen, speichern oder veröffentlichen. Das lässt sich nicht rückgängig machen; um diesen Computer wieder zu nutzen, registriere einen neuen Agenten.",
+      "revokedNote": "Seine Zugangsdaten funktionieren nicht mehr, und deine Apps geben ihm keine Schlüssel mehr.",
+      "folders": "Ordner, die er lesen konnte",
+      "keysBefore": "Er behält die Schlüssel, die er schon hat, daher kann alles, was er bisher lesen konnte, noch auf diesem Computer sein. Danach kannst du diesen Ordnern neue Schlüssel geben, damit er nichts lesen kann, was ab dann gespeichert wird:",
+      "keysAfter": "Er behält die Schlüssel, die er schon hat, daher kann alles, was er bisher lesen konnte, noch auf diesem Computer sein. Neue Schlüssel für diese Ordner halten ihn von allem fern, was ab jetzt gespeichert wird:",
+      "revoking": "Wird widerrufen…",
+      "done": "Fertig",
+      "rotated": "Neue Schlüssel erstellt",
+      "unconfirmed": "Bestätige, dass dir dieser Bereich gehört, und erneuere dann seine Schlüssel",
+      "owners": "Seinen Eigentümern werden neue Schlüssel angeboten"
+    },
+    "enroll": {
+      "copy": "Kopieren",
+      "copied": "Kopiert"
+    },
+    "pick": {
+      "unreadableSpace": "Ein Bereich, den diese App nicht lesen kann",
+      "unreadableFolder": "ein Ordner, den diese App nicht lesen kann",
+      "sharedBy": "Mit dir geteilt von {{by}}: {{folders}}",
+      "anOwner": "einem Eigentümer",
+      "add": "Hinzufügen",
+      "nowhere": "Es gibt noch nichts zum Auswählen. Erstelle einen Bereich oder bitte jemanden, einen Ordner mit dir zu teilen.",
+      "spacesWhat": "die Bereiche, in denen du auswählen kannst",
+      "foldersWhat": "die Ordner in diesem Bereich",
+      "space": "Bereich",
+      "chooseSpace": "Bereich wählen",
+      "spaceGone": "Der gewählte Bereich ist nicht mehr verfügbar. Wähle erneut.",
+      "folderGone": "Der gewählte Ordner ist nicht mehr verfügbar. Wähle erneut.",
+      "looking": "Es wird geprüft, was du hier erreichen kannst…",
+      "unconfirmed": "Dir gehört dieser Bereich, aber du hast noch nicht bestätigt, wer dich hinzugefügt hat. Öffne den Bereich und bestätige zuerst, dann wähle seine Ordner für einen Agenten.",
+      "nothing": "Hier gibt es nichts, was du auswählen kannst.",
+      "everything": "Alles, was hier mit dir geteilt ist",
+      "wholeSpace": "{{label}} (ganzer Bereich)",
+      "notShared": "{{label}} – noch nicht geteilt",
+      "folder": "Ordner",
+      "chooseFolder": "Ordner wählen",
+      "thisSpace": "Dieser Bereich",
+      "newShare": "„<name/>“ ist noch nicht geteilt. Wenn du es auswählst, wird es eine Freigabe, mit diesem Agenten als einzigem Mitglied neben den Eigentümern des Bereichs, die es unter „Teilen“ sehen. Danach können Ordner darin nicht mehr einzeln geteilt werden.",
+      "theWholeSpace": "Der ganze Bereich",
+      "unpickable_one": "{{places}} enthält einen geteilten Ordner und kann daher nicht ausgewählt werden. Wähle stattdessen diesen Ordner.",
+      "unpickable_other": "{{places}} enthalten einen geteilten Ordner und können daher nicht ausgewählt werden. Wähle stattdessen diesen Ordner.",
+      "access": "Zugriff",
+      "accessNote": "Leser: liest veröffentlichte Seiten. Bearbeiter: liest und ändert auch Entwürfe. Bearbeiter + veröffentlichen: kann auch veröffentlichen.",
+      "accessNoteShared": "Leser: liest veröffentlichte Seiten. Bearbeiter: liest und ändert auch Entwürfe. Bearbeiter + veröffentlichen: kann auch veröffentlichen. Die Eigentümer des Ordners sehen diesen Agenten unter „Teilen“.",
+      "maxReader": "Du bist hier Leser, daher kann dein Agent nicht mehr bekommen.",
+      "maxEditor": "Du bist hier Bearbeiter ohne Veröffentlichen, daher kann dein Agent nicht mehr bekommen."
+    },
+    "add": {
+      "everything": "Alles, was dort mit dir geteilt ist",
+      "title": "Agenten hinzufügen",
+      "intro": "Führe diesen Befehl in einem Terminal auf dem Computer aus, auf dem der Agent läuft. Gib dann den Suchcode ein, den er anzeigt.",
+      "guide": "Zum ersten Mal? Folge der Einrichtungsanleitung.",
+      "code": "Suchcode",
+      "lookingUp": "Wird gesucht…",
+      "next": "Weiter",
+      "keepOpen": "{{step}} Lass das offen, bis es fertig ist.",
+      "approving": "Wird bestätigt, und Schlüssel werden für den Agenten versiegelt…",
+      "makingShare": "„{{label}}“ wird zu einer Freigabe…",
+      "placeholder": "Zum Beispiel Laptop-Notizen",
+      "name": "Agent benennen",
+      "taken": "Ein anderer deiner Agenten hat diesen Namen.",
+      "revokedName": "Ein widerrufener Agent hatte diesen Namen. Er wird in „<name/>“ umbenannt.",
+      "reach": "Was er erreichen kann",
+      "merged": "„<inner/>“ liegt in „<outer/>“, das eine Freigabe wird, daher erreicht der Agent es dort, als {{access}}.",
+      "never": "Er kann dort nie mehr tun als du. Du kannst das später ändern.",
+      "noPicks": "Noch nichts. Ohne Ordner kann der Agent nur prüfen, wer er ist.",
+      "becomesShare": "· wird eine Freigabe",
+      "remove": "{{label}} entfernen"
+    },
+    "compare": {
+      "ended": {
+        "expired": "Diese Registrierung ist abgelaufen. Beginne in der CLI von vorn.",
+        "cancelled": "Die CLI hat diese Registrierung aufgegeben. Beginne dort von vorn.",
+        "rejected": "Diese Registrierung wurde abgelehnt. Beginne in der CLI von vorn."
+      },
+      "ordinals": {
+        "first": "erste",
+        "second": "zweite",
+        "third": "dritte",
+        "fourth": "vierte",
+        "fifth": "fünfte",
+        "sixth": "sechste",
+        "seventh": "siebte",
+        "eighth": "achte",
+        "ninth": "neunte",
+        "tenth": "zehnte"
+      },
+      "title": "Fingerabdrücke vergleichen",
+      "description": "Der Computer deines Agenten zeigt auch einen Fingerabdruck. Prüfe, dass alle zehn Gruppen mit diesem übereinstimmen. Wenn eine Gruppe abweicht, versucht vielleicht jemand anderes, sich zu verbinden: Wähle „Sie stimmen nicht überein“. Das funktioniert bis {{until}}.",
+      "forCode": "Für den Suchcode <code/>, den auch deine CLI zeigt.",
+      "checkFailed": "Konnte die CLI nicht prüfen: {{error}} Es wird weiter versucht.",
+      "cliYes": "In der CLI wurde yes eingegeben. Vergleiche trotzdem jede Gruppe oben mit der CLI, bevor du bestätigst.",
+      "waiting": "Warten auf die CLI: Sobald die Fingerabdrücke übereinstimmen, gib dort yes ein.",
+      "typeGroup": "Gib die {{ordinal}} Gruppe des Fingerabdrucks ein, den deine CLI zeigt",
+      "groupMismatch": "Das ist hier nicht die {{ordinal}} Gruppe. Prüfe, ob du sie aus der CLI abgetippt hast; wenn sie wirklich abweicht, stimmen die Fingerabdrücke nicht überein: Wähle „Sie stimmen nicht überein“.",
+      "groupNote": "Bestätigen wird möglich, sobald sie übereinstimmt.",
+      "noMatch": "Sie stimmen nicht überein",
+      "approve": "Fingerabdrücke stimmen überein, bestätigen"
+    },
+    "inApp": {
+      "title": "Chat-Assistenten hinzufügen",
+      "description": "Ein Assistent arbeitet im Seiten-Chat als Agent mit eigenen Schlüsseln, nur in den Ordnern, die du auswählst, und tut dort nie mehr, als du kannst. Diese App erstellt seine Schlüssel und registriert ihn selbst, daher gibt es keinen Code einzugeben.",
+      "placeholder": "Zum Beispiel Helfer",
+      "add": "Assistenten hinzufügen"
+    },
+    "approved": {
+      "title": "<name/> ist bestätigt",
+      "inApp": "Er ist bereit für den Seiten-Chat.",
+      "cli": "Die CLI holt ihre Zugangsdaten bei ihrer nächsten Prüfung ab und schließt von selbst ab."
+    }
+  },
+  "clip": {
+    "unreadableSpace": "Bereich",
+    "saved": {
+      "tooLong": "Das ist zu lang für eine Seite. Versuche „Artikel“, oder markiere einen Teil davon und clippe die Auswahl.",
+      "shotFailed": "WikiStow konnte den Screenshot nicht speichern. Versuche es erneut.",
+      "shotFailedKept": "WikiStow konnte den Screenshot nicht speichern. Versuche es erneut. Seine Seite behält deine Notiz und den Link.",
+      "shotUnreadable": "WikiStow konnte diesen Screenshot nicht lesen.",
+      "shotUnreadableKept": "WikiStow konnte diesen Screenshot nicht lesen. Seine Seite behält deine Notiz und den Link.",
+      "shotTooLarge": "Dieser Screenshot ist größer, als dein WikiStow-Server annimmt. Wähle einen kleineren Bereich.",
+      "shotTooLargeKept": "Dieser Screenshot ist größer, als dein WikiStow-Server annimmt. Seine Seite behält deine Notiz und den Link.",
+      "noFolders": "WikiStow konnte deine Ordner nicht laden.",
+      "noChoice": "Der Clip wurde nicht gespeichert: Es wurde kein Ordner gewählt.",
+      "folderGone": "Dieser Ordner ist weg, oder du kannst ihm keine Seiten hinzufügen. Wähle einen anderen.",
+      "notAllowed": "Du kannst diesem Ordner keine Seiten mehr hinzufügen. Wähle einen anderen.",
+      "failed": "WikiStow konnte den Clip nicht speichern. Versuche es erneut.",
+      "unreadable": "WikiStow konnte diesen Clip nicht lesen.",
+      "properties": "Die Adresse oder die Tags dieses Clips können nicht als seine Eigenschaften geschrieben werden.",
+      "changed": "Seine Seite hat sich geändert, seit WikiStow sie erstellt hat, daher wurde der Screenshot nicht hinzugefügt. Prüfe, ob sie ihn zeigt.",
+      "offline": "WikiStow konnte seine Seite offline nicht sehen, daher wurde der Screenshot nicht hinzugefügt. Seine Seite behält deine Notiz und den Link."
+    },
+    "receiver": {
+      "failed": "WikiStow konnte den Clip nicht speichern.",
+      "notSaved": "„{{title}}“ wurde nicht gespeichert. {{message}}",
+      "savedTo": "„{{title}}“ in {{path}} gespeichert",
+      "saved": "„{{title}}“ gespeichert",
+      "different": "Manches sieht vielleicht anders aus als auf der Website. Prüfe den Entwurf.",
+      "open": "Öffnen"
+    },
+    "choose": {
+      "title": "Wohin soll „{{title}}“?",
+      "description": "Der Ordner, in den es geclippt wurde, ist weg, oder du kannst ihm keine Seiten mehr hinzufügen.",
+      "find": "Ordner suchen",
+      "folders": "Ordner",
+      "noMatch": "Kein Ordner, dem du Seiten hinzufügen kannst, passt.",
+      "type": "Tippe, um einen Ordner zu finden.",
+      "dontSave": "Nicht speichern"
+    }
+  },
+  "whatsNew": {
+    "title": "Neuigkeiten",
+    "intro": "Was jede Version von WikiStow geändert hat, die neueste zuerst. Dies ist Version {{version}}.",
+    "releases": "Versionen",
+    "find": "Eine Version oder Änderung finden",
+    "noun": "Versionen",
+    "placeholder": "Tippe eine Version, ein Datum oder ein Wort",
+    "more_one": "(und {{count}} weitere)",
+    "more_other": "(und {{count}} weitere)",
+    "prerelease": "Vorabversion",
+    "thisVersion": "✓ Diese Version",
+    "category": {
+      "upgrade": "Hinweise zum Upgrade",
+      "features": "Funktionen",
+      "fixes": "Fehlerbehebungen",
+      "optimizations": "Optimierungen",
+      "polish": "Oberflächen-Feinschliff",
+      "maintenance": "Wartung"
+    },
+    "allChanges": "Alle Änderungen in {{version}}"
   }
 }

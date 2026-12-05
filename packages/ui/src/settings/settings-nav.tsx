@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { pluginOperations, type ClientContext } from '@wikistow/client';
 import { useId, type ReactNode, type Ref } from 'react';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { installedEntries, needsAttention } from '../plugins/installed';
 import { catalogQuery, libraryQuery } from '../plugins/library';
 import { usePlugins } from '../plugins/runtime';
@@ -32,18 +33,19 @@ export function SettingsNav({
   ref?: Ref<HTMLElement>;
   className?: string;
 }) {
+  const { t } = useT('settings');
   const sections = useShownSettings();
   const text = useSettingsText();
   return (
     <nav
       ref={ref}
-      aria-label="Settings"
+      aria-label={t('nav.title')}
       className={cn(
         'grid content-start rounded-card bg-card px-2.5 pt-4 pb-3 shadow-card min-[900px]:overflow-y-auto',
         className,
       )}
     >
-      <h1 className="px-2 text-[22px] leading-tight font-extrabold">Settings</h1>
+      <h1 className="px-2 text-[22px] leading-tight font-extrabold">{t('nav.title')}</h1>
       <SettingsSearch>
         {SECTION_GROUPS.map((group) => (
           <SectionGroup key={group.id} title={text.group(group.id)}>
@@ -112,6 +114,7 @@ function InstalledCount() {
  * from what that list reads. Nothing until the plugins are listed.
  */
 function InstalledCountOf({ ctx }: { ctx: ClientContext }) {
+  const { t } = useT('settings');
   const { listed, plugins, unavailable, offHere } = usePlugins();
   const { data: library } = useQuery(libraryQuery(ctx));
   const { data: catalog } = useQuery(catalogQuery);
@@ -138,7 +141,7 @@ function InstalledCountOf({ ctx }: { ctx: ClientContext }) {
     // said what it is, and where the library can't be asked.
     ...Object.keys(unavailable),
   ]).size;
-  const attention = troubled === 1 ? '1 needs attention' : `${troubled} need attention`;
+  const attention = t('nav.attention', { count: troubled });
   return (
     <>
       {troubled > 0 && (

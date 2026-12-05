@@ -5,14 +5,14 @@ import { flushSync } from 'react-dom';
 import { Combobox, matchesText, type ComboboxOption } from '@/components/ui/combobox';
 import changelog from '../../../../../CHANGELOG.md?raw';
 import { linkHint } from '../../desktop';
-import { parseChangelog, REPOSITORY, type Release } from '../../whats-new/changelog';
+import { parseChangelog, REPOSITORY, type Category, type Release } from '../../whats-new/changelog';
 import {
   highlightMatches,
   highlightParts,
   matchingHighlights,
   searchWords,
 } from '../../whats-new/search';
-import { formatLocale } from '../../i18n/format';
+import { formatLocale, i18n, useT } from '../../i18n';
 
 export const Route = createFileRoute('/_app/whats-new')({ component: WhatsNew });
 
@@ -31,6 +31,20 @@ const day = (date: string) =>
   });
 
 const byVersion = new Map(releases.map((release) => [release.version, release]));
+
+/**
+ * Each kind of highlight's key in the `settings` catalog, under
+ * `whatsNew.category`: the headings are the app's, the highlights the
+ * changelog's own English.
+ */
+const CATEGORY_KEYS = {
+  'Upgrade notes': 'upgrade',
+  Features: 'features',
+  Fixes: 'fixes',
+  Optimizations: 'optimizations',
+  'UI polish': 'polish',
+  Maintenance: 'maintenance',
+} as const satisfies Record<Category, string>;
 
 /**
  * Whether a release is listed for `query`: by its version or its date, or
@@ -60,7 +74,7 @@ function choicesFor(query: string): readonly ComboboxOption[] {
           {found[0] && (
             <span className="line-clamp-2 basis-full text-xs text-muted-foreground">
               <Highlight text={found[0]} words={words} />
-              {found.length > 1 && ` (and ${found.length - 1} more)`}
+              {found.length > 1 && ` ${i18n.t('whatsNew.more', { count: found.length - 1 })}`}
             </span>
           )}
         </>
@@ -78,6 +92,7 @@ type Found = { version: string; words: string[] };
  * open while the vault is locked.
  */
 function WhatsNew() {
+  const { t } = useT('settings');
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(releases.slice(0, 1).map((r) => r.version)),
   );
@@ -114,12 +129,12 @@ function WhatsNew() {
     >
       <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
         <header className="grid gap-1">
-          <h1 className="text-[32px] leading-tight font-extrabold">What’s new</h1>
+          <h1 className="text-[32px] leading-tight font-extrabold">{t('whatsNew.title')}</h1>
           <p className="text-sm text-muted-foreground">
-            What each release of WikiStow changed, newest first. This is version {__APP_VERSION__}.
+            {t('whatsNew.intro', { version: __APP_VERSION__ })}
           </p>
         </header>
-        <nav aria-label="Releases">
+        <nav aria-label={t('whatsNew.releases')}>
           <ReleaseFinder onPick={jump} />
         </nav>
         <ol className="grid gap-3">
@@ -147,9 +162,11 @@ function WhatsNew() {
  * those words; and the field empties again, as it does when left.
  */
 function ReleaseFinder({ onPick }: { onPick: (version: string, words: string[]) => void }) {
+  const { t, i18n: shown } = useT('settings');
   const [text, setText] = useState('');
   const query = text.trim().toLowerCase();
-  const choices = useMemo(() => choicesFor(query), [query]);
+  // The language too: the dates and "and 2 more" are its words.
+  const choices = useMemo(() => choicesFor(query), [query, shown.language]);
   const pick = (version: string) => {
     setText('');
     const release = byVersion.get(version);
@@ -163,15 +180,15 @@ function ReleaseFinder({ onPick }: { onPick: (version: string, words: string[]) 
         htmlFor="release-finder"
         className="text-xs font-bold tracking-wide text-muted-foreground uppercase"
       >
-        Find a release or a change
+        {t('whatsNew.find')}
       </label>
       <Combobox
         id="release-finder"
         value={text}
         onChange={setText}
         options={choices}
-        noun="releases"
-        placeholder="Type a version, a date or a word"
+        noun={t('whatsNew.noun')}
+        placeholder={t('whatsNew.placeholder')}
         onPick={pick}
         match={releaseMatches}
         field={{
@@ -197,17 +214,18 @@ function ReleaseFinder({ onPick }: { onPick: (version: string, words: string[]) 
 
 /** A release's Prerelease and This version pills, as its heading and the finder show them. */
 function ReleaseMarks({ release: { version, prerelease } }: { release: Release }) {
+  const { t } = useT('settings');
   if (!prerelease && version !== installed) return null;
   return (
     <span className="flex flex-wrap gap-1.5 text-[12.5px] font-bold">
       {prerelease && (
         <span className="rounded-full bg-status-draft px-2.5 py-[3px] text-status-draft-foreground">
-          Prerelease
+          {t('whatsNew.prerelease')}
         </span>
       )}
       {version === installed && (
         <span className="rounded-full bg-status-published px-2.5 py-[3px] text-status-published-foreground ring-[1.5px] ring-current ring-inset">
-          ✓ This version
+          {t('whatsNew.thisVersion')}
         </span>
       )}
     </span>
@@ -226,6 +244,7 @@ function ReleaseNotes({
   words: readonly string[];
   onToggle: (open: boolean) => void;
 }) {
+  const { t } = useT('settings');
   const { version, date, highlights } = release;
   const changes = `${REPOSITORY}/releases/tag/v${version}`;
   return (
@@ -251,7 +270,9 @@ function ReleaseNotes({
       <div className="grid gap-4 px-4 pt-1 pb-4 pl-[42px] max-[899px]:pl-4">
         {highlights.map(({ category, items }) => (
           <section key={category} className="grid gap-1.5">
-            <h3 className="text-sm font-bold">{category}</h3>
+            <h3 className="text-sm font-bold">
+              {t(`whatsNew.category.${CATEGORY_KEYS[category]}`)}
+            </h3>
             <ul className="grid list-disc gap-1.5 pl-5 text-sm leading-relaxed">
               {items.map((item) => (
                 <li
@@ -274,7 +295,7 @@ function ReleaseNotes({
           className="flex w-fit items-center gap-1.5 text-sm font-bold text-primary-ink underline-offset-4 hover:underline"
         >
           <ExternalLink aria-hidden className="size-4" strokeWidth={1.75} />
-          All changes in {version}
+          {t('whatsNew.allChanges', { version })}
         </a>
       </div>
     </details>

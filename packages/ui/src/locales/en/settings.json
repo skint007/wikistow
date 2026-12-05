@@ -65,7 +65,8 @@
     "name": {
       "name": "Name",
       "explanation": "People see it when they share with you. Nobody else on this server can use the same name.",
-      "words": "username display"
+      "words": "username display",
+      "open": "Change name"
     },
     "avatar": {
       "name": "Avatar",
@@ -74,21 +75,25 @@
     },
     "email": {
       "name": "Email",
-      "explanation": "You sign in with it, and mail about your account goes there. A new address works once you open the link we send to it."
+      "explanation": "You sign in with it, and mail about your account goes there. A new address works once you open the link we send to it.",
+      "open": "Change email"
     },
     "password": {
       "name": "Password",
-      "explanation": "Changing it signs you out everywhere else. Your vault passphrase stays the same."
+      "explanation": "Changing it signs you out everywhere else. Your vault passphrase stays the same.",
+      "open": "Change password"
     },
     "two-factor": {
       "name": "Two-factor sign-in",
       "explanation": "A code from an authenticator app at every sign-in, with backup codes for when you lose your phone.",
-      "words": "2fa mfa totp otp verification"
+      "words": "2fa mfa totp otp verification",
+      "open": "Manage two-factor sign-in"
     },
     "passkeys": {
       "name": "Passkeys",
       "explanation": "Sign in with a fingerprint, face or security key, without the password or a code.",
-      "words": "webauthn biometric"
+      "words": "webauthn biometric",
+      "open": "Manage passkeys"
     },
     "desktop-apps": {
       "name": "Desktop apps",
@@ -107,7 +112,8 @@
     "change-passphrase": {
       "name": "Passphrase",
       "explanation": "Choose a new passphrase to unlock your vault with. Your keys and your recovery key stay the same.",
-      "words": "password change"
+      "words": "password change",
+      "open": "Change passphrase"
     },
     "replace-keys": {
       "name": "Replace my keys",
@@ -117,7 +123,8 @@
     "replaced-keys": {
       "name": "People who replaced their keys",
       "explanation": "This app followed them to their new keys. Check a new fingerprint with them, or say it wasn’t them.",
-      "words": "contacts verify"
+      "words": "contacts verify",
+      "open": "Review people who replaced their keys"
     },
     "language": {
       "name": "Language",
@@ -203,5 +210,671 @@
       "preview": "Preview",
       "previewName": "Preview {{name}}"
     }
+  },
+  "here": {
+    "thisComputer": "This computer",
+    "thisBrowser": "This browser",
+    "onThisComputer": "On this computer",
+    "onThisBrowser": "On this browser"
+  },
+  "row": {
+    "about": "About {{name}}",
+    "aboutThis": "About this setting",
+    "change": "Change",
+    "cancel": "Cancel",
+    "manage": "Manage",
+    "close": "Close"
+  },
+  "account": {
+    "name": {
+      "label": "New name",
+      "submit": "Change name",
+      "changed": "Name changed. People who already have you as a contact keep the name they saved for you."
+    },
+    "email": {
+      "label": "New email",
+      "submit": "Change email",
+      "invalid": "Enter an email address",
+      "same": "That’s already your email",
+      "sent": "We sent a link to <1>{{email}}</1>. Your email changes when you open it. Until then, keep using {{current}}."
+    }
+  },
+  "pages": {
+    "askBeforeMoving": {
+      "on": "Dropping a page or folder opens Move to…, for you to press Move",
+      "off": "Dropping a page or folder moves it at once, with Undo"
+    },
+    "showProperties": {
+      "state": "Starts a page’s properties open, not collapsed to one line"
+    }
+  },
+  "offline": {
+    "keep": {
+      "every": "Every page",
+      "opened": "Pages I open",
+      "keyless": "Needs a keyring to keep pages between launches",
+      "progress": "Keeping pages for offline: {{done}} of {{total}}",
+      "usage_one": "{{pages}} page, {{size}}",
+      "usage_other": "{{pages}} pages, {{size}}",
+      "everyState": "Every page you can open",
+      "openedState": "Only the pages you open here",
+      "safari": "Add WikiStow to your home screen before relying on it offline: Safari deletes a site’s storage after seven days without a visit. Changes made offline in Safari are sent only from Safari."
+    }
+  },
+  "meaning": {
+    "progress_one": "By meaning: {{done}} of {{total}} page so far",
+    "progress_other": "By meaning: {{done}} of {{total}} pages so far",
+    "state": {
+      "phone": "Not on phones yet",
+      "keyring": "Needs Keep for offline on Every page, which needs a keyring here.",
+      "everyPage": "Needs Keep for offline on Every page: indexing again each session would take minutes.",
+      "does": "Finds pages by what they mean, not only by their words",
+      "doesDownload": "Finds pages by what they mean, not only by their words. Downloads 26 MB once.",
+      "indexed_one": "{{total}} page indexed",
+      "indexed_other": "All {{total}} pages indexed"
+    }
+  },
+  "clipping": {
+    "off": "Browser extensions can’t reach WikiStow on this computer.",
+    "translocated": "Move WikiStow into Applications, then open it again, to clip from your browser.",
+    "development": "This copy sets up no browser. To try clipping in a development build, build the helper with scripts/clip-host.sh and start it with --clip-manifests.",
+    "unavailable": "WikiStow couldn’t start listening for your browser. Quit and open it again to try again.",
+    "noBrowser": "The WikiStow extension can save pages here as drafts. No browser it works with is set up on this computer yet; WikiStow looks again each time it opens.",
+    "browsers": "The WikiStow extension in {{browsers}} can save pages here as drafts.",
+    "recent": "Clipped since WikiStow opened",
+    "clip": "<title/> <where>in <path/></where>"
+  },
+  "vault": {
+    "idle": {
+      "label": "Lock after",
+      "state": "Locks your vault when nobody is using WikiStow",
+      "off": "Off",
+      "hour": "1 hour",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes"
+    },
+    "remember": {
+      "state": "Skips the passphrase on later visits. Anyone using this browser profile can read your vault.",
+      "stateLocked": "Skips the passphrase on later visits. Anyone using this browser profile can read your vault. Unlock your vault to turn it on."
+    },
+    "passphrase": {
+      "state": "Your keys and recovery key stay the same",
+      "locked": "Unlock your vault first. If you lost your passphrase, use your recovery key.",
+      "note": "This signs you out on your other devices. A device that is offline still opens with your old passphrase until it is back online.",
+      "noteRemembered": "This signs you out on your other devices. This browser stops remembering your unlock. A device that is offline still opens with your old passphrase until it is back online.",
+      "submit": "Change passphrase",
+      "changing": "Changing…",
+      "changed": "Your passphrase is changed, and your other devices are signed out.",
+      "changedForgot": "Your passphrase is changed, and your other devices are signed out. This browser no longer remembers your unlock: turn Remember unlock on again if you want it.",
+      "stale": "Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again.",
+      "signedOut": "You were signed out, so your passphrase didn’t change here. If you changed it on another device, sign in again and unlock with that one.",
+      "unknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Keep your vault open, and once you’re back online, change it again.",
+      "unknownForgot": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Keep your vault open, and once you’re back online, change it again. This browser no longer remembers your unlock."
+    }
+  },
+  "signIn": {
+    "password": {
+      "state": "Changing it signs you out everywhere else",
+      "current": "Current password",
+      "new": "New password",
+      "repeat": "Repeat new password",
+      "submit": "Change password",
+      "changed": "Password changed. Other devices are signed out.",
+      "currentEmpty": "Enter your current password",
+      "short": "Use at least 12 characters",
+      "mismatch": "The passwords don’t match"
+    },
+    "twoFactor": {
+      "on": "On: a code from an authenticator app at every sign-in",
+      "off": "Off",
+      "password": "Password",
+      "newCodes": "New backup codes",
+      "turnOff": "Turn off",
+      "setUp": "Set up two-factor",
+      "scan": "Scan this with your authenticator app, then enter the code it shows.",
+      "qr": "Authenticator setup code",
+      "key": "Or enter this key: <key/>",
+      "code": "Code",
+      "codeShape": "Enter the 6-digit code",
+      "turnOn": "Turn on",
+      "codes": "Backup codes",
+      "codesNote": "Each works once if you lose your phone. Store them somewhere safe; they won’t be shown again."
+    },
+    "passkeys": {
+      "none": "None",
+      "count_one": "1 passkey",
+      "count_other": "{{count}} passkeys",
+      "unnamed": "Passkey",
+      "added": "Added {{day}}",
+      "remove": "Remove",
+      "removeName": "Remove {{name}}",
+      "removeUnnamed": "Remove passkey",
+      "desktop": "To add a passkey, open WikiStow in your browser. It signs this app in too, from the browser.",
+      "unsupported": "This browser can’t add passkeys here. Passkeys need a browser that has them, and a server address that starts with https://.",
+      "name": "Name (optional)",
+      "namePlaceholder": "Like “Work laptop”",
+      "add": "Add a passkey"
+    },
+    "desktop": {
+      "none": "None",
+      "count_one": "{{number}} signed in",
+      "count_other": "{{number}} signed in",
+      "countHere_one": "{{number}} signed in, including this app",
+      "countHere_other": "{{number}} signed in, including this app",
+      "review": "Review",
+      "empty": "No desktop app is signed in.",
+      "signedIn": "Signed in {{day}}",
+      "signedInHere": "Signed in {{day}}<here> (this app)</here>",
+      "signOut": "Sign out"
+    }
+  },
+  "nav": {
+    "title": "Settings",
+    "attention_one": "1 needs attention",
+    "attention_other": "{{count}} need attention"
+  },
+  "search": {
+    "label": "Search settings",
+    "clear": "Clear search",
+    "nothing": "Nothing in Settings matches.",
+    "results_one": "1 result",
+    "results_other": "{{count}} results",
+    "resultsLabel": "Results"
+  },
+  "replaceKeys": {
+    "state": {
+      "landed": "Your keys are replaced. Lock your vault, and unlock it with your new passphrase.",
+      "finished": "Your keys were replaced, and your shared folders use the new ones.",
+      "unfinished": "Your keys were replaced. Moving what you share to the new keys isn’t finished: until it is, people you share with use your earlier keys.",
+      "ready": "For when your keys may have leaked"
+    },
+    "start": "Start",
+    "startLabel": "Start replace my keys",
+    "description": "For when your keys may have leaked: new keys, a new passphrase and a new recovery key.",
+    "locked": "Unlock your vault first. If you lost your passphrase, use your recovery key.",
+    "listChanged": "Something changed on another device, such as an agent enrolled. Check the list, and try again.",
+    "agentRevoked": "An agent you ticked was revoked meanwhile. Check the list, and try again.",
+    "off": "This server doesn’t let anyone replace their keys now.",
+    "reused": "Choose a passphrase you haven’t used for your vault.",
+    "alreadySent": "New keys were already sent. Close this and open it again to see how that went.",
+    "intro": {
+      "what": "This makes new keys for you, and a new vault: a new passphrase and a new recovery key. Your earlier keys stay in it, only to open what was shared with them. Your other devices are signed out, and live editing in your spaces stops, to start again with the new keys.",
+      "shared": "In folders other people share with you, you keep reading what you could, and edit again once an owner gives you access at your new keys. Their apps offer it.",
+      "update": "Update WikiStow on your other devices, and the <code>wikistow</code> command your agents use, before you go on: older versions can’t open your new vault."
+    },
+    "agents": {
+      "legend": "Agents to keep",
+      "loading": "Loading your agents…",
+      "none": "You have no agents to keep.",
+      "check": "Every agent you don’t tick is revoked. Before you tick one, run <code>wikistow whoami</code> on its computer and check it prints the same ID: someone holding your earlier keys could have named their own agent after one of yours.",
+      "enrolled": "<name/>, enrolled {{day}}",
+      "others": "These are revoked: WikiStow runs them, or your contacts don’t list them.",
+      "chat": "The agents WikiStow runs for the page chat are revoked, and made again when you next use it."
+    },
+    "password": "Change the password I sign in with too, if someone may know it. That also ends every agent’s access, the ones you keep included, so you enroll them again.",
+    "make": "Make new keys",
+    "making": "Making new keys…",
+    "lockedMeanwhile": "Your vault locked, so nothing was sent. Unlock it and start again.",
+    "exists": "Your keys were replaced already, maybe on another device. Lock your vault and unlock again.",
+    "refused": "{{error}} Nothing changed, and the recovery key above won’t work: start again, and save the new one.",
+    "noAnswer": "There was no clear answer. Try again: the same keys are sent.",
+    "lockedBefore": "Your vault locked before the new keys were sent, so nothing changed.",
+    "again": "Start again",
+    "save": {
+      "title": "Save your new recovery key",
+      "warning": "If you forget your new passphrase, this key is the only way back in. Your old recovery key stops working once your keys are replaced. It won’t be shown again.",
+      "confirm": "To confirm you saved it, type two of its groups.",
+      "group": "Group {{number}}",
+      "mismatch": "Those groups don’t match. Check the key you saved.",
+      "replacing": "Replacing…"
+    },
+    "notOpened": "Your keys are replaced, and your new recovery key works, but this tab couldn’t open the new vault. Lock your vault, and unlock it with your new passphrase.",
+    "done": {
+      "title": "Your keys are replaced.",
+      "devices": "Your other devices are signed out. When they sign in again, unlock them with your new passphrase.",
+      "password": "Change your password now"
+    }
+  },
+  "rotated": {
+    "aSpace": "A space",
+    "retry": "Try again",
+    "before": {
+      "checking": "Checking the spaces you own…",
+      "failed": "This app couldn’t check which spaces you own, so it can’t say what your new keys change there yet.",
+      "title": "The spaces you own",
+      "intro": "Your new keys don’t make you an owner by themselves. Once they’re made, your app gives each of your shared folders new keys, and asks you who keeps them.",
+      "shared": "In <spaces/>, which you own with others, nobody else opens what you share with your new keys until another owner adds you again. Their apps will offer it.",
+      "alone": "In <spaces/>, which you own alone, nobody can add you again. The people you share them with keep what they could already read, but open nothing new there. To share it again, the app offers to copy each one into a new space, shared with nobody until you share it.",
+      "unchecked": "This app couldn’t check who else owns <spaces/>. If you own one alone, its people open nothing new there after this; if you own it with others, another owner adds you again."
+    },
+    "after": {
+      "failedCheck": "This app couldn’t check your shared folders.",
+      "checking": "Checking your shared folders…",
+      "toFinish_one": "A shared folder still uses keys your old key opens.",
+      "toFinish_other": "{{count}} shared folders still use keys your old key opens.",
+      "finish": "Move them to your new keys",
+      "done": "Your shared folders use your new keys.",
+      "confirm": "In <spaces/>, confirm who added you as an owner: open the space. Until you do, its shared folders keep keys your old key opens.",
+      "failed": "This app couldn’t work out new keys for some of them. It tries again each time you unlock.",
+      "waiting": "In <spaces/>, which you own with others, nobody else opens what you share with your new keys until another owner adds you again. Their apps offer it.",
+      "alone": "You own these spaces alone, so the people you share them with open nothing new there. To share one again, copy it into a new space, then share that.",
+      "copy": "Copy into a new space"
+    },
+    "copy": {
+      "name": "{{name}} (copy)",
+      "title": "Copy <name/> into a new space",
+      "description": "The copy carries everything the space holds, whoever wrote it, signed again as yours. It’s shared with nobody until you share it.",
+      "label": "Name of the new space",
+      "make": "Make the new space"
+    }
+  },
+  "aiFailure": {
+    "key-rejected": "The AI provider turned down this server’s API key. Ask the person who runs your WikiStow server to check the key.",
+    "model-unknown": "The AI provider doesn’t offer the model this server asks for. Ask the person who runs your WikiStow server to check the model.",
+    "rate-limited": "The AI provider is busy or limiting requests. Wait a minute and try again.",
+    "unavailable": "Your WikiStow server couldn’t get an answer from the AI provider. Try again in a moment. If it keeps happening, ask the person who runs your WikiStow server to check the base URL.",
+    "too-long": "This conversation is too long for the model. Start a new one, or include less.",
+    "failed": "The AI provider couldn’t answer.",
+    "off": "AI isn’t set up on this server.",
+    "signed-out": "Your session ended. Sign in again to use the assistant.",
+    "busy": "You’ve sent a lot of AI requests in the last minute. Wait a minute and try again.",
+    "network": "This app couldn’t reach your WikiStow server. Check your connection and try again.",
+    "step-limit": "The assistant took as many steps as it may in one go. Send a message to let it carry on.",
+    "said": "{{text}} The provider said: “{{detail}}”"
+  },
+  "ai": {
+    "disclosure": {
+      "where": "When you use the assistant, your messages, any page you include, and the pages it reads in its folders go through your WikiStow server to the AI provider at <host/>. The server passes them on without keeping them.",
+      "kept": "A conversation is kept only in this tab or app window. Reloading or closing it, starting a new conversation, locking your vault, or signing out loses it."
+    },
+    "settings": {
+      "off": "Not set up",
+      "offState": "There’s no assistant until the person who runs this server connects an AI provider",
+      "style": {
+        "openai": "OpenAI-compatible API",
+        "anthropic": "Anthropic Messages API"
+      },
+      "state": "<model/> at {{host}}, replies up to {{tokens}} tokens",
+      "checking": "Checking…",
+      "connected": "✓ Connected",
+      "check": "Check connection",
+      "where": "Where it goes"
+    }
+  },
+  "chat": {
+    "title": "Assistant",
+    "close": "Close the assistant",
+    "statusFailed": "Couldn’t check whether AI is set up.",
+    "off": "AI isn’t set up on this server, so there’s no assistant. The person who runs the server can connect an AI provider.",
+    "choose": {
+      "intro": "An assistant finds, reads and drafts pages for you, in the folders you give it. It has its own keys, never does more than you can, and changes nothing until you approve it.",
+      "start": "Start a conversation",
+      "add": "Add an assistant",
+      "build": "Build a plugin"
+    },
+    "opening": "Opening {{name}}…",
+    "openFailed": "Couldn’t open this assistant: {{failure}}",
+    "revoked": "This assistant was revoked, so it can’t read or change anything now, and its proposals were dropped. What it already sent to the AI provider can’t be recalled.",
+    "unreadable": "This assistant can’t read that page.",
+    "about": {
+      "model": "{{model}} at {{host}}",
+      "new": "New conversation",
+      "place": "<name/> ({{access}})",
+      "unnamed": "an unnamed folder",
+      "access": {
+        "reader": "reader",
+        "editor": "editor"
+      },
+      "worksIn": "Works in <places/>",
+      "readsIn": "Works in <places/>. It can only read published pages.",
+      "changed": "Changed: <pages/>"
+    },
+    "seen": "Pages it looked at: <pages/>",
+    "stopped": "Stopped. Nothing was changed.",
+    "stoppedChanged": "Stopped. Changes you approved before stopping stay made.",
+    "included": "Included “<title/>”",
+    "include": "Include “<title/>”",
+    "including": "Including “<title/>”",
+    "placeholder": "Ask about your pages, or ask for a change",
+    "sendFailed": "Couldn’t send that.",
+    "label": {
+      "newPage": "New page “{{title}}”",
+      "edit": "Edit “{{title}}”",
+      "rename": "Rename “{{from}}” to “{{title}}”",
+      "newFolder": "New folder “{{name}}”",
+      "move": "Move “{{name}}” to {{where}}"
+    },
+    "proposal": {
+      "label": "Proposal {{id}}",
+      "state": {
+        "pending": "Waiting for you",
+        "applying": "Applying…",
+        "merging": "Merging…",
+        "done": "Applied",
+        "rejected": "Rejected",
+        "dropped": "Dropped",
+        "notApplied": "Not applied"
+      },
+      "approveAll_one": "Approve all {{count}}",
+      "approveAll_other": "Approve all {{count}}",
+      "approveAllNote": "Each change is made on its own, in order. If one can’t be made, the others still are.",
+      "approve": "Approve",
+      "reject": "Reject",
+      "newDraft": "A new draft in <where/>.",
+      "newFolder": "A new folder in <where/>.",
+      "move": "From <from/> to <where/>, with everything in it.",
+      "edit": "A new draft of this page, on top of the draft it read."
+    },
+    "untitled": "Untitled",
+    "working": "Assistant is working…",
+    "toolFailed": "{{activity}}: {{output}}",
+    "tool": {
+      "list_places": "Listed the folders it can use",
+      "list_pages": "Listed pages",
+      "search": "Searched for “{{query}}”",
+      "read_page": "Read a page",
+      "propose_new_page": "Proposed a new page “{{title}}”",
+      "propose_page_edit": "Proposed an edit",
+      "propose_new_folder": "Proposed a new folder “{{name}}”",
+      "propose_move": "Proposed a move",
+      "list_files": "Listed the draft’s files",
+      "read_file": "Read {{path}}",
+      "write_file": "Wrote {{path}}",
+      "delete_file": "Deleted {{path}}",
+      "build_plugin": "Built the plugin",
+      "preview_version": "Changed the version in the preview",
+      "read_preview": "Looked at the preview",
+      "write_sample_page": "Wrote the sample page “{{title}}”",
+      "run_command": "Ran {{command}} on a sample page",
+      "sdk_reference": "Read the plugin SDK’s reference"
+    },
+    "toolUnnamed": {
+      "read_file": "Read a file",
+      "write_file": "Wrote a file",
+      "delete_file": "Deleted a file",
+      "run_command": "Ran a command on a sample page"
+    },
+    "composer": {
+      "height": "Text box height",
+      "message": "Message",
+      "stop": "Stop",
+      "send": "Send"
+    },
+    "diff": {
+      "label": "Changes",
+      "unchanged_one": "⋯ {{count}} unchanged",
+      "unchanged_other": "⋯ {{count}} unchanged"
+    }
+  },
+  "chatMerge": {
+    "title": "Merge {{name}}’s edit",
+    "merging": "Merging…",
+    "tooLarge": "{{error}} Go back and make it shorter."
+  },
+  "agents": {
+    "ago": {
+      "now": "just now",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} h",
+      "hours_other": "{{count}} h",
+      "days_one": "{{count}} d",
+      "days_other": "{{count}} d"
+    },
+    "refused": {
+      "not-found": "No agent is waiting with that code. Check it against the CLI, or start again there: codes last ten minutes.",
+      "rate-limited": "Too many wrong codes for now. Wait ten minutes, then try again.",
+      "enrollment-state": "This enrollment has moved on: it expired, was cancelled, or was already approved. Start again in the CLI.",
+      "duplicate": "Another of your agents has that name. Pick another.",
+      "forbidden": "You can’t give an agent more access than you have there.",
+      "binding-mismatch": "The server turned this enrollment down as not matching, so nothing changed. Start again in the CLI."
+    },
+    "stopped": {
+      "binding-mismatch": "This enrollment can’t be approved any more: it expired or was refused. Start again in the CLI.",
+      "fingerprint-mismatch": "The agent’s keys changed since the fingerprint was shown, so nothing was approved. Start again in the CLI.",
+      "wrong-recipient": "That agent isn’t on your list any more. Look at the list again.",
+      "region-mismatch": "This folder became a share, or stopped being one, while you were working. Pick it again."
+    },
+    "partlyDone_one": "The agent is approved, but one folder couldn’t be added: {{error}} Add it again on the Agents page.",
+    "partlyDone_other": "The agent is approved, but {{count}} folders couldn’t be added: {{error}} Add them again on the Agents page.",
+    "recordAhead": "Your own record is updated, but the server isn’t yet. Try again.",
+    "recordAheadRepair": "Your own record is updated, but the server isn’t yet. Try again, or use the button by the folder below.",
+    "fingerprint": "Enrollment fingerprint: {{value}}",
+    "activity": {
+      "title": "Agent activity",
+      "edited": "edited <title/> · {{when}}",
+      "draftOnly": "Draft only, not published yet",
+      "published": "In the published version"
+    },
+    "name": {
+      "forYou": "(for you)",
+      "forSomeone": "(for someone)",
+      "forPerson": "(for <person/>)",
+      "quoted": "“<name/>”",
+      "anAgent": "an agent",
+      "personServed": "Their name as the server has it",
+      "served": "The name its person gave it, as the server has it"
+    },
+    "access": {
+      "reader": "Reader",
+      "editor": "Editor",
+      "publisher": "Editor + publish"
+    },
+    "card": {
+      "enrolled": "Enrolled {{day}} · no edits yet",
+      "enrolledEdited": "Enrolled {{day}} · last edit {{when}}",
+      "live": "Live",
+      "revoked": "Revoked {{day}}",
+      "revoke": "Revoke",
+      "reach": "What {{name}} can reach",
+      "nothing": "Nothing yet: it can only check who it is.",
+      "setBackDone": "“<label/>” is back to {{access}}, as your record allows.",
+      "changed": "Access to “<label/>” changed.",
+      "removedUnrecorded": "The server no longer lists “<label/>” for it, as your record says.",
+      "removed": "“<label/>” is no longer its to reach. It keeps the keys it had; the folder’s owners will be offered new ones.",
+      "give": "Give access",
+      "added": "It can reach “<label/>” now.",
+      "addFolder": "Add a folder",
+      "demoted": "It reads “<label/>” only now. It keeps the drafts it could already read. Ask the folder’s owners to rotate its keys if that matters.",
+      "demotedOwner": "It reads “<label/>” only now. It keeps the drafts it could already read. Rotate the folder’s keys so it can’t read drafts saved from now on.",
+      "rotate": "Rotate keys",
+      "unreadable": "A folder this app can’t read",
+      "inSpace": "in <space/>",
+      "serverSays": "{{access}}, says the server",
+      "accessTo": "Access to {{label}}",
+      "takeAway": "Take away {{label}}",
+      "unrecorded": "The server lists this for it, but your own record doesn’t, so your apps give it no keys here.",
+      "roleDiffers": "The server lists {{listed}} here, but your own record allows {{recorded}}.",
+      "removeAccess": "Remove this access",
+      "setBack": "Set back to {{access}}"
+    },
+    "groups": {
+      "title": "Through groups",
+      "confirmed": "It has the group’s folders now.",
+      "leftConfirmed": "It’s out of the group. It keeps the keys it had; the folders’ owners will be offered new ones.",
+      "left": "It’s out of the group.",
+      "unreadableSpace": "a space this app can’t read",
+      "spaceBy": "a space <person/> shares folders of with you",
+      "someSpace": "a space you have folders in",
+      "unopenable": "A folder you can’t open",
+      "through": "Through a group in <where/>:",
+      "added": "An owner added it to a group in <where/>. It gets these folders only if you confirm:",
+      "empty": "The group has no folders yet.",
+      "confirm": "Confirm",
+      "takeOut": "Take out of group",
+      "decline": "Decline"
+    },
+    "revoke": {
+      "title": "Revoke <name/>?",
+      "revokedTitle": "<name/> is revoked",
+      "note": "Its credential stops working at once: from its next request, it can’t read, save or publish anything here. This can’t be undone; to use that computer again, enroll a new agent.",
+      "revokedNote": "Its credential no longer works, and your apps won’t give it keys again.",
+      "folders": "Folders it could read",
+      "keysBefore": "It keeps the keys it already has, so whatever it could read until now may still be on that computer. Afterwards, you can give these folders new keys, so it can’t read anything saved from then on:",
+      "keysAfter": "It keeps the keys it already has, so whatever it could read until now may still be on that computer. New keys for these folders keep it out of anything saved from now on:",
+      "revoking": "Revoking…",
+      "done": "Done",
+      "rotated": "New keys made",
+      "unconfirmed": "Confirm your ownership of this space, then rotate its keys",
+      "owners": "Its owners will be offered new keys"
+    },
+    "enroll": {
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "pick": {
+      "unreadableSpace": "A space this app can’t read",
+      "unreadableFolder": "a folder this app can’t read",
+      "sharedBy": "Shared with you by {{by}}: {{folders}}",
+      "anOwner": "an owner",
+      "add": "Add",
+      "nowhere": "There’s nowhere to pick yet. Make a space, or ask someone to share a folder with you.",
+      "spacesWhat": "the spaces you can pick in",
+      "foldersWhat": "the folders in this space",
+      "space": "Space",
+      "chooseSpace": "Choose a space",
+      "spaceGone": "The space you picked is no longer available. Choose again.",
+      "folderGone": "The folder you picked is no longer available. Choose again.",
+      "looking": "Looking at what you can reach here…",
+      "unconfirmed": "You’re an owner of this space, but you haven’t confirmed who added you yet. Open the space and confirm first, then pick its folders for an agent.",
+      "nothing": "There’s nothing here you can pick.",
+      "everything": "Everything shared with you here",
+      "wholeSpace": "{{label}} (whole space)",
+      "notShared": "{{label}} — not shared yet",
+      "folder": "Folder",
+      "chooseFolder": "Choose a folder",
+      "thisSpace": "This space",
+      "newShare": "“<name/>” isn’t shared yet. Picking it makes it a share, with this agent as its only member besides the space’s owners, who will see it in Share. After that, folders inside it can’t be shared on their own.",
+      "theWholeSpace": "The whole space",
+      "unpickable_one": "{{places}} holds a shared folder, so it can’t be picked. Pick that folder instead.",
+      "unpickable_other": "{{places}} hold a shared folder, so they can’t be picked. Pick that folder instead.",
+      "access": "Access",
+      "accessNote": "Reader: reads published pages. Editor: also reads and changes drafts. Editor + publish: can also publish.",
+      "accessNoteShared": "Reader: reads published pages. Editor: also reads and changes drafts. Editor + publish: can also publish. The folder’s owners will see this agent in Share.",
+      "maxReader": "You’re a reader here, so your agent can’t be given more.",
+      "maxEditor": "You’re an editor without publish here, so your agent can’t be given more."
+    },
+    "add": {
+      "everything": "Everything shared with you there",
+      "title": "Add an agent",
+      "intro": "In a terminal on the computer the agent runs on, run this command. Then enter the lookup code it shows.",
+      "guide": "First time? Follow the setup guide.",
+      "code": "Lookup code",
+      "lookingUp": "Looking it up…",
+      "next": "Next",
+      "keepOpen": "{{step}} Keep this open until it’s done.",
+      "approving": "Approving, and sealing keys to the agent…",
+      "makingShare": "Making “{{label}}” a share…",
+      "placeholder": "For example, laptop notes",
+      "name": "Name the agent",
+      "taken": "Another of your agents has that name.",
+      "revokedName": "A revoked agent had this name. It will be renamed “<name/>”.",
+      "reach": "What it can reach",
+      "merged": "“<inner/>” is inside “<outer/>”, which becomes one share, so the agent reaches it there, as {{access}}.",
+      "never": "It can never do more than you can there. You can change this later.",
+      "noPicks": "Nothing yet. Without a folder, the agent can only check who it is.",
+      "becomesShare": "· becomes a share",
+      "remove": "Remove {{label}}"
+    },
+    "compare": {
+      "ended": {
+        "expired": "This enrollment expired. Start again in the CLI.",
+        "cancelled": "The CLI gave up on this enrollment. Start again there.",
+        "rejected": "This enrollment was turned down. Start again in the CLI."
+      },
+      "ordinals": {
+        "first": "first",
+        "second": "second",
+        "third": "third",
+        "fourth": "fourth",
+        "fifth": "fifth",
+        "sixth": "sixth",
+        "seventh": "seventh",
+        "eighth": "eighth",
+        "ninth": "ninth",
+        "tenth": "tenth"
+      },
+      "title": "Compare the fingerprints",
+      "description": "Your agent’s computer shows a fingerprint too. Check that all ten groups match this one. If any group differs, someone else may be trying to connect: choose They don’t match. This works until {{until}}.",
+      "forCode": "For lookup code <code/>, which your CLI shows too.",
+      "checkFailed": "Couldn’t check on the CLI: {{error}} Still trying.",
+      "cliYes": "Yes was typed in the CLI. Still check every group above against the CLI before you approve.",
+      "waiting": "Waiting for the CLI: once the fingerprints match, type yes there.",
+      "typeGroup": "Type the {{ordinal}} group of the fingerprint your CLI shows",
+      "groupMismatch": "That isn’t the {{ordinal}} group here. Check you typed it from the CLI; if it really differs, the fingerprints don’t match: choose They don’t match.",
+      "groupNote": "Approve unlocks once it matches.",
+      "noMatch": "They don’t match",
+      "approve": "Fingerprints match, approve"
+    },
+    "inApp": {
+      "title": "Add a chat assistant",
+      "description": "An assistant works in the page chat as an agent with its own keys, only in the folders you pick, and never does more than you can there. This app makes its keys and enrolls it itself, so there’s no code to enter.",
+      "placeholder": "For example, Helper",
+      "add": "Add assistant"
+    },
+    "approved": {
+      "title": "<name/> is approved",
+      "inApp": "It’s ready to use in the page chat.",
+      "cli": "The CLI collects its credential on its next check and finishes by itself."
+    }
+  },
+  "clip": {
+    "unreadableSpace": "Space",
+    "saved": {
+      "tooLong": "This is too long for one page. Try Article, or select part of it and clip the selection.",
+      "shotFailed": "WikiStow couldn’t save the screenshot. Try again.",
+      "shotFailedKept": "WikiStow couldn’t save the screenshot. Try again. Its page keeps your note and link.",
+      "shotUnreadable": "WikiStow couldn’t read this screenshot.",
+      "shotUnreadableKept": "WikiStow couldn’t read this screenshot. Its page keeps your note and link.",
+      "shotTooLarge": "This screenshot is larger than your WikiStow server takes. Choose a smaller area.",
+      "shotTooLargeKept": "This screenshot is larger than your WikiStow server takes. Its page keeps your note and link.",
+      "noFolders": "WikiStow couldn’t load your folders.",
+      "noChoice": "The clip wasn’t saved: no folder was chosen.",
+      "folderGone": "That folder is gone, or you can’t add pages to it. Choose another.",
+      "notAllowed": "You can’t add pages to that folder any more. Choose another.",
+      "failed": "WikiStow couldn’t save the clip. Try again.",
+      "unreadable": "WikiStow couldn’t read this clip.",
+      "properties": "This clip’s address or tags can’t be written as its properties.",
+      "changed": "Its page changed since WikiStow made it, so the screenshot wasn’t added. Check whether it shows it.",
+      "offline": "WikiStow couldn’t see its page offline, so the screenshot wasn’t added. Its page keeps your note and link."
+    },
+    "receiver": {
+      "failed": "WikiStow couldn’t save the clip.",
+      "notSaved": "“{{title}}” wasn’t saved. {{message}}",
+      "savedTo": "Saved “{{title}}” to {{path}}",
+      "saved": "Saved “{{title}}”",
+      "different": "Some of it may look different from the site. Check the draft.",
+      "open": "Open"
+    },
+    "choose": {
+      "title": "Where should “{{title}}” go?",
+      "description": "The folder it was clipped to is gone, or you can’t add pages to it any more.",
+      "find": "Find a folder",
+      "folders": "Folders",
+      "noMatch": "No folder you can add pages to matches.",
+      "type": "Type to find a folder.",
+      "dontSave": "Don’t save it"
+    }
+  },
+  "whatsNew": {
+    "title": "What’s new",
+    "intro": "What each release of WikiStow changed, newest first. This is version {{version}}.",
+    "releases": "Releases",
+    "find": "Find a release or a change",
+    "noun": "releases",
+    "placeholder": "Type a version, a date or a word",
+    "more_one": "(and {{count}} more)",
+    "more_other": "(and {{count}} more)",
+    "prerelease": "Prerelease",
+    "thisVersion": "✓ This version",
+    "category": {
+      "upgrade": "Upgrade notes",
+      "features": "Features",
+      "fixes": "Fixes",
+      "optimizations": "Optimizations",
+      "polish": "UI polish",
+      "maintenance": "Maintenance"
+    },
+    "allChanges": "All changes in {{version}}"
   }
 }

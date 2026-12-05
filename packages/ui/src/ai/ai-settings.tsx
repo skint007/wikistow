@@ -1,36 +1,32 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { aiFailureMessage } from '@wikistow/client';
 import { aiRoutes } from '@wikistow/contracts';
 import { useId, useState } from 'react';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../api';
+import { Trans } from 'react-i18next';
 import { errorMessage } from '../errors';
+import { formatLocale, useT } from '../i18n';
 import { SettingRow } from '../settings/rows';
+import { aiFailureText } from './failure';
 import { aiStatusQuery } from './session';
-
-const STYLE_LABELS: Record<aiRoutes.AiStyle, string> = {
-  openai: 'OpenAI-compatible API',
-  anthropic: 'Anthropic Messages API',
-};
 
 /**
  * Where a conversation goes and how long it lasts, for anyone about to
  * send one. `host` is the provider's, from `aiStatusQuery`.
  */
 export function AiDisclosure({ host }: { host: string }) {
+  const { t } = useT('settings');
   return (
     <div className="grid gap-1.5 text-sm text-muted-foreground">
       <p>
-        When you use the assistant, your messages, any page you include, and the pages it reads in
-        its folders go through your WikiStow server to the AI provider at{' '}
-        <strong className="text-foreground">{host}</strong>. The server passes them on without
-        keeping them.
+        <Trans
+          t={t}
+          i18nKey="ai.disclosure.where"
+          components={{ host: <strong className="text-foreground">{host}</strong> }}
+        />
       </p>
-      <p>
-        A conversation is kept only in this tab or app window. Reloading or closing it, starting a
-        new conversation, locking your vault, or signing out loses it.
-      </p>
+      <p>{t('ai.disclosure.kept')}</p>
     </div>
   );
 }
@@ -40,6 +36,7 @@ export function AiDisclosure({ host }: { host: string }) {
  * connection check, and Where it goes, which shows the disclosure in place.
  */
 export function AiSettings() {
+  const { t } = useT('settings');
   const { data, error } = useQuery(aiStatusQuery);
   const check = useMutation({ mutationFn: () => api.call(aiRoutes.check) });
   const [disclosed, setDisclosed] = useState(false);
@@ -49,39 +46,39 @@ export function AiSettings() {
     return (
       <SettingRow
         id="ai-provider"
-        name="AI assistant"
+        name={t('sections.ai.title')}
         state={<FormMessage>{errorMessage(error)}</FormMessage>}
       />
     );
   if (!data) return null;
   if (!data.enabled) {
     return (
-      <SettingRow
-        id="ai-provider"
-        name="Not set up"
-        state="There’s no assistant until the person who runs this server connects an AI provider"
-      />
+      <SettingRow id="ai-provider" name={t('ai.settings.off')} state={t('ai.settings.offState')} />
     );
   }
   return (
     <SettingRow
       id="ai-provider"
-      name={STYLE_LABELS[data.style]}
+      name={t(`ai.settings.style.${data.style}`)}
       state={
-        <>
-          <span className="font-mono">{data.model}</span> at {data.host}, replies up to{' '}
-          {data.maxOutputTokens.toLocaleString()} tokens
-        </>
+        <Trans
+          t={t}
+          i18nKey="ai.settings.state"
+          values={{ host: data.host, tokens: data.maxOutputTokens.toLocaleString(formatLocale()) }}
+          components={{ model: <span className="font-mono">{data.model}</span> }}
+        />
       }
       action={
         <>
-          {check.isPending && <span className="text-sm text-muted-foreground">Checking…</span>}
+          {check.isPending && (
+            <span className="text-sm text-muted-foreground">{t('ai.settings.checking')}</span>
+          )}
           {check.data?.ok && !check.isPending && (
             <span
               role="status"
               className="rounded-full bg-status-published px-2.5 py-[3px] text-[12.5px] font-bold text-status-published-foreground"
             >
-              ✓ Connected
+              {t('ai.settings.connected')}
             </span>
           )}
           <Button
@@ -90,7 +87,7 @@ export function AiSettings() {
             disabled={check.isPending}
             onClick={() => check.mutate()}
           >
-            Check connection
+            {t('ai.settings.check')}
           </Button>
           <Button
             variant="ghost"
@@ -99,13 +96,13 @@ export function AiSettings() {
             aria-controls={disclosed ? disclosure : undefined}
             onClick={() => setDisclosed(!disclosed)}
           >
-            Where it goes
+            {t('ai.settings.where')}
           </Button>
         </>
       }
     >
       {check.data && !check.data.ok && !check.isPending && (
-        <FormMessage>{aiFailureMessage(check.data.code, check.data.detail)}</FormMessage>
+        <FormMessage>{aiFailureText(t, check.data.code, check.data.detail)}</FormMessage>
       )}
       {check.error && <FormMessage>{errorMessage(check.error)}</FormMessage>}
       {disclosed && (

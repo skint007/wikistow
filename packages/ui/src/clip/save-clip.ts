@@ -26,6 +26,7 @@ import {
   type SpaceId,
 } from '@wikistow/client';
 import type { ClipImage, ClipMade, ClipOutcome, DesktopClip } from '@wikistow/contracts';
+import { i18n } from '../i18n';
 import {
   clipFrontmatter,
   clipParts,
@@ -92,19 +93,20 @@ const failed = (code: Exclude<ClipOutcome, { ok: true }>['code'], message: strin
   place: null,
 });
 
-const TOO_LONG =
-  'This is too long for one page. Try Article, or select part of it and clip the selection.';
+// What the person reads of a clip that failed, in the language shown, here
+// and in the extension, which shows the message it is sent.
+const TOO_LONG = () => i18n.t('clip.saved.tooLong');
 
 const savedTo = (path: readonly string[]) => path.join(' / ');
 
-const SHOT_FAILED = 'WikiStow couldn’t save the screenshot. Try again.';
+const SHOT_FAILED = () => i18n.t('clip.saved.shotFailed');
 
 /** Save `clip` as a new draft. Never throws: a failure is an outcome, said in the app's words. */
 export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<Saved> {
   const title = clipTitle(clip);
   const shot = clip.mode === 'screenshot' ? clip.screenshot : null;
   if (clip.mode === 'screenshot' && !shot && (!clip.made || clip.made.making)) {
-    return failed('failed', 'WikiStow couldn’t read this screenshot.');
+    return failed('failed', i18n.t('clip.saved.shotUnreadable'));
   }
   // A screenshot's page made before a reload or a lock cut it short, with
   // its note and link but not the screenshot: the screenshot goes in it.
@@ -140,12 +142,12 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     if (!place && unread.has(clip.folder.spaceId)) place = { ...clip.folder, path: [] };
     if (!place && clip.waited) place = await deps.choose(clip, title);
   } catch {
-    return failed('failed', 'WikiStow couldn’t load your folders.');
+    return failed('failed', i18n.t('clip.saved.noFolders'));
   }
   if (!place) {
     return clip.waited
-      ? failed('no-folder', 'The clip wasn’t saved: no folder was chosen.')
-      : failed('no-folder', 'That folder is gone, or you can’t add pages to it. Choose another.');
+      ? failed('no-folder', i18n.t('clip.saved.noChoice'))
+      : failed('no-folder', i18n.t('clip.saved.folderGone'));
   }
 
   const text = await pageText(clip, shot, deps);
@@ -184,11 +186,11 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       const partly = { ...found, revisionId, partial: true };
       return saveClip({ ...clip, made: shot ? partly : found }, deps);
     }
-    if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG);
+    if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
     if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-      return failed('not-allowed', 'You can’t add pages to that folder any more. Choose another.');
+      return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
     }
-    return failed('failed', 'WikiStow couldn’t save the clip. Try again.');
+    return failed('failed', i18n.t('clip.saved.failed'));
   }
   const page = { spaceId, pageId: made.pageId };
   const madeAs = { spaceId, pageId: made.pageId, path: savedTo(place.path) };
@@ -207,18 +209,15 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     } catch (error) {
       // Locked meanwhile, offline: the page, made partly, waits for the
       // unlock to add the screenshot to it (#670, #681).
-      if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED);
+      if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
       // A page that was to show a screenshot, without it, isn't the clip:
       // it goes in the trash, and the extension says why.
       await deps.writer
         .deleteNode({ spaceId, nodeId: made.pageId, node: 'page', name: title, dropChanges: true })
         .catch(() => {});
       return error instanceof ApiError && error.status === 413
-        ? failed(
-            'too-large',
-            'This screenshot is larger than your WikiStow server takes. Choose a smaller area.',
-          )
-        : failed('failed', SHOT_FAILED);
+        ? failed('too-large', i18n.t('clip.saved.shotTooLarge'))
+        : failed('failed', SHOT_FAILED());
     }
     try {
       const drafts = deps.writer.draft(page, { seen: null });
@@ -229,11 +228,11 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       });
     } catch (error) {
       // Locked meanwhile: as above, the page waits for the unlock.
-      if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED);
+      if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
       await deps.writer
         .deleteNode({ spaceId, nodeId: made.pageId, node: 'page', name: title, dropChanges: true })
         .catch(() => {});
-      return failed('failed', SHOT_FAILED);
+      return failed('failed', SHOT_FAILED());
     }
     await deps.made?.({ ...madeAs, partial: false }).catch(() => {});
     return {
@@ -329,37 +328,37 @@ async function pageText(
       faithful &&= written.faithful;
     }
   } catch {
-    return failed('failed', 'WikiStow couldn’t read this clip.');
+    return failed('failed', i18n.t('clip.saved.unreadable'));
   }
   let markdown: string;
   try {
     markdown = clipFrontmatter(clip, deps.today) + body;
   } catch {
-    return failed('failed', 'This clip’s address or tags can’t be written as its properties.');
+    return failed('failed', i18n.t('clip.saved.properties'));
   }
-  if (!mayFit(markdown)) return failed('too-large', TOO_LONG);
+  if (!mayFit(markdown)) return failed('too-large', TOO_LONG());
   let plan: ReturnType<typeof planImages>;
   try {
     plan = planImages(markdown, await (deps.spans ?? (async (text) => linkSpans(text)))(markdown));
   } catch {
-    return failed('too-large', TOO_LONG);
+    return failed('too-large', TOO_LONG());
   }
   const first = plan.written(new Map());
-  if (!fitsPage(first)) return failed('too-large', TOO_LONG);
+  if (!fitsPage(first)) return failed('too-large', TOO_LONG());
   // A screenshot's page, its image above the link: its note and link
   // name no images, so `first` is `markdown`.
   const at = markdown.length - body.length + last;
   const shown = (id: string) => first.slice(0, at) + screenshotMarkdown(id) + first.slice(at);
-  if (shot && !fitsPage(shown('x'.repeat(22)))) return failed('too-large', TOO_LONG);
+  if (shot && !fitsPage(shown('x'.repeat(22)))) return failed('too-large', TOO_LONG());
   return { plan, first, shown, faithful };
 }
 
-const KEPT = 'Its page keeps your note and link.';
-const CHANGED =
-  'Its page changed since WikiStow made it, so the screenshot wasn’t added. Check whether it shows it.';
+const CHANGED = () => i18n.t('clip.saved.changed');
 
-const OFFLINE =
-  'WikiStow couldn’t see its page offline, so the screenshot wasn’t added. Its page keeps your note and link.';
+const OFFLINE = () => i18n.t('clip.saved.offline');
+
+/** A screenshot that couldn't be added to its page, which keeps the note and link. */
+const SHOT_FAILED_KEPT = () => i18n.t('clip.saved.shotFailedKept');
 
 /** The server's own answer that a page is gone, or not the person's: not one a proxy wrote. */
 const isGone = (error: unknown) => error instanceof ApiError && error.code === 'not-found';
@@ -377,7 +376,7 @@ async function finishPartly(
   shot: Shot | null,
   deps: SaveClipDeps,
 ): Promise<Saved | 'gone'> {
-  if (!shot) return failed('failed', `WikiStow couldn’t read this screenshot. ${KEPT}`);
+  if (!shot) return failed('failed', i18n.t('clip.saved.shotUnreadableKept'));
   const text = await pageText(clip, shot, deps);
   if ('outcome' in text) return text;
   const title = clipTitle(clip);
@@ -412,13 +411,13 @@ async function finishPartly(
       const entry = await drafts.entryNow();
       if (entry) {
         // A change the server refused, which the person sorts out first.
-        if (entry.failure || !head) return failed('failed', `${SHOT_FAILED} ${KEPT}`);
+        if (entry.failure || !head) return failed('failed', SHOT_FAILED_KEPT());
         // Saved into since it was read, as by another window.
-        if (entry.version !== drafts.seen()) return failed('failed', CHANGED);
+        if (entry.version !== drafts.seen()) return failed('failed', CHANGED());
         stands = { head, payload: entry.payload };
       }
     } catch {
-      return failed('failed', `${SHOT_FAILED} ${KEPT}`);
+      return failed('failed', SHOT_FAILED_KEPT());
     }
     if (!stands && deps.current) {
       try {
@@ -427,7 +426,7 @@ async function finishPartly(
         if (isGone(error)) return 'gone';
         // Offline, what the server has can't be seen, and its first draft
         // may be the person's changes, sent from here: nothing is guessed.
-        return failed('failed', noAnswer(error) ? OFFLINE : `${SHOT_FAILED} ${KEPT}`);
+        return failed('failed', noAnswer(error) ? OFFLINE() : SHOT_FAILED_KEPT());
       }
     }
     if (stands) {
@@ -444,7 +443,8 @@ async function finishPartly(
       // Changed since it was made, as the person can while another clip
       // saves first: theirs, not written over. What else they changed, such
       // as its properties or cover, is kept below.
-      if (payload.title !== title || body !== bodyOf(text.first)) return failed('failed', CHANGED);
+      if (payload.title !== title || body !== bodyOf(text.first))
+        return failed('failed', CHANGED());
     }
     return { stands };
   };
@@ -460,11 +460,11 @@ async function finishPartly(
     });
   } catch (error) {
     // Locked again: it waits for the next unlock, as before.
-    if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED);
+    if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
     if (isGone(error)) return 'gone';
     return error instanceof ApiError && error.status === 413
-      ? failed('too-large', `This screenshot is larger than your WikiStow server takes. ${KEPT}`)
-      : failed('failed', `${SHOT_FAILED} ${KEPT}`);
+      ? failed('too-large', i18n.t('clip.saved.shotTooLargeKept'))
+      : failed('failed', SHOT_FAILED_KEPT());
   }
   // Looked at again once the file is in, as the queue may have sent the
   // page meanwhile, or been refused it: the save goes on it as it is now.
@@ -474,7 +474,7 @@ async function finishPartly(
   // On the page as it stands, keeping all it has but the text, or else,
   // with no `current`, on the first draft it was made with.
   const basedOn = stands?.head ?? made.revisionId;
-  if (!basedOn) return failed('failed', `${SHOT_FAILED} ${KEPT}`);
+  if (!basedOn) return failed('failed', SHOT_FAILED_KEPT());
   const shown = text.shown(ref.id);
   const payload = stands
     ? {
@@ -486,9 +486,10 @@ async function finishPartly(
   try {
     await drafts.save({ basedOn, payload });
   } catch (error) {
-    if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED);
-    if (error instanceof ApiError && error.code === 'stale-head') return failed('failed', CHANGED);
-    return failed('failed', `${SHOT_FAILED} ${KEPT}`);
+    if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
+    if (error instanceof ApiError && error.code === 'stale-head')
+      return failed('failed', CHANGED());
+    return failed('failed', SHOT_FAILED_KEPT());
   }
   await deps.made?.({ spaceId, pageId, path }).catch(() => {});
   return done;

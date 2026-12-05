@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { PLAIN, useClient } from '../vault/store';
 import { MergeView } from '../page/merge/merge-view';
+import { useT } from '../i18n';
 import { theirsOf } from '../page/merge/open-merge';
 import { AgentChat, useChatStore, type Merging } from './chat';
 import { ErrorLine } from '@/components/use-action';
@@ -64,6 +65,7 @@ export function ChatMerge({
   agentName: string;
   onSettle: (payload: PagePayload | null) => void;
 }) {
+  const { t } = useT('settings');
   // Once: Escape closes the dialog, and its close event, a task later, would close it again.
   const settled = useRef(false);
   // Too large to save, as an Edit… can make it: said here, so what was chosen stays to shorten.
@@ -75,7 +77,7 @@ export function ChatMerge({
         checkPayloadSize(withoutLinkTable(payload));
       } catch (error) {
         if (!(error instanceof PageTooLarge)) throw error;
-        setTooLarge(`${error.message} Go back and make it shorter.`);
+        setTooLarge(t('chatMerge.tooLarge', { error: error.message }));
         return;
       }
     }
@@ -93,7 +95,7 @@ export function ChatMerge({
   return (
     <Dialog open onOpenChange={(open) => !open && settle(null)}>
       <DialogContent dialogClassName="sm:max-w-3xl" closesOnBackdrop={false}>
-        <DialogTitle className="sr-only">Merge {agentName}’s edit</DialogTitle>
+        <DialogTitle className="sr-only">{t('chatMerge.title', { name: agentName })}</DialogTitle>
         <ErrorLine error={tooLarge} className="mb-3" />
         {theirs ? (
           <MergeView
@@ -106,7 +108,7 @@ export function ChatMerge({
           />
         ) : (
           <p role="status" className="text-sm text-muted-foreground">
-            Merging…
+            {t('chatMerge.merging')}
           </p>
         )}
       </DialogContent>

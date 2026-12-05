@@ -27,9 +27,20 @@ const wordsOf = (text: string) =>
     .filter(Boolean);
 
 /**
+ * Chinese and Japanese, written without spaces between words: what is
+ * typed in them may start anywhere in a word as search splits it.
+ */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+/** Whether `typed` finds `word`: starts it, or for text in an unspaced script, is in it. */
+const finds = (word: string, typed: string) =>
+  word.startsWith(typed) || (UNSPACED.test(typed) && word.includes(typed));
+
+/**
  * The settings and sections of `sections` that `query` finds. Each word
- * typed must start a word of what it finds: "pass" finds Password and
- * "passphrase", and "ai" finds AI provider but not Email. Those with every
+ * typed must start a word of what it finds (in Chinese or Japanese, be in
+ * one): "pass" finds Password and "passphrase", and "ai" finds AI provider
+ * but not Email. Those with every
  * word typed in their name come first, then those with every word in their
  * name, explanation and other words together, each in Settings' own order.
  * A setting is found by its name, its explanation and its `words`; a
@@ -47,7 +58,7 @@ export function searchSettings(sections: readonly ShownSection[], query: string)
   const consider = (result: SettingsResult, rest: string) => {
     const name = wordsOf(result.name);
     const starts = (words: readonly string[]) =>
-      typed.every((word) => words.some((each) => each.startsWith(word)));
+      typed.every((word) => words.some((each) => finds(each, word)));
     if (starts(name)) byName.push(result);
     else if (starts([...name, ...wordsOf(rest)])) byRest.push(result);
   };

@@ -8,6 +8,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Bot, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Name, plainText } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,7 +32,8 @@ import {
 } from '../commands/agent-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess } from '../data/queries';
-import { ACCESS_LABELS, accessOf } from '../sharing/model';
+import { i18n, useT } from '../i18n';
+import { accessOf } from '../sharing/model';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { PLAIN, useClient } from '../vault/store';
 import { EnrollCommand } from './enroll-command';
@@ -63,9 +66,9 @@ export function listedAgents(ctx: Pick<ClientContext, 'contacts'>) {
   }));
 }
 
-/** "Space › Folder", or the whole space, for a pick in a sentence or list. */
+/** "Space › Folder", or the whole space, for a pick in a sentence or list, in the language shown. */
 export const pickPath = (pick: Pick<ChosenPick, 'path'>) =>
-  pick.path.length === 0 ? 'Everything shared with you there' : pick.path.join(' › ');
+  pick.path.length === 0 ? i18n.t('agents.add.everything') : pick.path.join(' › ');
 
 /**
  * Add an agent (protocol section 9.2): enter the code the CLI shows, compare
@@ -140,6 +143,7 @@ export function AddAgentDialog({
 
 /** Step 2: the code the CLI shows, claimed behind a recent sign-in. */
 function EnterCode({ onClaim }: { onClaim: (claimed: Claimed) => void }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const withReauth = useReauth();
   const [typed, setTyped] = useState('');
@@ -163,21 +167,20 @@ function EnterCode({ onClaim }: { onClaim: (claimed: Claimed) => void }) {
       }}
     >
       <DialogHeader>
-        <DialogTitle>Add an agent</DialogTitle>
+        <DialogTitle>{t('agents.add.title')}</DialogTitle>
         <DialogDescription>
-          In a terminal on the computer the agent runs on, run this command. Then enter the lookup
-          code it shows.{' '}
+          {t('agents.add.intro')}{' '}
           <Link
             to="/agents/guide"
             className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-current"
           >
-            First time? Follow the setup guide.
+            {t('agents.add.guide')}
           </Link>
         </DialogDescription>
       </DialogHeader>
       <EnrollCommand />
       <div className="grid gap-2">
-        <Label htmlFor="lookup-code">Lookup code</Label>
+        <Label htmlFor="lookup-code">{t('agents.add.code')}</Label>
         <Input
           id="lookup-code"
           name="lookup-code"
@@ -195,18 +198,22 @@ function EnterCode({ onClaim }: { onClaim: (claimed: Claimed) => void }) {
       <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy || !code}>
-          {busy ? 'Looking it up…' : 'Next'}
+          {busy ? t('agents.add.lookingUp') : t('agents.add.next')}
         </Button>
       </DialogFooter>
     </form>
   );
 }
 
-const STATE_NOTES: Partial<Record<string, string>> = {
-  expired: 'This enrollment expired. Start again in the CLI.',
-  cancelled: 'The CLI gave up on this enrollment. Start again there.',
-  rejected: 'This enrollment was turned down. Start again in the CLI.',
-};
+/** What an enrollment that ended says, by its state. */
+const stateNote = (t: TFunction<'settings'>, state: string | undefined) =>
+  state === 'expired' || state === 'cancelled' || state === 'rejected'
+    ? t(`agents.compare.ended.${state}`)
+    : undefined;
+
+/** "the third group", as the person is asked for it. */
+const groupOrdinal = (t: TFunction<'settings'>, index: number) =>
+  t(`agents.compare.ordinals.${GROUP_ORDINALS[index] ?? 'first'}`);
 
 /**
  * Steps 3 to 5: the fingerprint to compare next to the lookup code, while
@@ -227,6 +234,7 @@ function Compare({
   /** `rejected` when the person turned the claim down here. */
   onCancel: (rejected: boolean) => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const withReauth = useReauth();
@@ -246,7 +254,7 @@ function Compare({
   const group = checkGroup(claim.fingerprint, asked, typedGroup);
   const { busy, error, run } = useAction(agentMessage);
   const cliSaidYes = state === 'cli-confirmed';
-  const ended = state ? STATE_NOTES[state] : undefined;
+  const ended = stateNote(t, state);
   const until = time(claim.deadline);
 
   const approve = () =>
@@ -283,42 +291,45 @@ function Compare({
       onCancel(true);
     });
 
-  const stepText = approvalStepText(step, picks);
+  const stepText = approvalStepText(t, step, picks);
+  const ordinal = groupOrdinal(t, asked);
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <DialogHeader>
-        <DialogTitle>Compare the fingerprints</DialogTitle>
-        <DialogDescription>
-          Your agent’s computer shows a fingerprint too. Check that all ten groups match this one.
-          If any group differs, someone else may be trying to connect: choose They don’t match. This
-          works until {until}.
-        </DialogDescription>
+        <DialogTitle>{t('agents.compare.title')}</DialogTitle>
+        <DialogDescription>{t('agents.compare.description', { until })}</DialogDescription>
       </DialogHeader>
       <p className="text-sm text-muted-foreground">
-        For lookup code{' '}
-        <code data-testid="claimed-code" className="font-mono font-bold text-foreground">
-          {code}
-        </code>
-        , which your CLI shows too.
+        <Trans
+          t={t}
+          i18nKey="agents.compare.forCode"
+          components={{
+            code: (
+              <code data-testid="claimed-code" className="font-mono font-bold text-foreground">
+                {code}
+              </code>
+            ),
+          }}
+        />
       </p>
       <Fingerprint value={claim.fingerprint} />
       <p role="status" className="text-sm">
         {ended ??
           (stateError ? (
             <span className="text-destructive">
-              Couldn’t check on the CLI: {agentMessage(stateError)} Still trying.
+              {t('agents.compare.checkFailed', { error: agentMessage(stateError) })}
             </span>
           ) : cliSaidYes ? (
-            'Yes was typed in the CLI. Still check every group above against the CLI before you approve.'
+            t('agents.compare.cliYes')
           ) : (
-            'Waiting for the CLI: once the fingerprints match, type yes there.'
+            t('agents.compare.waiting')
           ))}
       </p>
       {!ended && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Label htmlFor="fingerprint-group" className="min-w-0 flex-1 basis-56 leading-snug">
-            Type the {GROUP_ORDINALS[asked]} group of the fingerprint your CLI shows
+            {t('agents.compare.typeGroup', { ordinal })}
           </Label>
           <Input
             id="fingerprint-group"
@@ -337,15 +348,15 @@ function Compare({
             className={group === 'mismatch' ? 'basis-full text-sm text-destructive' : 'sr-only'}
           >
             {group === 'mismatch'
-              ? `That isn’t the ${GROUP_ORDINALS[asked]} group here. Check you typed it from the CLI; if it really differs, the fingerprints don’t match: choose They don’t match.`
-              : 'Approve unlocks once it matches.'}
+              ? t('agents.compare.groupMismatch', { ordinal })
+              : t('agents.compare.groupNote')}
           </p>
         </div>
       )}
       {!ended && <NameAndPicks form={form} busy={busy} />}
       {stepText && (
         <p role="status" className="text-sm font-bold">
-          {stepText} Keep this open until it’s done.
+          {t('agents.add.keepOpen', { step: stepText })}
         </p>
       )}
       <ErrorLine error={error} />
@@ -355,7 +366,7 @@ function Compare({
           disabled={busy}
           onClick={ended ? () => onCancel(false) : () => void reject()}
         >
-          {ended ? 'Close' : 'They don’t match'}
+          {ended ? t('row.close') : t('agents.compare.noMatch')}
         </Button>
         {!ended && (
           <Button
@@ -364,7 +375,7 @@ function Compare({
             }
             onClick={() => void approve()}
           >
-            Fingerprints match, approve
+            {t('agents.compare.approve')}
           </Button>
         )}
       </DialogFooter>
@@ -386,6 +397,7 @@ function InApp({
 }: {
   onApproved: (done: { name: string; warning: string | null; agentId: IdentityId }) => void;
 }) {
+  const { t } = useT('settings');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const withReauth = useReauth();
@@ -432,27 +444,23 @@ function InApp({
       }
     });
 
-  const stepText = approvalStepText(step, picks);
+  const stepText = approvalStepText(t, step, picks);
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <DialogHeader>
-        <DialogTitle>Add a chat assistant</DialogTitle>
-        <DialogDescription>
-          An assistant works in the page chat as an agent with its own keys, only in the folders you
-          pick, and never does more than you can there. This app makes its keys and enrolls it
-          itself, so there’s no code to enter.
-        </DialogDescription>
+        <DialogTitle>{t('agents.inApp.title')}</DialogTitle>
+        <DialogDescription>{t('agents.inApp.description')}</DialogDescription>
       </DialogHeader>
-      <NameAndPicks form={form} busy={busy} placeholder="For example, Helper" />
+      <NameAndPicks form={form} busy={busy} placeholder={t('agents.inApp.placeholder')} />
       {stepText && (
         <p role="status" className="text-sm font-bold">
-          {stepText} Keep this open until it’s done.
+          {t('agents.add.keepOpen', { step: stepText })}
         </p>
       )}
       <ErrorLine error={error} />
       <DialogFooter>
         <Button disabled={busy || !trimmed || check.kind === 'taken'} onClick={() => void create()}>
-          Add assistant
+          {t('agents.inApp.add')}
         </Button>
       </DialogFooter>
     </div>
@@ -477,23 +485,29 @@ function useAgentForm() {
 type AgentForm = ReturnType<typeof useAgentForm>;
 
 /** What an approval is doing now, for the person to wait for. */
-function approvalStepText(step: ApprovalStep | null, picks: readonly ChosenPick[]) {
+function approvalStepText(
+  t: TFunction<'settings'>,
+  step: ApprovalStep | null,
+  picks: readonly ChosenPick[],
+) {
   if (!step) return null;
-  if (step.kind === 'approving') return 'Approving, and sealing keys to the agent…';
+  if (step.kind === 'approving') return t('agents.add.approving');
   const pick = picks.find((p) => p.spaceId === step.spaceId && p.folderId === step.folderId);
-  return `Making “${plainText(pickPath(pick ?? { path: [] }))}” a share…`;
+  return t('agents.add.makingShare', { label: plainText(pickPath(pick ?? { path: [] })) });
 }
 
 /** Name the agent and pick what it can reach. */
 function NameAndPicks({
   form: { name, setName, picks, setPicks, trimmed, check },
   busy,
-  placeholder = 'For example, laptop notes',
+  placeholder,
 }: {
   form: AgentForm;
   busy: boolean;
   placeholder?: string;
 }) {
+  const { t } = useT('settings');
+  placeholder ??= t('agents.add.placeholder');
   const [addingPick, setAddingPick] = useState(false);
   // Two picks that become shares, one inside the other: only the outer is kept.
   const [merged, setMerged] = useState<{ inner: ChosenPick; outer: ChosenPick } | null>(null);
@@ -507,7 +521,7 @@ function NameAndPicks({
   return (
     <div className="-mx-1 grid min-h-0 grid-cols-1 gap-4 overflow-y-auto border-y px-1 py-3">
       <div className="grid gap-2">
-        <Label htmlFor="agent-name">Name the agent</Label>
+        <Label htmlFor="agent-name">{t('agents.add.name')}</Label>
         <Input
           id="agent-name"
           value={name}
@@ -517,17 +531,21 @@ function NameAndPicks({
           disabled={busy}
         />
         {trimmed && check.kind === 'taken' && (
-          <p className="text-sm text-destructive">Another of your agents has that name.</p>
+          <p className="text-sm text-destructive">{t('agents.add.taken')}</p>
         )}
         {trimmed && check.kind === 'revoked' && (
           <p className="text-sm text-muted-foreground">
-            A revoked agent had this name. It will be renamed “<Name>{check.rename}</Name>”.
+            <Trans
+              t={t}
+              i18nKey="agents.add.revokedName"
+              components={{ name: <Name>{check.rename}</Name> }}
+            />
           </p>
         )}
       </div>
       <section aria-labelledby="picks-heading" className="grid grid-cols-1 gap-2">
         <h3 id="picks-heading" className="text-sm font-bold text-subtle-foreground">
-          What it can reach
+          {t('agents.add.reach')}
         </h3>
         <ChosenPicks
           picks={picks}
@@ -539,9 +557,15 @@ function NameAndPicks({
         />
         {merged && (
           <p role="status" className="text-sm text-muted-foreground">
-            “<Name>{pickPath(merged.inner)}</Name>” is inside “<Name>{pickPath(merged.outer)}</Name>
-            ”, which becomes one share, so the agent reaches it there, as{' '}
-            {ACCESS_LABELS[accessOf(merged.outer)]}.
+            <Trans
+              t={t}
+              i18nKey="agents.add.merged"
+              values={{ access: t(`agents.access.${accessOf(merged.outer)}`) }}
+              components={{
+                inner: <Name>{pickPath(merged.inner)}</Name>,
+                outer: <Name>{pickPath(merged.outer)}</Name>,
+              }}
+            />
           </p>
         )}
         {addingPick ? (
@@ -557,7 +581,7 @@ function NameAndPicks({
             />
             <div>
               <Button size="sm" variant="outline" onClick={() => setAddingPick(false)}>
-                Cancel
+                {t('row.cancel')}
               </Button>
             </div>
           </div>
@@ -570,13 +594,11 @@ function NameAndPicks({
               disabled={busy}
               onClick={() => setAddingPick(true)}
             >
-              <Plus strokeWidth={1.75} /> Add a folder
+              <Plus strokeWidth={1.75} /> {t('agents.card.addFolder')}
             </Button>
           </div>
         )}
-        <p className="text-xs text-muted-foreground">
-          It can never do more than you can there. You can change this later.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('agents.add.never')}</p>
       </section>
     </div>
   );
@@ -592,12 +614,9 @@ export function ChosenPicks({
   disabled: boolean;
   onRemove: (pick: ChosenPick) => void;
 }) {
+  const { t } = useT('settings');
   if (picks.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Nothing yet. Without a folder, the agent can only check who it is.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t('agents.add.noPicks')}</p>;
   }
   return (
     <ul className="grid grid-cols-1 gap-1">
@@ -611,13 +630,16 @@ export function ChosenPicks({
             <span className="min-w-0 flex-1 truncate font-bold">
               <Name>{label}</Name>
               {pick.newShare && (
-                <span className="font-normal text-muted-foreground"> · becomes a share</span>
+                <span className="font-normal text-muted-foreground">
+                  {' '}
+                  {t('agents.add.becomesShare')}
+                </span>
               )}
             </span>
-            <span className="text-muted-foreground">{ACCESS_LABELS[accessOf(pick)]}</span>
+            <span className="text-muted-foreground">{t(`agents.access.${accessOf(pick)}`)}</span>
             <button
               type="button"
-              aria-label={`Remove ${plainText(label)}`}
+              aria-label={t('agents.add.remove', { label: plainText(label) })}
               disabled={disabled}
               onClick={() => onRemove(pick)}
               className="grid size-7 place-items-center rounded-control enabled:hover:tint enabled:active:tint-strong disabled:opacity-50"
@@ -642,25 +664,28 @@ function Approved({
   inApp: boolean;
   onClose: () => void;
 }) {
+  const { t } = useT('settings');
   return (
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <Bot className="size-5 text-primary" strokeWidth={1.75} />
           <span>
-            <Name>{name}</Name> is approved
+            <Trans
+              t={t}
+              i18nKey="agents.approved.title"
+              components={{ name: <Name>{name}</Name> }}
+            />
           </span>
         </DialogTitle>
         <DialogDescription>
-          {inApp
-            ? 'It’s ready to use in the page chat.'
-            : 'The CLI collects its credential on its next check and finishes by itself.'}
+          {inApp ? t('agents.approved.inApp') : t('agents.approved.cli')}
         </DialogDescription>
       </DialogHeader>
       <ErrorLine error={warning} />
       <DialogFooter>
         <Button autoFocus onClick={onClose}>
-          Done
+          {t('agents.revoke.done')}
         </Button>
       </DialogFooter>
     </div>

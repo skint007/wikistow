@@ -1,5 +1,7 @@
 import { agentLabelName, type ClientContext } from '@wikistow/client';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
+import { useT } from '../i18n';
 import type { AgentPerson } from './model';
 
 export { agentPersonName } from './model';
@@ -44,26 +46,38 @@ export function AgentName({
   brief?: boolean;
   told?: boolean;
 }) {
+  const { t } = useT('settings');
   const own = ownAgentName(ctx, agentId);
   const forWhom = (
     <span className={brief ? 'sr-only' : undefined}>
       {' '}
-      (for{' '}
       {own !== null ? (
-        'you'
+        t('agents.name.forYou')
       ) : person === null ? (
-        'someone'
-      ) : person.served ? (
-        <span
-          data-hint="Their name as the server has it"
-          aria-description="Their name as the server has it"
-        >
-          “<Name>{person.name}</Name>”
-        </span>
+        t('agents.name.forSomeone')
       ) : (
-        <Name>{person.name}</Name>
+        // The name is an element, never a value: Trans reads tags in its values.
+        <Trans
+          t={t}
+          i18nKey="agents.name.forPerson"
+          components={{
+            person: person.served ? (
+              <span
+                data-hint={t('agents.name.personServed')}
+                aria-description={t('agents.name.personServed')}
+              >
+                <Trans
+                  t={t}
+                  i18nKey="agents.name.quoted"
+                  components={{ name: <Name>{person.name}</Name> }}
+                />
+              </span>
+            ) : (
+              <Name>{person.name}</Name>
+            ),
+          }}
+        />
       )}
-      )
     </span>
   );
   if (own !== null) {
@@ -77,17 +91,15 @@ export function AgentName({
   if (told) {
     return (
       <span>
-        an agent
+        {t('agents.name.anAgent')}
         {forWhom}
       </span>
     );
   }
   return (
-    <span
-      data-hint="The name its person gave it, as the server has it"
-      aria-description="The name its person gave it, as the server has it"
-    >
-      “<Name>{serverName}</Name>”{forWhom}
+    <span data-hint={t('agents.name.served')} aria-description={t('agents.name.served')}>
+      <Trans t={t} i18nKey="agents.name.quoted" components={{ name: <Name>{serverName}</Name> }} />
+      {forWhom}
     </span>
   );
 }

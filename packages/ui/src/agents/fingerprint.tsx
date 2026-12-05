@@ -1,3 +1,4 @@
+import { useT } from '../i18n';
 import { fingerprintGroups } from './model';
 
 /**
@@ -6,10 +7,11 @@ import { fingerprintGroups } from './model';
  * as a whole by assistive technology.
  */
 export function Fingerprint({ value }: { value: string }) {
+  const { t } = useT('settings');
   return (
     <p
       role="img"
-      aria-label={`Enrollment fingerprint: ${value}`}
+      aria-label={t('agents.fingerprint', { value })}
       data-testid="enrollment-fingerprint"
       className="grid grid-cols-5 justify-items-center gap-x-3 gap-y-2 rounded-control bg-muted px-4 py-2 font-mono text-xl font-bold tracking-wider max-[480px]:text-base"
     >
