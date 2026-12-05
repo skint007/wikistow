@@ -374,7 +374,7 @@
       "note": "Las páginas a las que apuntan no se publican con ella.",
       "count_many": "{{count}} enlaces"
     },
-    "noRecall": "<strong>Las copias no se pueden recuperar.</strong> Una vez publicada allí, cualquiera que pueda leerla allí puede quedarse con lo que lea o descargue.",
+    "noRecall": "<strong>Las copias no se pueden retirar.</strong> Una vez publicada allí, cualquiera que pueda leerla allí puede quedarse con lo que lea o descargue.",
     "back": "Atrás",
     "publishing": "Publicando…",
     "publishThere": "Publicar allí",
@@ -489,7 +489,7 @@
   "unpublish": {
     "title": "¿Despublicar «<name/>»?",
     "description": "Los lectores pierden el acceso a la página y a su historial publicado.",
-    "noRecall": "<strong>Las copias no se pueden recuperar.</strong> Quien ya haya leído la página, o la haya descargado a ella o a sus adjuntos, conserva lo que tiene. Las copias publicadas en otros espacios se quedan allí, para sus lectores.",
+    "noRecall": "<strong>Las copias no se pueden retirar.</strong> Quien ya haya leído o descargado la página, o descargado sus adjuntos, conserva lo que tiene. Las copias publicadas en otros espacios se quedan allí, para sus lectores.",
     "checking": "Comprobando dónde más está publicada…",
     "checkFailed": "No se pudo comprobar dónde más está publicada.",
     "publishedIn_one": "Está publicada en otro espacio",
@@ -534,6 +534,15 @@
       "comma": ", ",
       "changed": "cambió {{names}}",
       "whileReading": "Cambiada al leer",
+      "first": {
+        "ticked_one": "Marcó {{count}}",
+        "ticked_other": "Marcó {{count}}",
+        "unticked_one": "Desmarcó {{count}}",
+        "unticked_other": "Desmarcó {{count}}",
+        "changed": "Cambió {{names}}",
+        "ticked_many": "Marcó {{count}}",
+        "unticked_many": "Desmarcó {{count}}"
+      },
       "ticked_many": "marcó {{count}}",
       "unticked_many": "desmarcó {{count}}",
       "more_many": "{{count}} más"
@@ -590,7 +599,8 @@
     "noProperty": "Ninguna propiedad tiene este nombre",
     "notKept": "Esta página no se guarda en este dispositivo",
     "ambiguous": "Más de una página tiene este título",
-    "create": "Crear esta página"
+    "create": "Crear esta página",
+    "propertyHint": "{{key}} · propiedad"
   },
   "properties": {
     "searchTag": "Buscar {{query}}",

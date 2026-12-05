@@ -238,7 +238,7 @@
   },
   "untitled": "Uten tittel",
   "confirmCopy": {
-    "toTop": "Til <strong>øverst i <space/></strong>.",
+    "toTop": "Til <strong>toppen av <space/></strong>.",
     "to": "Til <place/>.",
     "changedGoBack": "Noe er endret siden du valgte hvor den skal. Gå tilbake og sjekk igjen.",
     "changedLookAgain": "Noe er endret siden du valgte hvor den skal. Se på det igjen.",
@@ -301,7 +301,7 @@
     "unreadable_other": "Denne appen kan ikke lese {{count}} elementer her, så den flytter ikke dette over: Du ville gi tilgang til noe du ikke kan sjekke."
   },
   "notice": {
-    "top": "øverst i <space/>",
+    "top": "toppen av <space/>",
     "moved": "Flyttet «<name/>» til <place/>.",
     "copied": "Kopierte «<name/>» til <place/>.",
     "moving": "Flytter «<name/>» …",
@@ -524,7 +524,14 @@
       "list": "{{items}} og {{last}}",
       "comma": ", ",
       "changed": "endret {{names}}",
-      "whileReading": "Endret under lesing"
+      "whileReading": "Endret under lesing",
+      "first": {
+        "ticked_one": "Krysset av {{count}}",
+        "ticked_other": "Krysset av {{count}}",
+        "unticked_one": "Fjernet {{count}} avkrysning",
+        "unticked_other": "Fjernet {{count}} avkrysninger",
+        "changed": "Endret {{names}}"
+      }
     },
     "title": "Historikk",
     "description": "Publiserte versjoner.",
@@ -576,7 +583,8 @@
     "noProperty": "Ingen egenskap har dette navnet",
     "notKept": "Denne siden er ikke lagret på denne enheten",
     "ambiguous": "Mer enn én side har denne tittelen",
-    "create": "Lag denne siden"
+    "create": "Lag denne siden",
+    "propertyHint": "{{key}} · egenskap"
   },
   "properties": {
     "searchTag": "Søk etter {{query}}",

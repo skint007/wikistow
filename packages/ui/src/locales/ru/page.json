@@ -284,7 +284,7 @@
       "shareMany_many": "общий доступ к {{count}} папкам",
       "shareMany_other": "общий доступ к {{count}} папкам",
       "agent": "папку, выданную агенту <name/>",
-      "agentMany_one": "папку, выданную {{count}} агенту",
+      "agentMany_one": "папки, выданные {{count}} агенту",
       "agentMany_few": "папки, выданные {{count}} агентам",
       "agentMany_many": "папки, выданные {{count}} агентам",
       "agentMany_other": "папки, выданные {{count}} агентам",
@@ -299,7 +299,7 @@
       "publicationMany_many": "обновления {{count}} страниц, опубликованных в других пространствах",
       "publicationMany_other": "обновления {{count}} страницы, опубликованной в других пространствах",
       "unpublished": "опубликованную версию «<name/>»",
-      "unpublishedMany_one": "опубликованную версию {{count}} страницы",
+      "unpublishedMany_one": "опубликованные версии {{count}} страницы",
       "unpublishedMany_few": "опубликованные версии {{count}} страниц",
       "unpublishedMany_many": "опубликованные версии {{count}} страниц",
       "unpublishedMany_other": "опубликованные версии {{count}} страницы"
@@ -548,7 +548,18 @@
       "list": "{{items}} и {{last}}",
       "comma": ", ",
       "changed": "изменено: {{names}}",
-      "whileReading": "Изменено при чтении"
+      "whileReading": "Изменено при чтении",
+      "first": {
+        "ticked_one": "Отмечен {{count}}",
+        "ticked_few": "Отмечено {{count}}",
+        "ticked_many": "Отмечено {{count}}",
+        "ticked_other": "Отмечено {{count}}",
+        "unticked_one": "Снята {{count}} отметка",
+        "unticked_few": "Снято {{count}} отметки",
+        "unticked_many": "Снято {{count}} отметок",
+        "unticked_other": "Снято {{count}} отметки",
+        "changed": "Изменено: {{names}}"
+      }
     },
     "title": "История",
     "description": "Опубликованные версии.",
@@ -604,7 +615,8 @@
     "noProperty": "Нет свойства с таким именем",
     "notKept": "Эта страница не хранится на этом устройстве",
     "ambiguous": "С таким названием несколько страниц",
-    "create": "Создать эту страницу"
+    "create": "Создать эту страницу",
+    "propertyHint": "{{key}} · свойство"
   },
   "properties": {
     "searchTag": "Искать {{query}}",

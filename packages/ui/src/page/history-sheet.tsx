@@ -20,41 +20,17 @@ import { useAvailability } from '../shell/availability';
 import { readWikilinks } from './page-reader';
 import { ErrorLine } from '@/components/use-action';
 import { dayTime } from '../lib/format';
-import { textLocale, useT } from '../i18n';
+import { useT } from '../i18n';
+import { changeText, type Change } from './change-text';
 
 /** How many versions history lists at first, and adds each time more are asked for. */
 const LISTED = 20;
 
 type Version = Awaited<ReturnType<typeof pageOperations.loadHistory>>[number];
 
-/** What a version changed while reading (`changeOf`). */
-type Change = { ticked: number; unticked: number; properties: readonly string[] };
-
-/** At most this many properties are named in a change; the rest are counted. */
-const NAMED = 3;
-
-/** A change as history says it: "Ticked 3, unticked 1, changed servings". */
-function ChangeLabel({ change: { ticked, unticked, properties } }: { change: Change }) {
+function ChangeLabel({ change }: { change: Change }) {
   const { t } = useT('page');
-  const parts: string[] = [];
-  if (ticked > 0) parts.push(t('history.change.ticked', { count: ticked }));
-  if (unticked > 0) parts.push(t('history.change.unticked', { count: unticked }));
-  if (properties.length > 0) {
-    // Property names are the page's own words.
-    const more = properties.length > NAMED;
-    const named = more ? properties.slice(0, NAMED) : properties.slice(0, -1);
-    const last = more
-      ? t('history.change.more', { count: properties.length - NAMED })
-      : (properties.at(-1) ?? '');
-    const names =
-      named.length > 0
-        ? t('history.change.list', { items: named.join(t('history.change.comma')), last })
-        : last;
-    parts.push(t('history.change.changed', { names }));
-  }
-  if (parts.length === 0) return t('history.change.whileReading');
-  const label = parts.join(t('history.change.comma'));
-  return label.charAt(0).toLocaleUpperCase(textLocale()) + label.slice(1);
+  return changeText(t, change);
 }
 
 /**

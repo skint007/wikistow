@@ -534,6 +534,15 @@
       "comma": ", ",
       "changed": "{{names}} modifié",
       "whileReading": "Modifiée pendant la lecture",
+      "first": {
+        "ticked_one": "{{count}} coché",
+        "ticked_other": "{{count}} cochés",
+        "unticked_one": "{{count}} décoché",
+        "unticked_other": "{{count}} décochés",
+        "changed": "Modification de {{names}}",
+        "ticked_many": "{{count}} cochés",
+        "unticked_many": "{{count}} décochés"
+      },
       "ticked_many": "{{count}} cochés",
       "unticked_many": "{{count}} décochés",
       "more_many": "{{count}} autres"
@@ -590,7 +599,8 @@
     "noProperty": "Aucune propriété ne porte ce nom",
     "notKept": "Cette page n’est pas conservée sur cet appareil",
     "ambiguous": "Plusieurs pages portent ce titre",
-    "create": "Créer cette page"
+    "create": "Créer cette page",
+    "propertyHint": "{{key}} · propriété"
   },
   "properties": {
     "searchTag": "Rechercher {{query}}",

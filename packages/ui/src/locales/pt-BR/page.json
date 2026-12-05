@@ -534,6 +534,15 @@
       "comma": ", ",
       "changed": "alterou {{names}}",
       "whileReading": "Alterada durante a leitura",
+      "first": {
+        "ticked_one": "Marcou {{count}}",
+        "ticked_other": "Marcou {{count}}",
+        "unticked_one": "Desmarcou {{count}}",
+        "unticked_other": "Desmarcou {{count}}",
+        "changed": "Alterou {{names}}",
+        "ticked_many": "Marcou {{count}}",
+        "unticked_many": "Desmarcou {{count}}"
+      },
       "ticked_many": "marcou {{count}}",
       "unticked_many": "desmarcou {{count}}",
       "more_many": "mais {{count}}"
@@ -590,7 +599,8 @@
     "noProperty": "Nenhuma propriedade tem este nome",
     "notKept": "Esta página não fica guardada neste dispositivo",
     "ambiguous": "Mais de uma página tem este título",
-    "create": "Criar esta página"
+    "create": "Criar esta página",
+    "propertyHint": "{{key}} · propriedade"
   },
   "properties": {
     "searchTag": "Pesquisar {{query}}",

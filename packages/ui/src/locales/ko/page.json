@@ -512,7 +512,12 @@
       "list": "{{items}} 및 {{last}}",
       "comma": ", ",
       "changed": "{{names}} 변경",
-      "whileReading": "읽는 중 변경"
+      "whileReading": "읽는 중 변경",
+      "first": {
+        "ticked_other": "{{count}}개 체크",
+        "unticked_other": "{{count}}개 체크 해제",
+        "changed": "{{names}} 변경"
+      }
     },
     "title": "기록",
     "description": "게시된 버전입니다.",
@@ -562,7 +567,8 @@
     "noProperty": "이 이름의 속성이 없습니다",
     "notKept": "이 페이지는 이 기기에 보관되어 있지 않습니다",
     "ambiguous": "이 제목의 페이지가 여러 개 있습니다",
-    "create": "이 페이지 만들기"
+    "create": "이 페이지 만들기",
+    "propertyHint": "{{key}} · 속성"
   },
   "properties": {
     "searchTag": "{{query}} 검색",

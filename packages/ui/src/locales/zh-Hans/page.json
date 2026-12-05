@@ -512,7 +512,12 @@
       "list": "{{items}}和{{last}}",
       "comma": "、",
       "changed": "更改了{{names}}",
-      "whileReading": "阅读时更改"
+      "whileReading": "阅读时更改",
+      "first": {
+        "ticked_other": "勾选了 {{count}} 项",
+        "unticked_other": "取消勾选了 {{count}} 项",
+        "changed": "更改了{{names}}"
+      }
     },
     "title": "历史记录",
     "description": "已发布的版本。",
@@ -562,7 +567,8 @@
     "noProperty": "没有属性使用此名称",
     "notKept": "此页面没有保存在此设备上",
     "ambiguous": "有多个页面使用此标题",
-    "create": "创建此页面"
+    "create": "创建此页面",
+    "propertyHint": "{{key}} · 属性"
   },
   "properties": {
     "searchTag": "搜索 {{query}}",

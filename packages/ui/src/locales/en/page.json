@@ -524,7 +524,14 @@
       "list": "{{items}} and {{last}}",
       "comma": ", ",
       "changed": "changed {{names}}",
-      "whileReading": "Changed while reading"
+      "whileReading": "Changed while reading",
+      "first": {
+        "ticked_one": "Ticked {{count}}",
+        "ticked_other": "Ticked {{count}}",
+        "unticked_one": "Unticked {{count}}",
+        "unticked_other": "Unticked {{count}}",
+        "changed": "Changed {{names}}"
+      }
     },
     "title": "History",
     "description": "Published versions.",
@@ -576,7 +583,8 @@
     "noProperty": "No property has this name",
     "notKept": "This page isn’t kept on this device",
     "ambiguous": "More than one page has this title",
-    "create": "Create this page"
+    "create": "Create this page",
+    "propertyHint": "{{key}} · property"
   },
   "properties": {
     "searchTag": "Search {{query}}",

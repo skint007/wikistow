@@ -307,7 +307,7 @@
     "unreadable_many": "Questa app non riesce a leggere {{count}} elementi qui, quindi non lo sposterà dall’altra parte: daresti accesso a qualcosa che non puoi controllare."
   },
   "notice": {
-    "top": "la cima di <space/>",
+    "top": "cima a <space/>",
     "moved": "“<name/>” spostato in <place/>.",
     "copied": "“<name/>” copiato in <place/>.",
     "moving": "Spostamento di “<name/>”…",
@@ -534,6 +534,15 @@
       "comma": ", ",
       "changed": "modifiche a {{names}}",
       "whileReading": "Modificata durante la lettura",
+      "first": {
+        "ticked_one": "{{count}} spuntata",
+        "ticked_other": "{{count}} spuntate",
+        "unticked_one": "{{count}} non più spuntata",
+        "unticked_other": "{{count}} non più spuntate",
+        "changed": "Modifiche a {{names}}",
+        "ticked_many": "{{count}} spuntate",
+        "unticked_many": "{{count}} non più spuntate"
+      },
       "ticked_many": "{{count}} spuntate",
       "unticked_many": "{{count}} non più spuntate",
       "more_many": "altre {{count}}"
@@ -590,7 +599,8 @@
     "noProperty": "Nessuna proprietà ha questo nome",
     "notKept": "Questa pagina non è conservata su questo dispositivo",
     "ambiguous": "Più di una pagina ha questo titolo",
-    "create": "Crea questa pagina"
+    "create": "Crea questa pagina",
+    "propertyHint": "{{key}} · proprietà"
   },
   "properties": {
     "searchTag": "Cerca {{query}}",

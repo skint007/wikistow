@@ -524,7 +524,14 @@
       "list": "{{items}} und {{last}}",
       "comma": ", ",
       "changed": "{{names}} geändert",
-      "whileReading": "Beim Lesen geändert"
+      "whileReading": "Beim Lesen geändert",
+      "first": {
+        "ticked_one": "{{count}} abgehakt",
+        "ticked_other": "{{count}} abgehakt",
+        "unticked_one": "{{count}} Haken entfernt",
+        "unticked_other": "{{count}} Haken entfernt",
+        "changed": "Geändert: {{names}}"
+      }
     },
     "title": "Verlauf",
     "description": "Veröffentlichte Versionen.",
@@ -576,7 +583,8 @@
     "noProperty": "Keine Eigenschaft hat diesen Namen",
     "notKept": "Diese Seite ist auf diesem Gerät nicht gespeichert",
     "ambiguous": "Mehr als eine Seite hat diesen Titel",
-    "create": "Diese Seite erstellen"
+    "create": "Diese Seite erstellen",
+    "propertyHint": "{{key}} · Eigenschaft"
   },
   "properties": {
     "searchTag": "{{query}} suchen",
