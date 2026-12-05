@@ -1,6 +1,7 @@
 import type { publicLinkOperations } from '@wikistow/client';
 import type { ThemeToken } from '@wikistow/plugin-sdk';
 import { connection } from '../data/connection';
+import { i18n } from '../i18n';
 import { vaultStore } from '../vault/store';
 
 /** The frame's page, under `/assets/diagram/` by its hash (`apps/web/vite.config.ts`). */
@@ -34,6 +35,10 @@ const isFrameMessage = (data: unknown): data is FrameMessage =>
 
 /** A diagram that didn't draw, with Mermaid's reason, or that it took too long. */
 export class DiagramError extends Error {}
+
+/** Why a diagram didn't draw, in this app's words: the `page` catalog's `diagram.why`. */
+const why = (reason: 'notLoaded' | 'offline' | 'tooLong' | 'failed' | 'locked') =>
+  i18n.t(`diagram.why.${reason}`, { ns: 'page' });
 
 type Waiting = { resolve: (svg: string) => void; reject: (error: Error) => void };
 
@@ -157,9 +162,7 @@ class DiagramFrame {
     this.#iframe.addEventListener('load', () => {
       if (this.#ready) return;
       clearTimeout(this.#timer);
-      const reason = connection.get().online
-        ? 'Mermaid didn’t load.'
-        : 'Offline, diagrams draw only after this browser has drawn one online.';
+      const reason = connection.get().online ? why('notLoaded') : why('offline');
       this.#timer = setTimeout(() => this.remove(reason), READY_MS);
     });
     window.addEventListener('message', this.#listen);
@@ -192,16 +195,16 @@ class DiagramFrame {
   #arm() {
     clearTimeout(this.#timer);
     if (!this.#ready) {
-      this.#timer = setTimeout(() => this.remove('Mermaid didn’t load.'), LOAD_MS);
+      this.#timer = setTimeout(() => this.remove(why('notLoaded')), LOAD_MS);
     } else if (this.#waiting.size > 0) {
-      this.#timer = setTimeout(() => this.remove('The diagram took too long to draw.'), DRAW_MS);
+      this.#timer = setTimeout(() => this.remove(why('tooLong')), DRAW_MS);
     } else {
       this.#timer = setTimeout(() => this.remove(), IDLE_MS);
     }
   }
 
   /** Removed, failing whatever it hadn't drawn with `reason`. */
-  remove(reason = 'The diagram couldn’t be drawn.') {
+  remove(reason = why('failed')) {
     clearTimeout(this.#timer);
     window.removeEventListener('message', this.#listen);
     this.#iframe.remove();
@@ -215,7 +218,7 @@ let frame: DiagramFrame | null = null;
 
 // Removed when the vault locks, so no page's diagram outlives the keys.
 vaultStore.subscribe(() => {
-  if (vaultStore.get().status === 'locked') frame?.remove('The vault is locked.');
+  if (vaultStore.get().status === 'locked') frame?.remove(why('locked'));
 });
 
 /**

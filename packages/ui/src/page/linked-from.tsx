@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { Name } from '@/components/name';
 import { usePageIndex } from '../data/page-index';
 import { linkHint } from '../desktop';
+import { useT } from '../i18n';
 import { breadcrumb } from '../shell/search-model';
 import { pageTitle } from '../shell/sidebar';
 
@@ -18,12 +19,13 @@ import { pageTitle } from '../shell/sidebar';
 export function LinkedFrom({ ctx, page }: { ctx: ClientContext; page: pageOperations.PageRef }) {
   const { index } = usePageIndex(ctx);
   const heading = useId();
+  const { t } = useT('page');
   const linking = index?.linksTo(page.spaceId, page.pageId) ?? [];
   if (linking.length === 0) return null;
   return (
     <section aria-labelledby={heading} className="grid gap-2 border-t pt-4">
       <h2 id={heading} className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
-        Linked from
+        {t('linkedFrom.title')}
       </h2>
       <ul className="grid gap-1 text-sm">
         {linking.map((entry) => {
@@ -43,11 +45,11 @@ export function LinkedFrom({ ctx, page }: { ctx: ClientContext; page: pageOperat
               </Link>
               {(entry.draft || entry.unpublished) && (
                 <span
-                  data-hint={entry.unpublished ? 'Readers can’t see this copy.' : undefined}
-                  aria-description={entry.unpublished ? 'Readers can’t see this copy.' : undefined}
+                  data-hint={entry.unpublished ? t('linkedFrom.hidden') : undefined}
+                  aria-description={entry.unpublished ? t('linkedFrom.hidden') : undefined}
                   className="rounded-full bg-status-draft px-2 text-xs font-bold text-status-draft-foreground"
                 >
-                  {entry.draft ? 'Draft' : 'Unpublished'}
+                  {entry.draft ? t('linkedFrom.draft') : t('linkedFrom.unpublished')}
                 </span>
               )}
               {folders.length > 0 && (

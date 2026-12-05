@@ -6,6 +6,7 @@ import {
   type PagePayload,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { i18n } from '../i18n';
 import type { PageHeads } from './view-model';
 
 // Renaming a page from its menu (#816). A page's title is part of its
@@ -42,22 +43,12 @@ export function draftOnly(heads: RenameHeads, publicLink: boolean | null): Draft
  */
 export type InEditor = 'own-changes' | 'others-editing';
 
+// What a rename says is the `page` catalog's `rename.*`, in the language shown.
+const say = i18n.getFixedT(null, 'page', 'rename');
+
 /** What the rename dialog says will happen, before Save. */
 export function renameNote(why: DraftOnly | InEditor | null): string {
-  switch (why) {
-    case 'own-changes':
-      return 'Your draft has changes nobody has published yet, so the new title goes into the draft. Publish the draft to show it to readers.';
-    case 'others-editing':
-      return 'Others are editing this page with you, so the new title goes into the draft: publishing now would publish their changes too.';
-    case null:
-      return 'Renaming publishes the page, so its readers see the new title.';
-    case 'draft-changes':
-      return 'The draft has changes nobody has published yet, so the new title goes into the draft. Readers see it once someone publishes the draft.';
-    case 'unpublished':
-      return 'This page isn’t published, so the new title goes into its draft.';
-    case 'public-link':
-      return 'This page has a public link, so the new title goes into the draft. Publish it from the page, which updates the public page too.';
-  }
+  return say(`before.${why ?? 'publishes'}`);
 }
 
 /** The title as the dialog saves it: trimmed, and 1 to 200 characters. */
@@ -111,7 +102,7 @@ const stale = (error: unknown) => error instanceof ApiError && error.code === 's
 export async function renamePage(operations: RenameOperations, title: string): Promise<Renamed> {
   for (let tries = 1; ; tries++) {
     const heads = await operations.heads();
-    if (heads.draftHead === null) throw new Error('This page has no draft to rename.');
+    if (heads.draftHead === null) throw new Error(say('error.noDraft'));
     // Titled so already, as a rename whose publish failed leaves it, isn't known to be published.
     if ((await operations.openDraft(heads.draftHead)) === title) {
       return heads.draftChanges
@@ -142,28 +133,12 @@ export async function renamePage(operations: RenameOperations, title: string): P
 /** What a rename that didn't do what the dialog said says instead, or null. */
 export function renamedNote(renamed: Renamed, said: DraftOnly | InEditor | null): string | null {
   if (renamed.outcome === 'published') {
-    return said === null
-      ? null
-      : 'Nothing else in the draft was waiting to be published by then, so the rename published the page.';
+    return said === null ? null : say('after.published');
   }
   if (renamed.outcome !== 'in-draft' && renamed.outcome !== 'waiting') return null;
   const { why } = renamed;
   if (why === null || why === said) return null;
-  switch (why) {
-    case 'title-unpublished':
-      return 'The draft has this title already, but it isn’t published. Publish the draft to show it to readers.';
-    case 'own-changes':
-      return 'Your draft has changes nobody has published yet, so the new title went into the draft only. Publish the draft to show it to readers.';
-    case 'others-editing':
-      return 'Others are editing this page with you, so the new title went into the draft only: publishing now would publish their changes too. Publish the draft once they’re done.';
-    case 'changed-meanwhile':
-    case 'draft-changes':
-      return 'Someone changed the page meanwhile, so the new title went into the draft only. Publish the draft to show it to readers.';
-    case 'public-link':
-      return 'This page has a public link now, so the new title went into the draft only. Publish it from the page.';
-    case 'unpublished':
-      return 'This page isn’t published now, so the new title went into its draft.';
-  }
+  return say(`after.${why === 'draft-changes' ? 'changed-meanwhile' : why}`);
 }
 
 /**

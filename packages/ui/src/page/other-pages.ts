@@ -8,6 +8,7 @@ import {
   type Wikilink,
 } from '@wikistow/client';
 import type { LinkScope } from './property-value';
+import { i18n } from '../i18n';
 
 // The page a reference to another page's value names (`` `=[[Page]].key` ``,
 // ADR 0006 decision 5), as its viewer sees it: resolved as a wikilink is,
@@ -62,4 +63,6 @@ export function otherPages(
 
 /** The hint a value shown in a page gives: which property it is, and of which other page. */
 export const referenceHint = (property: PropertyData, page?: { title: string }) =>
-  `${property.key} · ${page ? page.title : 'property'}`;
+  page
+    ? `${property.key} · ${page.title}`
+    : i18n.t('links.propertyHint', { ns: 'page', key: property.key });

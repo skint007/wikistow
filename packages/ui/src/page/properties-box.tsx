@@ -14,6 +14,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { propertiesText, withProperties } from './properties';
 import { propertyLabel, referable } from './property-model';
 import { composing } from '@/lib/composing';
@@ -61,8 +62,9 @@ function Collapsible({
   children: ReactNode;
 }) {
   const id = useId();
+  const { t } = useT('page');
   return (
-    <section aria-label="Properties" className={cn(PANEL, className)}>
+    <section aria-label={t('properties.title')} className={cn(PANEL, className)}>
       <button
         type="button"
         aria-expanded={shown}
@@ -86,13 +88,11 @@ function Collapsible({
   );
 }
 
-const count = (properties: readonly Property[]) => `Properties · ${properties.length}`;
-const AS_TEXT = 'Properties (as text)';
-
 /** Why a block shows as its text: one line. */
-const Why = ({ reason }: { reason: string }) => (
-  <p className="text-xs text-muted-foreground">Shown as text: {reason}</p>
-);
+function Why({ reason }: { reason: string }) {
+  const { t } = useT('page');
+  return <p className="text-xs text-muted-foreground">{t('properties.why', { reason })}</p>;
+}
 
 /**
  * A page's properties, read-only: a row for each, the first six and then
@@ -111,11 +111,12 @@ export function PropertiesBox({
   page: ShownPage;
 }) {
   const [all, setAll] = useState(false);
+  const { t } = useT('page');
   const [open, setOpen] = usePropertiesShown(page);
   const read = useMemo(() => readProperties(frontmatter), [frontmatter]);
   if (!read.ok) {
     return (
-      <Collapsible summary={AS_TEXT} shown={open} onShown={setOpen}>
+      <Collapsible summary={t('properties.asText')} shown={open} onShown={setOpen}>
         <pre className={cn(MONO, 'overflow-x-auto')}>{propertiesText(frontmatter)}</pre>
         <Why reason={read.reason} />
       </Collapsible>
@@ -127,7 +128,12 @@ export function PropertiesBox({
   const shown = all || more <= 0 ? properties : properties.slice(0, SHOWN_ROWS);
   const tags = tagProperties(properties);
   return (
-    <Collapsible summary={count(properties)} shown={open} onShown={setOpen} className={READ}>
+    <Collapsible
+      summary={t('properties.count', { count: properties.length })}
+      shown={open}
+      onShown={setOpen}
+      className={READ}
+    >
       <dl className="grid">
         {shown.map((property) => (
           <div key={property.key} className={ROW}>
@@ -145,7 +151,7 @@ export function PropertiesBox({
       {more > 0 && (
         <div>
           <Button size="sm" variant="ghost" className="-ml-2" onClick={() => setAll(!all)}>
-            {all ? 'Show fewer' : `Show ${more} more`}
+            {all ? t('properties.showFewer') : t('properties.showMore', { count: more })}
           </Button>
         </div>
       )}
@@ -188,6 +194,7 @@ export function PropertiesEditor({
   // Shown as text: as the person chose, or as a block that didn't read,
   // which stays text until they go back to rows, not as soon as it reads.
   const [asText, setAsText] = useState<'chosen' | 'unread' | null>(null);
+  const { t } = useT('page');
   const [adding, setAdding] = useState(addingFirst);
   const [kept, keep] = usePropertiesShown(page);
   // Opened on its own, until the person closes it.
@@ -227,7 +234,7 @@ export function PropertiesEditor({
   /** Take `edit`, of the property `label`, or say why it can't be made. */
   const apply = (edit: PropertyEdit, label: string): boolean => {
     if (!edit.ok) {
-      setError(`Couldn’t change ${label}. ${edit.reason}`);
+      setError(t('properties.couldNotChange', { label, reason: edit.reason }));
       return false;
     }
     setError(null);
@@ -237,7 +244,7 @@ export function PropertiesEditor({
 
   if (!read.ok || asText) {
     return (
-      <Collapsible summary={AS_TEXT} shown={open} onShown={setOpen}>
+      <Collapsible summary={t('properties.asText')} shown={open} onShown={setOpen}>
         <PropertiesText
           frontmatter={frontmatter}
           focus={asText === 'chosen'}
@@ -261,7 +268,12 @@ export function PropertiesEditor({
   const tags = tagProperties(properties);
   const focusFor = (key: string) => (at: RowFocus | null) => setFocusing(at ? { key, at } : null);
   return (
-    <Collapsible summary={count(properties)} shown={open} onShown={setOpen} className={EDITED}>
+    <Collapsible
+      summary={t('properties.count', { count: properties.length })}
+      shown={open}
+      onShown={setOpen}
+      className={EDITED}
+    >
       {properties.length > 0 && (
         <dl className="grid">
           {properties.map((property) => (
@@ -314,10 +326,10 @@ export function PropertiesEditor({
           }}
         >
           <Plus className="size-4" strokeWidth={1.75} />
-          Add property
+          {t('properties.add')}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setAsText('chosen')}>
-          Edit as text
+          {t('properties.row.editAsText')}
         </Button>
       </div>
       {/* Under the buttons, so that leaving it empty, which closes it, moves none of them. */}
@@ -327,7 +339,7 @@ export function PropertiesEditor({
           onCancel={() => setAdding(false)}
           onAdd={(key) => {
             if (properties.some((property) => property.key === key)) {
-              setError(`There is already a property ${key}.`);
+              setError(t('properties.exists', { key }));
               return;
             }
             if (!apply(setProperty(frontmatter, key, null), key)) return;
@@ -363,6 +375,7 @@ function NewProperty({
   onCancel: () => void;
 }) {
   const id = useId();
+  const { t } = useT('page');
   const [name, setName] = useState('');
   const add = (typed: string) => {
     const key = typed.trim();
@@ -380,12 +393,12 @@ function NewProperty({
             ? suggested.map((key) => ({ value: key, label: null }))
             : undefined
         }
-        noun="keys used in this folder"
-        placeholder="Name"
+        noun={t('properties.new.noun')}
+        placeholder={t('properties.new.placeholder')}
         onPick={add}
         field={{
           autoFocus: true,
-          'aria-label': 'New property’s name',
+          'aria-label': t('properties.new.label'),
           className: 'h-8 bg-background',
           onEnter: (event) => {
             event.preventDefault();
@@ -429,11 +442,12 @@ function PropertiesText({
 }) {
   const text = propertiesText(frontmatter);
   const ends = text.split('\n').some((line) => /^(?:---|\.\.\.)\r?$/.test(line));
+  const { t } = useT('page');
   return (
     <>
       <textarea
         autoFocus={focus}
-        aria-label="Properties as text"
+        aria-label={t('properties.textLabel')}
         value={text}
         rows={Math.max(3, text.split('\n').length + 1)}
         spellCheck={false}
@@ -444,19 +458,15 @@ function PropertiesText({
         )}
       />
       {reason && <Why reason={reason} />}
-      {ends && (
-        <p className="text-xs text-muted-foreground">
-          A line of only --- or ... ends the properties. What follows it is part of the page.
-        </p>
-      )}
+      {ends && <p className="text-xs text-muted-foreground">{t('properties.ends')}</p>}
       <div className="flex flex-wrap gap-1">
         {onRows && (
           <Button size="sm" variant="ghost" className="-ml-2" onClick={onRows}>
-            Show as rows
+            {t('properties.asRows')}
           </Button>
         )}
         <Button size="sm" variant="ghost" className={cn(!onRows && '-ml-2')} onClick={onRemove}>
-          Remove properties
+          {t('properties.removeAll')}
         </Button>
       </div>
     </>

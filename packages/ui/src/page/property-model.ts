@@ -16,15 +16,15 @@ import {
 /** A key in sentence case (`propertyLabel`), which a public copy's query table writes too. */
 export { propertyLabel } from '@wikistow/client';
 
-/** What each type is called in a row's Type menu, in the order it lists them. */
-export const PROPERTY_TYPES: readonly { type: PropertyType; label: string }[] = [
-  { type: 'text', label: 'Text' },
-  { type: 'list', label: 'List' },
-  { type: 'number', label: 'Number' },
-  { type: 'boolean', label: 'Checkbox' },
-  { type: 'date', label: 'Date' },
-  { type: 'url', label: 'Web address' },
-  { type: 'wikilink', label: 'Page link' },
+/** The types a row's Type menu offers, in the order it lists them, each named by the `page` catalog's `properties.types`. */
+export const PROPERTY_TYPES: readonly PropertyType[] = [
+  'text',
+  'list',
+  'number',
+  'boolean',
+  'date',
+  'url',
+  'wikilink',
 ];
 
 /** What `value` reads as, written as a property: the type a row shows it as. */

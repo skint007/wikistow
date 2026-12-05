@@ -8,7 +8,7 @@ import {
 } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Name } from '@/components/name';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -23,8 +23,10 @@ import { contentChanged } from '../data/content-changed';
 import { pageChange, pageWriter, queueQuery } from '../data/offline-changes';
 import { trashQuery, treeQuery } from '../data/queries';
 import { useOffline } from '../data/connection';
+import { i18n, useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { noteTrashed } from './trash-notice';
+import { Named } from './named';
 
 /** Delete page, from the page's menu or its row in the sidebar. */
 export function DeletePageDialog({
@@ -46,12 +48,13 @@ export function DeletePageDialog({
   const change = pageChange(entries, page.pageId);
   const made = useDroppedOnDelete(page.pageId);
   const [dropChanges, setDropChanges] = useState(false);
+  const { t } = useT('page');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Delete “<Name>{title}</Name>”?
+            <Trans t={t} i18nKey="delete.title" components={{ name: <Named text={title} /> }} />
           </DialogTitle>
           <DialogDescription>{deleteNote({ made, offline })}</DialogDescription>
         </DialogHeader>
@@ -63,10 +66,7 @@ export function DeletePageDialog({
               checked={dropChanges}
               onChange={(event) => setDropChanges(event.target.checked)}
             />
-            <span>
-              Drop my changes saved on this device, not sent yet. Otherwise they’re sent first, and
-              go to the trash with it.
-            </span>
+            <span>{t('delete.dropChanges')}</span>
           </label>
         )}
         <DeleteButton
@@ -81,10 +81,6 @@ export function DeletePageDialog({
     </Dialog>
   );
 }
-
-/** What deleting does, for the dialogs that ask first. */
-export const TRASH_NOTE =
-  'It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends.';
 
 /** Whether deleting `id` drops it for good, made offline and never sent (`droppedOnDelete`). */
 export function useDroppedOnDelete(id: FolderId | PageId | null): boolean {
@@ -127,13 +123,16 @@ export const deleteNote = ({
   offline: boolean;
   moved?: boolean;
 }) =>
-  made
-    ? moved
-      ? 'It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash.'
-      : 'It was made on this device and isn’t sent yet, so it goes for good, with everything in it.'
-    : offline
-      ? `${TRASH_NOTE} You’re offline: it goes to the trash once you’re back online.`
-      : TRASH_NOTE;
+  i18n.t(
+    made
+      ? moved
+        ? 'delete.note.madeMoved'
+        : 'delete.note.made'
+      : offline
+        ? 'delete.note.trashOffline'
+        : 'delete.note.trash',
+    { ns: 'page' },
+  );
 
 /**
  * Moves a page or folder to the trash, then refreshes the tree and says so,
@@ -159,6 +158,7 @@ export function DeleteButton({
   const ctx = useClient();
   const queryClient = useQueryClient();
   const { busy, error, run } = useAction();
+  const { t } = useT('page');
   async function remove() {
     if (!nodeId) return;
     await run(async () => {
@@ -184,7 +184,7 @@ export function DeleteButton({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-          Move to trash
+          {t('delete.button')}
         </Button>
       </DialogFooter>
     </>

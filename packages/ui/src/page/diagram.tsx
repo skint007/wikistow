@@ -1,7 +1,9 @@
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import { Code, Workflow } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react';
+import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/button';
+import { useT } from '../i18n';
 import { PLAIN } from '../vault/store';
 import { CopyCode } from './copy-code';
 import { DiagramError, diagramLook, diagramUrl, drawDiagram, type DiagramLook } from './diagrams';
@@ -39,11 +41,11 @@ const diagramQuery = (source: string, look: DiagramLook) =>
  * Why a diagram didn't draw, as a reader is told: Mermaid's first line,
  * and for a syntax error its last, which says what it expected.
  */
-function failure(error: Error) {
+function failure(t: TFunction<'page'>, error: Error) {
   const lines = error instanceof DiagramError ? error.message.trim().split('\n') : [];
   const last = lines.length > 1 ? lines.at(-1) : undefined;
   const reason = [lines[0], last?.startsWith('Expecting') && last].filter(Boolean).join(' ');
-  return `This diagram couldn’t be drawn. ${reason}`.trim();
+  return reason ? t('diagram.failedWhy', { reason }) : t('diagram.failed');
 }
 
 /**
@@ -58,7 +60,8 @@ function DiagramImage({ svg }: { svg: string }) {
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [svg]);
-  return url && <img src={url} alt="Diagram" draggable={false} className="max-w-full" />;
+  const { t } = useT('page');
+  return url && <img src={url} alt={t('diagram.alt')} draggable={false} className="max-w-full" />;
 }
 
 /**
@@ -69,7 +72,8 @@ function DiagramImage({ svg }: { svg: string }) {
 export function DiagramBlock({ source, pre }: { source: string; pre: ComponentProps<'pre'> }) {
   const [written, setWritten] = useState(false);
   const drawn = useQuery(diagramQuery(source, useLook()));
-  const error = drawn.error && failure(drawn.error);
+  const { t } = useT('page');
+  const error = drawn.error && failure(t, drawn.error);
   return (
     <div className="code-block">
       <div className="code-language flex items-center gap-2 pt-1 pr-1">
@@ -79,8 +83,8 @@ export function DiagramBlock({ source, pre }: { source: string; pre: ComponentPr
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label={written ? 'Show diagram' : 'Show source'}
-            data-hint={written ? 'Show diagram' : 'Show source'}
+            aria-label={written ? t('diagram.showDiagram') : t('diagram.showSource')}
+            data-hint={written ? t('diagram.showDiagram') : t('diagram.showSource')}
             onClick={() => setWritten(!written)}
           >
             {written ? <Workflow strokeWidth={1.75} /> : <Code strokeWidth={1.75} />}
@@ -95,7 +99,7 @@ export function DiagramBlock({ source, pre }: { source: string; pre: ComponentPr
           {drawn.data ? (
             <DiagramImage svg={drawn.data} />
           ) : (
-            <p className="text-sm text-muted-foreground">Drawing diagram…</p>
+            <p className="text-sm text-muted-foreground">{t('diagram.drawing')}</p>
           )}
         </div>
       )}
@@ -125,10 +129,11 @@ function useSettled<T>(value: T, ms: number): T {
 export function DiagramPreview({ source }: { source: string }) {
   const settled = useSettled(source, 400);
   const drawn = useQuery(diagramQuery(settled, useLook()));
+  const { t } = useT('page');
   if (drawn.error) {
     return (
       <p role="note" className="px-4 pb-3 text-xs text-muted-foreground">
-        {failure(drawn.error)}
+        {failure(t, drawn.error)}
       </p>
     );
   }
@@ -137,7 +142,7 @@ export function DiagramPreview({ source }: { source: string }) {
       {drawn.data ? (
         <DiagramImage svg={drawn.data} />
       ) : (
-        <p className="text-sm text-muted-foreground">Drawing diagram…</p>
+        <p className="text-sm text-muted-foreground">{t('diagram.drawing')}</p>
       )}
     </div>
   );

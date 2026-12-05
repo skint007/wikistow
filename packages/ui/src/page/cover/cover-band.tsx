@@ -2,6 +2,7 @@ import type { AttachmentRef, Banner } from '@wikistow/client';
 import type { ReactNode } from 'react';
 import { IconImage } from '@/components/icon-image';
 import { SymbolIcon, symbolWords } from '@/components/symbol-icon';
+import { useT } from '../../i18n';
 import { useDecrypted, type AttachmentContext } from '../attachments';
 import { coverStyle } from './cover-style';
 
@@ -48,8 +49,9 @@ export function PageBadge({
   symbol: string | null;
   image: string | null;
 }) {
+  const { t } = useT('page');
   const named = emoji && (
-    <span role="img" aria-label={`Page emoji ${emoji}`}>
+    <span role="img" aria-label={t('cover.badge.emoji', { emoji })}>
       {emoji}
     </span>
   );
@@ -57,10 +59,14 @@ export function PageBadge({
     <span className={badgeClass}>
       <IconImage
         src={image}
-        alt="Page image"
+        alt={t('cover.badge.image')}
         fallback={
           symbol ? (
-            <SymbolIcon name={symbol} label={`Page icon ${symbolWords(symbol)}`} fallback={named} />
+            <SymbolIcon
+              name={symbol}
+              label={t('cover.badge.icon', { name: symbolWords(symbol) })}
+              fallback={named}
+            />
           ) : (
             named
           )

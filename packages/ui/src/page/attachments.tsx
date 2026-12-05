@@ -1,6 +1,7 @@
 import { pageOperations, type AttachmentRef, type ClientContext } from '@wikistow/client';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { ImageOff, Paperclip } from 'lucide-react';
+import { useT } from '../i18n';
 import { PLAIN, vaultStore } from '../vault/store';
 import { InLink } from './body-context';
 
@@ -83,19 +84,22 @@ export function AttachmentImage({
   const id = attachmentId(src);
   const ref = attachments.attachments.find((a) => a.id === id);
   const { data: url } = useDecrypted(attachments, ref);
+  const { t } = useT('page');
   if (!id || !ref) {
     // Remote images are never fetched: reading a page contacts no other host.
     return (
       <span className="inline-flex items-center gap-1.5 rounded-row bg-muted px-2 py-1 text-sm text-muted-foreground">
         <ImageOff className="size-4" strokeWidth={1.75} />
-        {alt ? `Image not loaded: ${alt}` : 'Image not loaded'}
+        {alt ? t('attachments.notLoadedAlt', { alt }) : t('attachments.notLoaded')}
       </span>
     );
   }
   return url ? (
     <img src={url} alt={alt ?? ref.name} width={width} className="max-w-full rounded-control" />
   ) : (
-    <span className="text-sm text-muted-foreground">Decrypting {ref.name}…</span>
+    <span className="text-sm text-muted-foreground">
+      {t('attachments.decrypting', { name: ref.name })}
+    </span>
   );
 }
 

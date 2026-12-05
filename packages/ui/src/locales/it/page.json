@@ -1,0 +1,860 @@
+{
+  "messages": {
+    "join": "{{first}} {{second}}",
+    "move": {
+      "stale-head": "È stato spostato, o qualcosa al suo interno è cambiato, da quando l’hai guardato, quindi non è stato spostato nulla. Riprova.",
+      "permission-version": "Chi ha accesso qui è cambiato mentre guardavi, quindi non è stato spostato nulla. Riprova.",
+      "key-version": "Le chiavi della cartella sono cambiate mentre guardavi, quindi non è stato spostato nulla. Riprova.",
+      "forbidden": "Non puoi spostarlo lì, quindi non è stato spostato nulla. Devi poter modificare il punto in cui si trova e quello in cui va, e solo un proprietario dello spazio sposta elementi dentro o fuori da una cartella condivisa.",
+      "share-nesting": "Una cartella condivisa non può stare dentro un’altra cartella condivisa, quindi non è stato spostato nulla.",
+      "too-deep": "Così qualcosa finirebbe a più di 256 cartelle di profondità, quindi non è stato spostato nulla.",
+      "not-found": "Quella pagina o cartella, o la sua destinazione, non c’è più.",
+      "binding-mismatch": "Il server ha rifiutato lo spostamento perché non corrisponde a ciò che c’è lì, quindi non è stato spostato nulla. Riprova."
+    },
+    "moveTooBig": {
+      "folder": "Questa cartella ha troppe versioni salvate per essere spostata in una volta attraverso una condivisione, quindi non è stato spostato nulla. Sposta invece le sue sottocartelle una alla volta.",
+      "page": "Questa pagina ha troppe versioni salvate per essere spostata in una volta attraverso una condivisione, quindi non è stato spostato nulla."
+    },
+    "moveStopped": {
+      "binding-mismatch": "Ciò che il server ha inviato non corrisponde a ciò che ti è stato mostrato, e il suo elenco di ciò che c’è qui non spiega il perché, quindi non è stato spostato nulla. Potrebbe trattarsi di un attacco.",
+      "region-mismatch": "Il server dice che questo si trova in un posto diverso da quello in cui l’ha trovato questa app, quindi non è stato spostato nulla. Potrebbe trattarsi di un attacco."
+    },
+    "tooLarge": {
+      "markdown": "Il Markdown di questa pagina è di {{size}}, più dei {{limit}} che una pagina può contenere.",
+      "payload": "Questa pagina, con i suoi link e l’elenco degli allegati, è di {{size}}, più dei {{limit}} che una pagina può contenere."
+    },
+    "nothing": {
+      "copied": "Non è stato copiato nulla.",
+      "moved": "Non è stato spostato nulla.",
+      "cantCopy": "Non può essere copiato.",
+      "cantMove": "Non può essere spostato.",
+      "published": "Non è stato pubblicato nulla.",
+      "changed": "Non è cambiato nulla."
+    },
+    "again": {
+      "look": "Ricontrolla.",
+      "try": "Riprova."
+    },
+    "waitThen": {
+      "look": "Attendi un momento, poi ricontrolla.",
+      "try": "Attendi un momento, poi riprova."
+    },
+    "copy": {
+      "previewBusy": "Il server è occupato. Attendi un momento, poi ricontrolla.",
+      "copied": {
+        "stale-head": "Qualcosa al suo interno è cambiato durante l’invio, quindi non è stato copiato nulla.",
+        "permission-version": "Chi ha accesso è cambiato mentre guardavi, quindi non è stato copiato nulla.",
+        "key-version": "Le chiavi della destinazione sono cambiate nel frattempo, quindi non è stato copiato nulla.",
+        "not-found": "Quella pagina o cartella, o la sua destinazione, non c’è più, quindi non è stato copiato nulla.",
+        "binding-mismatch": "Non può andare dentro sé stesso, quindi non è stato copiato nulla.",
+        "too-deep": "Così qualcosa finirebbe a più di 256 cartelle di profondità, quindi non è stato copiato nulla.",
+        "page-limit": "Così il tuo account avrebbe più pagine di quelle consentite, quindi non è stato copiato nulla.",
+        "folder-limit": "Così il tuo account avrebbe più cartelle di quelle consentite, quindi non è stato copiato nulla.",
+        "storage-full": "Il tuo spazio di archiviazione è pieno, quindi non è stato copiato nulla. Libera spazio o chiedine altro al tuo amministratore.",
+        "missing-blob": "Un allegato non è arrivato, quindi non è stato copiato nulla.",
+        "rate-limited": "Il server è occupato, quindi non è stato copiato nulla.",
+        "region-mismatch": "Il server dice che quel posto si trova altrove rispetto a dove l’ha trovato questa app, quindi non è stato copiato nulla. Potrebbe trattarsi di un attacco.",
+        "missing-key": "Questa app non riesce ad aprire qualcosa al suo interno, quindi non è stato copiato nulla.",
+        "unsupported-format": "Qualcosa al suo interno è stato salvato da una versione più recente di WikiStow, quindi non è stato copiato nulla. Aggiorna l’app per copiarlo."
+      },
+      "moved": {
+        "stale-head": "Qualcosa al suo interno è cambiato durante l’invio, quindi non è stato spostato nulla.",
+        "permission-version": "Chi ha accesso è cambiato mentre guardavi, quindi non è stato spostato nulla.",
+        "key-version": "Le chiavi della destinazione sono cambiate nel frattempo, quindi non è stato spostato nulla.",
+        "not-found": "Quella pagina o cartella, o la sua destinazione, non c’è più, quindi non è stato spostato nulla.",
+        "binding-mismatch": "Non può andare dentro sé stesso, quindi non è stato spostato nulla.",
+        "too-deep": "Così qualcosa finirebbe a più di 256 cartelle di profondità, quindi non è stato spostato nulla.",
+        "page-limit": "Così il tuo account avrebbe più pagine di quelle consentite, quindi non è stato spostato nulla.",
+        "folder-limit": "Così il tuo account avrebbe più cartelle di quelle consentite, quindi non è stato spostato nulla.",
+        "storage-full": "Il tuo spazio di archiviazione è pieno, quindi non è stato spostato nulla. Libera spazio o chiedine altro al tuo amministratore.",
+        "missing-blob": "Un allegato non è arrivato, quindi non è stato spostato nulla.",
+        "rate-limited": "Il server è occupato, quindi non è stato spostato nulla.",
+        "region-mismatch": "Il server dice che quel posto si trova altrove rispetto a dove l’ha trovato questa app, quindi non è stato spostato nulla. Potrebbe trattarsi di un attacco.",
+        "missing-key": "Questa app non riesce ad aprire qualcosa al suo interno, quindi non è stato spostato nulla.",
+        "unsupported-format": "Qualcosa al suo interno è stato salvato da una versione più recente di WikiStow, quindi non è stato spostato nulla. Aggiorna l’app per copiarlo."
+      },
+      "cantCopy": {
+        "stale-head": "Qualcosa al suo interno è cambiato durante l’invio, quindi non può essere copiato lì.",
+        "permission-version": "Chi ha accesso è cambiato mentre guardavi, quindi non può essere copiato lì.",
+        "key-version": "Le chiavi della destinazione sono cambiate nel frattempo, quindi non può essere copiato lì.",
+        "not-found": "Quella pagina o cartella, o la sua destinazione, non c’è più, quindi non può essere copiato lì.",
+        "binding-mismatch": "Non può andare dentro sé stesso, quindi non può essere copiato lì.",
+        "too-deep": "Così qualcosa finirebbe a più di 256 cartelle di profondità, quindi non può essere copiato lì.",
+        "page-limit": "Così il tuo account avrebbe più pagine di quelle consentite, quindi non può essere copiato lì.",
+        "folder-limit": "Così il tuo account avrebbe più cartelle di quelle consentite, quindi non può essere copiato lì.",
+        "storage-full": "Il tuo spazio di archiviazione è pieno, quindi non può essere copiato lì. Libera spazio o chiedine altro al tuo amministratore.",
+        "missing-blob": "Un allegato non è arrivato, quindi non può essere copiato lì.",
+        "region-mismatch": "Il server dice che quel posto si trova altrove rispetto a dove l’ha trovato questa app, quindi non può essere copiato lì. Potrebbe trattarsi di un attacco.",
+        "missing-key": "Questa app non riesce ad aprire qualcosa al suo interno, quindi non può essere copiato lì.",
+        "unsupported-format": "Qualcosa al suo interno è stato salvato da una versione più recente di WikiStow, quindi non può essere copiato lì. Aggiorna l’app per copiarlo."
+      },
+      "cantMove": {
+        "stale-head": "Qualcosa al suo interno è cambiato durante l’invio, quindi non può essere spostato lì.",
+        "permission-version": "Chi ha accesso è cambiato mentre guardavi, quindi non può essere spostato lì.",
+        "key-version": "Le chiavi della destinazione sono cambiate nel frattempo, quindi non può essere spostato lì.",
+        "not-found": "Quella pagina o cartella, o la sua destinazione, non c’è più, quindi non può essere spostato lì.",
+        "binding-mismatch": "Non può andare dentro sé stesso, quindi non può essere spostato lì.",
+        "too-deep": "Così qualcosa finirebbe a più di 256 cartelle di profondità, quindi non può essere spostato lì.",
+        "page-limit": "Così il tuo account avrebbe più pagine di quelle consentite, quindi non può essere spostato lì.",
+        "folder-limit": "Così il tuo account avrebbe più cartelle di quelle consentite, quindi non può essere spostato lì.",
+        "storage-full": "Il tuo spazio di archiviazione è pieno, quindi non può essere spostato lì. Libera spazio o chiedine altro al tuo amministratore.",
+        "missing-blob": "Un allegato non è arrivato, quindi non può essere spostato lì.",
+        "region-mismatch": "Il server dice che quel posto si trova altrove rispetto a dove l’ha trovato questa app, quindi non può essere spostato lì. Potrebbe trattarsi di un attacco.",
+        "missing-key": "Questa app non riesce ad aprire qualcosa al suo interno, quindi non può essere spostato lì.",
+        "unsupported-format": "Qualcosa al suo interno è stato salvato da una versione più recente di WikiStow, quindi non può essere spostato lì. Aggiorna l’app per copiarlo."
+      }
+    },
+    "finishUnknown": {
+      "copied": "Questa app non ha potuto capire se la copia è finita, quindi potrebbe già essere lì. Controlla la destinazione prima di copiarlo di nuovo.",
+      "moved": "Questa app non ha potuto capire se lo spostamento è finito, quindi potrebbe già essere lì e non essere più qui. Controlla la destinazione prima di spostarlo di nuovo."
+    },
+    "publishedElsewhere": {
+      "copied": "Alcune pagine al suo interno sono state pubblicate qui da altre pagine, quindi non è stato copiato nulla. Chi può pubblicare ciascuna di esse la scollega prima, con Scollega per modificare…",
+      "moved": "Alcune pagine al suo interno sono state pubblicate qui da altre pagine, quindi non è stato spostato nulla. Chi può pubblicare ciascuna di esse la scollega prima, con Scollega per modificare…"
+    },
+    "nothingToCopy": {
+      "copied": "Alcune pagine al suo interno non hanno né una bozza né una versione pubblicata, quindi non è stato copiato nulla. Chi può pubblicare ciascuna di esse ne pubblica o ripristina prima una versione.",
+      "moved": "Alcune pagine al suo interno non hanno né una bozza né una versione pubblicata, quindi non è stato spostato nulla. Chi può pubblicare ciascuna di esse ne pubblica o ripristina prima una versione."
+    },
+    "copyForbidden": {
+      "copied": "Non puoi copiarlo lì, quindi non è stato copiato nulla. Devi poter modificare tutto ciò che contiene e creare pagine nella destinazione.",
+      "copiedUntried": "Non puoi copiarlo lì. Devi poter modificare tutto ciò che contiene e creare pagine nella destinazione.",
+      "moved": "Non puoi spostarlo lì, quindi non è stato spostato nulla. Solo un proprietario di questo spazio sposta elementi in un altro spazio, e deve poter creare pagine nella destinazione.",
+      "movedUntried": "Non puoi spostarlo lì. Solo un proprietario di questo spazio sposta elementi in un altro spazio, e deve poter creare pagine nella destinazione."
+    },
+    "unpublish": {
+      "stale-head": "Qualcuno ha pubblicato o annullato la pubblicazione di questa pagina da quando l’hai aperta, quindi non è cambiato nulla. Ricontrolla.",
+      "permission-version": "Chi ha accesso a questa pagina è cambiato da quando l’hai aperta, quindi non è cambiato nulla. Ricontrolla.",
+      "forbidden": "Solo chi può pubblicare qui può annullare la pubblicazione di questa pagina.",
+      "not-found": "Questa pagina non c’è più."
+    },
+    "publication": {
+      "stale-head": "Qualcuno ha pubblicato questa pagina lì da quando hai guardato, quindi non è stato pubblicato nulla. Ricontrolla.",
+      "permission-version": "Chi può leggerla lì è cambiato da quando hai guardato, quindi non è stato pubblicato nulla. Ricontrolla.",
+      "key-version": "Le chiavi della cartella di destinazione sono cambiate mentre guardavi. Riprova.",
+      "forbidden": "Non puoi pubblicarla lì, quindi non è stato pubblicato nulla. Devi poter pubblicare nella destinazione e, per inviare una bozza o una versione che i lettori di qui non vedono più, devi poter pubblicare anche questa pagina.",
+      "not-found": "Questa versione, o la sua destinazione, non c’è più, o non puoi più leggerla. Ricontrolla.",
+      "too-deep": "Così la pagina finirebbe a più di 256 cartelle di profondità, quindi non è stato pubblicato nulla.",
+      "storage-full": "Il tuo spazio di archiviazione è pieno, quindi non è stato pubblicato nulla. Libera spazio o chiedine altro al tuo amministratore.",
+      "missing-blob": "Un allegato non è arrivato, quindi non è stato pubblicato nulla. Riprova.",
+      "rate-limited": "Qualcuno sta modificando la pagina di origine, quindi non è stato pubblicato nulla. Riprova tra un momento."
+    },
+    "publicationStopped": {
+      "binding-mismatch": "Ciò che il server indica come pubblicato lì da questa pagina non corrisponde a quella pagina, quindi non è stato pubblicato nulla. Potrebbe trattarsi di un attacco.",
+      "region-mismatch": "Il server dice che quel posto si trova altrove rispetto a dove l’ha trovato questa app, quindi non è stato pubblicato nulla. Potrebbe trattarsi di un attacco.",
+      "unsupported-format": "Questa versione è stata salvata da una versione più recente di WikiStow. Aggiorna l’app per pubblicarla."
+    },
+    "end": {
+      "forbidden": "Solo chi può pubblicare questa pagina può terminarne le copie, e tu non puoi più farlo, quindi non è cambiato nulla.",
+      "not-found": "Questa pagina non c’è più, o non puoi più vederla."
+    },
+    "detach": {
+      "stale-head": "Questa pagina è stata scollegata o modificata nel frattempo, quindi non è cambiato nulla. Ricontrolla.",
+      "permission-version": "Chi ha accesso a questa pagina è cambiato da quando l’hai aperta, quindi non è cambiato nulla. Ricontrolla.",
+      "forbidden": "Solo chi può pubblicare qui può scollegare questa pagina.",
+      "not-found": "Questa pagina non è più pubblicata da un’altra pagina."
+    },
+    "uploadBusy": "Il server è occupato con altri caricamenti, quindi questo non è partito. Attendi un momento e riprova.",
+    "publicLink": {
+      "not-found": "La pagina o il suo link pubblico è cambiato nel frattempo. Ricontrolla.",
+      "forbidden": "Solo chi può pubblicare questa pagina può condividerla con un link pubblico.",
+      "stale-head": "La pagina è stata pubblicata di nuovo nel frattempo. Riprova.",
+      "payload-too-large": "La pagina è troppo grande per un link pubblico.",
+      "storage-full": "Il tuo spazio di archiviazione è pieno, quindi la pagina pubblica non è stata caricata. Libera spazio o chiedine altro al tuo amministratore.",
+      "request-timeout": "Il server ha impiegato troppo a rispondere. Ricontrolla prima di riprovare.",
+      "missing-blob": "Un file non è arrivato al server, quindi la pagina pubblica non è stata caricata. Riprova."
+    },
+    "publicLinkNewer": "Questa pagina è stata pubblicata da una versione più recente di WikiStow. Aggiorna l’app per condividerla."
+  },
+  "move": {
+    "title": {
+      "move": "Sposta “<name/>”",
+      "copy": "Copia “<name/>”"
+    },
+    "button": {
+      "move": "Sposta",
+      "copy": "Copia"
+    },
+    "description": {
+      "move": {
+        "folder": "Tutto ciò che è nella cartella viene spostato con essa.",
+        "page": "La sua bozza e le sue versioni pubblicate vengono spostate con essa."
+      },
+      "copy": {
+        "folder": "Tutto ciò che è nella cartella viene copiato: la bozza attuale e la versione pubblicata di ogni pagina.",
+        "page": "Vengono copiate la sua bozza attuale e la sua versione pubblicata, non le versioni precedenti."
+      }
+    },
+    "space": {
+      "title": {
+        "move": "Sposta tutto ciò che è in “<name/>”",
+        "copy": "Copia tutto ciò che è in “<name/>”"
+      },
+      "description": {
+        "move": "Tutto ciò che contiene viene spostato, con la bozza e le versioni pubblicate di ogni pagina. Lo spazio resta, vuoto.",
+        "copy": "Tutto ciò che contiene viene copiato: la bozza attuale e la versione pubblicata di ogni pagina."
+      },
+      "empty": "Tutto è stato spostato in <place/>. “<name/>” ora è vuoto.",
+      "emptyAsk": "Tutto è stato spostato in <place/>. “<name/>” ora è vuoto. Vuoi eliminarlo?",
+      "keep": "Mantieni lo spazio",
+      "delete": "Elimina spazio…",
+      "goThere": "Vai lì",
+      "label": "Spazio",
+      "placeholder": "Scegli uno spazio",
+      "thisSpace": "{{name}} (questo spazio)",
+      "sharedFolder": "{{name}} (una cartella condivisa con te)",
+      "gone": "Lo spazio che hai scelto non è più disponibile. Scegli di nuovo.",
+      "noOther": "Non hai altri spazi in cui puoi creare pagine.",
+      "nothingIn": "Non c’è nulla in questo spazio."
+    },
+    "folder": {
+      "label": "Cartella",
+      "placeholder": "Scegli dove va",
+      "gone": "La cartella che hai scelto non è più disponibile. Scegli di nuovo.",
+      "nowhereOffline": "Offline, qui non c’è nessun posto in cui puoi spostarlo senza cambiare chi può leggerlo.",
+      "nowhereShared": "Qui non c’è nessun posto in cui puoi spostarlo. In una cartella condivisa puoi spostare elementi solo all’interno di quella cartella; un proprietario dello spazio può spostarli ovunque.",
+      "nowhereToMake": "Qui non c’è nessun posto in cui puoi creare pagine. Scegli un altro spazio.",
+      "offline": "Offline, viene spostato solo dove possono leggerlo le stesse persone."
+    },
+    "loadFailed": {
+      "spaces": "Impossibile caricare i tuoi spazi.",
+      "otherSpaces": "Impossibile caricare i tuoi altri spazi.",
+      "folders": "Impossibile caricare le cartelle di questo spazio."
+    },
+    "loading": "Caricamento…",
+    "top": "Inizio di {{space}}",
+    "ownerOnly": "Solo un proprietario di questo spazio può spostare elementi in un altro spazio. Puoi invece copiarlo lì.",
+    "copyInstead": "Copia invece",
+    "next": "Avanti",
+    "changed": "Qualcosa è cambiato nel frattempo, quindi non è stato spostato nulla. Controlla la destinazione, poi premi di nuovo Sposta.",
+    "sentAfter": "Viene inviato dopo la tua modifica fatta offline.",
+    "checking": "Controllo della destinazione…",
+    "progress": {
+      "started": "Spostamento… Tieni aperta questa finestra finché non ha finito.",
+      "counted": "Spostamento… {{done}} di {{total}} completati. Tieni aperta questa finestra finché non ha finito."
+    },
+    "changedSince": "Qualcosa è cambiato da quando hai scelto la destinazione. Ricontrolla.",
+    "lookAgain": "Ricontrolla"
+  },
+  "untitled": "Senza titolo",
+  "confirmCopy": {
+    "toTop": "In <strong>cima a <space/></strong>.",
+    "to": "In <place/>.",
+    "changedGoBack": "Qualcosa è cambiato da quando hai scelto la destinazione. Torna indietro e ricontrolla.",
+    "changedLookAgain": "Qualcosa è cambiato da quando hai scelto la destinazione. Ricontrolla.",
+    "checking": "Controllo della destinazione…",
+    "cantUndo": "<strong>Questa operazione non si può annullare.</strong> Quando tutto è lì, viene eliminato da qui. Lo spazio stesso resta, vuoto.",
+    "finishing": "Completamento… Tieni aperta questa finestra finché non ha finito.",
+    "progress": {
+      "copy": "Copia in corso… {{done}} di {{total}} completati. Tieni aperta questa finestra finché non ha finito.",
+      "move": "Spostamento… {{done}} di {{total}} completati. Tieni aperta questa finestra finché non ha finito."
+    },
+    "progressLabel": {
+      "copy": "Avanzamento della copia",
+      "move": "Avanzamento dello spostamento"
+    },
+    "stopped": {
+      "copy": "Interrotto. Non è stato copiato nulla.",
+      "move": "Interrotto. Non è stato spostato nulla."
+    },
+    "toDetach": "Pagine da scollegare prima",
+    "nothingToCopy": "Pagine senza nulla da copiare",
+    "stop": "Interrompi",
+    "back": "Indietro",
+    "close": "Chiudi",
+    "lookAgain": "Ricontrolla",
+    "button": {
+      "copy": "Copia",
+      "move": "Sposta",
+      "copyBusy": "Copia in corso…",
+      "moveBusy": "Spostamento…"
+    }
+  },
+  "notes": {
+    "anotherSpace": "un altro spazio",
+    "reaches": {
+      "owners": "I proprietari di <name/> potranno leggerlo.",
+      "members": "I membri di <name/> potranno leggerlo.",
+      "membersFolder": "I membri di “<name/>” potranno leggerlo."
+    },
+    "ends": {
+      "share": "la condivisione di “<name/>”",
+      "shareMany_one": "la condivisione di {{count}} cartella",
+      "shareMany_other": "la condivisione di {{count}} cartelle",
+      "agent": "la cartella data all’agente <name/>",
+      "agentMany_one": "la cartella data a {{count}} agente",
+      "agentMany_other": "le cartelle date a {{count}} agenti",
+      "publicLink": "il link pubblico di “<name/>”",
+      "publicLinkMany_one": "{{count}} link pubblico",
+      "publicLinkMany_other": "{{count}} link pubblici",
+      "publication": "gli aggiornamenti della pagina “<name/>” pubblicata in <space/>",
+      "publicationMany_one": "gli aggiornamenti di {{count}} pagina pubblicata in altri spazi",
+      "publicationMany_other": "gli aggiornamenti di {{count}} pagine pubblicate in altri spazi",
+      "unpublished": "la versione pubblicata di “<name/>”",
+      "unpublishedMany_one": "la versione pubblicata di {{count}} pagina",
+      "unpublishedMany_other": "le versioni pubblicate di {{count}} pagine",
+      "shareMany_many": "la condivisione di {{count}} cartelle",
+      "agentMany_many": "le cartelle date a {{count}} agenti",
+      "publicLinkMany_many": "{{count}} link pubblici",
+      "publicationMany_many": "gli aggiornamenti di {{count}} pagine pubblicate in altri spazi",
+      "unpublishedMany_many": "le versioni pubblicate di {{count}} pagine"
+    },
+    "endsOnly": "Termina <list/>.",
+    "endsAndHistory": "Termina <list/>, e le sue versioni precedenti e i commenti non lo seguono.",
+    "history": "Le sue versioni precedenti e i commenti non lo seguono.",
+    "unreadable_one": "Questa app non riesce a leggere un elemento qui, quindi non lo sposterà dall’altra parte: daresti accesso a qualcosa che non puoi controllare.",
+    "unreadable_other": "Questa app non riesce a leggere {{count}} elementi qui, quindi non lo sposterà dall’altra parte: daresti accesso a qualcosa che non puoi controllare.",
+    "unreadable_many": "Questa app non riesce a leggere {{count}} elementi qui, quindi non lo sposterà dall’altra parte: daresti accesso a qualcosa che non puoi controllare."
+  },
+  "notice": {
+    "top": "cima a <space/>",
+    "moved": "“<name/>” spostato in <place/>.",
+    "copied": "“<name/>” copiato in <place/>.",
+    "moving": "Spostamento di “<name/>”…",
+    "copying": "Copia di “<name/>”…",
+    "ownerDeletes": "Solo un proprietario di <space/> può eliminare la copia.",
+    "ownerMoves": "Solo un proprietario di <space/> può spostarlo di nuovo fuori.",
+    "gone": "Quella pagina o cartella non c’è più.",
+    "cantMoveNow": "Ora non può essere spostato lì.",
+    "trashed": "“<name/>” spostato nel cestino.",
+    "puttingBack": "Ripristino…",
+    "undo": "Annulla",
+    "dismiss": "Chiudi",
+    "madeNothing": "La copia non ha creato nulla"
+  },
+  "publish": {
+    "title": "Pubblica “<name/>” in un altro spazio",
+    "description": {
+      "draft": "Copia la bozza così com’è ora, come versione pubblicata lì. Le modifiche successive fatte qui la raggiungono solo quando ripubblichi lì.",
+      "published": "Copia questa versione pubblicata. Le modifiche successive fatte qui la raggiungono solo quando ripubblichi lì."
+    },
+    "loadFailed": {
+      "spaces": "Impossibile caricare gli spazi in cui puoi pubblicare.",
+      "folders": "Impossibile caricare le cartelle di questo spazio."
+    },
+    "loading": "Caricamento…",
+    "noSpace": "Non c’è nessun altro spazio in cui puoi pubblicare. Chi possiede uno spazio può farti pubblicare lì, o in una cartella che condivide con te.",
+    "top": "Inizio di {{space}}",
+    "space": {
+      "label": "Spazio",
+      "placeholder": "Scegli uno spazio",
+      "sharedFolder": "{{name}} (una cartella condivisa con te)",
+      "gone": "Lo spazio che hai scelto non è più disponibile. Scegli di nuovo."
+    },
+    "folder": {
+      "label": "Cartella",
+      "placeholder": "Scegli una cartella",
+      "nowhere": "Non puoi pubblicare da nessuna parte in questo spazio. Scegline un altro.",
+      "gone": "La cartella che hai scelto non è più disponibile. Scegli di nuovo."
+    },
+    "next": "Avanti",
+    "changedMeanwhile": "Lì è cambiato qualcosa nel frattempo. Ricontrolla, poi pubblica.",
+    "to": "In <place/>.",
+    "toBefore": "Nella pagina in cui è stata pubblicata prima, in <place/>.",
+    "changedSince": "Lì è cambiato qualcosa da quando l’hai scelto. Torna indietro e ricontrolla.",
+    "workingOut": "Verifica di chi può leggerla lì…",
+    "audience": {
+      "label": "Chi può leggerla lì",
+      "heading": "Almeno queste persone possono leggerla lì",
+      "complete": "Il server potrebbe escludere qualcuno da questo elenco, quindi potrebbero essercene altre. Vedono solo ciò che pubblichi lì, mai le bozze o le altre versioni di questa pagina, e non ottengono l’accesso a questa pagina.",
+      "incomplete": "E chiunque altro con cui è condivisa lì: solo un proprietario di {{space}} può vedere chi. Vedono solo ciò che pubblichi lì, mai le bozze o le altre versioni di questa pagina, e non ottengono l’accesso a questa pagina."
+    },
+    "attachments": {
+      "label": "Allegati",
+      "heading": "Allegati inclusi",
+      "none": "Questa versione non ne ha.",
+      "note": "Ciascuno viene copiato e cifrato di nuovo per quello spazio."
+    },
+    "links": {
+      "label": "Link che i lettori lì potrebbero non aprire",
+      "heading": "Link che i lettori lì potrebbero non riuscire ad aprire",
+      "unread": "Non è stato possibile leggere i link di questa pagina, quindi alcuni potrebbero non aprirsi lì.",
+      "count_one": "{{count}} link",
+      "count_other": "{{count}} link",
+      "note": "Le pagine a cui puntano non vengono pubblicate con essa.",
+      "count_many": "{{count}} link"
+    },
+    "noRecall": "<strong>Le copie non si possono richiamare.</strong> Una volta pubblicata lì, chiunque possa leggerla lì può tenere ciò che legge o scarica.",
+    "back": "Indietro",
+    "publishing": "Pubblicazione…",
+    "publishThere": "Pubblica lì",
+    "elsewhere": {
+      "label": "Già pubblicata lì",
+      "heading": "Questa pagina è già pubblicata in <space/>, in un punto in cui non puoi pubblicare.",
+      "note": "Puoi terminare il collegamento di quella copia con questa pagina, poi pubblicarla lì. La copia resta dov’è, come pagina a sé, e i suoi lettori la conservano. Semplicemente non viene più aggiornata da questa pagina.",
+      "ending": "Chiusura…",
+      "end": "Termina la copia esistente lì"
+    },
+    "done": {
+      "message": "Pubblicata. I lettori lì ora la vedono.",
+      "close": "Chiudi",
+      "open": "Aprila lì"
+    }
+  },
+  "publicLink": {
+    "unnoted": "Questa pagina mostra titoli o valori di altre pagine, che anche la pagina pubblica mostrerebbe. Leggi la nota, poi riprova.",
+    "publishedUnnoted": "Pubblicata. Questa pagina mostra titoli o valori di altre pagine, che anche la pagina pubblica mostrerebbe. Leggi la nota, poi riprova.",
+    "fromOthers": {
+      "valuesAndLists": "<strong>Questa pagina mostra valori di altre pagine ed elenca altre pagine.</strong> Chiunque abbia il link può leggere anche i titoli di quelle pagine e i valori mostrati. Vengono presi dalle versioni pubblicate di quelle pagine, come sono quando questa pagina viene pubblicata, e restano tali finché non viene ripubblicata.",
+      "values": "<strong>Questa pagina mostra valori di altre pagine.</strong> Chiunque abbia il link può leggere anche quelli. Vengono presi dalle versioni pubblicate di quelle pagine, come sono quando questa pagina viene pubblicata, e restano tali finché non viene ripubblicata.",
+      "lists": "<strong>Questa pagina elenca altre pagine.</strong> Chiunque abbia il link può leggere anche i titoli di quelle pagine e i valori mostrati. Vengono presi dalle versioni pubblicate di quelle pagine, come sono quando questa pagina viene pubblicata, e restano tali finché non viene ripubblicata."
+    },
+    "marker": "Link pubblico",
+    "step": {
+      "turningOn": "Attivazione del link…",
+      "uploading": "Caricamento della pagina pubblica…",
+      "turningOff": "Disattivazione del link…",
+      "publishing": "Pubblicazione…",
+      "updating": "Aggiornamento della pagina pubblica…"
+    },
+    "title": "Link pubblico per “<name/>”",
+    "checking": "Ricerca di un link pubblico…",
+    "unpublished": "Questa pagina non è più pubblicata, quindi non ha un link pubblico. Pubblicala per condividerla di nuovo.",
+    "close": "Chiudi",
+    "cancel": "Annulla",
+    "share": {
+      "title": "Condividere “<name/>” con un link pubblico?",
+      "description": "Chiunque abbia il link può leggere la versione pubblicata di questa pagina. Non serve un account.",
+      "readableCopy": "<strong>Il server conserva una copia leggibile.</strong> Le tue pagine restano cifrate. Perché il link funzioni, il server conserva una copia leggibile della versione pubblicata, con le immagini e i file che usa, finché non disattivi il link. Le bozze restano private.",
+      "turnOn": "Attiva il link pubblico"
+    },
+    "on": {
+      "description": "Chiunque abbia questo link può leggere la versione pubblicata di questa pagina.",
+      "hidden": "Solo chi può pubblicare questa pagina può vederne il link.",
+      "outOfDate": "<strong>La pagina pubblica non è aggiornata.</strong> Finché non viene aggiornata, i visitatori vedono una nota che dice che la pagina è in aggiornamento.",
+      "offNote": "Disattivare il link elimina subito la copia pubblica. Riattivarlo crea un nuovo link.",
+      "turnOff": "Disattiva il link",
+      "done": "Fatto"
+    },
+    "update": "Aggiorna la pagina pubblica",
+    "copied": "Copiato",
+    "copyLink": "Copia link",
+    "changedMeanwhile": "La pagina o il suo link pubblico è cambiato nel frattempo. Usa Condividi link pubblico… per vedere a che punto è.",
+    "notUpdated": "Pubblicata, ma la pagina pubblica non è stata aggiornata. {{why}}",
+    "publish": {
+      "title": "Pubblicare “<name/>”?",
+      "description": "Questa pagina ha un link pubblico. Pubblicarla aggiorna anche la pagina pubblica.",
+      "button": "Pubblica"
+    }
+  },
+  "places": {
+    "alone": {
+      "unreadableFolder": "Cartella illeggibile",
+      "unreadableSpace": "Spazio illeggibile",
+      "anotherSpace": "Un altro spazio",
+      "sharedFolder": "{{folder}} (una cartella condivisa con te)",
+      "holdingOne": "Lo spazio che contiene {{folders}} (una cartella condivisa con te)",
+      "holdingMany": "Lo spazio che contiene {{folders}} (cartelle condivise con te)"
+    },
+    "inSentence": {
+      "unreadableFolder": "una cartella illeggibile",
+      "unreadableSpace": "uno spazio illeggibile",
+      "anotherSpace": "un altro spazio",
+      "sharedFolder": "{{folder}} (una cartella condivisa con te)",
+      "holdingOne": "lo spazio che contiene {{folders}} (una cartella condivisa con te)",
+      "holdingMany": "lo spazio che contiene {{folders}} (cartelle condivise con te)"
+    },
+    "separator": ", "
+  },
+  "copies": {
+    "ended": "La copia in {{where}} è stata terminata.",
+    "alreadyEnded": "La copia in {{where}} era già terminata.",
+    "noneLeft": "Non ne resta nessuna.",
+    "othersLeft_one": "Ne resta ancora {{count}} in elenco.",
+    "othersLeft_other": "Ne restano ancora {{count}} in elenco.",
+    "refused": "Non puoi più pubblicare questa pagina, quindi non puoi vederne né terminarne le copie.",
+    "title": "Dove è pubblicata “<name/>”",
+    "description": "Copie di questa pagina in altri spazi. Ciascuna riceve solo le versioni pubblicate lì da questa pagina.",
+    "unknown": "Al momento non è stato possibile verificare dove è pubblicata. Riprova prima di terminare una copia.",
+    "checkedAgain": "Verificato di nuovo.",
+    "stillFailed": "Ancora impossibile verificare. Riprova tra un momento.",
+    "tryAgain": "Riprova",
+    "checking": "Verifica di dove è pubblicata, prima di poter terminare una copia…",
+    "loading": "Caricamento…",
+    "none": "Questa pagina non è pubblicata in nessun altro spazio.",
+    "about": {
+      "live": "Riceve le versioni pubblicate lì da questa pagina.",
+      "blocked": "Da qualche parte lì dove non puoi pubblicare, quindi non viene indicato quale pagina sia."
+    },
+    "confirmEnd": "Terminare questa copia? Resta lì come pagina a sé, e i suoi lettori la conservano. Questa pagina non la aggiornerà più, e ripubblicare questa pagina lì crea una nuova pagina.",
+    "ending": "Chiusura…",
+    "endIt": "Terminala",
+    "keepIt": "Mantienila",
+    "openLabel": "Aprila lì, in {{where}}",
+    "open": "Aprila lì",
+    "endLabel": "Termina questa copia in {{where}}…",
+    "end": "Termina questa copia…",
+    "othersLeft_many": "Ne restano ancora {{count}} in elenco."
+  },
+  "unpublish": {
+    "title": "Annullare la pubblicazione di “<name/>”?",
+    "description": "I lettori perdono l’accesso alla pagina e alla sua cronologia pubblicata.",
+    "noRecall": "<strong>Le copie non si possono richiamare.</strong> Chi ha già letto la pagina, o ha scaricato la pagina o i suoi allegati, conserva ciò che ha. Le copie pubblicate in altri spazi restano lì, per i loro lettori.",
+    "checking": "Verifica di dove altro è pubblicata…",
+    "checkFailed": "Non è stato possibile verificare dove altro è pubblicata.",
+    "publishedIn_one": "È pubblicata in un altro spazio",
+    "publishedIn_other": "È pubblicata in {{count}} altri spazi",
+    "blocked": "<place/>, in un punto in cui non puoi pubblicare",
+    "copiesNote": "Annullare la pubblicazione qui non le cambia. Per far sì che una non venga più aggiornata da questa pagina, terminala da “Pubblicata in …” in cima alla pagina.",
+    "keep": {
+      "copy": "Tu e gli altri editor conservate tutte le versioni. I lettori potranno rivederla quando la sua origine verrà ripubblicata lì (finché qui è ancora la copia di quella pagina), o quando qualcuno la scollegherà e la pubblicherà. I lettori vedranno allora solo ciò che verrà pubblicato da quel momento.",
+      "page": "Tu e gli altri editor conservate la bozza e tutte le versioni. Se la pubblichi di nuovo, i lettori vedranno solo ciò che pubblicherai da quel momento."
+    },
+    "cancel": "Annulla",
+    "button": "Annulla pubblicazione",
+    "publishedIn_many": "È pubblicata in {{count}} altri spazi"
+  },
+  "delete": {
+    "title": "Eliminare “<name/>”?",
+    "dropChanges": "Scarta le mie modifiche salvate su questo dispositivo e non ancora inviate. Altrimenti vengono inviate prima e finiscono nel cestino insieme a esso.",
+    "note": {
+      "trash": "Finisce nel cestino con tutto ciò che contiene e ci resta per 30 giorni. Fino ad allora puoi ripristinarlo dal Cestino. Qualsiasi link pubblico verso di esso termina.",
+      "trashOffline": "Finisce nel cestino con tutto ciò che contiene e ci resta per 30 giorni. Fino ad allora puoi ripristinarlo dal Cestino. Qualsiasi link pubblico verso di esso termina. Sei offline: finirà nel cestino appena tornerai online.",
+      "made": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con tutto ciò che contiene.",
+      "madeMoved": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con ciò che vi è stato creato. Ciò che vi hai spostato finisce nel cestino."
+    },
+    "button": "Sposta nel cestino"
+  },
+  "detach": {
+    "title": "Scollegare “<name/>” dalla sua origine?",
+    "description": "Qui diventa una pagina a sé, che tu e gli altri editor potete modificare.",
+    "note": "La sua bozza parte dalla sua ultima versione pubblicata. Nessuno può più pubblicarci dalla pagina da cui proviene; ripubblicare quella pagina qui crea una nuova pagina. I lettori continuano a vedere ciò che è pubblicato ora, ancora con l’indicazione della provenienza, finché qualcuno non pubblica la bozza.",
+    "cancel": "Annulla",
+    "button": "Scollega"
+  },
+  "history": {
+    "change": {
+      "ticked_one": "{{count}} spuntata",
+      "ticked_other": "{{count}} spuntate",
+      "unticked_one": "{{count}} non più spuntata",
+      "unticked_other": "{{count}} non più spuntate",
+      "more_one": "altra {{count}}",
+      "more_other": "altre {{count}}",
+      "list": "{{items}} e {{last}}",
+      "comma": ", ",
+      "changed": "modifiche a {{names}}",
+      "whileReading": "Modificata durante la lettura",
+      "first": {
+        "ticked_one": "{{count}} spuntata",
+        "ticked_other": "{{count}} spuntate",
+        "unticked_one": "{{count}} non più spuntata",
+        "unticked_other": "{{count}} non più spuntate",
+        "changed": "Modifiche a {{names}}",
+        "ticked_many": "{{count}} spuntate",
+        "unticked_many": "{{count}} non più spuntate"
+      },
+      "ticked_many": "{{count}} spuntate",
+      "unticked_many": "{{count}} non più spuntate",
+      "more_many": "altre {{count}}"
+    },
+    "title": "Cronologia",
+    "description": "Versioni pubblicate.",
+    "descriptionRestore": "Versioni pubblicate. Ripristinarne una la rende la bozza; per i lettori non cambia nulla finché non viene ripubblicata.",
+    "unpublished": "La pubblicazione della pagina è annullata, quindi i lettori non ne vedono nessuna. Se la pubblichi di nuovo, vedranno solo ciò che pubblicherai da quel momento.",
+    "version": "Versione {{n}}",
+    "latest": "più recente",
+    "byAt": "<who/> · {{when}}",
+    "someone": "Qualcuno",
+    "showing": "Visualizzata",
+    "view": "Visualizza",
+    "restoring": "Ripristino…",
+    "restore": "Ripristina come bozza",
+    "showEarlier_one": "Mostra {{count}} modifica precedente fatta durante la lettura",
+    "showEarlier_other": "Mostra {{count}} modifiche precedenti fatte durante la lettura",
+    "hideEarlier_one": "Nascondi {{count}} modifica precedente fatta durante la lettura",
+    "hideEarlier_other": "Nascondi {{count}} modifiche precedenti fatte durante la lettura",
+    "readersStart": "I lettori vedono solo le versioni sopra",
+    "older": "Mostra versioni più vecchie",
+    "none": "Non ancora pubblicata.",
+    "showEarlier_many": "Mostra {{count}} modifiche precedenti fatte durante la lettura",
+    "hideEarlier_many": "Nascondi {{count}} modifiche precedenti fatte durante la lettura"
+  },
+  "toc": {
+    "title": "In questa pagina"
+  },
+  "alerts": {
+    "note": "Nota",
+    "tip": "Suggerimento",
+    "important": "Importante",
+    "warning": "Avviso",
+    "caution": "Attenzione"
+  },
+  "copyCode": {
+    "copy": "Copia codice",
+    "copied": "Copiato"
+  },
+  "attachments": {
+    "notLoaded": "Immagine non caricata",
+    "notLoadedAlt": "Immagine non caricata: {{alt}}",
+    "decrypting": "Decifratura di {{name}}…"
+  },
+  "linkedFrom": {
+    "title": "Collegata da",
+    "hidden": "I lettori non possono vedere questa copia.",
+    "draft": "Bozza",
+    "unpublished": "Non pubblicata"
+  },
+  "links": {
+    "noPage": "Nessuna pagina ha questo titolo",
+    "noProperty": "Nessuna proprietà ha questo nome",
+    "notKept": "Questa pagina non è conservata su questo dispositivo",
+    "ambiguous": "Più di una pagina ha questo titolo",
+    "create": "Crea questa pagina",
+    "propertyHint": "{{key}} · proprietà"
+  },
+  "properties": {
+    "searchTag": "Cerca {{query}}",
+    "empty": "Vuoto",
+    "types": {
+      "text": "Testo",
+      "list": "Elenco",
+      "number": "Numero",
+      "boolean": "Casella di controllo",
+      "date": "Data",
+      "url": "Indirizzo web",
+      "wikilink": "Link a pagina"
+    },
+    "row": {
+      "newName": "Nuovo nome per {{label}}",
+      "broken": "Contiene un a capo, che un campo non può mostrare.",
+      "editAsText": "Modifica come testo",
+      "actions": "Azioni per {{label}}",
+      "rename": "Rinomina",
+      "type": "Tipo",
+      "insert": "Inserisci nella pagina",
+      "remove": "Rimuovi",
+      "edit": "{{label}}: {{text}}. Modifica",
+      "editEmpty": "{{label}}: vuoto. Modifica"
+    },
+    "list": {
+      "remove": "Rimuovi {{item}} da {{label}}",
+      "removeEmpty": "Rimuovi l’elemento vuoto da {{label}}",
+      "addTo": "Aggiungi a {{label}}",
+      "add": "Aggiungi…"
+    },
+    "title": "Proprietà",
+    "why": "Mostrate come testo: {{reason}}",
+    "asText": "Proprietà (come testo)",
+    "count_one": "Proprietà · {{count}}",
+    "count_other": "Proprietà · {{count}}",
+    "showFewer": "Mostra meno",
+    "showMore_one": "Mostra altre {{count}}",
+    "showMore_other": "Mostra altre {{count}}",
+    "couldNotChange": "Impossibile modificare {{label}}. {{reason}}",
+    "add": "Aggiungi proprietà",
+    "exists": "Esiste già una proprietà {{key}}.",
+    "new": {
+      "noun": "chiavi usate in questa cartella",
+      "placeholder": "Nome",
+      "label": "Nome della nuova proprietà"
+    },
+    "textLabel": "Proprietà come testo",
+    "ends": "Una riga con solo --- o ... chiude le proprietà. Ciò che segue fa parte della pagina.",
+    "asRows": "Mostra come righe",
+    "removeAll": "Rimuovi proprietà",
+    "count_many": "Proprietà · {{count}}",
+    "showMore_many": "Mostra altre {{count}}"
+  },
+  "query": {
+    "noIndex": "Questa tabella non può essere mostrata: non è stato possibile creare l’indice di ricerca.",
+    "noFolders": "Questa tabella non può essere mostrata: non è stato possibile caricare le cartelle dello spazio.",
+    "buildingCount_one": "Creazione dell’indice di ricerca per questa tabella… {{done}} di {{count}} pagina",
+    "buildingCount_other": "Creazione dell’indice di ricerca per questa tabella… {{done}} di {{count}} pagine",
+    "building": "Creazione dell’indice di ricerca per questa tabella…",
+    "page": "Pagina",
+    "none": "Nessuna pagina corrisponde.",
+    "first_one": "Le prime {{shown}} di {{count}} pagina.",
+    "first_other": "Le prime {{shown}} di {{count}} pagine.",
+    "total_one": "{{count}} pagina.",
+    "total_other": "{{count}} pagine.",
+    "firstOnly_one": "È mostrata solo la prima di {{count}} pagine.",
+    "firstOnly_other": "È mostrata solo la prima di {{count}} pagine.",
+    "buildingCount_many": "Creazione dell’indice di ricerca per questa tabella… {{done}} di {{count}} pagine",
+    "first_many": "Le prime {{shown}} di {{count}} pagine.",
+    "total_many": "{{count}} pagine.",
+    "firstOnly_many": "È mostrata solo la prima di {{count}} pagine."
+  },
+  "reader": {
+    "taskDone": "Fatto",
+    "withoutPlugin": "mostrato così com’è scritto, senza il plugin {{plugin}}",
+    "unreadable": "Non è stato possibile mostrare questa pagina formattata, quindi eccola così com’è scritta.",
+    "tooSlow": "La formattazione di questa pagina ha richiesto troppo tempo, quindi eccola così com’è scritta.",
+    "formatting": "Formattazione della pagina…"
+  },
+  "pills": {
+    "published": "Pubblicata",
+    "publishedV": "Pubblicata v{{n}}",
+    "draft": "Bozza",
+    "unpublished": "Non pubblicata",
+    "unpublishedHint": "I lettori non possono vedere questa pagina. Pubblicala per mostrargliela di nuovo.",
+    "notYet": "Non ancora pubblicata",
+    "notYetHint": "I lettori non possono vedere questa pagina finché non viene pubblicata.",
+    "unpublishedCopyHint": "I lettori non possono vedere questa copia. Torna visibile quando la sua origine viene ripubblicata lì, finché è ancora la copia di quella pagina, o quando viene scollegata e pubblicata.",
+    "draftChanges": "La bozza ha modifiche"
+  },
+  "diagram": {
+    "why": {
+      "notLoaded": "Mermaid non è stato caricato.",
+      "offline": "Offline, i diagrammi vengono disegnati solo dopo che questo browser ne ha disegnato uno online.",
+      "tooLong": "Il disegno del diagramma ha richiesto troppo tempo.",
+      "failed": "Non è stato possibile disegnare il diagramma.",
+      "locked": "La cassaforte è bloccata."
+    },
+    "failed": "Non è stato possibile disegnare questo diagramma.",
+    "failedWhy": "Non è stato possibile disegnare questo diagramma. {{reason}}",
+    "alt": "Diagramma",
+    "showDiagram": "Mostra diagramma",
+    "showSource": "Mostra sorgente",
+    "drawing": "Disegno del diagramma…"
+  },
+  "reading": {
+    "hint": {
+      "publicLink": "Questa pagina ha un link pubblico: apri la bozza per modificarla",
+      "copy": "Questa pagina è una copia di un’altra pagina, quindi non può essere modificata qui",
+      "older": "Questa è una versione precedente. Apri la più recente per spuntare questo",
+      "pinned": "Apri la versione più recente per spuntare questo",
+      "cantPublish": "Apri la bozza per spuntare questo: non puoi pubblicare questa pagina",
+      "draftChanges": "Apri la bozza per spuntare questo: ha modifiche non pubblicate"
+    },
+    "cantChange": "Impossibile modificare {{key}}: {{reason}}",
+    "notice": {
+      "savingHere": "Salvataggio delle tue modifiche su questo dispositivo…",
+      "publishing": "Pubblicazione delle tue modifiche…",
+      "published": "Le tue modifiche sono pubblicate.",
+      "failed": "Impossibile salvare la tua modifica: {{reason}}",
+      "inDraftPublicLink": "Questa pagina ha un link pubblico, quindi la tua modifica è finita nella bozza: pubblicala da lì.",
+      "inDraft": "La tua modifica è finita nella bozza: pubblicala per mostrarla.",
+      "leftOut": "Una modifica è stata esclusa. {{reason}}"
+    },
+    "leftOut": {
+      "elsewhere": "La pagina è stata modificata altrove nel frattempo.",
+      "waiting": "Un’altra modifica a questa pagina è in attesa di essere inviata da questo dispositivo."
+    },
+    "lockAnyway": "Le tue ultime modifiche a questa pagina non sono salvate. Bloccare comunque e perderle?",
+    "error": {
+      "noDraft": "Questa pagina non ha una bozza da modificare.",
+      "notOpened": "Quella bozza non è stata aperta qui",
+      "noPublication": "Questa pagina non ha una pubblicazione da modificare."
+    }
+  },
+  "rename": {
+    "before": {
+      "own-changes": "La tua bozza ha modifiche che nessuno ha ancora pubblicato, quindi il nuovo titolo va nella bozza. Pubblica la bozza per mostrarlo ai lettori.",
+      "others-editing": "Altre persone stanno modificando questa pagina con te, quindi il nuovo titolo va nella bozza: pubblicare ora pubblicherebbe anche le loro modifiche.",
+      "publishes": "Rinominare pubblica la pagina, così i suoi lettori vedono il nuovo titolo.",
+      "draft-changes": "La bozza ha modifiche che nessuno ha ancora pubblicato, quindi il nuovo titolo va nella bozza. I lettori lo vedranno quando qualcuno pubblicherà la bozza.",
+      "unpublished": "Questa pagina non è pubblicata, quindi il nuovo titolo va nella sua bozza.",
+      "public-link": "Questa pagina ha un link pubblico, quindi il nuovo titolo va nella bozza. Pubblicala dalla pagina, il che aggiorna anche la pagina pubblica."
+    },
+    "after": {
+      "published": "A quel punto nient’altro nella bozza era in attesa di pubblicazione, quindi la rinomina ha pubblicato la pagina.",
+      "title-unpublished": "La bozza ha già questo titolo, ma non è pubblicata. Pubblica la bozza per mostrarlo ai lettori.",
+      "own-changes": "La tua bozza ha modifiche che nessuno ha ancora pubblicato, quindi il nuovo titolo è finito solo nella bozza. Pubblica la bozza per mostrarlo ai lettori.",
+      "others-editing": "Altre persone stanno modificando questa pagina con te, quindi il nuovo titolo è finito solo nella bozza: pubblicare ora pubblicherebbe anche le loro modifiche. Pubblica la bozza quando hanno finito.",
+      "changed-meanwhile": "Qualcuno ha modificato la pagina nel frattempo, quindi il nuovo titolo è finito solo nella bozza. Pubblica la bozza per mostrarlo ai lettori.",
+      "public-link": "Questa pagina ora ha un link pubblico, quindi il nuovo titolo è finito solo nella bozza. Pubblicala dalla pagina.",
+      "unpublished": "Questa pagina ora non è pubblicata, quindi il nuovo titolo è finito nella sua bozza."
+    },
+    "error": {
+      "notOpen": "La bozza non è ancora aperta. Riprova tra un momento.",
+      "inDraft": "Il nuovo titolo è nella bozza e potrebbe non essere pubblicato. {{reason}}",
+      "unpublished": "Questa pagina non è pubblicata.",
+      "newer": "Aggiorna l’app per pubblicare questa pagina",
+      "noDraft": "Questa pagina non ha una bozza da rinominare."
+    }
+  },
+  "cover": {
+    "image": {
+      "tooBig": "Scegli un’immagine sotto i 25 MB.",
+      "bannerType": "Scegli un’immagine PNG, JPEG, WebP o GIF.",
+      "iconType": "Scegli un’immagine PNG, JPEG, WebP, GIF o SVG.",
+      "tooManyPixels": "Scegli un’immagine sotto i 50 megapixel.",
+      "unreadable": "Quel file non è un’immagine che questo browser può aprire.",
+      "cantResize": "Questo browser non può ridimensionare le immagini.",
+      "tooDetailed": "Quell’immagine ha troppi dettagli per un’icona. Provane una più semplice.",
+      "svgRefused": "Quell’SVG non può essere usato. Prova un PNG o un altro SVG.",
+      "remove": "Rimuovi immagine",
+      "resizing": "Ridimensionamento…",
+      "upload": "Carica un’immagine…",
+      "note": "PNG, JPEG, WebP, GIF o SVG. Viene ridimensionata per starci.",
+      "inSpace": "In questo spazio",
+      "useOf": "Usa l’immagine di “{{name}}”",
+      "use": "Usa questa immagine"
+    },
+    "banner": {
+      "title": "Banner",
+      "options": {
+        "theme": "Tema",
+        "sunrise": "Alba",
+        "ocean": "Oceano",
+        "meadow": "Prato",
+        "lavender": "Lavanda",
+        "dusk": "Crepuscolo",
+        "stone": "Pietra"
+      },
+      "encrypting": "Cifratura…",
+      "upload": "Carica immagine",
+      "focal": {
+        "label": "Punto focale",
+        "value": "{{n}}% dall’alto",
+        "start": "Alto",
+        "end": "Basso"
+      },
+      "height": {
+        "label": "Altezza",
+        "value": "{{n}}% verso l’altezza massima",
+        "start": "Bassa",
+        "end": "Alta"
+      },
+      "fade": {
+        "label": "Sfumatura",
+        "value": "{{n}}% del banner sfuma",
+        "start": "Nessuna",
+        "end": "Lunga"
+      },
+      "note": "Le immagini vengono ridimensionate e cifrate su questo dispositivo.",
+      "remove": "Rimuovi banner"
+    },
+    "emoji": {
+      "search": "Cerca emoji",
+      "groups": {
+        "smileys": "Faccine",
+        "people": "Persone",
+        "animals": "Animali e natura",
+        "food": "Cibo e bevande",
+        "travel": "Viaggi e luoghi",
+        "activities": "Attività",
+        "objects": "Oggetti",
+        "symbols": "Simboli",
+        "flags": "Bandiere",
+        "results": "Risultati"
+      },
+      "none": "Nessuna emoji corrisponde.",
+      "remove": "Rimuovi emoji",
+      "loading": "Caricamento delle emoji…",
+      "add": "Aggiungi emoji"
+    },
+    "icons": {
+      "search": "Cerca icone",
+      "none": "Nessuna icona corrisponde.",
+      "remove": "Rimuovi icona",
+      "loading": "Caricamento delle icone…"
+    },
+    "tabs": {
+      "label": "Icona",
+      "emoji": "Emoji",
+      "icons": "Icone",
+      "image": "Immagine"
+    },
+    "change": {
+      "image": "Cambia immagine",
+      "icon": "Cambia icona {{name}}",
+      "emoji": "Cambia emoji {{emoji}}"
+    },
+    "badge": {
+      "emoji": "Emoji della pagina {{emoji}}",
+      "image": "Immagine della pagina",
+      "icon": "Icona della pagina {{name}}"
+    }
+  }
+}

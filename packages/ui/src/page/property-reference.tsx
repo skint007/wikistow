@@ -1,5 +1,6 @@
 import { findProperty, propertyText, type Wikilink } from '@wikistow/client';
 import { use } from 'react';
+import { useT } from '../i18n';
 import { InLink, OtherPagesContext, PageBody, PageProperties } from './body-context';
 import { referenceHint } from './other-pages';
 import { bodyLinkScope, WikilinkChip, wikilinkValueView } from './property-value';
@@ -7,9 +8,6 @@ import { bodyLinkScope, WikilinkChip, wikilinkValueView } from './property-value
 // A reference to a value in a page body, `` `=servings` `` or
 // `` `=[[Garlic bread]].cook_time` `` (ADR 0006, decisions 4 and 5), as the
 // reader shows it: the value, as text or a link chip, never HTML made from it.
-
-const UNKNOWN = 'No property has this name';
-const NO_PAGE = 'No page has this title';
 
 /**
  * A reference in a page body, written `source`, naming `name` of this page,
@@ -37,6 +35,7 @@ export function PropertyReferenceView({
   const others = use(OtherPagesContext);
   const body = use(PageBody);
   const inLink = use(InLink);
+  const { t } = useT('page');
   const other = page ? others?.(page) : undefined;
   const properties = page ? (other?.kind === 'page' ? other.properties : null) : own;
   const property = properties ? findProperty(properties, name) : undefined;
@@ -44,7 +43,12 @@ export function PropertyReferenceView({
   const side = inLink ? { 'data-hint-side': 'top' } : {};
   if (!property) {
     // Another page's, still being looked up: as readers see it, with no hint yet.
-    const hint = page && other === undefined ? null : other?.kind === 'none' ? NO_PAGE : UNKNOWN;
+    const hint =
+      page && other === undefined
+        ? null
+        : other?.kind === 'none'
+          ? t('links.noPage')
+          : t('links.noProperty');
     return body?.editing && hint ? (
       <code
         data-hint={hint}

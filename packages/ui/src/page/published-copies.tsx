@@ -2,6 +2,7 @@ import type { pageOperations, SpaceId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,9 +23,11 @@ import {
 } from '../data/queries';
 import { nameOf } from '../sharing/names';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
+import { useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { endMessage } from './messages';
-import { placesOf, readsAs, type Step } from './published-copies-model';
+import { placesOf, type Located, type Step } from './published-copies-model';
+import { Named } from './named';
 
 /**
  * Where each copy is (`placesOf`), while `shown`, or null until it can be
@@ -35,8 +38,9 @@ import { placesOf, readsAs, type Step } from './published-copies-model';
 export function usePlaces(
   copies: readonly ListedCopy[],
   shown: boolean,
-): Map<SpaceId, Step[]> | null {
+): Map<SpaceId, Located> | null {
   const ctx = useClient();
+  const { t } = useT('page');
   const needed = shown && copies.some((published) => published.spaceName === null);
   const { data: spaces, isLoading: loadingSpaces } = useQuery({
     ...spacesQuery(ctx),
@@ -58,8 +62,8 @@ export function usePlaces(
       const { spaceId } = item.share;
       folders.set(spaceId, [...(folders.get(spaceId) ?? []), nameOf(item.root)]);
     }
-    return placesOf(copies, { spaces: new Set(spaces?.map((s) => s.id)), folders });
-  }, [copies, spaces, shared, loading]);
+    return placesOf(copies, { spaces: new Set(spaces?.map((s) => s.id)), folders }, t);
+  }, [copies, spaces, shared, loading, t]);
 }
 
 /** A place (`placesOf`), each name isolated from the words around it. */
@@ -71,32 +75,6 @@ export function Place({ steps }: { steps: Step[] }) {
     </Fragment>
   ));
 }
-
-/**
- * What ending a copy did. Another copy listed may now read as this one did,
- * its number gone, so it says how many are left.
- */
-function endedText(where: string, ended: boolean, left: number): string {
-  const done = ended ? `Ended the copy in ${where}.` : `The copy in ${where} had already ended.`;
-  if (left === 0) return `${done} None are left.`;
-  return `${done} ${left === 1 ? '1 other is' : `${left} others are`} still listed.`;
-}
-
-/**
- * A place within a sentence: the app's own words there start in lower case,
- * "an" before what it can't read.
- */
-function inSentence(place: Step[]): string {
-  const text = readsAs(place);
-  if (typeof place[0]?.[0] !== 'string') return text;
-  const lower = text.charAt(0).toLowerCase() + text.slice(1);
-  return lower.startsWith('unreadable') ? `an ${lower}` : lower;
-}
-
-const ABOUT: Record<ListedCopy['copy']['state'], string> = {
-  live: 'It gets the versions published to it from this page.',
-  blocked: 'Somewhere there you can’t publish, so it doesn’t say which page it is.',
-};
 
 /**
  * Where a page is published in other spaces (protocol section 13), for
@@ -143,6 +121,14 @@ export function PublishedCopiesDialog({
   const say = (text: string) => {
     if (shown.current) setSaid((last) => ({ text, n: (last?.n ?? 0) + 1 }));
   };
+  const { t } = useT('page');
+  // What ending a copy did. Another copy listed may now read as this one
+  // did, its number gone, so it says how many are left.
+  const endedText = (where: string, ended: boolean, left: number) =>
+    t('messages.join', {
+      first: t(ended ? 'copies.ended' : 'copies.alreadyEnded', { where }),
+      second: left === 0 ? t('copies.noneLeft') : t('copies.othersLeft', { count: left }),
+    });
   const status = useRef<HTMLParagraphElement>(null);
   const checkingId = useId();
   useLayoutEffect(() => {
@@ -151,7 +137,7 @@ export function PublishedCopiesDialog({
   // Said where focus goes, since the list it was in goes with it.
   useEffect(() => {
     if (open && refused) {
-      say('You can no longer publish this page, so you can’t see or end its copies.');
+      say(t('copies.refused'));
     }
   }, [open, refused]);
   const { spaceId, pageId } = page;
@@ -173,12 +159,9 @@ export function PublishedCopiesDialog({
           <div className="grid gap-4">
             <DialogHeader>
               <DialogTitle>
-                Where “<Name>{title}</Name>” is published
+                <Trans t={t} i18nKey="copies.title" components={{ name: <Named text={title} /> }} />
               </DialogTitle>
-              <DialogDescription>
-                Copies of this page in other spaces. Each gets only the versions published to it
-                from this page.
-              </DialogDescription>
+              <DialogDescription>{t('copies.description')}</DialogDescription>
             </DialogHeader>
             {/* In the page while empty too, so a screen reader announces what arrives. */}
             <p
@@ -191,39 +174,35 @@ export function PublishedCopiesDialog({
             </p>
             {unknown && !refused && (
               <div className="grid justify-items-start gap-2">
-                <ErrorLine error="Couldn’t check where it’s published just now. Try again before ending a copy." />
+                <ErrorLine error={t('copies.unknown')} />
                 <Button
                   size="sm"
                   variant="secondary"
                   onClick={() =>
                     void onRetry().then((result) => {
                       // Refused, it says so itself.
-                      if (result === 'loaded') say('Checked again.');
-                      if (result === 'failed') say('Still couldn’t check. Try again in a moment.');
+                      if (result === 'loaded') say(t('copies.checkedAgain'));
+                      if (result === 'failed') say(t('copies.stillFailed'));
                     })
                   }
                 >
-                  Try again
+                  {t('copies.tryAgain')}
                 </Button>
               </div>
             )}
             {checking && !unknown && places !== null && copies.length > 0 && (
               <p id={checkingId} className="text-sm text-muted-foreground">
-                Checking where it’s published, before a copy can be ended…
+                {t('copies.checking')}
               </p>
             )}
             {refused ? null : places === null ? (
-              <p className="text-sm text-muted-foreground">Loading…</p>
+              <p className="text-sm text-muted-foreground">{t('copies.loading')}</p>
             ) : copies.length === 0 ? (
-              !unknown && (
-                <p className="text-sm text-muted-foreground">
-                  This page isn’t published in any other space.
-                </p>
-              )
+              !unknown && <p className="text-sm text-muted-foreground">{t('copies.none')}</p>
             ) : (
               <ul className="grid gap-3">
                 {copies.map((published) => {
-                  const place = places.get(published.spaceId) ?? [];
+                  const place = places.get(published.spaceId) ?? { steps: [], inSentence: '' };
                   return (
                     <CopyItem
                       key={published.spaceId}
@@ -237,10 +216,7 @@ export function PublishedCopiesDialog({
                       // Not while something runs here, whose outcome must be seen.
                       canOpen={!locked}
                       onOpenCopy={() => onOpenChange(false)}
-                      onEnded={(was, left) => {
-                        const where = inSentence(place);
-                        say(endedText(where, was, left));
-                      }}
+                      onEnded={(was, left) => say(endedText(place.inSentence, was, left))}
                     />
                   );
                 })}
@@ -266,7 +242,7 @@ function CopyItem({
 }: {
   source: pageOperations.PageRef;
   published: ListedCopy;
-  place: Step[];
+  place: Located;
   /** Whether End is offered: not while the list couldn't load. */
   canEnd: boolean;
   /** Whether the list is as it is now, so End it may go ahead. */
@@ -280,6 +256,7 @@ function CopyItem({
 }) {
   const ctx = useClient();
   const queryClient = useQueryClient();
+  const { t } = useT('page');
   const { busy, error, run } = useAction(endMessage);
   const [confirming, setConfirming] = useState(false);
   const endButton = useRef<HTMLButtonElement>(null);
@@ -287,7 +264,7 @@ function CopyItem({
   const confirmButton = useRef<HTMLButtonElement>(null);
   const { copy } = published;
   const id = useId();
-  const where = inSentence(place);
+  const where = place.inSentence;
   const query = publishedCopiesQuery(ctx, source);
   const end = () =>
     run(async () => {
@@ -318,15 +295,10 @@ function CopyItem({
   return (
     <li aria-labelledby={`${id}-place`} className="grid gap-1.5 rounded-control border p-3 text-sm">
       <p ref={placeLine} id={`${id}-place`} tabIndex={-1} className="font-bold outline-none">
-        <Place steps={place} />
+        <Place steps={place.steps} />
       </p>
-      <p className="text-muted-foreground">{ABOUT[copy.state]}</p>
-      {confirming && (
-        <p id={`${id}-confirm`}>
-          End this copy? It stays there as a page of its own, and its readers keep it. This page
-          won’t update it any more, and publishing this page there again makes a new page.
-        </p>
-      )}
+      <p className="text-muted-foreground">{t(`copies.about.${copy.state}`)}</p>
+      {confirming && <p id={`${id}-confirm`}>{t('copies.confirmEnd')}</p>}
       <ErrorLine error={error} />
       <div className="flex gap-2">
         {confirming ? (
@@ -349,7 +321,7 @@ function CopyItem({
                 });
               }}
             >
-              {busy ? 'Ending…' : 'End it'}
+              {busy ? t('copies.ending') : t('copies.endIt')}
             </Button>
             <Button
               size="sm"
@@ -361,7 +333,7 @@ function CopyItem({
                 requestAnimationFrame(() => (endButton.current ?? placeLine.current)?.focus());
               }}
             >
-              Keep it
+              {t('copies.keepIt')}
             </Button>
           </>
         ) : (
@@ -369,12 +341,12 @@ function CopyItem({
             {copy.state === 'live' && canOpen && (
               <Button asChild size="sm" variant="secondary">
                 <Link
-                  aria-label={`Open it there, in ${where}`}
+                  aria-label={t('copies.openLabel', { where })}
                   to="/s/$spaceId/p/$pageId"
                   params={{ spaceId: published.spaceId, pageId: copy.pageId }}
                   onClick={onOpenCopy}
                 >
-                  Open it there
+                  {t('copies.open')}
                 </Link>
               </Button>
             )}
@@ -383,10 +355,10 @@ function CopyItem({
                 ref={endButton}
                 size="sm"
                 variant="outline"
-                aria-label={`End this copy in ${where}…`}
+                aria-label={t('copies.endLabel', { where })}
                 onClick={() => setConfirming(true)}
               >
-                End this copy…
+                {t('copies.end')}
               </Button>
             )}
           </>

@@ -36,6 +36,7 @@ import { fencedAsSource, QUOTE_BLOCK, QUOTE_ROOT, QUOTE_SOURCE } from '../commen
 import { ReaderBlock, ReaderSpan, textOf } from '../plugins/blocks';
 import { usePlugins } from '../plugins/runtime';
 import { markdownSyntaxes } from '../registries';
+import { useT } from '../i18n';
 import { PLAIN } from '../vault/store';
 import { AlertTitle, alertClass } from './alert-title';
 import {
@@ -328,6 +329,7 @@ const ReadFrom = createContext<string | null>(null);
 const TaskBox: NonNullable<Components['input']> = ({ node, ...props }) => {
   const here = use(ReadingChanges);
   const older = use(ReadFrom);
+  const { t } = useT('page');
   const at = node?.properties[TASK];
   const offset = at === undefined ? null : Number(at);
   const shown = here && offset !== null ? taskAt(here.markdown, offset) : null;
@@ -343,7 +345,7 @@ const TaskBox: NonNullable<Components['input']> = ({ node, ...props }) => {
       type="checkbox"
       checked={checked}
       disabled={!rights.allowed}
-      aria-label={props['aria-label'] ?? 'Done'}
+      aria-label={props['aria-label'] ?? t('reader.taskDone')}
       aria-description={hint}
       data-hint={hint}
       onChange={(event) =>
@@ -372,13 +374,14 @@ function WrittenCode({
   pre: ComponentProps<'pre'>;
 }) {
   const claimed = language ? claimedBlock(language) : null;
+  const { t } = useT('page');
   return (
     <div className="code-block">
       {/* The visual editor's label shares the class, without the button. */}
       <div className="code-language flex items-center gap-2 pt-1 pr-1">
         <span className="min-w-0 flex-1">
           {language || 'text'}
-          {claimed && ` · shown as written, without the ${claimed.pluginId} plugin`}
+          {claimed && ` · ${t('reader.withoutPlugin', { plugin: claimed.pluginId })}`}
         </span>
         <CopyCode text={text} />
       </div>
@@ -412,9 +415,6 @@ const readQuery = (body: string) =>
     // shows as it was until it is read again, not blank meanwhile.
     placeholderData: keepPreviousData,
   });
-
-const UNREADABLE = 'This page couldn’t be shown formatted, so here it is as written.';
-const TOO_SLOW = 'This page took too long to format, so here it is as written.';
 
 /**
  * A page body: GitHub-flavoured Markdown, the HTML in it (`pageHtml`) and
@@ -562,7 +562,7 @@ export function Markdown({
             ) : (
               <Written
                 source={body}
-                note={read.error instanceof MarkdownTimeout ? TOO_SLOW : UNREADABLE}
+                note={read.error instanceof MarkdownTimeout ? 'tooSlow' : 'unreadable'}
               />
             ),
             body,
@@ -578,6 +578,7 @@ const asOwn = (own: ReactNode) => own;
 /** While a body is read: nothing at first, so a quick read doesn't flash, then a note. */
 function StillReading() {
   const [shown, setShown] = useState(false);
+  const { t } = useT('page');
   useEffect(() => {
     const timer = setTimeout(() => setShown(true), 500);
     return () => clearTimeout(timer);
@@ -585,18 +586,19 @@ function StillReading() {
   return (
     shown && (
       <p role="status" className="text-sm text-muted-foreground">
-        Formatting this page…
+        {t('reader.formatting')}
       </p>
     )
   );
 }
 
 /** A body shown as written, with `note` saying why. */
-function Written({ source, note }: { source: string; note: string }) {
+function Written({ source, note }: { source: string; note: 'unreadable' | 'tooSlow' }) {
+  const { t } = useT('page');
   return (
     <>
       <p role="note" className="rounded-control bg-muted p-3 text-sm">
-        {note}
+        {t(`reader.${note}`)}
       </p>
       <pre className="mt-4 text-sm whitespace-pre-wrap wrap-anywhere">{source}</pre>
     </>
@@ -627,6 +629,6 @@ class AsWritten extends Component<
 
   override render() {
     if (!this.state.failed) return this.props.children;
-    return <Written source={this.props.source} note={UNREADABLE} />;
+    return <Written source={this.props.source} note="unreadable" />;
   }
 }

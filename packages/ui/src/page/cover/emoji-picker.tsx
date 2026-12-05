@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/popover';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { cn } from '@/lib/utils';
+import { useT } from '../../i18n';
 import { badgeClass } from './cover-band';
 import { ICON_ACCEPT, iconImage, type IconFile } from './icon-image';
 import { useSpaceImages, type SpaceImage } from './space-images';
@@ -77,8 +78,11 @@ export function EmojiPopover({
   children: ReactNode;
 }) {
   const close = () => onOpenChange(false);
+  const { t } = useT('page');
   const emoji = (
-    <Suspense fallback={<p className="text-sm text-muted-foreground">Loading emoji…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">{t('cover.emoji.loading')}</p>}
+    >
       <EmojiGrid
         current={current}
         onPick={(emoji) => {
@@ -96,7 +100,9 @@ export function EmojiPopover({
     </Suspense>
   );
   const icons = (
-    <Suspense fallback={<p className="text-sm text-muted-foreground">Loading icons…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">{t('cover.icons.loading')}</p>}
+    >
       <IconGrid
         current={symbol.current}
         onPick={(name) => {
@@ -125,24 +131,22 @@ export function EmojiPopover({
   );
 }
 
-const TABS = [
-  { kind: 'emoji', label: 'Emoji' },
-  { kind: 'icons', label: 'Icons' },
-  { kind: 'image', label: 'Image' },
-] as const;
-type Tab = (typeof TABS)[number]['kind'];
+// Each named by the `page` catalog's `cover.tabs`.
+const TABS = ['emoji', 'icons', 'image'] as const;
+type Tab = (typeof TABS)[number];
 
 // Mounted on each opening, so it opens on the kind in use.
 function Tabs({ initial, ...content }: { initial: Tab } & Record<Tab, ReactNode>) {
   const [tab, setTab] = useState(initial);
+  const { t } = useT('page');
   return (
     <div className="grid gap-3">
       <div
         role="group"
-        aria-label="Icon"
+        aria-label={t('cover.tabs.label')}
         className="inline-flex justify-self-start rounded-control border border-input p-0.5"
       >
-        {TABS.map(({ kind, label }) => (
+        {TABS.map((kind) => (
           <button
             key={kind}
             type="button"
@@ -153,7 +157,7 @@ function Tabs({ initial, ...content }: { initial: Tab } & Record<Tab, ReactNode>
               kind === tab && 'bg-muted text-foreground',
             )}
           >
-            {label}
+            {t(`cover.tabs.${kind}`)}
           </button>
         ))}
       </div>
@@ -164,6 +168,7 @@ function Tabs({ initial, ...content }: { initial: Tab } & Record<Tab, ReactNode>
 
 function ImageTab({ image, onDone }: { image: ImageChoice; onDone: () => void }) {
   const { busy, error, run } = useAction();
+  const { t } = useT('page');
 
   const pick = (icon: () => Promise<IconFile>) =>
     run(async () => {
@@ -200,7 +205,7 @@ function ImageTab({ image, onDone }: { image: ImageChoice; onDone: () => void })
                 onDone();
               }}
             >
-              Remove image
+              {t('cover.image.remove')}
             </Button>
           )}
         </div>
@@ -213,7 +218,7 @@ function ImageTab({ image, onDone }: { image: ImageChoice; onDone: () => void })
       />
       <label className={uploadButtonClass}>
         <ImageUp className="size-4" strokeWidth={1.75} />
-        {busy ? (image.working ?? 'Resizing…') : 'Upload an image…'}
+        {busy ? (image.working ?? t('cover.image.resizing')) : t('cover.image.upload')}
         <input
           type="file"
           accept={ICON_ACCEPT}
@@ -227,9 +232,7 @@ function ImageTab({ image, onDone }: { image: ImageChoice; onDone: () => void })
         />
       </label>
       <ErrorLine error={error} />
-      <p className="text-xs text-muted-foreground">
-        PNG, JPEG, WebP, GIF or SVG. It’s resized to fit.
-      </p>
+      <p className="text-xs text-muted-foreground">{t('cover.image.note')}</p>
     </div>
   );
 }
@@ -250,10 +253,11 @@ function SpaceImages({
   onPick: (image: SpaceImage) => void;
 }) {
   const images = useSpaceImages(spaceId, current);
+  const { t } = useT('page');
   if (!images?.length) return null;
   return (
-    <div role="group" aria-label="In this space" className="grid gap-1.5">
-      <span className="text-xs font-bold text-muted-foreground">In this space</span>
+    <div role="group" aria-label={t('cover.image.inSpace')} className="grid gap-1.5">
+      <span className="text-xs font-bold text-muted-foreground">{t('cover.image.inSpace')}</span>
       <div className="flex flex-wrap gap-1.5">
         {images.map((spaceImage) => (
           <button
@@ -261,7 +265,9 @@ function SpaceImages({
             type="button"
             disabled={disabled}
             aria-label={
-              spaceImage.name ? `Use the image of “${spaceImage.name}”` : 'Use this image'
+              spaceImage.name
+                ? t('cover.image.useOf', { name: spaceImage.name })
+                : t('cover.image.use')
             }
             onClick={() => onPick(spaceImage)}
             className="grid size-10 overflow-hidden rounded-[8px] bg-muted hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:opacity-80 disabled:opacity-50"
@@ -300,6 +306,7 @@ export function EmojiPicker({
   /** Where focus goes on closing, when opened from elsewhere; the badge otherwise. */
   returnFocus?: ReturnType<typeof useReturnFocus>['content'];
 }) {
+  const { t } = useT('page');
   return (
     <EmojiPopover
       current={emoji}
@@ -316,10 +323,10 @@ export function EmojiPicker({
           type="button"
           aria-label={
             hasImage
-              ? 'Change image'
+              ? t('cover.change.image')
               : symbol.current
-                ? `Change icon ${symbolWords(symbol.current)}`
-                : `Change emoji ${emoji}`
+                ? t('cover.change.icon', { name: symbolWords(symbol.current) })
+                : t('cover.change.emoji', { emoji })
           }
           className={cn(
             badgeClass,
@@ -333,7 +340,7 @@ export function EmojiPicker({
           type="button"
           className="glass absolute bottom-3 left-11 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold hover:tint active:tint-strong max-[899px]:left-[18px]"
         >
-          <SmilePlus className="size-4" strokeWidth={1.75} /> Add emoji
+          <SmilePlus className="size-4" strokeWidth={1.75} /> {t('cover.emoji.add')}
         </button>
       )}
     </EmojiPopover>

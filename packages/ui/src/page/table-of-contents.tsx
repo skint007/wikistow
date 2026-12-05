@@ -1,6 +1,7 @@
 import { useLocation } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n';
 import { cn } from '../lib/utils';
 
 /** A heading of the page as the reader shows it, with the unique id `headingIds` gave it. */
@@ -134,6 +135,7 @@ export function TableOfContents({
 }) {
   // Its own state, so the page body isn't drawn again as the section changes.
   const { current, choose } = useCurrentHeading(headings, card);
+  const { t } = useT('page');
   const shown = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const link = shown.current?.querySelector('[aria-current]');
@@ -162,23 +164,23 @@ export function TableOfContents({
   );
   if (collapsed)
     return (
-      <nav aria-label="On this page" className={className}>
+      <nav aria-label={t('toc.title')} className={className}>
         <details className="group rounded-control bg-muted px-2 py-1">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-row px-2 py-1 text-sm font-bold hover:tint active:tint-strong [&::-webkit-details-marker]:hidden">
             <ChevronRight
               className="size-4 transition-transform group-open:rotate-90"
               strokeWidth={1.75}
             />
-            On this page
+            {t('toc.title')}
           </summary>
           <div className="pb-1">{list}</div>
         </details>
       </nav>
     );
   return (
-    <nav aria-label="On this page" className={cn('grid content-start gap-2', className)}>
+    <nav aria-label={t('toc.title')} className={cn('grid content-start gap-2', className)}>
       <p className="px-2 text-xs font-bold tracking-wide text-muted-foreground uppercase">
-        On this page
+        {t('toc.title')}
       </p>
       {list}
     </nav>

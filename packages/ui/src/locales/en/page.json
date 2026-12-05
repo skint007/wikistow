@@ -1,1 +1,838 @@
-{}
+{
+  "messages": {
+    "join": "{{first}} {{second}}",
+    "move": {
+      "stale-head": "It moved, or something in it changed, since you looked, so nothing moved. Try again.",
+      "permission-version": "Who has access here changed while you were looking, so nothing moved. Try again.",
+      "key-version": "The folder’s keys changed while you were looking, so nothing moved. Try again.",
+      "forbidden": "You can’t move it there, so nothing moved. You need to be able to edit where it is and where it goes, and only an owner of the space moves things into or out of a shared folder.",
+      "share-nesting": "A shared folder can’t go inside another shared folder, so nothing moved.",
+      "too-deep": "That would put something more than 256 folders deep, so nothing moved.",
+      "not-found": "That page or folder, or where it was going, isn’t there any more.",
+      "binding-mismatch": "The server turned the move down as not matching what is there, so nothing moved. Try again."
+    },
+    "moveTooBig": {
+      "folder": "This folder has too many saved versions to move across a share at once, so nothing moved. Move its subfolders one at a time instead.",
+      "page": "This page has too many saved versions to move across a share at once, so nothing moved."
+    },
+    "moveStopped": {
+      "binding-mismatch": "What the server sent doesn’t match what you were shown, and its own list of what’s here doesn’t explain why, so nothing moved. This could be an attack.",
+      "region-mismatch": "The server says this is somewhere other than where this app found it, so nothing moved. This could be an attack."
+    },
+    "tooLarge": {
+      "markdown": "This page’s Markdown is {{size}}, more than the {{limit}} a page can hold.",
+      "payload": "This page, with its links and attachment list, is {{size}}, more than the {{limit}} a page can hold."
+    },
+    "nothing": {
+      "copied": "Nothing was copied.",
+      "moved": "Nothing moved.",
+      "cantCopy": "It can’t be copied.",
+      "cantMove": "It can’t be moved.",
+      "published": "Nothing was published.",
+      "changed": "Nothing changed."
+    },
+    "again": {
+      "look": "Look at it again.",
+      "try": "Try again."
+    },
+    "waitThen": {
+      "look": "Wait a moment, then look at it again.",
+      "try": "Wait a moment, then try again."
+    },
+    "copy": {
+      "previewBusy": "The server is busy. Wait a moment, then look at it again.",
+      "copied": {
+        "stale-head": "Something in it changed while it was going, so nothing was copied.",
+        "permission-version": "Who has access changed while you were looking, so nothing was copied.",
+        "key-version": "The keys where it was going changed meanwhile, so nothing was copied.",
+        "not-found": "That page or folder, or where it was going, isn’t there any more, so nothing was copied.",
+        "binding-mismatch": "It can’t go inside itself, so nothing was copied.",
+        "too-deep": "That would put something more than 256 folders deep, so nothing was copied.",
+        "page-limit": "That would make more pages than your account may have, so nothing was copied.",
+        "folder-limit": "That would make more folders than your account may have, so nothing was copied.",
+        "storage-full": "Your storage is full, so nothing was copied. Free up some space, or ask your administrator for more.",
+        "missing-blob": "An attachment didn’t arrive, so nothing was copied.",
+        "rate-limited": "The server is busy, so nothing was copied.",
+        "region-mismatch": "The server says that place is somewhere other than where this app found it, so nothing was copied. This could be an attack.",
+        "missing-key": "This app can’t open something in it, so nothing was copied.",
+        "unsupported-format": "Something in it was saved by a newer version of WikiStow, so nothing was copied. Update the app to copy it."
+      },
+      "moved": {
+        "stale-head": "Something in it changed while it was going, so nothing moved.",
+        "permission-version": "Who has access changed while you were looking, so nothing moved.",
+        "key-version": "The keys where it was going changed meanwhile, so nothing moved.",
+        "not-found": "That page or folder, or where it was going, isn’t there any more, so nothing moved.",
+        "binding-mismatch": "It can’t go inside itself, so nothing moved.",
+        "too-deep": "That would put something more than 256 folders deep, so nothing moved.",
+        "page-limit": "That would make more pages than your account may have, so nothing moved.",
+        "folder-limit": "That would make more folders than your account may have, so nothing moved.",
+        "storage-full": "Your storage is full, so nothing moved. Free up some space, or ask your administrator for more.",
+        "missing-blob": "An attachment didn’t arrive, so nothing moved.",
+        "rate-limited": "The server is busy, so nothing moved.",
+        "region-mismatch": "The server says that place is somewhere other than where this app found it, so nothing moved. This could be an attack.",
+        "missing-key": "This app can’t open something in it, so nothing moved.",
+        "unsupported-format": "Something in it was saved by a newer version of WikiStow, so nothing moved. Update the app to copy it."
+      },
+      "cantCopy": {
+        "stale-head": "Something in it changed while it was going, so it can’t be copied there.",
+        "permission-version": "Who has access changed while you were looking, so it can’t be copied there.",
+        "key-version": "The keys where it was going changed meanwhile, so it can’t be copied there.",
+        "not-found": "That page or folder, or where it was going, isn’t there any more, so it can’t be copied there.",
+        "binding-mismatch": "It can’t go inside itself, so it can’t be copied there.",
+        "too-deep": "That would put something more than 256 folders deep, so it can’t be copied there.",
+        "page-limit": "That would make more pages than your account may have, so it can’t be copied there.",
+        "folder-limit": "That would make more folders than your account may have, so it can’t be copied there.",
+        "storage-full": "Your storage is full, so it can’t be copied there. Free up some space, or ask your administrator for more.",
+        "missing-blob": "An attachment didn’t arrive, so it can’t be copied there.",
+        "region-mismatch": "The server says that place is somewhere other than where this app found it, so it can’t be copied there. This could be an attack.",
+        "missing-key": "This app can’t open something in it, so it can’t be copied there.",
+        "unsupported-format": "Something in it was saved by a newer version of WikiStow, so it can’t be copied there. Update the app to copy it."
+      },
+      "cantMove": {
+        "stale-head": "Something in it changed while it was going, so it can’t be moved there.",
+        "permission-version": "Who has access changed while you were looking, so it can’t be moved there.",
+        "key-version": "The keys where it was going changed meanwhile, so it can’t be moved there.",
+        "not-found": "That page or folder, or where it was going, isn’t there any more, so it can’t be moved there.",
+        "binding-mismatch": "It can’t go inside itself, so it can’t be moved there.",
+        "too-deep": "That would put something more than 256 folders deep, so it can’t be moved there.",
+        "page-limit": "That would make more pages than your account may have, so it can’t be moved there.",
+        "folder-limit": "That would make more folders than your account may have, so it can’t be moved there.",
+        "storage-full": "Your storage is full, so it can’t be moved there. Free up some space, or ask your administrator for more.",
+        "missing-blob": "An attachment didn’t arrive, so it can’t be moved there.",
+        "region-mismatch": "The server says that place is somewhere other than where this app found it, so it can’t be moved there. This could be an attack.",
+        "missing-key": "This app can’t open something in it, so it can’t be moved there.",
+        "unsupported-format": "Something in it was saved by a newer version of WikiStow, so it can’t be moved there. Update the app to copy it."
+      }
+    },
+    "finishUnknown": {
+      "copied": "This app couldn’t tell whether the copy finished, so it may already be there. Check where it was going before you copy it again.",
+      "moved": "This app couldn’t tell whether the move finished, so it may already be there, and gone from here. Check where it was going before you move it again."
+    },
+    "publishedElsewhere": {
+      "copied": "Some pages in it were published here from other pages, so nothing was copied. Someone who can publish each one detaches it first, with Detach to edit…",
+      "moved": "Some pages in it were published here from other pages, so nothing moved. Someone who can publish each one detaches it first, with Detach to edit…"
+    },
+    "nothingToCopy": {
+      "copied": "Some pages in it have neither a draft nor a published version, so nothing was copied. Someone who can publish each one publishes or restores a version of it first.",
+      "moved": "Some pages in it have neither a draft nor a published version, so nothing moved. Someone who can publish each one publishes or restores a version of it first."
+    },
+    "copyForbidden": {
+      "copied": "You can’t copy it there, so nothing was copied. You need to be able to edit everything in it, and to make pages where it goes.",
+      "copiedUntried": "You can’t copy it there. You need to be able to edit everything in it, and to make pages where it goes.",
+      "moved": "You can’t move it there, so nothing moved. Only an owner of this space moves things into another space, and they need to be able to make pages where it goes.",
+      "movedUntried": "You can’t move it there. Only an owner of this space moves things into another space, and they need to be able to make pages where it goes."
+    },
+    "unpublish": {
+      "stale-head": "Someone published or unpublished this page since you opened it, so nothing changed. Look again.",
+      "permission-version": "Who has access to this page changed since you opened it, so nothing changed. Look again.",
+      "forbidden": "Only someone who can publish here can unpublish this page.",
+      "not-found": "This page isn’t there any more."
+    },
+    "publication": {
+      "stale-head": "Someone published this page there since you looked, so nothing was published. Look again.",
+      "permission-version": "Who can read it there changed since you looked, so nothing was published. Look again.",
+      "key-version": "The folder’s keys there changed while you were looking. Try again.",
+      "forbidden": "You can’t publish it there, so nothing was published. You need to be able to publish where it goes, and to send a draft, or a version readers here no longer see, you need to be able to publish this page too.",
+      "not-found": "This version, or where it was going, isn’t there any more, or you can no longer read it. Look again.",
+      "too-deep": "That would put the page more than 256 folders deep, so nothing was published.",
+      "storage-full": "Your storage is full, so nothing was published. Free up some space, or ask your administrator for more.",
+      "missing-blob": "An attachment didn’t arrive, so nothing was published. Try again.",
+      "rate-limited": "Someone is changing the source page, so nothing was published. Try again in a moment."
+    },
+    "publicationStopped": {
+      "binding-mismatch": "What the server says this page was published to there doesn’t match that page, so nothing was published. This could be an attack.",
+      "region-mismatch": "The server says that place is somewhere other than where this app found it, so nothing was published. This could be an attack.",
+      "unsupported-format": "This version was saved by a newer version of WikiStow. Update the app to publish it."
+    },
+    "end": {
+      "forbidden": "Only someone who can publish this page can end its copies, and you no longer can, so nothing changed.",
+      "not-found": "This page isn’t there any more, or you can no longer see it."
+    },
+    "detach": {
+      "stale-head": "This page was detached or changed meanwhile, so nothing changed. Look again.",
+      "permission-version": "Who has access to this page changed since you opened it, so nothing changed. Look again.",
+      "forbidden": "Only someone who can publish here can detach this page.",
+      "not-found": "This page isn’t published from another page any more."
+    },
+    "uploadBusy": "The server is busy with other uploads, so this one didn’t go. Wait a moment and try again.",
+    "publicLink": {
+      "not-found": "The page or its public link changed meanwhile. Look again.",
+      "forbidden": "Only someone who can publish this page can share it with a public link.",
+      "stale-head": "The page was published again meanwhile. Try again.",
+      "payload-too-large": "The page is too large for a public link.",
+      "storage-full": "Your storage is full, so the public page wasn’t uploaded. Free up some space, or ask your administrator for more.",
+      "request-timeout": "The server took too long to answer. Look again before you try again.",
+      "missing-blob": "A file didn’t reach the server, so the public page wasn’t uploaded. Try again."
+    },
+    "publicLinkNewer": "This page was published by a newer version of WikiStow. Update the app to share it."
+  },
+  "move": {
+    "title": {
+      "move": "Move “<name/>”",
+      "copy": "Copy “<name/>”"
+    },
+    "button": {
+      "move": "Move",
+      "copy": "Copy"
+    },
+    "description": {
+      "move": {
+        "folder": "Everything in the folder moves with it.",
+        "page": "Its draft and published versions move with it."
+      },
+      "copy": {
+        "folder": "Everything in the folder is copied: each page’s current draft and published version.",
+        "page": "Its current draft and published version are copied, not its earlier versions."
+      }
+    },
+    "space": {
+      "title": {
+        "move": "Move everything in “<name/>”",
+        "copy": "Copy everything in “<name/>”"
+      },
+      "description": {
+        "move": "Everything in it moves, with each page’s draft and published versions. The space stays, empty.",
+        "copy": "Everything in it is copied: each page’s current draft and published version."
+      },
+      "empty": "Everything moved to <place/>. “<name/>” is empty now.",
+      "emptyAsk": "Everything moved to <place/>. “<name/>” is empty now. Do you want to delete it?",
+      "keep": "Keep the space",
+      "delete": "Delete space…",
+      "goThere": "Go there",
+      "label": "Space",
+      "placeholder": "Choose a space",
+      "thisSpace": "{{name}} (this space)",
+      "sharedFolder": "{{name}} (a folder shared with you)",
+      "gone": "The space you picked is no longer available. Choose again.",
+      "noOther": "You have no other space where you can make pages.",
+      "nothingIn": "There’s nothing in this space."
+    },
+    "folder": {
+      "label": "Folder",
+      "placeholder": "Choose where it goes",
+      "gone": "The folder you picked is no longer available. Choose again.",
+      "nowhereOffline": "Offline, there’s nowhere here you can move it without changing who can read it.",
+      "nowhereShared": "There’s nowhere here you can move it. Inside a shared folder, you can move things only within that folder; an owner of the space can move them anywhere.",
+      "nowhereToMake": "There’s nowhere here you can make pages. Choose another space.",
+      "offline": "Offline, it moves only where the same people can read it."
+    },
+    "loadFailed": {
+      "spaces": "Couldn’t load your spaces.",
+      "otherSpaces": "Couldn’t load your other spaces.",
+      "folders": "Couldn’t load the folders in this space."
+    },
+    "loading": "Loading…",
+    "top": "Top of {{space}}",
+    "ownerOnly": "Only an owner of this space can move things into another space. You can copy it there instead.",
+    "copyInstead": "Copy instead",
+    "next": "Next",
+    "changed": "Something changed meanwhile, so nothing moved. Check where it goes, then press Move again.",
+    "sentAfter": "It’s sent after your change made offline.",
+    "checking": "Checking where it goes…",
+    "progress": {
+      "started": "Moving… Keep this open until it’s done.",
+      "counted": "Moving… {{done}} of {{total}} done. Keep this open until it’s done."
+    },
+    "changedSince": "Something changed since you chose where it goes. Look again.",
+    "lookAgain": "Look again"
+  },
+  "untitled": "Untitled",
+  "confirmCopy": {
+    "toTop": "To <strong>the top of <space/></strong>.",
+    "to": "To <place/>.",
+    "changedGoBack": "Something changed since you chose where it goes. Go back and check again.",
+    "changedLookAgain": "Something changed since you chose where it goes. Look again.",
+    "checking": "Checking where it goes…",
+    "cantUndo": "<strong>This can’t be undone.</strong> Once everything is there, it is deleted here. The space itself stays, empty.",
+    "finishing": "Finishing… Keep this open until it’s done.",
+    "progress": {
+      "copy": "Copying… {{done}} of {{total}} done. Keep this open until it’s done.",
+      "move": "Moving… {{done}} of {{total}} done. Keep this open until it’s done."
+    },
+    "progressLabel": {
+      "copy": "Copy progress",
+      "move": "Move progress"
+    },
+    "stopped": {
+      "copy": "Stopped. Nothing was copied.",
+      "move": "Stopped. Nothing moved."
+    },
+    "toDetach": "Pages to detach first",
+    "nothingToCopy": "Pages with nothing to copy",
+    "stop": "Stop",
+    "back": "Back",
+    "close": "Close",
+    "lookAgain": "Look again",
+    "button": {
+      "copy": "Copy",
+      "move": "Move",
+      "copyBusy": "Copying…",
+      "moveBusy": "Moving…"
+    }
+  },
+  "notes": {
+    "anotherSpace": "another space",
+    "reaches": {
+      "owners": "Owners of <name/> will be able to read it.",
+      "members": "Members of <name/> will be able to read it.",
+      "membersFolder": "Members of “<name/>” will be able to read it."
+    },
+    "ends": {
+      "share": "sharing “<name/>”",
+      "shareMany_one": "sharing {{count}} folder",
+      "shareMany_other": "sharing {{count}} folders",
+      "agent": "the folder the agent <name/> was given",
+      "agentMany_one": "the folder {{count}} agent was given",
+      "agentMany_other": "the folders {{count}} agents were given",
+      "publicLink": "the public link of “<name/>”",
+      "publicLinkMany_one": "{{count}} public link",
+      "publicLinkMany_other": "{{count}} public links",
+      "publication": "updates to “<name/>” published in <space/>",
+      "publicationMany_one": "updates to {{count}} page published in other spaces",
+      "publicationMany_other": "updates to {{count}} pages published in other spaces",
+      "unpublished": "the published version of “<name/>”",
+      "unpublishedMany_one": "the published version of {{count}} page",
+      "unpublishedMany_other": "the published versions of {{count}} pages"
+    },
+    "endsOnly": "It ends <list/>.",
+    "endsAndHistory": "It ends <list/>, and its earlier versions and comments don’t go with it.",
+    "history": "Its earlier versions and comments don’t go with it.",
+    "unreadable_one": "This app can’t read one item here, so it won’t move this across: you’d be giving access to something you can’t check.",
+    "unreadable_other": "This app can’t read {{count}} items here, so it won’t move this across: you’d be giving access to something you can’t check."
+  },
+  "notice": {
+    "top": "the top of <space/>",
+    "moved": "Moved “<name/>” to <place/>.",
+    "copied": "Copied “<name/>” to <place/>.",
+    "moving": "Moving “<name/>”…",
+    "copying": "Copying “<name/>”…",
+    "ownerDeletes": "Only an owner of <space/> can delete the copy.",
+    "ownerMoves": "Only an owner of <space/> can move it out again.",
+    "gone": "That page or folder isn’t there any more.",
+    "cantMoveNow": "It can’t move there now.",
+    "trashed": "Moved “<name/>” to the trash.",
+    "puttingBack": "Putting it back…",
+    "undo": "Undo",
+    "dismiss": "Dismiss",
+    "madeNothing": "The copy made nothing"
+  },
+  "publish": {
+    "title": "Publish “<name/>” to another space",
+    "description": {
+      "draft": "Copies the draft as it is now, as a published version there. Later changes here reach it only when you publish to it again.",
+      "published": "Copies this published version. Later changes here reach it only when you publish to it again."
+    },
+    "loadFailed": {
+      "spaces": "Couldn’t load the spaces you can publish to.",
+      "folders": "Couldn’t load the folders in this space."
+    },
+    "loading": "Loading…",
+    "noSpace": "There’s no other space you can publish to. Someone who owns a space can let you publish in it, or in a folder they share with you.",
+    "top": "Top of {{space}}",
+    "space": {
+      "label": "Space",
+      "placeholder": "Choose a space",
+      "sharedFolder": "{{name}} (a folder shared with you)",
+      "gone": "The space you picked is no longer available. Choose again."
+    },
+    "folder": {
+      "label": "Folder",
+      "placeholder": "Choose a folder",
+      "nowhere": "You can’t publish anywhere in this space. Choose another.",
+      "gone": "The folder you picked is no longer available. Choose again."
+    },
+    "next": "Next",
+    "changedMeanwhile": "Something changed there meanwhile. Check it again, then publish.",
+    "to": "To <place/>.",
+    "toBefore": "To the page it was published to before, in <place/>.",
+    "changedSince": "Something changed there since you chose it. Go back and check again.",
+    "workingOut": "Working out who can read it there…",
+    "audience": {
+      "label": "Who can read it there",
+      "heading": "At least these people can read it there",
+      "complete": "The server could keep someone from this list, so there may be more. They see only what you publish there, never this page’s drafts or other versions, and they don’t get access to this page.",
+      "incomplete": "And anyone else it’s shared with there: only an owner of {{space}} can see who. They see only what you publish there, never this page’s drafts or other versions, and they don’t get access to this page."
+    },
+    "attachments": {
+      "label": "Attachments",
+      "heading": "Attachments that go",
+      "none": "This version has none.",
+      "note": "Each is copied and encrypted afresh for that space."
+    },
+    "links": {
+      "label": "Links readers there may not open",
+      "heading": "Links readers there may not be able to open",
+      "unread": "This page’s links couldn’t be read, so some may not open there.",
+      "count_one": "{{count}} link",
+      "count_other": "{{count}} links",
+      "note": "The pages they point at aren’t published with it."
+    },
+    "noRecall": "<strong>Copies can’t be recalled.</strong> Once it’s published there, anyone who can read it there can keep what they read or download.",
+    "back": "Back",
+    "publishing": "Publishing…",
+    "publishThere": "Publish there",
+    "elsewhere": {
+      "label": "Already published there",
+      "heading": "This page is already published in <space/>, somewhere you can’t publish.",
+      "note": "You can end that copy’s link to this page, then publish it there. The copy stays where it is, as a page of its own, and its readers keep it. It just isn’t updated from this page any more.",
+      "ending": "Ending…",
+      "end": "End the existing copy there"
+    },
+    "done": {
+      "message": "Published. Readers there see it now.",
+      "close": "Close",
+      "open": "Open it there"
+    }
+  },
+  "publicLink": {
+    "unnoted": "This page shows other pages’ titles or values, which the public page would show too. Read the note, then try again.",
+    "publishedUnnoted": "Published. This page shows other pages’ titles or values, which the public page would show too. Read the note, then try again.",
+    "fromOthers": {
+      "valuesAndLists": "<strong>This page shows values from other pages, and lists other pages.</strong> Anyone with the link can read those pages’ titles and the values shown too. They’re taken from those pages’ published versions, as they are when this page is published, and stay so until it’s published again.",
+      "values": "<strong>This page shows values from other pages.</strong> Anyone with the link can read them too. They’re taken from those pages’ published versions, as they are when this page is published, and stay so until it’s published again.",
+      "lists": "<strong>This page lists other pages.</strong> Anyone with the link can read those pages’ titles and the values shown too. They’re taken from those pages’ published versions, as they are when this page is published, and stay so until it’s published again."
+    },
+    "marker": "Public link",
+    "step": {
+      "turningOn": "Turning on the link…",
+      "uploading": "Uploading the public page…",
+      "turningOff": "Turning off the link…",
+      "publishing": "Publishing…",
+      "updating": "Updating the public page…"
+    },
+    "title": "Public link for “<name/>”",
+    "checking": "Checking for a public link…",
+    "unpublished": "This page isn’t published any more, so it has no public link. Publish it to share it again.",
+    "close": "Close",
+    "cancel": "Cancel",
+    "share": {
+      "title": "Share “<name/>” with a public link?",
+      "description": "Anyone with the link can read the published version of this page. They don’t need an account.",
+      "readableCopy": "<strong>The server keeps a readable copy.</strong> Your pages stay encrypted. For the link to work, the server keeps a readable copy of the published version, with the images and files it uses, until you turn the link off. Drafts stay private.",
+      "turnOn": "Turn on public link"
+    },
+    "on": {
+      "description": "Anyone with this link can read the published version of this page.",
+      "hidden": "Only someone who can publish this page can see its link.",
+      "outOfDate": "<strong>The public page is out of date.</strong> Until it’s updated, visitors see a note that the page is being updated.",
+      "offNote": "Turning the link off deletes the public copy at once. Turning it on again makes a new link.",
+      "turnOff": "Turn off the link",
+      "done": "Done"
+    },
+    "update": "Update public page",
+    "copied": "Copied",
+    "copyLink": "Copy link",
+    "changedMeanwhile": "The page or its public link changed meanwhile. Use Share public link… to see where it stands.",
+    "notUpdated": "Published, but the public page wasn’t updated. {{why}}",
+    "publish": {
+      "title": "Publish “<name/>”?",
+      "description": "This page has a public link. Publishing updates the public page too.",
+      "button": "Publish"
+    }
+  },
+  "places": {
+    "separator": ", ",
+    "alone": {
+      "unreadableFolder": "Unreadable folder",
+      "unreadableSpace": "Unreadable space",
+      "anotherSpace": "Another space",
+      "sharedFolder": "{{folder}} (a folder shared with you)",
+      "holdingOne": "The space holding {{folders}} (a folder shared with you)",
+      "holdingMany": "The space holding {{folders}} (folders shared with you)"
+    },
+    "inSentence": {
+      "unreadableFolder": "an unreadable folder",
+      "unreadableSpace": "an unreadable space",
+      "anotherSpace": "another space",
+      "sharedFolder": "{{folder}} (a folder shared with you)",
+      "holdingOne": "the space holding {{folders}} (a folder shared with you)",
+      "holdingMany": "the space holding {{folders}} (folders shared with you)"
+    }
+  },
+  "copies": {
+    "ended": "Ended the copy in {{where}}.",
+    "alreadyEnded": "The copy in {{where}} had already ended.",
+    "noneLeft": "None are left.",
+    "othersLeft_one": "{{count}} other is still listed.",
+    "othersLeft_other": "{{count}} others are still listed.",
+    "refused": "You can no longer publish this page, so you can’t see or end its copies.",
+    "title": "Where “<name/>” is published",
+    "description": "Copies of this page in other spaces. Each gets only the versions published to it from this page.",
+    "unknown": "Couldn’t check where it’s published just now. Try again before ending a copy.",
+    "checkedAgain": "Checked again.",
+    "stillFailed": "Still couldn’t check. Try again in a moment.",
+    "tryAgain": "Try again",
+    "checking": "Checking where it’s published, before a copy can be ended…",
+    "loading": "Loading…",
+    "none": "This page isn’t published in any other space.",
+    "about": {
+      "live": "It gets the versions published to it from this page.",
+      "blocked": "Somewhere there you can’t publish, so it doesn’t say which page it is."
+    },
+    "confirmEnd": "End this copy? It stays there as a page of its own, and its readers keep it. This page won’t update it any more, and publishing this page there again makes a new page.",
+    "ending": "Ending…",
+    "endIt": "End it",
+    "keepIt": "Keep it",
+    "openLabel": "Open it there, in {{where}}",
+    "open": "Open it there",
+    "endLabel": "End this copy in {{where}}…",
+    "end": "End this copy…"
+  },
+  "unpublish": {
+    "title": "Unpublish “<name/>”?",
+    "description": "Readers lose access to the page and its published history.",
+    "noRecall": "<strong>Copies can’t be recalled.</strong> Anyone who already read the page, or downloaded it or its attachments, keeps what they have. Copies published to other spaces stay there, for their readers.",
+    "checking": "Checking where else it’s published…",
+    "checkFailed": "Couldn’t check where else it’s published.",
+    "publishedIn_one": "It’s published in another space",
+    "publishedIn_other": "It’s published in {{count}} other spaces",
+    "blocked": "<place/>, somewhere you can’t publish",
+    "copiesNote": "Unpublishing here doesn’t change them. To stop one being updated from this page, end it from “Published in …” near the top of the page.",
+    "keep": {
+      "copy": "You and the other editors keep every version. Readers can see it again once its source is published to it again (while it is still that page’s copy here), or once someone detaches it and publishes it. Readers then see only what is published from then on.",
+      "page": "You and the other editors keep the draft and every version. If you publish it again, readers see only what you publish from then on."
+    },
+    "cancel": "Cancel",
+    "button": "Unpublish"
+  },
+  "delete": {
+    "title": "Delete “<name/>”?",
+    "dropChanges": "Drop my changes saved on this device, not sent yet. Otherwise they’re sent first, and go to the trash with it.",
+    "note": {
+      "trash": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends.",
+      "trashOffline": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends. You’re offline: it goes to the trash once you’re back online.",
+      "made": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it.",
+      "madeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash."
+    },
+    "button": "Move to trash"
+  },
+  "detach": {
+    "title": "Detach “<name/>” from its source?",
+    "description": "It becomes a page of its own here, which you and the other editors can change.",
+    "note": "Its draft starts from its latest published version. Nobody can publish to it from the page it came from any more; publishing that page here again makes a new page. Readers keep seeing what is published now, still labelled with where it came from, until someone publishes the draft.",
+    "cancel": "Cancel",
+    "button": "Detach"
+  },
+  "history": {
+    "change": {
+      "ticked_one": "ticked {{count}}",
+      "ticked_other": "ticked {{count}}",
+      "unticked_one": "unticked {{count}}",
+      "unticked_other": "unticked {{count}}",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
+      "list": "{{items}} and {{last}}",
+      "comma": ", ",
+      "changed": "changed {{names}}",
+      "whileReading": "Changed while reading",
+      "first": {
+        "ticked_one": "Ticked {{count}}",
+        "ticked_other": "Ticked {{count}}",
+        "unticked_one": "Unticked {{count}}",
+        "unticked_other": "Unticked {{count}}",
+        "changed": "Changed {{names}}"
+      }
+    },
+    "title": "History",
+    "description": "Published versions.",
+    "descriptionRestore": "Published versions. Restoring one makes it the draft; nothing changes for readers until it is published again.",
+    "unpublished": "The page is unpublished, so readers see none of these. If you publish it again, they see only what you publish from then on.",
+    "version": "Version {{n}}",
+    "latest": "latest",
+    "byAt": "<who/> · {{when}}",
+    "someone": "Someone",
+    "showing": "Showing",
+    "view": "View",
+    "restoring": "Restoring…",
+    "restore": "Restore as draft",
+    "showEarlier_one": "Show {{count}} earlier change while reading",
+    "showEarlier_other": "Show {{count}} earlier changes while reading",
+    "hideEarlier_one": "Hide {{count}} earlier change while reading",
+    "hideEarlier_other": "Hide {{count}} earlier changes while reading",
+    "readersStart": "Readers see only the versions above",
+    "older": "Show older versions",
+    "none": "Not published yet."
+  },
+  "toc": {
+    "title": "On this page"
+  },
+  "alerts": {
+    "note": "Note",
+    "tip": "Tip",
+    "important": "Important",
+    "warning": "Warning",
+    "caution": "Caution"
+  },
+  "copyCode": {
+    "copy": "Copy code",
+    "copied": "Copied"
+  },
+  "attachments": {
+    "notLoaded": "Image not loaded",
+    "notLoadedAlt": "Image not loaded: {{alt}}",
+    "decrypting": "Decrypting {{name}}…"
+  },
+  "linkedFrom": {
+    "title": "Linked from",
+    "hidden": "Readers can’t see this copy.",
+    "draft": "Draft",
+    "unpublished": "Unpublished"
+  },
+  "links": {
+    "noPage": "No page has this title",
+    "noProperty": "No property has this name",
+    "notKept": "This page isn’t kept on this device",
+    "ambiguous": "More than one page has this title",
+    "create": "Create this page",
+    "propertyHint": "{{key}} · property"
+  },
+  "properties": {
+    "searchTag": "Search {{query}}",
+    "empty": "Empty",
+    "types": {
+      "text": "Text",
+      "list": "List",
+      "number": "Number",
+      "boolean": "Checkbox",
+      "date": "Date",
+      "url": "Web address",
+      "wikilink": "Page link"
+    },
+    "row": {
+      "newName": "New name for {{label}}",
+      "broken": "It has a line break, which a field can’t show.",
+      "editAsText": "Edit as text",
+      "actions": "Actions for {{label}}",
+      "rename": "Rename",
+      "type": "Type",
+      "insert": "Insert in page",
+      "remove": "Remove",
+      "edit": "{{label}}: {{text}}. Edit",
+      "editEmpty": "{{label}}: empty. Edit"
+    },
+    "list": {
+      "remove": "Remove {{item}} from {{label}}",
+      "removeEmpty": "Remove empty item from {{label}}",
+      "addTo": "Add to {{label}}",
+      "add": "Add…"
+    },
+    "title": "Properties",
+    "why": "Shown as text: {{reason}}",
+    "asText": "Properties (as text)",
+    "count_one": "Properties · {{count}}",
+    "count_other": "Properties · {{count}}",
+    "showFewer": "Show fewer",
+    "showMore_one": "Show {{count}} more",
+    "showMore_other": "Show {{count}} more",
+    "couldNotChange": "Couldn’t change {{label}}. {{reason}}",
+    "add": "Add property",
+    "exists": "There is already a property {{key}}.",
+    "new": {
+      "noun": "keys used in this folder",
+      "placeholder": "Name",
+      "label": "New property’s name"
+    },
+    "textLabel": "Properties as text",
+    "ends": "A line of only --- or ... ends the properties. What follows it is part of the page.",
+    "asRows": "Show as rows",
+    "removeAll": "Remove properties"
+  },
+  "query": {
+    "noIndex": "This table can’t be shown: the search index couldn’t be built.",
+    "noFolders": "This table can’t be shown: the space’s folders couldn’t be loaded.",
+    "buildingCount_one": "Building the search index for this table… {{done}} of {{count}} pages",
+    "buildingCount_other": "Building the search index for this table… {{done}} of {{count}} pages",
+    "building": "Building the search index for this table…",
+    "page": "Page",
+    "none": "No pages match.",
+    "first_one": "The first {{shown}} of {{count}} page.",
+    "first_other": "The first {{shown}} of {{count}} pages.",
+    "total_one": "{{count}} page.",
+    "total_other": "{{count}} pages.",
+    "firstOnly_one": "The first 1 of {{count}} pages.",
+    "firstOnly_other": "The first 1 of {{count}} pages."
+  },
+  "reader": {
+    "taskDone": "Done",
+    "withoutPlugin": "shown as written, without the {{plugin}} plugin",
+    "unreadable": "This page couldn’t be shown formatted, so here it is as written.",
+    "tooSlow": "This page took too long to format, so here it is as written.",
+    "formatting": "Formatting this page…"
+  },
+  "pills": {
+    "published": "Published",
+    "publishedV": "Published v{{n}}",
+    "draft": "Draft",
+    "unpublished": "Unpublished",
+    "unpublishedHint": "Readers can’t see this page. Publish it to show it to them again.",
+    "notYet": "Not published yet",
+    "notYetHint": "Readers can’t see this page until it’s published.",
+    "unpublishedCopyHint": "Readers can’t see this copy. Publishing to it again from its source, while it is still that page’s copy, or detaching it and publishing, brings it back.",
+    "draftChanges": "Draft has changes"
+  },
+  "diagram": {
+    "why": {
+      "notLoaded": "Mermaid didn’t load.",
+      "offline": "Offline, diagrams draw only after this browser has drawn one online.",
+      "tooLong": "The diagram took too long to draw.",
+      "failed": "The diagram couldn’t be drawn.",
+      "locked": "The vault is locked."
+    },
+    "failed": "This diagram couldn’t be drawn.",
+    "failedWhy": "This diagram couldn’t be drawn. {{reason}}",
+    "alt": "Diagram",
+    "showDiagram": "Show diagram",
+    "showSource": "Show source",
+    "drawing": "Drawing diagram…"
+  },
+  "reading": {
+    "hint": {
+      "publicLink": "This page has a public link: open the draft to change it",
+      "copy": "This page is a copy of another page, so it can’t be changed here",
+      "older": "This is an older version. Open the latest to tick this",
+      "pinned": "Open the latest version to tick this",
+      "cantPublish": "Open the draft to tick this: you can’t publish this page",
+      "draftChanges": "Open the draft to tick this: it has unpublished changes"
+    },
+    "cantChange": "{{key}} couldn’t be changed: {{reason}}",
+    "notice": {
+      "savingHere": "Saving your changes on this device…",
+      "publishing": "Publishing your changes…",
+      "published": "Your changes are published.",
+      "failed": "Couldn’t save your change: {{reason}}",
+      "inDraftPublicLink": "This page has a public link, so your change went into the draft: publish it from there.",
+      "inDraft": "Your change went into the draft: publish it to show it.",
+      "leftOut": "A change was left out. {{reason}}"
+    },
+    "leftOut": {
+      "elsewhere": "The page was changed elsewhere meanwhile.",
+      "waiting": "Another change to this page waits to be sent from this device."
+    },
+    "lockAnyway": "Your latest changes to this page are not saved. Lock anyway and lose them?",
+    "error": {
+      "noDraft": "This page has no draft to change.",
+      "notOpened": "That draft wasn’t opened here",
+      "noPublication": "This page has no publication to change."
+    }
+  },
+  "rename": {
+    "before": {
+      "own-changes": "Your draft has changes nobody has published yet, so the new title goes into the draft. Publish the draft to show it to readers.",
+      "others-editing": "Others are editing this page with you, so the new title goes into the draft: publishing now would publish their changes too.",
+      "publishes": "Renaming publishes the page, so its readers see the new title.",
+      "draft-changes": "The draft has changes nobody has published yet, so the new title goes into the draft. Readers see it once someone publishes the draft.",
+      "unpublished": "This page isn’t published, so the new title goes into its draft.",
+      "public-link": "This page has a public link, so the new title goes into the draft. Publish it from the page, which updates the public page too."
+    },
+    "after": {
+      "published": "Nothing else in the draft was waiting to be published by then, so the rename published the page.",
+      "title-unpublished": "The draft has this title already, but it isn’t published. Publish the draft to show it to readers.",
+      "own-changes": "Your draft has changes nobody has published yet, so the new title went into the draft only. Publish the draft to show it to readers.",
+      "others-editing": "Others are editing this page with you, so the new title went into the draft only: publishing now would publish their changes too. Publish the draft once they’re done.",
+      "changed-meanwhile": "Someone changed the page meanwhile, so the new title went into the draft only. Publish the draft to show it to readers.",
+      "public-link": "This page has a public link now, so the new title went into the draft only. Publish it from the page.",
+      "unpublished": "This page isn’t published now, so the new title went into its draft."
+    },
+    "error": {
+      "notOpen": "The draft isn’t open yet. Try again in a moment.",
+      "inDraft": "The new title is in the draft, and may not be published. {{reason}}",
+      "unpublished": "This page isn’t published.",
+      "newer": "Update the app to publish this page",
+      "noDraft": "This page has no draft to rename."
+    }
+  },
+  "cover": {
+    "image": {
+      "tooBig": "Choose an image under 25 MB.",
+      "bannerType": "Choose a PNG, JPEG, WebP or GIF image.",
+      "iconType": "Choose a PNG, JPEG, WebP, GIF or SVG image.",
+      "tooManyPixels": "Choose an image under 50 megapixels.",
+      "unreadable": "That file isn’t an image this browser can open.",
+      "cantResize": "This browser can’t resize images.",
+      "tooDetailed": "That image has too much detail for an icon. Try a simpler one.",
+      "svgRefused": "That SVG can’t be used. Try a PNG, or another SVG.",
+      "remove": "Remove image",
+      "resizing": "Resizing…",
+      "upload": "Upload an image…",
+      "note": "PNG, JPEG, WebP, GIF or SVG. It’s resized to fit.",
+      "inSpace": "In this space",
+      "useOf": "Use the image of “{{name}}”",
+      "use": "Use this image"
+    },
+    "banner": {
+      "title": "Banner",
+      "options": {
+        "theme": "Theme",
+        "sunrise": "Sunrise",
+        "ocean": "Ocean",
+        "meadow": "Meadow",
+        "lavender": "Lavender",
+        "dusk": "Dusk",
+        "stone": "Stone"
+      },
+      "encrypting": "Encrypting…",
+      "upload": "Upload image",
+      "focal": {
+        "label": "Focal point",
+        "value": "{{n}}% from the top",
+        "start": "Top",
+        "end": "Bottom"
+      },
+      "height": {
+        "label": "Height",
+        "value": "{{n}}% of the way to the tallest",
+        "start": "Short",
+        "end": "Tall"
+      },
+      "fade": {
+        "label": "Fade",
+        "value": "{{n}}% of the banner fades",
+        "start": "None",
+        "end": "Long"
+      },
+      "note": "Images are resized and encrypted on this device.",
+      "remove": "Remove banner"
+    },
+    "emoji": {
+      "search": "Search emoji",
+      "groups": {
+        "smileys": "Smileys",
+        "people": "People",
+        "animals": "Animals and nature",
+        "food": "Food and drink",
+        "travel": "Travel and places",
+        "activities": "Activities",
+        "objects": "Objects",
+        "symbols": "Symbols",
+        "flags": "Flags",
+        "results": "Results"
+      },
+      "none": "No emoji match.",
+      "remove": "Remove emoji",
+      "loading": "Loading emoji…",
+      "add": "Add emoji"
+    },
+    "icons": {
+      "search": "Search icons",
+      "none": "No icons match.",
+      "remove": "Remove icon",
+      "loading": "Loading icons…"
+    },
+    "tabs": {
+      "label": "Icon",
+      "emoji": "Emoji",
+      "icons": "Icons",
+      "image": "Image"
+    },
+    "change": {
+      "image": "Change image",
+      "icon": "Change icon {{name}}",
+      "emoji": "Change emoji {{emoji}}"
+    },
+    "badge": {
+      "emoji": "Page emoji {{emoji}}",
+      "image": "Page image",
+      "icon": "Page icon {{name}}"
+    }
+  }
+}

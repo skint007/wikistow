@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '../errors';
+import { useT } from '../i18n';
 
 /**
  * What the notice says: something that is happening (`running`), that
@@ -66,6 +67,7 @@ const SHOWN_MS = 10_000;
  */
 export function UndoNotice({ ctx }: { ctx: ClientContext }) {
   const notice = useSyncExternalStore(subscribe, () => shown);
+  const { t } = useT('page');
   // An Undo's progress and failure belong to its own notice, not a later one.
   const [undoing, setUndoing] = useState<{
     of: Notice;
@@ -103,7 +105,7 @@ export function UndoNotice({ ctx }: { ctx: ClientContext }) {
     >
       <div className="grid min-w-0 gap-0.5">
         <span className={notice.failed || error ? 'text-destructive' : undefined}>
-          {error ?? (busy ? 'Putting it back…' : notice.message)}
+          {error ?? (busy ? t('notice.puttingBack') : notice.message)}
         </span>
         {notice.notes && !error && !busy && (
           <div className="text-muted-foreground">{notice.notes}</div>
@@ -128,14 +130,14 @@ export function UndoNotice({ ctx }: { ctx: ClientContext }) {
           disabled={busy}
           onClick={() => void undo(notice, takeBack)}
         >
-          Undo
+          {t('notice.undo')}
         </Button>
       )}
       {!notice.running && (
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Dismiss"
+          aria-label={t('notice.dismiss')}
           disabled={busy}
           onClick={() => show(null)}
         >

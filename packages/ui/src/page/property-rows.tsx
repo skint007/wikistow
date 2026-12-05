@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { SearchLink } from '../shell/search-link';
 import {
   convertValue,
@@ -49,7 +50,6 @@ import {
 // already can write it otherwise (`.inf` comes back quoted).
 
 const FIELD = 'h-8 bg-background';
-const BROKEN = 'It has a line break, which a field can’t show.';
 const SHOWN =
   'block min-h-(--row) w-full min-w-0 rounded-row px-2 py-1 -mx-2 text-left wrap-anywhere hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 
@@ -95,6 +95,7 @@ export function PropertyRow({
   onAsText: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
+  const { t } = useT('page');
   const label = propertyLabel(property.key);
   // A field is one line: a value with a line break in it (`"a\nb"`) would lose it there.
   const broken = typeof property.value === 'string' && /[\r\n]/.test(property.value);
@@ -114,7 +115,7 @@ export function PropertyRow({
         <dt>
           <OneLine
             initial={property.key}
-            label={`New name for ${label}`}
+            label={t('properties.row.newName', { label })}
             onDone={(to, keyboard) => {
               const key = to?.trim();
               // As it was, its own spaces included, is no change.
@@ -160,13 +161,13 @@ export function PropertyRow({
               tagSearch={tagSearch}
             />
             <span className="text-xs text-muted-foreground">
-              {property.editable ? BROKEN : lock}{' '}
+              {property.editable ? t('properties.row.broken') : lock}{' '}
               <button
                 type="button"
                 onClick={onAsText}
                 className="font-bold text-foreground underline-offset-2 hover:underline"
               >
-                Edit as text
+                {t('properties.row.editAsText')}
               </button>
             </span>
           </div>
@@ -198,30 +199,33 @@ function RowMenu({
   onInsert: () => void;
   onAsText: () => void;
 }) {
+  const { t } = useT('page');
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         ref={trigger}
-        aria-label={`Actions for ${label}`}
+        aria-label={t('properties.row.actions', { label })}
         className="ml-auto grid size-6 shrink-0 place-items-center rounded-row text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:tint focus:opacity-100 active:tint-strong pointer-coarse:opacity-100 data-[state=open]:opacity-100"
       >
         <MoreHorizontal className="size-4" strokeWidth={1.75} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onRename}>{t('properties.row.rename')}</DropdownMenuItem>
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={!property.editable}>Type</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger disabled={!property.editable}>
+            {t('properties.row.type')}
+          </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <TypeItems property={property} onSet={onSet} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuItem disabled={!referable} onSelect={onInsert}>
-          Insert in page
+          {t('properties.row.insert')}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onAsText}>Edit as text</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onAsText}>{t('properties.row.editAsText')}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => void onRemove()}>
-          Remove
+          {t('properties.row.remove')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -240,9 +244,10 @@ function TypeItems({
   property: Property;
   onSet: (value: PropertyValue) => boolean;
 }) {
+  const { t } = useT('page');
   return (
     <DropdownMenuRadioGroup value={property.type}>
-      {PROPERTY_TYPES.map(({ type, label }) => {
+      {PROPERTY_TYPES.map((type) => {
         const value = type === property.type ? null : convertValue(property.value, type);
         return (
           <DropdownMenuRadioItem
@@ -253,7 +258,7 @@ function TypeItems({
               if (value !== null) onSet(value);
             }}
           >
-            {label}
+            {t(`properties.types.${type}`)}
           </DropdownMenuRadioItem>
         );
       })}
@@ -331,6 +336,7 @@ function TextField({
   onSet: (value: PropertyValue) => boolean;
 }) {
   const text = fieldText(value);
+  const { t } = useT('page');
   if (opened) {
     const day = type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(text);
     return (
@@ -346,7 +352,9 @@ function TextField({
     );
   }
   const scalar = value as PropertyScalar;
-  const edit = `${label}: ${text || 'empty'}. Edit`;
+  const edit = text
+    ? t('properties.row.edit', { label, text })
+    : t('properties.row.editEmpty', { label });
   const query = tagSearch && (type === 'text' || type === 'number') ? tagQuery(scalar) : null;
   if (query !== null) {
     // The button first, as the focus put back finds it, and under the pill,
@@ -374,7 +382,7 @@ function TextField({
       className={cn(SHOWN, type === 'number' && 'tabular-nums')}
     >
       {scalar === null || scalar === '' ? (
-        <span className="text-muted-foreground">Empty</span>
+        <span className="text-muted-foreground">{t('properties.empty')}</span>
       ) : type === 'wikilink' ? (
         <WikilinkChip value={text} scope={scope} navigable={false} />
       ) : type === 'date' ? (
@@ -404,6 +412,7 @@ function ListField({
   onSet: (value: PropertyValue) => boolean;
 }) {
   const [text, setText] = useState('');
+  const { t } = useT('page');
   const add = () => {
     if (text.trim() === '') return;
     if (onSet([...value, typedItem(text, value)])) setText('');
@@ -425,7 +434,7 @@ function ListField({
             ) : (
               <SearchLink
                 query={query}
-                hint={tagHint(query)}
+                hint={tagHint(t, query)}
                 className="rounded-full py-0.5 pl-2 underline-offset-2 hover:underline"
               >
                 {shown}
@@ -434,7 +443,11 @@ function ListField({
             {/* An item's own button, after its text. */}
             <button
               type="button"
-              aria-label={`Remove ${shown || 'empty item'} from ${label}`}
+              aria-label={
+                shown
+                  ? t('properties.list.remove', { item: shown, label })
+                  : t('properties.list.removeEmpty', { label })
+              }
               onClick={() => onSet(value.filter((_, j) => j !== i))}
               className="grid size-4 place-items-center rounded-full text-muted-foreground hover:tint hover:text-foreground"
             >
@@ -444,8 +457,8 @@ function ListField({
         );
       })}
       <input
-        aria-label={`Add to ${label}`}
-        placeholder="Add…"
+        aria-label={t('properties.list.addTo', { label })}
+        placeholder={t('properties.list.add')}
         value={text}
         spellCheck={false}
         onChange={(event) => setText(event.target.value)}

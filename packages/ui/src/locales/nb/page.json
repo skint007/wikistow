@@ -1,0 +1,838 @@
+{
+  "messages": {
+    "join": "{{first}} {{second}}",
+    "move": {
+      "stale-head": "Den ble flyttet, eller noe i den ble endret, etter at du så på den, så ingenting ble flyttet. Prøv igjen.",
+      "permission-version": "Hvem som har tilgang her, ble endret mens du så på, så ingenting ble flyttet. Prøv igjen.",
+      "key-version": "Mappens nøkler ble endret mens du så på, så ingenting ble flyttet. Prøv igjen.",
+      "forbidden": "Du kan ikke flytte den dit, så ingenting ble flyttet. Du må kunne redigere der den er og der den skal, og bare en eier av området flytter ting inn i eller ut av en delt mappe.",
+      "share-nesting": "En delt mappe kan ikke ligge i en annen delt mappe, så ingenting ble flyttet.",
+      "too-deep": "Da ville noe ligge mer enn 256 mapper dypt, så ingenting ble flyttet.",
+      "not-found": "Den siden eller mappen, eller målet, finnes ikke lenger.",
+      "binding-mismatch": "Serveren avviste flyttingen fordi den ikke stemmer med det som er der, så ingenting ble flyttet. Prøv igjen."
+    },
+    "moveTooBig": {
+      "folder": "Denne mappen har for mange lagrede versjoner til å flyttes på én gang på tvers av en deling, så ingenting ble flyttet. Flytt heller undermappene én om gangen.",
+      "page": "Denne siden har for mange lagrede versjoner til å flyttes på én gang på tvers av en deling, så ingenting ble flyttet."
+    },
+    "moveStopped": {
+      "binding-mismatch": "Det serveren sendte, stemmer ikke med det du ble vist, og serverens egen liste over hva som er her, forklarer ikke hvorfor, så ingenting ble flyttet. Dette kan være et angrep.",
+      "region-mismatch": "Serveren sier at dette ligger et annet sted enn der denne appen fant det, så ingenting ble flyttet. Dette kan være et angrep."
+    },
+    "tooLarge": {
+      "markdown": "Markdown-teksten på denne siden er {{size}}, mer enn de {{limit}} en side kan romme.",
+      "payload": "Denne siden, med lenkene og vedleggslisten, er {{size}}, mer enn de {{limit}} en side kan romme."
+    },
+    "nothing": {
+      "copied": "Ingenting ble kopiert.",
+      "moved": "Ingenting ble flyttet.",
+      "cantCopy": "Den kan ikke kopieres.",
+      "cantMove": "Den kan ikke flyttes.",
+      "published": "Ingenting ble publisert.",
+      "changed": "Ingenting ble endret."
+    },
+    "again": {
+      "look": "Se på det igjen.",
+      "try": "Prøv igjen."
+    },
+    "waitThen": {
+      "look": "Vent litt, og se på det igjen.",
+      "try": "Vent litt, og prøv igjen."
+    },
+    "copy": {
+      "previewBusy": "Serveren er opptatt. Vent litt, og se på det igjen.",
+      "copied": {
+        "stale-head": "Noe i den ble endret underveis, så ingenting ble kopiert.",
+        "permission-version": "Hvem som har tilgang, ble endret mens du så på, så ingenting ble kopiert.",
+        "key-version": "Nøklene ved målet ble endret i mellomtiden, så ingenting ble kopiert.",
+        "not-found": "Den siden eller mappen, eller målet, finnes ikke lenger, så ingenting ble kopiert.",
+        "binding-mismatch": "Den kan ikke ligge inni seg selv, så ingenting ble kopiert.",
+        "too-deep": "Da ville noe ligge mer enn 256 mapper dypt, så ingenting ble kopiert.",
+        "page-limit": "Da ville kontoen din få flere sider enn den kan ha, så ingenting ble kopiert.",
+        "folder-limit": "Da ville kontoen din få flere mapper enn den kan ha, så ingenting ble kopiert.",
+        "storage-full": "Lagringsplassen din er full, så ingenting ble kopiert. Frigjør plass, eller be administratoren om mer.",
+        "missing-blob": "Et vedlegg kom ikke fram, så ingenting ble kopiert.",
+        "rate-limited": "Serveren er opptatt, så ingenting ble kopiert.",
+        "region-mismatch": "Serveren sier at det stedet ligger et annet sted enn der denne appen fant det, så ingenting ble kopiert. Dette kan være et angrep.",
+        "missing-key": "Denne appen kan ikke åpne noe i den, så ingenting ble kopiert.",
+        "unsupported-format": "Noe i den ble lagret av en nyere versjon av WikiStow, så ingenting ble kopiert. Oppdater appen for å kopiere den."
+      },
+      "moved": {
+        "stale-head": "Noe i den ble endret underveis, så ingenting ble flyttet.",
+        "permission-version": "Hvem som har tilgang, ble endret mens du så på, så ingenting ble flyttet.",
+        "key-version": "Nøklene ved målet ble endret i mellomtiden, så ingenting ble flyttet.",
+        "not-found": "Den siden eller mappen, eller målet, finnes ikke lenger, så ingenting ble flyttet.",
+        "binding-mismatch": "Den kan ikke ligge inni seg selv, så ingenting ble flyttet.",
+        "too-deep": "Da ville noe ligge mer enn 256 mapper dypt, så ingenting ble flyttet.",
+        "page-limit": "Da ville kontoen din få flere sider enn den kan ha, så ingenting ble flyttet.",
+        "folder-limit": "Da ville kontoen din få flere mapper enn den kan ha, så ingenting ble flyttet.",
+        "storage-full": "Lagringsplassen din er full, så ingenting ble flyttet. Frigjør plass, eller be administratoren om mer.",
+        "missing-blob": "Et vedlegg kom ikke fram, så ingenting ble flyttet.",
+        "rate-limited": "Serveren er opptatt, så ingenting ble flyttet.",
+        "region-mismatch": "Serveren sier at det stedet ligger et annet sted enn der denne appen fant det, så ingenting ble flyttet. Dette kan være et angrep.",
+        "missing-key": "Denne appen kan ikke åpne noe i den, så ingenting ble flyttet.",
+        "unsupported-format": "Noe i den ble lagret av en nyere versjon av WikiStow, så ingenting ble flyttet. Oppdater appen for å kopiere den."
+      },
+      "cantCopy": {
+        "stale-head": "Noe i den ble endret underveis, så den kan ikke kopieres dit.",
+        "permission-version": "Hvem som har tilgang, ble endret mens du så på, så den kan ikke kopieres dit.",
+        "key-version": "Nøklene ved målet ble endret i mellomtiden, så den kan ikke kopieres dit.",
+        "not-found": "Den siden eller mappen, eller målet, finnes ikke lenger, så den kan ikke kopieres dit.",
+        "binding-mismatch": "Den kan ikke ligge inni seg selv, så den kan ikke kopieres dit.",
+        "too-deep": "Da ville noe ligge mer enn 256 mapper dypt, så den kan ikke kopieres dit.",
+        "page-limit": "Da ville kontoen din få flere sider enn den kan ha, så den kan ikke kopieres dit.",
+        "folder-limit": "Da ville kontoen din få flere mapper enn den kan ha, så den kan ikke kopieres dit.",
+        "storage-full": "Lagringsplassen din er full, så den kan ikke kopieres dit. Frigjør plass, eller be administratoren om mer.",
+        "missing-blob": "Et vedlegg kom ikke fram, så den kan ikke kopieres dit.",
+        "region-mismatch": "Serveren sier at det stedet ligger et annet sted enn der denne appen fant det, så den kan ikke kopieres dit. Dette kan være et angrep.",
+        "missing-key": "Denne appen kan ikke åpne noe i den, så den kan ikke kopieres dit.",
+        "unsupported-format": "Noe i den ble lagret av en nyere versjon av WikiStow, så den kan ikke kopieres dit. Oppdater appen for å kopiere den."
+      },
+      "cantMove": {
+        "stale-head": "Noe i den ble endret underveis, så den kan ikke flyttes dit.",
+        "permission-version": "Hvem som har tilgang, ble endret mens du så på, så den kan ikke flyttes dit.",
+        "key-version": "Nøklene ved målet ble endret i mellomtiden, så den kan ikke flyttes dit.",
+        "not-found": "Den siden eller mappen, eller målet, finnes ikke lenger, så den kan ikke flyttes dit.",
+        "binding-mismatch": "Den kan ikke ligge inni seg selv, så den kan ikke flyttes dit.",
+        "too-deep": "Da ville noe ligge mer enn 256 mapper dypt, så den kan ikke flyttes dit.",
+        "page-limit": "Da ville kontoen din få flere sider enn den kan ha, så den kan ikke flyttes dit.",
+        "folder-limit": "Da ville kontoen din få flere mapper enn den kan ha, så den kan ikke flyttes dit.",
+        "storage-full": "Lagringsplassen din er full, så den kan ikke flyttes dit. Frigjør plass, eller be administratoren om mer.",
+        "missing-blob": "Et vedlegg kom ikke fram, så den kan ikke flyttes dit.",
+        "region-mismatch": "Serveren sier at det stedet ligger et annet sted enn der denne appen fant det, så den kan ikke flyttes dit. Dette kan være et angrep.",
+        "missing-key": "Denne appen kan ikke åpne noe i den, så den kan ikke flyttes dit.",
+        "unsupported-format": "Noe i den ble lagret av en nyere versjon av WikiStow, så den kan ikke flyttes dit. Oppdater appen for å kopiere den."
+      }
+    },
+    "finishUnknown": {
+      "copied": "Denne appen fikk ikke vite om kopieringen ble ferdig, så den kan allerede være der. Sjekk målet før du kopierer den igjen.",
+      "moved": "Denne appen fikk ikke vite om flyttingen ble ferdig, så den kan allerede være der, og borte herfra. Sjekk målet før du flytter den igjen."
+    },
+    "publishedElsewhere": {
+      "copied": "Noen sider i den ble publisert hit fra andre sider, så ingenting ble kopiert. Noen som kan publisere hver av dem, kobler den først fra med Koble fra for å redigere…",
+      "moved": "Noen sider i den ble publisert hit fra andre sider, så ingenting ble flyttet. Noen som kan publisere hver av dem, kobler den først fra med Koble fra for å redigere…"
+    },
+    "nothingToCopy": {
+      "copied": "Noen sider i den har verken utkast eller publisert versjon, så ingenting ble kopiert. Noen som kan publisere hver av dem, publiserer eller gjenoppretter først en versjon av den.",
+      "moved": "Noen sider i den har verken utkast eller publisert versjon, så ingenting ble flyttet. Noen som kan publisere hver av dem, publiserer eller gjenoppretter først en versjon av den."
+    },
+    "copyForbidden": {
+      "copied": "Du kan ikke kopiere den dit, så ingenting ble kopiert. Du må kunne redigere alt i den og lage sider der den skal.",
+      "copiedUntried": "Du kan ikke kopiere den dit. Du må kunne redigere alt i den og lage sider der den skal.",
+      "moved": "Du kan ikke flytte den dit, så ingenting ble flyttet. Bare en eier av dette området flytter ting til et annet område, og eieren må kunne lage sider der den skal.",
+      "movedUntried": "Du kan ikke flytte den dit. Bare en eier av dette området flytter ting til et annet område, og eieren må kunne lage sider der den skal."
+    },
+    "unpublish": {
+      "stale-head": "Noen har publisert eller avpublisert denne siden etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
+      "permission-version": "Hvem som har tilgang til denne siden, ble endret etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
+      "forbidden": "Bare noen som kan publisere her, kan avpublisere denne siden.",
+      "not-found": "Denne siden finnes ikke lenger."
+    },
+    "publication": {
+      "stale-head": "Noen har publisert denne siden der etter at du så på, så ingenting ble publisert. Se på det igjen.",
+      "permission-version": "Hvem som kan lese den der, ble endret etter at du så på, så ingenting ble publisert. Se på det igjen.",
+      "key-version": "Nøklene til mappen der ble endret mens du så på. Prøv igjen.",
+      "forbidden": "Du kan ikke publisere den der, så ingenting ble publisert. Du må kunne publisere der den skal, og for å sende et utkast, eller en versjon leserne her ikke lenger ser, må du også kunne publisere denne siden.",
+      "not-found": "Denne versjonen, eller målet, finnes ikke lenger, eller du kan ikke lenger lese den. Se på det igjen.",
+      "too-deep": "Da ville siden ligge mer enn 256 mapper dypt, så ingenting ble publisert.",
+      "storage-full": "Lagringsplassen din er full, så ingenting ble publisert. Frigjør plass, eller be administratoren om mer.",
+      "missing-blob": "Et vedlegg kom ikke fram, så ingenting ble publisert. Prøv igjen.",
+      "rate-limited": "Noen endrer kildesiden, så ingenting ble publisert. Prøv igjen om litt."
+    },
+    "publicationStopped": {
+      "binding-mismatch": "Det serveren sier at denne siden ble publisert til der, stemmer ikke med den siden, så ingenting ble publisert. Dette kan være et angrep.",
+      "region-mismatch": "Serveren sier at det stedet ligger et annet sted enn der denne appen fant det, så ingenting ble publisert. Dette kan være et angrep.",
+      "unsupported-format": "Denne versjonen ble lagret av en nyere versjon av WikiStow. Oppdater appen for å publisere den."
+    },
+    "end": {
+      "forbidden": "Bare noen som kan publisere denne siden, kan avslutte kopiene av den, og det kan ikke du lenger, så ingenting ble endret.",
+      "not-found": "Denne siden finnes ikke lenger, eller du kan ikke lenger se den."
+    },
+    "detach": {
+      "stale-head": "Denne siden ble koblet fra eller endret i mellomtiden, så ingenting ble endret. Se på den igjen.",
+      "permission-version": "Hvem som har tilgang til denne siden, ble endret etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
+      "forbidden": "Bare noen som kan publisere her, kan koble fra denne siden.",
+      "not-found": "Denne siden publiseres ikke lenger fra en annen side."
+    },
+    "uploadBusy": "Serveren er opptatt med andre opplastinger, så denne ble ikke sendt. Vent litt, og prøv igjen.",
+    "publicLink": {
+      "not-found": "Siden eller den offentlige lenken ble endret i mellomtiden. Se på det igjen.",
+      "forbidden": "Bare noen som kan publisere denne siden, kan dele den med en offentlig lenke.",
+      "stale-head": "Siden ble publisert på nytt i mellomtiden. Prøv igjen.",
+      "payload-too-large": "Siden er for stor for en offentlig lenke.",
+      "storage-full": "Lagringsplassen din er full, så den offentlige siden ble ikke lastet opp. Frigjør plass, eller be administratoren om mer.",
+      "request-timeout": "Serveren brukte for lang tid på å svare. Se på det igjen før du prøver igjen.",
+      "missing-blob": "En fil nådde ikke serveren, så den offentlige siden ble ikke lastet opp. Prøv igjen."
+    },
+    "publicLinkNewer": "Denne siden ble publisert av en nyere versjon av WikiStow. Oppdater appen for å dele den."
+  },
+  "move": {
+    "title": {
+      "move": "Flytt «<name/>»",
+      "copy": "Kopier «<name/>»"
+    },
+    "button": {
+      "move": "Flytt",
+      "copy": "Kopier"
+    },
+    "description": {
+      "move": {
+        "folder": "Alt i mappen flyttes med.",
+        "page": "Utkastet og de publiserte versjonene flyttes med."
+      },
+      "copy": {
+        "folder": "Alt i mappen kopieres: hver sides gjeldende utkast og publiserte versjon.",
+        "page": "Det gjeldende utkastet og den publiserte versjonen kopieres, ikke tidligere versjoner."
+      }
+    },
+    "space": {
+      "title": {
+        "move": "Flytt alt i «<name/>»",
+        "copy": "Kopier alt i «<name/>»"
+      },
+      "description": {
+        "move": "Alt i det flyttes, med hver sides utkast og publiserte versjoner. Området blir værende, tomt.",
+        "copy": "Alt i det kopieres: hver sides gjeldende utkast og publiserte versjon."
+      },
+      "empty": "Alt ble flyttet til <place/>. «<name/>» er tomt nå.",
+      "emptyAsk": "Alt ble flyttet til <place/>. «<name/>» er tomt nå. Vil du slette det?",
+      "keep": "Behold området",
+      "delete": "Slett området …",
+      "goThere": "Gå dit",
+      "label": "Område",
+      "placeholder": "Velg et område",
+      "thisSpace": "{{name}} (dette området)",
+      "sharedFolder": "{{name}} (en mappe som er delt med deg)",
+      "gone": "Området du valgte, er ikke lenger tilgjengelig. Velg på nytt.",
+      "noOther": "Du har ikke noe annet område der du kan lage sider.",
+      "nothingIn": "Det er ingenting i dette området."
+    },
+    "folder": {
+      "label": "Mappe",
+      "placeholder": "Velg hvor den skal",
+      "gone": "Mappen du valgte, er ikke lenger tilgjengelig. Velg på nytt.",
+      "nowhereOffline": "Frakoblet finnes det ikke noe sted her du kan flytte den uten å endre hvem som kan lese den.",
+      "nowhereShared": "Det finnes ikke noe sted her du kan flytte den. I en delt mappe kan du bare flytte ting innenfor den mappen; en eier av området kan flytte dem hvor som helst.",
+      "nowhereToMake": "Det finnes ikke noe sted her der du kan lage sider. Velg et annet område.",
+      "offline": "Frakoblet flyttes den bare dit de samme personene kan lese den."
+    },
+    "loadFailed": {
+      "spaces": "Kunne ikke laste inn områdene dine.",
+      "otherSpaces": "Kunne ikke laste inn de andre områdene dine.",
+      "folders": "Kunne ikke laste inn mappene i dette området."
+    },
+    "loading": "Laster inn …",
+    "top": "Øverst i {{space}}",
+    "ownerOnly": "Bare en eier av dette området kan flytte ting til et annet område. Du kan kopiere den dit i stedet.",
+    "copyInstead": "Kopier i stedet",
+    "next": "Neste",
+    "changed": "Noe ble endret i mellomtiden, så ingenting ble flyttet. Sjekk hvor den skal, og trykk på Flytt igjen.",
+    "sentAfter": "Den sendes etter endringen du gjorde frakoblet.",
+    "checking": "Sjekker hvor den skal …",
+    "progress": {
+      "started": "Flytter … La dette være åpent til det er ferdig.",
+      "counted": "Flytter … {{done}} av {{total}} ferdig. La dette være åpent til det er ferdig."
+    },
+    "changedSince": "Noe er endret siden du valgte hvor den skal. Se på det igjen.",
+    "lookAgain": "Se igjen"
+  },
+  "untitled": "Uten tittel",
+  "confirmCopy": {
+    "toTop": "Til <strong>toppen av <space/></strong>.",
+    "to": "Til <place/>.",
+    "changedGoBack": "Noe er endret siden du valgte hvor den skal. Gå tilbake og sjekk igjen.",
+    "changedLookAgain": "Noe er endret siden du valgte hvor den skal. Se på det igjen.",
+    "checking": "Sjekker hvor den skal …",
+    "cantUndo": "<strong>Dette kan ikke angres.</strong> Når alt er der, slettes det her. Selve området blir værende, tomt.",
+    "finishing": "Fullfører … La dette være åpent til det er ferdig.",
+    "progress": {
+      "copy": "Kopierer … {{done}} av {{total}} ferdig. La dette være åpent til det er ferdig.",
+      "move": "Flytter … {{done}} av {{total}} ferdig. La dette være åpent til det er ferdig."
+    },
+    "progressLabel": {
+      "copy": "Fremdrift for kopiering",
+      "move": "Fremdrift for flytting"
+    },
+    "stopped": {
+      "copy": "Stoppet. Ingenting ble kopiert.",
+      "move": "Stoppet. Ingenting ble flyttet."
+    },
+    "toDetach": "Sider som må kobles fra først",
+    "nothingToCopy": "Sider uten noe å kopiere",
+    "stop": "Stopp",
+    "back": "Tilbake",
+    "close": "Lukk",
+    "lookAgain": "Se igjen",
+    "button": {
+      "copy": "Kopier",
+      "move": "Flytt",
+      "copyBusy": "Kopierer …",
+      "moveBusy": "Flytter …"
+    }
+  },
+  "notes": {
+    "anotherSpace": "et annet område",
+    "reaches": {
+      "owners": "Eierne av <name/> vil kunne lese den.",
+      "members": "Medlemmene av <name/> vil kunne lese den.",
+      "membersFolder": "Medlemmene av «<name/>» vil kunne lese den."
+    },
+    "ends": {
+      "share": "delingen av «<name/>»",
+      "shareMany_one": "delingen av {{count}} mappe",
+      "shareMany_other": "delingen av {{count}} mapper",
+      "agent": "mappen agenten <name/> fikk",
+      "agentMany_one": "mappen {{count}} agent fikk",
+      "agentMany_other": "mappene {{count}} agenter fikk",
+      "publicLink": "den offentlige lenken til «<name/>»",
+      "publicLinkMany_one": "{{count}} offentlig lenke",
+      "publicLinkMany_other": "{{count}} offentlige lenker",
+      "publication": "oppdateringer av «<name/>» publisert i <space/>",
+      "publicationMany_one": "oppdateringer av {{count}} side publisert i andre områder",
+      "publicationMany_other": "oppdateringer av {{count}} sider publisert i andre områder",
+      "unpublished": "den publiserte versjonen av «<name/>»",
+      "unpublishedMany_one": "den publiserte versjonen av {{count}} side",
+      "unpublishedMany_other": "de publiserte versjonene av {{count}} sider"
+    },
+    "endsOnly": "Det avslutter <list/>.",
+    "endsAndHistory": "Det avslutter <list/>, og tidligere versjoner og kommentarer blir ikke med.",
+    "history": "Tidligere versjoner og kommentarer blir ikke med.",
+    "unreadable_one": "Denne appen kan ikke lese ett element her, så den flytter ikke dette over: Du ville gi tilgang til noe du ikke kan sjekke.",
+    "unreadable_other": "Denne appen kan ikke lese {{count}} elementer her, så den flytter ikke dette over: Du ville gi tilgang til noe du ikke kan sjekke."
+  },
+  "notice": {
+    "top": "toppen av <space/>",
+    "moved": "Flyttet «<name/>» til <place/>.",
+    "copied": "Kopierte «<name/>» til <place/>.",
+    "moving": "Flytter «<name/>» …",
+    "copying": "Kopierer «<name/>» …",
+    "ownerDeletes": "Bare en eier av <space/> kan slette kopien.",
+    "ownerMoves": "Bare en eier av <space/> kan flytte den ut igjen.",
+    "gone": "Den siden eller mappen finnes ikke lenger.",
+    "cantMoveNow": "Den kan ikke flyttes dit nå.",
+    "trashed": "Flyttet «<name/>» til papirkurven.",
+    "puttingBack": "Legger den tilbake …",
+    "undo": "Angre",
+    "dismiss": "Lukk",
+    "madeNothing": "Kopieringen laget ingenting"
+  },
+  "publish": {
+    "title": "Publiser «<name/>» i et annet område",
+    "description": {
+      "draft": "Kopierer utkastet slik det er nå, som en publisert versjon der. Senere endringer her kommer dit bare når du publiserer til den igjen.",
+      "published": "Kopierer denne publiserte versjonen. Senere endringer her kommer dit bare når du publiserer til den igjen."
+    },
+    "loadFailed": {
+      "spaces": "Kunne ikke laste inn områdene du kan publisere i.",
+      "folders": "Kunne ikke laste inn mappene i dette området."
+    },
+    "loading": "Laster inn …",
+    "noSpace": "Det finnes ikke noe annet område du kan publisere i. Den som eier et område, kan la deg publisere i det, eller i en mappe de deler med deg.",
+    "top": "Øverst i {{space}}",
+    "space": {
+      "label": "Område",
+      "placeholder": "Velg et område",
+      "sharedFolder": "{{name}} (en mappe som er delt med deg)",
+      "gone": "Området du valgte, er ikke lenger tilgjengelig. Velg på nytt."
+    },
+    "folder": {
+      "label": "Mappe",
+      "placeholder": "Velg en mappe",
+      "nowhere": "Du kan ikke publisere noe sted i dette området. Velg et annet.",
+      "gone": "Mappen du valgte, er ikke lenger tilgjengelig. Velg på nytt."
+    },
+    "next": "Neste",
+    "changedMeanwhile": "Noe ble endret der i mellomtiden. Sjekk det igjen, og publiser så.",
+    "to": "Til <place/>.",
+    "toBefore": "Til siden den ble publisert til tidligere, i <place/>.",
+    "changedSince": "Noe er endret der siden du valgte det. Gå tilbake og sjekk igjen.",
+    "workingOut": "Finner ut hvem som kan lese den der …",
+    "audience": {
+      "label": "Hvem som kan lese den der",
+      "heading": "Minst disse personene kan lese den der",
+      "complete": "Serveren kan holde noen utenfor denne listen, så det kan være flere. De ser bare det du publiserer der, aldri utkastene eller andre versjoner av denne siden, og de får ikke tilgang til denne siden.",
+      "incomplete": "Og alle andre den er delt med der: bare en eier av {{space}} kan se hvem. De ser bare det du publiserer der, aldri utkastene eller andre versjoner av denne siden, og de får ikke tilgang til denne siden."
+    },
+    "attachments": {
+      "label": "Vedlegg",
+      "heading": "Vedlegg som blir med",
+      "none": "Denne versjonen har ingen.",
+      "note": "Hvert av dem kopieres og krypteres på nytt for det området."
+    },
+    "links": {
+      "label": "Lenker leserne der kanskje ikke kan åpne",
+      "heading": "Lenker leserne der kanskje ikke kan åpne",
+      "unread": "Lenkene på denne siden kunne ikke leses, så noen åpnes kanskje ikke der.",
+      "count_one": "{{count}} lenke",
+      "count_other": "{{count}} lenker",
+      "note": "Sidene de peker til, publiseres ikke sammen med den."
+    },
+    "noRecall": "<strong>Kopier kan ikke hentes tilbake.</strong> Når den er publisert der, kan alle som kan lese den der, beholde det de leser eller laster ned.",
+    "back": "Tilbake",
+    "publishing": "Publiserer …",
+    "publishThere": "Publiser der",
+    "elsewhere": {
+      "label": "Allerede publisert der",
+      "heading": "Denne siden er allerede publisert i <space/>, et sted der du ikke kan publisere.",
+      "note": "Du kan avslutte koblingen mellom den kopien og denne siden, og så publisere den der. Kopien blir værende der den er, som en egen side, og leserne beholder den. Den oppdateres bare ikke fra denne siden lenger.",
+      "ending": "Avslutter …",
+      "end": "Avslutt den eksisterende kopien der"
+    },
+    "done": {
+      "message": "Publisert. Leserne der ser den nå.",
+      "close": "Lukk",
+      "open": "Åpne den der"
+    }
+  },
+  "publicLink": {
+    "unnoted": "Denne siden viser titler eller verdier fra andre sider, som den offentlige siden også ville vist. Les merknaden, og prøv igjen.",
+    "publishedUnnoted": "Publisert. Denne siden viser titler eller verdier fra andre sider, som den offentlige siden også ville vist. Les merknaden, og prøv igjen.",
+    "fromOthers": {
+      "valuesAndLists": "<strong>Denne siden viser verdier fra andre sider og lister opp andre sider.</strong> Alle med lenken kan også lese titlene på de sidene og verdiene som vises. De hentes fra de publiserte versjonene av de sidene, slik de er når denne siden publiseres, og forblir slik til den publiseres igjen.",
+      "values": "<strong>Denne siden viser verdier fra andre sider.</strong> Alle med lenken kan også lese dem. De hentes fra de publiserte versjonene av de sidene, slik de er når denne siden publiseres, og forblir slik til den publiseres igjen.",
+      "lists": "<strong>Denne siden lister opp andre sider.</strong> Alle med lenken kan også lese titlene på de sidene og verdiene som vises. De hentes fra de publiserte versjonene av de sidene, slik de er når denne siden publiseres, og forblir slik til den publiseres igjen."
+    },
+    "marker": "Offentlig lenke",
+    "step": {
+      "turningOn": "Slår på lenken …",
+      "uploading": "Laster opp den offentlige siden …",
+      "turningOff": "Slår av lenken …",
+      "publishing": "Publiserer …",
+      "updating": "Oppdaterer den offentlige siden …"
+    },
+    "title": "Offentlig lenke til «<name/>»",
+    "checking": "Ser etter en offentlig lenke …",
+    "unpublished": "Denne siden er ikke publisert lenger, så den har ingen offentlig lenke. Publiser den for å dele den igjen.",
+    "close": "Lukk",
+    "cancel": "Avbryt",
+    "share": {
+      "title": "Dele «<name/>» med en offentlig lenke?",
+      "description": "Alle med lenken kan lese den publiserte versjonen av denne siden. De trenger ingen konto.",
+      "readableCopy": "<strong>Serveren beholder en lesbar kopi.</strong> Sidene dine forblir kryptert. For at lenken skal virke, beholder serveren en lesbar kopi av den publiserte versjonen, med bildene og filene den bruker, til du slår av lenken. Utkast forblir private.",
+      "turnOn": "Slå på offentlig lenke"
+    },
+    "on": {
+      "description": "Alle med denne lenken kan lese den publiserte versjonen av denne siden.",
+      "hidden": "Bare noen som kan publisere denne siden, kan se lenken til den.",
+      "outOfDate": "<strong>Den offentlige siden er utdatert.</strong> Til den er oppdatert, ser besøkende en merknad om at siden oppdateres.",
+      "offNote": "Når du slår av lenken, slettes den offentlige kopien med en gang. Slår du den på igjen, lages en ny lenke.",
+      "turnOff": "Slå av lenken",
+      "done": "Ferdig"
+    },
+    "update": "Oppdater offentlig side",
+    "copied": "Kopiert",
+    "copyLink": "Kopier lenke",
+    "changedMeanwhile": "Siden eller den offentlige lenken ble endret i mellomtiden. Bruk Del offentlig lenke … for å se hvordan det står til.",
+    "notUpdated": "Publisert, men den offentlige siden ble ikke oppdatert. {{why}}",
+    "publish": {
+      "title": "Publisere «<name/>»?",
+      "description": "Denne siden har en offentlig lenke. Når du publiserer, oppdateres også den offentlige siden.",
+      "button": "Publiser"
+    }
+  },
+  "places": {
+    "alone": {
+      "unreadableFolder": "Uleselig mappe",
+      "unreadableSpace": "Uleselig område",
+      "anotherSpace": "Et annet område",
+      "sharedFolder": "{{folder}} (en mappe som er delt med deg)",
+      "holdingOne": "Området som har {{folders}} (en mappe som er delt med deg)",
+      "holdingMany": "Området som har {{folders}} (mapper som er delt med deg)"
+    },
+    "inSentence": {
+      "unreadableFolder": "en uleselig mappe",
+      "unreadableSpace": "et uleselig område",
+      "anotherSpace": "et annet område",
+      "sharedFolder": "{{folder}} (en mappe som er delt med deg)",
+      "holdingOne": "området som har {{folders}} (en mappe som er delt med deg)",
+      "holdingMany": "området som har {{folders}} (mapper som er delt med deg)"
+    },
+    "separator": ", "
+  },
+  "copies": {
+    "ended": "Avsluttet kopien i {{where}}.",
+    "alreadyEnded": "Kopien i {{where}} var allerede avsluttet.",
+    "noneLeft": "Det er ingen igjen.",
+    "othersLeft_one": "{{count}} annen står fortsatt i listen.",
+    "othersLeft_other": "{{count}} andre står fortsatt i listen.",
+    "refused": "Du kan ikke lenger publisere denne siden, så du kan verken se eller avslutte kopiene av den.",
+    "title": "Hvor «<name/>» er publisert",
+    "description": "Kopier av denne siden i andre områder. Hver av dem får bare versjonene som publiseres til den fra denne siden.",
+    "unknown": "Kunne ikke sjekke hvor den er publisert akkurat nå. Prøv igjen før du avslutter en kopi.",
+    "checkedAgain": "Sjekket igjen.",
+    "stillFailed": "Kunne fortsatt ikke sjekke. Prøv igjen om litt.",
+    "tryAgain": "Prøv igjen",
+    "checking": "Sjekker hvor den er publisert, før en kopi kan avsluttes …",
+    "loading": "Laster inn …",
+    "none": "Denne siden er ikke publisert i noe annet område.",
+    "about": {
+      "live": "Den får versjonene som publiseres til den fra denne siden.",
+      "blocked": "Et sted der du ikke kan publisere, så det står ikke hvilken side det er."
+    },
+    "confirmEnd": "Avslutte denne kopien? Den blir værende der som en egen side, og leserne beholder den. Denne siden oppdaterer den ikke lenger, og hvis du publiserer denne siden der igjen, lages en ny side.",
+    "ending": "Avslutter …",
+    "endIt": "Avslutt den",
+    "keepIt": "Behold den",
+    "openLabel": "Åpne den der, i {{where}}",
+    "open": "Åpne den der",
+    "endLabel": "Avslutt denne kopien i {{where}} …",
+    "end": "Avslutt denne kopien …"
+  },
+  "unpublish": {
+    "title": "Avpublisere «<name/>»?",
+    "description": "Leserne mister tilgangen til siden og den publiserte historikken.",
+    "noRecall": "<strong>Kopier kan ikke hentes tilbake.</strong> Alle som allerede har lest siden, eller lastet ned den eller vedleggene, beholder det de har. Kopier som er publisert til andre områder, blir værende der, for leserne sine.",
+    "checking": "Sjekker hvor ellers den er publisert …",
+    "checkFailed": "Kunne ikke sjekke hvor ellers den er publisert.",
+    "publishedIn_one": "Den er publisert i et annet område",
+    "publishedIn_other": "Den er publisert i {{count}} andre områder",
+    "blocked": "<place/>, et sted der du ikke kan publisere",
+    "copiesNote": "Å avpublisere her endrer dem ikke. For å hindre at én av dem oppdateres fra denne siden, avslutt den fra «Publisert i …» øverst på siden.",
+    "keep": {
+      "copy": "Du og de andre redaktørene beholder alle versjoner. Leserne kan se den igjen når kilden publiseres til den igjen (mens den fortsatt er kopien av den siden her), eller når noen kobler den fra og publiserer den. Leserne ser da bare det som publiseres fra da av.",
+      "page": "Du og de andre redaktørene beholder utkastet og alle versjoner. Hvis du publiserer den igjen, ser leserne bare det du publiserer fra da av."
+    },
+    "cancel": "Avbryt",
+    "button": "Avpubliser"
+  },
+  "delete": {
+    "title": "Slette «<name/>»?",
+    "dropChanges": "Forkast endringene mine som er lagret på denne enheten og ikke sendt ennå. Ellers sendes de først og havner i papirkurven sammen med den.",
+    "note": {
+      "trash": "Den havner i papirkurven med alt i den, og blir der i 30 dager. Fram til da kan du gjenopprette den fra Papirkurv. En eventuell offentlig lenke til den avsluttes.",
+      "trashOffline": "Den havner i papirkurven med alt i den, og blir der i 30 dager. Fram til da kan du gjenopprette den fra Papirkurv. En eventuell offentlig lenke til den avsluttes. Du er frakoblet: Den havner i papirkurven når du er tilkoblet igjen.",
+      "made": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med alt i den.",
+      "madeMoved": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med det som ble laget i den. Det du flyttet inn i den, havner i papirkurven."
+    },
+    "button": "Flytt til papirkurven"
+  },
+  "detach": {
+    "title": "Koble «<name/>» fra kilden?",
+    "description": "Den blir en egen side her, som du og de andre redaktørene kan endre.",
+    "note": "Utkastet starter fra den nyeste publiserte versjonen. Ingen kan lenger publisere til den fra siden den kom fra; publiserer man den siden hit igjen, lages en ny side. Leserne ser fortsatt det som er publisert nå, fortsatt merket med hvor det kom fra, til noen publiserer utkastet.",
+    "cancel": "Avbryt",
+    "button": "Koble fra"
+  },
+  "history": {
+    "change": {
+      "ticked_one": "krysset av {{count}}",
+      "ticked_other": "krysset av {{count}}",
+      "unticked_one": "fjernet {{count}} avkrysning",
+      "unticked_other": "fjernet {{count}} avkrysninger",
+      "more_one": "{{count}} til",
+      "more_other": "{{count}} til",
+      "list": "{{items}} og {{last}}",
+      "comma": ", ",
+      "changed": "endret {{names}}",
+      "whileReading": "Endret under lesing",
+      "first": {
+        "ticked_one": "Krysset av {{count}}",
+        "ticked_other": "Krysset av {{count}}",
+        "unticked_one": "Fjernet {{count}} avkrysning",
+        "unticked_other": "Fjernet {{count}} avkrysninger",
+        "changed": "Endret {{names}}"
+      }
+    },
+    "title": "Historikk",
+    "description": "Publiserte versjoner.",
+    "descriptionRestore": "Publiserte versjoner. Gjenoppretter du én, blir den utkastet; ingenting endres for leserne før den publiseres igjen.",
+    "unpublished": "Siden er avpublisert, så leserne ser ingen av disse. Hvis du publiserer den igjen, ser de bare det du publiserer fra da av.",
+    "version": "Versjon {{n}}",
+    "latest": "nyeste",
+    "byAt": "<who/> · {{when}}",
+    "someone": "Noen",
+    "showing": "Vises",
+    "view": "Vis",
+    "restoring": "Gjenoppretter …",
+    "restore": "Gjenopprett som utkast",
+    "showEarlier_one": "Vis {{count}} tidligere endring under lesing",
+    "showEarlier_other": "Vis {{count}} tidligere endringer under lesing",
+    "hideEarlier_one": "Skjul {{count}} tidligere endring under lesing",
+    "hideEarlier_other": "Skjul {{count}} tidligere endringer under lesing",
+    "readersStart": "Leserne ser bare versjonene over",
+    "older": "Vis eldre versjoner",
+    "none": "Ikke publisert ennå."
+  },
+  "toc": {
+    "title": "På denne siden"
+  },
+  "alerts": {
+    "note": "Merk",
+    "tip": "Tips",
+    "important": "Viktig",
+    "warning": "Advarsel",
+    "caution": "Forsiktig"
+  },
+  "copyCode": {
+    "copy": "Kopier kode",
+    "copied": "Kopiert"
+  },
+  "attachments": {
+    "notLoaded": "Bildet ble ikke lastet inn",
+    "notLoadedAlt": "Bildet ble ikke lastet inn: {{alt}}",
+    "decrypting": "Dekrypterer {{name}} …"
+  },
+  "linkedFrom": {
+    "title": "Lenket fra",
+    "hidden": "Leserne kan ikke se denne kopien.",
+    "draft": "Utkast",
+    "unpublished": "Avpublisert"
+  },
+  "links": {
+    "noPage": "Ingen side har denne tittelen",
+    "noProperty": "Ingen egenskap har dette navnet",
+    "notKept": "Denne siden er ikke lagret på denne enheten",
+    "ambiguous": "Mer enn én side har denne tittelen",
+    "create": "Lag denne siden",
+    "propertyHint": "{{key}} · egenskap"
+  },
+  "properties": {
+    "searchTag": "Søk etter {{query}}",
+    "empty": "Tom",
+    "types": {
+      "text": "Tekst",
+      "list": "Liste",
+      "number": "Tall",
+      "boolean": "Avkrysningsboks",
+      "date": "Dato",
+      "url": "Nettadresse",
+      "wikilink": "Sidelenke"
+    },
+    "row": {
+      "newName": "Nytt navn på {{label}}",
+      "broken": "Den har et linjeskift, som et felt ikke kan vise.",
+      "editAsText": "Rediger som tekst",
+      "actions": "Handlinger for {{label}}",
+      "rename": "Gi nytt navn",
+      "type": "Type",
+      "insert": "Sett inn på siden",
+      "remove": "Fjern",
+      "edit": "{{label}}: {{text}}. Rediger",
+      "editEmpty": "{{label}}: tom. Rediger"
+    },
+    "list": {
+      "remove": "Fjern {{item}} fra {{label}}",
+      "removeEmpty": "Fjern tomt element fra {{label}}",
+      "addTo": "Legg til i {{label}}",
+      "add": "Legg til …"
+    },
+    "title": "Egenskaper",
+    "why": "Vises som tekst: {{reason}}",
+    "asText": "Egenskaper (som tekst)",
+    "count_one": "Egenskaper · {{count}}",
+    "count_other": "Egenskaper · {{count}}",
+    "showFewer": "Vis færre",
+    "showMore_one": "Vis {{count}} til",
+    "showMore_other": "Vis {{count}} til",
+    "couldNotChange": "Kunne ikke endre {{label}}. {{reason}}",
+    "add": "Legg til egenskap",
+    "exists": "Det finnes allerede en egenskap {{key}}.",
+    "new": {
+      "noun": "nøkler som brukes i denne mappen",
+      "placeholder": "Navn",
+      "label": "Navnet på den nye egenskapen"
+    },
+    "textLabel": "Egenskaper som tekst",
+    "ends": "En linje med bare --- eller ... avslutter egenskapene. Det som kommer etter, er en del av siden.",
+    "asRows": "Vis som rader",
+    "removeAll": "Fjern egenskaper"
+  },
+  "query": {
+    "noIndex": "Denne tabellen kan ikke vises: Søkeindeksen kunne ikke bygges.",
+    "noFolders": "Denne tabellen kan ikke vises: Mappene i området kunne ikke lastes inn.",
+    "buildingCount_one": "Bygger søkeindeksen for denne tabellen … {{done}} av {{count}} side",
+    "buildingCount_other": "Bygger søkeindeksen for denne tabellen … {{done}} av {{count}} sider",
+    "building": "Bygger søkeindeksen for denne tabellen …",
+    "page": "Side",
+    "none": "Ingen sider passer.",
+    "first_one": "De første {{shown}} av {{count}} side.",
+    "first_other": "De første {{shown}} av {{count}} sider.",
+    "total_one": "{{count}} side.",
+    "total_other": "{{count}} sider.",
+    "firstOnly_one": "Viser bare den første av {{count}} sider.",
+    "firstOnly_other": "Viser bare den første av {{count}} sider."
+  },
+  "reader": {
+    "taskDone": "Ferdig",
+    "withoutPlugin": "vist slik den er skrevet, uten programtillegget {{plugin}}",
+    "unreadable": "Denne siden kunne ikke vises formatert, så her er den slik den er skrevet.",
+    "tooSlow": "Det tok for lang tid å formatere denne siden, så her er den slik den er skrevet.",
+    "formatting": "Formaterer denne siden …"
+  },
+  "pills": {
+    "published": "Publisert",
+    "publishedV": "Publisert v{{n}}",
+    "draft": "Utkast",
+    "unpublished": "Avpublisert",
+    "unpublishedHint": "Leserne kan ikke se denne siden. Publiser den for å vise den til dem igjen.",
+    "notYet": "Ikke publisert ennå",
+    "notYetHint": "Leserne kan ikke se denne siden før den er publisert.",
+    "unpublishedCopyHint": "Leserne kan ikke se denne kopien. Den kommer tilbake når kilden publiserer til den igjen, mens den fortsatt er kopien av den siden, eller når den kobles fra og publiseres.",
+    "draftChanges": "Utkastet har endringer"
+  },
+  "diagram": {
+    "why": {
+      "notLoaded": "Mermaid ble ikke lastet inn.",
+      "offline": "Frakoblet tegnes diagrammer bare etter at denne nettleseren har tegnet ett mens den var tilkoblet.",
+      "tooLong": "Det tok for lang tid å tegne diagrammet.",
+      "failed": "Diagrammet kunne ikke tegnes.",
+      "locked": "Hvelvet er låst."
+    },
+    "failed": "Dette diagrammet kunne ikke tegnes.",
+    "failedWhy": "Dette diagrammet kunne ikke tegnes. {{reason}}",
+    "alt": "Diagram",
+    "showDiagram": "Vis diagram",
+    "showSource": "Vis kilde",
+    "drawing": "Tegner diagrammet …"
+  },
+  "reading": {
+    "hint": {
+      "publicLink": "Denne siden har en offentlig lenke: Åpne utkastet for å endre den",
+      "copy": "Denne siden er en kopi av en annen side, så den kan ikke endres her",
+      "older": "Dette er en eldre versjon. Åpne den nyeste for å krysse av dette",
+      "pinned": "Åpne den nyeste versjonen for å krysse av dette",
+      "cantPublish": "Åpne utkastet for å krysse av dette: Du kan ikke publisere denne siden",
+      "draftChanges": "Åpne utkastet for å krysse av dette: Det har upubliserte endringer"
+    },
+    "cantChange": "{{key}} kunne ikke endres: {{reason}}",
+    "notice": {
+      "savingHere": "Lagrer endringene dine på denne enheten …",
+      "publishing": "Publiserer endringene dine …",
+      "published": "Endringene dine er publisert.",
+      "failed": "Kunne ikke lagre endringen din: {{reason}}",
+      "inDraftPublicLink": "Denne siden har en offentlig lenke, så endringen din gikk inn i utkastet: Publiser den derfra.",
+      "inDraft": "Endringen din gikk inn i utkastet: Publiser det for å vise den.",
+      "leftOut": "En endring ble utelatt. {{reason}}"
+    },
+    "leftOut": {
+      "elsewhere": "Siden ble endret et annet sted i mellomtiden.",
+      "waiting": "En annen endring på denne siden venter på å bli sendt fra denne enheten."
+    },
+    "lockAnyway": "De siste endringene dine på denne siden er ikke lagret. Låse likevel og miste dem?",
+    "error": {
+      "noDraft": "Denne siden har ikke noe utkast å endre.",
+      "notOpened": "Det utkastet ble ikke åpnet her",
+      "noPublication": "Denne siden har ingen publisering å endre."
+    }
+  },
+  "rename": {
+    "before": {
+      "own-changes": "Utkastet ditt har endringer som ingen har publisert ennå, så den nye tittelen går inn i utkastet. Publiser utkastet for å vise den til leserne.",
+      "others-editing": "Andre redigerer denne siden sammen med deg, så den nye tittelen går inn i utkastet: Å publisere nå ville også publisere endringene deres.",
+      "publishes": "Å gi nytt navn publiserer siden, så leserne ser den nye tittelen.",
+      "draft-changes": "Utkastet har endringer som ingen har publisert ennå, så den nye tittelen går inn i utkastet. Leserne ser den når noen publiserer utkastet.",
+      "unpublished": "Denne siden er ikke publisert, så den nye tittelen går inn i utkastet.",
+      "public-link": "Denne siden har en offentlig lenke, så den nye tittelen går inn i utkastet. Publiser den fra siden, så oppdateres også den offentlige siden."
+    },
+    "after": {
+      "published": "Ingenting annet i utkastet ventet på å bli publisert da, så navneendringen publiserte siden.",
+      "title-unpublished": "Utkastet har allerede denne tittelen, men den er ikke publisert. Publiser utkastet for å vise den til leserne.",
+      "own-changes": "Utkastet ditt har endringer som ingen har publisert ennå, så den nye tittelen gikk bare inn i utkastet. Publiser utkastet for å vise den til leserne.",
+      "others-editing": "Andre redigerer denne siden sammen med deg, så den nye tittelen gikk bare inn i utkastet: Å publisere nå ville også publisere endringene deres. Publiser utkastet når de er ferdige.",
+      "changed-meanwhile": "Noen endret siden i mellomtiden, så den nye tittelen gikk bare inn i utkastet. Publiser utkastet for å vise den til leserne.",
+      "public-link": "Denne siden har en offentlig lenke nå, så den nye tittelen gikk bare inn i utkastet. Publiser den fra siden.",
+      "unpublished": "Denne siden er ikke publisert nå, så den nye tittelen gikk inn i utkastet."
+    },
+    "error": {
+      "notOpen": "Utkastet er ikke åpnet ennå. Prøv igjen om litt.",
+      "inDraft": "Den nye tittelen er i utkastet og er kanskje ikke publisert. {{reason}}",
+      "unpublished": "Denne siden er ikke publisert.",
+      "newer": "Oppdater appen for å publisere denne siden",
+      "noDraft": "Denne siden har ikke noe utkast å gi nytt navn."
+    }
+  },
+  "cover": {
+    "image": {
+      "tooBig": "Velg et bilde under 25 MB.",
+      "bannerType": "Velg et PNG-, JPEG-, WebP- eller GIF-bilde.",
+      "iconType": "Velg et PNG-, JPEG-, WebP-, GIF- eller SVG-bilde.",
+      "tooManyPixels": "Velg et bilde under 50 megapiksler.",
+      "unreadable": "Den filen er ikke et bilde denne nettleseren kan åpne.",
+      "cantResize": "Denne nettleseren kan ikke endre størrelse på bilder.",
+      "tooDetailed": "Det bildet har for mange detaljer for et ikon. Prøv et enklere.",
+      "svgRefused": "Den SVG-filen kan ikke brukes. Prøv en PNG eller en annen SVG.",
+      "remove": "Fjern bilde",
+      "resizing": "Endrer størrelse …",
+      "upload": "Last opp et bilde …",
+      "note": "PNG, JPEG, WebP, GIF eller SVG. Størrelsen tilpasses.",
+      "inSpace": "I dette området",
+      "useOf": "Bruk bildet til «{{name}}»",
+      "use": "Bruk dette bildet"
+    },
+    "banner": {
+      "title": "Banner",
+      "options": {
+        "theme": "Tema",
+        "sunrise": "Soloppgang",
+        "ocean": "Hav",
+        "meadow": "Eng",
+        "lavender": "Lavendel",
+        "dusk": "Skumring",
+        "stone": "Stein"
+      },
+      "encrypting": "Krypterer …",
+      "upload": "Last opp bilde",
+      "focal": {
+        "label": "Fokuspunkt",
+        "value": "{{n}} % fra toppen",
+        "start": "Topp",
+        "end": "Bunn"
+      },
+      "height": {
+        "label": "Høyde",
+        "value": "{{n}} % av veien til den høyeste",
+        "start": "Lav",
+        "end": "Høy"
+      },
+      "fade": {
+        "label": "Toning",
+        "value": "{{n}} % av banneret tones ut",
+        "start": "Ingen",
+        "end": "Lang"
+      },
+      "note": "Bilder får endret størrelse og krypteres på denne enheten.",
+      "remove": "Fjern banner"
+    },
+    "emoji": {
+      "search": "Søk etter emoji",
+      "groups": {
+        "smileys": "Smilefjes",
+        "people": "Mennesker",
+        "animals": "Dyr og natur",
+        "food": "Mat og drikke",
+        "travel": "Reise og steder",
+        "activities": "Aktiviteter",
+        "objects": "Gjenstander",
+        "symbols": "Symboler",
+        "flags": "Flagg",
+        "results": "Resultater"
+      },
+      "none": "Ingen emoji passer.",
+      "remove": "Fjern emoji",
+      "loading": "Laster inn emoji …",
+      "add": "Legg til emoji"
+    },
+    "icons": {
+      "search": "Søk etter ikoner",
+      "none": "Ingen ikoner passer.",
+      "remove": "Fjern ikon",
+      "loading": "Laster inn ikoner …"
+    },
+    "tabs": {
+      "label": "Ikon",
+      "emoji": "Emoji",
+      "icons": "Ikoner",
+      "image": "Bilde"
+    },
+    "change": {
+      "image": "Endre bilde",
+      "icon": "Endre ikonet {{name}}",
+      "emoji": "Endre emojien {{emoji}}"
+    },
+    "badge": {
+      "emoji": "Sidens emoji {{emoji}}",
+      "image": "Sidens bilde",
+      "icon": "Sidens ikon {{name}}"
+    }
+  }
+}

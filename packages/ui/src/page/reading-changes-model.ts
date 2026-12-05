@@ -17,6 +17,7 @@ import {
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { errorMessage } from '../errors';
+import { i18n } from '../i18n';
 import { paced, type Pace, type Paced } from '../lib/paced';
 import { availability, type Waiting } from '../shell/availability';
 import type { PageHeads, View, Viewer } from './view-model';
@@ -66,14 +67,25 @@ export function madeIn(change: ReadingChange, shown: string, read: string): Read
 export type Dropped = { change: ReadingChange; reason: string };
 
 /**
- * `change` left out for `reason`: a tick without the text it was made in
+ * `change` left out for `reason` (this app's own words as a function, read
+ * when said): a tick without the text it was made in
  * (`madeIn`), as what a flush left out is kept to be said after the page
  * is left, and the page's whole text mustn't stay with it.
  */
-export function leftOut(change: ReadingChange, reason: string): Dropped {
-  if (change.kind !== 'task' || change.madeIn === undefined) return { change, reason };
-  const { madeIn: _, ...rest } = change;
-  return { change: rest, reason };
+export function leftOut(change: ReadingChange, reason: string | (() => string)): Dropped {
+  let kept = change;
+  if (change.kind === 'task' && change.madeIn !== undefined) {
+    const { madeIn: _, ...rest } = change;
+    kept = rest;
+  }
+  if (typeof reason === 'string') return { change: kept, reason };
+  // This app's own reason, said in the language shown whenever it's read.
+  return {
+    change: kept,
+    get reason() {
+      return reason();
+    },
+  };
 }
 
 /**
@@ -82,8 +94,24 @@ export function leftOut(change: ReadingChange, reason: string): Dropped {
  */
 export type ReadingRights = { allowed: true } | { allowed: false; hint: string | null };
 
+// What this file says is the `page` catalog's `reading.*`, in the language shown.
+const say = i18n.getFixedT(null, 'page', 'reading');
+
 /** The hint on a page with a public link, which a change made while reading would end. */
-export const PUBLIC_LINK_HINT = 'This page has a public link: open the draft to change it';
+export const publicLinkHint = () => say('hint.publicLink');
+
+/**
+ * Rights refused with the hint `key`, read in the language shown each time
+ * it's drawn, so rights kept across a change of language say it in the new one.
+ */
+const hinted = (
+  key: 'copy' | 'older' | 'pinned' | 'cantPublish' | 'publicLink' | 'draftChanges',
+): ReadingRights => ({
+  allowed: false,
+  get hint() {
+    return say(`hint.${key}`);
+  },
+});
 
 /**
  * Whether `viewer` may change the page while reading the version
@@ -121,21 +149,14 @@ export function readingRights({
   if (view !== 'published' || viewer.role === 'reader') return { allowed: false, hint: null };
   const now = availability('tick', { offline, waiting });
   if (!now.allowed) return now;
-  if (heads.draftHead === null)
-    return {
-      allowed: false,
-      hint: 'This page is a copy of another page, so it can’t be changed here',
-    };
-  if (revision !== heads.publishedHead)
-    return { allowed: false, hint: 'This is an older version. Open the latest to tick this' };
-  if (pinned) return { allowed: false, hint: 'Open the latest version to tick this' };
-  if (!viewer.canPublish)
-    return { allowed: false, hint: 'Open the draft to tick this: you can’t publish this page' };
+  if (heads.draftHead === null) return hinted('copy');
+  if (revision !== heads.publishedHead) return hinted('older');
+  if (pinned) return hinted('pinned');
+  if (!viewer.canPublish) return hinted('cantPublish');
   // Offline, links not known are checked as the publish is sent, as a publish waiting is (#331).
   if (publicLink === null && !offline) return { allowed: false, hint: null };
-  if (publicLink) return { allowed: false, hint: PUBLIC_LINK_HINT };
-  if (heads.draftChanges)
-    return { allowed: false, hint: 'Open the draft to tick this: it has unpublished changes' };
+  if (publicLink) return hinted('publicLink');
+  if (heads.draftChanges) return hinted('draftChanges');
   return { allowed: true };
 }
 
@@ -155,7 +176,13 @@ export function applyChange(
   const edit = setPageProperty(markdown, key, change.value);
   return edit.ok
     ? edit
-    : { ok: false, reason: `${change.key} couldn’t be changed: ${edit.reason}` };
+    : {
+        ok: false,
+        // Said in the language shown whenever it's read: a change left out is told later.
+        get reason() {
+          return say('cantChange', { key: change.key, reason: edit.reason });
+        },
+      };
 }
 
 const BOX_MARKS = new Set([' ', 'x', 'X']);
@@ -247,7 +274,7 @@ export function applyChanges(
   const items = () => taskIndex(parsed);
   for (const change of changes) {
     const made = applyChange(markdown, change, items);
-    if (!made.ok) dropped.push(leftOut(change, made.reason));
+    if (!made.ok) dropped.push(leftOut(change, () => made.reason));
     else {
       markdown = made.markdown;
       if (change.kind === 'property') parsed = markdown;
@@ -350,7 +377,7 @@ export async function flushChanges(
 ): Promise<Flushed> {
   for (let tries = 1; ; tries++) {
     const heads = await operations.heads();
-    if (heads.draftHead === null) throw new Error('This page has no draft to change.');
+    if (heads.draftHead === null) throw new Error(say('error.noDraft'));
     const before = await operations.openDraft(heads.draftHead);
     const { markdown, dropped } = applyChanges(before, changes);
     // Told by text only where ticks alone made it: a property set to `x` from `X` is a change.
@@ -606,29 +633,25 @@ export function readingNotices(
   const notices: string[] = [];
   if (error !== null) notices.push(failed(error));
   else if (saving || changes.length > 0)
-    notices.push(offline ? 'Saving your changes on this device…' : 'Publishing your changes…');
-  else if (last?.outcome === 'published') notices.push('Your changes are published.');
+    notices.push(offline ? say('notice.savingHere') : say('notice.publishing'));
+  else if (last?.outcome === 'published') notices.push(say('notice.published'));
   if (!saving) notices.push(...settled(last));
   // A flush from before this visit's, after what this visit's says, each thing once.
   if (before) {
     if (before.error !== null) notices.push(failed(before.error));
-    else if (before.last?.outcome === 'published') notices.push('Your changes are published.');
+    else if (before.last?.outcome === 'published') notices.push(say('notice.published'));
     notices.push(...settled(before.last));
   }
   return [...new Set(notices)];
 }
 
-const failed = (error: unknown) => `Couldn’t save your change: ${errorMessage(error)}`;
+const failed = (error: unknown) => say('notice.failed', { reason: errorMessage(error) });
 
 /** What a settled flush says beyond whether it published: into the draft, and what it left out. */
 function settled(last: Flushed | null): string[] {
   const notices: string[] = [];
   if (last?.outcome === 'in-draft')
-    notices.push(
-      last.publicLink
-        ? 'This page has a public link, so your change went into the draft: publish it from there.'
-        : 'Your change went into the draft: publish it to show it.',
-    );
-  for (const { reason } of last?.dropped ?? []) notices.push(`A change was left out. ${reason}`);
+    notices.push(last.publicLink ? say('notice.inDraftPublicLink') : say('notice.inDraft'));
+  for (const { reason } of last?.dropped ?? []) notices.push(say('notice.leftOut', { reason }));
   return notices;
 }

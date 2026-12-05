@@ -1,8 +1,8 @@
-import { changeLabel, pageOperations, type ClientContext, type RevisionId } from '@wikistow/client';
+import { pageOperations, type ClientContext, type RevisionId } from '@wikistow/client';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Fragment, useState } from 'react';
-import { Name } from '@/components/name';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,11 +19,19 @@ import { useAvailability } from '../shell/availability';
 import { readWikilinks } from './page-reader';
 import { ErrorLine } from '@/components/use-action';
 import { dayTime } from '../lib/format';
+import { useT } from '../i18n';
+import { changeText, type Change } from './change-text';
+import { Named } from './named';
 
 /** How many versions history lists at first, and adds each time more are asked for. */
 const LISTED = 20;
 
 type Version = Awaited<ReturnType<typeof pageOperations.loadHistory>>[number];
+
+function ChangeLabel({ change }: { change: Change }) {
+  const { t } = useT('page');
+  return changeText(t, change);
+}
 
 /**
  * Published versions, newest first, the newest `LISTED` until more are
@@ -116,6 +124,7 @@ export function HistorySheet({
       return after;
     });
 
+  const { t } = useT('page');
   const view = (rev: RevisionId | undefined) => {
     onOpenChange(false);
     void navigate({
@@ -153,19 +162,14 @@ export function HistorySheet({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent side="right" className="grid content-start gap-4 overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>History</DialogTitle>
+          <DialogTitle>{t('history.title')}</DialogTitle>
           <DialogDescription>
-            Published versions.
-            {canRestore &&
-              ' Restoring one makes it the draft; nothing changes for readers until it is published again.'}
+            {canRestore ? t('history.descriptionRestore') : t('history.description')}
           </DialogDescription>
         </DialogHeader>
         <ErrorLine error={error} />
         {unpublished && versions && versions.length > 0 && (
-          <p className="text-sm font-bold">
-            The page is unpublished, so readers see none of these. If you publish it again, they see
-            only what you publish from then on.
-          </p>
+          <p className="text-sm font-bold">{t('history.unpublished')}</p>
         )}
         <ol className="grid gap-2">
           {runs.map((run) => {
@@ -183,28 +187,43 @@ export function HistorySheet({
                 <Fragment key={version.revisionId}>
                   <li className="grid gap-2 rounded-control bg-muted p-3">
                     <div className="flex items-baseline gap-2">
-                      <span className="font-extrabold">Version {version.publishedSeq}</span>
-                      {index === 0 && <span className="text-xs text-muted-foreground">latest</span>}
+                      <span className="font-extrabold">
+                        {t('history.version', { n: version.publishedSeq })}
+                      </span>
+                      {index === 0 && (
+                        <span className="text-xs text-muted-foreground">{t('history.latest')}</span>
+                      )}
                     </div>
-                    {change && <p className="text-sm">{changeLabel(change)}</p>}
+                    {change && (
+                      <p className="text-sm">
+                        <ChangeLabel change={change} />
+                      </p>
+                    )}
                     <p className="text-sm text-subtle-foreground">
-                      {version.publisher.agentName !== null ? (
-                        <AgentName
-                          ctx={ctx}
-                          agentId={version.publisher.identityId}
-                          serverName={version.publisher.agentName}
-                          person={agentPersonName(
-                            ctx,
-                            version.publisher.personId,
-                            version.publisher.name,
-                          )}
-                        />
-                      ) : version.publisher.name === null ? (
-                        'Someone'
-                      ) : (
-                        <Name>{version.publisher.name}</Name>
-                      )}{' '}
-                      · {dayTime(version.publishedAt)}
+                      <Trans
+                        t={t}
+                        i18nKey="history.byAt"
+                        values={{ when: dayTime(version.publishedAt) }}
+                        components={{
+                          who:
+                            version.publisher.agentName !== null ? (
+                              <AgentName
+                                ctx={ctx}
+                                agentId={version.publisher.identityId}
+                                serverName={version.publisher.agentName}
+                                person={agentPersonName(
+                                  ctx,
+                                  version.publisher.personId,
+                                  version.publisher.name,
+                                )}
+                              />
+                            ) : version.publisher.name === null ? (
+                              <>{t('history.someone')}</>
+                            ) : (
+                              <Named text={version.publisher.name} />
+                            ),
+                        }}
+                      />
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -213,7 +232,7 @@ export function HistorySheet({
                         disabled={current}
                         onClick={() => view(index === 0 ? undefined : version.revisionId)}
                       >
-                        {current ? 'Showing' : 'View'}
+                        {current ? t('history.showing') : t('history.view')}
                       </Button>
                       {canRestore && index > 0 && (
                         <Button
@@ -222,7 +241,9 @@ export function HistorySheet({
                           disabled={restoring !== null}
                           {...here.click('restore', () => void restore(version.revisionId))}
                         >
-                          {restoring === version.revisionId ? 'Restoring…' : 'Restore as draft'}
+                          {restoring === version.revisionId
+                            ? t('history.restoring')
+                            : t('history.restore')}
                         </Button>
                       )}
                       {version === newest && earlier > 0 && !whole && (
@@ -233,8 +254,9 @@ export function HistorySheet({
                           aria-expanded={open}
                           onClick={() => toggle(newest.revisionId)}
                         >
-                          {open ? 'Hide' : 'Show'} {earlier} earlier{' '}
-                          {earlier === 1 ? 'change' : 'changes'} while reading
+                          {t(open ? 'history.hideEarlier' : 'history.showEarlier', {
+                            count: earlier,
+                          })}
                         </Button>
                       )}
                     </div>
@@ -242,7 +264,7 @@ export function HistorySheet({
                   {readersStart(version) && (
                     <li className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
                       <span aria-hidden="true" className="h-px flex-1 bg-border" />
-                      Readers see only the versions above
+                      {t('history.readersStart')}
                       <span aria-hidden="true" className="h-px flex-1 bg-border" />
                     </li>
                   )}
@@ -257,11 +279,11 @@ export function HistorySheet({
             className="justify-self-start"
             onClick={() => setListed((before) => before + LISTED)}
           >
-            Show older versions
+            {t('history.older')}
           </Button>
         )}
         {versions?.length === 0 && (
-          <p className="text-sm text-muted-foreground">Not published yet.</p>
+          <p className="text-sm text-muted-foreground">{t('history.none')}</p>
         )}
       </DialogContent>
     </Dialog>

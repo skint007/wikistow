@@ -1,7 +1,9 @@
 import { newPayload, taskItems } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { i18n } from '../src/i18n';
 import {
+  leftOut,
   applyChanges,
   flushChanges,
   flushesUnderway,
@@ -10,7 +12,7 @@ import {
   leftOutcome,
   madeIn,
   pageFlushing,
-  PUBLIC_LINK_HINT,
+  publicLinkHint,
   readingNotices,
   ReadingQueue,
   onlyTicked,
@@ -141,9 +143,31 @@ describe('who may change a page while reading it', () => {
     expect(rights({ offline: true, publicLink: null })).toEqual({ allowed: true });
     expect(rights({ offline: true, publicLink: true })).toEqual({
       allowed: false,
-      hint: PUBLIC_LINK_HINT,
+      hint: publicLinkHint(),
     });
     expect(rights({ offline: true, waiting: 'changed' })).toMatchObject({ allowed: false });
+  });
+
+  it('says a reason of its own for a change left out in the language shown when read', async () => {
+    const dropped = leftOut({ kind: 'task', offset: 0, line: '- [ ] jam', checked: true }, () =>
+      i18n.t('reading.leftOut.elsewhere', { ns: 'page' }),
+    );
+    await i18n.changeLanguage('de');
+    try {
+      expect(dropped.reason).toBe('Die Seite wurde inzwischen anderswo geändert.');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('says its hint in the language shown when it is read, not when it was worked out', async () => {
+    const pinned = rights({ pinned: true });
+    await i18n.changeLanguage('de');
+    try {
+      expect(pinned.allowed ? null : pinned.hint).toMatch(/^Öffne die neueste Version/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('is nobody else, with a hint saying why where there is one to give', () => {
@@ -167,7 +191,7 @@ describe('who may change a page while reading it', () => {
       hint: 'Open the latest version to tick this',
     });
     // A public link a publish would end without asking, or links not yet known.
-    expect(rights({ publicLink: true })).toEqual({ allowed: false, hint: PUBLIC_LINK_HINT });
+    expect(rights({ publicLink: true })).toEqual({ allowed: false, hint: publicLinkHint() });
     expect(rights({ publicLink: null })).toEqual({ allowed: false, hint: null });
     expect(rights({ publicLink: true, viewer: { role: 'reader', canPublish: false } })).toEqual({
       allowed: false,
@@ -215,6 +239,18 @@ describe('changes made in a page’s Markdown', () => {
       'The task “bread” isn’t on the page any more.',
       expect.stringMatching(/^notes couldn’t be changed: /),
     ]);
+  });
+
+  it('says its own words for a change left out in the language shown when told', async () => {
+    const { dropped } = applyChanges('---\nnotes: |\n  a\n---\n', [
+      { kind: 'property', key: 'notes', value: 'x' },
+    ]);
+    await i18n.changeLanguage('de');
+    try {
+      expect(dropped[0]?.reason).toMatch(/^notes konnte nicht geändert werden: /);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 

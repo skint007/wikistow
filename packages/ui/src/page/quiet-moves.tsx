@@ -14,6 +14,7 @@ import {
 } from '@wikistow/client';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Fragment, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { runCommand } from '../commands/command';
 import { copyNode, moveNode } from '../commands/page-commands';
@@ -28,6 +29,7 @@ import { pageTitle } from '../shell/sidebar';
 import { nameOf, shareName } from '../sharing/names';
 import { useAvailability } from '../shell/availability';
 import { childrenOf, landing, writePositions } from '../shell/tree-order';
+import { i18n, useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import type { Chosen } from './confirm-copy';
 import { READ_BUDGET_MS } from './markdown-worker';
@@ -35,7 +37,8 @@ import { copyMessage, FinishUnknown, moveMessage, namedPages, PagesRefused } fro
 import { moveRoute, type Moving } from './move-dialog';
 import { pageReader } from './page-reader';
 import { showNotice, type Notice } from './undo-notice';
-import { listedNodes } from '../lib/format';
+import { listedNodes } from './listed-nodes';
+import { Named } from './named';
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
@@ -69,7 +72,8 @@ const NO_ENDS: Ends = {
   history: false,
 };
 
-const titleOf = (title: string | null) => (title?.trim() ? title : 'Untitled');
+const untitled = () => i18n.t('untitled', { ns: 'page' });
+const titleOf = (title: string | null) => (title?.trim() ? title : untitled());
 
 // Who reads `region` of `tree`: the owners of the space, or a share's members, by its folder or space.
 function readersOf(
@@ -109,7 +113,7 @@ export function copyNotes(
   spaces: readonly { id: string; metadata: Parameters<typeof nameOf>[0] }[] | undefined,
 ): MoveNotes {
   const names = new Map(preview.nodes.map((n) => [n.sourceId, titleOf(n.name)]));
-  const named = (id: string) => names.get(id) ?? 'Untitled';
+  const named = (id: string) => names.get(id) ?? untitled();
   const { ends } = preview;
   return {
     reaches:
@@ -122,7 +126,9 @@ export function copyNotes(
       publicLinks: ends.publicLinks.map(named),
       publications: ends.publications.map(({ pageId, spaceId }) => ({
         page: named(pageId),
-        space: nameOf(spaces?.find((s) => s.id === spaceId)?.metadata) ?? 'another space',
+        space:
+          nameOf(spaces?.find((s) => s.id === spaceId)?.metadata) ??
+          i18n.t('notes.anotherSpace', { ns: 'page' }),
       })),
       unpublished: preview.unpublished
         .filter((page) => !ends.publicLinks.includes(page.pageId))
@@ -132,73 +138,80 @@ export function copyNotes(
   };
 }
 
-const quoted = (name: string) => (
-  <>
-    “<Name>{name}</Name>”
-  </>
-);
-
-// One of a kind by its name, or how many.
-const one = (names: string[], each: (name: string) => ReactNode, many: string) =>
-  names.length === 0 ? [] : [names.length === 1 ? each(names[0] ?? '') : many];
-
 /** The notes that apply, one line each, under the place chosen or in the notice after a drop. */
 export function MoveNotesLines({ notes }: { notes: MoveNotes | null }) {
+  const { t } = useT('page');
   if (!notes) return null;
   const { reaches, ends } = notes;
+  // One of a kind by its name, or how many.
+  const one = (
+    names: string[],
+    key: 'share' | 'agent' | 'publicLink' | 'unpublished',
+  ): ReactNode[] =>
+    names.length === 0
+      ? []
+      : names.length === 1
+        ? [
+            <Trans
+              key={key}
+              t={t}
+              i18nKey={`notes.ends.${key}`}
+              components={{ name: <Named text={names[0] ?? ''} /> }}
+            />,
+          ]
+        : [t(`notes.ends.${key}Many`, { count: names.length })];
+  const publication = ends?.publications.length === 1 ? ends.publications[0] : undefined;
   const ended = ends
     ? [
-        ...one(
-          ends.shares,
-          (name) => <>sharing {quoted(name)}</>,
-          `sharing ${ends.shares.length} folders`,
-        ),
-        ...one(
-          ends.agents,
-          (name) => (
-            <>
-              the folder the agent <Name>{name}</Name> was given
-            </>
-          ),
-          `the folders ${ends.agents.length} agents were given`,
-        ),
-        ...one(
-          ends.publicLinks,
-          (name) => <>the public link of {quoted(name)}</>,
-          `${ends.publicLinks.length} public links`,
-        ),
-        ...(ends.publications.length === 1 && ends.publications[0]
+        ...one(ends.shares, 'share'),
+        ...one(ends.agents, 'agent'),
+        ...one(ends.publicLinks, 'publicLink'),
+        ...(publication
           ? [
-              <>
-                updates to {quoted(ends.publications[0].page)} published in{' '}
-                <Name>{ends.publications[0].space}</Name>
-              </>,
+              <Trans
+                key="publication"
+                t={t}
+                i18nKey="notes.ends.publication"
+                components={{
+                  name: <Named text={publication.page} />,
+                  space: <Named text={publication.space} />,
+                }}
+              />,
             ]
           : ends.publications.length > 1
-            ? [`updates to ${ends.publications.length} pages published in other spaces`]
+            ? [t('notes.ends.publicationMany', { count: ends.publications.length })]
             : []),
-        ...one(
-          ends.unpublished,
-          (name) => <>the published version of {quoted(name)}</>,
-          `the published versions of ${ends.unpublished.length} pages`,
-        ),
+        ...one(ends.unpublished, 'unpublished'),
       ]
     : [];
   return (
     <>
       {reaches && (
         <p className="text-sm">
-          {reaches.who === 'owners' ? 'Owners' : 'Members'} of{' '}
-          {reaches.folder ? quoted(reaches.name) : <Name>{reaches.name}</Name>} will be able to read
-          it.
+          <Trans
+            t={t}
+            i18nKey={
+              reaches.who === 'owners'
+                ? 'notes.reaches.owners'
+                : reaches.folder
+                  ? 'notes.reaches.membersFolder'
+                  : 'notes.reaches.members'
+            }
+            components={{ name: <Named text={reaches.name} /> }}
+          />
         </p>
       )}
       {ends && (ended.length > 0 || ends.history) && (
         <p className="text-sm">
-          {ended.length > 0 && <>It ends {listedNodes(ended)}</>}
-          {ended.length > 0 && (ends.history ? ', and its' : '.')}
-          {ends.history &&
-            `${ended.length > 0 ? '' : 'Its'} earlier versions and comments don’t go with it.`}
+          {ended.length === 0 ? (
+            t('notes.history')
+          ) : (
+            <Trans
+              t={t}
+              i18nKey={ends.history ? 'notes.endsAndHistory' : 'notes.endsOnly'}
+              components={{ list: <>{listedNodes(ended)}</> }}
+            />
+          )}
         </p>
       )}
     </>
@@ -206,7 +219,8 @@ export function MoveNotesLines({ notes }: { notes: MoveNotes | null }) {
 }
 
 /** Where it went, as a notice says it: in this space by its folder, or in another by the space too. */
-export function placeLabel(to: Chosen, sameSpace: boolean): ReactNode {
+function PlaceLabel({ to, sameSpace }: { to: Chosen; sameSpace: boolean }) {
+  const { t } = useT('page');
   const path = to.place.path.map((folder, i) => (
     <Fragment key={i}>
       {i > 0 && ' › '}
@@ -215,9 +229,7 @@ export function placeLabel(to: Chosen, sameSpace: boolean): ReactNode {
   ));
   if (sameSpace) {
     return to.place.parentId === null ? (
-      <>
-        the top of <Name>{to.spaceName}</Name>
-      </>
+      <Trans t={t} i18nKey="notice.top" components={{ space: <Named text={to.spaceName} /> }} />
     ) : (
       path
     );
@@ -228,6 +240,50 @@ export function placeLabel(to: Chosen, sameSpace: boolean): ReactNode {
       {to.place.path.length > 0 && ' › '}
       {path}
     </>
+  );
+}
+
+/** What a notice says once a move or copy is done. */
+function MovedMessage({
+  name,
+  to,
+  sameSpace,
+  copy,
+}: Omit<Moved, 'moving' | 'undo'> & { name: string }) {
+  const { t } = useT('page');
+  return (
+    <Trans
+      t={t}
+      i18nKey={copy ? 'notice.copied' : 'notice.moved'}
+      components={{
+        name: <Named text={name} />,
+        place: <PlaceLabel to={to} sameSpace={sameSpace} />,
+      }}
+    />
+  );
+}
+
+/** Who alone can take back a move or copy into a space the person doesn't own. */
+function OwnerOnly({ spaceName, copy }: { spaceName: string; copy: boolean }) {
+  const { t } = useT('page');
+  return (
+    <Trans
+      t={t}
+      i18nKey={copy ? 'notice.ownerDeletes' : 'notice.ownerMoves'}
+      components={{ space: <Named text={spaceName} /> }}
+    />
+  );
+}
+
+/** What a notice says while a drop's move or copy runs. */
+function MovingMessage({ name, copy }: { name: string; copy: boolean }) {
+  const { t } = useT('page');
+  return (
+    <Trans
+      t={t}
+      i18nKey={copy ? 'notice.copying' : 'notice.moving'}
+      components={{ name: <Named text={name} /> }}
+    />
   );
 }
 
@@ -278,7 +334,7 @@ export const unreadableIn = (preview: moveOperations.MovePreview) =>
     : 0;
 
 export const unreadableMessage = (count: number) =>
-  `This app can’t read ${count === 1 ? 'one item' : `${count} items`} here, so it won’t move this across: you’d be giving access to something you can’t check.`;
+  i18n.t('notes.unreadable', { ns: 'page', count });
 
 /** A refusal this app makes itself, in its own words. */
 export class MoveRefused extends Error {
@@ -350,7 +406,7 @@ export async function copyNow(
       pageIds,
     );
   }
-  if (!made) throw new Error('The copy made nothing');
+  if (!made) throw new Error(i18n.t('notice.madeNothing', { ns: 'page' }));
   return made;
 }
 
@@ -418,19 +474,14 @@ const movedNotice = (
   { moving, to, sameSpace, copy, undo, notes }: Moved,
 ): Notice => ({
   ctx,
-  message: (
-    <>
-      {copy ? 'Copied' : 'Moved'} {quoted(moving.name)} to {placeLabel(to, sameSpace)}.
-    </>
-  ),
+  message: <MovedMessage name={moving.name} to={to} sameSpace={sameSpace} copy={copy} />,
   ...((notes || !undo) && {
     notes: (
       <>
         <MoveNotesLines notes={notes ?? null} />
         {!undo && (
           <p className="text-sm">
-            Only an owner of <Name>{to.spaceName}</Name> can{' '}
-            {copy ? 'delete the copy' : 'move it out again'}.
+            <OwnerOnly spaceName={to.spaceName} copy={copy} />
           </p>
         )}
       </>
@@ -675,15 +726,10 @@ export function useQuietMove() {
   return (drop: Drop) => {
     const { moving, action, to, spaceId } = drop;
     const sameSpace = to.spaceId === spaceId;
-    const what = quoted(moving.name);
     const copy = action === 'copy';
     const notice = showNotice({
       ctx,
-      message: (
-        <>
-          {copy ? 'Copying' : 'Moving'} {what}…
-        </>
-      ),
+      message: <MovingMessage name={moving.name} copy={copy} />,
       running: true,
     });
     // Said even after a later notice took the corner, so neither its notes nor a failure are missed.
@@ -699,10 +745,11 @@ export function useQuietMove() {
       const tree = await queryClient.ensureQueryData(treeQuery(ctx, spaceId));
       const node =
         tree.folders.find((f) => f.id === moving.id) ?? tree.pages.find((p) => p.id === moving.id);
-      if (!node) throw new MoveRefused('That page or folder isn’t there any more.');
+      if (!node) throw new MoveRefused(i18n.t('notice.gone', { ns: 'page' }));
       const back = { spaceId, moving, parentId: node.parentId, position: node.position };
       const route = moveRoute(tree, moving, to.place.parentId, availability);
-      if (route.route === null) throw new MoveRefused(route.hint ?? 'It can’t move there now.');
+      if (route.route === null)
+        throw new MoveRefused(route.hint ?? i18n.t('notice.cantMoveNow', { ns: 'page' }));
       const landed = await landWhereDropped(ctx, availability, {
         tree,
         spaceId,
