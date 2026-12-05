@@ -12,13 +12,16 @@ import {
   type spaceOperations,
 } from '@wikistow/client';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { Name } from '@/components/name';
+import { NameTag } from '@/components/name';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { errorMessage } from '../errors';
 import { showNotice } from '../page/undo-notice';
 import { useClient } from '../vault/store';
 import { useAvailability, type Waiting } from './availability';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 
 // A folder's own order in the sidebar (#400): reordering by drag, Move up
 // and Move down, and Sort by name. The order is the folder's, shared by
@@ -33,7 +36,7 @@ export const treeLabels = {
   folder: (folder: Tree['folders'][number]) =>
     folder.metadata?.opened.kind === 'current'
       ? folder.metadata.opened.metadata.name
-      : 'Unreadable folder',
+      : shellText('sidebar.unreadableFolder'),
   page: (page: Tree['pages'][number]) => shownTitle(page.title),
 };
 
@@ -120,10 +123,10 @@ export function canStep(
 const placeName = (tree: Tree, parentId: FolderId | null) => {
   if (parentId === null) {
     const opened = tree.space?.metadata?.opened;
-    return opened?.kind === 'current' ? opened.metadata.name : 'Space';
+    return opened?.kind === 'current' ? opened.metadata.name : shellText('sidebar.space');
   }
   const folder = tree.folders.find((f) => f.id === parentId);
-  return folder ? treeLabels.folder(folder) : 'Folder';
+  return folder ? treeLabels.folder(folder) : shellText('sidebar.folder');
 };
 
 /** The server takes this many positions at once. */
@@ -201,12 +204,6 @@ export async function fillOrder(
   });
 }
 
-const quoted = (name: string) => (
-  <>
-    “<Name>{name}</Name>”
-  </>
-);
-
 const reloaded = (queryClient: QueryClient, ctx: ClientContext, spaceId: SpaceId) =>
   contentChanged(queryClient, ctx, { spaceId });
 
@@ -217,6 +214,7 @@ const reloaded = (queryClient: QueryClient, ctx: ClientContext, spaceId: SpaceId
  * lists a folder by name again, with Undo.
  */
 export function useReorder(spaceId: SpaceId) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const availability = useAvailability();
@@ -253,7 +251,9 @@ export function useReorder(spaceId: SpaceId) {
         () =>
           showNotice({
             ctx,
-            message: <>Moved {quoted(name)}.</>,
+            message: (
+              <Trans t={t} i18nKey="treeOrder.moved" components={{ 1: <NameTag text={name} /> }} />
+            ),
             undo: () => write(tree, parentId, back),
             undoMessage: errorMessage,
           }),
@@ -279,7 +279,13 @@ export function useReorder(spaceId: SpaceId) {
           () =>
             showNotice({
               ctx,
-              message: <>Sorted {quoted(name)} by name.</>,
+              message: (
+                <Trans
+                  t={t}
+                  i18nKey="treeOrder.sorted"
+                  components={{ 1: <NameTag text={name} /> }}
+                />
+              ),
               undo: () => write(tree, parentId, back),
               undoMessage: errorMessage,
             }),

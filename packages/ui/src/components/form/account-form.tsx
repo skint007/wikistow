@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { accountRoutes } from '@wikistow/contracts';
+import { accountRoutes, isPlainText } from '@wikistow/contracts';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -8,20 +8,42 @@ import { Button } from '@/components/ui/button';
 import { api } from '../../api';
 import { errorMessage } from '../../errors';
 import { Field } from './field';
+import { Trans } from 'react-i18next';
+import { useT } from '../../i18n';
+import { shellText } from '../../lib/shell-text';
 
-const Address = z.string().trim().email('Enter your email address');
+// Each message is read as the form checks, so it is in the language shown then.
+type FormKey =
+  | 'emailInvalid'
+  | 'nameEmpty'
+  | 'nameLong'
+  | 'nameUnsafe'
+  | 'passwordShort'
+  | 'mismatch';
+const said = (key: FormKey) => ({ error: (): string => shellText(`accountForm.${key}`) });
 
-/** A new account's name, address and password, as the invite and setup pages ask for them. */
+const Address = z.string().trim().email(said('emailInvalid'));
+
+/**
+ * A new account's name, address and password, as the invite and setup pages
+ * ask for them. The name is checked as `accountRoutes.DisplayName` checks it,
+ * with this app's words.
+ */
 export const AccountDetails = z
   .object({
-    name: accountRoutes.DisplayName,
+    name: z
+      .string()
+      .trim()
+      .min(1, said('nameEmpty'))
+      .max(100, said('nameLong'))
+      .refine(isPlainText, said('nameUnsafe')),
     email: Address,
-    password: z.string().min(12, 'Use at least 12 characters').max(256),
+    password: z.string().min(12, said('passwordShort')).max(256),
     confirm: z.string(),
   })
   .refine((v) => v.password === v.confirm, {
     path: ['confirm'],
-    message: 'The passwords don’t match',
+    ...said('mismatch'),
   });
 
 /**
@@ -34,7 +56,13 @@ export function AccountForm({ token, email }: { token?: string; email?: string |
   return email ? <DetailsForm token={token} email={email} /> : <AddressForm token={token} />;
 }
 
+/** An address as a `<Trans>` tag, which draws it without children. */
+const SentTo = ({ address }: { address: string }) => (
+  <strong className="text-foreground">{address}</strong>
+);
+
 function AddressForm({ token }: { token: string | undefined }) {
+  const { t } = useT('shell');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
@@ -58,8 +86,11 @@ function AddressForm({ token }: { token: string | undefined }) {
   if (sentTo)
     return (
       <FormMessage tone="notice">
-        Check your email. We sent a message to <strong className="text-foreground">{sentTo}</strong>
-        . Use its link to choose your name and password.
+        <Trans
+          t={t}
+          i18nKey="accountForm.sentLink"
+          components={{ 1: <SentTo address={sentTo} /> }}
+        />
       </FormMessage>
     );
 
@@ -67,24 +98,23 @@ function AddressForm({ token }: { token: string | undefined }) {
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <Field
         id="email"
-        label="Email"
+        label={t('accountForm.email')}
         type="email"
         autoComplete="email"
         error={errors.email?.message}
         {...form.register('email')}
       />
-      <p className="text-sm text-muted-foreground">
-        We’ll email you a link to choose your name and password.
-      </p>
+      <p className="text-sm text-muted-foreground">{t('accountForm.willEmail')}</p>
       {error && <FormMessage>{error}</FormMessage>}
       <Button type="submit" disabled={isSubmitting}>
-        Continue
+        {t('accountForm.continue')}
       </Button>
     </form>
   );
 }
 
 function DetailsForm({ token, email }: { token: string | undefined; email: string }) {
+  const { t } = useT('shell');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
@@ -108,8 +138,11 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
   if (sentTo)
     return (
       <FormMessage tone="notice">
-        Check your email. We sent a link to <strong className="text-foreground">{sentTo}</strong> to
-        confirm the address. Then sign in.
+        <Trans
+          t={t}
+          i18nKey="accountForm.sentConfirm"
+          components={{ 1: <SentTo address={sentTo} /> }}
+        />
       </FormMessage>
     );
 
@@ -117,14 +150,14 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <Field
         id="name"
-        label="Your name"
+        label={t('accountForm.name')}
         autoComplete="name"
         error={errors.name?.message}
         {...form.register('name')}
       />
       <Field
         id="email"
-        label="Email"
+        label={t('accountForm.email')}
         type="email"
         autoComplete="email"
         readOnly
@@ -133,7 +166,7 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
       />
       <Field
         id="password"
-        label="Password"
+        label={t('accountForm.password')}
         type="password"
         autoComplete="new-password"
         error={errors.password?.message}
@@ -141,7 +174,7 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
       />
       <Field
         id="confirm"
-        label="Repeat password"
+        label={t('accountForm.repeat')}
         type="password"
         autoComplete="new-password"
         error={errors.confirm?.message}
@@ -149,7 +182,7 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
       />
       {error && <FormMessage>{error}</FormMessage>}
       <Button type="submit" disabled={isSubmitting}>
-        Create account
+        {t('accountForm.create')}
       </Button>
     </form>
   );

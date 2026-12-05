@@ -21,6 +21,8 @@ import { pageViewModel } from '../page/view-model';
 import { useOffline } from '../data/connection';
 import { controls, useAvailability, type ActionKind, type Waiting } from './availability';
 import { useClient } from '../vault/store';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 
 /**
  * One item of a row's menu, the same in its ⋯ menu and its right-click
@@ -52,8 +54,8 @@ const action = (
 export type Ordering = { onMoveUp: (() => void) | undefined; onMoveDown: (() => void) | undefined };
 
 const orderingActions = (ordering: Ordering | null) => [
-  action('Move up', 'reorder', ordering?.onMoveUp),
-  action('Move down', 'reorder', ordering?.onMoveDown),
+  action(shellText('treeMenu.moveUp'), 'reorder', ordering?.onMoveUp),
+  action(shellText('treeMenu.moveDown'), 'reorder', ordering?.onMoveDown),
 ];
 
 /**
@@ -86,20 +88,20 @@ export function folderActions({
   onImport: (() => void) | undefined;
 }): MenuAction[] {
   return [
-    action('Open', 'open', onOpen),
-    action('New page here', 'new-page', editing?.onNewPage),
-    action('New page from template here', 'server', editing?.onNewFromTemplate),
-    action('New folder here', 'new-folder', editing?.onNewFolder),
-    action('Rename…', 'rename', editing?.onRename),
-    action('Emoji and colour…', 'rename', editing?.onRestyle),
-    action('Sort by name', 'server', editing?.onSortByName),
+    action(shellText('treeMenu.open'), 'open', onOpen),
+    action(shellText('treeMenu.newPage'), 'new-page', editing?.onNewPage),
+    action(shellText('treeMenu.newFromTemplate'), 'server', editing?.onNewFromTemplate),
+    action(shellText('treeMenu.newFolder'), 'new-folder', editing?.onNewFolder),
+    action(shellText('treeMenu.rename'), 'rename', editing?.onRename),
+    action(shellText('treeMenu.restyle'), 'rename', editing?.onRestyle),
+    action(shellText('treeMenu.sortByName'), 'server', editing?.onSortByName),
     ...orderingActions(editing?.ordering ?? null),
-    action('Move to…', 'move', editing?.onMove),
-    action('Copy to…', 'copy', editing?.onCopy),
-    action('Share…', 'server', editing?.onShare),
-    action('Export…', 'server', onExport),
-    action('Import…', 'server', onImport),
-    action('Delete folder', 'delete', editing?.onDelete, true),
+    action(shellText('treeMenu.move'), 'move', editing?.onMove),
+    action(shellText('treeMenu.copy'), 'copy', editing?.onCopy),
+    action(shellText('treeMenu.share'), 'server', editing?.onShare),
+    action(shellText('treeMenu.export'), 'server', onExport),
+    action(shellText('treeMenu.import'), 'server', onImport),
+    action(shellText('treeMenu.deleteFolder'), 'delete', editing?.onDelete, true),
   ].filter((item) => item !== undefined);
 }
 
@@ -153,26 +155,26 @@ export function pageActions(
   const when = (allowed: boolean, which: PageAction) =>
     allowed ? () => onAction(which, info) : undefined;
   return [
-    action('Rename…', 'rename-page', when(mayRename(info), 'rename')),
+    action(shellText('treeMenu.rename'), 'rename-page', when(mayRename(info), 'rename')),
     ...orderingActions(ordering),
-    action('Move to…', 'move', when(canEdit, 'move')),
-    action('Copy to…', 'copy', when(canEdit, 'copy')),
+    action(shellText('treeMenu.move'), 'move', when(canEdit, 'move')),
+    action(shellText('treeMenu.copy'), 'copy', when(canEdit, 'copy')),
     action(
-      'Publish to another space…',
+      shellText('treeMenu.publishElsewhere'),
       'publish-elsewhere',
       when(canEdit && info.canPublish && shownVersion(info) !== null, 'publish'),
     ),
     action(
-      'Share public link…',
+      shellText('treeMenu.publicLink'),
       'server',
       when(info.heads.publishedHead !== null && info.canPublish, 'public-link'),
     ),
     action(
-      'Unpublish…',
+      shellText('treeMenu.unpublish'),
       'server',
       when(info.heads.publishedHead !== null && info.canPublish, 'unpublish'),
     ),
-    action('Delete page', 'delete', when(deleter, 'delete'), true),
+    action(shellText('treeMenu.deletePage'), 'delete', when(deleter, 'delete'), true),
   ].filter((item) => item !== undefined);
 }
 
@@ -209,10 +211,11 @@ export function FolderMenu({
   /** What waits on this device for the folder (`useAvailability`). */
   waiting: Waiting;
 }) {
+  const { t } = useT('shell');
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Actions for ${plainText(name)}`}
+        aria-label={t('treeMenu.actionsFor', { name: plainText(name) })}
         onClick={(event) => event.stopPropagation()}
         className="grid size-6 place-items-center rounded-row text-muted-foreground opacity-0 group-hover:opacity-100 hover:tint focus:opacity-100 active:tint-strong pointer-coarse:opacity-100 data-[state=open]:opacity-100"
       >
@@ -287,13 +290,14 @@ function PageItems({
   onAction,
   Item,
 }: PageMenuProps & { Item: typeof DropdownMenuItem | typeof ContextMenuItem }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const { data: info, isPending } = useQuery(pageQuery(ctx, pageId));
   const { waiting } = useAvailability();
   // Open stays the same item as the rest load, so a menu opened from the keyboard keeps its focus.
   return (
     <>
-      <Item onSelect={onOpen}>Open</Item>
+      <Item onSelect={onOpen}>{t('treeMenu.open')}</Item>
       {info ? (
         <Items
           actions={pageActions(info, deleter, ordering, onAction)}
@@ -301,7 +305,7 @@ function PageItems({
           waiting={waiting(pageId)}
         />
       ) : (
-        isPending && <Item disabled>Loading…</Item>
+        isPending && <Item disabled>{t('treeMenu.loading')}</Item>
       )}
     </>
   );
@@ -318,11 +322,12 @@ export function PageMenuItems(props: PageMenuProps) {
  * page's actions, Move up and Move down among them, reach a phone this way.
  */
 export function PageMenu({ title, ...props }: PageMenuProps & { title: string }) {
+  const { t } = useT('shell');
   const [open, setOpen] = useState(false);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
-        aria-label={`Actions for ${plainText(title)}`}
+        aria-label={t('treeMenu.actionsFor', { name: plainText(title) })}
         onClick={(event) => event.stopPropagation()}
         className="-my-1 grid size-6 shrink-0 place-items-center rounded-row text-muted-foreground opacity-0 group-hover:opacity-100 hover:tint focus:opacity-100 active:tint-strong pointer-coarse:opacity-100 data-[state=open]:opacity-100"
       >

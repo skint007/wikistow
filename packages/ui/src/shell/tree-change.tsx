@@ -2,6 +2,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useCallback, useState, type ReactNode } from 'react';
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAction } from '@/components/use-action';
+import { useT } from '../i18n';
 import { errorMessage } from '../errors';
 
 const isStale = (error: unknown) => error instanceof ApiError && error.code === 'stale-head';
@@ -68,12 +69,13 @@ export function CantChange({
   kind: string | undefined;
   unreadable: string;
 }) {
+  const { t } = useT('shell');
   return (
     <DialogHeader>
       <DialogTitle>{title}</DialogTitle>
       <DialogDescription>
         {kind === 'newer-format'
-          ? `This ${what} was saved by a newer version of WikiStow. Update the app to change it.`
+          ? t(what === 'space' ? 'treeChange.newerSpace' : 'treeChange.newerFolder')
           : unreadable}
       </DialogDescription>
     </DialogHeader>

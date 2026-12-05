@@ -15,6 +15,7 @@ import { ErrorLine, useAction } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
+import { useT } from '../i18n';
 import { api } from '../api';
 
 type Pending = { resolve: (ok: boolean) => void };
@@ -39,6 +40,7 @@ function needsReauth(error: unknown): boolean {
  * one, so the tab stays signed in at every step, cancelling included.
  */
 export function ReauthProvider({ children }: { children: ReactNode }) {
+  const { t } = useT('shell');
   const pending = useRef<Pending | null>(null);
   // Held between the steps: the code is checked together with the password.
   const password = useRef('');
@@ -106,13 +108,13 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         <DialogContent locked={busy}>
           <form onSubmit={submitData(submit)} className="grid gap-4">
             <DialogHeader>
-              <DialogTitle>Confirm it’s you</DialogTitle>
+              <DialogTitle>{t('reauth.title')}</DialogTitle>
               <DialogDescription>
                 {step === 'password'
-                  ? 'This change needs a recent sign-in. Enter your password to continue.'
+                  ? t('reauth.password')
                   : backup
-                    ? 'Enter one of your backup codes.'
-                    : 'Enter the code from your authenticator app.'}
+                    ? t('reauth.backup')
+                    : t('reauth.totp')}
               </DialogDescription>
             </DialogHeader>
             {/* Each step, and each kind of code, gets a field of its own (`key`):
@@ -120,7 +122,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
                 empty, and nothing clears a field once typed in. */}
             {step === 'password' ? (
               <div className="grid gap-2">
-                <Label htmlFor="reauth-password">Password</Label>
+                <Label htmlFor="reauth-password">{t('reauth.passwordLabel')}</Label>
                 <PasswordInput
                   key="password"
                   id="reauth-password"
@@ -132,7 +134,9 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
               </div>
             ) : (
               <div className="grid gap-2">
-                <Label htmlFor="reauth-code">{backup ? 'Backup code' : 'Code'}</Label>
+                <Label htmlFor="reauth-code">
+                  {backup ? t('reauth.backupLabel') : t('reauth.codeLabel')}
+                </Label>
                 <Input
                   key={backup ? 'backup' : 'totp'}
                   id="reauth-code"
@@ -147,17 +151,17 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
                   className="justify-self-start text-sm quiet-link"
                   onClick={() => setBackup(!backup)}
                 >
-                  {backup ? 'Use your authenticator app' : 'Use a backup code instead'}
+                  {backup ? t('reauth.useApp') : t('reauth.useBackup')}
                 </button>
               </div>
             )}
             <ErrorLine error={error} />
             <DialogFooter>
               <Button type="button" variant="ghost" disabled={busy} onClick={() => finish(false)}>
-                Cancel
+                {t('reauth.cancel')}
               </Button>
               <Button type="submit" disabled={busy}>
-                Continue
+                {t('reauth.continue')}
               </Button>
             </DialogFooter>
           </form>

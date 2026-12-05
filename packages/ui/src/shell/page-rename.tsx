@@ -22,7 +22,7 @@ import {
 import { ErrorLine, useAction } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Name } from '@/components/name';
+import { NameTag } from '@/components/name';
 import { connection, useOffline } from '../data/connection';
 import { contentChanged } from '../data/content-changed';
 import { queueQuery } from '../data/offline-changes';
@@ -42,7 +42,10 @@ import {
 } from '../page/page-rename-model';
 import { inTurn } from '../page/reading-changes-model';
 import { useClient } from '../vault/store';
-import { SAVED_HERE, SENDS_FIRST } from './availability';
+import { savedHere, sendsFirst } from './availability';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 import type { PageInfo } from './tree-menus';
 
 type PageRef = pageOperations.PageRef;
@@ -93,6 +96,7 @@ function RenameForm({
   heads: RenameHeads;
   onDone: () => void;
 }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
   const offline = useOffline();
@@ -119,11 +123,11 @@ function RenameForm({
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Page renamed</DialogTitle>
+          <DialogTitle>{t('pageRename.renamed')}</DialogTitle>
           <DialogDescription role="status">{told}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button onClick={onDone}>Done</Button>
+          <Button onClick={onDone}>{t('pageRename.done')}</Button>
         </DialogFooter>
       </>
     );
@@ -133,15 +137,15 @@ function RenameForm({
     <form onSubmit={submitData(save)} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          Rename “<Name>{title}</Name>”
+          <Trans t={t} i18nKey="pageRename.title" components={{ 1: <NameTag text={title} /> }} />
         </DialogTitle>
         <DialogDescription>
           {renameNote(said)}
-          {offline && ' ' + SAVED_HERE}
+          {offline && ` ${savedHere()}`}
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor="rename-title">Title</Label>
+        <Label htmlFor="rename-title">{t('pageRename.label')}</Label>
         <Input
           id="rename-title"
           name="title"
@@ -155,7 +159,7 @@ function RenameForm({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
-          Save
+          {t('pageRename.save')}
         </Button>
       </DialogFooter>
     </form>
@@ -164,7 +168,7 @@ function RenameForm({
 
 const renameMessage = (caught: unknown) =>
   caught instanceof ApiError && caught.code === 'stale-head'
-    ? 'Someone is changing this page right now, so nothing changed. Save again to rename it.'
+    ? shellText('pageRename.stale')
     : errorMessage(caught);
 
 /**
@@ -192,7 +196,7 @@ async function rename(
   try {
     renamed = await inTurn(page.pageId, async () => {
       // A change of the page waiting here since the menu opened goes first, never under this.
-      if (queue && (await queue.waiting(page.pageId)).length > 0) throw new Error(SENDS_FIRST);
+      if (queue && (await queue.waiting(page.pageId)).length > 0) throw new Error(sendsFirst());
       return renamePage(
         onlineOperations(ctx, queryClient, page, () => (wrote = true)),
         title,
@@ -204,9 +208,7 @@ async function rename(
     if (!wrote || (error instanceof ApiError && error.code === 'stale-head')) throw error;
     // Its save may have landed: the page loads again, and the person hears where the title is.
     await contentChanged(queryClient, ctx, page);
-    throw new Error(
-      `The new title may be in the draft, and may not be published. Open the page to see. ${errorMessage(error)}`,
-    );
+    throw new Error(shellText('pageRename.uncertain', { error: errorMessage(error) }));
   }
   if (renamed.outcome !== 'unchanged') await contentChanged(queryClient, ctx, page);
   return renamed;
@@ -284,9 +286,9 @@ async function renameOnDevice(
   { heads, linked }: { heads: RenameHeads; linked: boolean | null },
 ): Promise<Renamed> {
   const queue = ctx.keptContent?.queue;
-  if (!queue) throw new Error('This device keeps no changes, so renaming needs the connection.');
-  if ((await queue.waiting(page.pageId)).length > 0) throw new Error(SENDS_FIRST);
-  if (!heads.draftHead) throw new Error('This page has no draft to rename.');
+  if (!queue) throw new Error(shellText('pageRename.noQueue'));
+  if ((await queue.waiting(page.pageId)).length > 0) throw new Error(sendsFirst());
+  if (!heads.draftHead) throw new Error(shellText('pageRename.noDraft'));
   const head = RevisionId.parse(heads.draftHead);
   const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
   const based = revisePayload(draft.opened, {});

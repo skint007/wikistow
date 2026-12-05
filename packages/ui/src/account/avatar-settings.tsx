@@ -11,6 +11,8 @@ import { errorMessage } from '../errors';
 import { SettingRow, useKeptInSettings } from '../settings/rows';
 import { useSettingsText } from '../settings/text';
 import { PLAIN } from '../vault/store';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 import { bytes } from '../lib/format';
 
 const ACCEPT = '.jpg,.jpeg,.png,.gif,.svg,image/jpeg,image/png,image/gif,image/svg+xml';
@@ -21,10 +23,10 @@ const LIMIT = bytes(accountRoutes.MAX_AVATAR_BYTES);
 // A quick look before uploading. The server checks the bytes themselves.
 function fileProblem(file: File): string | null {
   if (!EXTENSION.test(file.name) && !TYPES.includes(file.type)) {
-    return 'Choose a JPEG, PNG, GIF or SVG image.';
+    return shellText('avatar.wrongType');
   }
   if (file.size > accountRoutes.MAX_AVATAR_BYTES) {
-    return `That image is ${bytes(file.size)}. Avatars can be up to ${LIMIT}.`;
+    return shellText('avatar.tooLarge', { size: bytes(file.size), limit: LIMIT });
   }
   return null;
 }
@@ -82,6 +84,7 @@ const IDLE: Status = { kind: 'idle' };
  * Settings row. A chosen image shows in place until it is saved or dropped.
  */
 export function AvatarSettings() {
+  const { t } = useT('shell');
   const settingText = useSettingsText().setting;
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -117,7 +120,7 @@ export function AvatarSettings() {
         setChosen(null);
         setStatus({
           kind: 'failed',
-          text: 'This image is damaged or can’t be shown. Choose another.',
+          text: t('avatar.damaged'),
         });
       },
     );
@@ -158,7 +161,7 @@ export function AvatarSettings() {
       await uploadAvatar(chosen, (fraction) => setStatus({ kind: 'uploading', fraction }));
       await refresh();
       setChosen(null);
-      setStatus({ kind: 'done', text: 'Avatar saved.' });
+      setStatus({ kind: 'done', text: t('avatar.saved') });
     } catch (caught) {
       // A refused file would only be refused again; anything else may work on a retry.
       const refused =
@@ -169,7 +172,7 @@ export function AvatarSettings() {
       const unsupported = caught instanceof ApiError && caught.status === 404;
       setStatus({
         kind: 'failed',
-        text: unsupported ? 'This server doesn’t support avatars yet.' : errorMessage(caught),
+        text: unsupported ? t('avatar.unsupported') : errorMessage(caught),
       });
     }
   };
@@ -179,7 +182,7 @@ export function AvatarSettings() {
     try {
       await api.call(accountRoutes.removeAvatar);
       await refresh();
-      setStatus({ kind: 'done', text: 'Avatar removed. Your initials show instead.' });
+      setStatus({ kind: 'done', text: t('avatar.removed') });
     } catch (caught) {
       setStatus({ kind: 'failed', text: errorMessage(caught) });
     }
@@ -199,12 +202,12 @@ export function AvatarSettings() {
       state={
         chosen
           ? // Said here, where the person is about to save it, not only behind the info button.
-            `Previewing ${chosen.name}. Save it to use it everywhere: anyone with its link can see it.`
+            t('avatar.previewing', { file: chosen.name })
           : me.account.avatar
-            ? 'Your picture'
-            : 'Your initial on a colour'
+            ? t('avatar.picture')
+            : t('avatar.initial')
       }
-      info={`${settingText('avatar').explanation} It can be a JPEG, PNG, GIF or SVG, up to ${LIMIT}.`}
+      info={`${settingText('avatar').explanation} ${t('avatar.formats', { limit: LIMIT })}`}
       action={
         <>
           <input
@@ -212,13 +215,13 @@ export function AvatarSettings() {
             type="file"
             accept={ACCEPT}
             className="hidden"
-            aria-label="Avatar image"
+            aria-label={t('avatar.input')}
             onChange={(event) => choose(event.target.files?.[0])}
           />
           {chosen ? (
             <>
               <Button size="sm" disabled={busy || !drawable} onClick={() => void save()}>
-                Save avatar
+                {t('avatar.save')}
               </Button>
               <Button
                 size="sm"
@@ -229,7 +232,7 @@ export function AvatarSettings() {
                   setStatus({ kind: 'idle' });
                 }}
               >
-                Cancel
+                {t('avatar.cancel')}
               </Button>
             </>
           ) : (
@@ -240,11 +243,11 @@ export function AvatarSettings() {
                 disabled={busy}
                 onClick={() => input.current?.click()}
               >
-                {me.account.avatar ? 'Replace image…' : 'Choose image…'}
+                {me.account.avatar ? t('avatar.replace') : t('avatar.choose')}
               </Button>
               {me.account.avatar && (
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void remove()}>
-                  Remove
+                  {t('avatar.remove')}
                 </Button>
               )}
             </>
@@ -255,12 +258,13 @@ export function AvatarSettings() {
       {status.kind === 'uploading' ? (
         <div className="grid max-w-xs gap-1.5">
           <p role="status" className="text-sm font-bold">
-            Uploading…
-            {status.fraction !== null && ` ${Math.round(status.fraction * 100)}%`}
+            {status.fraction === null
+              ? t('avatar.uploading')
+              : t('avatar.uploadingPercent', { percent: Math.round(status.fraction * 100) })}
           </p>
           <div
             role="progressbar"
-            aria-label="Upload progress"
+            aria-label={t('avatar.progress')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={status.fraction === null ? undefined : Math.round(status.fraction * 100)}

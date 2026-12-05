@@ -7,7 +7,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { Name } from '@/components/name';
+import { Name, NameTag } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -21,14 +21,17 @@ import { ErrorLine, useAction } from '@/components/use-action';
 import { queueChoices, queueQuery } from '../data/offline-changes';
 import { queueOf, spaceOrderQuery, treeQuery } from '../data/queries';
 import { FolderTile, folderLook } from './folder-look';
-import { count } from '../lib/format';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 
 type Entry = queueOperations.QueueEntry;
 
 function nameOf(entry: Entry): string {
+  const untitled = shellText('sidebar.untitled');
   switch (entry.kind) {
     case 'page':
-      return entry.payload.title || 'Untitled';
+      return entry.payload.title || untitled;
     case 'folder':
       return entry.metadata.name;
     case 'rename':
@@ -36,44 +39,26 @@ function nameOf(entry: Entry): string {
     case 'delete':
     case 'move':
     case 'order':
-      return entry.name || 'Untitled';
+      return entry.name || untitled;
     case 'publish':
-      return entry.title || 'Untitled';
+      return entry.title || untitled;
   }
 }
 
 /** What the note says of a change the server refused as gone or out of reach. */
-function goneText(entry: Entry): string {
-  switch (entry.kind) {
-    case 'page':
-      return entry.newPage
-        ? 'The folder this was made in was deleted, or you lost access to it, while you were offline.'
-        : 'This page was deleted, or you lost access to it, while you were offline.';
-    case 'folder':
-      return 'The folder this was made in was deleted, or you lost access to it, while you were offline.';
-    case 'rename':
-      return 'This folder was deleted, or you lost access to it, while you were offline, so it wasn’t renamed.';
-    case 'delete':
-      return 'This was deleted already, or you lost access to it.';
-    case 'move':
-      return 'This, or the folder it was moved to, was deleted, or you lost access to it, while you were offline, so it wasn’t moved.';
-    case 'publish':
-      return 'This page was deleted, or you can no longer publish it, so it wasn’t published.';
-    case 'order':
-      return 'This folder was deleted, or you lost access to it, while you were offline, so it wasn’t put in order.';
-  }
-}
+const goneText = (entry: Entry): string =>
+  shellText(`offlineNote.gone.${entry.kind === 'page' && entry.newPage ? 'newPage' : entry.kind}`);
 
 /** What the note says of a change the server refused for another reason, before its reason. */
-const REFUSED: Record<Entry['kind'], string> = {
-  page: 'Couldn’t be saved.',
-  folder: 'Couldn’t be saved.',
-  rename: 'Couldn’t be saved.',
-  delete: 'Couldn’t be saved.',
-  move: 'Couldn’t be moved.',
-  publish: 'Wasn’t published.',
-  order: 'Wasn’t put in order.',
-};
+const REFUSED = {
+  page: 'saved',
+  folder: 'saved',
+  rename: 'saved',
+  delete: 'saved',
+  move: 'moved',
+  publish: 'published',
+  order: 'ordered',
+} as const satisfies Record<Entry['kind'], string>;
 
 /**
  * The changes made offline that stopped and wait for the person (ADR 0009,
@@ -86,6 +71,7 @@ const REFUSED: Record<Entry['kind'], string> = {
  * OK for a move or publish, which the person makes again once they've looked.
  */
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
+  const { t } = useT('shell');
   const { data: entries } = useQuery(queueQuery(ctx));
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
@@ -119,15 +105,12 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
 
   return (
     <section
-      aria-label="Changes made offline"
+      aria-label={t('offlineNote.label')}
       className="fixed right-4 bottom-4 z-50 grid max-h-[60svh] w-[min(24rem,calc(100vw-2rem))] gap-3 overflow-y-auto rounded-card bg-card p-4 text-sm shadow-card"
     >
       {conflicts.length > 0 && (
         <div className="grid gap-1">
-          <p className="font-bold">
-            {count(conflicts.length, 'page')} changed while you were offline{' '}
-            {conflicts.length === 1 ? 'needs' : 'need'} a choice
-          </p>
+          <p className="font-bold">{t('offlineNote.conflicts', { count: conflicts.length })}</p>
           <ul className="grid gap-2">
             {conflicts.map((entry) => (
               <li key={entry.id} className="grid gap-1">
@@ -146,17 +129,17 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                     variant="ghost"
                     onClick={() => void act(() => queue.retry(entry))}
                   >
-                    Try again
+                    {t('offlineNote.tryAgain')}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => void act(() => copy(entry))}>
-                    Copy text
+                    {t('offlineNote.copy')}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => void act(() => queue.discard(entry))}
                   >
-                    Discard
+                    {t('offlineNote.discard')}
                   </Button>
                 </div>
               </li>
@@ -181,7 +164,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             </span>{' '}
             {entry.failure?.kind === 'gone'
               ? goneText(entry)
-              : `${REFUSED[entry.kind]} ${entry.failure?.kind === 'refused' ? entry.failure.message : ''}`}
+              : `${t(`offlineNote.refused.${REFUSED[entry.kind]}`)} ${entry.failure?.kind === 'refused' ? entry.failure.message : ''}`}
           </p>
           {nothingLeft(entry) ? (
             <div className="flex flex-wrap gap-2">
@@ -190,7 +173,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                 variant="outline"
                 onClick={() => void act(() => queue.discard(entry))}
               >
-                OK
+                {t('offlineNote.ok')}
               </Button>
             </div>
           ) : (
@@ -200,16 +183,16 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                 variant="outline"
                 onClick={() => void act(() => queue.retry(entry))}
               >
-                Try again
+                {t('offlineNote.tryAgain')}
               </Button>
               {entry.kind === 'page' && entry.failure?.kind === 'gone' && order?.homeId && (
                 <Button size="sm" variant="outline" onClick={() => setSaving(entry)}>
-                  Save as a new page in my space
+                  {t('offlineNote.saveAsNew')}
                 </Button>
               )}
               {entry.kind === 'page' && (
                 <Button size="sm" variant="outline" onClick={() => void act(() => copy(entry))}>
-                  Copy text
+                  {t('offlineNote.copy')}
                 </Button>
               )}
               <Button
@@ -217,7 +200,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                 variant="ghost"
                 onClick={() => void act(() => queue.discard(entry))}
               >
-                Discard
+                {t('offlineNote.discard')}
               </Button>
             </div>
           )}
@@ -252,6 +235,7 @@ function RenameConflict({
   onMine: (theirs: spaceOperations.LoadedMetadata) => void;
   onTheirs: () => void;
 }) {
+  const { t } = useT('shell');
   const { data: tree } = useQuery(treeQuery(ctx, entry.spaceId));
   const theirs = tree?.folders.find((folder) => folder.id === entry.id)?.metadata ?? null;
   // As Yours sends it: the changes on top of theirs.
@@ -268,8 +252,11 @@ function RenameConflict({
   return (
     <div className="grid gap-2">
       <p>
-        <span className="font-bold">A folder you changed offline</span> was changed by someone else
-        meanwhile. Which stays?
+        <Trans
+          t={t}
+          i18nKey="offlineNote.renamed"
+          components={{ 1: <span className="font-bold" /> }}
+        />
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -278,14 +265,17 @@ function RenameConflict({
           disabled={!theirs}
           onClick={() => theirs && onMine(theirs)}
         >
-          Yours: <Look metadata={mine} />
+          <Trans t={t} i18nKey="offlineNote.yours" components={{ 1: <Look metadata={mine} /> }} />
         </Button>
         <Button size="sm" variant="outline" onClick={onTheirs}>
-          Theirs
-          {theirs && (
-            <>
-              : <Look metadata={theirs} />
-            </>
+          {theirs ? (
+            <Trans
+              t={t}
+              i18nKey="offlineNote.theirs"
+              components={{ 1: <Look metadata={theirs} /> }}
+            />
+          ) : (
+            t('offlineNote.theirsUnknown')
           )}
         </Button>
       </div>
@@ -321,6 +311,7 @@ function SaveAsNewDialog({
   homeId: queueOperations.QueuedPage['spaceId'];
   onClose: () => void;
 }) {
+  const { t } = useT('shell');
   const navigate = useNavigate();
   const { busy, error, run } = useAction();
   const { data: files } = useQuery({
@@ -345,15 +336,18 @@ function SaveAsNewDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent locked={busy}>
         <DialogHeader>
-          <DialogTitle>Save as a new page in my space</DialogTitle>
+          <DialogTitle>{t('offlineNote.saveAsNew')}</DialogTitle>
           <DialogDescription>
-            “<Name>{nameOf(entry)}</Name>” goes at the top of your own space, with its text and the
-            files this device has.
+            <Trans
+              t={t}
+              i18nKey="offlineNote.saveAsNewNote"
+              components={{ 1: <NameTag text={nameOf(entry)} /> }}
+            />
           </DialogDescription>
         </DialogHeader>
         {files && files.missing.length > 0 && (
           <div className="grid gap-1 text-sm">
-            <p>These files aren’t on this device, so they are left out:</p>
+            <p>{t('offlineNote.missing')}</p>
             <ul className="list-disc pl-5">
               {files.missing.map((ref) => (
                 <li key={ref.id}>
@@ -366,10 +360,10 @@ function SaveAsNewDialog({
         <ErrorLine error={error} />
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('offlineNote.cancel')}
           </Button>
           <Button disabled={busy || !files} onClick={() => void save()}>
-            Save as a new page
+            {t('offlineNote.saveAsNewShort')}
           </Button>
         </DialogFooter>
       </DialogContent>

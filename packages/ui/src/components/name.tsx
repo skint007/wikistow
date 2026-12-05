@@ -27,3 +27,11 @@ export function plainText(text: string): string {
 export function Name({ children }: { children: string }) {
   return <bdi>{plainText(children)}</bdi>;
 }
+
+/**
+ * `Name` with its text as a prop, for a `<Trans>` tag that stands alone
+ * (`<1/>`): Trans draws such a tag's element without its own children.
+ */
+export function NameTag({ text }: { text: string }) {
+  return <Name>{text}</Name>;
+}

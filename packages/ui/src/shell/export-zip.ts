@@ -6,6 +6,7 @@ import {
   type LinkStyle,
 } from '@wikistow/client';
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
+import { shellText } from '../lib/shell-text';
 import { MarkdownWorker, READ_BUDGET_MS } from '../page/markdown-worker';
 
 /** Entries a zip without ZIP64 counts: past it, the count wraps and readers miss files. */
@@ -32,9 +33,7 @@ const ZIP_CHUNK = 1024 ** 2;
 /** An export too large for the browser to zip. */
 export class ExportTooLarge extends Error {
   constructor() {
-    super(
-      'This is too large to export in the browser: the limit is 65,535 files and folders, or 1 GB. Use wikistow export on the command line instead.',
-    );
+    super(shellText('export.tooLarge'));
     this.name = 'ExportTooLarge';
   }
 }
@@ -127,7 +126,7 @@ export async function exportZip(
 
 /** A zip's file name, from what was exported: a name every system takes. */
 export const zipName = (name: string) =>
-  `${safeName(name, { fallback: 'WikiStow export' }).stem}.zip`;
+  `${safeName(name, { fallback: shellText('export.fileName') }).stem}.zip`;
 
 /**
  * Hand `blob` to the browser to save as `name`. Its object URL is revoked

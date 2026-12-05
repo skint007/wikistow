@@ -15,6 +15,7 @@ import {
 } from '@wikistow/client';
 import type { DesktopBridge, KeptFolder } from '@wikistow/contracts';
 import { desktop } from '../desktop';
+import { shellText } from '../lib/shell-text';
 import { forgetModel } from '../meaning/embedder';
 
 // Where this device keeps pages for offline use (ADR 0009, decision 2).
@@ -397,10 +398,7 @@ export async function changesNotSent(): Promise<{ count: number; name: string } 
 }
 
 /** What signing out warns of first, when changes made offline would go with it. */
-export const signOutWarning = (count: number) =>
-  count === 1
-    ? '1 change you made offline hasn’t been saved yet. Signing out deletes it.'
-    : `${count} changes you made offline haven’t been saved yet. Signing out deletes them.`;
+export const signOutWarning = (count: number) => shellText('account.signOutWarning', { count });
 
 const SIGNED_OUT = 'signed-out';
 

@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useOffline } from '../data/connection';
 import { queueQuery } from '../data/offline-changes';
 import { useClient } from '../vault/store';
+import { shellText } from '../lib/shell-text';
 
 // Whether an action can run now, offline or while a change made offline
 // waits to be sent, and if not, what its control says (ADR 0009,
@@ -12,18 +13,29 @@ import { useClient } from '../vault/store';
 // ticks.
 
 /** What a control that waits for the server says offline (ADR 0009, decision 8). */
-export const NEEDS_CONNECTION = 'Needs the connection';
+export const needsConnection = () => shellText('availability.needsConnection');
 
 /**
  * What a control that waits for a change, or an item, made offline to be
  * sent says (ADR 0009, decision 8).
  */
-export const SENDS_FIRST = 'Waits until your change made offline is sent';
+export const sendsFirst = () => shellText('availability.sendsFirst');
 
 /** What a dialog whose change waits on this device offline adds to what it says. */
-export const SAVED_HERE = 'Offline, it’s saved on this device and sent when you’re back online.';
+export const savedHere = () => shellText('availability.savedHere');
 
 /** What the chat says when the person approves its edit to a page with a change waiting. */
+export const chatSendsFirst = () => shellText('availability.chatSendsFirst');
+
+// The same in English, for areas whose text hasn't moved into a catalog
+// yet. Text that moved says the above, in the language shown.
+/** @deprecated `needsConnection()`. */
+export const NEEDS_CONNECTION = 'Needs the connection';
+/** @deprecated `sendsFirst()`. */
+export const SENDS_FIRST = 'Waits until your change made offline is sent';
+/** @deprecated `savedHere()`. */
+export const SAVED_HERE = 'Offline, it’s saved on this device and sent when you’re back online.';
+/** @deprecated `chatSendsFirst()`. */
 export const CHAT_SENDS_FIRST =
   'Your own edit to this page is saved on this device only. Try again once it is sent.';
 
@@ -129,10 +141,10 @@ export function availability(
   { offline, waiting }: { offline: boolean; waiting: Waiting },
 ): Availability {
   const rule = RULES[kind];
-  if (offline && !rule.offline) return { allowed: false, hint: NEEDS_CONNECTION };
+  if (offline && !rule.offline) return { allowed: false, hint: needsConnection() };
   const { holds } = rule;
   const held = holds === 'changed' ? waiting !== 'none' : holds === 'made' && waiting === 'made';
-  if (held) return { allowed: false, hint: kind === 'chat-edit' ? CHAT_SENDS_FIRST : SENDS_FIRST };
+  if (held) return { allowed: false, hint: kind === 'chat-edit' ? chatSendsFirst() : sendsFirst() };
   return { allowed: true };
 }
 
@@ -164,8 +176,8 @@ export function moveAvailability({
   across: boolean;
 }): MoveAvailability {
   if (across) {
-    if (offline) return { route: null, hint: NEEDS_CONNECTION };
-    if (item !== 'none' || place === 'made') return { route: null, hint: SENDS_FIRST };
+    if (offline) return { route: null, hint: needsConnection() };
+    if (item !== 'none' || place === 'made') return { route: null, hint: sendsFirst() };
     return { route: 'server' };
   }
   return { route: offline || item !== 'none' || place === 'made' ? 'device' : 'server' };

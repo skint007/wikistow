@@ -23,6 +23,7 @@ import { EmojiPopover } from '../page/cover/emoji-picker';
 import { useClient, vaultStore } from '../vault/store';
 import { pictureChange, pictureLabel, useFolderIcon, type PickedImage } from './folder-look';
 import { CantChange, useTreeChange } from './tree-change';
+import { useT } from '../i18n';
 
 /**
  * What fills a space's tile: its image, else its icon, else its emoji, else
@@ -78,6 +79,7 @@ type SpaceChoice = {
 };
 
 function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
   // Read from the tree each time, so a save after a refusal is based on what it reloaded.
@@ -97,7 +99,7 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
       queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey }),
     ]);
   const { busy, error, run } = useTreeChange({
-    stale: 'Another owner changed this space meanwhile, so nothing changed. Choose again.',
+    stale: t('spaceLook.stale'),
     // Show what the other change made it, to choose again from.
     reload: async () => {
       await refresh();
@@ -108,10 +110,10 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
   if (!loaded || !opened) {
     return (
       <CantChange
-        title="Name and look"
+        title={t('spaceLook.title')}
         what="space"
         kind={loaded?.opened.kind}
-        unreadable="This app can’t read this space’s name, so it can’t change it."
+        unreadable={t('spaceLook.unreadable')}
       />
     );
   }
@@ -157,13 +159,11 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
       }}
     >
       <DialogHeader>
-        <DialogTitle>Name and look</DialogTitle>
-        <DialogDescription>
-          Everyone in the space sees them. They’re encrypted like everything in it.
-        </DialogDescription>
+        <DialogTitle>{t('spaceLook.title')}</DialogTitle>
+        <DialogDescription>{t('spaceLook.description')}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor="space-look-name">Name</Label>
+        <Label htmlFor="space-look-name">{t('spaceLook.name')}</Label>
         <Input
           id="space-look-name"
           required
@@ -174,7 +174,7 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
         />
       </div>
       <div className="grid justify-items-start gap-2">
-        <span className="text-sm font-medium">Emoji, icon or image</span>
+        <span className="text-sm font-medium">{t('spaceLook.picture')}</span>
         <EmojiPopover
           current={look.emoji}
           open={picking}
@@ -227,14 +227,14 @@ function LookForm({ spaceId, onDone }: { spaceId: SpaceId; onDone: () => void })
               tile.current?.focus();
             }}
           >
-            Back to initials
+            {t('spaceLook.initials')}
           </Button>
         )}
       </div>
       <ErrorLine error={error} />
       <DialogFooter>
         <Button type="submit" disabled={busy}>
-          Save
+          {t('spaceLook.save')}
         </Button>
       </DialogFooter>
     </form>

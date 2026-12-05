@@ -1,6 +1,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import * as React from 'react';
 import { Input } from '@/components/ui/input';
+import { useT } from '../../i18n';
 import { cn } from '@/lib/utils';
 
 /**
@@ -41,15 +42,18 @@ const isToggleKey = (event: React.KeyboardEvent) =>
 
 const KEY_LABEL = 'Ctrl+Shift+Space';
 
+/** What a password field holds, for its button's name: "Show passphrase". */
+export type PasswordWhat = 'password' | 'passphrase' | 'secret';
+
 function PasswordInput({
   className,
   what = 'password',
   ref,
   ...props
 }: Omit<React.ComponentProps<typeof Input>, 'type'> & {
-  /** What the field holds, for the button's name: "Show passphrase". */
-  what?: string;
+  what?: PasswordWhat;
 }) {
+  const { t } = useT('shell');
   const [shown, setShown] = React.useState(false);
   const input = React.useRef<HTMLInputElement | null>(null);
   const eye = React.useRef<HTMLButtonElement | null>(null);
@@ -106,7 +110,7 @@ function PasswordInput({
     [ref],
   );
 
-  const name = `Show ${what}`;
+  const name = t(`passwordInput.show.${what}`);
   return (
     <div
       data-slot="password-input"
@@ -151,7 +155,7 @@ function PasswordInput({
         aria-label={name}
         aria-pressed={shown}
         aria-controls={id}
-        data-hint={shown ? `Hide ${what}` : name}
+        data-hint={shown ? t(`passwordInput.hide.${what}`) : name}
         data-hint-keys={KEY_LABEL}
         aria-keyshortcuts={SHORTCUTS}
         disabled={props.disabled}

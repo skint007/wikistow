@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { z } from 'zod';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n';
 import { deviceStore } from './device-store';
 
 /**
@@ -106,6 +107,7 @@ export function ColumnSplitter({
   label: string;
   className?: string;
 }) {
+  const { t } = useT('shell');
   const [width, setWidth] = useColumnWidth(column);
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<Measure | null>(null);
@@ -161,7 +163,7 @@ export function ColumnSplitter({
       aria-valuemax={shown?.most ?? COLUMNS[column].most}
       aria-valuenow={shown?.now ?? width ?? undefined}
       tabIndex={0}
-      title="Drag to resize. Double-click to reset."
+      title={t('splitter.title')}
       data-dragging={dragging || undefined}
       className={cn(
         // Over the 14px gap beside the column, on the column's row only.

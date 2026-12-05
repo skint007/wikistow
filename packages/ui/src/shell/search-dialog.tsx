@@ -41,6 +41,7 @@ import {
   markedParts,
   searchStatus,
 } from './search-model';
+import { useT } from '../i18n';
 
 type Hit = SearchHit<searchOperations.SearchPage>;
 
@@ -97,13 +98,12 @@ export function SearchDialog({
   query?: string;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useT('shell');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent dialogClassName="sm:max-w-xl" className="grid gap-3 p-4 pt-5">
-        <DialogTitle className="sr-only">Search</DialogTitle>
-        <DialogDescription className="sr-only">
-          Titles, text and properties of the pages you can read, searched on this device.
-        </DialogDescription>
+        <DialogTitle className="sr-only">{t('search.title')}</DialogTitle>
+        <DialogDescription className="sr-only">{t('search.description')}</DialogDescription>
         {/* Opened again with another query, as by a link, it starts over with it. */}
         <SearchBody key={query} ctx={ctx} initial={query} onDone={() => onOpenChange(false)} />
       </DialogContent>
@@ -120,6 +120,7 @@ function SearchBody({
   initial: string;
   onDone: () => void;
 }) {
+  const { t } = useT('shell');
   const navigate = useNavigate();
   const { index, progress, error, updating, retry } = usePageIndex(ctx);
   const [query, setQuery] = useState(initial);
@@ -233,12 +234,12 @@ function SearchBody({
         .filter(Boolean)
         .join(' ');
   const meaningGroup = byMeaning.length > 0 && (
-    <li role="group" aria-label="By meaning" className="grid gap-0.5">
+    <li role="group" aria-label={t('search.byMeaning')} className="grid gap-0.5">
       <span
         aria-hidden
         className="px-2.5 pt-2 pb-0.5 text-xs font-bold tracking-wide text-muted-foreground uppercase"
       >
-        By meaning
+        {t('search.byMeaning')}
       </span>
       <ul role="presentation" className="grid gap-0.5">
         {byMeaning.map((hit, i) => rowOf(hit, meaningFrom + i))}
@@ -248,7 +249,7 @@ function SearchBody({
   const resultList = (
     <Own onShown={setOwnShown}>
       {ownListed && (
-        <ul {...listProps} aria-label="Results">
+        <ul {...listProps} aria-label={t('search.resultsLabel')}>
           {results.map(rowOf)}
           {!replaced && meaningGroup}
         </ul>
@@ -288,7 +289,7 @@ function SearchBody({
         )}
         <input
           role="combobox"
-          aria-label={commanding ? 'Run a command' : 'Search pages'}
+          aria-label={commanding ? t('search.runCommand') : t('search.searchPages')}
           aria-expanded={count > 0}
           aria-controls={controls || undefined}
           aria-activedescendant={count > 0 ? optionId(active) : undefined}
@@ -298,7 +299,7 @@ function SearchBody({
           {...notCredential}
           spellCheck={false}
           maxLength={1000}
-          placeholder="Search pages"
+          placeholder={t('search.searchPages')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -330,21 +331,23 @@ function SearchBody({
         <span role="status">
           {status}
           {/* Once a rebuild, not at each step: pages others change rebuild it. */}
-          {!commanding && index && updating && <span className="sr-only">Updating</span>}
+          {!commanding && index && updating && (
+            <span className="sr-only">{t('search.updating')}</span>
+          )}
         </span>
         {meaningProgress && <span> · {meaningProgress}</span>}
       </p>
       {!commanding && error && (
         <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-          <span className="flex-1">Couldn’t index your pages: {errorMessage(error)}</span>
+          <span className="flex-1">{t('search.indexFailed', { error: errorMessage(error) })}</span>
           <Button variant="outline" size="sm" onClick={retry}>
-            Try again
+            {t('search.tryAgain')}
           </Button>
         </div>
       )}
       {commanding ? (
         commands.length > 0 && (
-          <ul {...listProps} aria-label="Commands">
+          <ul {...listProps} aria-label={t('search.commandsLabel')}>
             {commands.map((row, i) => (
               <CommandRow
                 key={row.entry.command.id}
@@ -372,7 +375,7 @@ function SearchBody({
             <ul
               {...listProps}
               id={`${ids}-meaning`}
-              aria-label="More results"
+              aria-label={t('search.moreResults')}
               className="-mx-1 grid max-h-[min(30vh,16rem)] gap-0.5 overflow-y-auto px-1"
             >
               {meaningGroup}
@@ -487,6 +490,7 @@ function ResultRow({
   onOpen: () => void;
   onHover: () => void;
 }) {
+  const { t } = useT('shell');
   const snippet = useMemo(() => hit.snippet(), [hit]);
   return (
     <li
@@ -504,15 +508,15 @@ function ResultRow({
         <span
           className={cn('min-w-0 flex-1 truncate font-extrabold', active && 'text-primary-ink')}
         >
-          {hit.title.text.trim() ? <Highlighted {...hit.title} /> : 'Untitled'}
+          {hit.title.text.trim() ? <Highlighted {...hit.title} /> : t('sidebar.untitled')}
         </span>
         {(hit.doc.draft || hit.doc.unpublished) && (
           <span
-            data-hint={hit.doc.unpublished ? 'Readers can’t see this copy.' : undefined}
-            aria-description={hit.doc.unpublished ? 'Readers can’t see this copy.' : undefined}
+            data-hint={hit.doc.unpublished ? t('search.unpublishedHint') : undefined}
+            aria-description={hit.doc.unpublished ? t('search.unpublishedHint') : undefined}
             className="shrink-0 rounded-full bg-status-draft px-2 text-xs font-bold text-status-draft-foreground"
           >
-            {hit.doc.draft ? 'Draft' : 'Unpublished'}
+            {hit.doc.draft ? t('search.draft') : t('search.unpublished')}
           </span>
         )}
       </span>

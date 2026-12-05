@@ -7,7 +7,7 @@ import {
   foldersById,
   idsUp,
   spacesToOffer,
-  UNREADABLE_FOLDER,
+  unreadableFolder,
 } from '../src/lib/folder-paths.ts';
 import { publishSpaces } from '../src/page/publish-model.ts';
 import { accessPlaces } from '../src/plugins/access-places.ts';
@@ -48,7 +48,7 @@ describe('folder paths', () => {
   it('stops at a parent loop, passing each folder once', () => {
     const byId = foldersById(loop);
     expect(idsUp((id) => byId.get(id)?.parentId, 'd')).toEqual(['d', 'c', 'a', 'b']);
-    expect(folderPath(byId, 'd')).toEqual(['B', 'A', UNREADABLE_FOLDER, 'D']);
+    expect(folderPath(byId, 'd')).toEqual(['B', 'A', unreadableFolder(), 'D']);
     expect(ancestorsOf(loop, 'a')).toEqual(['b', 'c']);
     // No folder of a loop reaches the top.
     expect(folderChain(byId, 'a')[0]?.parentId).not.toBeNull();
@@ -74,7 +74,7 @@ describe('folder paths', () => {
       { parentId: null, path: [] },
       { parentId: 'a', path: ['Apples'] },
       { parentId: 'b', path: ['Beans'] },
-      { parentId: 'k', path: [UNREADABLE_FOLDER, 'Kept'] },
+      { parentId: 'k', path: [unreadableFolder(), 'Kept'] },
     ]);
     expect(
       folderPlaces({ space: { opened: false }, folders }, (id) => id !== 'b').map(

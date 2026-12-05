@@ -137,6 +137,9 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | Trash | Papelera | Corbeille | Papierkorb | Lixeira | Cestino | 回收站 | ゴミ箱 | 휴지통 | Корзина | Papirkurv |
 | clip (what the web clipper saves) | recorte | extrait | Clip | recorte | ritaglio | 剪藏 | クリップ | 클립 | фрагмент | klipp |
 | screenshot | captura de pantalla | capture d’écran | Screenshot | captura de tela | screenshot | 截图 | スクリーンショット | 스크린샷 | снимок экрана | skjermbilde |
+| sign out | cerrar sesión | se déconnecter | abmelden | sair | esci | 退出登录 | サインアウト | 로그아웃 | выйти | logge av |
+| offline | sin conexión | hors ligne | offline | offline | offline | 离线 | オフライン | 오프라인 | офлайн | frakoblet |
+| template | plantilla | modèle | Vorlage | modelo | modello | 模板 | テンプレート | 템플릿 | шаблон | mal |
 
 ## Adding text
 

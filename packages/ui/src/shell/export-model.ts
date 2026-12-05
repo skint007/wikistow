@@ -1,4 +1,5 @@
 import type { exportOperations } from '@wikistow/client';
+import { shellText } from '../lib/shell-text';
 
 /**
  * What an export left out, which pages it wrote as they were because their
@@ -11,38 +12,18 @@ export function summaryStatus({
   wikilinks,
 }: Pick<exportOperations.ExportSummary, 'skipped' | 'unread' | 'wikilinks'>): string | null {
   const files = skipped.filter((item) => 'attachmentId' in item).length;
-  const left = (n: number, what: string, why: string) =>
-    n === 0
-      ? []
-      : [
-          `${n === 1 ? `One ${what}` : `${n.toLocaleString('en')} ${what}s`} couldn’t be ${why}, so ${n === 1 ? 'it was' : 'they were'} left out.`,
-        ];
-  const n = unread.length;
+  const pages = skipped.length - files;
   const parts = [
-    ...left(skipped.length - files, 'page', 'opened'),
-    ...left(files, 'attachment', 'downloaded'),
-    ...(n === 0
-      ? []
-      : [
-          `${n === 1 ? 'One page’s links' : `${n.toLocaleString('en')} pages’ links`} couldn’t be read, so ${n === 1 ? 'it was' : 'they were'} exported as written.`,
-        ]),
-    ...(wikilinks === 0
-      ? []
-      : [
-          `${wikilinks === 1 ? 'One link stays a wikilink' : `${wikilinks.toLocaleString('en')} links stay wikilinks`}, such as page embeds and links to pages that aren’t exported.`,
-        ]),
-  ];
-  return parts.length === 0 ? null : `Downloaded. ${parts.join(' ')}`;
+    pages > 0 && shellText('export.summary.pagesLeft', { count: pages }),
+    files > 0 && shellText('export.summary.attachmentsLeft', { count: files }),
+    unread.length > 0 && shellText('export.summary.unread', { count: unread.length }),
+    wikilinks > 0 && shellText('export.summary.wikilinks', { count: wikilinks }),
+  ].filter((part) => part !== false);
+  return parts.length === 0 ? null : [shellText('export.summary.downloaded'), ...parts].join(' ');
 }
 
 /** How far an export has got, as the dialog says it. */
 export function exportStatus(progress: exportOperations.ExportProgress): string {
   const { phase, done, total } = progress;
-  const what =
-    phase === 'pages'
-      ? 'Opening pages'
-      : phase === 'preparing'
-        ? 'Preparing pages'
-        : 'Downloading attachments';
-  return `${what}: ${done.toLocaleString('en')} of ${total.toLocaleString('en')}`;
+  return shellText(`export.progress.${phase}`, { done, total });
 }

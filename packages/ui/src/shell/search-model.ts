@@ -1,4 +1,5 @@
 import { parseSearch, searchTerms, type Marked, type searchOperations } from '@wikistow/client';
+import { shellText } from '../lib/shell-text';
 
 /** Marked text cut into runs, each marked or not, in order. */
 export function markedParts({ text, highlights }: Marked): { text: string; mark: boolean }[] {
@@ -19,11 +20,10 @@ export function markedParts({ text, highlights }: Marked): { text: string; mark:
 
 /** Where a page is, as search shows it: each name, or what stands for one that can't be opened. */
 export const breadcrumb = (path: searchOperations.SearchPage['path']) =>
-  path.map((name) => name ?? 'Unreadable folder').join(' / ');
+  path.map((name) => name ?? shellText('sidebar.unreadableFolder')).join(' / ');
 
 /** What the search dialog says before a query: what it searches, and how to filter. */
-export const SEARCH_HELP =
-  'Search the titles and text of every page you can read. Filter by tag:soup, or by any property: status:"in progress". Type > for commands.';
+export const searchHelp = () => shellText('search.help');
 
 /** Whether `query` has something to look for: not yet, as with a filter half typed (`tag:`). */
 export function looksFor(query: string): boolean {
@@ -48,16 +48,15 @@ export function searchStatus({
 }): string {
   if (!index) {
     return progress && progress.total > 0
-      ? `Indexing ${progress.pages} of ${progress.total} page${progress.total === 1 ? '' : 's'}`
-      : 'Finding your pages…';
+      ? shellText('search.indexing', { pages: progress.pages, count: progress.total })
+      : shellText('search.finding');
   }
-  if (index.size === 0) return 'There are no pages to search yet.';
-  if (!looksFor(query)) return SEARCH_HELP;
-  if (results === 0 && meaning === 0) return 'No pages match.';
-  const words = `${results} page${results === 1 ? '' : 's'}`;
-  if (meaning === 0) return words;
-  if (results === 0) return `No pages with these words · ${meaning} by meaning`;
-  return `${words} with these words · ${meaning} more by meaning`;
+  if (index.size === 0) return shellText('search.nothing');
+  if (!looksFor(query)) return searchHelp();
+  if (results === 0 && meaning === 0) return shellText('search.noMatch');
+  if (meaning === 0) return shellText('search.results', { count: results });
+  if (results === 0) return shellText('search.onlyMeaning', { meaning });
+  return shellText('search.withMeaning', { count: results, meaning });
 }
 
 /**
@@ -85,4 +84,4 @@ export const isSearchKey = (
 
 /** What the command palette says above its commands. */
 export const commandStatus = (count: number) =>
-  count === 0 ? 'No commands match.' : `${count} command${count === 1 ? '' : 's'}`;
+  count === 0 ? shellText('search.noCommands') : shellText('search.commands', { count });

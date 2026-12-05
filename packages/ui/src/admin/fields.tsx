@@ -3,6 +3,8 @@
 import { Button } from '@/components/ui/button';
 import { Input, notCredential } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Trans } from 'react-i18next';
+import { useT } from '../i18n';
 import { PasswordInput } from '@/components/ui/password-input';
 
 /** A saved secret stays unless it's replaced or removed. */
@@ -18,13 +20,21 @@ export function secretValue(secret: Secret): string | null | undefined {
   return secret.kind === 'enter' && secret.value !== '' ? secret.value : undefined;
 }
 
+/** An environment variable's name, for a `<Trans>` tag, which draws it without children. */
+const Variable = ({ name }: { name: string }) => <code>{name}</code>;
+
 /** A setting the server's environment makes, which this page can't change. */
 export function FromEnvironment({ label, variable }: { label: string; variable: string }) {
+  const { t } = useT('shell');
   return (
     <div className="grid gap-2">
       <span className="text-sm leading-none font-medium">{label}</span>
       <p className="text-sm text-muted-foreground">
-        Set in the server’s environment (<code>{variable}</code>)
+        <Trans
+          t={t}
+          i18nKey="admin.fromEnvironment"
+          components={{ 1: <Variable name={variable} /> }}
+        />
       </p>
     </div>
   );
@@ -80,6 +90,7 @@ export function SecretField({
   value: Secret;
   onChange: (value: Secret) => void;
 }) {
+  const { t } = useT('shell');
   if (value.kind === 'enter') {
     return (
       <div className="grid gap-2">
@@ -98,7 +109,7 @@ export function SecretField({
           />
           {saved && (
             <Button type="button" variant="ghost" onClick={() => onChange({ kind: 'keep' })}>
-              Cancel
+              {t('admin.secret.cancel')}
             </Button>
           )}
         </div>
@@ -110,7 +121,7 @@ export function SecretField({
       <span className="text-sm leading-none font-medium">{label}</span>
       <div className="flex items-center gap-2">
         <span className="text-sm text-muted-foreground">
-          {value.kind === 'keep' ? 'Saved' : 'Removed when you save'}
+          {value.kind === 'keep' ? t('admin.secret.saved') : t('admin.secret.removed')}
         </span>
         <Button
           type="button"
@@ -118,7 +129,7 @@ export function SecretField({
           size="sm"
           onClick={() => onChange({ kind: 'enter', value: '' })}
         >
-          Replace
+          {t('admin.secret.replace')}
         </Button>
         {value.kind === 'keep' ? (
           <Button
@@ -127,7 +138,7 @@ export function SecretField({
             size="sm"
             onClick={() => onChange({ kind: 'remove' })}
           >
-            Remove
+            {t('admin.secret.remove')}
           </Button>
         ) : (
           <Button
@@ -136,7 +147,7 @@ export function SecretField({
             size="sm"
             onClick={() => onChange({ kind: 'keep' })}
           >
-            Keep
+            {t('admin.secret.keep')}
           </Button>
         )}
       </div>

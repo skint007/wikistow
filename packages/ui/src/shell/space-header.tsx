@@ -33,7 +33,9 @@ import { OwnerDialog, type OwnerAction } from '../sharing/owner-dialog';
 import { askAgain, useOwnerStanding } from '../sharing/owner-standing';
 import { peopleQuery } from '../sharing/people';
 import { useClient } from '../vault/store';
-import { NEEDS_CONNECTION, useNeedsConnection } from './availability';
+import { needsConnection, useNeedsConnection } from './availability';
+import { useT } from '../i18n';
+import { shellEnglish } from '../lib/shell-text';
 import { SpaceIcon, SpaceLookDialog } from './space-look';
 import { SpaceMoveOpener } from './space-moves';
 
@@ -72,6 +74,7 @@ export function SpaceHeader({
   /** Sort by name, for an editor at the top of a space with an order of its own (#400). */
   onSortByName: (() => void) | undefined;
 }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const navigate = useNavigate();
   const standing = useOwnerStanding(spaceId);
@@ -84,21 +87,25 @@ export function SpaceHeader({
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const deletable = owner && order !== undefined && order.homeId !== spaceId;
   const satisfies = requirementsHere({ owner });
-  const waiting = needs.offline ? NEEDS_CONNECTION : null;
+  const waiting = needs.offline ? needsConnection() : null;
+  const titled = (key: 'exportSpace' | 'shareSpace' | 'deleteSpace') => ({
+    title: t(`spaceHeader.${key}`),
+    english: shellEnglish(`spaceHeader.${key}`),
+  });
   // Only from the sidebar shown: the wide layout's stays mounted, hidden, on phones.
   const shown = useRef<HTMLDivElement>(null);
   usePaletteEntries(
     [
-      { command: exportMarkdown, satisfies, title: 'Export space…', waiting, run: onExport },
+      { command: exportMarkdown, satisfies, ...titled('exportSpace'), waiting, run: onExport },
       ...(onShare
-        ? [{ command: createShare, satisfies, title: 'Share space…', waiting, run: onShare }]
+        ? [{ command: createShare, satisfies, ...titled('shareSpace'), waiting, run: onShare }]
         : []),
       ...(deletable
         ? [
             {
               command: deleteSpace,
               satisfies,
-              title: 'Delete space…',
+              ...titled('deleteSpace'),
               waiting,
               run: () => setAction({ kind: 'delete' }),
             },
@@ -118,7 +125,7 @@ export function SpaceHeader({
       </span>
       <div className="grid min-w-0 flex-1">
         <h2 className="truncate text-base font-extrabold">
-          {name === null ? 'Shared with you' : <Name>{name}</Name>}
+          {name === null ? t('spaceHeader.sharedWithYou') : <Name>{name}</Name>}
         </h2>
         {owner && <MemberCount spaceId={spaceId} />}
         {standing === 'unconfirmed' && (
@@ -128,13 +135,13 @@ export function SpaceHeader({
             className="flex items-center gap-1 text-left text-xs font-bold text-primary-ink underline decoration-current/40 underline-offset-2 hover:decoration-current"
           >
             <ShieldAlert className="size-3.5 shrink-0" strokeWidth={1.75} />
-            Confirm who added you
+            {t('spaceHeader.confirmAdder')}
           </button>
         )}
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label="Space menu"
+          aria-label={t('spaceHeader.menu')}
           className="grid size-8 shrink-0 place-items-center rounded-control text-muted-foreground hover:tint active:tint-strong"
         >
           <ChevronDown className="size-4" strokeWidth={1.75} />
@@ -143,11 +150,11 @@ export function SpaceHeader({
           {owner && (
             <>
               <DropdownMenuItem {...needs.select(() => setRestyling(true))}>
-                <Palette strokeWidth={1.75} /> Name and look…
+                <Palette strokeWidth={1.75} /> {t('spaceHeader.look')}
               </DropdownMenuItem>
               {onShare && (
                 <DropdownMenuItem {...needs.select(onShare)}>
-                  <Share strokeWidth={1.75} /> Share space…
+                  <Share strokeWidth={1.75} /> {t('spaceHeader.shareSpace')}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem
@@ -155,14 +162,14 @@ export function SpaceHeader({
                   () => void navigate({ to: '/s/$spaceId/members', params: { spaceId } }),
                 )}
               >
-                <Users strokeWidth={1.75} /> Members and owners
+                <Users strokeWidth={1.75} /> {t('spaceHeader.members')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 {...needs.select(
                   () => void navigate({ to: '/s/$spaceId/groups', params: { spaceId } }),
                 )}
               >
-                <UsersRound strokeWidth={1.75} /> Groups
+                <UsersRound strokeWidth={1.75} /> {t('spaceHeader.groups')}
               </DropdownMenuItem>
               {name !== null && (
                 <>
@@ -170,12 +177,12 @@ export function SpaceHeader({
                   <DropdownMenuItem
                     {...needs.select(() => moveSpace({ spaceId, name, action: 'move', deletable }))}
                   >
-                    <FolderInput strokeWidth={1.75} /> Move space into…
+                    <FolderInput strokeWidth={1.75} /> {t('spaceHeader.moveInto')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     {...needs.select(() => moveSpace({ spaceId, name, action: 'copy', deletable }))}
                   >
-                    <Copy strokeWidth={1.75} /> Copy space into…
+                    <Copy strokeWidth={1.75} /> {t('spaceHeader.copyInto')}
                   </DropdownMenuItem>
                 </>
               )}
@@ -183,16 +190,16 @@ export function SpaceHeader({
             </>
           )}
           <DropdownMenuItem {...needs.select(onExport)}>
-            <Download strokeWidth={1.75} /> Export…
+            <Download strokeWidth={1.75} /> {t('spaceHeader.export')}
           </DropdownMenuItem>
           {onImport && (
             <DropdownMenuItem {...needs.select(onImport)}>
-              <Upload strokeWidth={1.75} /> Import…
+              <Upload strokeWidth={1.75} /> {t('spaceHeader.import')}
             </DropdownMenuItem>
           )}
           {onSortByName && (
             <DropdownMenuItem {...needs.select(onSortByName)}>
-              <ArrowDownAZ strokeWidth={1.75} /> Sort by name
+              <ArrowDownAZ strokeWidth={1.75} /> {t('spaceHeader.sortByName')}
             </DropdownMenuItem>
           )}
           {deletable && (
@@ -202,7 +209,7 @@ export function SpaceHeader({
                 variant="destructive"
                 {...needs.select(() => setAction({ kind: 'delete' }))}
               >
-                <Trash2 strokeWidth={1.75} /> Delete space…
+                <Trash2 strokeWidth={1.75} /> {t('spaceHeader.deleteSpace')}
               </DropdownMenuItem>
             </>
           )}
@@ -221,6 +228,7 @@ export function SpaceHeader({
 
 /** Everyone with access to the space, owners included, as a count and a stack of avatars. */
 function MemberCount({ spaceId }: { spaceId: SpaceId }) {
+  const { t } = useT('shell');
   const ctx = useClient();
   const { data: shares } = useQuery(sharesQuery(ctx, spaceId));
   const { data: keys } = useQuery(spaceKeysQuery(ctx, spaceId));
@@ -253,7 +261,7 @@ function MemberCount({ spaceId }: { spaceId: SpaceId }) {
         })}
       </span>
       <span className="underline decoration-current/40 underline-offset-2">
-        {ids.length === 1 ? '1 person' : `${ids.length} people`}
+        {t('spaceHeader.people', { count: ids.length })}
       </span>
     </Link>
   );

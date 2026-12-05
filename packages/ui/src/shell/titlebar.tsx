@@ -14,6 +14,7 @@ import { desktop } from '../desktop';
 import { Place } from '../plugins/places';
 import { ShellOfflinePill } from './offline-pill';
 import { isApple } from './search-model';
+import { useT } from '../i18n';
 
 /**
  * The desktop window's titlebar (#74), over the top of every screen: the
@@ -39,6 +40,7 @@ const BUTTON =
 const PILL = '[app-region:no-drag] max-[900px]:hidden';
 
 function DesktopTitlebar({ desktop }: { desktop: DesktopBridge }) {
+  const { t } = useT('shell');
   const state = useWindowState(desktop);
   const act = (action: WindowAction) => () => void desktop.windowAction(action);
   // Room for it at the top of the page (`--titlebar-height`, app.css).
@@ -51,7 +53,7 @@ function DesktopTitlebar({ desktop }: { desktop: DesktopBridge }) {
     <div
       data-region="titlebar"
       role="group"
-      aria-label="Window"
+      aria-label={t('titlebar.window')}
       className="fixed inset-x-0 top-0 z-40 flex h-(--titlebar-height) items-center bg-background select-none [app-region:drag]"
     >
       {/* Centred over the rail. A narrow window's top bar has the name already. A Mac's window buttons take its place. */}
@@ -82,17 +84,27 @@ function WindowButtons({
   state: WindowState;
   act: (action: WindowAction) => () => void;
 }) {
+  const { t } = useT('shell');
   const restores = state.maximized || state.fullScreen;
   return (
     <>
       <WindowMenu fullScreen={state.fullScreen} act={act} />
-      <button type="button" aria-label="Minimize" onClick={act('minimize')} className={BUTTON}>
+      <button
+        type="button"
+        aria-label={t('titlebar.minimize')}
+        onClick={act('minimize')}
+        className={BUTTON}
+      >
         <Minus className="size-4" strokeWidth={1.75} />
       </button>
       <button
         type="button"
         aria-label={
-          state.fullScreen ? 'Leave full screen' : state.maximized ? 'Restore' : 'Maximize'
+          state.fullScreen
+            ? t('titlebar.leaveFullScreen')
+            : state.maximized
+              ? t('titlebar.restore')
+              : t('titlebar.maximize')
         }
         onClick={act('toggle-maximize')}
         className={BUTTON}
@@ -105,7 +117,7 @@ function WindowButtons({
       </button>
       <button
         type="button"
-        aria-label="Close"
+        aria-label={t('titlebar.close')}
         onClick={act('close')}
         className={cn(BUTTON, 'hover:bg-destructive hover:text-destructive-foreground')}
       >
@@ -123,32 +135,33 @@ function WindowMenu({
   fullScreen: boolean;
   act: (action: WindowAction) => () => void;
 }) {
+  const { t } = useT('shell');
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Window menu" className={BUTTON}>
+      <DropdownMenuTrigger aria-label={t('titlebar.menu')} className={BUTTON}>
         <Ellipsis className="size-4" strokeWidth={1.75} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
         <DropdownMenuItem onSelect={act('reload')}>
-          Reload <DropdownMenuShortcut>Ctrl+R</DropdownMenuShortcut>
+          {t('titlebar.reload')} <DropdownMenuShortcut>Ctrl+R</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={act('zoom-in')}>
-          Zoom in <DropdownMenuShortcut>Ctrl+=</DropdownMenuShortcut>
+          {t('titlebar.zoomIn')} <DropdownMenuShortcut>Ctrl+=</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={act('zoom-out')}>
-          Zoom out <DropdownMenuShortcut>Ctrl+-</DropdownMenuShortcut>
+          {t('titlebar.zoomOut')} <DropdownMenuShortcut>Ctrl+-</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={act('zoom-reset')}>
-          Actual size <DropdownMenuShortcut>Ctrl+0</DropdownMenuShortcut>
+          {t('titlebar.actualSize')} <DropdownMenuShortcut>Ctrl+0</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={act('toggle-full-screen')}>
-          {fullScreen ? 'Leave full screen' : 'Full screen'}
+          {fullScreen ? t('titlebar.leaveFullScreen') : t('titlebar.fullScreen')}
           <DropdownMenuShortcut>F11</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={act('toggle-developer-tools')}>
-          Developer tools <DropdownMenuShortcut>Ctrl+Shift+I</DropdownMenuShortcut>
+          {t('titlebar.devTools')} <DropdownMenuShortcut>Ctrl+Shift+I</DropdownMenuShortcut>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
