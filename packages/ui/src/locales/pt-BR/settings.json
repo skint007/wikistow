@@ -239,7 +239,7 @@
       "submit": "Alterar e-mail",
       "invalid": "Digite um endereço de e-mail",
       "same": "Esse já é o seu e-mail",
-      "sent": "Enviamos um link para <email/>. Seu e-mail muda quando você abri-lo. Até lá, continue usando <current/>."
+      "sent": "Enviamos um link para <email/>. Seu e-mail muda quando você abrir o link. Até lá, continue usando <current/>."
     }
   },
   "pages": {
@@ -257,9 +257,9 @@
       "opened": "Páginas que eu abro",
       "keyless": "Precisa de um chaveiro para manter páginas entre as aberturas do app",
       "progress": "Mantendo páginas para uso offline: {{done}} de {{total}}",
-      "usage_one": "{{pages}} página, {{size}}",
-      "usage_many": "{{pages}} páginas, {{size}}",
-      "usage_other": "{{pages}} páginas, {{size}}",
+      "usage_one": "Páginas: {{pages}}, {{size}}",
+      "usage_many": "Páginas: {{pages}}, {{size}}",
+      "usage_other": "Páginas: {{pages}}, {{size}}",
       "everyState": "Todas as páginas que você pode abrir",
       "openedState": "Só as páginas que você abre aqui",
       "safari": "Adicione o WikiStow à sua tela de início antes de contar com ele offline: o Safari apaga o armazenamento de um site depois de sete dias sem visita. Alterações feitas offline no Safari só são enviadas pelo Safari."
@@ -528,7 +528,7 @@
     },
     "opening": "Abrindo {{name}}…",
     "openFailed": "Não foi possível abrir este assistente: {{failure}}",
-    "revoked": "Este assistente foi revogado, então não pode mais ler nem alterar nada, e as propostas dele foram descartadas. O que ele já enviou ao provedor de IA não pode ser recuperado.",
+    "revoked": "Este assistente foi revogado, então não pode mais ler nem alterar nada, e as propostas dele foram descartadas. Não dá para desfazer o que ele já enviou ao provedor de IA.",
     "unreadable": "Este assistente não consegue ler essa página.",
     "about": {
       "model": "{{model}} em {{host}}",

@@ -528,7 +528,7 @@
     },
     "opening": "Abriendo {{name}}…",
     "openFailed": "No se pudo abrir este asistente: {{failure}}",
-    "revoked": "Este asistente se revocó, así que ya no puede leer ni cambiar nada, y sus propuestas se descartaron. Lo que ya envió al proveedor de IA no se puede recuperar.",
+    "revoked": "Este asistente se revocó, así que ya no puede leer ni cambiar nada, y sus propuestas se descartaron. No se puede deshacer lo que ya envió al proveedor de IA.",
     "unreadable": "Este asistente no puede leer esa página.",
     "about": {
       "model": "{{model}} en {{host}}",

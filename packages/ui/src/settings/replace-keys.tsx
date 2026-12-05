@@ -66,8 +66,9 @@ let pending: Held | null = null;
 type Outcome =
   | { kind: 'done'; password: boolean }
   | { kind: 'not-opened' }
-  | { kind: 'dropped'; message: string }
-  | { kind: 'again'; message: string };
+  // Messages are made as they're shown, in the language shown then.
+  | { kind: 'dropped'; message: () => string }
+  | { kind: 'again'; message: () => string };
 
 /**
  * The last send's outcome once it landed, shown again if the panel opens
@@ -529,7 +530,7 @@ async function sendAndFinish(
     if (caught instanceof LockedMeanwhile) {
       return {
         kind: 'dropped',
-        message: i18n.t('replaceKeys.lockedMeanwhile'),
+        message: () => i18n.t('replaceKeys.lockedMeanwhile'),
       };
     }
     // A first send whose answer was lost may have landed: a refusal now,
@@ -544,7 +545,7 @@ async function sendAndFinish(
         zeroVault(prepared.vault);
         return {
           kind: 'dropped',
-          message:
+          message: () =>
             caught.code === 'rotation-exists'
               ? i18n.t('replaceKeys.exists')
               : i18n.t('replaceKeys.refused', { error: errorMessage(caught) }),
@@ -552,7 +553,7 @@ async function sendAndFinish(
       }
       return {
         kind: 'again',
-        message:
+        message: () =>
           caught instanceof ApiError && caught.code === 'reauth-required'
             ? vaultMessage(caught)
             : i18n.t('replaceKeys.noAnswer'),
@@ -628,8 +629,9 @@ function SaveAndSend({
   const [held] = useState(current);
   const groups = held?.prepared.recoveryKey.split('-') ?? [];
   const [asked] = useState(() => pickGroups(groups.length));
-  const [error, setError] = useState<string | null>(
-    finishedNow()?.kind === 'not-opened' ? notOpened() : null,
+  // Kept as what makes it, so it is said in the language shown as it shows.
+  const [error, setError] = useState<(() => string) | null>(() =>
+    finishedNow()?.kind === 'not-opened' ? notOpened : null,
   );
   const [busy, setBusy] = useState(false);
   // Sent and landed, or dropped: never sent again.
@@ -640,10 +642,10 @@ function SaveAndSend({
     if (outcome.kind === 'done') return onSent(outcome.password);
     if (outcome.kind === 'not-opened') {
       setDropped(true);
-      return setError(notOpened());
+      return setError(() => notOpened);
     }
     if (outcome.kind === 'dropped') setDropped(true);
-    setError(outcome.message);
+    setError(() => outcome.message);
   };
   // A send this panel didn't start, as before it was closed and opened again.
   useEffect(() => {
@@ -673,7 +675,7 @@ function SaveAndSend({
       return typeof value === 'string' ? value.trim().toLowerCase() : '';
     });
     if (typed.some((value, i) => value !== groups[asked[i] ?? -1])) {
-      return setError(t('replaceKeys.save.mismatch'));
+      return setError(() => () => i18n.t('replaceKeys.save.mismatch'));
     }
     setBusy(true);
     setError(null);
@@ -703,7 +705,7 @@ function SaveAndSend({
           />
         ))}
       </div>
-      {error && <FormMessage>{error}</FormMessage>}
+      {error && <FormMessage>{error()}</FormMessage>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy || dropped}>
           {busy ? t('replaceKeys.save.replacing') : t('rows.replace-keys.name')}

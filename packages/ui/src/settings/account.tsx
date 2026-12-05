@@ -101,9 +101,12 @@ export function ChangeEmail() {
 function EmailForm({ current }: { current: string | undefined }) {
   const { t } = useT('settings');
   const withReauth = useReauth();
-  const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: ReactNode } | null>(
-    null,
-  );
+  // The notice keeps the addresses, and says its sentence as it is drawn, in the language shown then.
+  const [message, setMessage] = useState<
+    | { tone: 'error'; text: ReactNode }
+    | { tone: 'notice'; sentTo: string; current: string | undefined }
+    | null
+  >(null);
   const form = useForm({ resolver: zodResolver(NewEmail), defaultValues: { email: '' } });
   const { errors, isSubmitting } = form.formState;
 
@@ -116,17 +119,7 @@ function EmailForm({ current }: { current: string | undefined }) {
     try {
       await withReauth(() => api.call(accountRoutes.requestEmailChange, { body: { email } }));
       form.reset();
-      setMessage({
-        tone: 'notice',
-        text: (
-          <Trans
-            t={t}
-            i18nKey="account.email.sent"
-            // Elements, never values: Trans reads tags in its values.
-            components={{ email: <strong>{email}</strong>, current: <>{current}</> }}
-          />
-        ),
-      });
+      setMessage({ tone: 'notice', sentTo: email, current });
     } catch (caught) {
       setMessage({ tone: 'error', text: errorMessage(caught) });
     }
@@ -144,7 +137,23 @@ function EmailForm({ current }: { current: string | undefined }) {
         error={errors.email?.message && t(errors.email.message as 'account.email.invalid')}
         {...form.register('email')}
       />
-      {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
+      {message && (
+        <FormMessage tone={message.tone}>
+          {message.tone === 'error' ? (
+            message.text
+          ) : (
+            <Trans
+              t={t}
+              i18nKey="account.email.sent"
+              // Elements, never values: Trans reads tags in its values.
+              components={{
+                email: <strong>{message.sentTo}</strong>,
+                current: <>{message.current}</>,
+              }}
+            />
+          )}
+        </FormMessage>
+      )}
       <Button type="submit" disabled={isSubmitting} className="justify-self-start">
         {t('account.email.submit')}
       </Button>
