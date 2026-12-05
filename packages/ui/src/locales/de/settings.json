@@ -228,6 +228,9 @@
   "account": {
     "name": {
       "label": "Neuer Name",
+      "empty": "Gib deinen Namen ein",
+      "long": "Verwende höchstens 100 Zeichen",
+      "plain": "Ein Name darf keine Steuer- oder Textrichtungszeichen enthalten",
       "submit": "Name ändern",
       "changed": "Name geändert. Wer dich schon als Kontakt hat, behält den Namen, den er für dich gespeichert hat."
     },

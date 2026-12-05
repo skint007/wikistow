@@ -228,6 +228,9 @@
   "account": {
     "name": {
       "label": "Nytt navn",
+      "empty": "Skriv inn navnet ditt",
+      "long": "Bruk høyst 100 tegn",
+      "plain": "Et navn kan ikke inneholde kontrolltegn eller tegn for tekstretning",
       "submit": "Endre navn",
       "changed": "Navnet er endret. De som allerede har deg som kontakt, beholder navnet de lagret for deg."
     },
@@ -442,7 +445,7 @@
       "checking": "Sjekker områdene du eier …",
       "failed": "Denne appen kunne ikke sjekke hvilke områder du eier, så den kan ikke si hva de nye nøklene endrer der ennå.",
       "title": "Områdene du eier",
-      "intro": "De nye nøklene gjør deg ikke til eier av seg selv. Når de er laget, gir appen din hver delte mappe nye nøkler og spør deg hvem som beholder dem.",
+      "intro": "Nye nøkler alene gjør deg ikke til eier igjen. Når de er laget, gir appen din hver delte mappe nye nøkler og spør deg hvem som beholder dem.",
       "shared": "I <spaces/>, som du eier sammen med andre, åpner ingen andre det du deler med de nye nøklene, før en annen eier legger deg til igjen. Appene deres vil tilby det.",
       "alone": "I <spaces/>, som du eier alene, kan ingen legge deg til igjen. De du deler dem med, beholder det de allerede kunne lese, men åpner ikke noe nytt der. For å dele igjen tilbyr appen å kopiere hvert av dem til et nytt område, som ikke er delt med noen før du deler det.",
       "unchecked": "Denne appen kunne ikke sjekke hvem andre som eier <spaces/>. Eier du ett alene, åpner personene der ikke noe nytt etter dette; eier du det sammen med andre, legger en annen eier deg til igjen."

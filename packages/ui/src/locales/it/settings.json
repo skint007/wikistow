@@ -228,6 +228,9 @@
   "account": {
     "name": {
       "label": "Nuovo nome",
+      "empty": "Inserisci il tuo nome",
+      "long": "Usa al massimo 100 caratteri",
+      "plain": "Un nome non può contenere caratteri di controllo o di direzione del testo",
       "submit": "Cambia nome",
       "changed": "Nome cambiato. Chi ti ha già tra i contatti mantiene il nome che ha salvato per te."
     },

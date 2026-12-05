@@ -61,7 +61,17 @@ function NameForm({ current }: { current: string }) {
         id="new-name"
         label={t('account.name.label')}
         autoComplete="name"
-        error={errors.name?.message}
+        // `DisplayName`'s checks, by their kind: its messages are the contract's English.
+        error={
+          errors.name &&
+          (errors.name.type === 'too_small'
+            ? t('account.name.empty')
+            : errors.name.type === 'too_big'
+              ? t('account.name.long')
+              : errors.name.type === 'custom'
+                ? t('account.name.plain')
+                : errors.name.message)
+        }
         {...form.register('name')}
       />
       {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}

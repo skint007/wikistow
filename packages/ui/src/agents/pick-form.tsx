@@ -12,10 +12,10 @@ import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { grantOf, type Access } from '../sharing/model';
 import { nameOf } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
-import { AccessSelect } from '../sharing/person-finder';
 import { ErrorLine } from '@/components/use-action';
 import { textLocale, useT } from '../i18n';
 import { useClient } from '../vault/store';
+import { AgentAccessPicker } from './access-picker';
 import { accessUpTo, ancestorsOf, placesIn, type Place } from './model';
 
 /** A folder or space picked for an agent, with its access, and how it is named on screen. */
@@ -301,7 +301,7 @@ function PlaceInSpace({
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-1.5">
           <Label htmlFor={`${idPrefix}-access`}>{t('agents.pick.access')}</Label>
-          <AccessSelect
+          <AgentAccessPicker
             id={`${idPrefix}-access`}
             value={shown}
             allowed={allowed}

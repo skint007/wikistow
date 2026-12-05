@@ -228,6 +228,9 @@
   "account": {
     "name": {
       "label": "Nouveau nom",
+      "empty": "Saisissez votre nom",
+      "long": "Utilisez au plus 100 caractères",
+      "plain": "Un nom ne peut pas contenir de caractères de contrôle ou de sens du texte",
       "submit": "Modifier le nom",
       "changed": "Nom modifié. Les personnes qui vous ont déjà dans leurs contacts gardent le nom qu’elles ont enregistré pour vous."
     },

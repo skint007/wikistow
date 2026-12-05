@@ -228,6 +228,9 @@
   "account": {
     "name": {
       "label": "新名称",
+      "empty": "请输入你的名称",
+      "long": "最多使用 100 个字符",
+      "plain": "名称不能包含控制字符或文字方向字符",
       "submit": "更改名称",
       "changed": "名称已更改。已把你加为联系人的人会保留他们为你保存的名称。"
     },
@@ -257,7 +260,7 @@
       "usage_other": "{{pages}} 个页面，{{size}}",
       "everyState": "你能打开的所有页面",
       "openedState": "仅你在这里打开的页面",
-      "safari": "在离线依赖 WikiStow 之前，请先把它添加到主屏幕：Safari 会在网站七天无人访问后删除其存储。在 Safari 中离线做的更改只会从 Safari 发送。"
+      "safari": "在离线依赖 WikiStow 之前，请先把它添加到主屏幕：如果你连续七天没有在 Safari 中访问该网站，Safari 会删除它在本机存储的数据。在 Safari 中离线做的更改只会从 Safari 发送。"
     }
   },
   "meaning": {

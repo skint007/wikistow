@@ -228,6 +228,9 @@
   "account": {
     "name": {
       "label": "New name",
+      "empty": "Enter your name",
+      "long": "Use at most 100 characters",
+      "plain": "A name can’t hold control or text-direction characters",
       "submit": "Change name",
       "changed": "Name changed. People who already have you as a contact keep the name they saved for you."
     },
@@ -262,7 +265,7 @@
     }
   },
   "meaning": {
-    "progress_one": "By meaning: {{done}} of {{total}} page so far",
+    "progress_one": "By meaning: {{done}} of {{total}} pages so far",
     "progress_other": "By meaning: {{done}} of {{total}} pages so far",
     "state": {
       "phone": "Not on phones yet",

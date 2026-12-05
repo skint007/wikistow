@@ -14,9 +14,9 @@ import { accessChange, accessOf, grantOf, type Access } from '../sharing/model';
 import { nameOf, shareName } from '../sharing/names';
 import { useOwnerStanding } from '../sharing/owner-standing';
 import { RotateKeysDialog } from '../sharing/rotate-keys-dialog';
-import { AccessSelect } from '../sharing/person-finder';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
+import { AgentAccessPicker } from './access-picker';
 import { AgentGroups } from './agent-groups';
 import { ownAgentName } from './agent-name';
 import { pickPath } from './add-agent-dialog';
@@ -380,7 +380,7 @@ function GrantRow({
           </span>
         ) : (
           <>
-            <AccessSelect
+            <AgentAccessPicker
               id={`grant-${grant.shareId}`}
               label={t('agents.card.accessTo', { label: plainText(label) })}
               value={shown}

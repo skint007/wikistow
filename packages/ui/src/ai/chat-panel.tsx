@@ -238,6 +238,7 @@ function About({ state, provider }: { state: ChatState; provider: Provider }) {
                         <Name key={index}>{changed.label}</Name>
                       ),
                     ),
+                    'unit',
                   )}
                 </>
               ),
@@ -322,6 +323,7 @@ function Messages({
                   <>
                     {listedInText(
                       state.seen.map((page) => <PageLink key={page.pageId} page={page} />),
+                      'unit',
                     )}
                   </>
                 ),
