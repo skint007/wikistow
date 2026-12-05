@@ -64,24 +64,35 @@ describe('another language’s text', () => {
     await german.changeLanguage('de');
     expect(german.t('appearance.language.label', { ns: 'settings' })).toBe('Sprache');
     expect(german.t('groups.app', { ns: 'settings' })).toBe('Diese App');
-    // Not translated yet: English shows.
-    expect(german.t('rows.name.name', { ns: 'settings' })).toBe('Name');
+    // A key the language lacks shows its English.
+    german.addResource('en', 'settings', 'test.onlyEnglish', 'Only in English');
+    expect(german.t('test.onlyEnglish' as 'groups.app', { ns: 'settings' })).toBe(
+      'Only in English',
+    );
     expect(i18n.language).toBe('en');
   });
 });
 
-describe('System under a preview', () => {
-  it('still picks only a shipped language', async () => {
-    const { shownFor } = await import('../src/i18n/language');
+describe('System', () => {
+  // Every language the app has is shipped (#927), so System offers each.
+  const onDevice = (languages: string[], run: () => void) => {
     const original = Object.getOwnPropertyDescriptor(navigator, 'languages');
-    Object.defineProperty(navigator, 'languages', { value: ['nb', 'en'], configurable: true });
+    Object.defineProperty(navigator, 'languages', { value: languages, configurable: true });
     try {
-      // Tests run as a development build, which previews every language.
-      expect(shownFor('system')).toBe('en');
-      expect(shownFor('nb')).toBe('nb');
+      run();
     } finally {
       if (original) Object.defineProperty(navigator, 'languages', original);
       else Reflect.deleteProperty(navigator, 'languages');
     }
+  };
+
+  it('picks the first of the browser’s languages the app ships', async () => {
+    const { shownFor } = await import('../src/i18n/language');
+    expect(LANGUAGE_INFO.every((each) => each.shipped)).toBe(true);
+    onDevice(['nb-NO', 'en'], () => expect(shownFor('system')).toBe('nb'));
+    onDevice(['xx', 'ja-JP', 'de'], () => expect(shownFor('system')).toBe('ja'));
+    onDevice(['zh-TW', 'xx'], () => expect(shownFor('system')).toBe('en'));
+    // A language picked shows whatever the browser's are.
+    onDevice(['nb', 'en'], () => expect(shownFor('ko')).toBe('ko'));
   });
 });

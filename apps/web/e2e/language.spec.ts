@@ -10,8 +10,6 @@ test('a language picked in Settings shows at once, after a reload, and on anothe
   admin,
   browser,
 }) => {
-  // Norsk bokmål isn't shipped yet, so the picker lists it only for a preview.
-  await page.addInitScript(() => window.localStorage.setItem('wikistow.languagePreview', '1'));
   const { email } = await memberWithVault(page, admin);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
@@ -37,7 +35,7 @@ test('a language picked in Settings shows at once, after a reload, and on anothe
     await expect(page.getByRole('region', { name: 'Utseende', exact: true })).toBeVisible();
   });
 
-  await test.step('another device signed in to the account shows it, without the preview', async () => {
+  await test.step('another device signed in to the account shows it', async () => {
     const other = await browser.newContext();
     try {
       const tab = await other.newPage();
