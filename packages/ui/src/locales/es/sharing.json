@@ -126,7 +126,7 @@
     "noNestFolderMany": "Los recursos compartidos no se anidan, así que esta carpeta podrá compartirse cuando esos dejen de compartirse.",
     "noNestSpaceOne": "Los recursos compartidos no se anidan, así que todo el espacio podrá compartirse cuando ese deje de compartirse.",
     "noNestFolderOne": "Los recursos compartidos no se anidan, así que esta carpeta podrá compartirse cuando ese deje de compartirse.",
-    "openIts": "Abrir su uso compartido",
+    "openIts": "Abrir ese recurso compartido",
     "title": "Compartir “<name/>”",
     "aboutSpace": "Todas las personas que añadas reciben el espacio entero: cada carpeta y página que contiene.",
     "aboutFolder": "Todas las personas que añadas reciben esta carpeta y todo lo que contiene, nunca las carpetas superiores."

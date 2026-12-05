@@ -156,6 +156,8 @@ Use the same word for a thing on every screen of a language. Add a term here whe
 | fingerprint | huella | empreinte | Fingerabdruck | impressão digital | impronta | 指纹 | フィンガープリント | 지문 | отпечаток | fingeravtrykk |
 | revoke | revocar | révoquer | widerrufen | revogar | revocare | 撤销 | 取り消す | 권한 취소 | отозвать | tilbakekalle |
 | enroll (an agent) | registrar | inscrire | registrieren | registrar | registrare | 注册 | 登録 | 등록 | зарегистрировать | registrere |
+| reader (the access) | lector | lecteur | Leser | leitor | lettore | 读者 | 閲覧者 | 열람자 | читатель | leser |
+| editor (the access) | editor | éditeur | Bearbeiter | editor | editor | 编辑者 | 編集者 | 편집자 | редактор | redaktør |
 
 ## Adding text
 
