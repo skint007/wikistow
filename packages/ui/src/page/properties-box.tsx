@@ -393,7 +393,11 @@ function NewProperty({
             ? suggested.map((key) => ({ value: key, label: null }))
             : undefined
         }
-        noun={t('properties.new.noun')}
+        counted={(count, matched) =>
+          matched === null
+            ? t('properties.new.keys', { count })
+            : t('properties.new.keysMatched', { count, matched })
+        }
         placeholder={t('properties.new.placeholder')}
         onPick={add}
         field={{

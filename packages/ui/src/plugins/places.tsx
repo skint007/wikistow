@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useT } from '../i18n';
+import { i18n, useT } from '../i18n';
 import { HistorySheet } from '../page/history-sheet';
 import { TableOfContents, type Heading } from '../page/table-of-contents';
 import {
@@ -72,7 +72,8 @@ export type PagePanelProps = {
 /** One of the page's own panels, opened by a button of its own in the page's toolbar. */
 export type OwnPanel = {
   id: string;
-  label: string;
+  /** Its button's label, in the language shown. */
+  label: () => string;
   icon: LucideIcon;
   Panel: ComponentType<PagePanelProps>;
 };
@@ -81,7 +82,7 @@ export type OwnPanel = {
 export const OWN_PANELS: readonly OwnPanel[] = [
   {
     id: 'history',
-    label: 'History',
+    label: () => i18n.t('history.title', { ns: 'page' }),
     icon: History,
     Panel: ({ editor, published, draft, ...props }) => (
       <HistorySheet

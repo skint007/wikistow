@@ -20,5 +20,16 @@
     "copy": "복사",
     "paste": "붙여넣기",
     "selectAll": "모두 선택"
+  },
+  "clip": {
+    "signedOut": "WikiStow에서 로그아웃했습니다.",
+    "notImage": "이 스크린샷은 PNG나 JPEG 이미지가 아닙니다.",
+    "signInFirst": "먼저 WikiStow에 로그인하세요.",
+    "savingAnother": "WikiStow가 아직 다른 클립을 저장하는 중입니다.",
+    "tooManyClips": "클립이 너무 많습니다. 1분 기다린 뒤 다시 시도하세요.",
+    "unlockToChoose": "폴더를 선택하려면 WikiStow의 잠금을 해제하세요.",
+    "tooManySearches": "검색이 너무 많습니다. 1분 기다린 뒤 다시 시도하세요.",
+    "noAnswer": "WikiStow가 응답하지 않았습니다.",
+    "notClippedHere": "WikiStow를 연 뒤에 클립한 페이지만 표시할 수 있습니다."
   }
 }

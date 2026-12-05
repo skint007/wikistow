@@ -145,7 +145,8 @@
       "draft-limit": "Você já tem 10 rascunhos de plugin. Apague um e tente de novo.",
       "vault-exists": "Esta conta configurou o cofre em outro lugar nesse meio-tempo. Recarregue e depois destranque.",
       "stale-vault-version": "Seu cofre mudou em outro lugar nesse meio-tempo, então nada foi alterado. Tente de novo.",
-      "unreadable-response": "O servidor enviou uma resposta que este app não consegue ler. Tente de novo daqui a pouco."
+      "unreadable-response": "O servidor enviou uma resposta que este app não consegue ler. Tente de novo daqui a pouco.",
+      "network": "Este app não conseguiu falar com o servidor. Verifique sua conexão e tente de novo."
     },
     "stopped": {
       "unaccepted-owner": "Este app não aceitou todos os proprietários deste espaço, então não selou nada. Se alguém tornou você proprietário, confirme primeiro quem adicionou você; se não, confira os proprietários do espaço.",

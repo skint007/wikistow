@@ -15,7 +15,11 @@
     "passwordShort": "12자 이상 사용하세요",
     "passwordsDiffer": "비밀번호가 일치하지 않습니다",
     "backToSignIn": "로그인으로 돌아가기",
-    "signIn": "로그인"
+    "signIn": "로그인",
+    "nameEmpty": "이름을 입력하세요",
+    "nameLong": "100자 이하로 입력하세요",
+    "nameUnsafe": "이름에는 제어 문자나 텍스트 방향 문자를 넣을 수 없습니다",
+    "passwordLong": "256자 이하로 입력하세요"
   },
   "register": {
     "title": "계정 만들기",

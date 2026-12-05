@@ -33,6 +33,7 @@ import { z } from 'zod';
 import type { AddressKind } from './addresses.ts';
 import { MAX_IMAGE_BYTES, sniffImage, type imageFetcher } from './images.ts';
 import type { ClipConnection } from './listener.ts';
+import { ENGLISH, type Words } from '../words.ts';
 
 /** Clips accepted in a minute, at most (ADR 0017, decision 3). */
 export const CLIPS_PER_MINUTE = 30;
@@ -69,6 +70,11 @@ export type DeskOptions = {
   fetcher: ReturnType<typeof imageFetcher>;
   now?: () => number;
   searchMs?: number;
+  /**
+   * The refusals' text, in the language the pages last said they show:
+   * the extension shows a clip's as sent. English by default.
+   */
+  words?: () => Words['clip'];
 };
 
 /** A union's members, each without `K`. */
@@ -149,6 +155,7 @@ function perMinute(max: number, now: () => number) {
 
 export function clipDesk(options: DeskOptions) {
   const now = options.now ?? Date.now;
+  const said = options.words ?? (() => ENGLISH.clip);
   const clips = perMinute(CLIPS_PER_MINUTE, now);
   const searchLimit = perMinute(SEARCHES_PER_MINUTE, now);
   const imageLimit = perMinute(IMAGES_PER_MINUTE, now);
@@ -186,7 +193,7 @@ export function clipDesk(options: DeskOptions) {
     const bytes = new Uint8Array(Buffer.from(message.screenshot, 'base64'));
     const mediaType = sniffImage(bytes);
     if (mediaType !== 'image/png' && mediaType !== 'image/jpeg') {
-      return { code: 'invalid', message: 'That screenshot isn’t a PNG or JPEG image.' };
+      return { code: 'invalid', message: said().notImage };
     }
     return { bytes, mediaType };
   }
@@ -194,18 +201,13 @@ export function clipDesk(options: DeskOptions) {
   function clip(message: ClipMessage, connection: ClipConnection) {
     const at = state();
     if (at === 'signed-out') {
-      return refuse(connection, message.id, 'signed-out', 'Sign in to WikiStow first.');
+      return refuse(connection, message.id, 'signed-out', said().signInFirst);
     }
     if (held.size > 0) {
-      return refuse(connection, message.id, 'busy', 'WikiStow is still saving another clip.');
+      return refuse(connection, message.id, 'busy', said().savingAnother);
     }
     if (!clips.take()) {
-      return refuse(
-        connection,
-        message.id,
-        'busy',
-        'That’s a lot of clips. Wait a minute and try again.',
-      );
+      return refuse(connection, message.id, 'busy', said().tooManyClips);
     }
     const screenshot = screenshotOf(message);
     if (screenshot && 'code' in screenshot) {
@@ -245,13 +247,12 @@ export function clipDesk(options: DeskOptions) {
 
   async function folders(id: string, query: string, connection: ClipConnection) {
     const at = state();
-    if (at === 'signed-out')
-      return refuse(connection, id, 'signed-out', 'Sign in to WikiStow first.');
+    if (at === 'signed-out') return refuse(connection, id, 'signed-out', said().signInFirst);
     if (at !== 'ready' || !contents) {
-      return refuse(connection, id, 'locked', 'Unlock WikiStow to choose a folder.');
+      return refuse(connection, id, 'locked', said().unlockToChoose);
     }
     if (!searchLimit.take()) {
-      return refuse(connection, id, 'busy', 'Too many searches. Wait a minute and try again.');
+      return refuse(connection, id, 'busy', said().tooManySearches);
     }
     const requestId = randomUUID();
     const answer = await new Promise<ClipFolders | null | 'late'>((resolve) => {
@@ -263,8 +264,8 @@ export function clipDesk(options: DeskOptions) {
       ask({ kind: 'folders', id: requestId, query });
     });
     searches.delete(requestId);
-    if (answer === 'late') return refuse(connection, id, 'failed', 'WikiStow didn’t answer.');
-    if (!answer) return refuse(connection, id, 'locked', 'Unlock WikiStow to choose a folder.');
+    if (answer === 'late') return refuse(connection, id, 'failed', said().noAnswer);
+    if (!answer) return refuse(connection, id, 'locked', said().unlockToChoose);
     const shown = (folder: ClipFolders['recent'][number]) => ({
       spaceId: folder.spaceId,
       folderId: folder.folderId,
@@ -280,12 +281,7 @@ export function clipDesk(options: DeskOptions) {
 
   function show(id: string, spaceId: SpaceId, pageId: PageId, connection: ClipConnection) {
     if (!clipped.has(`${spaceId}/${pageId}`)) {
-      return refuse(
-        connection,
-        id,
-        'not-allowed',
-        'Only a page clipped since WikiStow opened can be shown.',
-      );
+      return refuse(connection, id, 'not-allowed', said().notClippedHere);
     }
     options.show();
     ask({ kind: 'show', spaceId, pageId });
@@ -321,7 +317,7 @@ export function clipDesk(options: DeskOptions) {
   function letGo() {
     const gone = [...held.values()];
     for (const one of gone) {
-      finish(one, { type: 'error', code: 'signed-out', message: 'You signed out of WikiStow.' });
+      finish(one, { type: 'error', code: 'signed-out', message: said().signedOut });
     }
     if (gone.length > 0) ask({ kind: 'dropped', clipIds: gone.map((one) => one.clip.id) });
     recent.length = 0;

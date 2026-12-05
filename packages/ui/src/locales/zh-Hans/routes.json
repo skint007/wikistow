@@ -15,7 +15,11 @@
     "passwordShort": "至少使用 12 个字符",
     "passwordsDiffer": "两次输入的密码不一致",
     "backToSignIn": "返回登录",
-    "signIn": "登录"
+    "signIn": "登录",
+    "nameEmpty": "请输入你的名字",
+    "nameLong": "最多使用 100 个字符",
+    "nameUnsafe": "名字不能包含控制字符或文字方向字符",
+    "passwordLong": "最多使用 256 个字符"
   },
   "register": {
     "title": "创建账户",

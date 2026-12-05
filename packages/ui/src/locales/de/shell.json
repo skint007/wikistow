@@ -144,7 +144,8 @@
       "draft-limit": "Du hast schon 10 Plugin-Entwürfe. Lösche einen und versuch es dann noch einmal.",
       "vault-exists": "Dieses Konto hat seinen Tresor inzwischen anderswo eingerichtet. Lade neu und entsperre ihn dann.",
       "stale-vault-version": "Dein Tresor wurde inzwischen anderswo geändert, deshalb wurde nichts geändert. Versuch es noch einmal.",
-      "unreadable-response": "Der Server hat eine Antwort geschickt, die diese App nicht lesen kann. Versuch es gleich noch einmal."
+      "unreadable-response": "Der Server hat eine Antwort geschickt, die diese App nicht lesen kann. Versuch es gleich noch einmal.",
+      "network": "Diese App konnte den Server nicht erreichen. Prüf deine Verbindung und versuch es erneut."
     },
     "stopped": {
       "unaccepted-owner": "Diese App hat nicht alle Eigentümer dieses Bereichs akzeptiert, deshalb hat sie nichts versiegelt. Wenn dich jemand zum Eigentümer gemacht hat, bestätige zuerst, wer dich hinzugefügt hat; sonst prüfe die Eigentümer des Bereichs.",

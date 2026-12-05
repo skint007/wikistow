@@ -644,9 +644,14 @@
     "add": "Ajouter une propriété",
     "exists": "Il existe déjà une propriété {{key}}.",
     "new": {
-      "noun": "clés utilisées dans ce dossier",
       "placeholder": "Nom",
-      "label": "Nom de la nouvelle propriété"
+      "label": "Nom de la nouvelle propriété",
+      "keys_one": "{{count, number}} clé utilisée dans ce dossier",
+      "keys_many": "{{count, number}} clés utilisées dans ce dossier",
+      "keys_other": "{{count, number}} clés utilisées dans ce dossier",
+      "keysMatched_one": "{{matched, number}} sur {{count, number}} clé utilisée dans ce dossier",
+      "keysMatched_many": "{{matched, number}} sur {{count, number}} clés utilisées dans ce dossier",
+      "keysMatched_other": "{{matched, number}} sur {{count, number}} clés utilisées dans ce dossier"
     },
     "textLabel": "Propriétés comme texte",
     "ends": "Une ligne contenant seulement --- ou ... termine les propriétés. Ce qui suit fait partie de la page.",

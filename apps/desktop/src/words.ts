@@ -1,6 +1,6 @@
-// The text of the desktop app's own menus, in the language the pages show
-// (`setLanguage` on the bridge). The pages' text is the web app's; this is
-// only what main draws. Roles such as Undo and Hide on a Mac's menu are
+// The text of the desktop app's own menus, and the clip refusals it sends
+// the web clipper, in the language the pages show (`setLanguage` on the
+// bridge). The pages' text is the web app's; this is only what main says. Roles such as Undo and Hide on a Mac's menu are
 // the system's, in the system's language. See docs/translating.md.
 import de from './locales/de.json' with { type: 'json' };
 import en from './locales/en.json' with { type: 'json' };
@@ -32,12 +32,13 @@ const CATALOGS: Record<string, Partial2<Words>> = {
   nb,
 };
 
-/** The menus' text in `language`, with English for any it lacks, or for a language it doesn't have. */
+/** Main's text in `language`, with English for any it lacks, or for a language it doesn't have. */
 export function wordsFor(language: string): Words {
   const catalog = CATALOGS[language] ?? {};
   return {
     menu: { ...en.menu, ...catalog.menu },
     context: { ...en.context, ...catalog.context },
+    clip: { ...en.clip, ...catalog.clip },
   };
 }
 

@@ -4,6 +4,7 @@ import { skipToken, useQuery, type UseQueryOptions } from '@tanstack/react-query
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { desktop } from '../desktop';
+import { i18n } from '../i18n';
 import { useVault } from '../vault/store';
 import { useAppPlugins } from './app-plugins';
 import {
@@ -15,7 +16,7 @@ import {
   type LibraryVersion,
 } from './library';
 import { usePlugins, type PluginStatus } from './runtime';
-import { refOf, type PluginRef } from './store';
+import { refOf, type PluginRef, type Unavailable } from './store';
 
 /** Where an installed plugin came from, as far as the app knows now. */
 export type InstalledFrom =
@@ -171,7 +172,7 @@ export function installedEntries({
   catalog: pluginRoutes.CatalogInfo | undefined;
   /** The person's own Only me plugins, once known. */
   onlyMe: ReadonlySet<string> | undefined;
-  unavailable: Readonly<Record<string, string>>;
+  unavailable: Readonly<Record<string, Unavailable>>;
   offHere: readonly string[];
 }): InstalledEntry[] {
   const folder = running
@@ -242,7 +243,9 @@ export function installedEntries({
         // Its own entry alone: an ID can be a name every object has, such as `constructor`.
         problem:
           runs?.problem ??
-          (Object.hasOwn(unavailable, approval.id) ? unavailable[approval.id] : null) ??
+          (Object.hasOwn(unavailable, approval.id)
+            ? unavailableText(unavailable[approval.id]!)
+            : null) ??
           null,
         update: newest && newest.hash !== approval.hash ? newest : null,
         offHere: !replaced && offHere.includes(approval.id),
@@ -269,7 +272,7 @@ export function installedOf(
     /** Undefined until the server has said which plugins are the catalog's. */
     catalog: pluginRoutes.CatalogInfo | undefined;
     onlyMe?: ReadonlySet<string> | undefined;
-    unavailable: Readonly<Record<string, string>>;
+    unavailable: Readonly<Record<string, Unavailable>>;
     offHere?: readonly string[];
   },
 ): InstalledEntry | null {
@@ -284,6 +287,21 @@ export function installedOf(
       offHere: known.offHere ?? [],
     }).find((entry) => entry.ref.library) ?? null
   );
+}
+
+/** Why a library plugin can't load here (`Unavailable`), in the language shown. */
+export function unavailableText(why: Unavailable): string {
+  const say = i18n.getFixedT(null, 'plugins', 'library');
+  switch (why) {
+    case 'gone':
+      return say('gone');
+    case 'not-listed':
+      return say('notHere');
+    case 'mismatch':
+      return say('mismatch');
+    case 'not-downloaded':
+      return say('notDownloaded');
+  }
 }
 
 /** An entry's one line of where it came from, as the list says it. */

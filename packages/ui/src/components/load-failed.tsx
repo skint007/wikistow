@@ -19,21 +19,14 @@ export const failedToLoad = (query: Loading) =>
   query.data === undefined && query.errorUpdateCount > 0;
 
 /**
- * What couldn't be loaded: `message`, the whole sentence in the language
- * shown ("Couldn’t load the template."), or `what`, in English, for an
- * area whose text hasn't moved into a catalog yet ("the template").
- */
-type Said = { message: string; what?: never } | { what: string; message?: never };
-
-/**
- * Says what couldn't be loaded (`Said`), where it would show, with a button
+ * Says what couldn't be loaded, `message`, a whole sentence in the language
+ * shown ("Couldn’t load the template."), where it would show, with a button
  * that asks again for each of `queries` that failed to load. Queries don't
  * retry on their own (router.tsx), so without it a picker would say it's
  * loading for good. Nothing shows while none has failed.
  */
-export function LoadFailed({ queries, ...said }: Said & { queries: readonly Loading[] }) {
+export function LoadFailed({ queries, message }: { message: string; queries: readonly Loading[] }) {
   const failed = queries.filter(failedToLoad);
-  const message = said.message ?? `Couldn’t load ${said.what}.`;
   return failed.length > 0 ? <FailedLine message={message} failed={failed} /> : null;
 }
 

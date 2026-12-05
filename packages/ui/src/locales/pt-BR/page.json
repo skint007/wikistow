@@ -644,9 +644,14 @@
     "add": "Adicionar propriedade",
     "exists": "Já existe uma propriedade {{key}}.",
     "new": {
-      "noun": "chaves usadas nesta pasta",
       "placeholder": "Nome",
-      "label": "Nome da nova propriedade"
+      "label": "Nome da nova propriedade",
+      "keys_one": "{{count, number}} chave usada nesta pasta",
+      "keys_many": "{{count, number}} chaves usadas nesta pasta",
+      "keys_other": "{{count, number}} chaves usadas nesta pasta",
+      "keysMatched_one": "{{matched, number}} de {{count, number}} chave usada nesta pasta",
+      "keysMatched_many": "{{matched, number}} de {{count, number}} chaves usadas nesta pasta",
+      "keysMatched_other": "{{matched, number}} de {{count, number}} chaves usadas nesta pasta"
     },
     "textLabel": "Propriedades como texto",
     "ends": "Uma linha só com --- ou ... encerra as propriedades. O que vem depois faz parte da página.",

@@ -364,7 +364,10 @@
     "locked": "Primero desbloquea tu bóveda.",
     "gone": "La versión que instalaste ya no está en la biblioteca.",
     "badPath": "No se puede subir {{name}}: los nombres de archivos y carpetas de un plugin de biblioteca usan solo letras, dígitos, _, . y -.",
-    "noManifest": "Esta carpeta no tiene un {{manifest}} legible. Elige la carpeta de un plugin compilado (su dist)."
+    "noManifest": "Esta carpeta no tiene un {{manifest}} legible. Elige la carpeta de un plugin compilado (su dist).",
+    "notHere": "No está en este ordenador, y la versión que aprobaste ya no está en la biblioteca.",
+    "mismatch": "Sus archivos en el servidor no coinciden con la versión que aprobaste, así que no se instaló.",
+    "notDownloaded": "No se pudo descargar del servidor."
   },
   "trashNotice": {
     "later_one": "Una página irá cuando vuelvas a estar en línea.",

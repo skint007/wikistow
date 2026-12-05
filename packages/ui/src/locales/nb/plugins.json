@@ -351,7 +351,10 @@
     "locked": "Lås opp hvelvet først.",
     "gone": "Versjonen du installerte, er ikke lenger i biblioteket.",
     "badPath": "{{name}} kan ikke lastes opp: fil- og mappenavn i et programtillegg i biblioteket bruker bare bokstaver, sifre, _, . og -.",
-    "noManifest": "Denne mappen har ingen lesbar {{manifest}}. Velg mappen til et ferdig bygget programtillegg (dist-mappen)."
+    "noManifest": "Denne mappen har ingen lesbar {{manifest}}. Velg mappen til et ferdig bygget programtillegg (dist-mappen).",
+    "notHere": "Det er ikke på denne datamaskinen, og versjonen du godkjente, er ikke lenger i biblioteket.",
+    "mismatch": "Filene på serveren stemmer ikke med versjonen du godkjente, så det ble ikke installert.",
+    "notDownloaded": "Det kunne ikke lastes ned fra serveren."
   },
   "trashNotice": {
     "later_one": "En side flyttes når du er på nett igjen.",

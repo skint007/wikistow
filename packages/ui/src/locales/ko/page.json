@@ -610,9 +610,10 @@
     "add": "속성 추가",
     "exists": "{{key}} 속성이 이미 있습니다.",
     "new": {
-      "noun": "이 폴더에서 쓰는 키",
       "placeholder": "이름",
-      "label": "새 속성의 이름"
+      "label": "새 속성의 이름",
+      "keys_other": "이 폴더에서 쓰는 키 {{count, number}}개",
+      "keysMatched_other": "이 폴더에서 쓰는 키 {{count, number}}개 중 {{matched, number}}개"
     },
     "textLabel": "텍스트로 된 속성",
     "ends": "--- 또는 ...만 있는 줄에서 속성이 끝납니다. 그 뒤는 페이지의 일부입니다.",

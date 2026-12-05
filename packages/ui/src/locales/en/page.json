@@ -628,9 +628,12 @@
     "add": "Add property",
     "exists": "There is already a property {{key}}.",
     "new": {
-      "noun": "keys used in this folder",
       "placeholder": "Name",
-      "label": "New property’s name"
+      "label": "New property’s name",
+      "keys_one": "{{count, number}} key used in this folder",
+      "keys_other": "{{count, number}} keys used in this folder",
+      "keysMatched_one": "{{matched, number}} of {{count, number}} key used in this folder",
+      "keysMatched_other": "{{matched, number}} of {{count, number}} keys used in this folder"
     },
     "textLabel": "Properties as text",
     "ends": "A line of only --- or ... ends the properties. What follows it is part of the page.",

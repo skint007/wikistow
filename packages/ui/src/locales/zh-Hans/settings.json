@@ -722,8 +722,6 @@
       "anOwner": "一位所有者",
       "add": "添加",
       "nowhere": "目前没有可选的内容。请创建一个空间，或请别人与你共享一个文件夹。",
-      "spacesWhat": "你可以从中选择的空间",
-      "foldersWhat": "此空间中的文件夹",
       "space": "空间",
       "chooseSpace": "选择空间",
       "spaceGone": "你选择的空间已不可用。请重新选择。",
@@ -744,7 +742,9 @@
       "accessNote": "读者：读取已发布的页面。编辑者：还能读取和修改草稿。编辑者 + 发布：还能发布。",
       "accessNoteShared": "读者：读取已发布的页面。编辑者：还能读取和修改草稿。编辑者 + 发布：还能发布。文件夹的所有者会在“共享”中看到此智能体。",
       "maxReader": "你在这里是读者，因此不能给你的智能体更多权限。",
-      "maxEditor": "你在这里是没有发布权限的编辑者，因此不能给你的智能体更多权限。"
+      "maxEditor": "你在这里是没有发布权限的编辑者，因此不能给你的智能体更多权限。",
+      "spacesFailed": "无法加载你可以从中选择的空间。",
+      "foldersFailed": "无法加载此空间中的文件夹。"
     },
     "add": {
       "everything": "那里与你共享的所有内容",
@@ -853,7 +853,8 @@
     "intro": "WikiStow 每个版本的变化，最新的在前。当前版本为 {{version}}。",
     "releases": "版本",
     "find": "查找版本或更改",
-    "noun": "个版本",
+    "releaseCount_other": "{{count, number}} 个版本",
+    "releaseCountMatched_other": "{{count, number}} 个版本中的 {{matched, number}} 个",
     "placeholder": "输入版本号、日期或关键词",
     "more_other": "（还有 {{count}} 条）",
     "prerelease": "预发布",

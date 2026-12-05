@@ -110,7 +110,7 @@ const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.quit();
 
 const mac = process.platform === 'darwin';
-/** The menus' text, in the language the pages last said they show. */
+/** Main's own text (menus, clip refusals), in the language the pages last said they show. */
 let words = ENGLISH;
 
 // The web build sits inside the packed app (`scripts/asar.ts`), or beside it
@@ -217,6 +217,7 @@ const clipping = desktopClipping({
   session: () => clipSession(Boolean(server && cookie), window?.webContents ?? null),
   show: () => bringForward(),
   userAgent: app.userAgentFallback,
+  words: () => words.clip,
 });
 
 /**

@@ -753,8 +753,6 @@
       "anOwner": "un propriétaire",
       "add": "Ajouter",
       "nowhere": "Il n’y a encore rien à choisir. Créez un espace, ou demandez à quelqu’un de partager un dossier avec vous.",
-      "spacesWhat": "les espaces dans lesquels vous pouvez choisir",
-      "foldersWhat": "les dossiers de cet espace",
       "space": "Espace",
       "chooseSpace": "Choisir un espace",
       "spaceGone": "L’espace choisi n’est plus disponible. Choisissez à nouveau.",
@@ -777,7 +775,9 @@
       "accessNoteShared": "Lecteur : lit les pages publiées. Éditeur : lit et modifie aussi les brouillons. Éditeur + publication : peut aussi publier. Les propriétaires du dossier verront cet agent dans Partager.",
       "maxReader": "Vous êtes lecteur ici, donc votre agent ne peut pas recevoir plus.",
       "maxEditor": "Vous êtes éditeur sans publication ici, donc votre agent ne peut pas recevoir plus.",
-      "unpickable_many": "{{places}} contiennent un dossier partagé et ne peuvent donc pas être choisis. Choisissez plutôt ce dossier."
+      "unpickable_many": "{{places}} contiennent un dossier partagé et ne peuvent donc pas être choisis. Choisissez plutôt ce dossier.",
+      "spacesFailed": "Impossible de charger les espaces dans lesquels vous pouvez choisir.",
+      "foldersFailed": "Impossible de charger les dossiers de cet espace."
     },
     "add": {
       "everything": "Tout ce qui est partagé avec vous là-bas",
@@ -887,7 +887,12 @@
     "intro": "Ce que chaque version de WikiStow a changé, de la plus récente à la plus ancienne. Vous utilisez la version {{version}}.",
     "releases": "Versions",
     "find": "Trouver une version ou un changement",
-    "noun": "versions",
+    "releaseCount_one": "{{count, number}} version",
+    "releaseCount_many": "{{count, number}} versions",
+    "releaseCount_other": "{{count, number}} versions",
+    "releaseCountMatched_one": "{{matched, number}} sur {{count, number}} version",
+    "releaseCountMatched_many": "{{matched, number}} sur {{count, number}} versions",
+    "releaseCountMatched_other": "{{matched, number}} sur {{count, number}} versions",
     "placeholder": "Tapez une version, une date ou un mot",
     "more_one": "(et {{count}} autre)",
     "more_other": "(et {{count}} autres)",

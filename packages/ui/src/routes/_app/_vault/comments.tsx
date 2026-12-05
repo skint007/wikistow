@@ -18,7 +18,7 @@ import { spacesQuery, treeQuery } from '../../../data/queries';
 import { errorMessage } from '../../../errors';
 import { useT } from '../../../i18n';
 import { peopleQuery } from '../../../sharing/people';
-import { NEEDS_CONNECTION, useNeedsConnection } from '../../../shell/availability';
+import { needsConnection, useNeedsConnection } from '../../../shell/availability';
 import { pageTitle } from '../../../shell/sidebar';
 import { PLAIN, useClient } from '../../../vault/store';
 import { ErrorLine } from '@/components/use-action';
@@ -95,7 +95,7 @@ function NewComments() {
           <h1 className="text-[32px] leading-tight font-extrabold">{t('comments.title')}</h1>
           <p className="text-sm text-muted-foreground">{t('comments.description')}</p>
         </header>
-        {needs.offline && <p className="text-sm text-muted-foreground">{NEEDS_CONNECTION}</p>}
+        {needs.offline && <p className="text-sm text-muted-foreground">{needsConnection()}</p>}
         <ErrorLine error={error && errorMessage(error)} />
         {rows?.length === 0 && (
           <p className="text-sm text-muted-foreground">{t('comments.empty')}</p>

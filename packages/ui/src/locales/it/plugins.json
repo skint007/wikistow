@@ -364,7 +364,10 @@
     "locked": "Prima sblocca la tua cassaforte.",
     "gone": "La versione che hai installato non è più nella libreria.",
     "badPath": "Impossibile caricare {{name}}: i nomi di file e cartelle in un plugin della libreria usano solo lettere, cifre, _, . e -.",
-    "noManifest": "Questa cartella non ha un {{manifest}} leggibile. Scegli la cartella di un plugin compilato (la sua dist)."
+    "noManifest": "Questa cartella non ha un {{manifest}} leggibile. Scegli la cartella di un plugin compilato (la sua dist).",
+    "notHere": "Non è su questo computer, e la versione che hai approvato non è più nella libreria.",
+    "mismatch": "I suoi file sul server non corrispondono alla versione che hai approvato, quindi non è stato installato.",
+    "notDownloaded": "Non è stato possibile scaricarlo dal server."
   },
   "trashNotice": {
     "later_one": "Una pagina seguirà quando sarai di nuovo online.",

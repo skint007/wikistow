@@ -39,11 +39,18 @@ export type InstalledPlugin = {
 /** A library plugin approved in the account's contacts record, for the desktop to hold a copy of. */
 export type LibraryApproval = { id: string; hash: string; enabled: boolean };
 
+/**
+ * Why an approved library plugin isn't on this computer: the version
+ * approved left the library, its files don't match the version approved,
+ * or they couldn't be downloaded. The pages say it in their language.
+ */
+export type LibraryProblem = 'not-listed' | 'mismatch' | 'not-downloaded';
+
 /** The approved library plugins this computer holds, each checked against its hash. */
 export type LibraryCopies = {
   plugins: InstalledPlugin[];
   /** Approved plugins it couldn't install, by ID, with why. */
-  problems: Record<string, string>;
+  problems: Record<string, LibraryProblem>;
 };
 
 /** A built plugin's file, to share to the library or preview: its path from the folder's top, and its bytes. */

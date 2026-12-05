@@ -20,5 +20,16 @@
     "copy": "Copia",
     "paste": "Incolla",
     "selectAll": "Seleziona tutto"
+  },
+  "clip": {
+    "signedOut": "Sei uscito da WikiStow.",
+    "notImage": "Questo screenshot non è un’immagine PNG o JPEG.",
+    "signInFirst": "Prima accedi a WikiStow.",
+    "savingAnother": "WikiStow sta ancora salvando un altro ritaglio.",
+    "tooManyClips": "Sono tanti ritagli. Aspetta un minuto e riprova.",
+    "unlockToChoose": "Sblocca WikiStow per scegliere una cartella.",
+    "tooManySearches": "Troppe ricerche. Aspetta un minuto e riprova.",
+    "noAnswer": "WikiStow non ha risposto.",
+    "notClippedHere": "Si può mostrare solo una pagina ritagliata da quando WikiStow è stato aperto."
   }
 }

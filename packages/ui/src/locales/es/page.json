@@ -644,9 +644,14 @@
     "add": "Añadir propiedad",
     "exists": "Ya hay una propiedad {{key}}.",
     "new": {
-      "noun": "claves usadas en esta carpeta",
       "placeholder": "Nombre",
-      "label": "Nombre de la nueva propiedad"
+      "label": "Nombre de la nueva propiedad",
+      "keys_one": "{{count, number}} clave usada en esta carpeta",
+      "keys_many": "{{count, number}} claves usadas en esta carpeta",
+      "keys_other": "{{count, number}} claves usadas en esta carpeta",
+      "keysMatched_one": "{{matched, number}} de {{count, number}} clave usada en esta carpeta",
+      "keysMatched_many": "{{matched, number}} de {{count, number}} claves usadas en esta carpeta",
+      "keysMatched_other": "{{matched, number}} de {{count, number}} claves usadas en esta carpeta"
     },
     "textLabel": "Propiedades como texto",
     "ends": "Una línea con solo --- o ... termina las propiedades. Lo que sigue forma parte de la página.",

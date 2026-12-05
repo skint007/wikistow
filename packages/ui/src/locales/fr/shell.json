@@ -145,7 +145,8 @@
       "draft-limit": "Vous avez déjà 10 brouillons de plugin. Supprimez-en un, puis réessayez.",
       "vault-exists": "Ce compte a configuré son coffre ailleurs entre-temps. Rechargez, puis déverrouillez-le.",
       "stale-vault-version": "Votre coffre a changé ailleurs entre-temps : rien n’a été changé. Réessayez.",
-      "unreadable-response": "Le serveur a envoyé une réponse que cette app ne sait pas lire. Réessayez dans un instant."
+      "unreadable-response": "Le serveur a envoyé une réponse que cette app ne sait pas lire. Réessayez dans un instant.",
+      "network": "Cette app n’a pas pu joindre le serveur. Vérifiez votre connexion et réessayez."
     },
     "stopped": {
       "unaccepted-owner": "Cette app n’a pas accepté tous les propriétaires de cet espace : elle n’a rien scellé. Si quelqu’un vous a fait propriétaire, confirmez d’abord qui vous a ajouté ; sinon, vérifiez les propriétaires de l’espace.",

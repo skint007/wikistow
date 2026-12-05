@@ -738,8 +738,6 @@
       "anOwner": "en eier",
       "add": "Legg til",
       "nowhere": "Det er ingenting å velge ennå. Lag et område, eller be noen om å dele en mappe med deg.",
-      "spacesWhat": "områdene du kan velge i",
-      "foldersWhat": "mappene i dette området",
       "space": "Område",
       "chooseSpace": "Velg et område",
       "spaceGone": "Området du valgte, er ikke lenger tilgjengelig. Velg på nytt.",
@@ -761,7 +759,9 @@
       "accessNote": "Leser: leser publiserte sider. Redaktør: leser og endrer også utkast. Redaktør + publisere: kan også publisere.",
       "accessNoteShared": "Leser: leser publiserte sider. Redaktør: leser og endrer også utkast. Redaktør + publisere: kan også publisere. Mappens eiere vil se denne agenten under Del.",
       "maxReader": "Du er leser her, så agenten din kan ikke få mer.",
-      "maxEditor": "Du er redaktør uten publisering her, så agenten din kan ikke få mer."
+      "maxEditor": "Du er redaktør uten publisering her, så agenten din kan ikke få mer.",
+      "spacesFailed": "Kunne ikke laste inn områdene du kan velge i.",
+      "foldersFailed": "Kunne ikke laste inn mappene i dette området."
     },
     "add": {
       "everything": "Alt som er delt med deg der",
@@ -870,7 +870,10 @@
     "intro": "Hva hver versjon av WikiStow endret, den nyeste først. Dette er versjon {{version}}.",
     "releases": "Versjoner",
     "find": "Finn en versjon eller en endring",
-    "noun": "versjoner",
+    "releaseCount_one": "{{count, number}} versjon",
+    "releaseCount_other": "{{count, number}} versjoner",
+    "releaseCountMatched_one": "{{matched, number}} av {{count, number}} versjon",
+    "releaseCountMatched_other": "{{matched, number}} av {{count, number}} versjoner",
     "placeholder": "Skriv en versjon, en dato eller et ord",
     "more_one": "(og {{count}} til)",
     "more_other": "(og {{count}} til)",

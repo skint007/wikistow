@@ -644,9 +644,14 @@
     "add": "Aggiungi proprietà",
     "exists": "Esiste già una proprietà {{key}}.",
     "new": {
-      "noun": "chiavi usate in questa cartella",
       "placeholder": "Nome",
-      "label": "Nome della nuova proprietà"
+      "label": "Nome della nuova proprietà",
+      "keys_one": "{{count, number}} chiave usata in questa cartella",
+      "keys_many": "{{count, number}} chiavi usate in questa cartella",
+      "keys_other": "{{count, number}} chiavi usate in questa cartella",
+      "keysMatched_one": "{{matched, number}} di {{count, number}} chiave usata in questa cartella",
+      "keysMatched_many": "{{matched, number}} di {{count, number}} chiavi usate in questa cartella",
+      "keysMatched_other": "{{matched, number}} di {{count, number}} chiavi usate in questa cartella"
     },
     "textLabel": "Proprietà come testo",
     "ends": "Una riga con solo --- o ... chiude le proprietà. Ciò che segue fa parte della pagina.",

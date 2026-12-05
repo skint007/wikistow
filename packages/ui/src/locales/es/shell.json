@@ -145,7 +145,8 @@
       "draft-limit": "Ya tienes 10 borradores de plugins. Borra uno y vuelve a intentarlo.",
       "vault-exists": "Esta cuenta configuró su bóveda en otro sitio mientras tanto. Recarga y luego desbloquéala.",
       "stale-vault-version": "Tu bóveda cambió en otro sitio mientras tanto, así que no se cambió nada. Inténtalo de nuevo.",
-      "unreadable-response": "El servidor envió una respuesta que esta app no puede leer. Inténtalo de nuevo en un momento."
+      "unreadable-response": "El servidor envió una respuesta que esta app no puede leer. Inténtalo de nuevo en un momento.",
+      "network": "Esta app no pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo."
     },
     "stopped": {
       "unaccepted-owner": "Esta app no ha aceptado a todos los propietarios de este espacio, así que no selló nada. Si alguien te hizo propietario, primero confirma quién te añadió; si no, revisa los propietarios del espacio.",

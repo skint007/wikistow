@@ -2,10 +2,10 @@ import { RevisionId } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   availability,
-  CHAT_SENDS_FIRST,
+  chatSendsFirst,
   moveAvailability,
-  NEEDS_CONNECTION,
-  SENDS_FIRST,
+  needsConnection,
+  sendsFirst,
   waitingOf,
   type ActionKind,
   type Waiting,
@@ -14,8 +14,8 @@ import {
 // What each kind of action does offline and while a change made offline
 // waits (ADR 0009, decisions 7 and 8): ✓ runs, else the hint its control shows.
 const OK = '✓';
-const NEEDS = NEEDS_CONNECTION;
-const HELD = SENDS_FIRST;
+const NEEDS = needsConnection();
+const HELD = sendsFirst();
 
 //                              online:  none  changed made   offline: none  changed made
 const TABLE: Record<ActionKind, [string, string, string, string, string, string]> = {
@@ -33,7 +33,7 @@ const TABLE: Record<ActionKind, [string, string, string, string, string, string]
   into: /*                    */ [OK, OK, HELD, OK, OK, HELD],
   // Offline, an offline draft and its publish (#695).
   tick: /*                    */ [OK, HELD, HELD, OK, HELD, HELD],
-  'chat-edit': /*             */ [OK, CHAT_SENDS_FIRST, CHAT_SENDS_FIRST, NEEDS, NEEDS, NEEDS],
+  'chat-edit': /*             */ [OK, chatSendsFirst(), chatSendsFirst(), NEEDS, NEEDS, NEEDS],
   rename: /*                  */ [OK, OK, OK, OK, OK, OK],
   // A page's, offline a draft and its publish, as a tick (#816).
   'rename-page': /*           */ [OK, HELD, HELD, OK, HELD, HELD],

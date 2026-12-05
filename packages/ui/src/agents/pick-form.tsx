@@ -133,7 +133,7 @@ export function PickForm({
       {nowhere && !failed && (
         <p className="text-sm text-muted-foreground">{t('agents.pick.nowhere')}</p>
       )}
-      <LoadFailed what={t('agents.pick.spacesWhat')} queries={[spaces, sharedWithMe]} />
+      <LoadFailed message={t('agents.pick.spacesFailed')} queries={[spaces, sharedWithMe]} />
       {!nowhere && (
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-space`}>{t('agents.pick.space')}</Label>
@@ -234,7 +234,7 @@ function PlaceInSpace({
     if (picked === undefined && first) onPicked(first.folderId);
   }, [picked, first, onPicked]);
   if (failedToLoad(treeLoad)) {
-    return <LoadFailed what={t('agents.pick.foldersWhat')} queries={[treeLoad]} />;
+    return <LoadFailed message={t('agents.pick.foldersFailed')} queries={[treeLoad]} />;
   }
   if (standing === 'checking' || !found) {
     return <p className="text-sm text-muted-foreground">{t('agents.pick.looking')}</p>;

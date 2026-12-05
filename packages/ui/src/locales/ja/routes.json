@@ -15,7 +15,11 @@
     "passwordShort": "12 文字以上にしてください",
     "passwordsDiffer": "パスワードが一致しません",
     "backToSignIn": "サインインに戻る",
-    "signIn": "サインイン"
+    "signIn": "サインイン",
+    "nameEmpty": "名前を入力してください",
+    "nameLong": "100 文字以内にしてください",
+    "nameUnsafe": "名前に制御文字や文字方向の文字は使えません",
+    "passwordLong": "256 文字以内にしてください"
   },
   "register": {
     "title": "アカウントを作成",

@@ -20,5 +20,16 @@
     "copy": "Copiar",
     "paste": "Colar",
     "selectAll": "Selecionar tudo"
+  },
+  "clip": {
+    "signedOut": "Você saiu do WikiStow.",
+    "notImage": "Essa captura de tela não é uma imagem PNG ou JPEG.",
+    "signInFirst": "Entre no WikiStow primeiro.",
+    "savingAnother": "O WikiStow ainda está salvando outro recorte.",
+    "tooManyClips": "São muitos recortes. Espere um minuto e tente de novo.",
+    "unlockToChoose": "Desbloqueie o WikiStow para escolher uma pasta.",
+    "tooManySearches": "Pesquisas demais. Espere um minuto e tente de novo.",
+    "noAnswer": "O WikiStow não respondeu.",
+    "notClippedHere": "Só é possível mostrar uma página recortada desde que o WikiStow foi aberto."
   }
 }

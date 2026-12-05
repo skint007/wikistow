@@ -137,7 +137,7 @@ import { mayDelete, useOwnerStanding } from '../../../../../../sharing/owner-sta
 import { ShareDialog } from '../../../../../../sharing/share-dialog';
 import {
   availability as availabilityOf,
-  NEEDS_CONNECTION,
+  needsConnection,
   useAvailability,
   useNeedsConnection,
   type ActionKind,
@@ -1029,7 +1029,7 @@ function PageBody({
     {
       command: openComments,
       title: t('page.comments'),
-      waiting: needs.offline ? NEEDS_CONNECTION : null,
+      waiting: needs.offline ? needsConnection() : null,
       run: () => commentsStore.open(),
     },
     editingCover && {
@@ -1071,7 +1071,7 @@ function PageBody({
     model.actions.detach && {
       command: detachPage,
       title: t('page.detach'),
-      waiting: needs.offline ? NEEDS_CONNECTION : null,
+      waiting: needs.offline ? needsConnection() : null,
       run: () => setDetaching(true),
     },
   ];
@@ -1115,7 +1115,7 @@ function PageBody({
               <AssistantButton />
               {OWN_PANELS.map(({ id, label, icon: Icon }) => (
                 <Button key={id} variant="ghost" size="sm" {...needs.click(() => setPanel(id))}>
-                  <Icon strokeWidth={1.75} /> <span className="max-[899px]:sr-only">{label}</span>
+                  <Icon strokeWidth={1.75} /> <span className="max-[899px]:sr-only">{label()}</span>
                 </Button>
               ))}
               <CommentsButton page={commentsPage} />

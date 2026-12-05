@@ -3,7 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { accountRoutes } from '@wikistow/contracts';
+import { accountRoutes, isPlainText } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
 import { Field } from '@/components/form/field';
@@ -27,7 +27,7 @@ export const Route = createFileRoute('/reset-password')({
 
 const passwords = (t: TFunction<'routes'>) =>
   z.object({
-    password: z.string().min(12, t('form.passwordShort')).max(256),
+    password: z.string().min(12, t('form.passwordShort')).max(256, t('form.passwordLong')),
     confirm: z.string(),
   });
 const matching = (v: z.infer<ReturnType<typeof passwords>>) => v.password === v.confirm;
@@ -37,7 +37,17 @@ const mismatch = (t: TFunction<'routes'>) => ({
 });
 const values = (t: TFunction<'routes'>) => passwords(t).refine(matching, mismatch(t));
 const setupValues = (t: TFunction<'routes'>) =>
-  passwords(t).extend({ name: accountRoutes.DisplayName }).refine(matching, mismatch(t));
+  passwords(t)
+    .extend({
+      // As `accountRoutes.DisplayName` checks it, in the language shown.
+      name: z
+        .string()
+        .trim()
+        .min(1, t('form.nameEmpty'))
+        .max(100, t('form.nameLong'))
+        .refine(isPlainText, t('form.nameUnsafe')),
+    })
+    .refine(matching, mismatch(t));
 
 function ResetPassword() {
   const { t } = useT('routes');

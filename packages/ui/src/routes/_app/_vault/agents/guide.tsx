@@ -4,9 +4,9 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import linux from '../../../../agents/guide/linux.md?raw';
-import macos from '../../../../agents/guide/macos.md?raw';
-import windows from '../../../../agents/guide/windows.md?raw';
+import linux from '../../../../agents/guide/en/linux.md?raw';
+import macos from '../../../../agents/guide/en/macos.md?raw';
+import windows from '../../../../agents/guide/en/windows.md?raw';
 import { installationQuery } from '../../../../api';
 import { useT } from '../../../../i18n';
 import { Markdown } from '../../../../page/markdown';
@@ -21,6 +21,30 @@ const SYSTEMS = [
 ] as const;
 
 type System = (typeof SYSTEMS)[number]['system'];
+
+/** The steps in each other language, `<language>/<system>.md`, loaded when shown. */
+const TRANSLATED = import.meta.glob<string>(
+  ['../../../../agents/guide/*/*.md', '!../../../../agents/guide/en/*.md'],
+  { query: '?raw', import: 'default' },
+);
+
+/**
+ * `system`'s steps in the language shown: `english` for English, or for a
+ * language without them or whose file won't load, and null while it loads.
+ */
+function useSteps(system: System, english: string): string | null {
+  const { i18n } = useT('routes');
+  const language = i18n.language;
+  const load = TRANSLATED[`../../../../agents/guide/${language}/${system}.md`];
+  const { data, isError } = useQuery({
+    queryKey: ['agents-guide', language, system],
+    queryFn: () => load!(),
+    enabled: load !== undefined,
+    staleTime: Infinity,
+  });
+  if (!load || isError) return english;
+  return data ?? null;
+}
 
 /**
  * The system this browser runs on, read fresh each visit; Linux for
@@ -40,7 +64,7 @@ const NO_PAGE = { spaceId: SpaceId.parse('agents-guide'), pageId: PageId.parse('
 /**
  * How to set up a CLI agent, from nothing: install the CLI, enroll it,
  * hand it to an AI tool. Each system's steps are Markdown shipped with the
- * app (`agents/guide`), read by the page reader so their commands get its
+ * app (`agents/guide/<language>`), read by the page reader so their commands get its
  * copy button, with this server's address in place of `{{server}}`. The
  * Windows skill is written as ASCII, which it is: Windows PowerShell's
  * `utf8` starts the file with a byte order mark.
@@ -53,7 +77,8 @@ function SetupGuide() {
   // The server names its own origin: the desktop app's pages live at
   // `app://`, which the CLI can't reach (as in `EnrollCommand`).
   const server = data?.origin ?? (isPending ? null : location.origin);
-  const { label, steps } = SYSTEMS.find((entry) => entry.system === system) ?? SYSTEMS[0];
+  const { label, steps: english } = SYSTEMS.find((entry) => entry.system === system) ?? SYSTEMS[0];
+  const steps = useSteps(system, english);
 
   return (
     <section className="h-full min-h-0 overflow-y-auto rounded-card bg-card shadow-card">
@@ -92,7 +117,7 @@ function SetupGuide() {
             </Button>
           ))}
         </div>
-        {server && (
+        {server && steps !== null && (
           <>
             <article
               aria-label={t('agentsGuide.stepsFor', { system: label })}
