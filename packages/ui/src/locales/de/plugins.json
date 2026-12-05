@@ -200,9 +200,9 @@
     }
   },
   "access": {
-    "none": "keine Seiten",
-    "read": "das Lesen der Seiten, die du auswählst",
-    "write": "das Lesen und Ändern von Entwürfen in den Seiten, die du auswählst"
+    "none": "keinen Seiten",
+    "read": "dem Lesen der Seiten, die du auswählst",
+    "write": "dem Lesen und Ändern von Entwürfen in den Seiten, die du auswählst"
   },
   "installed": {
     "note_one": "{{count}} Plugin, {{on}} an. Klicke eins an für seine Seiten, Tastenkürzel und Einstellungen.",
@@ -249,7 +249,11 @@
       "upload": "Hochladen",
       "publish": "Veröffentlichen"
     },
-    "asks": "Es fragt nach {{access}}.",
+    "asks": {
+      "none": "Es fragt nach keinen Seiten.",
+      "read": "Es fragt nach dem Lesen der Seiten, die du auswählst.",
+      "write": "Es fragt nach dem Lesen und Ändern von Entwürfen in den Seiten, die du auswählst."
+    },
     "replaces": "Es ersetzt {{parts}} durch eigene. Unter Einstellungen → Installiert kannst du wieder die der App verwenden.",
     "fences": "Es zeichnet {{languages}}-Codeblöcke selbst, auf jeder Seite, die du öffnest, egal wer sie geschrieben hat. Unter Einstellungen → Installiert kannst du sie wieder als Code anzeigen.",
     "developmentRead": "Entwicklung: Sein Code wird bei jedem Neu laden erneut aus {{folder}} gelesen, ohne erneute Nachfrage, es sei denn, es fragt nach mehr.",

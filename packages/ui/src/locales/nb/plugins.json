@@ -249,7 +249,11 @@
       "upload": "Last opp",
       "publish": "Publiser"
     },
-    "asks": "Det ber om {{access}}.",
+    "asks": {
+      "none": "Det ber ikke om noen sider.",
+      "read": "Det ber om å lese sidene du velger.",
+      "write": "Det ber om å lese og endre utkast i sidene du velger."
+    },
     "replaces": "Det erstatter {{parts}} med sine egne. Du kan bruke appens egne igjen under Innstillinger → Installert.",
     "fences": "Det tegner {{languages}}-kodeblokker selv, på hver side du åpner, uansett hvem som skrev dem. Du kan vise dem som kode igjen under Innstillinger → Installert.",
     "developmentRead": "Utvikling: koden leses på nytt fra {{folder}} ved hver Last inn på nytt, uten å spørre igjen med mindre det ber om mer.",
@@ -259,7 +263,7 @@
     "cancel": "Avbryt",
     "replacesVersion": "Det erstatter versjon {{version}}.",
     "levelChanges": "Tillitsnivået endres fra {{from}} til {{to}}.",
-    "accessChanges": "Det ba om {{from}}, og ber nå om {{to}}.",
+    "accessChanges": "Det ba om «{{from}}», og ber nå om «{{to}}».",
     "same": "Tillitsnivå og sidetilgang er uendret.",
     "catalogUnknown": "Denne serveren kunne ikke si om det kommer fra den offentlige katalogen for programtillegg.",
     "catalogChecking": "Sjekker om det kommer fra den offentlige katalogen for programtillegg …"

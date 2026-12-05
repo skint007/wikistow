@@ -255,7 +255,11 @@
       "upload": "Subir",
       "publish": "Publicar"
     },
-    "asks": "Pide {{access}}.",
+    "asks": {
+      "none": "No pide ninguna página.",
+      "read": "Pide leer las páginas que elijas.",
+      "write": "Pide leer y cambiar borradores en las páginas que elijas."
+    },
     "replaces": "Sustituye {{parts}} por los suyos. Puedes volver a usar los de la app en Ajustes → Instalados.",
     "fences": "Dibuja los bloques de código {{languages}} a su manera, en cada página que abras, sin importar quién los escribió. Puedes volver a mostrarlos como código en Ajustes → Instalados.",
     "developmentRead": "Desarrollo: su código se vuelve a leer de {{folder}} en cada Recargar, sin volver a preguntar salvo que pida más.",
@@ -265,7 +269,7 @@
     "cancel": "Cancelar",
     "replacesVersion": "Sustituye la versión {{version}}.",
     "levelChanges": "Su nivel de confianza cambia de {{from}} a {{to}}.",
-    "accessChanges": "Pedía {{from}}, y ahora pide {{to}}.",
+    "accessChanges": "Pedía «{{from}}», y ahora pide «{{to}}».",
     "same": "Su nivel de confianza y su acceso a páginas siguen igual.",
     "catalogUnknown": "Este servidor no pudo decir si viene del catálogo público de plugins.",
     "catalogChecking": "Comprobando si viene del catálogo público de plugins…"

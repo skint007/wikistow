@@ -79,7 +79,7 @@ export function Approval<T extends ApprovalRequest>({
               <Badge variant="secondary">{t(`levels.${candidate.level}.label`)}</Badge>{' '}
               {t(`levels.${candidate.level}.trust`)}
             </p>
-            <p>{t('approval.asks', { access: t(`access.${candidate.manifest.access}`) })}</p>
+            <p>{t(`approval.asks.${candidate.manifest.access}`)}</p>
             <ApprovalDevices platforms={candidate.manifest.platforms} />
             {parts.length > 0 && <p>{t('approval.replaces', { parts: listed(parts) })}</p>}
             {fencesOf(candidate.manifest).length > 0 && (

@@ -255,7 +255,11 @@
       "upload": "Carica sul server",
       "publish": "Pubblica"
     },
-    "asks": "Chiede {{access}}.",
+    "asks": {
+      "none": "Non chiede alcuna pagina.",
+      "read": "Chiede di leggere le pagine che scegli.",
+      "write": "Chiede di leggere e modificare le bozze nelle pagine che scegli."
+    },
     "replaces": "Sostituisce {{parts}} con i propri. Puoi tornare a usare quelli dell’app in Impostazioni → Installati.",
     "fences": "Disegna a modo suo i blocchi di codice {{languages}}, in ogni pagina che apri, chiunque li abbia scritti. Puoi mostrarli di nuovo come codice in Impostazioni → Installati.",
     "developmentRead": "Sviluppo: il suo codice viene riletto da {{folder}} a ogni Ricarica, senza chiedere di nuovo a meno che non chieda di più.",
@@ -265,7 +269,7 @@
     "cancel": "Annulla",
     "replacesVersion": "Sostituisce la versione {{version}}.",
     "levelChanges": "Il suo livello di fiducia passa da {{from}} a {{to}}.",
-    "accessChanges": "Chiedeva {{from}}, e ora chiede {{to}}.",
+    "accessChanges": "Chiedeva «{{from}}», e ora chiede «{{to}}».",
     "same": "Il livello di fiducia e l’accesso alle pagine restano uguali.",
     "catalogUnknown": "Questo server non ha saputo dire se viene dal catalogo pubblico dei plugin.",
     "catalogChecking": "Verifica se viene dal catalogo pubblico dei plugin…"

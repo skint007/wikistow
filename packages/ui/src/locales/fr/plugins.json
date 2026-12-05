@@ -255,7 +255,11 @@
       "upload": "Envoyer",
       "publish": "Publier"
     },
-    "asks": "Il demande {{access}}.",
+    "asks": {
+      "none": "Il ne demande aucune page.",
+      "read": "Il demande à lire les pages que vous choisissez.",
+      "write": "Il demande à lire et modifier les brouillons des pages que vous choisissez."
+    },
     "replaces": "Il remplace {{parts}} par les siens. Vous pouvez reprendre ceux de l’app dans Paramètres → Installés.",
     "fences": "Il affiche lui-même les blocs de code {{languages}}, sur chaque page que vous ouvrez, quel qu’en soit l’auteur. Vous pouvez les réafficher comme du code dans Paramètres → Installés.",
     "developmentRead": "Développement : son code est relu depuis {{folder}} à chaque Recharger, sans redemander sauf s’il demande davantage.",
@@ -265,7 +269,7 @@
     "cancel": "Annuler",
     "replacesVersion": "Il remplace la version {{version}}.",
     "levelChanges": "Son niveau de confiance passe de {{from}} à {{to}}.",
-    "accessChanges": "Il demandait {{from}}, et demande maintenant {{to}}.",
+    "accessChanges": "Il demandait « {{from}} », et demande maintenant « {{to}} ».",
     "same": "Son niveau de confiance et son accès aux pages restent les mêmes.",
     "catalogUnknown": "Ce serveur n’a pas pu dire s’il vient du catalogue public de plugins.",
     "catalogChecking": "Vérification de sa provenance du catalogue public de plugins…"

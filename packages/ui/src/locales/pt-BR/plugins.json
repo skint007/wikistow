@@ -255,7 +255,11 @@
       "upload": "Enviar",
       "publish": "Publicar"
     },
-    "asks": "Ele pede {{access}}.",
+    "asks": {
+      "none": "Ele não pede nenhuma página.",
+      "read": "Ele pede para ler as páginas que você escolher.",
+      "write": "Ele pede para ler e mudar rascunhos nas páginas que você escolher."
+    },
     "replaces": "Ele substitui {{parts}} pelos seus. Você pode voltar a usar os do app em Configurações → Instalados.",
     "fences": "Ele desenha os blocos de código {{languages}} do seu jeito, em toda página que você abrir, não importa quem os escreveu. Você pode voltar a mostrá-los como código em Configurações → Instalados.",
     "developmentRead": "Desenvolvimento: o código é lido de novo de {{folder}} a cada Recarregar, sem perguntar de novo, a menos que peça mais.",
@@ -265,7 +269,7 @@
     "cancel": "Cancelar",
     "replacesVersion": "Ele substitui a versão {{version}}.",
     "levelChanges": "O nível de confiança muda de {{from}} para {{to}}.",
-    "accessChanges": "Ele pedia {{from}}, e agora pede {{to}}.",
+    "accessChanges": "Ele pedia “{{from}}”, e agora pede “{{to}}”.",
     "same": "O nível de confiança e o acesso às páginas continuam iguais.",
     "catalogUnknown": "Este servidor não conseguiu dizer se ele vem do catálogo público de plugins.",
     "catalogChecking": "Verificando se ele vem do catálogo público de plugins…"

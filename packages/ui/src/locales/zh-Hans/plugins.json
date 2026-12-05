@@ -243,7 +243,11 @@
       "upload": "上传",
       "publish": "发布"
     },
-    "asks": "它请求{{access}}。",
+    "asks": {
+      "none": "它不请求访问页面。",
+      "read": "它请求读取你选择的页面。",
+      "write": "它请求读取和修改你选择的页面中的草稿。"
+    },
     "replaces": "它用自己的版本替换{{parts}}。你可以在 设置 → 已安装 中重新使用应用自带的。",
     "fences": "它会在你打开的每个页面上自行绘制 {{languages}} 代码块，无论是谁写的。你可以在 设置 → 已安装 中重新显示为代码。",
     "developmentRead": "开发：每次“重新加载”时都会从 {{folder}} 重新读取代码，除非请求更多权限，否则不会再次询问。",
@@ -253,7 +257,7 @@
     "cancel": "取消",
     "replacesVersion": "它替换版本 {{version}}。",
     "levelChanges": "它的信任级别从 {{from}} 变为 {{to}}。",
-    "accessChanges": "它之前请求{{from}}，现在请求{{to}}。",
+    "accessChanges": "它请求的访问从“{{from}}”变为“{{to}}”。",
     "same": "信任级别和页面访问保持不变。",
     "catalogUnknown": "此服务器无法确认它是否来自公共插件目录。",
     "catalogChecking": "正在确认它是否来自公共插件目录…"

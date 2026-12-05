@@ -249,7 +249,11 @@
       "upload": "Upload",
       "publish": "Publish"
     },
-    "asks": "It asks for {{access}}.",
+    "asks": {
+      "none": "It asks for no pages.",
+      "read": "It asks for reading the pages you choose.",
+      "write": "It asks for reading and changing drafts in the pages you choose."
+    },
     "replaces": "It replaces {{parts}} with its own. You can use the app’s own again in Settings → Installed.",
     "fences": "It draws {{languages}} code blocks as its own, on every page you open, whoever wrote them. You can show them as code again in Settings → Installed.",
     "developmentRead": "Development: its code is read from {{folder}} again at each Reload, without asking again unless it asks for more.",
