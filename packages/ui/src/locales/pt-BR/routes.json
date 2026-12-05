@@ -460,7 +460,7 @@
     "publishWaits": "A publicação aguarda envio",
     "cancel": "Cancelar",
     "asOfHint": "Quando este dispositivo teve notícias do servidor sobre este espaço pela última vez",
-    "asOf": "Em {{when}}",
+    "asOf": "Atualizado: {{when}}",
     "publishedFrom": "Publicada a partir de “<name/>”",
     "publishedFromOther": "Publicada a partir de outra página",
     "publishedIn_one": "Publicada em {{count}} outro espaço ›",

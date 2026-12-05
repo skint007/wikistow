@@ -1,7 +1,7 @@
 import { spaceOperations } from '@wikistow/client';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { spaceOrderQuery, spacesQuery } from '../../../data/queries';
-import { i18n } from '../../../i18n';
+import { i18n, textLocale } from '../../../i18n';
 import { vaultStore } from '../../../vault/store';
 
 /** Home opens the first space, creating "Personal" if there is none yet. */
@@ -11,9 +11,10 @@ export const Route = createFileRoute('/_app/_vault/')({
     if (vault.status !== 'unlocked') return;
     let spaces = await context.queryClient.fetchQuery(spacesQuery(vault.ctx));
     if (spaces.length === 0) {
-      // Named in the language shown; it is the person's own name from then on.
+      // Named in the language shown (English under the pseudo-language); it is
+      // the person's own name from then on.
       await spaceOperations.createSpace(vault.ctx, {
-        name: i18n.t('space.personal', { ns: 'routes' }),
+        name: i18n.t('space.personal', { ns: 'routes', lng: textLocale() }),
         emoji: '🏠',
       });
       // It is the home space now, which the rail may have asked about already.

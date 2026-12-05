@@ -462,7 +462,7 @@
     "publicLinkOpen": "Public link ›",
     "publicLink": "Public link",
     "publicLinkHint": "Anyone with the link can read this page",
-    "draftEditedBy": "<hidden>Draft edited by</hidden> <agent/>",
+    "draftEditedBy": "<hidden>Draft edited by </hidden><agent/>",
     "movedTo": "This page moved to <name/>.",
     "movedToOther": "This page moved to another space.",
     "changedHere": "Changed on this device, not saved yet.",
