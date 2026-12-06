@@ -151,12 +151,15 @@ export type SignInChange =
 
 /** Longest passkey name quoted in a notice; the rest is cut. */
 export const PASSKEY_NAME_LIMIT = 64;
+/** How much of a name is read at most, in UTF-16 units: plenty for the limit. */
+const NAME_READ_LIMIT = PASSKEY_NAME_LIMIT * 8;
 
 /**
  * Names a notice leaves out: ones a mail app could turn into a link (a
- * scheme, a slash, an @, or a dot before a letter, as in a domain).
+ * scheme, a slash, an @, or a dot before a letter, as in a domain), or a
+ * phone number (seven digits or more).
  */
-const LINK_LIKE = /\/|@|\.\p{L}/u;
+const LINK_LIKE = /\/|@|\.\p{L}|(?:\p{Nd}\D*){7}/u;
 
 /**
  * A passkey's name as a notice quotes it: on one line, without characters
@@ -164,16 +167,21 @@ const LINK_LIKE = /\/|@|\.\p{L}/u;
  * name that could become a link in the notice is left out.
  */
 function quotedName(name: string | null): string | null {
-  const plain = name
-    ?.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ')
+  if (name === null) return null;
+  // Only the start is read; the rest would be cut anyway. Never half a pair.
+  const start = name.slice(0, NAME_READ_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
+  const plain = start
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!plain || LINK_LIKE.test(plain)) return null;
   // Cut between characters as people see them, so an emoji stays whole.
-  const chars = Array.from(new Intl.Segmenter('en').segment(plain), (s) => s.segment);
-  return chars.length > PASSKEY_NAME_LIMIT
-    ? `"${chars.slice(0, PASSKEY_NAME_LIMIT).join('').trimEnd()}…"`
-    : `"${plain}"`;
+  const chars: string[] = [];
+  for (const { segment } of new Intl.Segmenter('en').segment(plain)) {
+    if (chars.length === PASSKEY_NAME_LIMIT) return `"${chars.join('').trimEnd()}…"`;
+    chars.push(segment);
+  }
+  return name.length > NAME_READ_LIMIT ? `"${plain}…"` : `"${plain}"`;
 }
 
 /** Subject, heading and what happened, for each change. */

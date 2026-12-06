@@ -100,13 +100,17 @@ describe('two-factor sign-in notices', () => {
     const before = noticesTo(email).length;
     const browser = new Browser(t.app);
     expect((await signIn(browser, email)).status).toBe(200);
-    // Each code works once, so the next step's is used, and the one after that.
-    const next = totp(secret, Date.now() + 30_000);
-    expect((await post(browser, '/two-factor/verify-totp', { code: next })).status).toBe(200);
-    await t.db
-      .update(schema.twoFactors)
-      .set({ lastTotpStep: null })
-      .where(eq(schema.twoFactors.userId, id));
+    // Each code works once, so the step used before is forgotten each time.
+    const forgetCodes = () =>
+      t.db
+        .update(schema.twoFactors)
+        .set({ lastTotpStep: null })
+        .where(eq(schema.twoFactors.userId, id));
+    await forgetCodes();
+    expect((await post(browser, '/two-factor/verify-totp', { code: totp(secret) })).status).toBe(
+      200,
+    );
+    await forgetCodes();
     const reauth = await browser.request('/api/me/reauth', {
       method: 'POST',
       json: { password: PASSWORD, code: { kind: 'totp', value: totp(secret) } },
@@ -202,5 +206,31 @@ describe('passkey notices', () => {
     const { browser, email } = await signedInPerson(t);
     expect((await addPasskey(browser)).status).toBe(200);
     expect(noticesTo(email)[0]?.text).toMatch(/^A passkey was added to your WikiStow account on /);
+  });
+});
+
+describe('session renewal', () => {
+  /** As if the session were six days old: the next request renews it. */
+  const ageSession = (userId: string) =>
+    t.db
+      .update(schema.sessions)
+      .set({ expiresAt: new Date(Date.now() + 60 * 60_000) })
+      .where(eq(schema.sessions.userId, userId));
+  const renews = (res: Response) =>
+    res.headers.getSetCookie().some((c) => /session_token=[^;]+/.test(c));
+
+  it('still renews an ageing session when a passkey is removed or backup codes are made', async () => {
+    const { browser, id } = await withTwoFactor();
+    expect((await addPasskey(browser, { name: 'Old' })).status).toBe(200);
+    const [passkey] = await t.db
+      .select({ id: schema.passkeys.id })
+      .from(schema.passkeys)
+      .where(eq(schema.passkeys.userId, id));
+    await ageSession(id);
+    expect(renews(await post(browser, '/passkey/delete-passkey', { id: passkey!.id }))).toBe(true);
+    await ageSession(id);
+    expect(
+      renews(await post(browser, '/two-factor/generate-backup-codes', { password: PASSWORD })),
+    ).toBe(true);
   });
 });

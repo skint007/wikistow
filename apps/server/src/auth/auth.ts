@@ -211,9 +211,11 @@ async function twoFactorUser(ctx: AuthHookContext): Promise<string | null> {
 type AuthHookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
 /**
- * Changes to how an account signs in that its address is told of (#964).
- * Each is read before Better Auth makes it (`ctx.context.session` then holds
- * the account as it was), and mailed only once it has succeeded.
+ * Changes to how an account signs in that its address is told of (#964),
+ * mailed only once Better Auth has made them. Each route loads the session
+ * before making its change, so `ctx.context.session` holds the account as it
+ * was. The hooks never load it themselves: a session loaded in a before-hook
+ * renews an ageing one in the database, and its new cookie is lost.
  */
 const SIGN_IN_CHANGE_PATHS = new Set([
   '/two-factor/verify-totp',
@@ -223,18 +225,20 @@ const SIGN_IN_CHANGE_PATHS = new Set([
   '/passkey/delete-passkey',
 ]);
 
-/** A passkey's name, read before /passkey/delete-passkey removes it. Keyed by request. */
-const removingPasskey = new WeakMap<object, string | null>();
+/** A passkey, read before /passkey/delete-passkey removes it. Keyed by request. */
+const removingPasskey = new WeakMap<object, { userId: string; name: string | null }>();
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function readRemovedPasskey(db: Database, ctx: AuthHookContext) {
   const id: unknown = ctx.body?.id;
-  const session = await getSessionFromCtx(ctx);
-  if (typeof id !== 'string' || !session) return;
+  // Anything else names no passkey, which Better Auth refuses.
+  if (typeof id !== 'string' || !UUID.test(id)) return;
   const [row] = await db
-    .select({ name: schema.passkeys.name })
+    .select({ userId: schema.passkeys.userId, name: schema.passkeys.name })
     .from(schema.passkeys)
-    .where(and(eq(schema.passkeys.id, id), eq(schema.passkeys.userId, session.user.id)));
-  if (row) removingPasskey.set(ctx.context, row.name);
+    .where(eq(schema.passkeys.id, id));
+  if (row) removingPasskey.set(ctx.context, row);
 }
 
 /**
@@ -267,8 +271,10 @@ function signInChange(ctx: AuthHookContext): { email: string; change: SignInChan
       return tell({ kind: 'passkey-added', name });
     }
     case '/passkey/delete-passkey': {
-      if (!removingPasskey.has(ctx.context)) return null;
-      return tell({ kind: 'passkey-removed', name: removingPasskey.get(ctx.context) ?? null });
+      // Better Auth removes only the account's own passkeys.
+      const passkey = removingPasskey.get(ctx.context);
+      if (passkey?.userId !== account.id) return null;
+      return tell({ kind: 'passkey-removed', name: passkey.name });
     }
     default:
       return null;
@@ -374,11 +380,7 @@ export function createAuth({
         }
         if (ctx.path === '/two-factor/verify-totp') await refuseReplayedCode(db, ctx);
         if (ctx.path === '/reset-password') await refuseOlderResetLink(db, ctx);
-        if (SIGN_IN_CHANGE_PATHS.has(ctx.path)) {
-          // The account as it was, before the change (signInChange).
-          await getSessionFromCtx(ctx);
-          if (ctx.path === '/passkey/delete-passkey') await readRemovedPasskey(db, ctx);
-        }
+        if (ctx.path === '/passkey/delete-passkey') await readRemovedPasskey(db, ctx);
       }),
       // An unconfirmed address is told a new link went out at sign-in (after
       // its password matched); with no mail, none did.

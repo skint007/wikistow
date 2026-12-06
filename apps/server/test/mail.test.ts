@@ -179,6 +179,9 @@ describe('emails', () => {
     it('quotes a passkey name on one line, without reordering marks, cut short', () => {
       expect(added('Work\n\nlaptop‮‏')).toMatch(/^A passkey named "Work laptop" was added /);
       expect(added('YubiKey 5.7 NFC')).toMatch(/^A passkey named "YubiKey 5.7 NFC" was added /);
+      // Only the start of a very long name is read.
+      expect(added(`Ada${'\u0301'.repeat(100_000)}`)).toMatch(/^A passkey named "Ada\u0301+…" was/);
+      expect(added('x'.repeat(100_000)).length).toBeLessThan(2_000);
       expect(added('  \n\t')).toMatch(/^A passkey was added /);
       expect(added(null)).toMatch(/^A passkey was added /);
       // Counted as people see characters: a family emoji is one.
@@ -231,20 +234,23 @@ describe('emails', () => {
       },
     );
 
-    it.each(['https://evil.example', 'evil.example', 'help@evil.example', 'see evil/help'])(
-      'leaves out a passkey name a mail app could link: %s',
-      (name) => {
-        const mail = signInChangedMail(
-          TO,
-          URL_,
-          { kind: 'passkey-added', name, at: new Date() },
-          ORIGIN,
-        );
-        expect(mail.text).toMatch(/^A passkey was added /);
-        expect(mail.text).not.toContain(name);
-        expect(mail.html).not.toContain(escapeHtml(name));
-      },
-    );
+    it.each([
+      'https://evil.example',
+      'evil.example',
+      'help@evil.example',
+      'see evil/help',
+      'Call +1 (555) 010-9999',
+    ])('leaves out a passkey name a mail app could link: %s', (name) => {
+      const mail = signInChangedMail(
+        TO,
+        URL_,
+        { kind: 'passkey-added', name, at: new Date() },
+        ORIGIN,
+      );
+      expect(mail.text).toMatch(/^A passkey was added /);
+      expect(mail.text).not.toContain(name);
+      expect(mail.html).not.toContain(escapeHtml(name));
+    });
 
     it('escapes the link and the installation address', () => {
       const url = 'https://wiki.example/x?a="><script>alert(1)</script>&b=1';
