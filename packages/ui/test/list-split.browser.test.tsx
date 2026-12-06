@@ -296,7 +296,7 @@ describe('a list button across Shift+Enter line breaks', () => {
     expect(oneItem(next)).toEqual({ kind: 'bullet_list', items: 2, breaks: 2 });
   });
 
-  it('keeps the lines after the selection, blank ones and their breaks too', async () => {
+  it('keeps the lines after the selection, blank ones too', async () => {
     const state = await placing(
       'A\\\nB\\\n\\\nx\n',
       { x: ' ' },
@@ -305,10 +305,49 @@ describe('a list button across Shift+Enter line breaks', () => {
     );
     const next = pressed(state, FORMATS.bulletList);
     expect(items(next)).toEqual(['A', 'B']);
-    const after = next.doc.lastChild;
-    expect(after?.type.name).toBe('paragraph');
-    expect(after?.childCount).toBe(2);
-    expect(after?.firstChild?.type.name).toBe('hardbreak');
+    // Without the line break it would start with, which Markdown can't write.
+    expect(next.doc.lastChild?.toString()).toBe('paragraph(" ")');
+  });
+
+  it('leaves no line break at the end of the lines before, which Markdown can’t write', async () => {
+    const state = await opened(
+      'A\\\n\\\n\\\nB\\\nC\n',
+      (doc) => at(doc, 'B'),
+      (doc) => end(doc, 'C'),
+    );
+    const next = pressed(state, FORMATS.bulletList);
+    const t = await transformer();
+    const markdown = t.serialize(next.doc);
+    expect(markdown).toBe('A\n\n- B\n- C\n');
+    // What it shows is what it writes, read back.
+    expect(t.parse(markdown).toString()).toBe(next.doc.toString());
+  });
+
+  it('leaves no line break at the start of the lines after either', async () => {
+    const state = await opened(
+      'A\\\nB\\\n\\\nC\n',
+      (doc) => at(doc, 'A'),
+      (doc) => end(doc, 'B'),
+    );
+    const next = pressed(state, FORMATS.bulletList);
+    const t = await transformer();
+    const markdown = t.serialize(next.doc);
+    expect(markdown).toBe('- A\n- B\n\nC\n');
+    expect(t.parse(markdown).toString()).toBe(next.doc.toString());
+  });
+
+  it('wraps the blocks whole when the lines split can’t make a list', async () => {
+    // Without its blank line the heading would be first, which no item can be.
+    const state = await placing(
+      'A\\\nx\n\n# H\n',
+      { x: ' ' },
+      (doc) => end(doc, 'A'),
+      (doc) => end(doc, 'H'),
+    );
+    // As main wraps them: the heading can't start an item, so it joins the paragraph's.
+    expect(pressed(state, FORMATS.bulletList).doc.toString()).toBe(
+      'doc(bullet_list(list_item(paragraph("A", hardbreak, " "), heading("H"))))',
+    );
   });
 
   it('makes no item of a paragraph of only blank lines among the selected', async () => {

@@ -346,7 +346,7 @@ function blank(line: Node, from = 0, to = line.content.size) {
 // only spaces and tabs, makes no paragraph. Soft wraps, which the reader shows as spaces, aren't line
 // breaks. Only the blocks a list would hold split, not paragraphs in a
 // quote among them. The soft break after an alert's marker ends its line,
-// so the marker's line stays out of the list.
+// so lines selected after it go into the list without the marker.
 // Null too for a selection of only line breaks and lines that show
 // nothing, and where a line would start with HTML read as a block.
 function splitLines(state: EditorState): Transaction | null {
@@ -407,11 +407,29 @@ function splitLines(state: EditorState): Transaction | null {
     // The lines before the first selected and after the last, if any.
     const before = first > 0 ? 1 : 0;
     const after = last < breaks.length ? lines.length - 1 : lines.length;
-    // A selected line that shows nothing goes, and those outside only empty.
-    const gone = lines.filter(({ line }, i) =>
-      i >= before && i < after ? blank(line) : !line.content.size,
-    );
-    for (const { pos, line } of gone.reverse()) tr.delete(pos, pos + line.nodeSize);
+    // A selected line that shows nothing goes. The lines outside lose the
+    // line breaks they'd now end (or start) with, which Markdown can't
+    // write, and go only if that leaves them empty.
+    const gone: [number, number][] = [];
+    lines.forEach(({ pos, line }, i) => {
+      if (i >= before && i < after) {
+        if (blank(line)) gone.push([pos, pos + line.nodeSize]);
+        return;
+      }
+      let keep = 0;
+      let end = line.childCount;
+      const isBreak = (n: number) => line.child(n).type.name === 'hardbreak';
+      if (i < before) while (end > 0 && isBreak(end - 1)) end--;
+      else while (keep < end && isBreak(keep)) keep++;
+      if (keep === end) return void gone.push([pos, pos + line.nodeSize]);
+      let from = pos + 1;
+      for (let n = 0; n < keep; n++) from += line.child(n).nodeSize;
+      let to = from;
+      for (let n = keep; n < end; n++) to += line.child(n).nodeSize;
+      if (to < pos + line.nodeSize - 1) gone.push([to, pos + line.nodeSize - 1]);
+      if (from > pos + 1) gone.push([pos + 1, from]);
+    });
+    for (const [from, to] of gone.sort(([a], [b]) => b - a)) tr.delete(from, to);
   }
   if (!(selection instanceof TextSelection))
     return tr.setSelection(selection.map(tr.doc, tr.mapping));
@@ -442,20 +460,28 @@ function list(kind: ListKind): Format {
       if (!type || !item) return false;
       const depth = depthOf(state, LISTS);
       if (depth === null) {
-        // Each line selected across a line break is an item, the
-        // paragraphs split first in the same transaction. Asked only
-        // whether it applies, as the toolbar asks on each change, it splits
-        // nothing: the lines wrap as their paragraph does.
-        const tr = dispatch ? (splitLines(state) ?? state.tr) : null;
-        const { $from, $to } = tr?.selection ?? state.selection;
-        const range = $from.blockRange($to);
+        // The list the selected blocks make, on `tr` if given, and where it starts.
+        const wrapped = (tr: Transaction | null) => {
+          const { $from, $to } = tr?.selection ?? state.selection;
+          const range = $from.blockRange($to);
+          if (!range) return null;
+          // Each selected block becomes an item.
+          if (kind === 'task')
+            for (let i = range.startIndex; i < range.endIndex; i++)
+              if (!boxable(range.parent.child(i))) return null;
+          return wrapRangeInList(tr, range, type) ? range : null;
+        };
+        // Asked only whether it applies, as the toolbar asks on each change,
+        // it splits nothing: the lines wrap as their paragraph does.
+        if (!dispatch) return wrapped(null) !== null;
+        // Each line selected across a line break is an item, the paragraphs
+        // split first in the same transaction. Lines that can't make a list
+        // once split, as a heading first would, make it unsplit.
+        const split = splitLines(state);
+        let tr = split ?? state.tr;
+        let range = wrapped(tr);
+        if (!range && split) range = wrapped((tr = state.tr));
         if (!range) return false;
-        // Each selected block becomes an item.
-        if (kind === 'task')
-          for (let i = range.startIndex; i < range.endIndex; i++)
-            if (!boxable(range.parent.child(i))) return false;
-        if (!wrapRangeInList(tr, range, type)) return false;
-        if (!tr || !dispatch) return true;
         // The new list is where the selected blocks start.
         if (kind === 'task') itemsAs(tr, range.start, kind);
         dispatch(tr.scrollIntoView());
