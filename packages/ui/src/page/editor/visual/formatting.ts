@@ -1,11 +1,12 @@
 import { setBlockType, toggleMark, wrapIn } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
-import { Fragment, type MarkType, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, NodeRange, type MarkType, type Node } from '@milkdown/kit/prose/model';
 import { liftListItem, wrapRangeInList } from '@milkdown/kit/prose/schema-list';
 import {
   TextSelection,
   type Command,
   type EditorState,
+  type Selection,
   type Transaction,
 } from '@milkdown/kit/prose/state';
 import { liftTarget } from '@milkdown/kit/prose/transform';
@@ -448,6 +449,48 @@ function splitLines(state: EditorState): Transaction | null {
   );
 }
 
+// The blocks of the quote `range` is in, from its child `from` to `to`, in
+// `doc`, where that quote is as it was in `range`'s document; null if none.
+function blocksOf(doc: Node, range: NodeRange, from: number, to: number): NodeRange | null {
+  if (to <= from) return null;
+  let at = range.$from.before(range.depth) + 1;
+  const quote = doc.nodeAt(at - 1);
+  if (!quote || to > quote.childCount) return null;
+  for (let i = 0; i < from; i++) at += quote.child(i).nodeSize;
+  let end = at;
+  for (let i = from; i < to; i++) end += quote.child(i).nodeSize;
+  return new NodeRange(doc.resolve(at + 1), doc.resolve(end - 1), range.depth);
+}
+
+// When `range` starts with an alert's first paragraph, what of it a list
+// takes, its marker's line kept out, first in the quote (#965): `cut`, the
+// offset in the paragraph its lines after the marker's start at, without
+// the line breaks they'd start with, which Markdown can't write, and
+// `rest`, those lines as a paragraph; `cut` null when nothing after the
+// marker shows, so the list takes the blocks after it. Undefined for a
+// range that starts with no marker. Null where no list can be made without
+// taking the marker: its paragraph alone selected and nothing after the
+// marker, or the lines after it would start with HTML read as a block.
+function afterMarker(
+  range: NodeRange,
+): { cut: number | null; rest: Node | null } | null | undefined {
+  const { parent } = range;
+  if (range.startIndex !== 0 || parent.type.name !== 'blockquote') return undefined;
+  const alert = alertIn(parent);
+  if (!alert) return undefined;
+  const first = parent.child(0);
+  // The marker's text holds nothing more (a line break of its own as text).
+  if (first.child(0).nodeSize !== alert.length) return null;
+  let index = 1;
+  let cut = alert.length;
+  for (; index < first.childCount && first.child(index).type.name === 'hardbreak'; index++)
+    cut += first.child(index).nodeSize;
+  if (index >= first.childCount || blank(first, cut))
+    return range.endIndex > 1 ? { cut: null, rest: null } : null;
+  if (!startsAsText(first, index)) return null;
+  return { cut, rest: first.type.create(first.attrs, first.content.cut(cut)) };
+}
+
 // Numbered, bulleted or a checklist: on text out of a list, a list of it;
 // on a list of another kind, the list turns into this kind; on one of this
 // kind, the selected items come out of it. A checklist is always bulleted,
@@ -465,28 +508,53 @@ function list(kind: ListKind): Format {
       if (!type || !item) return false;
       const depth = depthOf(state, LISTS);
       if (depth === null) {
-        // The list the selected blocks make, on `tr` if given, and where it starts.
-        const wrapped = (tr: Transaction | null) => {
-          const { $from, $to } = tr?.selection ?? state.selection;
-          const range = $from.blockRange($to);
+        // The blocks the selection in `doc` makes a list of, each an item,
+        // and where an alert's marker's line is cut off them (`afterMarker`).
+        const listed = (doc: Node, { $from, $to }: Selection) => {
+          const selected = $from.blockRange($to);
+          if (!selected) return null;
+          const marker = afterMarker(selected);
+          if (marker === null) return null;
+          const range =
+            marker && marker.cut === null
+              ? blocksOf(doc, selected, 1, selected.endIndex)
+              : selected;
           if (!range) return null;
-          // Each selected block becomes an item.
           if (kind === 'task')
             for (let i = range.startIndex; i < range.endIndex; i++)
-              if (!boxable(range.parent.child(i))) return null;
-          return wrapRangeInList(tr, range, type) ? range : null;
+              if (!boxable((i === 0 && marker?.rest) || range.parent.child(i))) return null;
+          return wrapRangeInList(null, range, type) ? { range, marker } : null;
         };
         // Asked only whether it applies, as the toolbar asks on each change,
         // it splits nothing: the lines wrap as their paragraph does.
-        if (!dispatch) return wrapped(null) !== null;
+        if (!dispatch) return listed(state.doc, state.selection) !== null;
         // Each line selected across a line break is an item, the paragraphs
         // split first in the same transaction. Lines that can't make a list
         // once split, as a heading first would, make it unsplit.
         const split = splitLines(state);
         let tr = split ?? state.tr;
-        let range = wrapped(tr);
-        if (!range && split) range = wrapped((tr = state.tr));
-        if (!range) return false;
+        let plan = listed(tr.doc, tr.selection);
+        if (!plan && split) plan = listed((tr = state.tr).doc, tr.selection);
+        if (!plan) return false;
+        let { range } = plan;
+        const { marker } = plan;
+        if (marker?.cut != null) {
+          // The lines after the marker's, a paragraph of their own after it.
+          const at = range.start + 1 + range.parent.child(0).child(0).nodeSize;
+          tr.delete(at, range.start + 1 + marker.cut).split(at);
+          range = blocksOf(tr.doc, range, 1, range.endIndex + 1) as NodeRange;
+        }
+        // A selection that starts on the marker's line starts where the list does.
+        const { selection } = tr;
+        if (marker && selection instanceof TextSelection && selection.from < range.start) {
+          const $start = tr.doc.resolve(range.start + 1);
+          const $end = tr.doc.resolve(Math.max(range.start + 1, selection.to));
+          const backwards = selection.head < selection.anchor;
+          tr.setSelection(
+            backwards ? TextSelection.between($end, $start) : TextSelection.between($start, $end),
+          );
+        }
+        if (!wrapRangeInList(tr, range, type)) return false;
         // The new list is where the selected blocks start.
         if (kind === 'task') itemsAs(tr, range.start, kind);
         dispatch(tr.scrollIntoView());
