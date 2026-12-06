@@ -563,6 +563,7 @@
     "view": "Vis",
     "restoring": "Gjenoppretter …",
     "restore": "Gjenopprett som utkast",
+    "restoreUnknown": "Denne appen fikk ikke vite om versjonen ble gjenopprettet som utkast. Se på utkastet før du gjenoppretter den igjen.",
     "showEarlier_one": "Vis {{count}} tidligere endring under lesing",
     "showEarlier_other": "Vis {{count}} tidligere endringer under lesing",
     "hideEarlier_one": "Skjul {{count}} tidligere endring under lesing",

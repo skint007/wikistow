@@ -1,4 +1,5 @@
 import {
+  ApiError,
   generateIdentity,
   IdentityId,
   newId,
@@ -258,6 +259,88 @@ describe('a page, end to end over HTTP', () => {
     expect(await changes()).toEqual([false, false, false]);
     await pages.restorePublished(alice.ctx, page, first);
     expect(await changes()).toEqual([true, true, false]);
+  });
+
+  it('sends a restore whose answer was lost again exactly: the first answer if it saved, saved now if not, refused again if refused', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    const { revisionId: published } = await pages.publishPage(alice.ctx, page);
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed.' });
+    const headNow = async () => (await pages.loadPage(alice.ctx, page.pageId)).heads.draftHead;
+
+    // The server's answers to the restore's saves, and how its answer gets lost.
+    const answers: unknown[] = [];
+    let lose: 'after' | 'before' | null = null;
+    const lossy: ClientContext = {
+      ...alice.ctx,
+      api: {
+        ...alice.ctx.api,
+        call: (async (...args: Parameters<ClientContext['api']['call']>) => {
+          const [route] = args;
+          if (route !== pageRoutes.saveDraft) return alice.ctx.api.call(...args);
+          const losing = lose;
+          lose = null;
+          if (losing === 'before') throw new ApiError(0, 'network', 'No answer');
+          const answer = await alice.ctx.api.call(...args);
+          answers.push(answer);
+          if (losing === 'after') throw new ApiError(504, 'unreadable-response', 'Gateway timeout');
+          return answer;
+        }) as ClientContext['api']['call'],
+      },
+    };
+    const restoring = async () => {
+      let sent: pages.SentRestore | null = null;
+      const first = await pages
+        .restorePublished(lossy, page, published, { onSend: (each) => (sent = each) })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      if (!sent) throw new Error('expected it to be sent');
+      return { first, ...(sent as pages.SentRestore) };
+    };
+
+    // Saved, its answer lost on the way back: sent again, the first answer comes back, and nothing more is written.
+    lose = 'after';
+    const saved = await restoring();
+    expect(saved.first).toBeInstanceOf(ApiError);
+    const head = await headNow();
+    const again = await saved.sendAgain();
+    expect(again.revisionId).toBe(head);
+    // What it was handed as sent is what was saved.
+    expect(saved.restore).toEqual(again);
+    expect(answers).toEqual([
+      { revisionId: head, replayed: false },
+      { revisionId: head, replayed: false },
+    ]);
+    expect(await headNow()).toBe(head);
+    expect((await payloadOf(alice.ctx, page, 'draft', again.revisionId)).markdown).toBe(
+      MARKERS.publishedBody,
+    );
+
+    // Lost before it reached the server: sent again, it is saved now.
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed again.' });
+    const before = await headNow();
+    lose = 'before';
+    const unsent = await restoring();
+    expect(unsent.first).toBeInstanceOf(ApiError);
+    expect(await headNow()).toBe(before);
+    const written = await unsent.sendAgain();
+    expect(await headNow()).toBe(written.revisionId);
+    expect((await payloadOf(alice.ctx, page, 'draft', written.revisionId)).markdown).toBe(
+      MARKERS.publishedBody,
+    );
+
+    // Refused, as the draft moved on: sent again, it is refused again.
+    let refusedAgain: (() => Promise<pages.Written>) | null = null;
+    const refused = pages.restorePublished(lossy, page, published, {
+      ...(before && { basedOn: before }),
+      onSend: (sent) => (refusedAgain = sent.sendAgain),
+    });
+    expect(await rejection(refused)).toBe('stale-head');
+    if (!refusedAgain) throw new Error('expected it to be sent');
+    expect(await rejection((refusedAgain as () => Promise<pages.Written>)())).toBe('stale-head');
+    expect(await headNow()).toBe(written.revisionId);
   });
 
   it('shows titles in the tree: drafts for editors, publications for readers', async () => {

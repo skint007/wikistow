@@ -1467,6 +1467,17 @@ export async function unpublishPage(
   });
 }
 
+/** A restore's save as it was sent (`restorePublished`'s `onSend`). */
+export type SentRestore = {
+  /** What it restores, once saved. */
+  restore: Written;
+  /**
+   * Send the identical save again, under its revision ID as its
+   * `Idempotency-Key`; given up (no answer) once `signal` aborts.
+   */
+  sendAgain: (signal?: AbortSignal) => Promise<Written>;
+};
+
 /**
  * Make an earlier published version the new draft, listing the draft copies
  * of attachments it was published from, without what changes made while
@@ -1474,6 +1485,11 @@ export async function unpublishPage(
  * Its link table is worked out again for the draft (`writeLinks`), and its
  * entries carried only if the publication is in the draft's region. Its
  * links are read with `read`, as for `saveDraft`.
+ *
+ * The save goes with its revision ID as its `Idempotency-Key`, and
+ * `onSend` is handed what it saves and a way to send it again exactly,
+ * for when its answer is lost (#971): the server then gives the first
+ * answer if the first one saved it, or saves it now.
  */
 export async function restorePublished(
   ctx: ClientContext,
@@ -1484,6 +1500,7 @@ export async function restorePublished(
     basedOn,
     revisionId: given,
     shape,
+    onSend,
   }: {
     read?: ReadWikilinks;
     /** The draft to restore on top of; by default the draft head as loaded now. */
@@ -1496,6 +1513,13 @@ export async function restorePublished(
      * text as its document then holds it (protocol section 5.10, **Restoring**).
      */
     shape?: (restored: PagePayload) => PagePayload;
+    /**
+     * Called just before the save is sent, each time it is sealed, with
+     * what it restores once saved and a way to send that exact save again:
+     * the same bytes, revision ID and `Idempotency-Key`. Never called when
+     * it fails before it is sent.
+     */
+    onSend?: (sent: SentRestore) => void;
   } = {},
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
@@ -1525,6 +1549,17 @@ export async function restorePublished(
     published: publicationsFor(ctx, page.spaceId),
     ...(read ? { read } : {}),
   });
+  const restoredOf = (written: { revisionId: RevisionId; payload: PagePayload }): Written => ({
+    revisionId: written.revisionId,
+    repaired,
+    region,
+    payload: written.payload,
+    // Resealing changes only its attachments.
+    inUse: { ...written.payload, extensions: inUse.extensions },
+    renamed,
+    linksKept,
+  });
+  const draftHead = heads.draftHead;
   const written = await writePage(ctx, page, async (keys, target) => {
     const resealed = await resealAll(ctx, page, payload, {
       from: 'published',
@@ -1535,29 +1570,32 @@ export async function restorePublished(
     const restored = shape ? shape(resealed) : resealed;
     const commit = commitFor(ctx, keys, page, {
       audience: 'draft',
-      basedOn: heads.draftHead,
+      basedOn: draftHead,
       payload: restored,
       region,
       target,
       ...(given && { revisionId: given }),
     });
-    const result = await ctx.api.call(pageRoutes.saveDraft, {
+    // Sent as it was sealed each time, so a resend is the identical request.
+    const request = {
       params: { pageId: page.pageId },
       body: { ...commit, restoredFrom: publishedId },
+    };
+    const send = async (signal?: AbortSignal) => {
+      const result = await ctx.api.call(pageRoutes.saveDraft, request, {
+        idempotencyKey: commit.revision.record.revisionId,
+        ...(signal && { signal }),
+      });
+      cacheWritten(ctx, commit, restored, generation);
+      return { ...result, payload: restored };
+    };
+    onSend?.({
+      restore: restoredOf({ revisionId: commit.revision.record.revisionId, payload: restored }),
+      sendAgain: async (signal) => restoredOf(await send(signal)),
     });
-    cacheWritten(ctx, commit, restored, generation);
-    return { ...result, payload: restored };
+    return send();
   });
-  return {
-    revisionId: written.revisionId,
-    repaired,
-    region,
-    payload: written.payload,
-    // Resealing changes only its attachments.
-    inUse: { ...written.payload, extensions: inUse.extensions },
-    renamed,
-    linksKept,
-  };
+  return restoredOf(written);
 }
 
 /**

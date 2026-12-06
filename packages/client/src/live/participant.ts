@@ -1387,6 +1387,8 @@ export class LiveParticipant {
       basedOn: RevisionId;
       revisionId: RevisionId;
       shape: (restored: PagePayload) => PagePayload;
+      /** Whether this app is still in the session, for a write that waits before it sends again. */
+      stillJoined: () => boolean;
     }) => Promise<{ revisionId: RevisionId; payload: PagePayload }>,
   ): Promise<boolean> {
     return this.#tracked(this.#restoreThrough(write));
@@ -1397,6 +1399,8 @@ export class LiveParticipant {
       basedOn: RevisionId;
       revisionId: RevisionId;
       shape: (restored: PagePayload) => PagePayload;
+      /** Whether this app is still in the session, for a write that waits before it sends again. */
+      stillJoined: () => boolean;
     }) => Promise<{ revisionId: RevisionId; payload: PagePayload }>,
   ): Promise<boolean> {
     // On the head, a session draft this app holds, with nothing of its own unsent:
@@ -1475,7 +1479,9 @@ export class LiveParticipant {
     try {
       await send(seal(1, 'update', 0, new Uint8Array([0, 0])));
       if (!this.#keyed()) return false;
-      result = await this.#whileAlive(further, () => write({ basedOn: headId, revisionId, shape }));
+      result = await this.#whileAlive(further, () =>
+        write({ basedOn: headId, revisionId, shape, stillJoined: () => this.#keyed() }),
+      );
     } catch {
       void this.#transport.leave(further).catch(() => {});
       return false;
