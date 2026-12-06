@@ -35,8 +35,10 @@ const fake = vi.hoisted(() => ({
   afterResend: null as (() => void) | null,
   // Whether this app is still in the live session.
   joined: true,
-  // Runs while a save is on its way.
-  during: null as (() => void) | null,
+  // Runs while a save is on its way, given its revision ID.
+  during: null as ((id: string) => void) | null,
+  // How each lookup ends, in turn, once the rest are answered: `fail` gets no answer.
+  lookups: [] as 'fail'[],
 }));
 
 async function sendAgain(id: string, signal?: AbortSignal) {
@@ -85,7 +87,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
           restore,
           sendAgain: async (signal?: AbortSignal) => (await sendAgain(id, signal), restore),
         });
-        fake.during?.();
+        fake.during?.(id);
         if ((live ? fake.live : fake.outside) === 'lost') {
           const { ApiError } = await import('@wikistow/client/api');
           throw new ApiError(504, 'unreadable-response', 'Gateway timeout');
@@ -104,6 +106,10 @@ const ctx = {
       if (route === pageRoutes.fetchRevisions) {
         // As the app's API client does: no read is sent while offline.
         if (!connection.get().online) throw new ApiError(0, 'network', 'Offline');
+        if (fake.lookups.shift() === 'fail') {
+          fake.calls.push('lookup-failed');
+          throw new ApiError(502, 'unreadable-response', 'Bad gateway');
+        }
         fake.calls.push('lookup');
         const ids = (input.body?.ids ?? []).filter((id) => fake.saved.includes(id));
         return {
@@ -130,6 +136,7 @@ beforeEach(() => {
   fake.afterResend = null;
   fake.joined = true;
   fake.during = null;
+  fake.lookups = [];
 });
 afterEach(() => cleanup());
 
@@ -299,4 +306,65 @@ it('gives up a resend whose answer doesn’t come, and can’t tell', async () =
   }
   expect(outcome).toBeInstanceOf(RestoreUnknown);
   expect(fake.calls).toEqual(['restore', 'lookup', 'resend']);
+});
+
+/** Runs `restore` to its end on a clock moved a second at a time, as it waits between tries. */
+async function onFakeClock(restore: () => Promise<unknown>) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let outcome: unknown = null;
+  try {
+    void restore().then(
+      (done) => (outcome = { done }),
+      (error: unknown) => (outcome = error),
+    );
+    for (let second = 0; second < 120 && outcome === null; second++) {
+      await new Promise((frame) => requestAnimationFrame(frame));
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+  return outcome;
+}
+
+/** A guard that lets the first `passes` checks by, then refuses, as once the restore is the draft. */
+function refusingAfter(passes: number): RestoreOn {
+  let checks = 0;
+  return {
+    basedOn: RevisionId.parse('d3'),
+    guard: async () => {
+      if (++checks > passes) throw new ApiError(409, 'stale-head', 'The page changed');
+    },
+  };
+}
+
+it('looks again for a restore from outside whose first lookup gets no answer', async () => {
+  // It landed, and the draft moved on to it, though its answer was lost.
+  fake.outside = 'lost';
+  fake.during = (id) => void fake.saved.push(id);
+  fake.lookups = ['fail'];
+  const onRestored = vi.fn(async () => {});
+  const restore = await historyRestore({ onRestored });
+  // Checked twice before the first save.
+  await expect(restore(refusingAfter(2))).resolves.toBe('outside');
+  expect(fake.calls).toEqual(['restore', 'lookup-failed', 'lookup']);
+  expect(onRestored).toHaveBeenCalledOnce();
+});
+
+it('sends a restore through the session again when its first lookup gets no answer', async () => {
+  fake.lookups = ['fail'];
+  const restore = await historyRestore({ restoreLive: lostLive });
+  await expect(restore()).resolves.toBe('live');
+  expect(fake.calls).toEqual(['live-save', 'lookup-failed', 'resend', 'put-in']);
+  expect(fake.saved).toEqual([TRIED]);
+});
+
+it('can’t tell, within the tries, when no lookup gets an answer', async () => {
+  fake.outside = 'lost';
+  fake.lookups = Array.from({ length: 20 }, () => 'fail' as const);
+  const restore = await historyRestore({});
+  const outcome = await onFakeClock(() => restore(refusingAfter(2)));
+  expect(outcome).toBeInstanceOf(RestoreUnknown);
+  // The first lookup, one each try, and the last.
+  expect(fake.calls).toEqual(['restore', ...Array.from({ length: 6 }, () => 'lookup-failed')]);
 });

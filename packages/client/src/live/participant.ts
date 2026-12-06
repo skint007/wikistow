@@ -1469,20 +1469,41 @@ export class LiveParticipant {
     };
     const seal = (seq: number, kind: 'update' | 'saved', clock: number, content: Uint8Array) =>
       this.#seal({ kind, joinId: further, seq, clock, content });
+    // Once the write ends, what the further join still sends has a minute
+    // (`BEAT_MS`), and nothing more once the write failed, as the join goes
+    // then: so the person waits no longer on a stuck server (#975).
+    const cutoff = new AbortController();
+    let cutoffTimer: ReturnType<typeof setTimeout> | undefined;
     const send = (message: LiveMessage, covered?: number) =>
-      this.#sendAgain({
-        joinId: further,
-        parent: this.#me.joinId,
-        messages: [{ message, ...(covered !== undefined && { covers: covered }) }],
-      });
+      this.#sendAgain(
+        {
+          joinId: further,
+          parent: this.#me.joinId,
+          messages: [{ message, ...(covered !== undefined && { covers: covered }) }],
+        },
+        cutoff.signal,
+      );
     let result: { revisionId: RevisionId; payload: PagePayload };
     try {
       await send(seal(1, 'update', 0, new Uint8Array([0, 0])));
       if (!this.#keyed()) return false;
-      result = await this.#whileAlive(further, () =>
-        write({ basedOn: headId, revisionId, shape, stillJoined: () => this.#keyed() }),
+      result = await this.#whileAlive(
+        further,
+        () =>
+          write({ basedOn: headId, revisionId, shape, stillJoined: () => this.#keyed() }).then(
+            (written) => {
+              cutoffTimer = setTimeout(() => cutoff.abort(), BEAT_MS);
+              return written;
+            },
+            (error: unknown) => {
+              cutoff.abort();
+              throw error;
+            },
+          ),
+        cutoff.signal,
       );
     } catch {
+      clearTimeout(cutoffTimer);
       void this.#transport.leave(further).catch(() => {});
       return false;
     }
@@ -1493,11 +1514,13 @@ export class LiveParticipant {
       message: LiveMessage;
     } | null;
     if (!done) {
+      clearTimeout(cutoffTimer);
       void this.#transport.leave(further).catch(() => {});
       return false;
     }
     // It landed: whatever happens next, it is restored, and others fold in what they lack.
     if (!this.#keyed()) {
+      clearTimeout(cutoffTimer);
       void this.#transport.leave(further).catch(() => {});
       return true;
     }
@@ -1528,6 +1551,7 @@ export class LiveParticipant {
       this.#stop('a restored version couldn’t be sent', null, true);
       return true;
     } finally {
+      clearTimeout(cutoffTimer);
       this.#placing = false;
       this.#schedule();
       this.#update();
@@ -1883,18 +1907,31 @@ export class LiveParticipant {
    * meanwhile with a request from it every 10 s holding no messages, as a
    * save that takes longer than a join's 30 s, re-sealing many files, needs.
    * Each request finishes before the next, and before `work`'s result goes
-   * back, so the join still has one request in flight at a time.
+   * back, so the join still has one request in flight at a time. Each is
+   * given up after `BEAT_MS`, or once `cutoff` aborts, so a server that
+   * doesn't answer it holds `work`'s result back no longer than that (#975).
    */
-  async #whileAlive<T>(further: JoinId, work: () => Promise<T>): Promise<T> {
+  async #whileAlive<T>(further: JoinId, work: () => Promise<T>, cutoff?: AbortSignal): Promise<T> {
     let done = false;
     let flying: Promise<unknown> = Promise.resolve();
     const beat = async () => {
       while (!done) {
         await sleep(10_000, this.#abort.signal);
-        if (done || !this.#keyed()) return;
+        if (done || !this.#keyed() || cutoff?.aborted) return;
+        const deadline = new AbortController();
+        const giveUp = () => deadline.abort();
+        const timer = setTimeout(giveUp, BEAT_MS);
+        cutoff?.addEventListener('abort', giveUp);
         flying = this.#transport
-          .send({ joinId: further, parent: this.#me.joinId, messages: [] })
-          .catch(() => {});
+          .send(
+            { joinId: further, parent: this.#me.joinId, messages: [] },
+            { signal: deadline.signal },
+          )
+          .catch(() => {})
+          .finally(() => {
+            clearTimeout(timer);
+            cutoff?.removeEventListener('abort', giveUp);
+          });
         await flying;
       }
     };
@@ -1910,18 +1947,20 @@ export class LiveParticipant {
 
   /**
    * Send a request from one of this app's joins, again unchanged after a
-   * lost answer or a refusal to hurry, until it is answered.
+   * lost answer or a refusal to hurry, until it is answered, or given up
+   * once `cutoff` aborts.
    */
-  async #sendAgain(body: Parameters<LiveTransport['send']>[0]) {
+  async #sendAgain(body: Parameters<LiveTransport['send']>[0], cutoff?: AbortSignal) {
     for (let tries = 0; ; tries++) {
       if (!this.#accessHolds()) throw new CryptoError('key-version', 'Access to the page changed');
+      if (cutoff?.aborted) throw new ApiError(0, 'network', 'The request was given up');
       try {
-        return await this.#transport.send(body);
+        return await this.#transport.send(body, cutoff && { signal: cutoff });
       } catch (error) {
         const again =
           error instanceof ApiError && (outcomeUnknown(error) || error.code === 'rate-limited');
-        if (!again || tries >= 20 || !this.#keyed()) throw error;
-        await sleep(Math.min(250 * 2 ** tries, 2_000), this.#abort.signal);
+        if (!again || tries >= 20 || !this.#keyed() || cutoff?.aborted) throw error;
+        await sleep(Math.min(250 * 2 ** tries, 2_000), this.#abort.signal, cutoff);
       }
     }
   }
@@ -4784,16 +4823,24 @@ function toBase64Url(bytes: Uint8Array): string {
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+/**
+ * How long a further join's keep-present request waits for its answer
+ * before it is given up: a minute, as long as a restore's resend waits.
+ */
+const BEAT_MS = 60_000;
+
+function sleep(ms: number, signal: AbortSignal, also?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
+    if (signal.aborted || also?.aborted) return resolve();
     const done = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', done);
+      also?.removeEventListener('abort', done);
       resolve();
     };
     const timer = setTimeout(done, ms);
     signal.addEventListener('abort', done);
+    also?.addEventListener('abort', done);
   });
 }
 

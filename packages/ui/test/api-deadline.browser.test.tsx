@@ -253,3 +253,27 @@ it('asks the server first for a lookup while offline, as for a write, and sends 
   expect(asked).toEqual(['/api/installation', '/api/people/lookup']);
   expect(connection.get().online).toBe(true);
 });
+
+it('gives up a write waiting offline for the server to answer once its caller gives it up', async () => {
+  const asked: string[] = [];
+  let probeEnded = false;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    asked.push(new URL(input as string, 'http://app').pathname);
+    // The probe gets no answer for now.
+    return silent(input, init).finally(() => (probeEnded = true));
+  });
+  connection.lost();
+  const own = new AbortController();
+  const call = api.call(
+    pageRoutes.saveDraft,
+    { params: { pageId: 'seed-page' }, body: {} } as never,
+    { signal: own.signal },
+  );
+  await expect.poll(() => asked).toEqual(['/api/installation']);
+  own.abort();
+  const error = await call.catch((e: unknown) => e);
+  expect(error).toMatchObject({ code: 'network' });
+  // At once, the probe still waiting, and never sent.
+  expect(probeEnded).toBe(false);
+  expect(asked).toEqual(['/api/installation']);
+});

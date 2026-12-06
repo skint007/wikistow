@@ -200,16 +200,19 @@ export type LiveFetch = { baseUrl?: string; fetch?: Fetch };
 
 /** The server's answers to what one join sends. */
 export type LiveTransport = {
-  send(body: {
-    joinId: JoinId;
-    messages: { message: LiveMessage; covers?: number }[];
-    parent?: JoinId;
-    /**
-     * A fold grant to ask for, from a main join, or to place, from a further
-     * join; or an ended session's own ID, to catch up from it (section 5.10).
-     */
-    fold?: RevisionId | LiveSessionId;
-  }): Promise<{ positions: (number | null)[]; grant?: liveRoutes.Grant | null }>;
+  send(
+    body: {
+      joinId: JoinId;
+      messages: { message: LiveMessage; covers?: number }[];
+      parent?: JoinId;
+      /**
+       * A fold grant to ask for, from a main join, or to place, from a further
+       * join; or an ended session's own ID, to catch up from it (section 5.10).
+       */
+      fold?: RevisionId | LiveSessionId;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<{ positions: (number | null)[]; grant?: liveRoutes.Grant | null }>;
   snapshot(body: {
     joinId: JoinId;
     parent?: JoinId;
@@ -234,7 +237,7 @@ export function liveTransport(
 ): LiveTransport {
   const params = { sessionId };
   return {
-    send: (body) => ctx.api.call(liveRoutes.sendMessages, { params, body }),
+    send: (body, options) => ctx.api.call(liveRoutes.sendMessages, { params, body }, options),
     snapshot: (body) => ctx.api.call(liveRoutes.postSnapshot, { params, body }),
     async leave(joinId) {
       // As the page closes, too: `keepalive` lets it outlive the page.
