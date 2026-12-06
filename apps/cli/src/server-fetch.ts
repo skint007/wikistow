@@ -52,7 +52,8 @@ export function serverFetch(options: ServerFetchOptions = {}): Fetch {
         noProxy: proxyEnv.no_proxy ?? proxyEnv.NO_PROXY ?? '',
       })
     : new Agent(settings);
-  return (url, init) => {
+  // Async, so even a header it refuses comes back as a rejection.
+  return async (url, init) => {
     const headers = new Headers(init.headers);
     if (!headers.has('user-agent')) headers.set('user-agent', 'node');
     // undici's own types, for the same Fetch standard Node's global follows.

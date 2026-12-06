@@ -218,9 +218,9 @@ describe('serverFetch through a proxy', () => {
       const proxied = serverFetch({ proxyEnv: { HTTP_PROXY: proxy.url } });
       expect(await (await proxied(`http://127.0.0.1:${port}/`)).text()).toBe('plain');
       expect(proxy.tunnels()).toBe(1);
-      // `*.localhost` covers `localhost` itself, as it did for undici 7.
-      const left = serverFetch({ proxyEnv: { HTTP_PROXY: proxy.url, NO_PROXY: '*.localhost' } });
-      expect(await (await left(`http://localhost:${port}/`)).text()).toBe('plain');
+      // `*.127.0.0.1` covers 127.0.0.1 itself, as it did for undici 7.
+      const left = serverFetch({ proxyEnv: { HTTP_PROXY: proxy.url, NO_PROXY: '*.127.0.0.1' } });
+      expect(await (await left(`http://127.0.0.1:${port}/`)).text()).toBe('plain');
       expect(proxy.tunnels()).toBe(1);
     } finally {
       plain.closeAllConnections();
