@@ -16,14 +16,14 @@ export const Route = createFileRoute('/_app/_vault/')({
   beforeLoad: async ({ context, location }) => {
     const vault = vaultStore.get();
     if (vault.status !== 'unlocked') return;
-    // Failing, home goes by the list, as it did before; offline too, as
-    // reading what's kept asks nothing, and the kept list holds only spaces
-    // it could name.
-    const order = connection.get().online
-      ? await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx)).catch(() => null)
+    // From the server only: failing, or offline, home goes by the list, as
+    // it did before. What's kept may name a home space it kept nothing of.
+    const homeId = connection.get().online
+      ? await spaceOperations
+          .loadSpaceOrder(vault.ctx)
+          .then((order) => order.homeId)
+          .catch(() => null)
       : null;
-    // Gone offline while it was asked: what's kept answered it, not the server.
-    const homeId = connection.get().online ? (order?.homeId ?? null) : null;
     // Not the home space just left as gone: the list leaves out a space
     // whose name the server can't serve, and opens the first it lists.
     if (homeId && location.state.leftSpace !== homeId)

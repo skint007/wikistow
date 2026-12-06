@@ -148,7 +148,11 @@ export async function unlockWith(
   }
   if (content && !opened.keptAt) await keepWrapper(content, opened);
   const vaultVersion = version ?? opened.version;
-  const ctx = await startSession(vault, { vaultVersion, installation });
+  const ctx = await startSession(vault, {
+    vaultVersion,
+    // One that failed, as a passing proxy error, is asked again now, as before.
+    installation: installation.catch(() => api.call(systemRoutes.installation)),
+  });
   // The server answered the session but not the wrapper: what that skipped is checked now.
   if (opened.keptAt && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
   if (lockedSince()) {

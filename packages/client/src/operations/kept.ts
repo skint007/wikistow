@@ -694,15 +694,11 @@ export type KeeperSource = {
 };
 
 /**
- * Reads the app made for what it shows, just as the keeper was asked to
- * keep, that the keeper takes rather than make the same read again (#943):
- * the space list (`loadSpaces`), its order (`loadSpaceOrder`) and spaces'
- * trees as listed (`loadTree`'s `onListed`). Each one is used for one run
- * only. One that fails is read again.
+ * Spaces' trees the app listed (`loadTree`'s `onListed`) just as the keeper
+ * was asked to keep, which the keeper takes rather than list them again
+ * (#943). Each is used for one run only. One that fails is listed again.
  */
 export type HandedReads = {
-  spaces?: ReturnType<typeof loadSpaces>;
-  order?: ReturnType<typeof loadSpaceOrder>;
   trees?: ReadonlyMap<SpaceId, Promise<ListedTree>>;
   /**
    * What was kept as the first of them started (`KeptContent.listed`).
@@ -711,11 +707,6 @@ export type HandedReads = {
    * may be newer.
    */
   keptAs?: string;
-  /**
-   * Set once the run took the handed list and order: a change after that
-   * can't take them back, so the next run lists the spaces again.
-   */
-  listTaken?: boolean;
 };
 
 /** What the keeper keeps, from the server, or from reads the app just made (`handed`). */
@@ -729,11 +720,9 @@ export function serverSource(ctx: ClientContext, handed: HandedReads = {}): Keep
       handed.keptAs !== undefined && ctx.keptContent?.listed() === handed.keptAs ? handed : {});
   return {
     async spaces() {
-      const { spaces: listing, order: ordering } = take();
-      if (listing || ordering) handed.listTaken = true;
       const [spaces, order, opened] = await Promise.all([
-        listing?.catch(() => loadSpaces(ctx)) ?? loadSpaces(ctx),
-        ordering?.catch(() => loadSpaceOrder(ctx)) ?? loadSpaceOrder(ctx),
+        loadSpaces(ctx),
+        loadSpaceOrder(ctx),
         // Shared with me as its page shows it, or null if it fails.
         // With the session's space keys, not worked out afresh at every run.
         sharedWithMe(ctx, { refresh: false }).catch(() => null),

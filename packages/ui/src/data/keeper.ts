@@ -41,13 +41,10 @@ export const useKeeping = () =>
     () => keeping,
   );
 
-/** Reads the app handed over for the keeper's next run, each the newest of its kind. */
+/** Trees the app listed, handed over for the keeper's next run, the newest of each. */
 type Handed = {
-  spaces?: NonNullable<keptOperations.HandedReads['spaces']>;
-  order?: NonNullable<keptOperations.HandedReads['order']>;
   trees: Map<SpaceId, Promise<spaceOperations.ListedTree>>;
   keptAs?: string;
-  listTaken?: boolean;
 };
 
 /** For each session: what changed since the keeper last ran, and whether it runs. */
@@ -103,21 +100,19 @@ export function keepChanged(
 }
 
 /**
- * The app's read of the space list, their order, or a space's tree as
- * listed, as it starts: the keeper's next run takes it rather than read the
- * same again (#943), if it was asked for before the read started, or
- * `joining` while it was on its way. Each read serves one run at most, and
- * nothing is kept once that run has it.
+ * The app's listing of a space's tree, as it starts: the keeper's next run
+ * takes it rather than list the same tree again (#943), if it was asked for
+ * before the listing started, or `joining` while it was on its way. Each
+ * serves one run at most, and nothing is kept once that run has it. The
+ * space list and order the keeper reads itself: a change to a space later
+ * keeps only its tree again, so a list taken from the app could stay older.
  */
 export function handToKeeper(
   ctx: ClientContext,
-  read:
-    | { spaces: NonNullable<Handed['spaces']> }
-    | { order: NonNullable<Handed['order']> }
-    | { tree: SpaceId; listed: Promise<spaceOperations.ListedTree> },
+  read: { tree: SpaceId; listed: Promise<spaceOperations.ListedTree> },
 ) {
   if (!ctx.keptContent) return;
-  const promise = 'spaces' in read ? read.spaces : 'order' in read ? read.order : read.listed;
+  const promise = read.listed;
   keptAsRead.set(promise, { order: reads++, keptAs: ctx.keptContent.listed() });
   let way = onTheirWay.get(ctx);
   if (!way) onTheirWay.set(ctx, (way = { trees: new Map() }));
@@ -127,10 +122,7 @@ export function handToKeeper(
   for (const handed of waiting ? [way, waiting] : [way]) put(handed, read);
   // Settled, it is no longer on its way; the run that took it still has it.
   const settled = () => {
-    if (!way) return;
-    if ('spaces' in read && way.spaces === promise) delete way.spaces;
-    else if ('order' in read && way.order === promise) delete way.order;
-    else if ('tree' in read && way.trees.get(read.tree) === promise) way.trees.delete(read.tree);
+    if (way?.trees.get(read.tree) === promise) way.trees.delete(read.tree);
   };
   promise.then(settled, settled);
 }
@@ -139,8 +131,6 @@ export function handToKeeper(
 function taken(ctx: ClientContext, handed: Handed) {
   const way = onTheirWay.get(ctx);
   if (!way) return;
-  if (handed.spaces && way.spaces === handed.spaces) delete way.spaces;
-  if (handed.order && way.order === handed.order) delete way.order;
   for (const [spaceId, listed] of handed.trees) {
     if (way.trees.get(spaceId) === listed) way.trees.delete(spaceId);
   }
@@ -148,11 +138,9 @@ function taken(ctx: ClientContext, handed: Handed) {
 
 /**
  * After a change to `spaces` (every one for 'all'), what `handed` holds of
- * them, and of the lists, may predate it: none of it serves a run.
+ * them may predate it: none of it serves a run.
  */
 function forget(handed: Handed, spaces: readonly SpaceId[] | 'all') {
-  delete handed.spaces;
-  delete handed.order;
   if (spaces === 'all') handed.trees.clear();
   else for (const spaceId of spaces) handed.trees.delete(spaceId);
 }
@@ -160,17 +148,15 @@ function forget(handed: Handed, spaces: readonly SpaceId[] | 'all') {
 /** What was kept as the first of `handed` started, for the run to check against what's kept then. */
 function keptAs(handed: Handed): string | undefined {
   let first: { order: number; keptAs: string } | undefined;
-  for (const read of [handed.spaces, handed.order, ...handed.trees.values()]) {
-    const as = read && keptAsRead.get(read);
+  for (const read of handed.trees.values()) {
+    const as = keptAsRead.get(read);
     if (as && (!first || as.order < first.order)) first = as;
   }
   return first?.keptAs;
 }
 
 function put(handed: Handed, read: Parameters<typeof handToKeeper>[1]) {
-  if ('spaces' in read) handed.spaces = read.spaces;
-  else if ('order' in read) handed.order = read.order;
-  else handed.trees.set(read.tree, read.listed);
+  handed.trees.set(read.tree, read.listed);
 }
 
 /**
@@ -192,16 +178,11 @@ export function pageOpened(ctx: ClientContext, page: pageOperations.PageRef) {
 
 function note(
   ctx: ClientContext,
-  named: readonly SpaceId[] | 'all',
+  spaces: readonly SpaceId[] | 'all',
   opened: pageOperations.PageRef[],
   joining: boolean,
 ) {
   if (!ctx.keptContent || ctx.keptContent.closed) return;
-  // The run under way listed the spaces from a handed read already: a
-  // change may have renamed one, so the next run lists them again too.
-  const relist =
-    !joining && named !== 'all' && named.length > 0 && following.get(ctx)?.inUse?.listTaken;
-  const spaces = relist ? 'all' : named;
   let state = following.get(ctx);
   if (!state) {
     state = {
@@ -215,8 +196,8 @@ function note(
     following.set(ctx, state);
   }
   // A change: what was handed before it, or is on its way, may not show
-  // it, so only reads started from now on serve a run, for the lists and
-  // the spaces named. Joining is no change: what was handed stays.
+  // it, so only reads started from now on serve a run, for the spaces
+  // named. Joining is no change: what was handed stays.
   if (!joining && (spaces === 'all' || spaces.length > 0)) {
     forget(state.handed, spaces);
     if (state.inUse) forget(state.inUse, spaces);
@@ -227,8 +208,6 @@ function note(
   // was asked for is as new.
   const way = joining ? onTheirWay.get(ctx) : undefined;
   if (way) {
-    if (way.spaces && !state.handed.spaces) state.handed.spaces = way.spaces;
-    if (way.order && !state.handed.order) state.handed.order = way.order;
     for (const [spaceId, listed] of way.trees) {
       if (!state.handed.trees.has(spaceId)) state.handed.trees.set(spaceId, listed);
     }

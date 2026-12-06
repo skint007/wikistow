@@ -97,17 +97,12 @@ async function orKept<T>(online: () => Promise<T>, kept: () => T | Promise<T>): 
   }
 }
 
-/** The spaces this person can open; offline, as last kept. The keeper takes each read too (`handToKeeper`). */
 export const spacesQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'spaces'],
     queryFn: () =>
       orKept(
-        () => {
-          const spaces = spaceOperations.loadSpaces(ctx);
-          handToKeeper(ctx, { spaces });
-          return spaces;
-        },
+        () => spaceOperations.loadSpaces(ctx),
         () => keptOperations.keptSpaceList(ctx).spaces,
       ),
   });
@@ -118,11 +113,7 @@ export const spaceOrderQuery = (ctx: ClientContext) =>
     queryKey: [PLAIN, 'spaces', 'order'],
     queryFn: () =>
       orKept(
-        () => {
-          const order = spaceOperations.loadSpaceOrder(ctx);
-          handToKeeper(ctx, { order });
-          return order;
-        },
+        () => spaceOperations.loadSpaceOrder(ctx),
         () => keptOperations.keptSpaceList(ctx).order,
       ),
   });

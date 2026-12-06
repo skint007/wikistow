@@ -10,15 +10,16 @@ const STREAMS: readonly string[] = [
 ];
 
 // How often opening a vault, at home in the one space the person owns, may
-// ask for each of these at most (#943), whatever the timing. The list
-// loads once, as the space opens; the keeper takes it, the order and the
-// tree from what the app reads. The order is read once to go home and once
-// for the rail. The space's keys are read three times: to open its names,
-// for the owner check and the member count, which share one read, and
-// afresh by the owner work, which decides; that reads the shares afresh too.
+// ask for each of these at most (#943), whatever the timing. The list and
+// its order load as the space opens, and once more by the keeper, which
+// lists them itself; the order is read once more to go home. The tree
+// loads once: the keeper takes it from what the app lists. The space's keys
+// are read three times: to open its names, for the owner check and the
+// member count, which share one read, and afresh by the owner work, which
+// decides; that reads the shares afresh too.
 const AT_MOST: readonly [RegExp, number][] = [
-  [/^\/api\/spaces$/, 1],
-  [/^\/api\/me\/space-order$/, 2],
+  [/^\/api\/spaces$/, 2],
+  [/^\/api\/me\/space-order$/, 3],
   [/^\/api\/spaces\/[^/]+\/tree\?order=1$/, 1],
   [/^\/api\/spaces\/[^/]+\/owners$/, 3],
   [/^\/api\/spaces\/[^/]+\/owner-statements$/, 3],

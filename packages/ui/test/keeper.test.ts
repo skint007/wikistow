@@ -1,13 +1,11 @@
 import type { ClientContext, keptOperations, SpaceId } from '@wikistow/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 
-// The keeper takes reads the app makes of what it keeps too, rather than
-// make the same read again (#943): a read started after it was asked, or
-// with `joining`, one on its way then. Never one that ended before, and
-// each for one run.
+// The keeper takes the trees the app lists, rather than list them again
+// (#943): a listing started after it was asked, or with `joining`, one on
+// its way then. Never one that ended before, and each for one run.
 
 const runs = vi.hoisted(() => [] as keptOperations.HandedReads[]);
-const spacesOf = vi.hoisted(() => [] as unknown[]);
 // While set, a run waits on it, as one reading from the server would.
 const busy = vi.hoisted(() => ({ until: null as Promise<void> | null }));
 
@@ -20,10 +18,9 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       serverSource: (_ctx: unknown, handed: keptOperations.HandedReads) => ({ handed }),
       keep: async (
         _ctx: unknown,
-        { source, spaces }: { source: { handed: keptOperations.HandedReads }; spaces: unknown },
+        { source }: { source: { handed: keptOperations.HandedReads } },
       ) => {
         runs.push(source.handed);
-        spacesOf.push(spaces);
         await busy.until;
       },
     },
@@ -44,7 +41,6 @@ const list = () => Promise.resolve([]) as never;
 beforeEach(() => {
   vi.useFakeTimers();
   runs.length = 0;
-  spacesOf.length = 0;
   busy.until = null;
 });
 afterEach(() => vi.useRealTimers());
@@ -90,21 +86,21 @@ it('lets no later run join a read a change came after', async () => {
 it('lets no later run join a read an earlier one took', async () => {
   const ctx = session();
   keepChanged(ctx);
-  const spaces = new Promise(() => {}) as never;
-  handToKeeper(ctx, { spaces });
+  const listed = new Promise(() => {}) as never;
+  handToKeeper(ctx, { tree: HOME, listed });
   await ran();
   keepChanged(ctx, { joining: true });
   await ran();
-  expect(runs.map((run) => run.spaces)).toEqual([spaces, undefined]);
+  expect(runs.map((run) => run.trees?.get(HOME))).toEqual([listed, undefined]);
 });
 
 it('never takes a read that ended before it was asked', async () => {
   const ctx = session();
-  handToKeeper(ctx, { order: list() });
+  handToKeeper(ctx, { tree: HOME, listed: list() });
   await vi.advanceTimersByTimeAsync(0);
   keepChanged(ctx, { joining: true });
   await ran();
-  expect(runs[0]?.order).toBeUndefined();
+  expect(runs[0]?.trees?.has(HOME)).toBe(false);
 });
 
 it('drops a read handed before a later change, while the run gathers', async () => {
@@ -131,36 +127,20 @@ it('drops a tree from the run under way when a change comes after it', async () 
   await ran();
 });
 
-it('lists the spaces again after a change, once the run under way took a handed list', async () => {
-  const ctx = session();
-  let done = () => {};
-  busy.until = new Promise((resolve) => (done = resolve));
-  keepChanged(ctx);
-  handToKeeper(ctx, { spaces: list() });
-  await ran();
-  // As `serverSource` marks it once its listing takes the handed list.
-  runs[0]!.listTaken = true;
-  keepChanged(ctx, { spaces: [HOME] });
-  busy.until = null;
-  done();
-  await ran();
-  expect(spacesOf).toEqual(['all', 'all']);
-});
-
 it('gives each read to one run', async () => {
   const ctx = session();
   keepChanged(ctx);
-  const spaces = list();
-  handToKeeper(ctx, { spaces });
+  const listed = list();
+  handToKeeper(ctx, { tree: HOME, listed });
   await ran();
   keepChanged(ctx);
   await ran();
-  expect(runs.map((run) => run.spaces)).toEqual([spaces, undefined]);
+  expect(runs.map((run) => run.trees?.get(HOME))).toEqual([listed, undefined]);
 });
 
 it('keeps nothing handed for a session that keeps nothing', async () => {
   const ctx = {} as ClientContext;
-  handToKeeper(ctx, { spaces: list() });
+  handToKeeper(ctx, { tree: HOME, listed: list() });
   keepChanged(ctx, { joining: true });
   await ran();
   expect(runs).toEqual([]);
