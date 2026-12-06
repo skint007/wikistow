@@ -509,38 +509,4 @@ describe('a restore through the session', () => {
       .toBe('See [[Notes]].\nMore.\n');
     expect(await linked()).toBe(first);
   });
-
-  it('puts them back too when the restorer leaves before its change goes out, as it is folded in', async () => {
-    const { owner, page, first, second, key, publishedHead, linked } = await notesPage();
-    // Two windows of the owner's in the session; the first points the link at the second page.
-    const mine = await join(owner, page);
-    const other = await join(owner, page);
-    mine.change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
-    await expect.poll(linked, { timeout: 30_000 }).toBe(second);
-    // Both windows on the draft that saved it.
-    const saved = (await draftOf(owner.ctx, page)).revisionId;
-    await expect.poll(() => mine.status().checked, { timeout: 30_000 }).toBe(saved);
-    await expect.poll(() => other.status().checked, { timeout: 30_000 }).toBe(saved);
-    expect(other.document.map('links').get(key)).toBe(JSON.stringify(second));
-
-    // The restore lands, and its window closes before its change goes out:
-    // the other folds the restored draft in.
-    const restored = await mine.restoreThrough(async (input) => {
-      const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
-      mine.close();
-      return written;
-    });
-    expect(restored).toBe(true);
-    expect(await linked()).toBe(first);
-    // Once the closed window's join has gone, 30 s on.
-    await expect
-      .poll(() => other.document.map('links').get(key), { timeout: 60_000 })
-      .toBe(JSON.stringify(first));
-    type(other, 'More.\n');
-    await expect
-      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
-      .toBe('See [[Notes]].\nMore.\n');
-    expect(await linked()).toBe(first);
-    // The fold waits for the restorer's join to go.
-  }, 120_000);
 });

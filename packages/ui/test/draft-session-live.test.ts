@@ -147,6 +147,16 @@ class FakeParticipant {
     for (const listener of this.#changes) listener(true);
     this.set({ saved: false });
   }
+  /** Someone else's change to the session's link choices: a page for each key, or none. */
+  theirLinks(choices: Record<string, string | null>) {
+    this.document.edit(() => {
+      for (const [key, pageId] of Object.entries(choices)) {
+        if (pageId === null) this.document.map('links').delete(key);
+        else this.document.map('links').set(key, JSON.stringify(pageId));
+      }
+    }, 'remote');
+    for (const listener of this.#changes) listener(false);
+  }
   /** Someone else's change. */
   theirs(text: string) {
     this.document.edit(() => changeText(this.document.text('body'), text), 'remote');
@@ -927,6 +937,51 @@ describe('a restore through a live session (#969)', () => {
     await draft.flush();
     expect(saves.length).toBeGreaterThan(0);
     expect(saves.every((save) => !save.linkChoices?.has('notes'))).toBe(true);
+  });
+});
+
+describe('this view’s link picks, as the session changes its choices (#969)', () => {
+  const home = PageId.parse('p-home');
+  const away = PageId.parse('p-away');
+  const picked = async () => {
+    const s = session(
+      newPayload({ title: 'Notes', markdown: 'See [[Notes]].', extensions: {} }),
+      undefined,
+      { targets: [home, away] },
+    );
+    await s.draft.joinLive();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    return { ...s, live: s.joins[0]! };
+  };
+  // Saved from outside once the session ends: the picks it sends.
+  const sentOutside = async ({ draft, live, saves }: Awaited<ReturnType<typeof picked>>) => {
+    live.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    draft.edit('See [[Notes]], and more.');
+    await draft.flush();
+    expect(saves.length).toBeGreaterThan(0);
+    return saves.map((save) => save.linkChoices?.get('notes'));
+  };
+
+  it('drops a pick another window’s restore took out of the session', async () => {
+    const s = await picked();
+    s.live.theirLinks({ notes: null });
+    expect(s.draft.snapshot().links.has('notes')).toBe(false);
+    expect(await sentOutside(s)).not.toContain(home);
+  });
+
+  it('drops a pick someone else changed in the session', async () => {
+    const s = await picked();
+    s.live.theirLinks({ notes: away });
+    // Shown once the session saves it, as any choice of another's.
+    expect(s.draft.snapshot().links.get('notes')).not.toBe(home);
+    expect(await sentOutside(s)).not.toContain(home);
+  });
+
+  it('keeps a pick the session still holds', async () => {
+    const s = await picked();
+    s.live.theirs('See [[Notes]]. Theirs.');
+    expect(s.draft.snapshot().links.get('notes')).toBe(home);
   });
 });
 

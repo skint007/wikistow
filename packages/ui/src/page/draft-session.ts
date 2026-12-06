@@ -300,6 +300,8 @@ export class DraftSession {
   // text grew from it (ADR 0013, decision 7). Until then, `#payload` is.
   #windowBase: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
+  // The live session's choices between pages of one title as this view last read them.
+  #shared = new Map<string, string>();
   // Work still uploading, which saving waits for: files attached here, which
   // the draft shows as uploading, and any other (`track`). And whether the
   // draft is still on screen to take them.
@@ -1099,15 +1101,7 @@ export class DraftSession {
     if (!participant) return false;
     this.#pull();
     const restored = await participant.restoreThrough(write);
-    if (restored) {
-      // The restore made the session's link choices the restored version's
-      // (#969): this view's own picks go where the session no longer holds them.
-      const chosen = participant.document.map('links');
-      for (const [key, pageId] of this.#picks) {
-        if (chosen.get(key) !== JSON.stringify(pageId)) this.#picks.delete(key);
-      }
-      this.#fromDocument(true);
-    }
+    if (restored) this.#fromDocument(true);
     return restored;
   }
 
@@ -1669,6 +1663,7 @@ export class DraftSession {
   // In the session through `participant`: its status and changes shown here.
   #bind(participant: LiveParticipant) {
     this.#participant = participant;
+    this.#shared = new Map();
     // In: the join's own hold of the page's live lock takes over.
     this.#releaseRejoinHold();
     this.#beforeLive = {
@@ -1826,6 +1821,25 @@ export class DraftSession {
   }
 
   // Show the shared document as it is now; `show` puts its text in the editor too.
+  /**
+   * Drop this view's picks that the session's choices no longer hold:
+   * another pick for the key, or one it held and has since taken out, as
+   * a restore does (#969). Kept, a pick would show here, and go with a
+   * save from outside the session, over the session's.
+   */
+  #followShared(links: {
+    entries(): IterableIterator<[string, string]>;
+    get(key: string): string | undefined;
+  }) {
+    for (const [key, pageId] of this.#picks) {
+      const held = links.get(key);
+      const mine = JSON.stringify(pageId);
+      if (held === mine) continue;
+      if (held !== undefined || this.#shared.get(key) === mine) this.#picks.delete(key);
+    }
+    this.#shared = new Map(links.entries());
+  }
+
   #fromDocument(show: boolean) {
     const participant = this.#participant;
     if (!participant) return;
@@ -1835,6 +1849,7 @@ export class DraftSession {
     } catch {
       return;
     }
+    this.#followShared(participant.document.map('links'));
     const { title, markdown, attachments } = payload;
     const moved = markdown !== this.#content.markdown;
     this.#content = { title, markdown, attachments };
