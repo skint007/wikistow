@@ -193,7 +193,8 @@ function signInChangeWords(change: SignInChange, when: string) {
         heading: 'Two-factor sign-in turned on',
         what:
           `Two-factor sign-in was turned on for your WikiStow account on ${when}. ` +
-          'Signing in with the password now also needs a code from an authenticator app.',
+          'Signing in with the password now also needs a code from an authenticator app, or ' +
+          'one of the backup codes.',
       };
     case 'two-factor-off':
       return {

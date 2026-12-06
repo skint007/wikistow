@@ -194,11 +194,34 @@ describe('passkey notices', () => {
     expect(noticesTo(other.email)).toEqual([]);
     expect(noticesTo(email).map((m) => m.subject)).toEqual([SUBJECTS.added]);
 
-    expect((await remove(browser, passkey!.id)).status).toBe(200);
+    // Postgres takes a UUID without its hyphens too, and so removes the same passkey.
+    expect((await remove(browser, passkey!.id.replaceAll('-', ''))).status).toBe(200);
     const removed = noticesTo(email).slice(1);
     expect(removed.map((m) => m.subject)).toEqual([SUBJECTS.removed]);
     expect(removed[0]?.text).toMatch(
       /^The passkey named "Work laptop" was removed from your WikiStow account on .+ UTC\. It no longer signs in\./,
+    );
+  });
+
+  it('adds none for a challenge whose session has ended, so none goes unannounced', async () => {
+    const { browser, id } = await signedInPerson(t);
+    const options = await browser.request('/api/auth/passkey/generate-register-options');
+    const challenge = options.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    const response = passkeyRegistration(
+      (await options.json()) as { challenge: string; rp: { id: string } },
+      ORIGIN,
+    );
+    // Signed out elsewhere after the recent sign-in check: only the challenge is left.
+    const added = t.auth.api.verifyPasskeyRegistration({
+      headers: new Headers({ cookie: challenge, origin: ORIGIN }),
+      body: { response },
+    });
+    await expect(added).rejects.toMatchObject({ statusCode: 401 });
+    expect(await t.db.select().from(schema.passkeys).where(eq(schema.passkeys.userId, id))).toEqual(
+      [],
     );
   });
 

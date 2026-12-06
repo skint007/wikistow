@@ -225,22 +225,6 @@ const SIGN_IN_CHANGE_PATHS = new Set([
   '/passkey/delete-passkey',
 ]);
 
-/** A passkey, read before /passkey/delete-passkey removes it. Keyed by request. */
-const removingPasskey = new WeakMap<object, { userId: string; name: string | null }>();
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-async function readRemovedPasskey(db: Database, ctx: AuthHookContext) {
-  const id: unknown = ctx.body?.id;
-  // Anything else names no passkey, which Better Auth refuses.
-  if (typeof id !== 'string' || !UUID.test(id)) return;
-  const [row] = await db
-    .select({ userId: schema.passkeys.userId, name: schema.passkeys.name })
-    .from(schema.passkeys)
-    .where(eq(schema.passkeys.id, id));
-  if (row) removingPasskey.set(ctx.context, row);
-}
-
 /**
  * What a successful sign-in change did, and whose account it was, or null
  * when the answer was a refusal or nothing changed.
@@ -271,10 +255,13 @@ function signInChange(ctx: AuthHookContext): { email: string; change: SignInChan
       return tell({ kind: 'passkey-added', name });
     }
     case '/passkey/delete-passkey': {
-      // Better Auth removes only the account's own passkeys.
-      const passkey = removingPasskey.get(ctx.context);
+      // The passkey as Better Auth found it, owned by the account, before removing it.
+      const passkey = (ctx.context as { verifiedResource?: unknown }).verifiedResource as
+        | { userId?: unknown; name?: unknown }
+        | undefined;
       if (passkey?.userId !== account.id) return null;
-      return tell({ kind: 'passkey-removed', name: passkey.name });
+      const name = typeof passkey.name === 'string' ? passkey.name : null;
+      return tell({ kind: 'passkey-removed', name });
     }
     default:
       return null;
@@ -380,7 +367,6 @@ export function createAuth({
         }
         if (ctx.path === '/two-factor/verify-totp') await refuseReplayedCode(db, ctx);
         if (ctx.path === '/reset-password') await refuseOlderResetLink(db, ctx);
-        if (ctx.path === '/passkey/delete-passkey') await readRemovedPasskey(db, ctx);
       }),
       // An unconfirmed address is told a new link went out at sign-in (after
       // its password matched); with no mail, none did.
@@ -571,9 +557,15 @@ export function createAuth({
           // app.ts). Better Auth's own "fresh session" check counts from when
           // the session began, so confirming it's you again wouldn't pass it.
           requireSession: false,
-          afterVerification: ({ verification }) => {
+          afterVerification: ({ ctx, verification, user }) => {
             const info = verification.registrationInfo;
             if (!info?.userVerified) throw notVerified();
+            // Only for a session still signed in as the account, which is
+            // then told of the new passkey (#964). Signing out elsewhere
+            // after the recent sign-in check ends the session.
+            if (ctx.context.session?.user.id !== user.id) {
+              throw new APIError('UNAUTHORIZED', { message: 'Sign in again to add a passkey' });
+            }
             const name = getAuthenticatorName(info.aaguid);
             return name ? { name } : undefined;
           },
