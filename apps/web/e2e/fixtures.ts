@@ -192,7 +192,7 @@ export async function violationsIn(page: Page): Promise<Violation[]> {
   });
 }
 
-type Mail = { to: string; subject: string; text: string };
+type Mail = { to: string; subject: string; text: string; html: string };
 
 /** Everything the server holds: every table's rows, every blob file, its log, and its mail. */
 export async function serverSnapshot(): Promise<{

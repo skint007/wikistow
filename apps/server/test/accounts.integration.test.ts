@@ -336,7 +336,11 @@ describe('the password changed notice', () => {
     );
     expect(notice?.text).toContain('"Forgot password"');
     expect(notice?.text).toContain('administrator');
-    expect(notice?.text.match(/https?:\/\/\S+/g)).toEqual([`${ORIGIN}/sign-in`]);
+    // Its one link is to sign-in; the footer after it only names the server.
+    const [body, footer] = notice?.text.split('\n\nSent by the WikiStow at ') ?? [];
+    expect(body?.match(/https?:\/\/\S+/g)).toEqual([`${ORIGIN}/sign-in`]);
+    expect(footer).toBe(`${ORIGIN}. You got this email because this is the account's address.\n`);
+    expect(notice?.html).toContain('>Open the sign-in page</a>');
   });
 
   it('goes after a change while signed in, and not after a refused one', async () => {

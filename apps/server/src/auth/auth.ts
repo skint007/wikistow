@@ -244,7 +244,12 @@ export function createAuth({
     sendInBackground(
       mailer.deliver,
       log,
-      passwordChangedMail(email, `${config.publicOrigin}/sign-in`, { at: new Date(), ...change }),
+      passwordChangedMail(
+        email,
+        `${config.publicOrigin}/sign-in`,
+        { at: new Date(), ...change },
+        config.publicOrigin,
+      ),
     );
   return betterAuth({
     appName: 'WikiStow',
@@ -398,7 +403,7 @@ export function createAuth({
         sendInBackground(
           mailer.deliver,
           log,
-          await mailFor(user, () => resetPasswordMail(user.email, url)),
+          await mailFor(user, () => resetPasswordMail(user.email, url, config.publicOrigin)),
         );
       },
     },
@@ -410,7 +415,7 @@ export function createAuth({
         sendInBackground(
           mailer.deliver,
           log,
-          await mailFor(user, () => verifyEmailMail(user.email, url)),
+          await mailFor(user, () => verifyEmailMail(user.email, url, config.publicOrigin)),
         );
       },
     },

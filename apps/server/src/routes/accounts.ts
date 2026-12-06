@@ -67,7 +67,7 @@ export function toApiError(error: unknown): never {
 }
 
 /** The link Better Auth's /verify-email accepts, built the way Better Auth builds it. */
-async function verificationMail(auth: Auth, email: string) {
+async function verificationMail(auth: Auth, email: string, publicOrigin: string) {
   const context = await auth.$context;
   const token = await createEmailVerificationToken(
     context.secret,
@@ -79,6 +79,7 @@ async function verificationMail(auth: Auth, email: string) {
   return verifyEmailMail(
     email,
     `${context.baseURL}/verify-email?token=${token}&callbackURL=${callbackURL}`,
+    publicOrigin,
   );
 }
 
@@ -241,7 +242,7 @@ export function mountAccountRoutes(
         });
         if (allowed) {
           const mail = account.finished
-            ? accountExistsMail(account.email, `${publicOrigin}/sign-in`)
+            ? accountExistsMail(account.email, `${publicOrigin}/sign-in`, publicOrigin)
             : await accountSetupMail(db, publicOrigin, {
                 id: account.accountId,
                 email: account.email,
@@ -253,7 +254,7 @@ export function mountAccountRoutes(
       // Both paths queue mail without Better Auth's HTTP timing pad, so a new
       // address and a taken one answer alike.
       const mail = account.emailBound
-        ? await verificationMail(auth, account.email)
+        ? await verificationMail(auth, account.email, publicOrigin)
         : await accountSetupMail(db, publicOrigin, { id: account.accountId, email: account.email });
       sendInBackground(mailer.deliver, log, mail);
       return account.emailBound ? { accountId: account.accountId } : {};
@@ -356,7 +357,7 @@ export function mountAccountRoutes(
       await mailer.require();
       const token = await createEmailChangeToken(db, principal.accountId, email);
       const url = `${publicOrigin}/confirm-email?token=${token}`;
-      sendInBackground(mailer.deliver, log, confirmNewEmailMail(email, url));
+      sendInBackground(mailer.deliver, log, confirmNewEmailMail(email, url, publicOrigin));
       return {};
     },
     { recentAuth: true, rateLimit: EMAIL_CHANGE_LIMIT },
@@ -366,7 +367,7 @@ export function mountAccountRoutes(
     accountRoutes.confirmEmailChange,
     async ({ body }) => {
       const change = await confirmEmailChange(db, body.token).catch(toApiError);
-      sendInBackground(mailer.deliver, log, emailChangedMail(change.from, change.to));
+      sendInBackground(mailer.deliver, log, emailChangedMail(change.from, change.to, publicOrigin));
       return { email: change.to };
     },
     { rateLimit: FORM_LIMIT },
