@@ -101,6 +101,30 @@ describe('accepting an invitation', () => {
   });
 });
 
+/** Ask for a reset link for `email`; answers the token it mailed. */
+async function requestReset(email: string) {
+  await new Browser(t.app).request('/api/auth/request-password-reset', {
+    method: 'POST',
+    json: { email, redirectTo: '/reset-password' },
+  });
+  const link = new URL(linkIn(lastMailTo(t.mails, email)), ORIGIN);
+  const token = link.pathname.split('/').pop() ?? '';
+  expect(token).toMatch(/^[A-Za-z0-9]{24}$/);
+  return token;
+}
+const reset = (token: string, newPassword = 'a different long passphrase') =>
+  new Browser(t.app).request('/api/auth/reset-password', {
+    method: 'POST',
+    json: { token, newPassword },
+  });
+const accountId = async (email: string) => {
+  const [user] = await t.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, email));
+  return user?.id ?? '';
+};
+
 describe('password reset', () => {
   it('signs out every existing session and leaves the old password useless', async () => {
     const { browser, email } = await signedInAccount();
@@ -129,30 +153,6 @@ describe('password reset', () => {
       200,
     );
   });
-
-  /** Ask for a reset link for `email`; answers the token it mailed. */
-  async function requestReset(email: string) {
-    await new Browser(t.app).request('/api/auth/request-password-reset', {
-      method: 'POST',
-      json: { email, redirectTo: '/reset-password' },
-    });
-    const link = new URL(linkIn(lastMailTo(t.mails, email)), ORIGIN);
-    const token = link.pathname.split('/').pop() ?? '';
-    expect(token).toMatch(/^[A-Za-z0-9]{24}$/);
-    return token;
-  }
-  const reset = (token: string, newPassword = 'a different long passphrase') =>
-    new Browser(t.app).request('/api/auth/reset-password', {
-      method: 'POST',
-      json: { token, newPassword },
-    });
-  const accountId = async (email: string) => {
-    const [user] = await t.db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.email, email));
-    return user?.id ?? '';
-  };
 
   it('stores only a hash of the token, which is no token itself', async () => {
     const { email } = await signedInAccount();
@@ -357,20 +357,36 @@ describe('the password changed notice', () => {
     expect(noticesTo(email)[0]?.text).toContain('Your other sessions stay signed in.');
   });
 
-  it('never holds up or undoes the change when it can’t be sent', async () => {
-    const { browser, email } = await signedInAccount();
-    const deliver = t.mails.push.bind(t.mails);
-    t.mails.push = () => {
-      throw new Error('the mail server is down');
-    };
-    try {
-      expect((await changePassword(browser, PASSWORD)).status).toBe(200);
-      await expect.poll(() => t.logs.some((l) => l.event === 'mail-failed')).toBe(true);
-    } finally {
-      t.mails.push = deliver;
-    }
-    expect((await signIn(new Browser(t.app), email, 'a changed long passphrase')).status).toBe(200);
-  });
+  it.each(['reset', 'change'] as const)(
+    'never holds up or undoes a %s when it can’t be sent',
+    async (how) => {
+      const { browser, email } = await signedInAccount();
+      // A reset mails its link first, so the transport fails only after that.
+      const token = how === 'reset' ? await requestReset(email) : '';
+      const deliver = t.mails.push.bind(t.mails);
+      const failedBefore = t.logs.filter((l) => l.event === 'mail-failed').length;
+      t.mails.push = () => {
+        throw new Error('the mail server is down');
+      };
+      try {
+        const done =
+          how === 'reset'
+            ? await reset(token, 'a changed long passphrase')
+            : await changePassword(browser, PASSWORD);
+        expect(done.status).toBe(200);
+        await expect
+          .poll(() => t.logs.filter((l) => l.event === 'mail-failed').length)
+          .toBe(failedBefore + 1);
+      } finally {
+        t.mails.push = deliver;
+      }
+      expect((await signIn(new Browser(t.app), email, 'a changed long passphrase')).status).toBe(
+        200,
+      );
+      // Signed out by a reset, or kept by a change made with revokeOtherSessions.
+      expect((await browser.request('/api/me')).status).toBe(how === 'reset' ? 401 : 200);
+    },
+  );
 });
 
 describe('changing the email address', () => {
