@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { MARK_PNG_BASE64 } from './mark.ts';
 
 /**
@@ -16,13 +17,18 @@ export type Letter = {
   reason: string;
 };
 
-/** Where the attached mark is referenced from the HTML. */
-export const MARK_CID = 'mark@wikistow';
+const MARK_PNG = Buffer.from(MARK_PNG_BASE64, 'base64');
+
+/**
+ * Where the attached mark is referenced from the HTML. Named by its bytes,
+ * so a client that caches images by Content-ID shows a changed mark anew.
+ */
+export const MARK_CID = `mark-${createHash('sha256').update(MARK_PNG).digest('hex').slice(0, 16)}@wikistow`;
 
 /** The mark, attached inline to every email with HTML (nodemailer attachment). */
 export const markAttachment = {
   filename: 'wikistow.png',
-  content: Buffer.from(MARK_PNG_BASE64, 'base64'),
+  content: MARK_PNG,
   contentType: 'image/png',
   contentDisposition: 'inline' as const,
   cid: MARK_CID,
@@ -151,6 +157,7 @@ function html(subject: string, origin: string, words: Letter) {
 <body class="ws-page" style="margin:0;padding:0;background-color:${LIGHT.background};">
 <table role="presentation" class="ws-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${LIGHT.background}" style="background-color:${LIGHT.background};">
 <tr><td align="center" style="padding:32px 16px;">
+<!--[if mso]><table role="presentation" width="560" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
 <tr><td style="padding:0 4px 16px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -163,6 +170,7 @@ ${body.join('\n')}
 </td></tr>
 <tr><td class="ws-muted" style="${font}padding:16px 4px 0;font-size:12.5px;line-height:1.5;color:${LIGHT.muted};">Sent by the WikiStow at <strong>${escapeHtml(origin)}</strong>. ${escapeHtml(reason)}</td></tr>
 </table>
+<!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
 </table>
 </body>

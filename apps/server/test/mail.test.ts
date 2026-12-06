@@ -124,6 +124,8 @@ describe('emails', () => {
     // Dark mode comes from the colour-scheme rule, with the light palette inline.
     expect(mail.html).toContain('@media (prefers-color-scheme: dark)');
     expect(mail.html).toContain('#131110');
+    // Outlook on Windows ignores max-width; a fixed 560px table holds it there.
+    expect(mail.html).toContain('<!--[if mso]><table role="presentation" width="560"');
   });
 
   it('keeps the plain text wording, with the footer line after it', () => {
@@ -187,6 +189,8 @@ describe('emails', () => {
   });
 
   it('carries the committed mark.png', () => {
+    // Named by its bytes, so a changed mark gets a new Content-ID.
+    expect(MARK_CID).toMatch(/^mark-[0-9a-f]{16}@wikistow$/);
     const png = readFileSync(new URL('../src/mail/mark.png', import.meta.url));
     expect(MARK_PNG_BASE64).toBe(png.toString('base64'));
   });
