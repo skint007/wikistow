@@ -16,6 +16,8 @@ export type Forwarded = { response: Response; cookie: string | null | undefined 
 
 // Headers a page may not choose: who it is and what it carries are the app's
 // to say. The body is re-sent whole, so its length and framing are recomputed.
+// The connection's own headers stay with the page's connection, as any
+// proxy's do (RFC 9110, 7.6.1); HTTP/2 refuses a request that carries them.
 const DROPPED_REQUEST = [
   'cookie',
   'origin',
@@ -24,6 +26,11 @@ const DROPPED_REQUEST = [
   'host',
   'content-length',
   'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'proxy-connection',
+  'te',
+  'upgrade',
   ANSWER_WAIT_HEADER,
 ];
 
@@ -48,9 +55,11 @@ const DROPPED_RESPONSE = ['set-cookie', 'content-encoding', 'content-length', 't
  * Electron doesn't say when a page gives a request up before its answer's
  * headers (its `request.signal`, passed on in case it does, never aborts
  * then), so a read waits only a moment longer than the page said it would
- * (`ANSWER_WAIT_HEADER`), and is then given up, which closes its
- * connection. A page that stops reading a body cancels it, which closes the
- * connection too.
+ * (`ANSWER_WAIT_HEADER`), and is then given up, which ends it on the server.
+ * A page that stops reading a body cancels it, which ends it too. Over
+ * HTTP/1.1 either closes the request's connection; over HTTP/2 (main's
+ * `fetch`, `server-fetch.ts`) it resets only the request's stream, and the
+ * connection stays for the others.
  */
 export async function forward(
   request: Request,
@@ -62,8 +71,10 @@ export async function forward(
   // An agent the app runs (the page chat's) sends its own token, and never
   // goes with the person's session (protocol section 9.6).
   const agent = headers.get('authorization')?.startsWith('Bearer wsa_') ?? false;
-  for (const name of DROPPED_REQUEST)
-    if (!(agent && name === 'authorization')) headers.delete(name);
+  // What `Connection` names belongs to that connection too.
+  const named = (headers.get('connection') ?? '').split(',').map((name) => name.trim());
+  for (const name of [...named.filter(Boolean), ...DROPPED_REQUEST])
+    if (!(agent && name.toLowerCase() === 'authorization')) headers.delete(name);
   headers.set('origin', upstream.origin);
   if (upstream.cookie && !agent) headers.set('cookie', upstream.cookie);
   const wait = Number(request.headers.get(ANSWER_WAIT_HEADER));
