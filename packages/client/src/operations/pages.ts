@@ -1467,6 +1467,14 @@ export async function unpublishPage(
   });
 }
 
+/** A restore's save as it was sent (`restorePublished`'s `onSend`). */
+export type SentRestore = {
+  /** What it restores, once saved. */
+  restore: Written;
+  /** Send the identical save again, under its revision ID as its `Idempotency-Key`. */
+  sendAgain: () => Promise<Written>;
+};
+
 /**
  * Make an earlier published version the new draft, listing the draft copies
  * of attachments it was published from, without what changes made while
@@ -1476,9 +1484,9 @@ export async function unpublishPage(
  * links are read with `read`, as for `saveDraft`.
  *
  * The save goes with its revision ID as its `Idempotency-Key`, and
- * `onSend` is handed a way to send it again exactly, for when its answer
- * is lost (#971): the server then gives the first answer if the first one
- * saved it, or saves it now, and refuses it again if it refused it.
+ * `onSend` is handed what it saves and a way to send it again exactly,
+ * for when its answer is lost (#971): the server then gives the first
+ * answer if the first one saved it, or saves it now.
  */
 export async function restorePublished(
   ctx: ClientContext,
@@ -1503,11 +1511,12 @@ export async function restorePublished(
      */
     shape?: (restored: PagePayload) => PagePayload;
     /**
-     * Called just before the save is sent, each time it is sealed, with a
-     * way to send that exact save again: the same bytes, revision ID and
-     * `Idempotency-Key`. Never called when it fails before it is sent.
+     * Called just before the save is sent, each time it is sealed, with
+     * what it restores once saved and a way to send that exact save again:
+     * the same bytes, revision ID and `Idempotency-Key`. Never called when
+     * it fails before it is sent.
      */
-    onSend?: (sendAgain: () => Promise<Written>) => void;
+    onSend?: (sent: SentRestore) => void;
   } = {},
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
@@ -1576,7 +1585,10 @@ export async function restorePublished(
       cacheWritten(ctx, commit, restored, generation);
       return { ...result, payload: restored };
     };
-    onSend?.(async () => restoredOf(await send()));
+    onSend?.({
+      restore: restoredOf({ revisionId: commit.revision.record.revisionId, payload: restored }),
+      sendAgain: async () => restoredOf(await send()),
+    });
     return send();
   });
   return restoredOf(written);

@@ -1,4 +1,10 @@
-import { newId, pageOperations, RevisionId, type ClientContext } from '@wikistow/client';
+import {
+  newId,
+  pageOperations,
+  RevisionId,
+  type ClientContext,
+  type PagePayload,
+} from '@wikistow/client';
 import { ApiError, outcomeUnknown } from '@wikistow/client/api';
 import { pageRoutes } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,21 +12,16 @@ import { contentChanged } from '../data/content-changed';
 import { readWikilinks } from './page-reader';
 
 /**
- * Runs just before a restore is written, given the draft it goes on top
- * of and the ID the restore is written under; throwing stops it, with
- * nothing written.
+ * A restore's save through the page's live session, as the session asks
+ * for it (`restoreThrough`): on top of `basedOn`, under `revisionId`, its
+ * payload made by `shape`. Resolves to what was saved; throwing means it
+ * didn't go, as far as this app could tell.
  */
-export type RestoreGuard = (basedOn: RevisionId, revisionId: RevisionId) => Promise<void>;
-
-/**
- * How a restore through the page's live session is watched: `guard` runs
- * just before it is written, and `onSend` goes to `restorePublished`, which
- * hands it a way to send the save again exactly.
- */
-export type ThroughSession = {
-  guard: RestoreGuard;
-  onSend: (sendAgain: () => Promise<unknown>) => void;
-};
+export type LiveWrite = (input: {
+  basedOn: RevisionId;
+  revisionId: RevisionId;
+  shape: (restored: PagePayload) => PagePayload;
+}) => Promise<{ revisionId: RevisionId; payload: PagePayload }>;
 
 /**
  * A guard told where the restore goes: through the page's live session
@@ -34,21 +35,18 @@ export type RestoreSteps = {
   beforeRestore?: (() => Promise<void> | undefined) | undefined;
   /**
    * Restores through the page's live session first, as the person's change
-   * (ADR 0015 decision 8), calling `through.guard` before it writes and
-   * passing `through.onSend` to `restorePublished`; false when it didn't
-   * go, as the session couldn't, `guard` threw, or the save failed.
+   * (ADR 0015 decision 8), saving it with `write`; false when it didn't go,
+   * as the session couldn't or `write` threw.
    */
-  restoreLive?:
-    | ((revisionId: RevisionId, through?: ThroughSession) => Promise<boolean>)
-    | undefined;
+  restoreLive?: ((write: LiveWrite) => Promise<boolean>) | undefined;
   /** Runs once a restore from outside the session is the draft. */
   onRestored?: (() => Promise<void>) | undefined;
 };
 
 /**
  * A restore that may have landed with its answer lost, through the session
- * once its guard let it go or from outside it, when this app couldn't then
- * learn whether it was saved.
+ * or from outside it, when this app couldn't then learn whether it was
+ * saved.
  */
 export class RestoreUnknown extends Error {}
 
@@ -67,56 +65,79 @@ async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boo
   }
 }
 
-/** A save sent under `id`, and the way to send it again exactly (`restorePublished`'s `onSend`). */
-type Sent = { id: RevisionId; sendAgain: () => Promise<unknown> };
-
-/** A write through the session its guard let go: the draft it goes on top of, its ID, and its save once sent. */
-type Tried = { basedOn: RevisionId; id: RevisionId; sent: Sent | null };
-
 /** How long to wait before each resend the server says is busy, as the first is still being saved. */
 const BUSY_WAITS_MS = [500, 1000, 2000];
 
 /**
- * Settle a restore's save that may have landed with its answer lost
- * (#971). Looked for by its ID first. Not found, it may still be on its
- * way: a proxy can give up (504) while the server is still saving. So once
- * `check` lets it go again, the exact save is sent again, under the same
- * revision ID and `Idempotency-Key`: the server answers as it did the
- * first time if that saved it, saves it now if not, and is busy while the
- * first is still being saved. `saved` once it is saved; otherwise the
- * server's refusal of it, as it refused the first, with nothing written.
- * Throws `RestoreUnknown` when that can't be learned: the server can't be
- * asked, the resend's answer is lost too, it stays busy, or `check`
- * refuses it while the first may still land.
+ * Refusals of a request before the server looks at its `Idempotency-Key`,
+ * which say nothing of a first save with that key still on its way: the
+ * caller's session, the account, or the request's own body deadline.
  */
-async function settle(
+const BEFORE_THE_KEY = new Set([
+  'unauthenticated',
+  'account-suspended',
+  'reauth-required',
+  'email-unverified',
+  'request-timeout',
+]);
+
+/** The first save with the key still being saved (`busy`), or a rate limit: both wait. */
+const BUSY = new Set(['rate-limited', 'account-rate-limited']);
+
+/**
+ * A restore's save, settled if its answer is lost (#971). `save` sends it,
+ * handing `onSend` the save as sent. Refused, or failed before it was sent,
+ * it throws that: nothing was written. With its answer lost, it is looked
+ * for by its revision ID; not found, it may still be on its way (a proxy
+ * can give up with a 504 while the server is still saving). So once `check`
+ * lets it go again, the exact save is sent again under the same revision
+ * ID and `Idempotency-Key`: the server answers as it did the first time if
+ * that saved it, saves it now if not, and is busy while the first is still
+ * being saved, which is waited out, with `check` run again before each
+ * try. Resolves to what was saved; throws the server's refusal of the
+ * resend, with nothing written, or `RestoreUnknown` when that can't be
+ * learned: the server can't be asked, the resend's answer is lost too, it
+ * stays busy, or it is refused, by `check` or before the server looks at
+ * its key, while the first may still land.
+ */
+async function settledSave(
   ctx: ClientContext,
-  sent: Sent,
+  save: (onSend: (sent: pageOperations.SentRestore) => void) => Promise<pageOperations.Written>,
   check: () => Promise<void>,
-): Promise<{ saved: true } | { saved: false; refusal: unknown }> {
-  if (await wasSaved(ctx, sent.id)) return { saved: true };
+): Promise<pageOperations.Written> {
+  let sent: pageOperations.SentRestore | null = null;
   try {
-    await check();
-  } catch {
-    // Refused now, though the first may yet land: it may have meanwhile.
-    if (await wasSaved(ctx, sent.id)) return { saved: true };
-    throw new RestoreUnknown();
-  }
-  for (const wait of [...BUSY_WAITS_MS, null]) {
-    try {
-      await sent.sendAgain();
-      return { saved: true };
-    } catch (error) {
-      if (outcomeUnknown(error)) throw new RestoreUnknown();
-      // The first still being saved holds the key (`busy`), which the server
-      // answers as `rate-limited`; so does a rate limit. Either way, wait.
-      if (!(error instanceof ApiError && error.code === 'rate-limited'))
-        return { saved: false, refusal: error };
-      if (wait === null) throw new RestoreUnknown();
-      await new Promise((resolve) => setTimeout(resolve, wait));
+    return await save((each) => (sent = each));
+  } catch (error) {
+    const lost = sent as pageOperations.SentRestore | null;
+    if (!outcomeUnknown(error) || !lost) throw error;
+    const { restore, sendAgain } = lost;
+    // Looked for again whenever a refusal doesn't settle it: the first may have landed meanwhile.
+    const unlessSaved = async () => {
+      if (await wasSaved(ctx, restore.revisionId)) return restore;
+      throw new RestoreUnknown();
+    };
+    if (await wasSaved(ctx, restore.revisionId)) return restore;
+    for (const wait of [...BUSY_WAITS_MS, null]) {
+      try {
+        await check();
+      } catch {
+        return unlessSaved();
+      }
+      try {
+        return await sendAgain();
+      } catch (again) {
+        if (outcomeUnknown(again)) throw new RestoreUnknown();
+        const code = again instanceof ApiError ? again.code : null;
+        if (code !== null && BEFORE_THE_KEY.has(code)) return unlessSaved();
+        if (code === null || !BUSY.has(code)) throw again;
+        if (wait === null) return unlessSaved();
+        // Nothing tells this app when the first save finishes but its key, so it waits and asks again.
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
     }
+    return unlessSaved();
   }
-  throw new RestoreUnknown();
 }
 
 /** What a restore must hold to: the draft it goes on top of, checked as it is written (`guard`). */
@@ -134,10 +155,11 @@ export type RestoreOn = { basedOn: RevisionId; guard: PlacedGuard };
  * throws that, never trying the other way. Outside the session it runs
  * before and after `beforeRestore`, which may take a while.
  *
- * A save whose answer is lost, either way, is settled (`settle`): looked
- * for by its revision ID, and if not found, sent again exactly once the
- * guard lets it go again. Saved, it went; refused, it didn't. When that
- * can't be learned, it throws `RestoreUnknown`.
+ * A save whose answer is lost, either way, is settled (`settledSave`)
+ * before the restore goes on: through the session, inside its write, so
+ * the session puts the restore in its document once saved. Refused, a
+ * write through the session goes on from outside it. When it can't be
+ * learned whether it was saved, this throws `RestoreUnknown`.
  *
  * Resolves to where it went: `live`, through the session, whose draft view
  * goes on, or `outside` it, after `onRestored`.
@@ -148,44 +170,47 @@ export function useRestoreAsDraft(
   { beforeRestore, restoreLive, onRestored }: RestoreSteps,
 ) {
   const queryClient = useQueryClient();
+  const restore = (
+    revisionId: RevisionId,
+    options: Omit<Parameters<typeof pageOperations.restorePublished>[3] & {}, 'read'>,
+  ) => pageOperations.restorePublished(ctx, page, revisionId, { read: readWikilinks, ...options });
   return async (revisionId: RevisionId, on?: RestoreOn): Promise<'live' | 'outside'> => {
     // What the guard threw in the session, which tells the session only that it didn't go.
     let refused: { error: unknown } | null = null;
-    // A write through the session the guard let go: the draft it goes on
-    // top of, its ID, and once its save was sent, that save.
-    let tried: Tried | null = null;
-    const through: ThroughSession = {
-      guard: async (basedOn, id) => {
-        try {
-          await on?.guard(basedOn, 'live');
-        } catch (error) {
-          refused = { error };
-          throw error;
-        }
-        tried = { basedOn, id, sent: null };
-      },
-      // Sealed again with fresh keys, it is sent again: the last one counts.
-      onSend: (sendAgain) => {
-        const going = tried as Tried | null;
-        if (going) going.sent = { id: going.id, sendAgain };
-      },
+    // Whether a write through the session saved it, or why it didn't.
+    let wrote: { error: unknown } | true | null = null;
+    const write: LiveWrite = async (input) => {
+      const check = async () => on?.guard(input.basedOn, 'live');
+      try {
+        await check();
+      } catch (error) {
+        refused = { error };
+        throw error;
+      }
+      try {
+        const saved = await settledSave(
+          ctx,
+          (onSend) => restore(revisionId, { ...input, onSend }),
+          check,
+        );
+        wrote = true;
+        return saved;
+      } catch (error) {
+        wrote = { error };
+        throw error;
+      }
     };
     // In the session already: the draft view goes on, everyone seeing it.
-    let live = (await restoreLive?.(revisionId, through)) ?? false;
+    const went = (await restoreLive?.(write)) ?? false;
     if (refused) throw (refused as { error: unknown }).error;
-    // Let go, and its save sent, but said to have failed: it may have landed
-    // with its answer lost. Saved, it went through the session; refused,
-    // nothing did, and it goes on from outside, which the server refuses if
-    // the draft moved on meanwhile. Never sent, nothing went either.
-    const went = tried as Tried | null;
-    if (!live && went?.sent) {
-      const { basedOn } = went;
-      live = (await settle(ctx, went.sent, async () => on?.guard(basedOn, 'live'))).saved;
-    }
+    const written = wrote as { error: unknown } | true | null;
+    // Saved, though the session couldn't put it in: it went that way all the same.
+    const live = went || written === true;
+    // Whether it went through the session can't be learned, so it never also goes from outside.
+    if (!live && written?.error instanceof RestoreUnknown) throw written.error;
     if (!live) {
       // Its own ID, which an answer lost on the way back is settled by.
       const outside = newId(RevisionId);
-      let sent: Sent | null = null;
       // Checked while the draft view still knows who is in the session, and
       // again once it has left and saved, for a change waiting on this
       // device meanwhile; the server then refuses the write if anything was
@@ -194,20 +219,16 @@ export function useRestoreAsDraft(
       await check();
       await beforeRestore?.();
       await check();
-      try {
-        await pageOperations.restorePublished(ctx, page, revisionId, {
-          read: readWikilinks,
-          revisionId: outside,
-          ...(on && { basedOn: on.basedOn }),
-          onSend: (sendAgain) => (sent = { id: outside, sendAgain }),
-        });
-      } catch (error) {
-        // Refused, or failed before its save was sent: nothing was written.
-        const lost = sent as Sent | null;
-        if (!outcomeUnknown(error) || !lost) throw error;
-        const settled = await settle(ctx, lost, check);
-        if (!settled.saved) throw settled.refusal;
-      }
+      await settledSave(
+        ctx,
+        (onSend) =>
+          restore(revisionId, {
+            revisionId: outside,
+            ...(on && { basedOn: on.basedOn }),
+            onSend,
+          }),
+        check,
+      );
       await onRestored?.();
     }
     await contentChanged(queryClient, ctx, page);

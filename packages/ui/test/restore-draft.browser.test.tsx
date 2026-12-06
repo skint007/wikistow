@@ -19,8 +19,9 @@ const fake = vi.hoisted(() => ({
   calls: [] as string[],
   // Revisions the server lists as saved.
   saved: [] as string[],
-  // How the restore from outside ends: answered, or its answer lost.
+  // How a restore ends, from outside a session and through one: answered, or its answer lost.
   outside: 'ok' as 'ok' | 'lost',
+  live: 'ok' as 'ok' | 'lost',
   // How each save sent again ends, in turn.
   resends: [] as ('ok' | 'lost' | 'refused')[],
 }));
@@ -45,17 +46,22 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         _id: string,
         options: {
           revisionId?: unknown;
-          onSend?: (sendAgain: () => Promise<unknown>) => void;
+          shape?: unknown;
+          onSend?: (sent: { restore: unknown; sendAgain: () => Promise<unknown> }) => void;
         },
       ) => {
-        fake.calls.push('restore');
+        // A live session's restorer shapes what it saves; one from outside doesn't.
+        const live = options.shape !== undefined;
+        fake.calls.push(live ? 'live-save' : 'restore');
         const id = String(options.revisionId);
-        options.onSend?.(() => sendAgain(id));
-        if (fake.outside === 'lost') {
+        const restore = { revisionId: id, payload: { title: 'Pears' } };
+        options.onSend?.({ restore, sendAgain: async () => (await sendAgain(id), restore) });
+        if ((live ? fake.live : fake.outside) === 'lost') {
           const { ApiError } = await import('@wikistow/client/api');
           throw new ApiError(504, 'unreadable-response', 'Gateway timeout');
         }
         fake.saved.push(id);
+        return restore;
       },
     },
   };
@@ -87,6 +93,7 @@ beforeEach(() => {
   fake.calls = [];
   fake.saved = [];
   fake.outside = 'ok';
+  fake.live = 'lost';
   fake.resends = [];
 });
 afterEach(() => cleanup());
@@ -115,17 +122,22 @@ async function historyRestore(steps: RestoreSteps) {
   return () => restore!(PUBLISHED);
 }
 
-// A write through the session whose save was sent and whose answer was lost.
-const lostLive: RestoreSteps['restoreLive'] = async (_id, through) => {
-  await through?.guard(RevisionId.parse('d3'), TRIED);
-  through?.onSend(() => sendAgain(TRIED));
-  return false;
+// A live session this app is in, which restores through `write` as `restoreThrough` does,
+// and once it is saved, puts it in its document; here its save's answer is lost (`fake.live`).
+const lostLive: RestoreSteps['restoreLive'] = async (write) => {
+  try {
+    await write({ basedOn: RevisionId.parse('d3'), revisionId: TRIED, shape: (p) => p });
+  } catch {
+    return false;
+  }
+  fake.calls.push('put-in');
+  return true;
 };
 
 it('takes a restore through the session that lands after it was looked for as done', async () => {
   const restore = await historyRestore({ restoreLive: lostLive });
   await expect(restore()).resolves.toBe('live');
-  expect(fake.calls).toEqual(['lookup', 'resend']);
+  expect(fake.calls).toEqual(['live-save', 'lookup', 'resend', 'put-in']);
   expect(fake.saved).toEqual([TRIED]);
 });
 
@@ -134,7 +146,7 @@ it('goes on from outside when the server refuses a restore through the session s
   const onRestored = vi.fn(async () => {});
   const restore = await historyRestore({ restoreLive: lostLive, onRestored });
   await expect(restore()).resolves.toBe('outside');
-  expect(fake.calls).toEqual(['lookup', 'resend', 'restore']);
+  expect(fake.calls).toEqual(['live-save', 'lookup', 'resend', 'restore']);
   expect(onRestored).toHaveBeenCalledOnce();
 });
 

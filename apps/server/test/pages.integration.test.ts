@@ -289,15 +289,15 @@ describe('a page, end to end over HTTP', () => {
       },
     };
     const restoring = async () => {
-      let sendAgain: (() => Promise<pages.Written>) | null = null;
+      let sent: pages.SentRestore | null = null;
       const first = await pages
-        .restorePublished(lossy, page, published, { onSend: (again) => (sendAgain = again) })
+        .restorePublished(lossy, page, published, { onSend: (each) => (sent = each) })
         .then(
           () => null,
           (error: unknown) => error,
         );
-      if (!sendAgain) throw new Error('expected it to be sent');
-      return { first, sendAgain: sendAgain as () => Promise<pages.Written> };
+      if (!sent) throw new Error('expected it to be sent');
+      return { first, ...(sent as pages.SentRestore) };
     };
 
     // Saved, its answer lost on the way back: sent again, the first answer comes back, and nothing more is written.
@@ -307,6 +307,8 @@ describe('a page, end to end over HTTP', () => {
     const head = await headNow();
     const again = await saved.sendAgain();
     expect(again.revisionId).toBe(head);
+    // What it was handed as sent is what was saved.
+    expect(saved.restore).toEqual(again);
     expect(answers).toEqual([
       { revisionId: head, replayed: false },
       { revisionId: head, replayed: false },
@@ -333,7 +335,7 @@ describe('a page, end to end over HTTP', () => {
     let refusedAgain: (() => Promise<pages.Written>) | null = null;
     const refused = pages.restorePublished(lossy, page, published, {
       ...(before && { basedOn: before }),
-      onSend: (again) => (refusedAgain = again),
+      onSend: (sent) => (refusedAgain = sent.sendAgain),
     });
     expect(await rejection(refused)).toBe('stale-head');
     if (!refusedAgain) throw new Error('expected it to be sent');
