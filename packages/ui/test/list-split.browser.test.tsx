@@ -559,6 +559,38 @@ describe('a list button in an alert', () => {
     }
   });
 
+  it('applies, as pressing it does, to lines split from an alert’s first line that can’t be listed', async () => {
+    // `<span>` would start the lines after the marker, but only `Gamma` is selected.
+    const page = '> [!NOTE]\n> <span>\n> Beta\\\n> Gamma\n';
+    for (const [format, marker] of [
+      [FORMATS.orderedList, '1. '],
+      [FORMATS.bulletList, '- '],
+      [FORMATS.taskList, '- [ ] '],
+    ] as const) {
+      const state = await opened(
+        page,
+        (doc) => end(doc, 'Beta'),
+        (doc) => at(doc, 'Gamma', 1),
+      );
+      expect(await written(pressed(state, format))).toBe(
+        `> [!NOTE]\n> <span>\n> Beta\n>\n> ${marker}Gamma\n`,
+      );
+    }
+  });
+
+  it('makes no list of a rule after a marker alone, which can’t start an item', async () => {
+    const state = await opened(
+      '> [!NOTE]\n>\n> ---\n>\n> Alpha\n',
+      (doc) => at(doc, 'NOTE'),
+      (doc) => end(doc, 'Alpha'),
+    );
+    // Not by taking the marker into the list either, as it did.
+    for (const format of [FORMATS.orderedList, FORMATS.bulletList, FORMATS.taskList]) {
+      expect(format.run(state)).toBe(false);
+      expect(format.run(state, () => {})).toBe(false);
+    }
+  });
+
   it('gives the alert back on one undo', async () => {
     const state = await opened('> [!NOTE]\n> One\n', (doc) => at(doc, 'One', 1));
     const next = pressed(state, FORMATS.orderedList);

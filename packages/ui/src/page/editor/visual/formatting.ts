@@ -459,7 +459,8 @@ function blocksOf(doc: Node, range: NodeRange, from: number, to: number): NodeRa
   for (let i = 0; i < from; i++) at += quote.child(i).nodeSize;
   let end = at;
   for (let i = from; i < to; i++) end += quote.child(i).nodeSize;
-  return new NodeRange(doc.resolve(at + 1), doc.resolve(end - 1), range.depth);
+  // At the blocks' edges, not in them: a rule, a leaf, has no inside.
+  return new NodeRange(doc.resolve(at), doc.resolve(end), range.depth);
 }
 
 // When `range` starts with an alert's first paragraph, what of it a list
@@ -526,8 +527,18 @@ function list(kind: ListKind): Format {
           return wrapRangeInList(null, range, type) ? { range, marker } : null;
         };
         // Asked only whether it applies, as the toolbar asks on each change,
-        // it splits nothing: the lines wrap as their paragraph does.
-        if (!dispatch) return listed(state.doc, state.selection) !== null;
+        // it splits nothing: the lines wrap as their paragraph does. But
+        // where an alert's first paragraph can't be listed whole
+        // (`afterMarker`), only a split shows whether lines selected past
+        // its first can be, so it's made there, which is rare.
+        if (!dispatch) {
+          if (listed(state.doc, state.selection)) return true;
+          const { $from, $to } = state.selection;
+          const selected = $from.blockRange($to);
+          if (!selected || afterMarker(selected) !== null) return false;
+          const split = splitLines(state);
+          return !!split && listed(split.doc, split.selection) !== null;
+        }
         // Each line selected across a line break is an item, the paragraphs
         // split first in the same transaction. Lines that can't make a list
         // once split, as a heading first would, make it unsplit.
