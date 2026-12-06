@@ -309,6 +309,37 @@ it('keeps a conversation read to its end at its end as the box grows', async () 
   );
 });
 
+it('keeps a conversation read to its end at its end as the box grows again before its scroll is reported', async () => {
+  await show();
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  conversation.scrollTop = conversation.scrollHeight;
+  await frame();
+  const press = pointer();
+  await press.down();
+  await frame();
+  const before = conversation.clientHeight;
+  // The frame that keeps it at its end reports the scroll it makes only at the next frame. The
+  // drag goes on between them, as a person's does when the page is busy.
+  const between = new Promise<void>((resolve) => {
+    const watch = new ResizeObserver(() => {
+      if (conversation.clientHeight >= before) return;
+      watch.disconnect();
+      // A task after this frame, before the next: its observers have all run by then.
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve(press.move(200));
+      channel.port2.postMessage(null);
+    });
+    watch.observe(conversation);
+  });
+  await press.move(100);
+  await between;
+  await press.up(200);
+  await frame();
+  expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
+    conversation.scrollHeight - 2,
+  );
+});
+
 it('changes nothing for a drag back to where it started, though the panel holds it back', async () => {
   await show(700);
   await drag(400);
