@@ -41,7 +41,8 @@ const EMPTY = new Set([101, 204, 205, 304]);
  * request through either that isn't a read (`reads`), as it is sent and
  * again once it is answered, and `forget`, which the app calls when it
  * hears of a change from elsewhere. A failure, or an answer that isn't a
- * success, is shared only with those that asked while it was on its way.
+ * success in JSON, is shared only with those that asked while it was on
+ * its way.
  * A request given an abort signal is never shared, so one caller giving
  * up can't fail another.
  */
@@ -90,7 +91,7 @@ export function shareReads(
       made.answer.then(
         (answer) => {
           made.settledAt = now();
-          if (!ok(answer.status) && entries.get(url) === made) entries.delete(url);
+          if (!kept(answer) && entries.get(url) === made) entries.delete(url);
         },
         () => {
           if (entries.get(url) === made) entries.delete(url);
@@ -105,7 +106,12 @@ export function shareReads(
   return { fetch, shared, forget };
 }
 
-const ok = (status: number) => status >= 200 && status < 300;
+// A success in JSON, as the API answers: not a proxy's page, which the
+// next caller may find gone.
+const kept = ({ status, headers }: Answer) =>
+  status >= 200 &&
+  status < 300 &&
+  headers.some(([name, value]) => name === 'content-type' && value.includes('application/json'));
 
 async function read(response: Response): Promise<Answer> {
   return {

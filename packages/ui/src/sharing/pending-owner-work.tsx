@@ -87,7 +87,7 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
               }
               if (ownerOperations.transferPending(ctx, keys)) work.push('renew-keys');
               // An agent revoked, or its pick removed, still holds the keys (section 9.7).
-              const shares = await sharingOperations.listShares(ctx, space.id, { shared: true });
+              const shares = await sharingOperations.listShares(ctx, space.id);
               if (shares.some((share) => share.formerAgents.length > 0)) {
                 work.push('rotate-for-agents');
               }
