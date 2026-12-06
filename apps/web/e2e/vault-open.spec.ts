@@ -55,6 +55,10 @@ test('opening a vault asks the server for each thing once', async ({ page, admin
   // the kept store's lock, and reads the rest of what it keeps after: it is
   // done once it lets go.
   await expect(page.locator('html')).toHaveAttribute('data-keeping', 'done');
-  const again = asked.filter((path, at) => asked.indexOf(path) !== at);
+  // The session reads the installation's restore marker afresh as it
+  // opens, and the app then reads its facts to show.
+  const again = asked.filter(
+    (path, at) => asked.indexOf(path) !== at && path !== '/api/installation',
+  );
   expect(again, `asked for: ${asked.join(', ')}`).toEqual([]);
 });

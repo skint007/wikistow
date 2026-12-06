@@ -407,6 +407,7 @@ describe('an update with this person’s own saves', () => {
     const ctx = {
       revisions: { generation: 0 },
       spaces: new Map(),
+      marks: { pending: () => [] },
       api: {
         call: async (route: { path: string }) => {
           called.push(route.path);

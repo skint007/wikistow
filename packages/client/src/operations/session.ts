@@ -152,12 +152,7 @@ export async function openSession(
   vault: UnlockedVault,
   { kept: file, content }: { kept?: KeptFile; content?: KeptStore } = {},
 ): Promise<ClientContext> {
-  // The app shows the same facts as it opens (#943): one answer for both.
-  const { installationId, restore } = await api.call(
-    systemRoutes.installation,
-    {},
-    { shared: true },
-  );
+  const { installationId, restore } = await api.call(systemRoutes.installation);
   // The vault's retired keys open what was sealed to them (section 4.6).
   openWithRetired(vault.identity, vault.retired);
   const kept =
