@@ -34,7 +34,7 @@ import { Name, NameTag, plainText } from '@/components/name';
 import { cn } from '@/lib/utils';
 import { AgentActivityCard } from '../agents/activity-card';
 import { contentChanged } from '../data/content-changed';
-import { publicLinksQuery, treeQuery } from '../data/queries';
+import { publicLinksQuery, spaceOrderQuery, treeQuery } from '../data/queries';
 import { pageWriter } from '../data/offline-changes';
 import { decryptedQuery } from '../page/attachments';
 import {
@@ -58,7 +58,7 @@ import { PublishDialog } from '../page/publish-dialog';
 import { UnpublishDialog } from '../page/unpublish-dialog';
 import { errorMessage } from '../errors';
 import { shareCovering } from '../sharing/model';
-import { mayDelete, movesAsOwner, useOwnerStanding } from '../sharing/owner-standing';
+import { mayDelete, movesAsOwner, useOwnerCheck } from '../sharing/owner-standing';
 import { ShareDialog } from '../sharing/share-dialog';
 import { Replaceable } from '../plugins/places';
 import { useClient } from '../vault/store';
@@ -325,7 +325,10 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
   const [importing, setImporting] = useState<Importing | null>(null);
   const [pageDialog, setPageDialog] = useState<PageDialog | null>(null);
   const [dragging, setDragging] = useState<Dragging | null>(null);
-  const standing = useOwnerStanding(spaceId);
+  // The header shows both, appearing once the tree has loaded: from here,
+  // so it doesn't read them again as it does (#943).
+  const { standing, keys: ownerKeys } = useOwnerCheck(spaceId);
+  const { data: order } = useQuery(spaceOrderQuery(ctx));
   const reorder = useReorder(spaceId);
   const [focused, setFocused] = useState<string | null>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
@@ -634,6 +637,9 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
       <SpaceHeader
         key={spaceId}
         spaceId={spaceId}
+        standing={standing}
+        ownerKeys={ownerKeys}
+        homeId={order?.homeId}
         name={spaceName}
         metadata={tree.space?.metadata}
         onShare={topOpened ? () => setSharing({ rootId: null }) : undefined}

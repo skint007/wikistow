@@ -1,4 +1,4 @@
-import type { ClientContext, SpaceId } from '@wikistow/client';
+import type { ClientContext, SpaceId, SpaceKeys } from '@wikistow/client';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { requirementsHere } from '../commands/ui-commands';
@@ -31,11 +31,26 @@ export const movesAsOwner = (standing: OwnerStanding, offline: boolean) =>
   standing === 'owner' || (standing === 'checking' && offline);
 
 export function useOwnerStanding(spaceId: SpaceId): OwnerStanding {
+  return useOwnerCheck(spaceId).standing;
+}
+
+/**
+ * Where this person stands as an owner of the space (`useOwnerStanding`),
+ * with the space's keys the check worked it out from, for an owner: one
+ * read for both, which what shows beside the check takes from here rather
+ * than read again as it appears (#943).
+ */
+export function useOwnerCheck(spaceId: SpaceId): {
+  standing: OwnerStanding;
+  keys: SpaceKeys | undefined;
+} {
   const ctx = useClient();
   const { data: spaces } = useQuery(spacesQuery(ctx));
   const owner = spaces?.find((s) => s.id === spaceId)?.role === 'owner';
-  const adder = useQuery({ ...ownerToConfirmQuery(ctx, spaceId), enabled: owner });
-  return owner ? standingFrom(adder) : null;
+  const check = useQuery({ ...ownerToConfirmQuery(ctx, spaceId), enabled: owner });
+  if (!owner) return { standing: null, keys: undefined };
+  const { status, error, data } = check;
+  return { standing: standingFrom({ status, error, data: data?.adder }), keys: data?.keys };
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   type ClientContext,
   type pageOperations,
   type SpaceId,
+  type spaceOperations,
 } from '@wikistow/client';
 import { useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
@@ -40,14 +41,26 @@ export const useKeeping = () =>
     () => keeping,
   );
 
+/** Reads the app handed over for the keeper's next run, each the newest of its kind. */
+type Handed = {
+  spaces?: NonNullable<keptOperations.HandedReads['spaces']>;
+  order?: NonNullable<keptOperations.HandedReads['order']>;
+  trees: Map<SpaceId, Promise<spaceOperations.ListedTree>>;
+};
+
 /** For each session: what changed since the keeper last ran, and whether it runs. */
 type Following = {
   spaces: Set<SpaceId> | 'all' | null;
   opened: pageOperations.PageRef[];
   timer: ReturnType<typeof setTimeout> | null;
   running: boolean;
+  /** What the next run takes rather than read again (`handToKeeper`). */
+  handed: Handed;
 };
 const following = new WeakMap<ClientContext, Following>();
+
+/** For each session, the app's reads of what the keeper keeps that are on their way. */
+const onTheirWay = new WeakMap<ClientContext, Handed>();
 
 /** How long changes gather before the keeper follows them together. */
 const GATHER_MS = 300;
@@ -59,8 +72,61 @@ const GATHER_MS = 300;
  * those while it runs, go in one run after. Does nothing for a session
  * that keeps nothing (`keptContent`).
  */
-export function keepChanged(ctx: ClientContext, change?: { spaces: readonly SpaceId[] }) {
-  note(ctx, change ? change.spaces : 'all', []);
+export function keepChanged(
+  ctx: ClientContext,
+  {
+    spaces,
+    joining = false,
+  }: {
+    spaces?: readonly SpaceId[];
+    /**
+     * Whether the run may take reads the app has on their way already,
+     * as when it starts listening for changes (`useTreeChanges`) as the
+     * vault opens: no change prompts it, so those are as new as it needs.
+     * Otherwise only reads the app starts from now on, after the change.
+     */
+    joining?: boolean;
+  } = {},
+) {
+  note(ctx, spaces ?? 'all', [], joining);
+}
+
+/**
+ * The app's read of the space list, their order, or a space's tree as
+ * listed, as it starts: the keeper's next run takes it rather than read the
+ * same again (#943), if it was asked for before the read started, or
+ * `joining` while it was on its way. Each read serves one run at most, and
+ * nothing is kept once that run has it.
+ */
+export function handToKeeper(
+  ctx: ClientContext,
+  read:
+    | { spaces: NonNullable<Handed['spaces']> }
+    | { order: NonNullable<Handed['order']> }
+    | { tree: SpaceId; listed: Promise<spaceOperations.ListedTree> },
+) {
+  if (!ctx.keptContent) return;
+  let way = onTheirWay.get(ctx);
+  if (!way) onTheirWay.set(ctx, (way = { trees: new Map() }));
+  const state = following.get(ctx);
+  // Asked for and not yet started: the run takes it.
+  const waiting = state && state.spaces !== null ? state.handed : null;
+  for (const handed of waiting ? [way, waiting] : [way]) put(handed, read);
+  const promise = 'spaces' in read ? read.spaces : 'order' in read ? read.order : read.listed;
+  // Settled, it is no longer on its way; the run that took it still has it.
+  const settled = () => {
+    if (!way) return;
+    if ('spaces' in read && way.spaces === promise) delete way.spaces;
+    else if ('order' in read && way.order === promise) delete way.order;
+    else if ('tree' in read && way.trees.get(read.tree) === promise) way.trees.delete(read.tree);
+  };
+  promise.then(settled, settled);
+}
+
+function put(handed: Handed, read: Parameters<typeof handToKeeper>[1]) {
+  if ('spaces' in read) handed.spaces = read.spaces;
+  else if ('order' in read) handed.order = read.order;
+  else handed.trees.set(read.tree, read.listed);
 }
 
 /**
@@ -75,7 +141,7 @@ export function pageOpened(ctx: ClientContext, page: pageOperations.PageRef) {
   // A page kept already only needs marking; a page not kept is listed.
   void (before ? kept.markOpened(ref) : Promise.resolve(false))
     .then((marked) => {
-      if (!marked) note(ctx, [], [ref]);
+      if (!marked) note(ctx, [], [ref], false);
     })
     .catch(() => {});
 }
@@ -84,12 +150,23 @@ function note(
   ctx: ClientContext,
   spaces: readonly SpaceId[] | 'all',
   opened: pageOperations.PageRef[],
+  joining: boolean,
 ) {
   if (!ctx.keptContent || ctx.keptContent.closed) return;
   let state = following.get(ctx);
   if (!state) {
-    state = { spaces: null, opened: [], timer: null, running: false };
+    state = { spaces: null, opened: [], timer: null, running: false, handed: { trees: new Map() } };
     following.set(ctx, state);
+  }
+  // Reads on their way, for a run that may join them; one handed since it
+  // was asked for is as new.
+  const way = joining ? onTheirWay.get(ctx) : undefined;
+  if (way) {
+    if (way.spaces && !state.handed.spaces) state.handed.spaces = way.spaces;
+    if (way.order && !state.handed.order) state.handed.order = way.order;
+    for (const [spaceId, listed] of way.trees) {
+      if (!state.handed.trees.has(spaceId)) state.handed.trees.set(spaceId, listed);
+    }
   }
   if (spaces === 'all' || state.spaces === 'all') state.spaces = 'all';
   else if (spaces.length > 0 || opened.length > 0) {
@@ -111,8 +188,10 @@ async function run(ctx: ClientContext, state: Following) {
     while (state.spaces !== null) {
       const spaces = state.spaces === 'all' ? 'all' : [...state.spaces];
       const opened = state.opened;
+      const handed = state.handed;
       state.spaces = null;
       state.opened = [];
+      state.handed = { trees: new Map() };
       // Without a keyring, only what this launch opens is kept.
       const scope = onDisk && keepEveryPage().get() ? 'every' : 'opened';
       try {
@@ -120,6 +199,7 @@ async function run(ctx: ClientContext, state: Following) {
           scope,
           spaces,
           opened,
+          source: keptOperations.serverSource(ctx, handed),
           onProgress: (progress) => report({ progress }),
         });
       } catch {

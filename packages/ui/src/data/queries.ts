@@ -31,7 +31,7 @@ import { readIndexLinks } from '../page/page-reader';
 import { connection, noAnswer } from './connection';
 import { searchIndexFile } from './index-file';
 import { createIndexTracker, type IndexChange, type IndexTracker } from './index-tracker';
-import { keepChanged } from './keeper';
+import { handToKeeper, keepChanged } from './keeper';
 
 // Everything here is decrypted or describes encrypted content, so every key
 // starts with PLAIN and locking the vault drops it all.
@@ -97,12 +97,17 @@ async function orKept<T>(online: () => Promise<T>, kept: () => T | Promise<T>): 
   }
 }
 
+/** The spaces this person can open; offline, as last kept. The keeper takes each read too (`handToKeeper`). */
 export const spacesQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'spaces'],
     queryFn: () =>
       orKept(
-        () => spaceOperations.loadSpaces(ctx),
+        () => {
+          const spaces = spaceOperations.loadSpaces(ctx);
+          handToKeeper(ctx, { spaces });
+          return spaces;
+        },
         () => keptOperations.keptSpaceList(ctx).spaces,
       ),
   });
@@ -113,7 +118,11 @@ export const spaceOrderQuery = (ctx: ClientContext) =>
     queryKey: [PLAIN, 'spaces', 'order'],
     queryFn: () =>
       orKept(
-        () => spaceOperations.loadSpaceOrder(ctx),
+        () => {
+          const order = spaceOperations.loadSpaceOrder(ctx);
+          handToKeeper(ctx, { order });
+          return order;
+        },
         () => keptOperations.keptSpaceList(ctx).order,
       ),
   });
@@ -143,7 +152,10 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
     queryFn: async () => {
       const [tree, entries] = await Promise.all([
         orKept(
-          () => spaceOperations.loadTree(ctx, spaceId),
+          () =>
+            spaceOperations.loadTree(ctx, spaceId, {
+              onListed: (listed) => handToKeeper(ctx, { tree: spaceId, listed }),
+            }),
           () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),
@@ -338,11 +350,18 @@ export const sharedWithMeQuery = (ctx: ClientContext) =>
       ),
   });
 
-/** The owner to confirm before acting as an owner of the space, or null (protocol section 6.5). */
+/**
+ * The owner to confirm before acting as an owner of the space, or null
+ * (protocol section 6.5), as `adder`, with the space's `keys` it is worked
+ * out from: the same read as `spaceKeysQuery`, under its key, so the check
+ * and what shows the space's owners read once (#943). `select` gives the
+ * pair to `useQuery` only: `fetchQuery` gives the keys, so a check that
+ * must ask the server asks `ownerOperations.ownerToConfirm` itself.
+ */
 export const ownerToConfirmQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
-    queryKey: [PLAIN, 'owner-to-confirm', spaceId],
-    queryFn: () => ownerOperations.ownerToConfirm(ctx, spaceId),
+    ...spaceKeysQuery(ctx, spaceId),
+    select: (keys) => ({ keys, adder: ownerOperations.adderToConfirm(ctx, keys) }),
   });
 
 /** This person's agents as the server lists them, revoked ones too, with their picks. */
@@ -649,7 +668,6 @@ export async function refreshAccess(queryClient: QueryClient, ctx: ClientContext
       'groups',
       'space-keys',
       'shared-with-me',
-      'owner-to-confirm',
       'spaces',
       'tree',
       'public-links',

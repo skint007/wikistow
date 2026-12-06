@@ -11,12 +11,13 @@ import {
   vaultWrapper,
   unlocks,
   type ClientContext,
+  type InstallationAnswer,
   type KeptFile,
   type UnlockedVault,
   type VaultSecret,
 } from '@wikistow/client';
 import { noAnswer } from '@wikistow/client/api';
-import { vaultRoutes } from '@wikistow/contracts';
+import { systemRoutes, vaultRoutes } from '@wikistow/contracts';
 import { api, quietApi } from '../api';
 import { browserTrustMarks, keptStore, tellKeysReplaced } from '../data/kept-store';
 import { desktop } from '../desktop';
@@ -45,17 +46,22 @@ const keptContent = async () => (await keptStore().catch(() => null))?.store ?? 
  * for offline use where the device can (`keptMarks`, `keptStore`). With no
  * answer from the server, it opens from what the device kept (ADR 0009,
  * decision 5), to be confirmed once the server answers (`confirmSession`):
- * `vaultVersion` is the vault version it unlocked against.
+ * `vaultVersion` is the vault version it unlocked against. `installation`
+ * is the installation read sent as the unlock began, if it was.
  */
 export async function startSession(
   vault: UnlockedVault,
-  { vaultVersion }: { vaultVersion?: number } = {},
+  {
+    vaultVersion,
+    installation,
+  }: { vaultVersion?: number; installation?: Promise<InstallationAnswer> } = {},
 ): Promise<ClientContext> {
   const [kept, content] = await Promise.all([keptMarks(), keptContent()]);
   try {
     return await openSession(api, vault, {
       ...(kept && { kept }),
       ...(content && { content }),
+      ...(installation && { installation }),
     });
   } catch (error) {
     const offline =
@@ -103,6 +109,10 @@ export async function unlockWith(
     vaultStore.dropStaged();
     return new Error(sharingT()('vault.errors.lockedWhileOpening'));
   };
+  // The session reads the installation first: asked now, beside the
+  // vault, rather than after it (#943). Its failure is the session's.
+  const installation = api.call(systemRoutes.installation);
+  installation.catch(() => {});
   const content = await keptContent();
   // A wrapper of the same keyring, as after a passphrase change elsewhere,
   // is kept at once, as before; a new keyring only once it opened to keys
@@ -138,7 +148,7 @@ export async function unlockWith(
   }
   if (content && !opened.keptAt) await keepWrapper(content, opened);
   const vaultVersion = version ?? opened.version;
-  const ctx = await startSession(vault, { vaultVersion });
+  const ctx = await startSession(vault, { vaultVersion, installation });
   // The server answered the session but not the wrapper: what that skipped is checked now.
   if (opened.keptAt && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
   if (lockedSince()) {

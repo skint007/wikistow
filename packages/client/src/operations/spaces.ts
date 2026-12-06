@@ -25,6 +25,7 @@ import {
 import { CryptoError } from '../errors.ts';
 import { repairText } from '../json.ts';
 import { regionInTree, sameRegion, writeRegion, type Region } from '../regions.ts';
+import { spaceKeys } from './keys.ts';
 import { pageLabels, type PageLabel } from './pages.ts';
 import {
   keyTargetFor,
@@ -139,9 +140,13 @@ const UNLABELLED = {
   region: null,
 } satisfies Record<keyof PageLabel, null>;
 
-// A space's tree as the server lists it, its shares checked to be in the
-// space, each folder and page with its place in its folder's own order, or
-// null to list it by name (#400).
+/**
+ * A space's tree as the server lists it, its shares checked to be in the
+ * space, each folder and page with its place in its folder's own order, or
+ * null to list it by name (#400).
+ */
+export type ListedTree = Awaited<ReturnType<typeof listTree>>;
+
 async function listTree(ctx: ClientContext, spaceId: SpaceId) {
   const { positions = [], ...listed } = await ctx.api.call(structureRoutes.tree, {
     params: { spaceId },
@@ -165,7 +170,7 @@ async function listTree(ctx: ClientContext, spaceId: SpaceId) {
 async function openNames(
   ctx: ClientContext,
   spaceId: SpaceId,
-  { space, shares, folders, pages, agentActivity }: Awaited<ReturnType<typeof listTree>>,
+  { space, shares, folders, pages, agentActivity }: ListedTree,
 ) {
   return {
     space: space && {
@@ -207,8 +212,13 @@ async function openNames(
  * folder shares in the space gets no space (section 7.7): their folders
  * start at each share root.
  */
-export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
-  return openNames(ctx, spaceId, await listTree(ctx, spaceId));
+export async function loadStructure(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  /** The tree as listed just now, as `loadTree` gave it to `onListed`, rather than listed again. */
+  listed?: ListedTree,
+) {
+  return openNames(ctx, spaceId, listed ?? (await listTree(ctx, spaceId)));
 }
 
 /**
@@ -217,8 +227,24 @@ export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
  * be opened, and the region that version's key material puts it in, which
  * `writeLinks` goes by rather than the tree.
  */
-export async function loadTree(ctx: ClientContext, spaceId: SpaceId) {
-  const listed = await listTree(ctx, spaceId);
+export async function loadTree(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  {
+    onListed,
+  }: {
+    /** Given the listing as it is asked for, for what else needs it now (`loadStructure`). */
+    onListed?: (listed: Promise<ListedTree>) => void;
+  } = {},
+) {
+  const listing = listTree(ctx, spaceId);
+  onListed?.(listing);
+  // The space's keys open what it lists: asked beside the listing rather
+  // than after it (#943). A failure here is met again where they're needed.
+  void Promise.resolve()
+    .then(() => spaceKeys(ctx, spaceId))
+    .catch(() => {});
+  const listed = await listing;
   // Pages open before names, as they always have: it decides which check fails first.
   const labels = await pageLabels(ctx, spaceId, listed.pages);
   // A version opened before a share or move is remembered in its old region:

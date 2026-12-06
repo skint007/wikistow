@@ -4,11 +4,18 @@ import { spaceOrderQuery, spacesQuery } from '../../../data/queries';
 import { i18n, textLocale } from '../../../i18n';
 import { vaultStore } from '../../../vault/store';
 
-/** Home opens the first space, creating "Personal" if there is none yet. */
+/**
+ * Home opens the first space, creating "Personal" if there is none yet. The
+ * home space, which the list always puts first, is known from the order
+ * alone: the list, which opens every space's name, loads with the space
+ * opened rather than before it (#943).
+ */
 export const Route = createFileRoute('/_app/_vault/')({
   beforeLoad: async ({ context }) => {
     const vault = vaultStore.get();
     if (vault.status !== 'unlocked') return;
+    const { homeId } = await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx));
+    if (homeId) throw redirect({ to: '/s/$spaceId', params: { spaceId: homeId } });
     let spaces = await context.queryClient.fetchQuery(spacesQuery(vault.ctx));
     if (spaces.length === 0) {
       // Named in the language shown (English under the pseudo-language); it is

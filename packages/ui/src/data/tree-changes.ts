@@ -54,9 +54,11 @@ export function useTreeChanges(ctx: ClientContext | null) {
     }
     if (!visible) return;
     // Trees load again when the tab is back in view, being stale at once;
-    // the index is told it may have missed changes anywhere.
+    // the index is told it may have missed changes anywhere. The keeper
+    // takes the lists and trees on their way, as when the vault opens,
+    // rather than read them again (#943).
     searchIndexChanged(queryClient);
-    keepChanged(ctx);
+    keepChanged(ctx, { joining: true });
     const stop = new AbortController();
     const reloadLists = () => {
       void queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
@@ -65,6 +67,8 @@ export function useTreeChanges(ctx: ClientContext | null) {
     void watchTreeChanges({
       signal: stop.signal,
       onChange: (spaceIds) => {
+        // First, so the keeper takes the trees loaded again below.
+        keepChanged(ctx, { spaces: spaceIds });
         void contentChanged(
           queryClient,
           ctx,
@@ -74,14 +78,13 @@ export function useTreeChanges(ctx: ClientContext | null) {
           void queryClient.invalidateQueries({ queryKey: publicLinksQuery(ctx, spaceId).queryKey });
         }
         reloadLists();
-        keepChanged(ctx, { spaces: spaceIds });
       },
       onMissed: () => {
+        keepChanged(ctx);
         void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'] });
         void queryClient.invalidateQueries({ queryKey: [PLAIN, 'public-links'] });
         reloadLists();
         searchIndexChanged(queryClient);
-        keepChanged(ctx);
       },
     });
     return () => stop.abort();

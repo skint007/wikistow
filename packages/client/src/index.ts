@@ -61,6 +61,7 @@ export {
   saveContacts,
   type AgentPins,
   type ClientContext,
+  type InstallationAnswer,
 } from './operations/session.ts';
 export * as agentOperations from './operations/agents.ts';
 export * as agentEnrollment from './operations/agent-enrollment.ts';

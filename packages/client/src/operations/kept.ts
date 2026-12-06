@@ -31,7 +31,13 @@ import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
 import { unreachable } from './search.ts';
 import type { ClientContext } from './session.ts';
-import { loadSpaceOrder, loadSpaces, loadStructure, type loadTree } from './spaces.ts';
+import {
+  loadSpaceOrder,
+  loadSpaces,
+  loadStructure,
+  type ListedTree,
+  type loadTree,
+} from './spaces.ts';
 
 /** A space's tree as last listed: its folders' names and looks, and its pages' heads, no titles. */
 export type KeptTree = Awaited<ReturnType<typeof loadStructure>>;
@@ -675,13 +681,26 @@ export type KeeperSource = {
   blob(blobHash: string): Promise<Uint8Array>;
 };
 
-/** What the keeper keeps, from the server. */
-export function serverSource(ctx: ClientContext): KeeperSource {
+/**
+ * Reads the app made for what it shows, just as the keeper was asked to
+ * keep, that the keeper takes rather than make the same read again (#943):
+ * the space list (`loadSpaces`), its order (`loadSpaceOrder`) and spaces'
+ * trees as listed (`loadTree`'s `onListed`). Each one is used for one run
+ * only. One that fails is read again.
+ */
+export type HandedReads = {
+  spaces?: ReturnType<typeof loadSpaces>;
+  order?: ReturnType<typeof loadSpaceOrder>;
+  trees?: ReadonlyMap<SpaceId, Promise<ListedTree>>;
+};
+
+/** What the keeper keeps, from the server, or from reads the app just made (`handed`). */
+export function serverSource(ctx: ClientContext, handed: HandedReads = {}): KeeperSource {
   return {
     async spaces() {
       const [spaces, order, opened] = await Promise.all([
-        loadSpaces(ctx),
-        loadSpaceOrder(ctx),
+        handed.spaces?.catch(() => loadSpaces(ctx)) ?? loadSpaces(ctx),
+        handed.order?.catch(() => loadSpaceOrder(ctx)) ?? loadSpaceOrder(ctx),
         // Shared with me as its page shows it, or null if it fails.
         // With the session's space keys, not worked out afresh at every run.
         sharedWithMe(ctx, { refresh: false }).catch(() => null),
@@ -697,7 +716,8 @@ export function serverSource(ctx: ClientContext): KeeperSource {
     },
     async tree(spaceId) {
       try {
-        return await loadStructure(ctx, spaceId);
+        const listed = await handed.trees?.get(spaceId)?.catch(() => undefined);
+        return await loadStructure(ctx, spaceId, listed);
       } catch (error) {
         if (error instanceof CryptoError || unreachable(error)) return null;
         throw error;

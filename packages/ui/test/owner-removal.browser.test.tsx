@@ -121,7 +121,7 @@ vi.mock(import('../src/data/queries.ts'), async (actual) => ({
 
 const { OwnerDialog } = await import('../src/sharing/owner-dialog.tsx');
 const { vaultStore } = await import('../src/vault/store.ts');
-const { ownerToConfirmQuery, sharesQuery, spaceKeysQuery, spacesQuery, treeQuery } =
+const { sharesQuery, spaceKeysQuery, spacesQuery, treeQuery } =
   await import('../src/data/queries.ts');
 const { peopleQuery } = await import('../src/sharing/people.ts');
 
@@ -160,13 +160,14 @@ async function draw() {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(spacesQuery(ctx).queryKey, [{ id: SPACE, role: 'owner' }] as never);
-  client.setQueryData(ownerToConfirmQuery(ctx, SPACE).queryKey, null as never);
   client.setQueryData(treeQuery(ctx, SPACE).queryKey, {
     pages: [],
     folders: [],
     shares: [],
   } as never);
+  // Nobody to confirm (`ownerToConfirmQuery`).
   client.setQueryData(spaceKeysQuery(ctx, SPACE).queryKey, {
+    owners: { adderToConfirm: null, adder: null },
     listed: [{ identity: { id: ME } }, { identity: { id: RITA } }],
   } as never);
   client.setQueryData(sharesQuery(ctx, SPACE).queryKey, [] as never);

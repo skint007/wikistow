@@ -401,3 +401,39 @@ export const saveStatus = (page: Page) =>
 export async function waitForSave(page: Page) {
   await expect(saveStatus(page)).toHaveText('All changes saved', { timeout: 15_000 });
 }
+
+/**
+ * Marks `html[data-keeping]` running while the keeper holds the kept
+ * store's lock, and done once it lets go, from the next load on. It wraps
+ * the lock itself: taking what the app reads as the vault opens rather than
+ * reading it again (#943), the keeper can hold it for less time than any
+ * poll would see.
+ */
+export async function watchKeeping(page: Page) {
+  await page.addInitScript(() => {
+    const locks = navigator.locks;
+    const request = locks.request.bind(locks) as (
+      name: string,
+      ...rest: unknown[]
+    ) => Promise<unknown>;
+    const mark = (state: string) => {
+      document.documentElement.dataset['keeping'] = state;
+    };
+    Object.defineProperty(locks, 'request', {
+      value: (name: string, ...rest: unknown[]) => {
+        const work = rest.pop();
+        if (name !== 'wikistow-kept' || typeof work !== 'function') {
+          return request(name, ...rest, work);
+        }
+        return request(name, ...rest, async (lock: unknown) => {
+          mark('running');
+          try {
+            return await work(lock);
+          } finally {
+            mark('done');
+          }
+        });
+      },
+    });
+  });
+}

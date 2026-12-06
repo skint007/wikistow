@@ -1,0 +1,97 @@
+import type { ClientContext, keptOperations, SpaceId } from '@wikistow/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+
+// The keeper takes reads the app makes of what it keeps too, rather than
+// make the same read again (#943): a read started after it was asked, or
+// with `joining`, one on its way then. Never one that ended before, and
+// each for one run.
+
+const runs = vi.hoisted(() => [] as keptOperations.HandedReads[]);
+
+vi.mock('@wikistow/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wikistow/client')>();
+  return {
+    ...actual,
+    keptOperations: {
+      ...actual.keptOperations,
+      serverSource: (_ctx: unknown, handed: keptOperations.HandedReads) => ({ handed }),
+      keep: async (
+        _ctx: unknown,
+        { source }: { source: { handed: keptOperations.HandedReads } },
+      ) => {
+        runs.push(source.handed);
+      },
+    },
+  };
+});
+vi.mock(import('../src/data/kept-store.ts'), () => ({
+  keptStore: async () => ({ onDisk: false }) as never,
+}));
+
+const { handToKeeper, keepChanged } = await import('../src/data/keeper.ts');
+
+const session = () => ({ keptContent: { closed: false } }) as unknown as ClientContext;
+const HOME = 'home' as SpaceId;
+const list = () => Promise.resolve([]) as never;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  runs.length = 0;
+});
+afterEach(() => vi.useRealTimers());
+
+// Past the gathering, and the run's own awaits.
+const ran = async () => {
+  await vi.advanceTimersByTimeAsync(1000);
+};
+
+it('takes a read the app starts once the keeper was asked', async () => {
+  const ctx = session();
+  keepChanged(ctx, { spaces: [HOME] });
+  const listed = Promise.resolve({}) as never;
+  handToKeeper(ctx, { tree: HOME, listed });
+  await ran();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]?.trees?.get(HOME)).toBe(listed);
+});
+
+it('takes a read on its way only when joining', async () => {
+  const ctx = session();
+  const spaces = new Promise(() => {}) as never;
+  handToKeeper(ctx, { spaces });
+  keepChanged(ctx);
+  await ran();
+  expect(runs[0]?.spaces).toBeUndefined();
+
+  keepChanged(ctx, { joining: true });
+  await ran();
+  expect(runs[1]?.spaces).toBe(spaces);
+});
+
+it('never takes a read that ended before it was asked', async () => {
+  const ctx = session();
+  handToKeeper(ctx, { order: list() });
+  await vi.advanceTimersByTimeAsync(0);
+  keepChanged(ctx, { joining: true });
+  await ran();
+  expect(runs[0]?.order).toBeUndefined();
+});
+
+it('gives each read to one run', async () => {
+  const ctx = session();
+  keepChanged(ctx);
+  const spaces = list();
+  handToKeeper(ctx, { spaces });
+  await ran();
+  keepChanged(ctx);
+  await ran();
+  expect(runs.map((run) => run.spaces)).toEqual([spaces, undefined]);
+});
+
+it('keeps nothing handed for a session that keeps nothing', async () => {
+  const ctx = {} as ClientContext;
+  handToKeeper(ctx, { spaces: list() });
+  keepChanged(ctx, { joining: true });
+  await ran();
+  expect(runs).toEqual([]);
+});
