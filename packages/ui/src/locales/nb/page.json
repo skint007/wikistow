@@ -495,6 +495,21 @@
     "cancel": "Avbryt",
     "button": "Avpubliser"
   },
+  "discard": {
+    "title": "Forkaste endringene i utkastet?",
+    "description": "Utkastet går tilbake til versjon {{n}}, slik leserne ser den, og alt som er endret siden, forsvinner.",
+    "checking": "Sjekker endringene i utkastet …",
+    "nothing": "Utkastet har ingen endringer å forkaste.",
+    "byOthers": "Dette omfatter endringer fra {{names}}.",
+    "someone": "noen",
+    "unknownWriters": "Appen kunne ikke sjekke hvem som gjorde alle sammen, så de kan omfatte endringer fra andre.",
+    "othersEditing": "Andre redigerer denne siden sammen med deg, så endringene deres ville også forsvinne. Forkast når de har gått.",
+    "noWayBack": "Historikken viser bare publiserte versjoner, så forkastede endringer kan ikke hentes tilbake.",
+    "changed": "Siden ble endret mens du bestemte deg, så ingenting ble forkastet. Se på den igjen.",
+    "cancel": "Avbryt",
+    "button": "Forkast endringer",
+    "discarding": "Forkaster …"
+  },
   "delete": {
     "title": "Slette «<name/>»?",
     "dropChanges": "Forkast endringene mine som er lagret på denne enheten og ikke sendt ennå. Ellers sendes de først og havner i papirkurven sammen med den.",

@@ -20,6 +20,7 @@ import {
 } from '@wikistow/client';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { BlobTooLarge, type BlobStore, type StagedBlob } from '../blobs/store.ts';
 import { anyId } from '../db/any.ts';
 import type { Database } from '../db/client.ts';
@@ -652,6 +653,26 @@ export async function unpublish(
 }
 
 /**
+ * Whether a page's draft differs from its publication: it isn't the draft
+ * the publication was made from, nor the publication restored as the
+ * draft and left so, as **Discard changes** leaves it (#945). A page never
+ * published has changes whenever it has a draft.
+ */
+export const hasDraftChanges = ({
+  draftHead,
+  publishedHead,
+  publishedFrom,
+  restoredFrom,
+}: {
+  draftHead: string | null;
+  publishedHead: string | null;
+  /** The draft the publication was made from. */
+  publishedFrom: string | null;
+  /** What the draft head was restored from. */
+  restoredFrom: string | null;
+}) => draftHead !== publishedFrom && !(publishedHead !== null && restoredFrom === publishedHead);
+
+/**
  * What the page view needs. Readers see only published state. A page whose
  * stored IDs today's rules refuse is `not-found`, and reported.
  */
@@ -674,6 +695,13 @@ export async function pageInfo(
         .from(revisions)
         .where(eq(revisions.id, heads.publishedHead))
     : [];
+  const [draft] =
+    !reader && heads.draftHead
+      ? await db
+          .select({ restoredFrom: revisions.restoredFrom })
+          .from(revisions)
+          .where(eq(revisions.id, heads.draftHead))
+      : [];
   const info = readStored(
     pageRoutes.PageInfo,
     {
@@ -690,7 +718,14 @@ export async function pageInfo(
         publishedCount: reader
           ? heads.publishedCount - heads.readerHistoryFrom + 1
           : heads.publishedCount,
-        draftChanges: !reader && heads.draftHead !== (published?.basedOn ?? null),
+        draftChanges:
+          !reader &&
+          hasDraftChanges({
+            draftHead: heads.draftHead,
+            publishedHead: heads.publishedHead,
+            publishedFrom: published?.basedOn ?? null,
+            restoredFrom: draft?.restoredFrom ?? null,
+          }),
       },
       agentEdit: reader ? null : await draftOnlyAgentEdit(db, page),
       readerHistoryFrom: reader || !heads.publishedHead ? null : heads.readerHistoryFrom,
@@ -1054,6 +1089,7 @@ export async function listPages(
 ) {
   if (visible.length === 0) return [];
   const readers = new Set(visible.flatMap(({ id, reader }) => (reader ? [id] : [])));
+  const draft = alias(revisions, 'draft_head');
   const rows = await db
     .select({
       id: nodes.id,
@@ -1061,10 +1097,12 @@ export async function listPages(
       permissionVersion: nodes.permissionVersion,
       heads: pageHeads,
       publishedFrom: revisions.basedOn,
+      restoredFrom: draft.restoredFrom,
     })
     .from(nodes)
     .innerJoin(pageHeads, eq(pageHeads.pageId, nodes.id))
     .leftJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
+    .leftJoin(draft, eq(draft.id, pageHeads.draftHead))
     .where(
       and(
         inArray(
@@ -1086,7 +1124,14 @@ export async function listPages(
           permissionVersion: row.permissionVersion,
           draftHead: reader ? null : row.heads.draftHead,
           publishedHead: row.heads.publishedHead,
-          draftChanges: !reader && row.heads.draftHead !== row.publishedFrom,
+          draftChanges:
+            !reader &&
+            hasDraftChanges({
+              draftHead: row.heads.draftHead,
+              publishedHead: row.heads.publishedHead,
+              publishedFrom: row.publishedFrom,
+              restoredFrom: row.restoredFrom,
+            }),
         },
         { table: 'nodes', id: row.id },
         report,

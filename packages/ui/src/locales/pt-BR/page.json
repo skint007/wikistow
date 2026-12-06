@@ -504,6 +504,21 @@
     "button": "Despublicar",
     "publishedIn_many": "Ela está publicada em {{count}} outros espaços"
   },
+  "discard": {
+    "title": "Descartar as alterações do rascunho?",
+    "description": "O rascunho volta à versão {{n}}, como os leitores a veem, e tudo o que foi alterado desde então é perdido.",
+    "checking": "Verificando as alterações do rascunho…",
+    "nothing": "O rascunho não tem alterações para descartar.",
+    "byOthers": "Isso inclui alterações de {{names}}.",
+    "someone": "alguém",
+    "unknownWriters": "Este app não conseguiu verificar quem fez todas elas, então podem incluir alterações de outras pessoas.",
+    "othersEditing": "Outras pessoas estão editando esta página com você, então as alterações delas também seriam perdidas. Descarte quando elas tiverem saído.",
+    "noWayBack": "O histórico lista apenas as versões publicadas, então as alterações descartadas não podem ser recuperadas.",
+    "changed": "Esta página mudou enquanto você decidia, então nada foi descartado. Confira de novo.",
+    "cancel": "Cancelar",
+    "button": "Descartar alterações",
+    "discarding": "Descartando…"
+  },
   "delete": {
     "title": "Excluir “<name/>”?",
     "dropChanges": "Descartar minhas alterações salvas neste dispositivo e ainda não enviadas. Caso contrário, elas são enviadas primeiro e vão para a lixeira junto.",

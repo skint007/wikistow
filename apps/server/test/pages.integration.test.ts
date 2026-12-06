@@ -226,6 +226,34 @@ describe('a page, end to end over HTTP', () => {
     expect(history[0]?.publisher.identityId).toBe(alice.vault.identity.public.id);
   });
 
+  it('counts the publication restored as the draft as no changes, as Discard changes leaves it', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    // As the page view and the tree each say it.
+    const changes = async () => {
+      const { heads } = await pages.loadPage(alice.ctx, page.pageId);
+      const listed = (await spaceOperations.loadTree(alice.ctx, page.spaceId)).pages.find(
+        (p) => p.id === page.pageId,
+      );
+      return [heads.draftChanges, listed?.draftChanges];
+    };
+    const { revisionId: first } = await pages.publishPage(alice.ctx, page);
+    await pages.editDraft(alice.ctx, page, { markdown: MARKERS.privateBody });
+    expect(await changes()).toEqual([true, true]);
+
+    // Discarded: the publication is the draft again (#945).
+    await pages.restorePublished(alice.ctx, page, first);
+    expect(await changes()).toEqual([false, false]);
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed again.' });
+    expect(await changes()).toEqual([true, true]);
+
+    // An older publication restored is a change from the one readers see.
+    await pages.publishPage(alice.ctx, page);
+    expect(await changes()).toEqual([false, false]);
+    await pages.restorePublished(alice.ctx, page, first);
+    expect(await changes()).toEqual([true, true]);
+  });
+
   it('shows titles in the tree: drafts for editors, publications for readers', async () => {
     const alice = await personWithVault(t);
     const carol = await personWithVault(t);
