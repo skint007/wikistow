@@ -45,6 +45,10 @@ const EMPTY = new Set([101, 204, 205, 304]);
  * its way.
  * A request given an abort signal is never shared, so one caller giving
  * up can't fail another.
+ *
+ * A GET through `fetch` of something shared is shared from then on in
+ * place of what was: a shared read never gets an answer asked for before a
+ * read from the server that was asked for before it.
  */
 export function shareReads(
   send: Fetch,
@@ -72,8 +76,37 @@ export function shareReads(
     entry.generation === generation &&
     (entry.settledAt === null || now() - entry.settledAt < ms);
 
+  // Sends `url`, its answer the one shared from now on.
+  function ask(url: string, init: RequestInit): Entry {
+    for (const [key, old] of entries) if (!current(old)) entries.delete(key);
+    const made: Entry = { generation, answer: send(url, init).then(read), settledAt: null };
+    made.answer.then(
+      (answer) => {
+        made.settledAt = now();
+        if (!kept(answer) && entries.get(url) === made) entries.delete(url);
+      },
+      () => {
+        if (entries.get(url) === made) entries.delete(url);
+      },
+    );
+    entries.set(url, made);
+    return made;
+  }
+
   async function fetch(url: string, init: RequestInit): Promise<Response> {
-    if (reads(new URL(url, 'http://app').pathname, init)) return send(url, init);
+    if (reads(new URL(url, 'http://app').pathname, init)) {
+      // A GET of something shared: what the server answers now is newer
+      // than what is shared of it, and a shared read asked for after this
+      // one must get no older answer, as when the app shows a space's
+      // owners while owner work reads them (#943). Given a signal, it
+      // can't be shared, so the next shared read asks again.
+      if ((init.method ?? 'GET') !== 'GET' || !entries.has(url)) return send(url, init);
+      if (init.signal) {
+        entries.delete(url);
+        return send(url, init);
+      }
+      return replay(await ask(url, init).answer);
+    }
     forget();
     try {
       return await send(url, init);
@@ -84,23 +117,8 @@ export function shareReads(
 
   async function shared(url: string, init: RequestInit): Promise<Response> {
     if ((init.method ?? 'GET') !== 'GET' || init.signal) return fetch(url, init);
-    let entry = entries.get(url);
-    if (!current(entry)) {
-      for (const [key, old] of entries) if (!current(old)) entries.delete(key);
-      const made: Entry = { generation, answer: send(url, init).then(read), settledAt: null };
-      made.answer.then(
-        (answer) => {
-          made.settledAt = now();
-          if (!kept(answer) && entries.get(url) === made) entries.delete(url);
-        },
-        () => {
-          if (entries.get(url) === made) entries.delete(url);
-        },
-      );
-      entries.set(url, made);
-      entry = made;
-    }
-    return replay(await entry.answer);
+    const entry = entries.get(url);
+    return replay(await (current(entry) ? entry : ask(url, init)).answer);
   }
 
   return { fetch, shared, forget };

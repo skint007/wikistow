@@ -102,7 +102,7 @@ export const spacesQuery = (ctx: ClientContext) =>
     queryKey: [PLAIN, 'spaces'],
     queryFn: () =>
       orKept(
-        () => spaceOperations.loadSpaces(ctx),
+        () => spaceOperations.loadSpaces(ctx, { shared: true }),
         () => keptOperations.keptSpaceList(ctx).spaces,
       ),
   });

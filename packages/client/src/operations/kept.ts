@@ -680,7 +680,8 @@ export function serverSource(ctx: ClientContext): KeeperSource {
   return {
     async spaces() {
       const [spaces, order, opened] = await Promise.all([
-        loadSpaces(ctx),
+        // Kept to show offline, as the tree below.
+        loadSpaces(ctx, { shared: true }),
         loadSpaceOrder(ctx),
         // Shared with me as its page shows it, or null if it fails.
         // With the session's space keys, not worked out afresh at every run.

@@ -6,6 +6,7 @@ import {
   rotatedShareOperations,
   sharingOperations,
   spaceKeys,
+  spaceOperations,
   type ClientContext,
   type DirectoryEntry,
   type IdentityId,
@@ -25,7 +26,7 @@ import { resealAgents } from '../commands/agent-commands';
 import { runCommand } from '../commands/command';
 import { requirementsHere } from '../commands/ui-commands';
 import { useOffline } from '../data/connection';
-import { fetchLatest, invalidateAfresh, spacesQuery } from '../data/queries';
+import { fetchLatest, invalidateAfresh } from '../data/queries';
 import { useT } from '../i18n';
 import { useSessionConfirmed } from '../vault/confirm';
 import { PLAIN, useClient } from '../vault/store';
@@ -64,11 +65,14 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
       // Read first: a follow landing meanwhile, the work's own lookups'
       // included, makes it out of date.
       const followed = followedNow(ctx);
-      // The spaces load again as the app opens (`useTreeChanges`).
-      const spaces = await fetchLatest(queryClient, spacesQuery(ctx)).catch((error: unknown) => {
-        if (typeof error === 'object' && error !== null) failedUnder.set(error, followed);
-        throw error;
-      });
+      // Read from the server, not shared with the list the app shows: a
+      // space this person was just made an owner of must be in it (#943).
+      const spaces = await fetchLatest(queryClient, ownedSpacesQuery(ctx)).catch(
+        (error: unknown) => {
+          if (typeof error === 'object' && error !== null) failedUnder.set(error, followed);
+          throw error;
+        },
+      );
       // The server's list of who waits, for every space this person owns.
       const waiting = await groupOperations.loadWaiting(ctx).catch(() => null);
       const found = await Promise.all(
@@ -117,6 +121,17 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
       };
     },
     staleTime: Infinity,
+  });
+
+// The spaces the owner work checks, read from the server each time it is
+// worked out: a query of its own, so it never joins a load of the list the
+// app shows, and locking drops a read running (`fetchLatest`).
+const ownedSpacesQuery = (ctx: ClientContext) =>
+  queryOptions({
+    queryKey: [PLAIN, 'owner-work-spaces'],
+    queryFn: () => spaceOperations.loadSpaces(ctx),
+    staleTime: 0,
+    gcTime: 0,
   });
 
 // The follows the person's record holds now, seen or not, as one string.

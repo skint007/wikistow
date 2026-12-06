@@ -83,10 +83,16 @@ async function unlessUnreadable<T>(read: () => Promise<T>): Promise<T | null> {
 /**
  * The spaces this person can open, with their names decrypted (null if
  * unreadable), in their order: home space first (`loadSpaceOrder`), then as
- * they arranged them (`saveSpaceOrder`), then the rest.
+ * they arranged them (`saveSpaceOrder`), then the rest. With `shared`, for
+ * a list only shown or kept, it may be the one asked for at the same time
+ * (`CallOptions.shared`, #943); what decides from it, as the owner work and
+ * finishing a key replacement do, asks the server.
  */
-export async function loadSpaces(ctx: ClientContext) {
-  const { spaces } = await ctx.api.call(structureRoutes.listSpaces, {}, { shared: true });
+export async function loadSpaces(
+  ctx: ClientContext,
+  { shared = false }: { shared?: boolean } = {},
+) {
+  const { spaces } = await ctx.api.call(structureRoutes.listSpaces, {}, { shared });
   return Promise.all(
     spaces.map(async (space) => ({
       id: space.id,
