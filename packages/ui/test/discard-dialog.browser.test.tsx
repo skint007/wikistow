@@ -274,7 +274,12 @@ const session =
   async (write) => {
     before();
     try {
-      await write({ basedOn: RevisionId.parse(basedOn), revisionId: TRIED, shape: (p) => p });
+      await write({
+        basedOn: RevisionId.parse(basedOn),
+        revisionId: TRIED,
+        shape: (p) => p,
+        stillJoined: () => true,
+      });
     } catch {
       return false;
     }

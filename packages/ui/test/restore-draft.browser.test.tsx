@@ -5,7 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
-import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from '../src/page/restore-draft.ts';
+import {
+  RestoreUnknown,
+  useRestoreAsDraft,
+  type RestoreOn,
+  type RestoreSteps,
+} from '../src/page/restore-draft.ts';
+import { connection } from '../src/data/connection.ts';
 import { vaultStore } from '../src/vault/store.ts';
 
 // History's Restore as draft (#971): a restore whose answer is lost is
@@ -14,7 +20,7 @@ import { vaultStore } from '../src/vault/store.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type Outcome = 'ok' | 'lost' | 'refused' | 'busy';
+type Outcome = 'ok' | 'lost' | 'refused' | 'busy' | 'full';
 
 const fake = vi.hoisted(() => ({
   calls: [] as string[],
@@ -24,9 +30,13 @@ const fake = vi.hoisted(() => ({
   outside: 'ok' as 'ok' | 'lost',
   live: 'ok' as 'ok' | 'lost',
   // How each save sent again ends, in turn.
-  resends: [] as ('ok' | 'lost' | 'refused' | 'busy')[],
+  resends: [] as ('ok' | 'lost' | 'refused' | 'busy' | 'full')[],
   // Runs after each save sent again.
   afterResend: null as (() => void) | null,
+  // Whether this app is still in the live session.
+  joined: true,
+  // Runs while a save is on its way.
+  during: null as (() => void) | null,
 }));
 
 async function sendAgain(id: string) {
@@ -36,6 +46,7 @@ async function sendAgain(id: string) {
     if (outcome === 'lost') throw new ApiError(0, 'network', 'No answer');
     if (outcome === 'refused') throw new ApiError(409, 'stale-head', 'The page changed');
     if (outcome === 'busy') throw new ApiError(429, 'rate-limited', 'Still running');
+    if (outcome === 'full') throw new ApiError(413, 'storage-full', 'Storage is full');
   } finally {
     fake.afterResend?.();
   }
@@ -64,6 +75,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         const id = String(options.revisionId);
         const restore = { revisionId: id, payload: { title: 'Pears' } };
         options.onSend?.({ restore, sendAgain: async () => (await sendAgain(id), restore) });
+        fake.during?.();
         if ((live ? fake.live : fake.outside) === 'lost') {
           const { ApiError } = await import('@wikistow/client/api');
           throw new ApiError(504, 'unreadable-response', 'Gateway timeout');
@@ -80,6 +92,8 @@ const ctx = {
   api: {
     call: async (route: unknown, input: { body?: { ids?: string[] } }) => {
       if (route === pageRoutes.fetchRevisions) {
+        // As the app's API client does: no read is sent while offline.
+        if (!connection.get().online) throw new ApiError(0, 'network', 'Offline');
         fake.calls.push('lookup');
         const ids = (input.body?.ids ?? []).filter((id) => fake.saved.includes(id));
         return {
@@ -104,6 +118,8 @@ beforeEach(() => {
   fake.live = 'lost';
   fake.resends = [];
   fake.afterResend = null;
+  fake.joined = true;
+  fake.during = null;
 });
 afterEach(() => cleanup());
 
@@ -128,14 +144,19 @@ async function historyRestore(steps: RestoreSteps) {
     act(() => root.unmount());
     container.remove();
   };
-  return () => restore!(PUBLISHED);
+  return (on?: RestoreOn) => restore!(PUBLISHED, on);
 }
 
 // A live session this app is in, which restores through `write` as `restoreThrough` does,
 // and once it is saved, puts it in its document; here its save's answer is lost (`fake.live`).
 const lostLive: RestoreSteps['restoreLive'] = async (write) => {
   try {
-    await write({ basedOn: RevisionId.parse('d3'), revisionId: TRIED, shape: (p) => p });
+    await write({
+      basedOn: RevisionId.parse('d3'),
+      revisionId: TRIED,
+      shape: (p) => p,
+      stillJoined: () => fake.joined,
+    });
   } catch {
     return false;
   }
@@ -198,4 +219,50 @@ it('sends nothing again once the vault locks while it waits for the first save',
   const restore = await historyRestore({});
   await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
   expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(1);
+});
+
+it('asks the server whether it answers before looking for a save whose answer took the app offline', async () => {
+  // A proxy's 504 takes the app offline, where reads aren't sent.
+  fake.outside = 'lost';
+  fake.during = () => connection.lost();
+  connection.setProbe(async () => true);
+  try {
+    const restore = await historyRestore({});
+    await expect(restore()).resolves.toBe('outside');
+    expect(fake.calls).toEqual(['restore', 'lookup', 'resend']);
+  } finally {
+    connection.heard();
+  }
+});
+
+it('can’t tell when a resend is refused for a reason that may not hold for the first save', async () => {
+  // Storage freed a moment later lets the first save land.
+  fake.outside = 'lost';
+  fake.resends = ['full'];
+  const restore = await historyRestore({});
+  await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
+  expect(fake.calls).toEqual(['restore', 'lookup', 'resend', 'lookup']);
+});
+
+it('sends nothing again when the vault locks while the check before a resend runs', async () => {
+  fake.outside = 'lost';
+  let checks = 0;
+  const on: RestoreOn = {
+    basedOn: RevisionId.parse('d3'),
+    // Checked twice before the first save, then before its resend, which the lock overtakes.
+    guard: async () => {
+      if (++checks === 3) vaultStore.lock({ forget: false });
+    },
+  };
+  const restore = await historyRestore({});
+  await expect(restore(on)).rejects.toBeInstanceOf(RestoreUnknown);
+  expect(fake.calls).not.toContain('resend');
+});
+
+it('sends a write through the session nothing again once this app has left the session', async () => {
+  // The session ends while the save is on its way.
+  fake.during = () => void (fake.joined = false);
+  const restore = await historyRestore({ restoreLive: lostLive });
+  await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
+  expect(fake.calls).toEqual(['live-save', 'lookup', 'lookup']);
 });

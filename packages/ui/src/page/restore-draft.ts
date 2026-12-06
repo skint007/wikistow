@@ -9,6 +9,7 @@ import { ApiError, outcomeUnknown } from '@wikistow/client/api';
 import { pageRoutes } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { contentChanged } from '../data/content-changed';
+import { connection } from '../data/connection';
 import { vaultStore } from '../vault/store';
 import { readWikilinks } from './page-reader';
 
@@ -22,6 +23,8 @@ export type LiveWrite = (input: {
   basedOn: RevisionId;
   revisionId: RevisionId;
   shape: (restored: PagePayload) => PagePayload;
+  /** Whether this app is still in the session. */
+  stillJoined: () => boolean;
 }) => Promise<{ revisionId: RevisionId; payload: PagePayload }>;
 
 /**
@@ -59,6 +62,9 @@ export class RestoreUnknown extends Error {}
  */
 async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boolean> {
   try {
+    // The lost answer may have taken the app offline, where reads aren't
+    // sent: the server is asked first, as for a write.
+    await connection.check();
     const { revisions } = await ctx.api.call(pageRoutes.fetchRevisions, {
       body: { ids: [revisionId] },
     });
@@ -72,11 +78,14 @@ async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boo
 const BUSY_WAITS_MS = [500, 1000, 2000];
 
 /**
- * Refusals of a resend that hold for the first save with its key too: the
- * save's own checks, past the key (`saveDraft`), or the identical body
- * read the same way. Any other refusal, such as the caller's session or
- * the request's origin, may come before the server looks at the key, and
- * says nothing of a first save still on its way.
+ * Refusals of a resend that hold for the first save with its key too,
+ * whenever it lands: the save's own checks past the key (`saveDraft`) on
+ * what only moves on (the heads, the permission and key versions), or the
+ * identical body, read the same way. Any other refusal may come before the
+ * server looks at the key (the caller's session, the request's origin, a
+ * 404 from outside the API), or may not hold a moment later (storage
+ * freed, old drafts swept, a page back from the trash), and says nothing
+ * of a first save still on its way.
  */
 const REFUSES_THE_SAVE = new Set([
   'stale-head',
@@ -87,10 +96,7 @@ const REFUSES_THE_SAVE = new Set([
   'bad-signature',
   'recipients-mismatch',
   'missing-blob',
-  'storage-full',
-  'draft-limit',
   'duplicate',
-  'not-found',
   'invalid-request',
 ]);
 
@@ -196,10 +202,16 @@ export function useRestoreAsDraft(
     let refused: { error: unknown } | null = null;
     // Whether a write through the session saved it, or why it didn't.
     let wrote: { error: unknown } | true | null = null;
-    const write: LiveWrite = async (input) => {
-      const check = async () => {
+    const write: LiveWrite = async ({ stillJoined, ...input }) => {
+      // Again after the guard's waits, just before anything is sent.
+      const joined = () => {
         stillOpen();
+        if (!stillJoined()) throw new Error('This app left the live session');
+      };
+      const check = async () => {
+        joined();
         await on?.guard(input.basedOn, 'live');
+        joined();
       };
       try {
         await check();
@@ -238,6 +250,8 @@ export function useRestoreAsDraft(
       const check = async () => {
         stillOpen();
         await on?.guard(on.basedOn, 'outside');
+        // Again after the guard's waits, just before anything is sent.
+        stillOpen();
       };
       await check();
       await beforeRestore?.();
