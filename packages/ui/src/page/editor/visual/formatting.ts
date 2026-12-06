@@ -328,7 +328,9 @@ const startsAsText = (line: Node) => {
 function blank(line: Node, from = 0, to = line.content.size) {
   let shown = false;
   line.nodesBetween(from, to, (child, pos) => {
-    if (child.isText) shown ||= !!child.text?.slice(Math.max(0, from - pos), to - pos).trim();
+    // Only spaces and tabs: Markdown keeps a no-break space.
+    const text = child.text?.slice(Math.max(0, from - pos), to - pos);
+    if (child.isText) shown ||= /[^ \t]/.test(text ?? '');
     else if (child.isInline && child.type.name !== 'hardbreak') shown = true;
     return !shown;
   });
@@ -340,8 +342,8 @@ function blank(line: Node, from = 0, to = line.content.size) {
 // Only the lines selected split: those before the first and after the last
 // stay one paragraph. A line the selection only touches, at its end before
 // a break or its start after one, isn't selected, nor is a paragraph it
-// only touches at its start or end. A line that shows nothing makes no
-// paragraph. Soft wraps, which the reader shows as spaces, aren't line
+// only touches at its start or end. A selected line that shows nothing,
+// only spaces and tabs, makes no paragraph. Soft wraps, which the reader shows as spaces, aren't line
 // breaks. Only the blocks a list would hold split, not paragraphs in a
 // quote among them. The soft break after an alert's marker ends its line,
 // so the marker's line stays out of the list.
@@ -370,24 +372,30 @@ function splitLines(state: EditorState): Transaction | null {
     at += node.nodeSize;
   }
   if (!blocks.some(({ breaks }) => breaks.some((pos) => from <= pos && pos + 1 <= to))) return null;
-  const tr = state.tr;
-  // Where the lines selected start: after an alert's marker, if on it.
-  let start = from;
-  // From the last, so the ones before keep their place.
-  for (const { at, node, breaks, lead } of blocks.reverse()) {
-    if (lead && breaks[0]! >= from) start = breaks[0]! + 1;
-    // The first and last lines selected, and the breaks either side of each.
+  // Each block's first and last lines selected, and the breaks either side of each.
+  const plans = [];
+  for (const { at, node, breaks, lead } of blocks) {
     const first = Math.max(lead, breaks.filter((pos) => pos <= from).length);
     const last = breaks.filter((pos) => pos + 1 < to).length;
     if (last < first) return null;
     const splits = breaks.slice(Math.max(0, first - 1), last + 1);
-    if (!splits.length) continue;
-    // Lines that show nothing, alone in the selection, make no list of them.
-    const shown = (pos: number, end: number) => !blank(node, pos - at - 1, end - at - 1);
-    const lineFrom = first ? breaks[first - 1]! + 1 : at + 1;
+    const lineFrom = first ? (breaks[first - 1] as number) + 1 : at + 1;
     const lineTo = breaks[last] ?? at + node.nodeSize - 1;
-    if (blocks.length === 1 && !shown(lineFrom, lineTo)) return null;
-    for (const pos of splits.reverse()) tr.delete(pos, pos + 1).split(pos);
+    // A block wrapped whole shows what it shows.
+    const shown = !splits.length || !blank(node, lineFrom - at - 1, lineTo - at - 1);
+    plans.push({ at, node, breaks, first, last, splits, shown });
+  }
+  // Lines that show nothing, alone in the selection, make no list of them.
+  if (!plans.some(({ shown }) => shown)) return null;
+  const tr = state.tr;
+  // Where the lines selected start: after an alert's marker, if on it.
+  const marked = blocks.find(({ lead }) => lead);
+  const start =
+    marked && (marked.breaks[0] as number) >= from ? (marked.breaks[0] as number) + 1 : from;
+  // From the last, so the ones before keep their place.
+  for (const { at, node, breaks, first, last, splits } of plans.reverse()) {
+    if (!splits.length) continue;
+    for (const pos of [...splits].reverse()) tr.delete(pos, pos + 1).split(pos);
     const lines: { pos: number; line: Node }[] = [];
     for (let pos = at, end = at + node.nodeSize + splits.length; pos < end;) {
       const line = tr.doc.nodeAt(pos);
@@ -396,10 +404,14 @@ function splitLines(state: EditorState): Transaction | null {
       pos += line.nodeSize;
     }
     if (!lines.every(({ line }) => startsAsText(line))) return null;
-    const empty = lines.filter(({ line }) => blank(line));
-    // All empty, one stays.
-    if (empty.length === lines.length) empty.shift();
-    for (const { pos, line } of empty.reverse()) tr.delete(pos, pos + line.nodeSize);
+    // The lines before the first selected and after the last, if any.
+    const before = first > 0 ? 1 : 0;
+    const after = last < breaks.length ? lines.length - 1 : lines.length;
+    // A selected line that shows nothing goes, and those outside only empty.
+    const gone = lines.filter(({ line }, i) =>
+      i >= before && i < after ? blank(line) : !line.content.size,
+    );
+    for (const { pos, line } of gone.reverse()) tr.delete(pos, pos + line.nodeSize);
   }
   if (!(selection instanceof TextSelection))
     return tr.setSelection(selection.map(tr.doc, tr.mapping));

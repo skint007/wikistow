@@ -242,14 +242,83 @@ describe('a list button across Shift+Enter line breaks', () => {
     });
   });
 
-  it.each([' ', '   '])('makes no item of a line of only spaces (%j)', async (spaces) => {
-    const opening = await opened('A\\\nx\\\nB\n', (doc) => at(doc, 'A'));
-    // Spaces where `x` was: a line that shows nothing.
-    const tr = opening.tr.insertText(spaces, at(opening.doc, 'x'), end(opening.doc, 'x'));
-    const state = opening.apply(
-      tr.setSelection(TextSelection.create(tr.doc, at(tr.doc, 'A'), end(tr.doc, 'B'))),
+  /**
+   * `markdown` opened with each of `placed`'s letters in it replaced by its
+   * text, which Markdown can't write as it is, selected from `from` to `to`.
+   */
+  async function placing(
+    markdown: string,
+    placed: Record<string, string>,
+    from: (doc: Node) => number,
+    to: (doc: Node) => number,
+  ): Promise<EditorState> {
+    const opening = await opened(markdown, () => 1);
+    const tr = opening.tr;
+    for (const [letter, text] of Object.entries(placed))
+      tr.insertText(text, at(tr.doc, letter), end(tr.doc, letter));
+    return opening.apply(tr.setSelection(TextSelection.create(tr.doc, from(tr.doc), to(tr.doc))));
+  }
+
+  const items = (state: EditorState) => {
+    const lines: string[] = [];
+    state.doc.firstChild?.forEach((item) => lines.push(item.textContent));
+    return lines;
+  };
+
+  it.each([' ', '   ', ' \t '])('makes no item of a line of only spaces (%j)', async (spaces) => {
+    const state = await placing(
+      'A\\\nx\\\nB\n',
+      { x: spaces },
+      (doc) => at(doc, 'A'),
+      (doc) => end(doc, 'B'),
     );
     expect(await written(pressed(state, FORMATS.bulletList))).toBe('- A\n- B\n');
+  });
+
+  it('makes an item of a line of a no-break space, which Markdown keeps', async () => {
+    const state = await placing(
+      'A\\\nx\\\nB\n',
+      { x: ' ' },
+      (doc) => at(doc, 'A'),
+      (doc) => end(doc, 'B'),
+    );
+    expect(items(pressed(state, FORMATS.bulletList))).toEqual(['A', ' ', 'B']);
+  });
+
+  it('splits nothing for a selection of only breaks and spaces across paragraphs', async () => {
+    const state = await placing(
+      'A\\\nx\n\ny\\\nB\n',
+      { x: ' ', y: ' ' },
+      (doc) => end(doc, 'A'),
+      (doc) => at(doc, 'B'),
+    );
+    const next = pressed(state, FORMATS.bulletList);
+    expect(oneItem(next)).toEqual({ kind: 'bullet_list', items: 2, breaks: 2 });
+  });
+
+  it('keeps the lines after the selection, blank ones and their breaks too', async () => {
+    const state = await placing(
+      'A\\\nB\\\n\\\nx\n',
+      { x: ' ' },
+      (doc) => at(doc, 'A'),
+      (doc) => end(doc, 'B'),
+    );
+    const next = pressed(state, FORMATS.bulletList);
+    expect(items(next)).toEqual(['A', 'B']);
+    const after = next.doc.lastChild;
+    expect(after?.type.name).toBe('paragraph');
+    expect(after?.childCount).toBe(2);
+    expect(after?.firstChild?.type.name).toBe('hardbreak');
+  });
+
+  it('makes no item of a paragraph of only blank lines among the selected', async () => {
+    const state = await placing(
+      'A\\\nB\n\nx\\\ny\n\nC\n',
+      { x: ' ', y: ' ' },
+      (doc) => at(doc, 'A'),
+      (doc) => end(doc, 'C'),
+    );
+    expect(items(pressed(state, FORMATS.bulletList))).toEqual(['A', 'B', 'C']);
   });
 
   it.each([
