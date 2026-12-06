@@ -126,6 +126,7 @@ import { LinkedFrom } from '../../../../../../page/linked-from';
 import { TableOfContents, useHeadings } from '../../../../../../page/table-of-contents';
 import { UnpublishDialog } from '../../../../../../page/unpublish-dialog';
 import { DiscardDialog } from '../../../../../../page/discard-dialog';
+import type { RestoreGuard } from '../../../../../../page/restore-draft';
 import { isUnpublishedCopy, pageViewModel, type Pill } from '../../../../../../page/view-model';
 import { PageCard, PageColumns, PageToolbar } from '../../../../../../page/page-layout';
 import { LivePeople, useEditingToo } from '../../../../../../page/live/live-people';
@@ -934,13 +935,14 @@ function PageBody({
   // How the draft view takes part in a restore: History's, or Discard changes.
   const restoreSteps = {
     beforeRestore: async () => editor.current?.beforeRestore(),
-    restoreLive: async (publishedId: RevisionId) =>
-      (await editor.current?.restoreLive((input) =>
-        pageOperations.restorePublished(ctx, page, publishedId, {
+    restoreLive: async (publishedId: RevisionId, guard?: RestoreGuard) =>
+      (await editor.current?.restoreLive(async (input) => {
+        await guard?.(input.basedOn);
+        return pageOperations.restorePublished(ctx, page, publishedId, {
           read: readWikilinks,
           ...input,
-        }),
-      )) ?? false,
+        });
+      })) ?? false,
   };
   // Discard changes (#945): in the draft view of a published page whose
   // draft has changes, the publication made the draft again. It waits for
@@ -1759,6 +1761,7 @@ function PageBody({
           open={discarding}
           onOpenChange={setDiscarding}
           editingToo={editingToo}
+          waits={here.hint('restore')}
           flush={async () => editor.current?.flush()}
           {...restoreSteps}
           onRestored={onReopen}

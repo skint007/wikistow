@@ -1,4 +1,10 @@
-import type { ClientContext, PageId, SpaceId, UnlockedVault } from '@wikistow/client';
+import {
+  RevisionId,
+  type ClientContext,
+  type PageId,
+  type SpaceId,
+  type UnlockedVault,
+} from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -6,6 +12,7 @@ import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { pollActing } from './acting.ts';
 import { DiscardDialog } from '../src/page/discard-dialog.tsx';
+import type { RestoreSteps } from '../src/page/restore-draft.ts';
 import { vaultStore } from '../src/vault/store.ts';
 
 // Discard changes (#945): the confirmation says what goes and whose, and
@@ -22,9 +29,11 @@ const fake = vi.hoisted(() => ({
     publishedCount: number;
     draftChanges: boolean;
   }[],
-  drafts: {} as Record<string, { authorId: string; basedOn: string | null }>,
+  drafts: {} as Record<string, { authorId: string; basedOn: string | null; markdown?: string }>,
   calls: [] as string[],
-  restored: [] as string[],
+  restored: [] as { id: string; basedOn: unknown }[],
+  // Who else has the draft open as the restore is written.
+  others: false,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -40,18 +49,32 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         return { heads };
       },
       openRevisionOf: async (_ctx: unknown, _page: unknown, audience: string, id: string) => {
-        if (audience === 'published') return { record: { authorId: 'me', basedOn: 'd1' } };
+        const published = { title: 'Seeds', markdown: 'As published.', extensions: {} };
+        if (audience === 'published')
+          return {
+            record: { authorId: 'me', basedOn: 'd1' },
+            opened: { kind: 'current', payload: published },
+          };
         const draft = fake.drafts[id];
         if (!draft) throw new Error(`no draft ${id}`);
-        return { record: draft, opened: { kind: 'current', payload: { extensions: {} } } };
+        const payload = { ...published, markdown: draft.markdown ?? `Draft ${id}.` };
+        return { record: draft, opened: { kind: 'current', payload } };
       },
-      restorePublished: async (_ctx: unknown, _page: unknown, id: string) => {
+      restorePublished: async (
+        _ctx: unknown,
+        _page: unknown,
+        id: string,
+        options: { basedOn?: unknown },
+      ) => {
         fake.calls.push('restore');
-        fake.restored.push(id);
+        fake.restored.push({ id, basedOn: options.basedOn });
       },
     },
   };
 });
+vi.mock('../src/page/live/live-people.tsx', () => ({
+  othersEditingNow: () => fake.others,
+}));
 vi.mock('../src/sharing/people.ts', () => ({
   peopleQuery: (_ctx: unknown, ids: readonly string[]) => ({
     queryKey: ['people', ...ids],
@@ -79,6 +102,7 @@ beforeEach(() => {
   fake.drafts = drafts({ authorId: 'me', basedOn: 'd2' }, { authorId: 'sam', basedOn: 'd1' });
   fake.calls = [];
   fake.restored = [];
+  fake.others = false;
 });
 afterEach(() => cleanup());
 
@@ -100,14 +124,20 @@ async function show(node: ReactNode) {
 const discardButton = (dialog: HTMLElement) =>
   [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Discard changes')!;
 
+type RestoreLive = NonNullable<RestoreSteps['restoreLive']>;
+
 function dialogFor({
   editingToo = null,
+  waits = null,
   onOpenChange = () => {},
   onRestored = async () => {},
+  restoreLive = async () => false,
 }: {
   editingToo?: string | null;
+  waits?: string | null;
   onOpenChange?: (open: boolean) => void;
   onRestored?: () => Promise<void>;
+  restoreLive?: RestoreLive;
 } = {}) {
   return (
     <DiscardDialog
@@ -116,9 +146,10 @@ function dialogFor({
       open
       onOpenChange={onOpenChange}
       editingToo={editingToo}
+      waits={waits}
       flush={async () => void fake.calls.push('flush')}
       beforeRestore={async () => void fake.calls.push('before')}
-      restoreLive={async () => false}
+      restoreLive={restoreLive}
       onRestored={onRestored}
     />
   );
@@ -138,7 +169,8 @@ it('says which version comes back, whose changes go, and puts it back as the dra
 
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
-  await pollActing(() => fake.restored).toEqual(['p2']);
+  // On top of the draft described, never whatever the head is by then.
+  await pollActing(() => fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
   expect(fake.calls).toEqual(['flush', 'load', 'load', 'before', 'restore']);
   expect(onRestored).toHaveBeenCalledOnce();
   expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -186,5 +218,68 @@ it('says there is nothing to discard once the draft is the publication again', a
   fake.heads = [{ ...HEADS, draftChanges: false }];
   const dialog = await show(dialogFor());
   await pollActing(() => dialog.textContent).toContain('The draft has no changes to discard.');
+  expect(discardButton(dialog).disabled).toBe(true);
+});
+
+it('names nobody whose changes an earlier discard already took out', async () => {
+  // d2 was the publication restored as the draft; Sam's d1 change went with it.
+  fake.drafts = {
+    d3: { authorId: 'me', basedOn: 'd2' },
+    d2: { authorId: 'me', basedOn: 'dSam', markdown: 'As published.' },
+    dSam: { authorId: 'sam', basedOn: 'd1' },
+  };
+  const dialog = await show(dialogFor());
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  expect(dialog.textContent).not.toContain('includes changes by');
+  expect(dialog.textContent).not.toContain('may include changes by others');
+});
+
+it('discards nothing when someone joins the live session as it is written', async () => {
+  let wrote = false;
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    // As the session's restore does: the guard throwing means it didn't go.
+    fake.others = true;
+    try {
+      await guard?.(RevisionId.parse('d3'));
+    } catch {
+      return false;
+    }
+    wrote = true;
+    return true;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'Others are editing this page with you, so their changes would go too. Discard once they’ve left.',
+  );
+  expect(wrote).toBe(false);
+  // Nor is it tried again from outside the session.
+  expect(fake.calls).not.toContain('before');
+  expect(fake.restored).toEqual([]);
+});
+
+it('discards nothing when the live session’s draft moved on from the one described', async () => {
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    try {
+      await guard?.(RevisionId.parse('d4'));
+    } catch {
+      return false;
+    }
+    return true;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This page changed while you were deciding, so nothing was discarded. Look again.',
+  );
+  expect(fake.restored).toEqual([]);
+});
+
+it('waits, saying why, while it can’t go now', async () => {
+  const dialog = await show(dialogFor({ waits: 'Available when you’re back online' }));
+  await pollActing(() => dialog.textContent).toContain('This includes changes by Sam Doe.');
+  expect(dialog.textContent).toContain('Available when you’re back online');
   expect(discardButton(dialog).disabled).toBe(true);
 });

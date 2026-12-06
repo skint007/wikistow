@@ -13,11 +13,12 @@ const chain = (steps: Record<string, DraftStep<string>>) => {
   return { open, opened };
 };
 
-const step = (authorId: string, basedOn: string | null, live: string[] = []) => ({
-  authorId,
-  basedOn,
-  with: live,
-});
+const step = (
+  authorId: string,
+  basedOn: string | null,
+  live: string[] = [],
+  asPublished = false,
+) => ({ authorId, basedOn, with: live, asPublished });
 
 describe('draftWriters', () => {
   it('finds nobody else when every draft since the publication is mine', async () => {
@@ -48,6 +49,19 @@ describe('draftWriters', () => {
       others: ['sam'],
       complete: true,
     });
+  });
+
+  it('stops at a draft that reads as the publication, as an earlier discard leaves it', async () => {
+    const { open, opened } = chain({
+      d4: step('me', 'd3'),
+      d3: step('me', 'd2', [], true),
+      d2: step('sam', 'd1'),
+    });
+    await expect(draftWriters({ head: 'd4', until: 'd1', me: 'me', open })).resolves.toEqual({
+      others: [],
+      complete: true,
+    });
+    expect(opened).toEqual(['d4', 'd3']);
   });
 
   it('stops as incomplete at the limit, a draft it can’t read, or a loop', async () => {

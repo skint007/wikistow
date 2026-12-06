@@ -2,6 +2,7 @@ import { pageOperations, type ClientContext, type RevisionId } from '@wikistow/c
 import { ApiError } from '@wikistow/client/api';
 import { draftLive } from '@wikistow/client/live';
 import { useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,6 +16,7 @@ import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-ac
 import { errorMessage } from '../errors';
 import { i18n, textLocale, useT } from '../i18n';
 import { peopleQuery } from '../sharing/people';
+import { othersEditingNow } from './live/live-people';
 import { PLAIN } from '../vault/store';
 import { draftWriters, type DraftWriters } from './discard-model';
 import { useRestoreAsDraft, type RestoreSteps } from './restore-draft';
@@ -59,6 +61,7 @@ export function DiscardDialog({
   open,
   onOpenChange,
   editingToo,
+  waits,
   flush,
   ...steps
 }: {
@@ -68,6 +71,8 @@ export function DiscardDialog({
   onOpenChange: (open: boolean) => void;
   /** Who else is in the page's live session, as Publish says it; null alone. */
   editingToo: string | null;
+  /** Why it can't go now (offline, or a change waiting on this device), as History's restore says; null if it can. */
+  waits: string | null;
   /** Saves what the person typed, so the draft described is all of it. */
   flush: () => Promise<void>;
 } & RestoreSteps) {
@@ -80,6 +85,7 @@ export function DiscardDialog({
             ctx={ctx}
             page={page}
             editingToo={editingToo}
+            waits={waits}
             flush={flush}
             steps={steps}
             onClose={() => onOpenChange(false)}
@@ -94,6 +100,7 @@ function Confirm({
   ctx,
   page,
   editingToo,
+  waits,
   flush,
   steps,
   onClose,
@@ -101,6 +108,7 @@ function Confirm({
   ctx: ClientContext;
   page: pageOperations.PageRef;
   editingToo: string | null;
+  waits: string | null;
   flush: () => Promise<void>;
   steps: RestoreSteps;
   onClose: () => void;
@@ -108,6 +116,9 @@ function Confirm({
   const { t } = useT('page');
   const { busy, error, run } = useAction(discardMessage);
   const restore = useRestoreAsDraft(ctx, page, steps);
+  // As it is now, for the check made as the restore is written.
+  const waitsNow = useRef(waits);
+  waitsNow.current = waits;
   // Described afresh each time the dialog opens: dropped once it closes.
   const described = useQuery({
     queryKey: [PLAIN, 'discard', page.pageId],
@@ -117,6 +128,7 @@ function Confirm({
       const { draftHead, publishedHead } = heads;
       if (!heads.draftChanges || !draftHead || !publishedHead) return null;
       const published = await pageOperations.openRevisionOf(ctx, page, 'published', publishedHead);
+      const readers = published.opened.kind === 'current' ? published.opened.payload : null;
       const writers = await draftWriters({
         head: draftHead,
         until: published.record.basedOn,
@@ -125,10 +137,16 @@ function Confirm({
           const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', revisionId);
           const live =
             draft.opened.kind === 'current' ? draftLive(draft.opened.payload, revisionId) : null;
+          const payload = draft.opened.kind === 'current' ? draft.opened.payload : null;
           return {
             authorId: draft.record.authorId,
             basedOn: draft.record.basedOn,
             with: live?.kind === 'live' ? live.extension.with : [],
+            asPublished:
+              !!payload &&
+              !!readers &&
+              payload.title === readers.title &&
+              payload.markdown === readers.markdown,
           };
         },
       });
@@ -148,13 +166,24 @@ function Confirm({
   const names = others.map((id) => named?.get(id)?.name ?? t('discard.someone'));
   const ready = !!shown && (others.length === 0 || !naming);
 
-  const discard = async (shown: Described) => {
-    if (editingToo) throw new Error(t('discard.othersEditing'));
-    // Nothing goes that the person wasn't told of.
+  // Checked again as the restore is written: someone may join, and the
+  // connection or this device's queue may change, while it is on its way.
+  const allowed = (basedOn: RevisionId, draftHead: RevisionId) => {
+    if (waitsNow.current) throw new Error(waitsNow.current);
+    if (othersEditingNow(page.pageId)) throw new Error(t('discard.othersEditing'));
+    if (basedOn !== draftHead) throw new ChangedMeanwhile();
+  };
+  const discard = async ({ draftHead, publishedHead }: Described) => {
+    allowed(draftHead, draftHead);
+    // Nothing goes that the person wasn't told of: the publication restored
+    // is still the one readers see, and it goes on top of the draft described.
     const { heads } = await pageOperations.loadPage(ctx, page.pageId);
-    if (heads.draftHead !== shown.draftHead || heads.publishedHead !== shown.publishedHead)
+    if (heads.draftHead !== draftHead || heads.publishedHead !== publishedHead)
       throw new ChangedMeanwhile();
-    await restore(shown.publishedHead);
+    await restore(publishedHead, {
+      basedOn: draftHead,
+      guard: async (basedOn) => allowed(basedOn, draftHead),
+    });
     onClose();
   };
 
@@ -171,13 +200,11 @@ function Confirm({
         <p className="text-sm text-muted-foreground">{t('discard.nothing')}</p>
       )}
       {shown && others.length > 0 && (
-        <p className="text-sm font-bold">
-          {/* The verb agrees with one name or several, never the list's length. */}
-          {t('discard.byOthers', { count: others.length === 1 ? 1 : 2, names: joined(names) })}
-        </p>
+        <p className="text-sm font-bold">{t('discard.byOthers', { names: joined(names) })}</p>
       )}
       {shown && !shown.writers.complete && <p className="text-sm">{t('discard.unknownWriters')}</p>}
       {editingToo && <p className="text-sm font-bold">{t('discard.othersEditing')}</p>}
+      {waits && <p className="text-sm font-bold">{waits}</p>}
       {shown && (
         <p role="note" className="rounded-control bg-muted p-3 text-sm">
           {t('discard.noWayBack')}
@@ -190,7 +217,7 @@ function Confirm({
         </Button>
         <Button
           variant="destructive"
-          disabled={busy || !ready || editingToo !== null}
+          disabled={busy || !ready || editingToo !== null || waits !== null}
           onClick={() => shown && void run(() => discard(shown))}
         >
           {busy ? t('discard.discarding') : t('discard.button')}

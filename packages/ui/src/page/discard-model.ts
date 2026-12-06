@@ -10,6 +10,11 @@ export type DraftStep<Id extends string> = {
   basedOn: Id | null;
   /** `wikistow.live`'s `with`, on the saver's word (protocol section 5.5); empty outside a session. */
   with: readonly string[];
+  /**
+   * Its title and text are the publication's, as an earlier discard or a
+   * restore leaves them: no change from before it is in the draft now.
+   */
+  asPublished: boolean;
 };
 
 /** Who else wrote the drafts walked, and whether the walk reached the publication's draft. */
@@ -21,7 +26,9 @@ export const WALK_LIMIT = 200;
 /**
  * The people other than `me` who wrote a draft from `head` back to
  * `until`, the draft the publication was made from, not counting that one:
- * each one's signer, and those its `wikistow.live` names. A walk that reads
+ * each one's signer, and those its `wikistow.live` names. It stops at a
+ * draft that reads as the publication (`asPublished`), not counting it, as
+ * what came before was undone there. A walk that reads
  * `limit` drafts without getting there, or can't read one, is incomplete,
  * and lists who it found. One whose drafts end before `until` (a page whose
  * publication came from no draft of its chain) has read them all.
@@ -56,6 +63,7 @@ export async function draftWriters<Id extends string>({
     } catch {
       return result(false);
     }
+    if (step.asPublished) break;
     found.add(step.authorId);
     for (const id of step.with) found.add(id);
     at = step.basedOn;

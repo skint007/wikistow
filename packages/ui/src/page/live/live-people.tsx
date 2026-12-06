@@ -48,6 +48,13 @@ function useLivePeople(pageId: string): readonly LivePerson[] {
   );
 }
 
+/**
+ * Whether anyone else has `pageId`'s draft open in its live session, as
+ * its draft view says now: for an action that must not go while they do,
+ * checked as it is written, not as it was last drawn.
+ */
+export const othersEditingNow = (pageId: string) => (shown.get(pageId)?.length ?? 0) > 0;
+
 /** Up to two letters for a name: its first two words' first letters. */
 export function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
