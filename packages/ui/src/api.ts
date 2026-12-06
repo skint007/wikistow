@@ -173,7 +173,7 @@ const sharedReads = shareReads(connected, {
 export const forgetSharedReads = sharedReads.forget;
 
 /** The typed API client. The browser sends the session cookie itself. */
-export const api = createApiClient({ fetch: sharedReads.fetch });
+export const api = createApiClient({ fetch: sharedReads.fetch, forget: sharedReads.forget });
 
 /**
  * The same, but telling `connection` nothing, for reads whose failure says

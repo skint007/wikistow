@@ -91,7 +91,10 @@ export async function keysFor(
         .length === 0
     );
   });
-  return lacking ? spaceKeys(ctx, spaceId, { refresh: true }) : keys;
+  if (!lacking) return keys;
+  // From the server, not an answer shared from before the keys changed (#943).
+  ctx.api.forget();
+  return spaceKeys(ctx, spaceId, { refresh: true });
 }
 
 /**
@@ -263,6 +266,7 @@ export async function withFreshKeys<T>(
       (error instanceof CryptoError &&
         (error.code === 'missing-key' || error.code === 'key-version'));
     if (!stale) throw error;
+    ctx.api.forget();
     return write(await spaceKeys(ctx, spaceId, { refresh: true }));
   }
 }

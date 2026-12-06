@@ -100,7 +100,18 @@ export function createApiClient({
   baseUrl = '',
   fetch: send = (url, init) => globalThis.fetch(url, init),
   token,
-}: { baseUrl?: string; fetch?: Fetch; token?: string } = {}) {
+  forget = () => {},
+}: {
+  baseUrl?: string;
+  fetch?: Fetch;
+  token?: string;
+  /**
+   * Make `fetch` read afresh what it shares from before (`shareReads`), for
+   * a caller that found what it read out of date, as keys missing for what
+   * it opens. A no-op where nothing is shared.
+   */
+  forget?: () => void;
+} = {}) {
   // fetch rejects only when no answer came back (no connection, a dropped
   // one, CORS); every answer, even an error, resolves.
   async function fetch(path: string, init: RequestInit): Promise<Response> {
@@ -188,7 +199,7 @@ export function createApiClient({
     }
   }
 
-  return { call, upload, download };
+  return { call, upload, download, forget };
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

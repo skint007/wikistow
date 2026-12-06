@@ -57,7 +57,8 @@ export function createAppRouter({ history }: { history: RouterHistory }) {
     document.addEventListener(acted, forgetSharedReads, { capture: true });
   }
   focusManager.subscribe((focused) => focused && forgetSharedReads());
-  onlineManager.subscribe((online) => online && forgetSharedReads());
+  // Offline, nothing shared from before is read: what reads then reads what's kept.
+  onlineManager.subscribe(forgetSharedReads);
   vaultStore.subscribe(() => vaultStore.get().status === 'locked' && forgetSharedReads());
   vaultStore.attach(queryClient);
   const plugins = startAppPlugins(queryClient);
