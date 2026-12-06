@@ -214,8 +214,13 @@ export function ChatComposer({
     // A conversation read to its end stays at its end as the box grows into it.
     const atEnd = () => above.scrollTop + above.clientHeight >= above.scrollHeight - 2;
     let wasAtEnd = atEnd();
+    // Where it was scrolled to when last read. A scroll is reported a frame after it's made,
+    // and by then the conversation can have shrunk again: one that moved nothing since leaves
+    // the end as it was.
+    let top = above.scrollTop;
     const scrolled = () => {
-      wasAtEnd = atEnd();
+      if (above.scrollTop !== top) wasAtEnd = atEnd();
+      top = above.scrollTop;
     };
     above.addEventListener('scroll', scrolled, { passive: true });
     // What's in it can shrink to fit whole with nothing scrolled. Only scrolling away leaves the end.
@@ -227,6 +232,7 @@ export function ChatComposer({
       if (wasAtEnd && !atEnd()) above.scrollTop = above.scrollHeight;
       // A conversation that now fits whole is at its end too.
       wasAtEnd = atEnd();
+      top = above.scrollTop;
       // The box grows into the conversation, so their heights' sum is what the
       // two have, less whatever the column can't fit below its bottom.
       const style = getComputedStyle(column);
