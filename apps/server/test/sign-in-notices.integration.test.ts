@@ -51,19 +51,26 @@ async function withTwoFactor() {
   return { ...person, secret };
 }
 
-/** Registers a software passkey for the signed-in `browser`. */
+/**
+ * Registers a software passkey for the signed-in `browser`, named as
+ * Settings names one: in the challenge's context.
+ */
 async function addPasskey(
   browser: Browser,
   { name, userVerified = true }: { name?: string; userVerified?: boolean } = {},
 ) {
-  const options = await browser.request('/api/auth/passkey/generate-register-options');
+  const query = name === undefined ? '' : `?${new URLSearchParams({ context: name })}`;
+  const options = await browser.request(`/api/auth/passkey/generate-register-options${query}`);
   expect(options.status).toBe(200);
-  const response = passkeyRegistration(
-    (await options.json()) as { challenge: string; rp: { id: string } },
-    ORIGIN,
-    { userVerified },
-  );
-  return post(browser, '/passkey/verify-registration', { response, name });
+  const challenge = (await options.json()) as {
+    challenge: string;
+    rp: { id: string };
+    user: { name: string };
+  };
+  // The browser still shows the account's email for it, not the passkey's name.
+  expect(challenge.user.name).toContain('@');
+  const response = passkeyRegistration(challenge, ORIGIN, { userVerified });
+  return post(browser, '/passkey/verify-registration', { response });
 }
 
 describe('two-factor sign-in notices', () => {

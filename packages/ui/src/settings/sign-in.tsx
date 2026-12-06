@@ -430,13 +430,12 @@ function AddPasskey({ onAdded }: { onAdded: () => Promise<void> }) {
   const submit = form.handleSubmit(async ({ name }) => {
     setError(null);
     try {
-      // Named after it's made: a name sent with it would also become the
-      // account name the browser shows when choosing a passkey, in place
-      // of the email. Without one, the server names it after its maker.
-      const added = await withReauth(async () => unwrap(await authClient.passkey.addPasskey()));
-      if (name.trim()) {
-        unwrap(await authClient.passkey.updatePasskey({ id: added.id, name: name.trim() }));
-      }
+      // The name goes as the challenge's context, which the server saves
+      // with the passkey: as `name` it would also become the account name
+      // the browser shows when choosing a passkey, in place of the email.
+      // Without one, the server names it after its maker.
+      const context = name.trim() || null;
+      await withReauth(async () => unwrap(await authClient.passkey.addPasskey({ context })));
       form.reset();
       await onAdded();
     } catch (caught) {

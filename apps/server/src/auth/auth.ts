@@ -557,7 +557,7 @@ export function createAuth({
           // app.ts). Better Auth's own "fresh session" check counts from when
           // the session began, so confirming it's you again wouldn't pass it.
           requireSession: false,
-          afterVerification: ({ ctx, verification, user }) => {
+          afterVerification: ({ ctx, verification, user, context }) => {
             const info = verification.registrationInfo;
             if (!info?.userVerified) throw notVerified();
             // Only for a session still signed in as the account, which is
@@ -566,7 +566,12 @@ export function createAuth({
             if (ctx.context.session?.user.id !== user.id) {
               throw new APIError('UNAUTHORIZED', { message: 'Sign in again to add a passkey' });
             }
-            const name = getAuthenticatorName(info.aaguid);
+            // The name typed in Settings comes as the challenge's context:
+            // a `name` there would also become the account name the browser
+            // shows when choosing a passkey, in place of the email. Saved
+            // with the passkey, so the notice names it too.
+            const typed = typeof context === 'string' ? context.trim() : '';
+            const name = typed || getAuthenticatorName(info.aaguid);
             return name ? { name } : undefined;
           },
         },
