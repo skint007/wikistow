@@ -1,4 +1,4 @@
-import type { ClientContext, pageOperations } from '@wikistow/client';
+import { searchOperations, type ClientContext, type pageOperations } from '@wikistow/client';
 import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
 import { Name } from '@/components/name';
@@ -43,7 +43,7 @@ export function LinkedFrom({ ctx, page }: { ctx: ClientContext; page: pageOperat
               >
                 <Name>{pageTitle(entry.title)}</Name>
               </Link>
-              {(entry.draft || entry.unpublished) && (
+              {(searchOperations.showsDraft(entry) || entry.unpublished) && (
                 <span
                   data-hint={entry.unpublished ? t('linkedFrom.hidden') : undefined}
                   aria-description={entry.unpublished ? t('linkedFrom.hidden') : undefined}

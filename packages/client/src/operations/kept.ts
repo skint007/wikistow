@@ -560,8 +560,17 @@ export class KeptContent {
     this.#blobs.add(blobHash);
   }
 
-  /** Keep `space` as what's kept of `spaceId`, its versions and blobs written first. */
-  async keepSpace(spaceId: SpaceId, space: KeptSpace): Promise<void> {
+  /**
+   * Keep `space` as what's kept of `spaceId`, its versions and blobs written
+   * first. Its tree is kept without `draftRestored` (#978): a tab still on an
+   * older build reads what is kept strictly, and would let it all go.
+   */
+  async keepSpace(spaceId: SpaceId, given: KeptSpace): Promise<void> {
+    const pagesListed = given.tree.pages.map((listed) => {
+      const { draftRestored: _restored, ...page } = listed;
+      return page;
+    });
+    const space = { ...given, tree: { ...given.tree, pages: pagesListed } };
     const json = { listedAt: space.listedAt, tree: space.tree, pages: [...space.pages.values()] };
     await this.#writeBytes(spaceItem(spaceId), utf8(JSON.stringify(json)));
     const known = this.#spaces.has(spaceId);
@@ -1001,7 +1010,6 @@ export function keptPageInfo(
         publishedHead: page.publishedHead,
         publishedCount: 0,
         draftChanges: page.draftChanges,
-        ...(page.draftRestored !== undefined && { draftRestored: page.draftRestored }),
       },
       agentEdit: null,
       readerHistoryFrom: null,
