@@ -1,4 +1,3 @@
-import type { Page } from '@playwright/test';
 import { expect, pick, test } from './fixtures';
 import { folderMenu, newFolder, publishedPageIn } from './sharing';
 import {
@@ -10,23 +9,8 @@ import {
   sameAccountElsewhere,
   saveStatus,
   waitForSave,
+  watchKeeping,
 } from './vault';
-
-/**
- * Marks `html[data-keeping]` running while the keeper holds the kept
- * store's lock, and done once it lets go, from the next load on.
- */
-async function watchKeeping(page: Page) {
-  await page.addInitScript(() => {
-    setInterval(() => {
-      void navigator.locks.query().then(({ held = [] }) => {
-        const keeping = document.documentElement.dataset;
-        if (held.some((lock) => lock.name === 'wikistow-kept')) keeping['keeping'] = 'running';
-        else if (keeping['keeping'] === 'running') keeping['keeping'] = 'done';
-      });
-    }, 10);
-  });
-}
 
 /**
  * Pages opened on this browser stay readable when the server stops

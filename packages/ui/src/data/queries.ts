@@ -338,11 +338,18 @@ export const sharedWithMeQuery = (ctx: ClientContext) =>
       ),
   });
 
-/** The owner to confirm before acting as an owner of the space, or null (protocol section 6.5). */
+/**
+ * The owner to confirm before acting as an owner of the space, or null
+ * (protocol section 6.5), as `adder`, with the space's `keys` it is worked
+ * out from: the same read as `spaceKeysQuery`, under its key, so the check
+ * and what shows the space's owners read once (#943). `select` gives the
+ * pair to `useQuery` only: `fetchQuery` gives the keys, so a check that
+ * must ask the server asks `ownerOperations.ownerToConfirm` itself.
+ */
 export const ownerToConfirmQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
-    queryKey: [PLAIN, 'owner-to-confirm', spaceId],
-    queryFn: () => ownerOperations.ownerToConfirm(ctx, spaceId),
+    ...spaceKeysQuery(ctx, spaceId),
+    select: (keys) => ({ keys, adder: ownerOperations.adderToConfirm(ctx, keys) }),
   });
 
 /** This person's agents as the server lists them, revoked ones too, with their picks. */
@@ -649,7 +656,6 @@ export async function refreshAccess(queryClient: QueryClient, ctx: ClientContext
       'groups',
       'space-keys',
       'shared-with-me',
-      'owner-to-confirm',
       'spaces',
       'tree',
       'public-links',

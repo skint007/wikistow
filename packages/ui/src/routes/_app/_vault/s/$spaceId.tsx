@@ -14,6 +14,13 @@ import { useOldAddress } from '../../../../shell/old-address';
 import { Sidebar } from '../../../../shell/sidebar';
 import { useClient } from '../../../../vault/store';
 
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** The space someone was sent home from, as it is gone (`useLeaveWhenGone`). */
+    leftSpace?: string;
+  }
+}
+
 export const Route = createFileRoute('/_app/_vault/s/$spaceId')({
   params: {
     parse: ({ spaceId }) => ({ spaceId: SpaceId.parse(spaceId) }),
@@ -82,6 +89,9 @@ function useLeaveWhenGone(spaceId: SpaceId) {
   const { pageId, folderId } = useParams({ strict: false });
   const moved = useOldAddress({ spaceId, nodeId: pageId ?? folderId }, gone, { follow: false });
   useEffect(() => {
-    if (gone && !moved) void navigate({ to: '/' });
+    // Home, saying which space it left: a home space the server names but
+    // no longer lists, its name unreadable, isn't opened again (#943).
+    if (gone && !moved)
+      void navigate({ to: '/', state: (was) => ({ ...was, leftSpace: spaceId }) });
   }, [gone, moved, navigate]);
 }

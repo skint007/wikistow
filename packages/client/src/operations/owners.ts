@@ -126,11 +126,19 @@ export async function ownerToConfirm(
   ctx: ClientContext,
   spaceId: SpaceId,
 ): Promise<PublicIdentity | null> {
-  const keys = await spaceKeys(ctx, spaceId, { refresh: true });
+  return adderToConfirm(ctx, await spaceKeys(ctx, spaceId, { refresh: true }));
+}
+
+/**
+ * What `ownerToConfirm` asks, from the space's `keys` as just worked out
+ * (`spaceKeys` with `refresh`), for an app that loads them anyway.
+ */
+export function adderToConfirm(ctx: ClientContext, keys: SpaceKeys): PublicIdentity | null {
   if (keys.owners.adderToConfirm) return keys.owners.adderToConfirm;
   const adder = keys.owners.adder;
+  if (!adder) return null;
   const self = ctx.identity.public;
-  if (!adder || !keys.listed.some((owner) => owner.identity.id === self.id)) return null;
+  if (!keys.listed.some((owner) => owner.identity.id === self.id)) return null;
   return namedBack(keys, self, adder) ? null : adder;
 }
 
