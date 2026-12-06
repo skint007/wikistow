@@ -25,6 +25,7 @@ import {
 import { CryptoError } from '../errors.ts';
 import { repairText } from '../json.ts';
 import { regionInTree, sameRegion, writeRegion, type Region } from '../regions.ts';
+import { spaceKeys } from './keys.ts';
 import { pageLabels, type PageLabel } from './pages.ts';
 import {
   keyTargetFor,
@@ -218,7 +219,13 @@ export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
  * `writeLinks` goes by rather than the tree.
  */
 export async function loadTree(ctx: ClientContext, spaceId: SpaceId) {
-  const listed = await listTree(ctx, spaceId);
+  const listing = listTree(ctx, spaceId);
+  // The space's keys open what it lists: asked beside the listing rather
+  // than after it (#943). A failure here is met again where they're needed.
+  void Promise.resolve()
+    .then(() => spaceKeys(ctx, spaceId))
+    .catch(() => {});
+  const listed = await listing;
   // Pages open before names, as they always have: it decides which check fails first.
   const labels = await pageLabels(ctx, spaceId, listed.pages);
   // A version opened before a share or move is remembered in its old region:

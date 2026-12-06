@@ -1,4 +1,4 @@
-import type { spaceOperations, SpaceId } from '@wikistow/client';
+import type { spaceOperations, SpaceId, SpaceKeys } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { use, useRef, useState } from 'react';
 import { Avatar } from '@/components/avatar';
@@ -28,9 +28,9 @@ import {
 import { usePaletteEntries } from '../commands/palette-entries';
 import { createShare, deleteSpace } from '../commands/sharing-commands';
 import { exportMarkdown, requirementsHere } from '../commands/ui-commands';
-import { sharesQuery, spaceKeysQuery, spaceOrderQuery } from '../data/queries';
+import { sharesQuery } from '../data/queries';
 import { OwnerDialog, type OwnerAction } from '../sharing/owner-dialog';
-import { askAgain, useOwnerStanding } from '../sharing/owner-standing';
+import { askAgain, type OwnerStanding } from '../sharing/owner-standing';
 import { peopleQuery } from '../sharing/people';
 import { useClient } from '../vault/store';
 import { needsConnection, useNeedsConnection } from './availability';
@@ -50,10 +50,15 @@ import { SpaceMoveOpener } from './space-moves';
  * question instead (section 6.5). Keyed by space, so a dialog open in one
  * space doesn't follow to the next. Someone who holds only folders of a
  * space sees no space name (section 7.7), just that the folders were
- * shared with them. The palette offers the menu's commands too.
+ * shared with them. The palette offers the menu's commands too. Where
+ * the person stands as an owner, the space's keys and their home space
+ * come from the sidebar, which read them before the header appeared.
  */
 export function SpaceHeader({
   spaceId,
+  standing,
+  ownerKeys,
+  homeId,
   name,
   metadata,
   onShare,
@@ -62,6 +67,12 @@ export function SpaceHeader({
   onSortByName,
 }: {
   spaceId: SpaceId;
+  /** Where this person stands as an owner of the space (`useOwnerCheck`). */
+  standing: OwnerStanding;
+  /** The space's keys the owner check worked out, for an owner. */
+  ownerKeys: SpaceKeys | undefined;
+  /** This person's home space, null for none, undefined until known. */
+  homeId: SpaceId | null | undefined;
   /** Null for someone who holds only folder shares in the space. */
   name: string | null;
   /** The space's own metadata, for its emoji and image; null when it failed its checks. */
@@ -77,15 +88,13 @@ export function SpaceHeader({
   const { t } = useT('shell');
   const ctx = useClient();
   const navigate = useNavigate();
-  const standing = useOwnerStanding(spaceId);
   const owner = standing === 'owner';
   const [restyling, setRestyling] = useState(false);
   const [action, setAction] = useState<OwnerAction | null>(null);
   const moveSpace = use(SpaceMoveOpener);
   // Everything in the space's menu needs the server (ADR 0009, decision 8).
   const needs = useNeedsConnection();
-  const { data: order } = useQuery(spaceOrderQuery(ctx));
-  const deletable = owner && order !== undefined && order.homeId !== spaceId;
+  const deletable = owner && homeId !== undefined && homeId !== spaceId;
   const satisfies = requirementsHere({ owner });
   const waiting = needs.offline ? needsConnection() : null;
   const titled = (key: 'exportSpace' | 'shareSpace' | 'deleteSpace') => ({
@@ -127,7 +136,7 @@ export function SpaceHeader({
         <h2 className="truncate text-base font-extrabold">
           {name === null ? t('spaceHeader.sharedWithYou') : <Name>{name}</Name>}
         </h2>
-        {owner && <MemberCount spaceId={spaceId} />}
+        {owner && ownerKeys && <MemberCount spaceId={spaceId} keys={ownerKeys} />}
         {standing === 'unconfirmed' && (
           <button
             type="button"
@@ -226,20 +235,22 @@ export function SpaceHeader({
   );
 }
 
-/** Everyone with access to the space, owners included, as a count and a stack of avatars. */
-function MemberCount({ spaceId }: { spaceId: SpaceId }) {
+/**
+ * Everyone with access to the space, owners included, as a count and a
+ * stack of avatars; the owners as the space's `keys` list them.
+ */
+function MemberCount({ spaceId, keys }: { spaceId: SpaceId; keys: SpaceKeys }) {
   const { t } = useT('shell');
   const ctx = useClient();
   const { data: shares } = useQuery(sharesQuery(ctx, spaceId));
-  const { data: keys } = useQuery(spaceKeysQuery(ctx, spaceId));
   const ids = [
     ...new Set([
-      ...(keys?.listed.map((o) => o.identity.id) ?? []),
+      ...keys.listed.map((o) => o.identity.id),
       ...(shares?.flatMap((s) => s.members.map((m) => m.identityId)) ?? []),
     ]),
   ];
   const { data: people } = useQuery({ ...peopleQuery(ctx, ids), enabled: ids.length > 0 });
-  if (!keys || !shares) return null;
+  if (!shares) return null;
   return (
     <Link
       to="/s/$spaceId/members"

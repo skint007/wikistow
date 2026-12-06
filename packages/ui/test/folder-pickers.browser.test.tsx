@@ -14,12 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it } from 'vite-plus/test';
 import { pollActing } from './acting.ts';
 import { PickForm } from '../src/agents/pick-form.tsx';
-import {
-  ownerToConfirmQuery,
-  sharedWithMeQuery,
-  spacesQuery,
-  treeQuery,
-} from '../src/data/queries.ts';
+import { sharedWithMeQuery, spaceKeysQuery, spacesQuery, treeQuery } from '../src/data/queries.ts';
 import { MoveDialog } from '../src/page/move-dialog.tsx';
 import { PublishDialog } from '../src/page/publish-dialog.tsx';
 import type { Tree } from '../src/sharing/names.ts';
@@ -90,7 +85,10 @@ async function mount(ui: ReactNode, spaces: Spaces | null, trees: Record<SpaceId
   queryClient.setQueryData(sharedWithMeQuery(ctx).queryKey, []);
   for (const [spaceId, tree] of Object.entries(trees)) {
     queryClient.setQueryData(treeQuery(ctx, spaceId as SpaceId).queryKey, tree);
-    queryClient.setQueryData(ownerToConfirmQuery(ctx, spaceId as SpaceId).queryKey, null);
+    // Nobody to confirm (`ownerToConfirmQuery`).
+    queryClient.setQueryData(spaceKeysQuery(ctx, spaceId as SpaceId).queryKey, {
+      owners: { adderToConfirm: null, adder: null },
+    } as never);
   }
   const container = document.createElement('div');
   document.body.append(container);

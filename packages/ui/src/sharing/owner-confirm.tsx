@@ -45,7 +45,7 @@ export function OwnerConfirm({ spaceId }: { spaceId: SpaceId }) {
     ...ownerToConfirmQuery(ctx, spaceId),
     enabled: space?.role === 'owner',
   });
-  const adder = check.data;
+  const adder = check.data?.adder;
   const { data: people } = useQuery({
     ...peopleQuery(ctx, adder ? [adder.id] : []),
     enabled: !!adder,

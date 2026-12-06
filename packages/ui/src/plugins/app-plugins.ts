@@ -1,4 +1,10 @@
-import { linkablePages, patient, searchOperations, trashOperations } from '@wikistow/client';
+import {
+  linkablePages,
+  ownerOperations,
+  patient,
+  searchOperations,
+  trashOperations,
+} from '@wikistow/client';
 import { PageId, pageRoutes, SpaceId } from '@wikistow/contracts';
 import { PluginError, type PageRef } from '@wikistow/plugin-sdk';
 import {
@@ -12,9 +18,9 @@ import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { noAnswer } from '../data/connection';
 import {
-  ownerToConfirmQuery,
   queueOf,
   searchIndexQuery,
+  spaceKeysQuery,
   spacesQuery,
   trashQuery,
   treeQuery,
@@ -118,10 +124,13 @@ export function startAppPlugins(queryClient: QueryClient) {
     if (!spaceIds.every((id) => spaces.find((space) => space.id === id)?.role === 'owner'))
       throw new PluginError('forbidden', 'Only a space’s owners move its pages to the trash');
     // As the app's own Delete (`mayDelete`): not while the person has yet to
-    // confirm who added them as an owner; offline, the check waits for the server.
+    // confirm who added them as an owner; offline, the check waits for the
+    // server. From the owner check's read (`ownerToConfirmQuery` shares
+    // `spaceKeysQuery`'s), so an adder known to be unconfirmed still blocks
+    // when the server doesn't answer.
     for (const spaceId of spaceIds) {
-      const adder = await latest(ownerToConfirmQuery(ctx, spaceId)).then(
-        (toConfirm) => (toConfirm ? 'unconfirmed' : 'owner'),
+      const adder = await latest(spaceKeysQuery(ctx, spaceId)).then(
+        (keys) => (ownerOperations.adderToConfirm(ctx, keys) ? 'unconfirmed' : 'owner'),
         (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
       );
       if (adder === 'unconfirmed')

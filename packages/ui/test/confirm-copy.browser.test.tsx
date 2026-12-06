@@ -11,12 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import {
-  ownerToConfirmQuery,
-  sharedWithMeQuery,
-  spacesQuery,
-  treeQuery,
-} from '../src/data/queries.ts';
+import { sharedWithMeQuery, spaceKeysQuery, spacesQuery, treeQuery } from '../src/data/queries.ts';
 import { MoveDialog, type Moving } from '../src/page/move-dialog.tsx';
 import type { Tree } from '../src/sharing/names.ts';
 import { vaultStore } from '../src/vault/store.ts';
@@ -152,7 +147,10 @@ async function confirmInWork(action: 'move' | 'copy') {
     [WORK, 'Work'],
   ] as const) {
     queryClient.setQueryData(treeQuery(ctx, spaceId).queryKey, treeOf(name));
-    queryClient.setQueryData(ownerToConfirmQuery(ctx, spaceId).queryKey, null);
+    // Nobody to confirm (`ownerToConfirmQuery`).
+    queryClient.setQueryData(spaceKeysQuery(ctx, spaceId).queryKey, {
+      owners: { adderToConfirm: null, adder: null },
+    } as never);
   }
   const container = document.createElement('div');
   document.body.append(container);
