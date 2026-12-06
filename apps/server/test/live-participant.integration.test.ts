@@ -334,63 +334,105 @@ describe('a newer format (#504)', () => {
   });
 });
 
-describe('a restore through the session', () => {
-  it('stops waiting on a keep-present request the server doesn’t answer (#975)', async () => {
-    const { owner, page } = await sharedPage(t);
-    // The further join's keep-present requests, which a stuck server never
-    // answers: given up only when their signal aborts.
-    let beating: () => void = () => {};
-    const beat = new Promise<void>((resolve) => (beating = resolve));
-    // The fake clock's seconds, and the second the first went.
-    let seconds = 0;
-    let beganAt: number | null = null;
-    const mine = await join(owner, page, (ports) => {
-      const api = ports.ctx.api;
-      const call = ((route, ...args) => {
-        const [input, options] = args as [
-          { body?: { messages?: unknown[]; parent?: unknown } }?,
-          { signal?: AbortSignal }?,
-        ];
-        const body = input?.body;
-        if (
-          (route as unknown) !== liveRoutes.sendMessages ||
-          body?.messages?.length !== 0 ||
-          !body.parent
-        )
-          return api.call(route, ...args);
-        beganAt ??= seconds;
+/**
+ * `person` in a session on `page`, its further joins' requests never
+ * answered once `stuck.now`, as by a stuck server: each given up only when
+ * its signal aborts. `beat` resolves once a keep-present request (one with
+ * no messages) is stuck, at `stuck.beganAt`, the fake clock's second.
+ */
+async function stuckFurther(person: Person, page: Page) {
+  const stuck = { now: false, seconds: 0, beganAt: null as number | null, givenUp: 0 };
+  let beating: () => void = () => {};
+  const beat = new Promise<void>((resolve) => (beating = resolve));
+  const mine = await join(person, page, (ports) => {
+    const api = ports.ctx.api;
+    const call = ((route, ...args) => {
+      const [input, options] = args as [
+        { body?: { messages?: unknown[]; parent?: unknown } }?,
+        { signal?: AbortSignal }?,
+      ];
+      const body = input?.body;
+      if ((route as unknown) !== liveRoutes.sendMessages || !body?.parent || !stuck.now)
+        return api.call(route, ...args);
+      if (body.messages?.length === 0) {
+        stuck.beganAt ??= stuck.seconds;
         beating();
-        return new Promise((_, reject) =>
-          options?.signal?.addEventListener('abort', () =>
-            reject(new ApiError(0, 'network', 'The request was given up')),
-          ),
-        );
-      }) as typeof api.call;
-      ports.ctx = { ...ports.ctx, api: { ...api, call } };
-    });
-    // Real time between the clock's steps, for the server's answers.
-    const realTimeout = globalThis.setTimeout;
-    const answers = () => new Promise((next) => realTimeout(next, 25));
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    let outcome: boolean | null = null;
-    try {
-      // The restore's save loses its answer, and its resend is given up, while a keep-present request is stuck.
-      void mine
-        .restoreThrough(async () => {
-          await beat;
-          throw new ApiError(0, 'network', 'The request was given up');
-        })
-        .then((went) => (outcome = went));
-      // The clock moves a second at a time, the server's own answers coming between.
-      for (; seconds < 120 && outcome === null; seconds++) {
-        await answers();
-        await vi.advanceTimersByTimeAsync(1_000);
       }
-    } finally {
-      vi.useRealTimers();
+      return new Promise((_, reject) =>
+        options?.signal?.addEventListener('abort', () => {
+          stuck.givenUp++;
+          reject(new ApiError(0, 'network', 'The request was given up'));
+        }),
+      );
+    }) as typeof api.call;
+    ports.ctx = { ...ports.ctx, api: { ...api, call } };
+  });
+  return { mine, stuck, beat };
+}
+
+/**
+ * `run`'s outcome, on a fake clock moved a second at a time (`stuck.seconds`),
+ * with real time between for the server's answers; null if it took two minutes.
+ */
+async function onFakeClock<T>(stuck: { seconds: number }, run: () => Promise<T>) {
+  const realTimeout = globalThis.setTimeout;
+  const answers = () => new Promise((next) => realTimeout(next, 25));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let outcome: { went: T } | null = null;
+  try {
+    void run().then((went) => (outcome = { went }));
+    for (; stuck.seconds < 120 && outcome === null; stuck.seconds++) {
+      await answers();
+      await vi.advanceTimersByTimeAsync(1_000);
     }
-    expect(outcome).toBe(false);
-    // Given up a minute after it went, as the restore's resend is.
-    expect(seconds - beganAt!).toBeLessThanOrEqual(61);
+  } finally {
+    vi.useRealTimers();
+  }
+  return outcome as { went: T } | null;
+}
+
+describe('a restore through the session on a stuck server (#975)', () => {
+  it('stops waiting on a keep-present request once its save can’t be told', async () => {
+    const { owner, page } = await sharedPage(t);
+    const { mine, stuck, beat } = await stuckFurther(owner, page);
+    // The restore's save loses its answer, and its resend is given up,
+    // while a keep-present request is stuck.
+    const outcome = await onFakeClock(stuck, () =>
+      mine.restoreThrough(async () => {
+        stuck.now = true;
+        await beat;
+        throw new ApiError(0, 'network', 'The request was given up');
+      }),
+    );
+    expect(stuck.beganAt).not.toBeNull();
+    expect(outcome).toEqual({ went: false });
+    // At once, the stuck request given up.
+    expect(stuck.seconds - stuck.beganAt!).toBeLessThanOrEqual(2);
+    expect(stuck.givenUp).toBe(1);
+  });
+
+  it('takes a restore found saved as done within a minute, though nothing more goes out', async () => {
+    const { owner, page } = await sharedPage(t);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    const { mine, stuck, beat } = await stuckFurther(owner, page);
+    let savedAt: number | null = null;
+    const outcome = await onFakeClock(stuck, () =>
+      mine.restoreThrough(async (input) => {
+        stuck.now = true;
+        await beat;
+        const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
+        savedAt = stuck.seconds;
+        return written;
+      }),
+    );
+    expect(stuck.beganAt).not.toBeNull();
+    expect(outcome).toEqual({ went: true });
+    // The stuck request, then the restored change, given up a minute after the save.
+    expect(stuck.seconds - savedAt!).toBeLessThanOrEqual(62);
+    expect(stuck.givenUp).toBeGreaterThanOrEqual(1);
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('published words');
+    // The session couldn't hear of it from this app, which edits outside it now.
+    expect(mine.status().state.kind).toBe('stopped');
   });
 });
