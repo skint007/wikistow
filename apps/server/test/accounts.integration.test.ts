@@ -204,6 +204,22 @@ describe('password reset', () => {
       200,
     );
   });
+
+  it('keeps an opened link’s token out of the rate limiter’s table', async () => {
+    const limited = await scratchApp({ rateLimit: true });
+    const browser = new Browser(limited.app);
+    await browser.request('/api/auth/reset-password/openedlinktoken000000000?callbackURL=%2F');
+    await browser.request('/api/auth/reset-password', {
+      method: 'POST',
+      json: { token: 'submittedtoken0000000000', newPassword: 'a different long passphrase' },
+    });
+    const keys = (await limited.db.select({ key: schema.rateLimits.key }).from(schema.rateLimits))
+      .map(({ key }) => key)
+      .join('\n');
+    expect(keys).toContain('/reset-password');
+    expect(keys).not.toContain('openedlinktoken');
+    expect(keys).not.toContain('submittedtoken');
+  });
 });
 
 describe('changing the email address', () => {

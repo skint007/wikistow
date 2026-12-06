@@ -428,6 +428,10 @@ export function createAuth({
         '/request-password-reset': { window: 60, max: 3 },
         '/send-verification-email': { window: 60, max: 3 },
         '/reset-password': { window: 60, max: 5 },
+        // The link's own path holds its token, and the limiter keeps each
+        // path it counts in the database, so opening a link isn't counted.
+        // It only checks the link; using it is the POST above (#946).
+        '/reset-password/*': false,
         // Both take a password guess from a session holder, so they get
         // sign-in's limit rather than Better Auth's loose default.
         '/verify-password': { window: 60, max: 5 },
