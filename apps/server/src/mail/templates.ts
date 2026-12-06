@@ -100,43 +100,162 @@ export const emailChangedMail = (to: string, newEmail: string, origin: string): 
     reason: "You got this email because this was the account's address until the change.",
   });
 
-/** Says when, in UTC (`Saturday, 5 December 2026 at 21:14 UTC`), and how; links only to sign-in. */
-export const passwordChangedMail = (
-  to: string,
-  signInUrl: string,
-  change: { at: Date; via: 'reset' | 'change'; othersSignedOut: boolean },
-  origin: string,
-): Mail => {
+/** When, in UTC: `Saturday, 5 December 2026 at 21:14 UTC`. */
+function utcWhen(at: Date): string {
   const utc = { timeZone: 'UTC' } as const;
-  const day = change.at.toLocaleDateString('en-GB', {
+  const day = at.toLocaleDateString('en-GB', {
     ...utc,
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
   });
-  const time = change.at.toLocaleTimeString('en-GB', {
-    ...utc,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  return mail(to, 'Your WikiStow password changed', origin, {
+  const time = at.toLocaleTimeString('en-GB', { ...utc, hour: '2-digit', minute: '2-digit' });
+  return `${day} at ${time} UTC`;
+}
+
+const MADE_IT = "If you made this change, there's nothing more to do. You can sign in here:";
+const SIGN_IN_LABEL = 'Open the sign-in page';
+const ACCOUNT_ADDRESS = "You got this email because this is the account's address.";
+
+/** Says when, in UTC (`Saturday, 5 December 2026 at 21:14 UTC`), and how; links only to sign-in. */
+export const passwordChangedMail = (
+  to: string,
+  signInUrl: string,
+  change: { at: Date; via: 'reset' | 'change'; othersSignedOut: boolean },
+  origin: string,
+): Mail =>
+  mail(to, 'Your WikiStow password changed', origin, {
     heading: 'Your password changed',
     message: [
       `The password for your WikiStow account was ` +
         `${change.via === 'reset' ? 'reset with an emailed link' : 'changed while signed in'} ` +
-        `on ${day} at ${time} UTC. ` +
+        `on ${utcWhen(change.at)}. ` +
         (change.othersSignedOut
           ? 'Your other sessions were signed out.'
           : 'Your other sessions stay signed in.'),
-      "If you made this change, there's nothing more to do. You can sign in here:",
+      MADE_IT,
     ],
-    link: { url: signInUrl, label: 'Open the sign-in page' },
+    link: { url: signInUrl, label: SIGN_IN_LABEL },
     aside: [
       'If you didn\'t, use "Forgot password" on that page to set a new password, ' +
         'and ask your WikiStow administrator for help.',
     ],
-    reason: "You got this email because this is the account's address.",
+    reason: ACCOUNT_ADDRESS,
+  });
+
+/** A change to how an account signs in, other than its password (#964). */
+export type SignInChange =
+  | { kind: 'two-factor-on' | 'two-factor-off' | 'backup-codes' }
+  | { kind: 'passkey-added' | 'passkey-removed'; name: string | null };
+
+/** Longest passkey name quoted in a notice; the rest is cut. */
+export const PASSKEY_NAME_LIMIT = 64;
+/** How much of a name is read at most, in UTF-16 units: plenty for the limit. */
+const NAME_READ_LIMIT = PASSKEY_NAME_LIMIT * 8;
+
+/**
+ * Names a notice leaves out: ones a mail app could turn into a link (a
+ * scheme, a slash, an @, or a dot before a letter, as in a domain), or a
+ * phone number (seven digits or more).
+ */
+const LINK_LIKE = /\/|@|\.\p{L}|(?:\p{Nd}\D*){7}/u;
+
+/**
+ * A passkey's name as a notice quotes it: on one line, without characters
+ * that reorder text, and cut short. Anyone who adds a passkey names it, so a
+ * name that could become a link in the notice is left out.
+ */
+function quotedName(name: string | null): string | null {
+  if (name === null) return null;
+  // Only the start is read; the rest would be cut anyway. Never half a pair.
+  const start = name.slice(0, NAME_READ_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
+  const plain = start
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain || LINK_LIKE.test(plain)) return null;
+  // Cut between characters as people see them, so an emoji stays whole.
+  const chars: string[] = [];
+  for (const { segment } of new Intl.Segmenter('en').segment(plain)) {
+    if (chars.length === PASSKEY_NAME_LIMIT) return `"${chars.join('').trimEnd()}…"`;
+    chars.push(segment);
+  }
+  return name.length > NAME_READ_LIMIT ? `"${plain}…"` : `"${plain}"`;
+}
+
+/** Subject, heading and what happened, for each change. */
+function signInChangeWords(change: SignInChange, when: string) {
+  switch (change.kind) {
+    case 'two-factor-on':
+      return {
+        subject: 'Two-factor sign-in turned on for your WikiStow account',
+        heading: 'Two-factor sign-in turned on',
+        what:
+          `Two-factor sign-in was turned on for your WikiStow account on ${when}. ` +
+          'Signing in with the password now also needs a code from an authenticator app, or ' +
+          'one of the backup codes.',
+      };
+    case 'two-factor-off':
+      return {
+        subject: 'Two-factor sign-in turned off for your WikiStow account',
+        heading: 'Two-factor sign-in turned off',
+        what:
+          `Two-factor sign-in was turned off for your WikiStow account on ${when}. ` +
+          'Signing in with the password no longer needs a code, and the backup codes no longer work.',
+      };
+    case 'backup-codes':
+      return {
+        subject: 'New backup codes for your WikiStow account',
+        heading: 'New backup codes',
+        what:
+          `New backup codes for two-factor sign-in were made for your WikiStow account on ` +
+          `${when}. The old ones no longer work.`,
+      };
+    case 'passkey-added': {
+      const name = quotedName(change.name);
+      return {
+        subject: 'A passkey was added to your WikiStow account',
+        heading: 'Passkey added',
+        what:
+          `${name ? `A passkey named ${name}` : 'A passkey'} was added to your WikiStow ` +
+          `account on ${when}. It signs in on its own, without the password or a code.`,
+      };
+    }
+    case 'passkey-removed': {
+      const name = quotedName(change.name);
+      return {
+        subject: 'A passkey was removed from your WikiStow account',
+        heading: 'Passkey removed',
+        what:
+          `${name ? `The passkey named ${name}` : 'A passkey'} was removed from your WikiStow ` +
+          `account on ${when}. It no longer signs in.`,
+      };
+    }
+  }
+}
+
+/**
+ * Tells the account's address that two-factor sign-in or a passkey changed:
+ * what, when (UTC), and what to do if it wasn't them. Links only to sign-in.
+ */
+export const signInChangedMail = (
+  to: string,
+  signInUrl: string,
+  change: SignInChange & { at: Date },
+  origin: string,
+): Mail => {
+  const { subject, heading, what } = signInChangeWords(change, utcWhen(change.at));
+  return mail(to, subject, origin, {
+    heading,
+    message: [what, MADE_IT],
+    link: { url: signInUrl, label: SIGN_IN_LABEL },
+    aside: [
+      "If you didn't, someone else may be able to sign in to your account. Sign in, then in " +
+        "Settings → Sign-in remove any passkey you don't recognise and change your password.",
+      'Ask your WikiStow administrator for help.',
+    ],
+    reason: ACCOUNT_ADDRESS,
   });
 };
 
