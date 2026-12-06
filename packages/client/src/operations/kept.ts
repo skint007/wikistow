@@ -697,7 +697,8 @@ export function serverSource(ctx: ClientContext): KeeperSource {
     },
     async tree(spaceId) {
       try {
-        return await loadStructure(ctx, spaceId);
+        // Kept to show offline: the listing the app just showed will do (#943).
+        return await loadStructure(ctx, spaceId, { shared: true });
       } catch (error) {
         if (error instanceof CryptoError || unreachable(error)) return null;
         throw error;

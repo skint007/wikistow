@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test';
 import { commentRoutes, structureRoutes } from '@wikistow/contracts';
 import { expect, test } from './fixtures';
 import { memberWithVault, watchKeeping } from './vault';
@@ -30,16 +31,25 @@ test('opening a vault asks the server for each thing once', async ({ page, admin
   await page.goto('about:blank');
   await watchKeeping(page);
   const asked: string[] = [];
-  page.on('request', (request) => {
+  const answered: string[] = [];
+  const counted = (request: Request) => {
     const url = new URL(request.url());
-    if (request.method() !== 'GET' || !url.pathname.startsWith('/api/')) return;
-    if (STREAMS.includes(url.pathname)) return;
-    asked.push(`${url.pathname}${url.search}`);
+    if (request.method() !== 'GET' || !url.pathname.startsWith('/api/')) return null;
+    return STREAMS.includes(url.pathname) ? null : `${url.pathname}${url.search}`;
+  };
+  page.on('request', (request) => {
+    const path = counted(request);
+    if (path) asked.push(path);
+  });
+  page.on('requestfinished', (request) => {
+    const path = counted(request);
+    if (path) answered.push(path);
   });
   await page.goto('/');
   await expect(page.getByRole('tree', { name: 'Pages in Personal' })).toBeVisible();
+  // Each answered, so what waits on it has asked too.
   await expect
-    .poll(() => ASKED_FOR.filter((wanted) => !asked.some((path) => wanted.test(path))))
+    .poll(() => ASKED_FOR.filter((wanted) => !answered.some((path) => wanted.test(path))))
     .toEqual([]);
   // The keeper asks for the shares shared with the person while it holds
   // the kept store's lock, and reads the rest of what it keeps after: it is
