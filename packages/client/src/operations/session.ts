@@ -156,14 +156,17 @@ export async function openSession(
   {
     kept: file,
     content,
-    installation = api.call(systemRoutes.installation),
+    installation: early,
   }: {
     kept?: KeptFile;
     content?: KeptStore;
     installation?: Promise<z.output<typeof systemRoutes.installation.response>>;
   } = {},
 ): Promise<ClientContext> {
-  const { installationId, restore } = await installation;
+  // One asked for early that failed is asked again: the server may answer
+  // now, as it did the vault.
+  const ask = () => api.call(systemRoutes.installation);
+  const { installationId, restore } = await (early ? early.catch(ask) : ask());
   // The vault's retired keys open what was sealed to them (section 4.6).
   openWithRetired(vault.identity, vault.retired);
   const kept =

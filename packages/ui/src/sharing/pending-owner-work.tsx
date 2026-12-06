@@ -79,10 +79,6 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
           .map(async (space) => {
             // One space that can't be worked out mustn't hide the others.
             try {
-              // An agent revoked, or its pick removed, still holds the keys
-              // (section 9.7): asked for alongside the owners (#943).
-              const sharesLoad = sharingOperations.listShares(ctx, space.id);
-              sharesLoad.catch(() => {});
               // Works the space out afresh, so `spaceKeys` below reuses it.
               const adder = await ownerOperations.ownerToConfirm(ctx, space.id);
               const keys = await spaceKeys(ctx, space.id);
@@ -92,7 +88,8 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
                 work.push('finish-removal');
               }
               if (ownerOperations.transferPending(ctx, keys)) work.push('renew-keys');
-              const shares = await sharesLoad;
+              // An agent revoked, or its pick removed, still holds the keys (section 9.7).
+              const shares = await sharingOperations.listShares(ctx, space.id);
               if (shares.some((share) => share.formerAgents.length > 0)) {
                 work.push('rotate-for-agents');
               }
