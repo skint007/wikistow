@@ -517,6 +517,7 @@
     "noWayBack": "O histórico lista apenas as versões publicadas, então as alterações descartadas não podem ser recuperadas.",
     "changed": "Esta página mudou enquanto você decidia, então nada foi descartado. Confira de novo.",
     "unknown": "Este app não conseguiu saber se as alterações foram descartadas, então talvez elas já tenham sumido. Confira o rascunho antes de descartar de novo.",
+    "unsure": "Este app não conseguiu verificar quem mais está editando esta página porque a conexão caiu, então nada foi descartado. Tente de novo daqui a pouco.",
     "cancel": "Cancelar",
     "button": "Descartar alterações",
     "discarding": "Descartando…"

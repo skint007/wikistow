@@ -508,6 +508,7 @@
     "noWayBack": "History lists published versions only, so discarded changes can’t be brought back.",
     "changed": "This page changed while you were deciding, so nothing was discarded. Look again.",
     "unknown": "This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.",
+    "unsure": "This app couldn’t check who else is editing this page, as its connection dropped, so nothing was discarded. Try again in a moment.",
     "cancel": "Cancel",
     "button": "Discard changes",
     "discarding": "Discarding…"

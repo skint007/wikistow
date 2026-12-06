@@ -20,7 +20,6 @@ import {
 } from '@wikistow/client';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
 import { BlobTooLarge, type BlobStore, type StagedBlob } from '../blobs/store.ts';
 import { anyId } from '../db/any.ts';
 import type { Database } from '../db/client.ts';
@@ -653,34 +652,19 @@ export async function unpublish(
 }
 
 /**
- * Whether a page's draft differs from its publication: it isn't the draft
- * the publication was made from, nor the publication restored as the
- * draft and left so, as **Discard changes** leaves it (#945). A page never
- * published has changes whenever it has a draft.
- */
-export const hasDraftChanges = ({
-  draftHead,
-  publishedHead,
-  publishedFrom,
-  restoredFrom,
-}: {
-  draftHead: string | null;
-  publishedHead: string | null;
-  /** The draft the publication was made from. */
-  publishedFrom: string | null;
-  /** What the draft head was restored from. */
-  restoredFrom: string | null;
-}) => draftHead !== publishedFrom && !(publishedHead !== null && restoredFrom === publishedHead);
-
-/**
  * What the page view needs. Readers see only published state. A page whose
- * stored IDs today's rules refuse is `not-found`, and reported.
+ * stored IDs today's rules refuse is `not-found`, and reported. With
+ * `restored`, an editor learns too whether the draft head names the current
+ * publication as `restoredFrom` (`draftRestored`), for display only:
+ * `draftChanges` never takes it into account, as nothing here checks that
+ * the draft's text is the publication's (#945).
  */
 export async function pageInfo(
   db: Database,
   actor: Actor,
   pageId: string,
   report: ReportUnreadable,
+  { restored = false }: { restored?: boolean } = {},
 ) {
   const caller = await requireCaller(db, actor);
   const page = await requirePage(db, pageId);
@@ -696,7 +680,7 @@ export async function pageInfo(
         .where(eq(revisions.id, heads.publishedHead))
     : [];
   const [draft] =
-    !reader && heads.draftHead
+    restored && !reader && heads.draftHead && heads.publishedHead
       ? await db
           .select({ restoredFrom: revisions.restoredFrom })
           .from(revisions)
@@ -718,14 +702,13 @@ export async function pageInfo(
         publishedCount: reader
           ? heads.publishedCount - heads.readerHistoryFrom + 1
           : heads.publishedCount,
-        draftChanges:
-          !reader &&
-          hasDraftChanges({
-            draftHead: heads.draftHead,
-            publishedHead: heads.publishedHead,
-            publishedFrom: published?.basedOn ?? null,
-            restoredFrom: draft?.restoredFrom ?? null,
-          }),
+        draftChanges: !reader && heads.draftHead !== (published?.basedOn ?? null),
+        ...(restored && {
+          draftRestored:
+            !reader &&
+            heads.publishedHead !== null &&
+            (draft?.restoredFrom ?? null) === heads.publishedHead,
+        }),
       },
       agentEdit: reader ? null : await draftOnlyAgentEdit(db, page),
       readerHistoryFrom: reader || !heads.publishedHead ? null : heads.readerHistoryFrom,
@@ -1089,7 +1072,6 @@ export async function listPages(
 ) {
   if (visible.length === 0) return [];
   const readers = new Set(visible.flatMap(({ id, reader }) => (reader ? [id] : [])));
-  const draft = alias(revisions, 'draft_head');
   const rows = await db
     .select({
       id: nodes.id,
@@ -1097,12 +1079,10 @@ export async function listPages(
       permissionVersion: nodes.permissionVersion,
       heads: pageHeads,
       publishedFrom: revisions.basedOn,
-      restoredFrom: draft.restoredFrom,
     })
     .from(nodes)
     .innerJoin(pageHeads, eq(pageHeads.pageId, nodes.id))
     .leftJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
-    .leftJoin(draft, eq(draft.id, pageHeads.draftHead))
     .where(
       and(
         inArray(
@@ -1124,14 +1104,7 @@ export async function listPages(
           permissionVersion: row.permissionVersion,
           draftHead: reader ? null : row.heads.draftHead,
           publishedHead: row.heads.publishedHead,
-          draftChanges:
-            !reader &&
-            hasDraftChanges({
-              draftHead: row.heads.draftHead,
-              publishedHead: row.heads.publishedHead,
-              publishedFrom: row.publishedFrom,
-              restoredFrom: row.restoredFrom,
-            }),
+          draftChanges: !reader && row.heads.draftHead !== row.publishedFrom,
         },
         { table: 'nodes', id: row.id },
         report,

@@ -1,13 +1,15 @@
 import { pageOperations, type ClientContext, type RevisionId } from '@wikistow/client';
+import { pageRoutes } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { contentChanged } from '../data/content-changed';
 import { readWikilinks } from './page-reader';
 
 /**
  * Runs just before a restore is written, given the draft it goes on top
- * of; throwing stops it, with nothing written.
+ * of and the ID the restore is written under; throwing stops it, with
+ * nothing written.
  */
-export type RestoreGuard = (basedOn: RevisionId) => Promise<void>;
+export type RestoreGuard = (basedOn: RevisionId, revisionId: RevisionId) => Promise<void>;
 
 /**
  * A guard told where the restore goes: through the page's live session
@@ -30,10 +32,22 @@ export type RestoreSteps = {
 };
 
 /**
- * A restore sent through the session whose answer said it failed, though
- * the draft moved on since: it may have landed, its answer lost.
+ * A restore through the session that failed once its guard let it go, and
+ * this app couldn't then learn whether it was saved: it may have landed,
+ * its answer lost.
  */
 export class RestoreUnknown extends Error {}
+
+/** Whether the revision `revisionId` was saved, as the server lists it; throws if it can't say. */
+async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boolean> {
+  const { revisions, deferred } = await ctx.api.call(pageRoutes.fetchRevisions, {
+    body: { ids: [revisionId] },
+  });
+  return (
+    deferred.includes(revisionId) ||
+    revisions.some(({ revision }) => revision.record.revisionId === revisionId)
+  );
+}
 
 /** What a restore must hold to: the draft it goes on top of, checked as it is written (`guard`). */
 export type RestoreOn = { basedOn: RevisionId; guard: PlacedGuard };
@@ -62,42 +76,54 @@ export function useRestoreAsDraft(
   return async (revisionId: RevisionId, on?: RestoreOn): Promise<'live' | 'outside'> => {
     // What the guard threw in the session, which tells the session only that it didn't go.
     let refused: { error: unknown } | null = null;
-    // The draft a write through the session was sent on top of, once the guard let it go.
-    let sentOn: RevisionId | null = null;
+    // The ID a write through the session went under, once the guard let it go.
+    let tried: RevisionId | null = null;
     const guard =
       on &&
-      (async (basedOn: RevisionId) => {
+      (async (basedOn: RevisionId, id: RevisionId) => {
         try {
           await on.guard(basedOn, 'live');
         } catch (error) {
           refused = { error };
           throw error;
         }
-        sentOn = basedOn;
+        tried = id;
       });
     // In the session already: the draft view goes on, everyone seeing it.
-    const live = (await restoreLive?.(revisionId, guard)) ?? false;
+    let live = (await restoreLive?.(revisionId, guard)) ?? false;
     if (refused) throw (refused as { error: unknown }).error;
-    // Sent, and said to have failed: if the draft moved on since, the write
-    // may have landed with its answer lost, and trying again from outside
-    // would be refused as stale. Unmoved, nothing landed, and it goes on.
-    if (!live && sentOn !== null) {
-      const { heads } = await pageOperations.loadPage(ctx, page.pageId);
-      if (heads.draftHead !== sentOn) throw new RestoreUnknown();
-    }
+    // Let go, and said to have failed: it may have landed with its answer
+    // lost, or failed before it was sent. Its ID says which: saved, it went
+    // through the session; never saved, nothing did, and it goes on from
+    // outside, which the server refuses if the draft moved on meanwhile.
+    const landed = async (id: RevisionId) => {
+      try {
+        return await wasSaved(ctx, id);
+      } catch {
+        throw new RestoreUnknown();
+      }
+    };
+    if (!live && tried !== null) live = await landed(tried);
     if (!live) {
-      // Checked while the draft view still knows who is in the session, and
-      // again once it has left and saved, for a change waiting on this
-      // device meanwhile; the server then refuses the write if anything was
-      // saved on top since.
-      if (on) await on.guard(on.basedOn, 'outside');
-      await beforeRestore?.();
-      if (on) await on.guard(on.basedOn, 'outside');
-      await pageOperations.restorePublished(ctx, page, revisionId, {
-        read: readWikilinks,
-        ...(on && { basedOn: on.basedOn }),
-      });
-      await onRestored?.();
+      try {
+        // Checked while the draft view still knows who is in the session, and
+        // again once it has left and saved, for a change waiting on this
+        // device meanwhile; the server then refuses the write if anything was
+        // saved on top since.
+        if (on) await on.guard(on.basedOn, 'outside');
+        await beforeRestore?.();
+        if (on) await on.guard(on.basedOn, 'outside');
+        await pageOperations.restorePublished(ctx, page, revisionId, {
+          read: readWikilinks,
+          ...(on && { basedOn: on.basedOn }),
+        });
+        await onRestored?.();
+      } catch (error) {
+        // The write through the session may have landed late, after it was
+        // looked for, and moved the draft on: then it went that way.
+        if (tried === null || !(await landed(tried).catch(() => false))) throw error;
+        live = true;
+      }
     }
     await contentChanged(queryClient, ctx, page);
     return live ? 'live' : 'outside';

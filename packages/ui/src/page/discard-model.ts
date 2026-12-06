@@ -30,6 +30,13 @@ const WORKED_OUT = new Set([
   'wikistow.change',
 ]);
 
+/**
+ * What sealing a file again for the draft changes in its reference, as a
+ * restore does (`resealAll`): its key, the encrypted blob's hash and size,
+ * and a plaintext hash it may add. Compared apart: `plainHash` where both have one.
+ */
+const RESEALED = new Set(['key', 'blobHash', 'size', 'plainHash']);
+
 /** `value` as JSON with every object's keys in order, so two saves' key orders compare alike. */
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, inner: unknown) =>
@@ -44,13 +51,17 @@ const canonical = (value: unknown): string =>
 export type Compared = {
   title: string;
   markdown: string;
-  attachments: readonly { id: string }[];
+  attachments: readonly ({ id: string; plainHash?: string | undefined } & Record<
+    string,
+    unknown
+  >)[];
   extensions: Record<string, unknown>;
 };
 
 /**
- * Whether `draft` holds what `published` does: its title, text, files (by
- * ID, which a restore keeps), where its links go, and every other
+ * Whether `draft` holds what `published` does: its title, text, files
+ * (each by everything but what sealing it again for the draft changes, so
+ * a new name or file type under the same ID counts), where its links go, and every other
  * extension but those a save works out for itself. The two link tables
  * must name the same pages by the same keys, both ways, and one this app
  * can't read counts as a change: a link pointed elsewhere, or left for
@@ -65,7 +76,18 @@ export function readsAsPublished(draft: Compared, published: Compared): boolean 
         Object.entries(payload.extensions).filter(([key]) => !WORKED_OUT.has(key)),
       ),
     );
-  const files = (payload: Compared) => canonical(payload.attachments.map(({ id }) => id).sort());
+  const files = (payload: Compared) =>
+    canonical(
+      payload.attachments
+        .map((ref) => Object.fromEntries(Object.entries(ref).filter(([key]) => !RESEALED.has(key))))
+        .sort((a, b) => (String(a['id']) < String(b['id']) ? -1 : 1)),
+    );
+  // The same file's plaintext hash, where both have one: a restore keeps it, scoped to the page.
+  const plain = new Map(published.attachments.map((ref) => [ref.id, ref.plainHash]));
+  const sameBytes = draft.attachments.every((ref) => {
+    const theirs = plain.get(ref.id);
+    return ref.plainHash === undefined || theirs === undefined || ref.plainHash === theirs;
+  });
   // Key → page, or null for a table this app can't read.
   const tableOf = ({ extensions }: Compared) => {
     const raw = extensions[LINKS_NAMESPACE];
@@ -83,6 +105,7 @@ export function readsAsPublished(draft: Compared, published: Compared): boolean 
     draft.title === published.title &&
     draft.markdown === published.markdown &&
     files(draft) === files(published) &&
+    sameBytes &&
     extensions(draft) === extensions(published) &&
     sameLinks
   );

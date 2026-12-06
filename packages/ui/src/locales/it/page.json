@@ -517,6 +517,7 @@
     "noWayBack": "La cronologia elenca solo le versioni pubblicate, quindi le modifiche scartate non si possono recuperare.",
     "changed": "Questa pagina è cambiata mentre decidevi, quindi non è stato scartato nulla. Ricontrolla.",
     "unknown": "Questa app non ha potuto capire se le modifiche sono state scartate, quindi potrebbero non esserci già più. Controlla la bozza prima di scartare di nuovo.",
+    "unsure": "Questa app non ha potuto verificare chi altro sta modificando questa pagina perché la connessione si è interrotta, quindi non è stato scartato nulla. Riprova tra un momento.",
     "cancel": "Annulla",
     "button": "Scarta modifiche",
     "discarding": "Scarto in corso…"

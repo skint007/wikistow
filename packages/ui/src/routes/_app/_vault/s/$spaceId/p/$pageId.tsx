@@ -127,7 +127,12 @@ import { TableOfContents, useHeadings } from '../../../../../../page/table-of-co
 import { UnpublishDialog } from '../../../../../../page/unpublish-dialog';
 import { DiscardDialog } from '../../../../../../page/discard-dialog';
 import type { RestoreGuard } from '../../../../../../page/restore-draft';
-import { isUnpublishedCopy, pageViewModel, type Pill } from '../../../../../../page/view-model';
+import {
+  isUnpublishedCopy,
+  pageViewModel,
+  showsDraftChanges,
+  type Pill,
+} from '../../../../../../page/view-model';
 import { PageCard, PageColumns, PageToolbar } from '../../../../../../page/page-layout';
 import { LivePeople, useEditingToo } from '../../../../../../page/live/live-people';
 import { useAppPlugins } from '../../../../../../plugins/app-plugins';
@@ -937,7 +942,7 @@ function PageBody({
     beforeRestore: async () => editor.current?.beforeRestore(),
     restoreLive: async (publishedId: RevisionId, guard?: RestoreGuard) =>
       (await editor.current?.restoreLive(async (input) => {
-        await guard?.(input.basedOn);
+        await guard?.(input.basedOn, input.revisionId);
         return pageOperations.restorePublished(ctx, page, publishedId, {
           read: readWikilinks,
           ...input,
@@ -950,7 +955,7 @@ function PageBody({
   // does, and never goes while others edit the page live, as their typing
   // would go too.
   const discardable =
-    model.view === 'draft' && canEdit && publishedHead !== null && info.heads.draftChanges;
+    model.view === 'draft' && canEdit && publishedHead !== null && showsDraftChanges(info.heads);
   const discardHint = here.hint('restore') ?? (editingToo ? tPage('discard.othersEditing') : null);
   const discardWaits = discardHint
     ? ({

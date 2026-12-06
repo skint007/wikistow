@@ -508,6 +508,7 @@
     "noWayBack": "Historikken viser bare publiserte versjoner, så forkastede endringer kan ikke hentes tilbake.",
     "changed": "Siden ble endret mens du bestemte deg, så ingenting ble forkastet. Se på den igjen.",
     "unknown": "Denne appen fikk ikke vite om endringene ble forkastet, så de kan allerede være borte. Se på utkastet før du forkaster igjen.",
+    "unsure": "Denne appen fikk ikke sjekket hvem andre som redigerer denne siden fordi forbindelsen ble brutt, så ingenting ble forkastet. Prøv igjen om litt.",
     "cancel": "Avbryt",
     "button": "Forkast endringer",
     "discarding": "Forkaster …"

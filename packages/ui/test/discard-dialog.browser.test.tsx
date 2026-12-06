@@ -5,7 +5,7 @@ import {
   type SpaceId,
   type UnlockedVault,
 } from '@wikistow/client';
-import { liveRoutes } from '@wikistow/contracts';
+import { liveRoutes, pageRoutes } from '@wikistow/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -29,6 +29,7 @@ const fake = vi.hoisted(() => ({
     publishedHead: string | null;
     publishedCount: number;
     draftChanges: boolean;
+    draftRestored?: boolean;
   }[],
   drafts: {} as Record<
     string,
@@ -42,10 +43,14 @@ const fake = vi.hoisted(() => ({
   >,
   calls: [] as string[],
   restored: [] as { id: string; basedOn: unknown }[],
-  // Who else has the draft open as the restore is written.
-  others: false,
+  // Who else has the draft open as the restore is written; null while the session's stream is down.
+  others: false as boolean | null,
   // What waits on this device for the page as the restore is written.
   queued: [] as { kind: string }[],
+  // Runs as the device's queue is read, while the check waits on it.
+  onQueueRead: null as (() => void) | null,
+  // Revisions the server lists as saved, or 'unanswered' when it can't be asked.
+  saved: [] as string[] | 'unanswered',
   // The page's open live session as the server lists it, if any.
   session: null as { joins: { senderId: string; present: boolean }[] } | null,
   // Signers whose pinned key is an agent's.
@@ -111,7 +116,14 @@ vi.mock('../src/sharing/people.ts', () => ({
 
 const ctx = {
   identity: { public: { id: 'me' } },
-  keptContent: { queue: { waiting: async () => fake.queued } },
+  keptContent: {
+    queue: {
+      waiting: async () => {
+        fake.onQueueRead?.();
+        return fake.queued;
+      },
+    },
+  },
   trust: {
     requireForOpening: (id: string) => ({
       identity: { id, kind: fake.agents.has(id) ? 'agent' : 'human' },
@@ -122,8 +134,17 @@ const ctx = {
     book: { payloads: { shared: { agents: [], contacts: [] }, private: { labels: [] } } },
   },
   api: {
-    call: async (route: unknown) => {
+    call: async (route: unknown, input: { body?: { ids?: string[] } }) => {
       if (route === liveRoutes.getLive) return { open: fake.session, ended: null, draftHead: null };
+      if (route === pageRoutes.fetchRevisions) {
+        if (fake.saved === 'unanswered') throw new Error('No answer');
+        const saved = fake.saved;
+        const ids = (input.body?.ids ?? []).filter((id) => saved.includes(id));
+        return {
+          deferred: [],
+          revisions: ids.map((revisionId) => ({ revision: { record: { revisionId } } })),
+        };
+      }
       throw new Error('No answer');
     },
   },
@@ -142,6 +163,8 @@ beforeEach(() => {
   fake.restored = [];
   fake.others = false;
   fake.queued = [];
+  fake.onQueueRead = null;
+  fake.saved = [];
   fake.session = null;
   fake.agents = new Set();
 });
@@ -166,6 +189,8 @@ const discardButton = (dialog: HTMLElement) =>
   [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Discard changes')!;
 
 type RestoreLive = NonNullable<RestoreSteps['restoreLive']>;
+/** The ID a write through the session goes under. */
+const TRIED = RevisionId.parse('d-restore');
 
 function dialogFor({
   editingToo = null,
@@ -283,7 +308,7 @@ it('discards nothing when someone joins the live session as it is written', asyn
     // As the session's restore does: the guard throwing means it didn't go.
     fake.others = true;
     try {
-      await guard?.(RevisionId.parse('d3'));
+      await guard?.(RevisionId.parse('d3'), TRIED);
     } catch {
       return false;
     }
@@ -305,7 +330,7 @@ it('discards nothing when someone joins the live session as it is written', asyn
 it('discards nothing when the live session’s draft moved on from the one described', async () => {
   const restoreLive: RestoreLive = async (_id, guard) => {
     try {
-      await guard?.(RevisionId.parse('d4'));
+      await guard?.(RevisionId.parse('d4'), TRIED);
     } catch {
       return false;
     }
@@ -352,7 +377,7 @@ it('discards nothing when a change for the page comes to wait on this device', a
 it('opens the draft again after a discard through the live session', async () => {
   const onRestored = vi.fn(async () => {});
   const restoreLive: RestoreLive = async (_id, guard) => {
-    await guard?.(RevisionId.parse('d3'));
+    await guard?.(RevisionId.parse('d3'), TRIED);
     return true;
   };
   const dialog = await show(dialogFor({ restoreLive, onRestored }));
@@ -407,13 +432,18 @@ it('discards nothing when the page is unpublished as it is written', async () =>
   expect(fake.restored).toEqual([]);
 });
 
-it('says it can’t tell when a write through the session failed and the draft moved on', async () => {
-  const restoreLive: RestoreLive = async (_id, guard) => {
-    await guard?.(RevisionId.parse('d3'));
-    // Its answer lost, though it landed: the draft is the restore now.
-    fake.heads = [{ ...HEADS, draftHead: 'd5', draftChanges: false }];
+// A write through the session the guard let go, said to have failed.
+const failedLive =
+  (after: () => void = () => {}): RestoreLive =>
+  async (_id, guard) => {
+    await guard?.(RevisionId.parse('d3'), TRIED);
+    after();
     return false;
   };
+
+it('says it can’t tell when it can’t learn whether a failed write through the session was saved', async () => {
+  fake.saved = 'unanswered';
+  const restoreLive = failedLive(() => (fake.heads = [{ ...HEADS, draftHead: 'd5' }]));
   const dialog = await show(dialogFor({ restoreLive }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
@@ -424,9 +454,108 @@ it('says it can’t tell when a write through the session failed and the draft m
   expect(fake.restored).toEqual([]);
 });
 
+it('takes a write through the session whose answer was lost as done, once it is found saved', async () => {
+  const onOpenChange = vi.fn();
+  const onRestored = vi.fn(async () => {});
+  const restoreLive = failedLive(() => {
+    fake.saved = [TRIED];
+    fake.heads = [{ ...HEADS, draftHead: TRIED, draftRestored: true }];
+  });
+  const dialog = await show(dialogFor({ restoreLive, onOpenChange, onRestored }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(onRestored).toHaveBeenCalledOnce();
+  expect(dialog.querySelector('[role=alert]')?.textContent ?? '').toBe('');
+  // Never written again from outside.
+  expect(fake.calls).not.toContain('before');
+  expect(fake.restored).toEqual([]);
+});
+
+it('says nothing was discarded when a write through the session wasn’t saved and the draft moved on', async () => {
+  // Someone's ordinary save moved the draft on; the restore itself never landed.
+  const restoreLive = failedLive(() => (fake.heads = [{ ...HEADS, draftHead: 'd5' }]));
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This page changed while you were deciding, so nothing was discarded. Look again.',
+  );
+  expect(fake.restored).toEqual([]);
+});
+
+it('takes a write through the session that lands late as done, though the restore from outside was refused', async () => {
+  const onOpenChange = vi.fn();
+  // Not saved when looked for; saved by the time the restore from outside is refused.
+  const restoreLive = failedLive(() => {
+    fake.heads = [HEADS, { ...HEADS, draftHead: TRIED, draftRestored: true }];
+    fake.onQueueRead = () => void (fake.saved = [TRIED]);
+  });
+  const dialog = await show(dialogFor({ restoreLive, onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(fake.restored).toEqual([]);
+});
+
+it('discards nothing when someone joins the live session while the check waits', async () => {
+  let wrote = false;
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    // Their join arrives while the check reads this device's queue.
+    fake.onQueueRead = () => void (fake.others = true);
+    try {
+      await guard?.(RevisionId.parse('d3'), TRIED);
+    } catch {
+      return false;
+    }
+    wrote = true;
+    return true;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'Others are editing this page with you, so their changes would go too. Discard once they’ve left.',
+  );
+  expect(wrote).toBe(false);
+  expect(fake.restored).toEqual([]);
+});
+
+it('discards nothing through a live session whose stream is down', async () => {
+  let wrote = false;
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    // Who is in the session is as it was when the stream dropped.
+    fake.others = null;
+    try {
+      await guard?.(RevisionId.parse('d3'), TRIED);
+    } catch {
+      return false;
+    }
+    wrote = true;
+    return true;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This app couldn’t check who else is editing this page, as its connection dropped, so nothing was discarded. Try again in a moment.',
+  );
+  expect(wrote).toBe(false);
+  expect(fake.calls).not.toContain('before');
+  expect(fake.restored).toEqual([]);
+});
+
+it('says there is nothing to discard once a discard left the draft as the publication', async () => {
+  // The server still counts the draft as changed: only the page's display goes by `draftRestored`.
+  fake.heads = [{ ...HEADS, draftChanges: true, draftRestored: true }];
+  const dialog = await show(dialogFor());
+  await pollActing(() => dialog.textContent).toContain('The draft has no changes to discard.');
+  expect(discardButton(dialog).disabled).toBe(true);
+});
+
 it('goes on from outside the session when a write through it failed and nothing moved', async () => {
   const restoreLive: RestoreLive = async (_id, guard) => {
-    await guard?.(RevisionId.parse('d3'));
+    await guard?.(RevisionId.parse('d3'), TRIED);
     return false;
   };
   const dialog = await show(dialogFor({ restoreLive }));

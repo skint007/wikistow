@@ -114,6 +114,39 @@ describe('readsAsPublished', () => {
       expect(readsAsPublished({ ...published, ...change }, published)).toBe(false);
     }
   });
+
+  describe('files', () => {
+    const file = {
+      id: 'a1',
+      name: 'beans.png',
+      mediaType: 'image/png',
+      size: 120,
+      key: 'k-published',
+      blobHash: 'b-published',
+      plainHash: 'h1',
+    };
+    const withFile = { ...published, attachments: [file] };
+
+    it('takes a file sealed again for the draft as the same file', () => {
+      const resealed = { ...file, size: 136, key: 'k-draft', blobHash: 'b-draft' };
+      expect(readsAsPublished({ ...withFile, attachments: [resealed] }, withFile)).toBe(true);
+      // A plaintext hash only one of them has, as sealing again may add.
+      const { plainHash: _, ...older } = file;
+      expect(readsAsPublished(withFile, { ...withFile, attachments: [older] })).toBe(true);
+    });
+
+    it('tells a new name, file type or content under the same ID apart', () => {
+      for (const change of [
+        { name: 'peas.png' },
+        { mediaType: 'image/webp' },
+        { plainHash: 'h2' },
+        { caption: 'A field the app doesn’t know' },
+      ]) {
+        const draft = { ...withFile, attachments: [{ ...file, ...change }] };
+        expect(readsAsPublished(draft, withFile)).toBe(false);
+      }
+    });
+  });
 });
 
 describe('readsAsPublished, by where links go', () => {

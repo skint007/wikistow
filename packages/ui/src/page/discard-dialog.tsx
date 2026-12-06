@@ -27,6 +27,7 @@ import { queueOf } from '../data/queries';
 import { availability, waitingOf } from '../shell/availability';
 import { AgentName } from '../agents/agent-name';
 import { draftWriters, readsAsPublished, type DraftWriters } from './discard-model';
+import { showsDraftChanges } from './view-model';
 import { Named } from './named';
 import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 
@@ -110,8 +111,11 @@ export function DiscardDialog({
   onOpenChange: (open: boolean) => void;
   /** Who else is in the page's live session, as Publish says it; null alone. */
   editingToo: string | null;
-  /** Whether anyone else is in the page's live session at this moment, as its participant says. */
-  othersNow: () => boolean;
+  /**
+   * Whether anyone else is in the page's live session at this moment, as
+   * its participant says: false outside one, null while its stream is down.
+   */
+  othersNow: () => boolean | null;
   /** Why it can't go now (offline, or a change waiting on this device), as History's restore says; null if it can. */
   waits: string | null;
   /** Saves what the person typed, so the draft described is all of it. */
@@ -151,7 +155,7 @@ function Confirm({
   ctx: ClientContext;
   page: pageOperations.PageRef;
   editingToo: string | null;
-  othersNow: () => boolean;
+  othersNow: () => boolean | null;
   waits: string | null;
   flush: () => Promise<void>;
   steps: RestoreSteps;
@@ -168,9 +172,9 @@ function Confirm({
     queryKey: [PLAIN, 'discard', page.pageId],
     queryFn: async (): Promise<Described | null> => {
       await flush();
-      const { heads } = await pageOperations.loadPage(ctx, page.pageId);
+      const { heads } = await pageOperations.loadPage(ctx, page.pageId, { restored: true });
       const { draftHead, publishedHead } = heads;
-      if (!heads.draftChanges || !draftHead || !publishedHead) return null;
+      if (!showsDraftChanges(heads) || !draftHead || !publishedHead) return null;
       const version = heads.publishedCount;
       // A draft this app can't read is never written over: an update discards it.
       const head = await pageOperations.openRevisionOf(ctx, page, 'draft', draftHead);
@@ -234,15 +238,19 @@ function Confirm({
     { draftHead, publishedHead }: Described,
     where: 'first' | 'live' | 'outside',
   ) => {
-    if (waitsNow.current) throw new Error(waitsNow.current);
-    if (othersNow()) throw new Error(t('discard.othersEditing'));
-    // Outside a session this app is in, the server says who has the draft open.
-    if (where === 'outside' && (await othersInSession()))
-      throw new Error(t('discard.othersEditing'));
+    const now = () => {
+      if (waitsNow.current) throw new Error(waitsNow.current);
+      const others = othersNow();
+      if (others) throw new Error(t('discard.othersEditing'));
+      // With the session's stream down, who is in it isn't known: through
+      // it, that refuses it. Outside it, the server says (below).
+      if (others === null && where === 'live') throw new Error(t('discard.unsure'));
+    };
+    now();
     if (basedOn !== draftHead) throw new ChangedMeanwhile();
     const entries = (await queueOf(ctx)?.waiting(page.pageId)) ?? [];
-    const now = availability('restore', { offline: false, waiting: waitingOf(entries) });
-    if (!now.allowed) throw new Error(now.hint);
+    const queued = availability('restore', { offline: false, waiting: waitingOf(entries) });
+    if (!queued.allowed) throw new Error(queued.hint);
     // Nothing goes that the person wasn't told of: the publication restored
     // is still the one readers see. Outside the session the draft is the one
     // described too; in it, the session's own head (`basedOn`) says so, as
@@ -250,6 +258,13 @@ function Confirm({
     const { heads } = await pageOperations.loadPage(ctx, page.pageId);
     if (heads.publishedHead !== publishedHead) throw new ChangedMeanwhile();
     if (where !== 'live' && heads.draftHead !== draftHead) throw new ChangedMeanwhile();
+    // Outside a session this app is in, the server says who has the draft
+    // open, asked last, nearest the write.
+    if (where === 'outside' && (await othersInSession()))
+      throw new Error(t('discard.othersEditing'));
+    // Again after every wait above: someone may have joined meanwhile, or
+    // the stream dropped, leaving the list it gave stale.
+    now();
   };
   // Anyone else present in the page's open live session, as the server
   // lists joins; none from a server without sessions.

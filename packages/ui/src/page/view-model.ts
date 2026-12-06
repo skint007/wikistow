@@ -12,7 +12,17 @@ export type PageHeads = {
   publishedHead: string | null;
   publishedCount: number;
   draftChanges: boolean;
+  /**
+   * The draft is the publication restored and left so, as **Discard
+   * changes** leaves it (#945), on the server's word: it hides the "Draft
+   * has changes" pill and Discard, and decides nothing else.
+   */
+  draftRestored?: boolean | undefined;
 };
+
+/** Whether the page shows its draft as changed: `draftChanges`, unless a discard left it as the publication. */
+export const showsDraftChanges = (heads: Pick<PageHeads, 'draftChanges' | 'draftRestored'>) =>
+  heads.draftChanges && !heads.draftRestored;
 
 export type Viewer = { role: 'reader' | 'editor' | 'owner'; canPublish: boolean };
 
@@ -122,7 +132,7 @@ export function pageViewModel({
 
   const revision = requested.rev ?? published;
   const pills: Pill[] = [publishedPill(true)];
-  if (editor && heads.draftChanges) {
+  if (editor && showsDraftChanges(heads)) {
     pills.push({ kind: 'draft', label: say('draftChanges'), current: false });
   }
   return {

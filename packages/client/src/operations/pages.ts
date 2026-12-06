@@ -338,8 +338,16 @@ export async function createFromTemplate(
   return pageId;
 }
 
-export const loadPage = (ctx: ClientContext, pageId: PageId) =>
-  ctx.api.call(pageRoutes.getPage, { params: { pageId } });
+/**
+ * The page's info. With `restored`, an editor's heads say too whether the
+ * draft head was restored from the current publication (`draftRestored`):
+ * the server's word, for display only, never for deciding what to publish.
+ */
+export const loadPage = (ctx: ClientContext, pageId: PageId, { restored = false } = {}) =>
+  ctx.api.call(pageRoutes.getPage, {
+    params: { pageId },
+    ...(restored && { query: { restored: '1' as const } }),
+  });
 
 /**
  * Published versions of a page, newest first. Each is checked against its
