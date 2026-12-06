@@ -309,6 +309,67 @@ it('keeps a conversation read to its end at its end as the box grows', async () 
   );
 });
 
+it('keeps a conversation read to its end at its end as the box grows again before its scroll is reported', async () => {
+  await show();
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  conversation.scrollTop = conversation.scrollHeight;
+  await frame();
+  const press = pointer();
+  await press.down();
+  await frame();
+  const before = conversation.clientHeight;
+  let scrolls = 0;
+  conversation.addEventListener('scroll', () => scrolls++);
+  // The frame that keeps it at its end reports the scroll it makes only at the next frame. The
+  // drag goes on between them, as a person's does when the page is busy.
+  let unreported = false;
+  const between = new Promise<void>((resolve) => {
+    const watch = new ResizeObserver(() => {
+      if (conversation.clientHeight >= before) return;
+      watch.disconnect();
+      const seen = scrolls;
+      // A task after this frame, before the next: its observers have all run by then.
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        unreported = scrolls === seen;
+        resolve(press.move(200));
+      };
+      channel.port2.postMessage(null);
+    });
+    watch.observe(conversation);
+  });
+  await press.move(100);
+  await between;
+  // Else the test would show nothing.
+  expect(unreported).toBe(true);
+  await press.up(200);
+  await frame();
+  expect(conversation.scrollTop + conversation.clientHeight).toBeGreaterThanOrEqual(
+    conversation.scrollHeight - 2,
+  );
+});
+
+it('leaves a conversation scrolled up from its end where it is, though what came in above it moved it down', async () => {
+  await show();
+  const conversation = document.querySelector<HTMLElement>('[data-testid="conversation"]')!;
+  conversation.scrollTop = conversation.scrollHeight;
+  await frame();
+  // Scrolled up a little, and a notice comes in above the messages before the scroll is
+  // reported: the browser scrolls it down by the notice's height to keep the messages in place.
+  conversation.scrollTop -= 25;
+  conversation.prepend(Object.assign(document.createElement('p'), { style: 'height: 100px' }));
+  await frame();
+  const fromEnd = () =>
+    conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight;
+  expect(fromEnd()).toBe(25);
+  edge().focus();
+  await act(async () => {
+    edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  });
+  await frame();
+  expect(fromEnd()).toBe(49);
+});
+
 it('changes nothing for a drag back to where it started, though the panel holds it back', async () => {
   await show(700);
   await drag(400);
