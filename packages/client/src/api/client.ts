@@ -2,6 +2,8 @@ import { ApiErrorBody, type ErrorCode, type ErrorDetail, type RouteDef } from '@
 import type { z } from 'zod';
 import { parseJsonText } from '../json.ts';
 
+export { shareReads, SHARE_MS, type SharedReads } from './shared-reads.ts';
+
 /**
  * A failed API call, carrying the server's error code. Two codes are this
  * client's own: `unreadable-response` for an answer it can't read, and

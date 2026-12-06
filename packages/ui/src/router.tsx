@@ -1,8 +1,14 @@
-import { MutationCache, onlineManager, QueryCache, QueryClient } from '@tanstack/react-query';
+import {
+  focusManager,
+  MutationCache,
+  onlineManager,
+  QueryCache,
+  QueryClient,
+} from '@tanstack/react-query';
 import { FolderId, PageId, SpaceId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { PluginError, type AppLocation } from '@wikistow/plugin-sdk';
-import { meQuery } from './api';
+import { forgetSharedReads, meQuery } from './api';
 import { connection } from './data/connection';
 import { vaultStore } from './vault/store';
 import { startAppPlugins, type AppPlugins } from './plugins/app-plugins';
@@ -42,6 +48,17 @@ export function createAppRouter({ history }: { history: RouterHistory }) {
   onlineManager.setEventListener((setOnline) =>
     connection.subscribe(() => setOnline(connection.get().online)),
   );
+  // What the app reads after the person acts is read afresh, as what they
+  // open may have changed in ways no change the server tells of says, and
+  // the request is how the app finds out it went offline. So is what loads
+  // again back in view or online: the tab heard of no changes meanwhile
+  // (`useTreeChanges`). Nothing one session read is shared with the next (#943).
+  for (const acted of ['pointerdown', 'keydown'] as const) {
+    document.addEventListener(acted, forgetSharedReads, { capture: true });
+  }
+  focusManager.subscribe((focused) => focused && forgetSharedReads());
+  onlineManager.subscribe((online) => online && forgetSharedReads());
+  vaultStore.subscribe(() => vaultStore.get().status === 'locked' && forgetSharedReads());
   vaultStore.attach(queryClient);
   const plugins = startAppPlugins(queryClient);
   const router = createRouter({

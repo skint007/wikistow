@@ -406,6 +406,7 @@ describe('an update with this person’s own saves', () => {
     const called: string[] = [];
     const ctx = {
       revisions: { generation: 0 },
+      spaces: new Map(),
       api: {
         call: async (route: { path: string }) => {
           called.push(route.path);
@@ -415,6 +416,14 @@ describe('an update with this person’s own saves', () => {
     } as unknown as ClientContext;
     return { ctx, called };
   }
+  // A space listed: its tree, and what opening the names in it needs, asked
+  // for alongside (#943).
+  const LISTED = [
+    '/api/spaces/:spaceId/owners',
+    '/api/spaces/:spaceId/owner-statements',
+    '/api/spaces/:spaceId/my-envelopes',
+    '/api/spaces/:spaceId/tree',
+  ];
 
   const r = random(21);
   const world: World = new Map();
@@ -495,14 +504,14 @@ describe('an update with this person’s own saves', () => {
     await expect(
       searchOperations.updateIndex(ctx, index, { spaces: [], saved: [over] }),
     ).rejects.toThrow('listed');
-    expect(called).toEqual(['/api/spaces/:spaceId/tree']);
+    expect(called).toEqual(LISTED);
     // A page the index doesn't hold, as one new to it, or no longer this person's.
     const unknown = session();
     const elsewhere = { ...save(first.doc.revisionId, 4, 'w'), pageId: PageId.parse('new') };
     await expect(
       searchOperations.updateIndex(unknown.ctx, index, { spaces: [], saved: [elsewhere] }),
     ).rejects.toThrow('listed');
-    expect(unknown.called).toEqual(['/api/spaces/:spaceId/tree']);
+    expect(unknown.called).toEqual(LISTED);
   });
 
   it('takes a listing of the space over the saves in it', async () => {

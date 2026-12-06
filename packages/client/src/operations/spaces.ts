@@ -25,6 +25,7 @@ import {
 import { CryptoError } from '../errors.ts';
 import { repairText } from '../json.ts';
 import { regionInTree, sameRegion, writeRegion, type Region } from '../regions.ts';
+import { spaceKeys } from './keys.ts';
 import { pageLabels, type PageLabel } from './pages.ts';
 import {
   keyTargetFor,
@@ -143,6 +144,10 @@ const UNLABELLED = {
 // space, each folder and page with its place in its folder's own order, or
 // null to list it by name (#400).
 async function listTree(ctx: ClientContext, spaceId: SpaceId) {
+  // Opening the names in it needs the space worked out (`spaceKeys`), which
+  // asks the server nothing the tree says: asked for alongside, not after (#943).
+  // Its failure, if any, is the opening's to report.
+  spaceKeys(ctx, spaceId).catch(() => {});
   const { positions = [], ...listed } = await ctx.api.call(structureRoutes.tree, {
     params: { spaceId },
     query: { order: '1' },

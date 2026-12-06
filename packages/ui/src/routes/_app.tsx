@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { SHARE_MS } from '@wikistow/client/api';
 import { meQuery } from '../api';
 import { ReauthProvider } from '../auth/reauth';
 import { keptFor } from '../data/kept-store';
@@ -43,8 +44,15 @@ export const Route = createFileRoute('/_app')({
 
 function AppLayout() {
   // Always re-checked when the tab comes back into view, and every minute, so a
-  // session ended elsewhere (sign-out, suspension) is noticed promptly.
-  const { data: me } = useQuery({ ...meQuery, staleTime: 0, refetchInterval: 60_000 });
+  // session ended elsewhere (sign-out, suspension) is noticed promptly. As
+  // it first shows, only if not checked just now, as loading the page did (#943).
+  const { data: me } = useQuery({
+    ...meQuery,
+    staleTime: 0,
+    refetchInterval: 60_000,
+    refetchOnMount: (query) =>
+      query.state.isInvalidated || Date.now() - query.state.dataUpdatedAt >= SHARE_MS,
+  });
   const navigate = useNavigate();
   const router = useRouter();
 

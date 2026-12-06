@@ -14,17 +14,36 @@ import {
 
 /**
  * Marks `html[data-keeping]` running while the keeper holds the kept
- * store's lock, and done once it lets go, from the next load on.
+ * store's lock, and done once it lets go, from the next load on. It wraps
+ * the lock itself: with its reads shared with the rest of the vault open
+ * (#943), the keeper can hold it for less time than any poll would see.
  */
 async function watchKeeping(page: Page) {
   await page.addInitScript(() => {
-    setInterval(() => {
-      void navigator.locks.query().then(({ held = [] }) => {
-        const keeping = document.documentElement.dataset;
-        if (held.some((lock) => lock.name === 'wikistow-kept')) keeping['keeping'] = 'running';
-        else if (keeping['keeping'] === 'running') keeping['keeping'] = 'done';
-      });
-    }, 10);
+    const locks = navigator.locks;
+    const request = locks.request.bind(locks) as (
+      name: string,
+      ...rest: unknown[]
+    ) => Promise<unknown>;
+    const mark = (state: string) => {
+      document.documentElement.dataset['keeping'] = state;
+    };
+    Object.defineProperty(locks, 'request', {
+      value: (name: string, ...rest: unknown[]) => {
+        const work = rest.pop();
+        if (name !== 'wikistow-kept' || typeof work !== 'function') {
+          return request(name, ...rest, work);
+        }
+        return request(name, ...rest, async (lock: unknown) => {
+          mark('running');
+          try {
+            return await work(lock);
+          } finally {
+            mark('done');
+          }
+        });
+      },
+    });
   });
 }
 
