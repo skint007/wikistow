@@ -74,6 +74,12 @@ async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boo
   }
 }
 
+/** A lookup that couldn't be answered, which counts as nothing found yet. */
+function notFound(failed: unknown): false {
+  if (failed instanceof RestoreUnknown) return false;
+  throw failed;
+}
+
 /**
  * How long to wait before each try again: while the first save is still
  * being saved (busy), or while the check refuses for now, as a live
@@ -120,7 +126,7 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
  * A restore's save, settled if its answer is lost (#971). `save` sends it,
  * handing `onSend` the save as sent. Refused, or failed before it was sent,
  * it throws that: nothing was written. With its answer lost, it is looked
- * for by its revision ID; not found, it may still be on its way (a proxy
+ * for by its revision ID; not found, or not answered, it may still be on its way (a proxy
  * can give up with a 504 while the server is still saving). So once `check`
  * lets it go again, the exact save is sent again under the same revision
  * ID and `Idempotency-Key`: the server answers as it did the first time if
@@ -130,8 +136,8 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
  * after asking the server whether it answers, so neither the check's reads
  * nor the resend wait on the connection. Resolves to what was saved;
  * throws the server's refusal of the resend, with nothing written, or
- * `RestoreUnknown` when that can't be learned: the server can't be asked,
- * the resend's answer is lost too, it stays busy, it is refused in a way
+ * `RestoreUnknown` when that can't be learned: the server can't be asked
+ * over those seconds, the resend's answer is lost too, it stays busy, it is refused in a way
  * that may come before the server looks at its key, or the check still
  * refuses (at once when it stopped), while the first may still land.
  */
@@ -152,7 +158,8 @@ async function settledSave(
       if (await wasSaved(ctx, restore.revisionId)) return restore;
       throw new RestoreUnknown();
     };
-    if (await wasSaved(ctx, restore.revisionId)) return restore;
+    // A lookup that fails goes on to the tries below, as each later one does (#975).
+    if (await wasSaved(ctx, restore.revisionId).catch(notFound)) return restore;
     for (const wait of [...WAITS_MS, null]) {
       // Asked first, so the check's reads go, and the resend after it never
       // waits on the connection; while it doesn't answer, this waits instead.
@@ -169,11 +176,7 @@ async function settledSave(
       if (!checked) {
         if (wait === null) return unlessSaved();
         // A lookup that fails now uses up this try, as the check's refusal does.
-        const found = await wasSaved(ctx, restore.revisionId).catch((failed: unknown) => {
-          if (failed instanceof RestoreUnknown) return false;
-          throw failed;
-        });
-        if (found) return restore;
+        if (await wasSaved(ctx, restore.revisionId).catch(notFound)) return restore;
       }
       if (checked) {
         const deadline = new AbortController();

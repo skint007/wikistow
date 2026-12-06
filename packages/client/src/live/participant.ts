@@ -1883,7 +1883,9 @@ export class LiveParticipant {
    * meanwhile with a request from it every 10 s holding no messages, as a
    * save that takes longer than a join's 30 s, re-sealing many files, needs.
    * Each request finishes before the next, and before `work`'s result goes
-   * back, so the join still has one request in flight at a time.
+   * back, so the join still has one request in flight at a time. Each is
+   * given up after `BEAT_MS`, so a server that doesn't answer it holds
+   * `work`'s result back no longer than that (#975).
    */
   async #whileAlive<T>(further: JoinId, work: () => Promise<T>): Promise<T> {
     let done = false;
@@ -1892,9 +1894,15 @@ export class LiveParticipant {
       while (!done) {
         await sleep(10_000, this.#abort.signal);
         if (done || !this.#keyed()) return;
+        const deadline = new AbortController();
+        const timer = setTimeout(() => deadline.abort(), BEAT_MS);
         flying = this.#transport
-          .send({ joinId: further, parent: this.#me.joinId, messages: [] })
-          .catch(() => {});
+          .send(
+            { joinId: further, parent: this.#me.joinId, messages: [] },
+            { signal: deadline.signal },
+          )
+          .catch(() => {})
+          .finally(() => clearTimeout(timer));
         await flying;
       }
     };
@@ -4783,6 +4791,12 @@ function toBase64Url(bytes: Uint8Array): string {
   for (const byte of bytes) text += String.fromCharCode(byte);
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+/**
+ * How long a further join's keep-present request waits for its answer
+ * before it is given up: a minute, as long as a restore's resend waits.
+ */
+const BEAT_MS = 60_000;
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {

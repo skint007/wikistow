@@ -519,8 +519,10 @@ function lostLive(during: () => void = () => {}): RestoreLive {
 }
 
 it('says it can’t tell when it can’t learn whether a failed write through the session was saved', async () => {
+  // No lookup is answered, and the save sent again loses its answer too.
   fake.saved = 'unanswered';
-  const restoreLive = lostLive(() => (fake.heads = [{ ...HEADS, draftHead: 'd5' }]));
+  fake.resends = ['lost'];
+  const restoreLive = lostLive();
   const dialog = await show(dialogFor({ restoreLive }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
@@ -801,7 +803,9 @@ it('says what failed, without looking for it, when a restore from outside failed
 
 it('says it can’t tell when a restore from outside the session lost its answer and the server can’t be asked', async () => {
   fake.outsideLost = 'unsaved';
+  // No lookup is answered, and the save sent again loses its answer too.
   fake.saved = 'unanswered';
+  fake.resends = ['lost'];
   const onOpenChange = vi.fn();
   const dialog = await show(dialogFor({ onOpenChange }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
