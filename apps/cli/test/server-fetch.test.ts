@@ -1,13 +1,12 @@
 import { execFile } from 'node:child_process';
-import { createServer } from 'node:http';
-import { connect, type AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { serverFetch } from '../src/server-fetch.ts';
+import { serverFetch, usesEnvProxy } from '../src/server-fetch.ts';
 // The desktop app's test servers: the CLI sends to the server as it does.
 import {
   selfSigned,
   tlsServer,
+  tunnelProxy,
   type Handler,
   type TlsServer,
 } from '../../desktop/test/support/tls-server.ts';
@@ -75,29 +74,13 @@ describe('serverFetch', () => {
 
   it('goes through the proxy the environment names when Node is asked to', async () => {
     server = await tlsServer(tls, version);
-    // A proxy that tunnels whatever it is asked to, counting the tunnels.
-    let tunnels = 0;
-    const open = new Set<{ destroy: () => void }>();
-    const proxy = createServer();
-    proxy.on('connect', (request, client) => {
-      tunnels += 1;
-      open.add(client);
-      const [host = '', port = ''] = (request.url ?? '').split(':');
-      const target = connect(Number(port), host, () => {
-        client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-        target.pipe(client).pipe(target);
-      });
-      target.on('error', () => client.destroy());
-      client.on('error', () => target.destroy());
-    });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-    const proxied = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
-    const env = { HTTPS_PROXY: proxied, NO_PROXY: '' };
+    const proxy = await tunnelProxy();
+    const env = { HTTPS_PROXY: proxy.url, NO_PROXY: '' };
     try {
       // Named but not asked for: straight to the server, as Node's own `fetch` goes.
       const direct = serverFetch({ ca: tls.cert, env, execArgv: [] });
       await (await direct(`${server.origin}/api/installation`, {})).text();
-      expect(tunnels).toBe(0);
+      expect(proxy.tunnels()).toBe(0);
       for (const asked of [
         { env: { ...env, NODE_USE_ENV_PROXY: '1' }, execArgv: [] },
         { env, execArgv: ['--use-env-proxy'] },
@@ -106,11 +89,22 @@ describe('serverFetch', () => {
         const response = await send(`${server.origin}/api/installation`, {});
         expect(await response.text()).toBe('2.0');
       }
-      expect(tunnels).toBe(2);
+      expect(proxy.tunnels()).toBe(2);
     } finally {
-      // The tunnels are kept alive, as the connections in them are.
-      for (const socket of open) socket.destroy();
-      await new Promise((resolve) => proxy.close(resolve));
+      await proxy.close();
     }
+  });
+});
+
+describe('usesEnvProxy', () => {
+  it('decides as Node does: the last flag, NODE_OPTIONS first, or else the variable', () => {
+    const on = { NODE_USE_ENV_PROXY: '1' };
+    expect(usesEnvProxy(on, [])).toBe(true);
+    expect(usesEnvProxy({ NODE_USE_ENV_PROXY: 'true' }, [])).toBe(false);
+    expect(usesEnvProxy({}, ['--use-env-proxy'])).toBe(true);
+    expect(usesEnvProxy(on, ['--no-use-env-proxy'])).toBe(false);
+    expect(usesEnvProxy({ NODE_OPTIONS: '"--use-env-proxy"' }, [])).toBe(true);
+    expect(usesEnvProxy({ NODE_OPTIONS: '--use-env-proxy' }, ['--no-use-env-proxy'])).toBe(false);
+    expect(usesEnvProxy({ NODE_OPTIONS: '--no-use-env-proxy' }, ['--use-env-proxy'])).toBe(true);
   });
 });

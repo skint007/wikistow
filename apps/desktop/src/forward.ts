@@ -71,8 +71,10 @@ export async function forward(
   // An agent the app runs (the page chat's) sends its own token, and never
   // goes with the person's session (protocol section 9.6).
   const agent = headers.get('authorization')?.startsWith('Bearer wsa_') ?? false;
-  for (const name of DROPPED_REQUEST)
-    if (!(agent && name === 'authorization')) headers.delete(name);
+  // What `Connection` names belongs to that connection too.
+  const named = (headers.get('connection') ?? '').split(',').map((name) => name.trim());
+  for (const name of [...named.filter(Boolean), ...DROPPED_REQUEST])
+    if (!(agent && name.toLowerCase() === 'authorization')) headers.delete(name);
   headers.set('origin', upstream.origin);
   if (upstream.cookie && !agent) headers.set('cookie', upstream.cookie);
   const wait = Number(request.headers.get(ANSWER_WAIT_HEADER));

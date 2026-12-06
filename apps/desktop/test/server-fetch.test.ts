@@ -1,8 +1,16 @@
 import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { forward } from '../src/forward.ts';
-import { serverFetch } from '../src/server-fetch.ts';
-import { selfSigned, tlsServer, type Handler, type TlsServer } from './support/tls-server.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { serverFetch, usesEnvProxy } from '../src/server-fetch.ts';
+import {
+  selfSigned,
+  tlsServer,
+  tunnelProxy,
+  type Handler,
+  type TlsServer,
+} from './support/tls-server.ts';
 
 const COOKIE = '__Secure-better-auth.session_token=abc.def';
 
@@ -31,6 +39,7 @@ const echo: Handler = (request, response) => {
         path: request.url,
         cookie: request.headers.cookie ?? null,
         origin: request.headers.origin ?? null,
+        note: request.headers['x-hop-note'] ?? null,
         body: Buffer.concat(chunks).toString(),
       }),
     );
@@ -109,7 +118,8 @@ describe('serverFetch', () => {
         // The page's connection's own headers, which HTTP/2 refuses.
         headers: {
           'content-type': 'application/json',
-          connection: 'keep-alive',
+          connection: 'keep-alive, x-hop-note',
+          'x-hop-note': 'for the next hop only',
           'keep-alive': 'timeout=5',
           'proxy-connection': 'keep-alive',
           te: 'gzip',
@@ -120,7 +130,12 @@ describe('serverFetch', () => {
       upstream,
       send,
     );
-    expect(await response.json()).toMatchObject({ version: '2.0', method: 'PUT', body });
+    expect(await response.json()).toMatchObject({
+      version: '2.0',
+      method: 'PUT',
+      body,
+      note: null,
+    });
   });
 
   it('streams an answer as the server sends it', async () => {
@@ -185,5 +200,36 @@ describe('serverFetch', () => {
     await reader.read();
     await reader.cancel();
     await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+  });
+});
+
+describe('serverFetch through a proxy', () => {
+  it('tunnels to a plain-HTTP server, and leaves out what NO_PROXY names', async () => {
+    const plain = createServer((_request, response) => response.end('plain'));
+    await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve));
+    const { port } = plain.address() as AddressInfo;
+    const proxy = await tunnelProxy();
+    try {
+      // Through a tunnel, as Electron's own `fetch` (undici 7) went.
+      const env = { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy.url };
+      const proxied = serverFetch({ env, execArgv: [] });
+      expect(await (await proxied(`http://127.0.0.1:${port}/`)).text()).toBe('plain');
+      expect(proxy.tunnels()).toBe(1);
+      // `*.localhost` covers `localhost` itself, as it did for undici 7.
+      const left = serverFetch({ env: { ...env, NO_PROXY: '*.localhost' }, execArgv: [] });
+      expect(await (await left(`http://localhost:${port}/`)).text()).toBe('plain');
+      expect(proxy.tunnels()).toBe(1);
+    } finally {
+      plain.closeAllConnections();
+      await new Promise((resolve) => plain.close(resolve));
+      await proxy.close();
+    }
+  });
+
+  it('is used only when Node is asked to, as Node decides it', () => {
+    expect(usesEnvProxy({ NODE_USE_ENV_PROXY: '1' }, [])).toBe(true);
+    expect(usesEnvProxy({ HTTPS_PROXY: 'http://proxy' }, [])).toBe(false);
+    expect(usesEnvProxy({ NODE_USE_ENV_PROXY: '1' }, ['--no-use-env-proxy'])).toBe(false);
+    expect(usesEnvProxy({ NODE_OPTIONS: "'--use-env-proxy'" }, [])).toBe(true);
   });
 });

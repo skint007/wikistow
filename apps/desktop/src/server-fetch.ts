@@ -18,24 +18,44 @@ export type ServerFetchOptions = {
   execArgv?: readonly string[];
 };
 
-/** Whether Node's own `fetch` would use the proxy the environment names. */
-function usesEnvProxy(env: Record<string, string | undefined>, execArgv: readonly string[]) {
-  const flag = (args: readonly string[]) => args.includes('--use-env-proxy');
-  return (
-    env['NODE_USE_ENV_PROXY'] === '1' ||
-    flag(execArgv) ||
-    flag((env['NODE_OPTIONS'] ?? '').split(/\s+/))
+/**
+ * Whether Node's own `fetch` uses the proxy the environment names, decided
+ * as Node decides it: the last `--use-env-proxy` or `--no-use-env-proxy` in
+ * `NODE_OPTIONS` and then the command line, or else `NODE_USE_ENV_PROXY=1`.
+ */
+export function usesEnvProxy(
+  env: Record<string, string | undefined>,
+  execArgv: readonly string[],
+): boolean {
+  const options = (env['NODE_OPTIONS'] ?? '')
+    .split(/\s+/)
+    .map((option) => option.replace(/^(["'])(.*)\1$/, '$2'));
+  const flags = [...options, ...execArgv].filter(
+    (option) => option === '--use-env-proxy' || option === '--no-use-env-proxy',
   );
+  const last = flags.at(-1);
+  return last ? last === '--use-env-proxy' : env['NODE_USE_ENV_PROXY'] === '1';
 }
 
-/** The proxies `env` names, as Node's `fetch` reads them. */
+/**
+ * The proxies `env` names, as Electron's Node `fetch` (undici 7) read them.
+ * Each is given, empty when unnamed, so undici never reads `process.env`
+ * instead. Undici 7 took `*.example.org` in `NO_PROXY` to cover
+ * `example.org` too, where undici 8 covers only its subdomains, so the
+ * domain is named as well.
+ */
 function proxies(env: Record<string, string | undefined>) {
-  const named = {
-    httpProxy: env['http_proxy'] ?? env['HTTP_PROXY'],
-    httpsProxy: env['https_proxy'] ?? env['HTTPS_PROXY'],
-    noProxy: env['no_proxy'] ?? env['NO_PROXY'],
+  const noProxy = (env['no_proxy'] ?? env['NO_PROXY'] ?? '')
+    .split(/[,\s]/)
+    .flatMap((entry) => (entry.startsWith('*.') ? [entry, entry.slice(2)] : [entry]))
+    .join(',');
+  return {
+    httpProxy: env['http_proxy'] ?? env['HTTP_PROXY'] ?? '',
+    httpsProxy: env['https_proxy'] ?? env['HTTPS_PROXY'] ?? '',
+    noProxy,
+    // Undici 7 reached a plain-HTTP server through a proxy's tunnel too.
+    proxyTunnel: true,
   };
-  return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined));
 }
 
 /**
@@ -54,7 +74,9 @@ export function serverFetch(options: ServerFetchOptions = {}): typeof fetch {
   const settings = {
     allowH2: true,
     keepAliveTimeout: IDLE_CONNECTION_MS,
-    ...(ca ? { connect: { ca } } : {}),
+    // undici offers HTTP/1.1 first otherwise, which a server that takes
+    // the client's choice would pick.
+    connect: { preferH2: true, ...(ca ? { ca } : {}) },
   };
   const dispatcher = usesEnvProxy(env, execArgv)
     ? new EnvHttpProxyAgent({ ...settings, ...proxies(env) })
