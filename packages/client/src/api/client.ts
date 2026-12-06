@@ -2,7 +2,7 @@ import { ApiErrorBody, type ErrorCode, type ErrorDetail, type RouteDef } from '@
 import type { z } from 'zod';
 import { parseJsonText } from '../json.ts';
 
-export { shareReads, SHARE_MS, type SharedReads } from './shared-reads.ts';
+export { shareReads, type SharedReads } from './shared-reads.ts';
 
 /**
  * A failed API call, carrying the server's error code. Two codes are this
@@ -77,9 +77,9 @@ export type CallOptions = {
   /** Gives up on the request, its answer's body included, when aborted. */
   signal?: AbortSignal;
   /**
-   * A read for showing, which may take the answer to the same read asked
-   * for at the same time (`shareReads`, #943). Never for a read the caller
-   * acts on, as keys it seals with: those always ask the server.
+   * A read for showing or keeping, which may join the same read while it
+   * is on its way (`shareReads`, #943). Never for a read the caller acts
+   * on, as keys it seals with: those always ask the server.
    */
   shared?: boolean;
 };

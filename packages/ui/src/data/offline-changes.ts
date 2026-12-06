@@ -118,7 +118,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
     for (const session of sessions) session(event);
     return;
   }
-  // Another tab may have sent it: what loads again is read afresh (#943).
+  // Another tab may have sent it: what loads again joins no read sent before (#943).
   forgetSharedReads();
   if (event.kind === 'changed') {
     void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, event.spaceId).queryKey });

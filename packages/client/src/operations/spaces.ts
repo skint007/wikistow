@@ -84,7 +84,7 @@ async function unlessUnreadable<T>(read: () => Promise<T>): Promise<T | null> {
  * The spaces this person can open, with their names decrypted (null if
  * unreadable), in their order: home space first (`loadSpaceOrder`), then as
  * they arranged them (`saveSpaceOrder`), then the rest. With `shared`, for
- * a list only shown or kept, it may be the one asked for at the same time
+ * a list only shown or kept, the read may join the same one on its way
  * (`CallOptions.shared`, #943); what decides from it, as the owner work and
  * finishing a key replacement do, asks the server.
  */
@@ -232,9 +232,9 @@ export async function loadStructure(
  * the title and emoji of the version this person sees, or null if it can't
  * be opened, and the region that version's key material puts it in, which
  * `writeLinks` goes by rather than the tree. With `shared`, for a tree only
- * shown or kept, the listing may be the one asked for at the same time
- * (`CallOptions.shared`, #943); what moves, copies or orders by it asks
- * the server.
+ * shown or kept, the read may join the same one on its way
+ * (`CallOptions.shared`, #943); what moves, copies, orders or saves a clip
+ * by it asks the server.
  */
 export async function loadTree(
   ctx: ClientContext,

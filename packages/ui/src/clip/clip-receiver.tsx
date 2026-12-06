@@ -102,13 +102,16 @@ function keepRecentPlace(ctx: ClientContext, accountId: string, place: ClipPlace
 
 /**
  * Every place the person can make pages, from the trees of the spaces they
- * can write in, and those whose trees couldn't be read, as offline.
+ * can write in, and those whose trees couldn't be read, as offline. What it
+ * loads asks the server, never joining the keeper's read on its way (#943):
+ * a clip is saved by it.
  */
 async function loadPlaces(queryClient: QueryClient, ctx: ClientContext): Promise<Places> {
   const fresh = { staleTime: TREES_FRESH_MS };
+  const own = { shared: false };
   const [spaces, shared] = await Promise.all([
-    queryClient.fetchQuery({ ...spacesQuery(ctx), ...fresh }),
-    queryClient.fetchQuery({ ...sharedWithMeQuery(ctx), ...fresh }).catch(() => []),
+    queryClient.fetchQuery({ ...spacesQuery(ctx, own), ...fresh }),
+    queryClient.fetchQuery({ ...sharedWithMeQuery(ctx, own), ...fresh }).catch(() => []),
   ]);
   const ids = new Set<SpaceId>([
     ...spaces.filter((space) => space.role !== 'reader').map((space) => space.id),
@@ -118,7 +121,7 @@ async function loadPlaces(queryClient: QueryClient, ctx: ClientContext): Promise
   const trees = await Promise.all(
     [...ids].map((spaceId) =>
       queryClient
-        .fetchQuery({ ...treeQuery(ctx, spaceId), ...fresh })
+        .fetchQuery({ ...treeQuery(ctx, spaceId, own), ...fresh })
         .then((tree) => ({ spaceId, tree }))
         .catch(() => {
           unread.add(spaceId);

@@ -685,7 +685,7 @@ export function serverSource(ctx: ClientContext): KeeperSource {
         loadSpaceOrder(ctx),
         // Shared with me as its page shows it, or null if it fails.
         // With the session's space keys, not worked out afresh at every run.
-        sharedWithMe(ctx, { refresh: false }).catch(() => null),
+        sharedWithMe(ctx, { refresh: false, shared: true }).catch(() => null),
       ]);
       // One shared space failing its checks there mustn't stop the keeping:
       // the list kept before stays, and the shared spaces come from the route.
@@ -698,7 +698,7 @@ export function serverSource(ctx: ClientContext): KeeperSource {
     },
     async tree(spaceId) {
       try {
-        // Kept to show offline: the listing the app just showed will do (#943).
+        // Kept to show offline: it may join the sidebar's read on its way (#943).
         return await loadStructure(ctx, spaceId, { shared: true });
       } catch (error) {
         if (error instanceof CryptoError || unreachable(error)) return null;

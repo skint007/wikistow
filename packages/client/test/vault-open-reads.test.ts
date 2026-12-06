@@ -12,7 +12,7 @@ const spaceId = SpaceId.parse('space');
 
 // A session whose server never answers: what it asks, and whether each
 // read may be shared (`CallOptions.shared`).
-function session(pending: { spaceId: SpaceId }[] = []) {
+function session() {
   const asked: { path: string; shared: boolean }[] = [];
   const ctx = {
     api: {
@@ -22,7 +22,7 @@ function session(pending: { spaceId: SpaceId }[] = []) {
       },
     },
     spaces: new Map(),
-    marks: { pending: () => pending },
+    marks: { pending: () => [] },
   } as unknown as ClientContext;
   return { ctx, asked };
 }
@@ -39,28 +39,26 @@ describe('opening a vault', () => {
     );
   });
 
-  it('shares the reads of a space’s first load, and of a refresh only when asked', async () => {
+  it('shares a tree’s read only when asked, and never a read of its keys (#943)', async () => {
     const { ctx, asked } = session();
-    const sharing = async (load: () => unknown) => {
+    const shared = async (load: () => unknown) => {
       asked.length = 0;
+      ctx.spaces.clear();
       void load();
       await Promise.resolve();
-      expect(asked.map((a) => a.path)).toEqual(KEYS);
-      return asked.every((a) => a.shared);
+      return Object.fromEntries(asked.map((a) => [a.path, a.shared]));
     };
-    expect(await sharing(() => spaceKeys(ctx, spaceId))).toBe(true);
-    // What acts on keys refreshes them from the server.
-    expect(await sharing(() => spaceKeys(ctx, spaceId, { refresh: true }))).toBe(false);
-    expect(await sharing(() => spaceKeys(ctx, spaceId, { refresh: true, shared: true }))).toBe(
-      true,
-    );
-  });
-
-  it('shares no read of a space with a change pending, which settling needs afresh', async () => {
-    const { ctx, asked } = session([{ spaceId }]);
-    void spaceKeys(ctx, spaceId, { refresh: true, shared: true });
-    await Promise.resolve();
-    expect(asked.map((a) => a.path)).toEqual(KEYS);
-    expect(asked.some((a) => a.shared)).toBe(false);
+    const keys = Object.fromEntries(KEYS.map((path) => [path, false]));
+    expect(await shared(() => spaceOperations.loadTree(ctx, spaceId, { shared: true }))).toEqual({
+      [structureRoutes.tree.path]: true,
+      ...keys,
+    });
+    expect(await shared(() => spaceOperations.loadTree(ctx, spaceId))).toEqual({
+      [structureRoutes.tree.path]: false,
+      ...keys,
+    });
+    // The session's keys, which it seals with, always come from the server.
+    expect(await shared(() => spaceKeys(ctx, spaceId))).toEqual(keys);
+    expect(await shared(() => spaceKeys(ctx, spaceId, { refresh: true }))).toEqual(keys);
   });
 });

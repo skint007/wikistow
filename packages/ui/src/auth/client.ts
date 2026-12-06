@@ -19,9 +19,9 @@ export const authClient = createAuthClient({
   basePath: '/api/auth',
   plugins: [twoFactorClient(), passkeyClient()],
   fetchOptions: {
-    // Signing in or out, or changing how, makes what `api` shares from
-    // before another session's: it is read afresh (#943), from when it is
-    // asked until it is answered.
+    // Signing in or out, or changing how, makes a read `api` sent before
+    // another session's: what reads from when it is asked until it is
+    // answered, and after, joins none of them (#943).
     onRequest: () => forgetSharedReads(),
     onResponse: () => forgetSharedReads(),
     ...(desktop && { customFetchImpl: sendToOwnOrigin }),

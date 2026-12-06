@@ -91,9 +91,34 @@ describe('the owner work', () => {
     unmounts.push(shown.subscribe(() => {}));
     await vi.waitFor(() => expect(shown.getCurrentResult().data).toEqual([house]));
 
-    const work = await client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
+    const work = await client.fetchQuery(pendingOwnerWorkQuery(ctx));
     expect(work.spaces.map((space) => space.spaceId)).toEqual([spaceId, other.id]);
     expect(fake.sharedLoads).toEqual([true, false]);
+  });
+
+  it('reads the spaces afresh when worked out again while its read is on its way (#943)', async () => {
+    const client = newClient();
+    fake.followed = true;
+    // The first run's read is held; this person is made an owner of
+    // `other` meanwhile, so the run that replaces it must see `other`.
+    let release = () => {};
+    fake.spaceLoads = [
+      () => new Promise((resolve) => (release = () => resolve([house]))),
+      async () => [house, other],
+    ];
+    const { container, loads } = await note(client);
+    await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
+
+    await act(() =>
+      refreshAccess(client, { revisions: { clear() {} } } as unknown as ClientContext),
+    );
+    await vi.waitFor(() => expect(container.textContent).toBe('add-again,add-again'));
+    expect(fake.spacesLoaded).toBe(2);
+    expect(fake.sharedLoads).toEqual([false, false]);
+    release();
+    await act(async () => {});
+    expect(container.textContent).toBe('add-again,add-again');
+    expect(loads).toHaveBeenCalledTimes(2);
   });
 
   it('is worked out though the space list shown loads again meanwhile', async () => {
@@ -113,7 +138,7 @@ describe('the owner work', () => {
 
     // The work reads the list itself, while the load shown gives way to
     // another, as the server's tree changes ask for (`useTreeChanges`).
-    const work = client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
+    const work = client.fetchQuery(pendingOwnerWorkQuery(ctx));
     await vi.waitFor(() => expect(fake.spacesLoaded).toBe(3));
     await client.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
     release();
@@ -129,7 +154,7 @@ describe('the owner work', () => {
   it('isn’t worked out once locking drops the space list it reads', async () => {
     const client = newClient();
     fake.spaceLoads = [() => new Promise(() => {})];
-    const work = client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
+    const work = client.fetchQuery(pendingOwnerWorkQuery(ctx));
     await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
     // As locking the vault does.
     client.removeQueries({ queryKey: [PLAIN] });
@@ -151,10 +176,10 @@ describe('the owner work', () => {
     const loads = vi.fn();
     function Note() {
       const work = useQuery({
-        ...pendingOwnerWorkQuery(ctx, client),
+        ...pendingOwnerWorkQuery(ctx),
         queryFn: async (context) => {
           loads();
-          return pendingOwnerWorkQuery(ctx, client).queryFn!(context as never);
+          return pendingOwnerWorkQuery(ctx).queryFn!(context as never);
         },
       });
       const { data } = work;

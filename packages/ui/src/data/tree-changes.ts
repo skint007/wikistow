@@ -66,7 +66,7 @@ export function useTreeChanges(ctx: ClientContext | null) {
     void watchTreeChanges({
       signal: stop.signal,
       onChange: (spaceIds) => {
-        // What loads again now is read afresh, not shared from before (#943).
+        // What loads again joins no read sent before the change (#943).
         forgetSharedReads();
         void contentChanged(
           queryClient,

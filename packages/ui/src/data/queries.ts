@@ -97,12 +97,17 @@ async function orKept<T>(online: () => Promise<T>, kept: () => T | Promise<T>): 
   }
 }
 
-export const spacesQuery = (ctx: ClientContext) =>
+/**
+ * The spaces this person can open; offline, as last kept. Its read may join
+ * the keeper's on its way (#943); `shared: false` for what acts on the
+ * list, as the clipper choosing where a clip goes.
+ */
+export const spacesQuery = (ctx: ClientContext, { shared = true }: { shared?: boolean } = {}) =>
   queryOptions({
     queryKey: [PLAIN, 'spaces'],
     queryFn: () =>
       orKept(
-        () => spaceOperations.loadSpaces(ctx, { shared: true }),
+        () => spaceOperations.loadSpaces(ctx, { shared }),
         () => keptOperations.keptSpaceList(ctx).spaces,
       ),
   });
@@ -135,15 +140,20 @@ const queued = async (ctx: ClientContext) =>
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
  * changes waiting on this device: folders and pages made offline, and
- * pages labelled from a draft saved here (`withQueued`).
+ * pages labelled from a draft saved here (`withQueued`). Its read may join
+ * the keeper's on its way (#943); `shared: false` for what acts on it.
  */
-export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
+export const treeQuery = (
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  { shared = true }: { shared?: boolean } = {},
+) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
     queryFn: async () => {
       const [tree, entries] = await Promise.all([
         orKept(
-          () => spaceOperations.loadTree(ctx, spaceId, { shared: true }),
+          () => spaceOperations.loadTree(ctx, spaceId, { shared }),
           () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),
@@ -279,7 +289,7 @@ export const versionChangesQuery = (
 export const sharesQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'shares', spaceId],
-    queryFn: () => sharingOperations.listShares(ctx, spaceId, { shared: true }),
+    queryFn: () => sharingOperations.listShares(ctx, spaceId),
   });
 
 /**
@@ -317,7 +327,7 @@ export const spaceAccessQuery = (ctx: ClientContext, spaceId: SpaceId) =>
 export const spaceKeysQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'space-keys', spaceId],
-    queryFn: () => spaceKeys(ctx, spaceId, { refresh: true, shared: true }),
+    queryFn: () => spaceKeys(ctx, spaceId, { refresh: true }),
   });
 
 /** What is in the trash of the spaces this person owns (protocol section 10). */
@@ -327,13 +337,19 @@ export const trashQuery = (ctx: ClientContext) =>
     queryFn: () => trashOperations.loadTrash(ctx),
   });
 
-/** Shares this person is a member of, with their root's name and who shared them; offline, as last kept. */
-export const sharedWithMeQuery = (ctx: ClientContext) =>
+/**
+ * Shares this person is a member of, with their root's name and who shared
+ * them; offline, as last kept. Shared as `spacesQuery` is.
+ */
+export const sharedWithMeQuery = (
+  ctx: ClientContext,
+  { shared = true }: { shared?: boolean } = {},
+) =>
   queryOptions({
     queryKey: [PLAIN, 'shared-with-me'],
     queryFn: () =>
       orKept(
-        () => sharingOperations.sharedWithMe(ctx),
+        () => sharingOperations.sharedWithMe(ctx, { shared }),
         () => keptOperations.keptSpaceList(ctx).shared,
       ),
   });
@@ -342,7 +358,7 @@ export const sharedWithMeQuery = (ctx: ClientContext) =>
 export const ownerToConfirmQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'owner-to-confirm', spaceId],
-    queryFn: () => ownerOperations.ownerToConfirm(ctx, spaceId, { shared: true }),
+    queryFn: () => ownerOperations.ownerToConfirm(ctx, spaceId),
   });
 
 /** This person's agents as the server lists them, revoked ones too, with their picks. */

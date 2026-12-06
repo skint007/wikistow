@@ -11,7 +11,7 @@ import {
   type ShareId,
   type SpaceId,
 } from '@wikistow/contracts';
-import { fetchToSettle, pendingIn, settleShareChanges } from './share-changes.ts';
+import { fetchToSettle, settleShareChanges } from './share-changes.ts';
 import { applyContactsChange, type ContactsChange, type SpaceOwners } from '../contacts.ts';
 import { CryptoError, type CryptoErrorCode } from '../errors.ts';
 import { openFolderKeys } from '../folder-keys.ts';
@@ -42,31 +42,20 @@ export type SpaceKeys = {
  * The space as this app sees it, worked out once per session and again
  * after anything that could change it: an owner action, a contacts write,
  * or `refresh`. Pass `confirmedAdder` once the person confirms the co-owner
- * dialog for `owners.adderToConfirm` (section 6.5, step 2). What the
- * session's first load of a space reads may be shared with the same reads
- * at the same time (#943), as may a refresh given `shared`, for what only
- * shows the space; nothing that seals or acts on keys passes it, and
- * while a change is pending in the space every load asks the server.
+ * dialog for `owners.adderToConfirm` (section 6.5, step 2).
  */
 export function spaceKeys(
   ctx: ClientContext,
   spaceId: SpaceId,
-  {
-    refresh = false,
-    confirmedAdder,
-    shared = false,
-  }: { refresh?: boolean; confirmedAdder?: PublicIdentity; shared?: boolean } = {},
+  { refresh = false, confirmedAdder }: { refresh?: boolean; confirmedAdder?: PublicIdentity } = {},
 ): Promise<SpaceKeys> {
   const cached = ctx.spaces.get(spaceId);
   // Changes left pending that a fetch may settle make the app fetch again,
   // at most once per grace period.
   if (cached && !refresh && !confirmedAdder && !fetchToSettle(ctx, spaceId)) return cached;
-  // Never with a change pending there: settling it needs this app's
-  // envelopes as the server holds them now.
-  const share = !confirmedAdder && !pendingIn(ctx, spaceId) && (shared || (!cached && !refresh));
   const loading = ctx.agent
-    ? loadAgentSpaceKeys(ctx, spaceId, ctx.agent.person, share)
-    : loadSpaceKeys(ctx, spaceId, confirmedAdder, share).then(async (keys) => {
+    ? loadAgentSpaceKeys(ctx, spaceId, ctx.agent.person)
+    : loadSpaceKeys(ctx, spaceId, confirmedAdder).then(async (keys) => {
         // Changes left pending by a lost answer settle once the shares
         // are fetched again with this app's envelopes opened (section 6.8).
         await settleShareChanges(ctx, spaceId).catch(() => {});
@@ -101,13 +90,11 @@ async function loadSpaceKeys(
   ctx: ClientContext,
   spaceId: SpaceId,
   confirmedAdder: PublicIdentity | undefined,
-  shared: boolean,
 ): Promise<SpaceKeys> {
-  const space = { params: { spaceId } };
   const [served, { statements }, { envelopes }] = await Promise.all([
-    ctx.api.call(ownerRoutes.owners, space, { shared }),
-    ctx.api.call(ownerRoutes.statements, space, { shared }),
-    ctx.api.call(sharingRoutes.myEnvelopes, space, { shared }),
+    ctx.api.call(ownerRoutes.owners, { params: { spaceId } }),
+    ctx.api.call(ownerRoutes.statements, { params: { spaceId } }),
+    ctx.api.call(sharingRoutes.myEnvelopes, { params: { spaceId } }),
   ]);
   const listed = served.owners;
   const named = new Set<IdentityId>();
@@ -166,13 +153,8 @@ async function loadAgentSpaceKeys(
   ctx: ClientContext,
   spaceId: SpaceId,
   person: PublicIdentity,
-  shared: boolean,
 ): Promise<SpaceKeys> {
-  const { envelopes } = await ctx.api.call(
-    sharingRoutes.myEnvelopes,
-    { params: { spaceId } },
-    { shared },
-  );
+  const { envelopes } = await ctx.api.call(sharingRoutes.myEnvelopes, { params: { spaceId } });
   const owners = agentOwners({ entry: ownersEntry(ctx, spaceId), person });
   const sealedBy = keyHash(person);
   // What its person sealed before replacing their keys opens too, and only opens.

@@ -120,15 +120,13 @@ export async function addCoOwner(
  * space (section 6.5): to confirm the owner who added them, named by label
  * ("<label> added you as an owner of <space>"), when the app accepts nobody
  * there yet; and to name them back in a statement of its own. Null when
- * there is nothing to ask. With `shared`, only to show it: what it reads
- * may be shared with the same reads at the same time (#943).
+ * there is nothing to ask.
  */
 export async function ownerToConfirm(
   ctx: ClientContext,
   spaceId: SpaceId,
-  { shared = false }: { shared?: boolean } = {},
 ): Promise<PublicIdentity | null> {
-  const keys = await spaceKeys(ctx, spaceId, { refresh: true, shared });
+  const keys = await spaceKeys(ctx, spaceId, { refresh: true });
   if (keys.owners.adderToConfirm) return keys.owners.adderToConfirm;
   const adder = keys.owners.adder;
   const self = ctx.identity.public;

@@ -142,9 +142,9 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
-// What opening a vault asks for from several places at once (#943), the
-// reads that only show things ask once, and share the answer, until
-// anything changes (`shareReads`).
+// What opening a vault asks for from several places at once (#943): a
+// read that only shows or keeps things joins the same one on its way
+// (`shareReads`).
 const sharedReads = shareReads(connected, { reads });
 
 export const forgetSharedReads = sharedReads.forget;
@@ -217,5 +217,5 @@ export const meQuery = queryOptions({
 /** Public facts about the installation, such as whether anyone may register. */
 export const installationQuery = queryOptions({
   queryKey: ['installation'],
-  queryFn: () => api.call(systemRoutes.installation, {}, { shared: true }),
+  queryFn: () => api.call(systemRoutes.installation),
 });

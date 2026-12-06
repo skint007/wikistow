@@ -805,17 +805,8 @@ function requireReviewable({ rootId, folders, pages }: SharePreview) {
  * owners. A share of another space is `binding-mismatch`: folder keys are
  * looked up only under the space acted on (section 6.2).
  */
-export async function listShares(
-  ctx: ClientContext,
-  spaceId: SpaceId,
-  /** For what only shows them: the read may be shared (`CallOptions.shared`, #943). */
-  { shared = false }: { shared?: boolean } = {},
-) {
-  const { shares } = await ctx.api.call(
-    sharingRoutes.listShares,
-    { params: { spaceId } },
-    { shared },
-  );
+export async function listShares(ctx: ClientContext, spaceId: SpaceId) {
+  const { shares } = await ctx.api.call(sharingRoutes.listShares, { params: { spaceId } });
   for (const share of shares) requireInSpace(share, spaceId);
   return shares;
 }
@@ -1184,11 +1175,17 @@ export type SharedItem = {
  */
 export async function sharedWithMe(
   ctx: ClientContext,
-  /** Work each space out afresh, as the page does; the keeper takes the session's (`spaceKeys`). */
-  { refresh = true }: { refresh?: boolean } = {},
+  {
+    refresh = true,
+    shared = false,
+  }: {
+    /** Work each space out afresh, as the page does; the keeper takes the session's (`spaceKeys`). */
+    refresh?: boolean;
+    /** For a list only shown or kept: the read may join the same one on its way (`CallOptions.shared`, #943). */
+    shared?: boolean;
+  } = {},
 ): Promise<SharedItem[]> {
-  // A list to show: the read may be shared (#943).
-  const { shares } = await ctx.api.call(sharingRoutes.sharedWithMe, {}, { shared: true });
+  const { shares } = await ctx.api.call(sharingRoutes.sharedWithMe, {}, { shared });
   // Each space is worked out afresh once, however many of its shares are listed.
   const spaces = new Map<SpaceId, Promise<SpaceKeys>>();
   const items: SharedItem[] = [];
