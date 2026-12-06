@@ -4943,10 +4943,11 @@ function chooseAsIn(document: LiveDocument, table: ReadonlyMap<string, PageId>):
 /**
  * Make the session's choices in `document` follow what a folded draft
  * changed of the link table since the merge base (#969): a choice whose
- * key's entry the draft changed names the draft's page, or goes where the
- * draft names none. So a restore that landed but whose change never went
- * out, or a writer outside the session who picked another page, isn't
- * undone by the session's older choice at its next save.
+ * key the draft's table names another page for names that page. So a
+ * restore that landed but whose change never went out, or a writer outside
+ * the session who picked another page, isn't undone by the session's older
+ * choice at its next save. A key the draft names no page for keeps its
+ * choice: the draft may have dropped the link from text the merge keeps.
  */
 function followTable(
   document: LiveDocument,
@@ -4956,9 +4957,8 @@ function followTable(
   const links = document.map('links');
   for (const key of [...links.keys()]) {
     const pageId = draft.get(key);
-    if (pageId === base.get(key)) continue;
-    if (pageId === undefined) links.delete(key);
-    else if (links.get(key) !== JSON.stringify(pageId)) links.set(key, JSON.stringify(pageId));
+    if (pageId === undefined || pageId === base.get(key)) continue;
+    if (links.get(key) !== JSON.stringify(pageId)) links.set(key, JSON.stringify(pageId));
   }
 }
 
