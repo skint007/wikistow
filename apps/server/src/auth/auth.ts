@@ -1,10 +1,12 @@
 import {
   accountState,
+  keepNewestResetLink,
   markSessionEnding,
   RESET_LINK,
   revokeAgentCredentials,
   schema,
   storedResetLink,
+  takeResetLink,
   usablePassword,
   type Database,
 } from '@wikistow/server';
@@ -172,6 +174,23 @@ async function refuseReplayedCode(db: Database, ctx: AuthHookContext) {
   }
 }
 
+/**
+ * Only an account's newest reset link works, and using it ends the others
+ * (#947), checked before Better Auth takes the link. A link that isn't the
+ * newest is ended and refused as Better Auth refuses a used one. Unknown and
+ * expired links are left for Better Auth to refuse.
+ */
+async function refuseOlderResetLink(db: Database, ctx: AuthHookContext) {
+  // As Better Auth picks it: an empty body token gives way to the query's.
+  const given: unknown = ctx.body?.token || ctx.query?.token;
+  if (typeof given !== 'string' || given === '') return;
+  const link = await ctx.context.internalAdapter.findVerificationValue(`${RESET_LINK}${given}`);
+  if (!link || link.expiresAt < new Date()) return;
+  if (!(await takeResetLink(db, link.value, link.id))) {
+    throw new APIError('BAD_REQUEST', { message: 'Invalid token', code: 'INVALID_TOKEN' });
+  }
+}
+
 /** Whose code this is: the signed-in account, or the one midway through signing in. */
 async function twoFactorUser(ctx: AuthHookContext): Promise<string | null> {
   const session = await getSessionFromCtx(ctx);
@@ -242,6 +261,7 @@ export function createAuth({
           throw new APIError('BAD_REQUEST', { message: 'Trusted devices are not supported' });
         }
         if (ctx.path === '/two-factor/verify-totp') await refuseReplayedCode(db, ctx);
+        if (ctx.path === '/reset-password') await refuseOlderResetLink(db, ctx);
       }),
       // An unconfirmed address is told a new link went out at sign-in (after
       // its password matched); with no mail, none did.
@@ -330,6 +350,17 @@ export function createAuth({
       maxPasswordLength: 256,
       resetPasswordTokenExpiresIn: 30 * 60,
       sendResetPassword: async ({ user, url }) => {
+        // Only the newest link works (#947), which `refuseOlderResetLink`
+        // enforces; this only clears the rest away. A failure must not change
+        // the answer, which would show the address has an account.
+        await keepNewestResetLink(db, user.id).catch((error: unknown) =>
+          log({
+            level: 'error',
+            event: 'password-reset-links',
+            accountId: user.id,
+            name: error instanceof Error ? error.name : 'unknown',
+          }),
+        );
         sendInBackground(
           mailer.deliver,
           log,

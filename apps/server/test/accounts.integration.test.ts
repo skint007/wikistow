@@ -1,5 +1,5 @@
 import { accountRoutes } from '@wikistow/contracts';
-import { createInvitation, schema } from '@wikistow/server';
+import { createInvitation, schema, storedResetLink } from '@wikistow/server';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import {
@@ -11,6 +11,7 @@ import {
   scratchApps,
   type TestApp,
 } from './support/harness.ts';
+import { EQUAL_TIME_FLOOR_MS } from '../src/auth/auth.ts';
 import { PASSWORD, signIn, testIssuer } from './support/accounts.ts';
 
 let t: TestApp;
@@ -181,6 +182,95 @@ describe('password reset', () => {
     expect((await signIn(new Browser(t.app), email, 'a different long passphrase')).status).toBe(
       200,
     );
+  });
+
+  it('takes only the newest link', async () => {
+    const { email } = await signedInAccount();
+    const older = await requestReset(email);
+    const newer = await requestReset(email);
+    // The newer request already ended the older link, before either is used.
+    const links = await t.db
+      .select({ identifier: schema.verifications.identifier })
+      .from(schema.verifications)
+      .where(eq(schema.verifications.value, await accountId(email)));
+    expect(links).toEqual([{ identifier: await storedResetLink(`reset-password:${newer}`) }]);
+    const refused = await reset(older);
+    expect(refused.status).toBe(400);
+    expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
+    expect((await reset(newer)).status).toBe(200);
+  });
+
+  it('checks the token Better Auth takes, from the query when the body’s is empty', async () => {
+    const { email } = await signedInAccount();
+    const older = await requestReset(email);
+    await requestReset(email);
+    // The newer request ended the older link; put it back, as a missed clean-up would leave it.
+    await t.db.insert(schema.verifications).values({
+      identifier: await storedResetLink(`reset-password:${older}`),
+      value: await accountId(email),
+      expiresAt: sql`now() + interval '30 minutes'`,
+      createdAt: sql`now() - interval '1 minute'`,
+    });
+    const refused = await new Browser(t.app).request(`/api/auth/reset-password?token=${older}`, {
+      method: 'POST',
+      json: { token: '', newPassword: 'a different long passphrase' },
+    });
+    expect(refused.status).toBe(400);
+    expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
+    expect((await signIn(new Browser(t.app), email)).status).toBe(200);
+  });
+
+  it('ends the account’s other links once the password is reset', async () => {
+    const { email } = await signedInAccount();
+    const token = await requestReset(email);
+    // A link from before tokens were hashed, still live, left beside the newer one.
+    await t.db.insert(schema.verifications).values({
+      identifier: 'reset-password:legacylinkstilllive00000',
+      value: await accountId(email),
+      expiresAt: sql`now() + interval '10 minutes'`,
+      createdAt: sql`now() - interval '1 minute'`,
+    });
+    expect((await reset(token)).status).toBe(200);
+    expect((await reset('legacylinkstilllive00000', 'yet another long passphrase')).status).toBe(
+      400,
+    );
+    expect((await signIn(new Browser(t.app), email, 'a different long passphrase')).status).toBe(
+      200,
+    );
+  });
+
+  it('refuses an older link even when a newer one was stored after the clean-up', async () => {
+    const { email } = await signedInAccount();
+    const older = await requestReset(email);
+    // As a request finishing at the same moment would leave it.
+    await t.db.insert(schema.verifications).values({
+      identifier: await storedResetLink('reset-password:concurrentlinknewer00000'),
+      value: await accountId(email),
+      expiresAt: sql`now() + interval '30 minutes'`,
+      createdAt: sql`now() + interval '1 second'`,
+    });
+    const refused = await reset(older);
+    expect(refused.status).toBe(400);
+    expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
+    expect((await reset('concurrentlinknewer00000')).status).toBe(200);
+  });
+
+  it('answers a known and an unknown address alike, and no sooner than the floor', async () => {
+    const { email } = await signedInAccount();
+    await requestReset(email);
+    const ask = async (address: string) => {
+      const started = performance.now();
+      const res = await new Browser(t.app).request('/api/auth/request-password-reset', {
+        method: 'POST',
+        json: { email: address, redirectTo: '/reset-password' },
+      });
+      return { status: res.status, body: await res.text(), ms: performance.now() - started };
+    };
+    const known = await ask(email);
+    const unknown = await ask(uniqueEmail());
+    expect({ ...known, ms: 0 }).toEqual({ ...unknown, ms: 0 });
+    expect(known.status).toBe(200);
+    expect(Math.min(known.ms, unknown.ms)).toBeGreaterThanOrEqual(EQUAL_TIME_FLOOR_MS - 1);
   });
 
   it('still takes a link stored before tokens were hashed, until it expires', async () => {
