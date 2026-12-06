@@ -215,10 +215,11 @@ export function ChatComposer({
     const atEnd = () => above.scrollTop + above.clientHeight >= above.scrollHeight - 2;
     let wasAtEnd = atEnd();
     // Where it was scrolled to when last read. A scroll is reported a frame after it's made,
-    // and by then the conversation can have shrunk again: only a scroll up leaves the end.
+    // and by then the conversation can have shrunk again: one that moved nothing since leaves
+    // the end as it was.
     let top = above.scrollTop;
     const scrolled = () => {
-      wasAtEnd = atEnd() || (wasAtEnd && above.scrollTop >= top);
+      if (above.scrollTop !== top) wasAtEnd = atEnd();
       top = above.scrollTop;
     };
     above.addEventListener('scroll', scrolled, { passive: true });
