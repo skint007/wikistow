@@ -248,7 +248,7 @@ function Confirm({
       const others = othersNow();
       if (others) throw new Error(t('discard.othersEditing'));
       // With the session's stream down, who is in it isn't known: through
-      // it, that refuses it. Outside it, the server says (below).
+      // it, that refuses it. Outside it, the server's list says (below).
       if (others === null && where === 'live') throw new Error(t('discard.unsure'));
     };
     now();
@@ -263,10 +263,10 @@ function Confirm({
     const { heads } = await pageOperations.loadPage(ctx, page.pageId);
     if (heads.publishedHead !== publishedHead) throw new ChangedMeanwhile();
     if (where !== 'live' && heads.draftHead !== draftHead) throw new ChangedMeanwhile();
-    // Outside a session this app is in, the server says who has the draft
-    // open, asked last, nearest the write.
-    if (where === 'outside' && (await othersInSession()))
-      throw new Error(t('discard.othersEditing'));
+    // The server says who has the draft open, asked last, nearest the write:
+    // outside a session this app is in, and in one too, where its own list
+    // counts a join only once a message from it is verified.
+    if (where !== 'first' && (await othersInSession())) throw new Error(t('discard.othersEditing'));
     // Again after every wait above: someone may have joined meanwhile, or
     // the stream dropped, leaving the list it gave stale.
     now();

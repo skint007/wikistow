@@ -55,6 +55,10 @@ const fake = vi.hoisted(() => ({
   session: null as { joins: { senderId: string; present: boolean }[] } | null,
   // Signers whose pinned key is an agent's.
   agents: new Set<string>(),
+  // The IDs restores from outside the session were written under.
+  outsideIds: [] as unknown[],
+  // How a restore from outside the session ends: its answer lost, and saved or not.
+  outsideLost: null as 'saved' | 'unsaved' | null,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -99,10 +103,17 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         _ctx: unknown,
         _page: unknown,
         id: string,
-        options: { basedOn?: unknown },
+        options: { basedOn?: unknown; revisionId?: unknown },
       ) => {
         fake.calls.push('restore');
         fake.restored.push({ id, basedOn: options.basedOn });
+        fake.outsideIds.push(options.revisionId);
+        if (fake.outsideLost === 'saved' && Array.isArray(fake.saved))
+          fake.saved.push(String(options.revisionId));
+        if (fake.outsideLost) {
+          const { ApiError } = await import('@wikistow/client/api');
+          throw new ApiError(0, 'network', 'No answer from the server');
+        }
       },
     },
   };
@@ -167,6 +178,8 @@ beforeEach(() => {
   fake.saved = [];
   fake.session = null;
   fake.agents = new Set();
+  fake.outsideIds = [];
+  fake.outsideLost = null;
 });
 afterEach(() => cleanup());
 
@@ -577,4 +590,77 @@ it('goes on from outside the session when a write through it failed and nothing 
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
   await pollActing(() => fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
+});
+
+it('discards nothing through a live session while the server lists someone else whose join isn’t verified yet', async () => {
+  // The session's own list hasn't counted them: no message from them is verified yet.
+  fake.session = {
+    joins: [
+      { senderId: 'me', present: true },
+      { senderId: 'sam', present: true },
+    ],
+  };
+  let wrote = false;
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    try {
+      await guard?.(RevisionId.parse('d3'), TRIED);
+    } catch {
+      return false;
+    }
+    wrote = true;
+    return true;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'Others are editing this page with you, so their changes would go too. Discard once they’ve left.',
+  );
+  expect(wrote).toBe(false);
+  // Nor is it tried again from outside the session.
+  expect(fake.calls).not.toContain('before');
+  expect(fake.restored).toEqual([]);
+});
+
+it('takes a restore from outside the session whose answer was lost as done, once it is found saved', async () => {
+  fake.outsideLost = 'saved';
+  const onOpenChange = vi.fn();
+  const onRestored = vi.fn(async () => {});
+  const dialog = await show(dialogFor({ onOpenChange, onRestored }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(onRestored).toHaveBeenCalledOnce();
+  expect(dialog.querySelector('[role=alert]')?.textContent ?? '').toBe('');
+  // Written once, under an ID of its own, which is what was looked for.
+  expect(fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
+  expect(fake.outsideIds).toEqual([expect.any(String)]);
+  expect(fake.saved).toEqual(fake.outsideIds);
+});
+
+it('says the restore from outside the session failed when its answer was lost and it wasn’t saved', async () => {
+  fake.outsideLost = 'unsaved';
+  const onOpenChange = vi.fn();
+  const dialog = await show(dialogFor({ onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  const { ApiError } = await import('@wikistow/client/api');
+  const { errorMessage } = await import('../src/errors.ts');
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    errorMessage(new ApiError(0, 'network', 'No answer from the server')),
+  );
+  expect(onOpenChange).not.toHaveBeenCalled();
+});
+
+it('says it can’t tell when a restore from outside the session lost its answer and the server can’t be asked', async () => {
+  fake.outsideLost = 'unsaved';
+  fake.saved = 'unanswered';
+  const onOpenChange = vi.fn();
+  const dialog = await show(dialogFor({ onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.',
+  );
+  expect(onOpenChange).not.toHaveBeenCalled();
 });

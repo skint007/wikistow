@@ -1,4 +1,5 @@
-import { pageOperations, type ClientContext, type RevisionId } from '@wikistow/client';
+import { newId, pageOperations, RevisionId, type ClientContext } from '@wikistow/client';
+import { outcomeUnknown } from '@wikistow/client/api';
 import { pageRoutes } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { contentChanged } from '../data/content-changed';
@@ -32,9 +33,9 @@ export type RestoreSteps = {
 };
 
 /**
- * A restore through the session that failed once its guard let it go, and
- * this app couldn't then learn whether it was saved: it may have landed,
- * its answer lost.
+ * A restore that may have landed with its answer lost, through the session
+ * once its guard let it go or from outside it, when this app couldn't then
+ * learn whether it was saved.
  */
 export class RestoreUnknown extends Error {}
 
@@ -63,6 +64,10 @@ export type RestoreOn = { basedOn: RevisionId; guard: PlacedGuard };
  * session or outside it: if it throws, nothing is written and the restore
  * throws that, never trying the other way. Outside the session it runs
  * before and after `beforeRestore`, which may take a while.
+ *
+ * A write whose answer is lost, either way, is looked for by its revision
+ * ID: found, it went; not found, it failed. With `on`, when the server
+ * can't be asked, it throws `RestoreUnknown`.
  *
  * Resolves to where it went: `live`, through the session, whose draft view
  * goes on, or `outside` it, after `onRestored`.
@@ -105,6 +110,10 @@ export function useRestoreAsDraft(
     };
     if (!live && tried !== null) live = await landed(tried);
     if (!live) {
+      // Its own ID, so that an answer lost on the way back can be settled as
+      // the session's write is: saved, it went; never saved, it didn't.
+      const outside = newId(RevisionId);
+      let saved = false;
       try {
         // Checked while the draft view still knows who is in the session, and
         // again once it has left and saved, for a change waiting on this
@@ -113,12 +122,31 @@ export function useRestoreAsDraft(
         if (on) await on.guard(on.basedOn, 'outside');
         await beforeRestore?.();
         if (on) await on.guard(on.basedOn, 'outside');
-        await pageOperations.restorePublished(ctx, page, revisionId, {
-          read: readWikilinks,
-          ...(on && { basedOn: on.basedOn }),
-        });
+        try {
+          await pageOperations.restorePublished(ctx, page, revisionId, {
+            read: readWikilinks,
+            revisionId: outside,
+            ...(on && { basedOn: on.basedOn }),
+          });
+        } catch (error) {
+          // Refused, or failed before it was sent: nothing was written.
+          if (!outcomeUnknown(error)) throw error;
+          // Its answer lost: saved, it went; never saved, it failed. When that
+          // can't be learned, Discard says it can't tell; History, which has
+          // no words for that, says what failed, as it always has.
+          let went: boolean;
+          try {
+            went = await wasSaved(ctx, outside);
+          } catch {
+            throw on ? new RestoreUnknown() : error;
+          }
+          if (!went) throw error;
+        }
+        saved = true;
         await onRestored?.();
       } catch (error) {
+        // Written from outside: done, though what follows failed.
+        if (saved) throw error;
         // The write through the session may have landed late, after it was
         // looked for, and moved the draft on: then it went that way. If
         // that can't be learned, it may have, so this can't tell either.
