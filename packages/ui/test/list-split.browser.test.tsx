@@ -364,6 +364,8 @@ describe('a list button across Shift+Enter line breaks', () => {
     ['alone on its line', 'A\\\nB\\\n<span>\nD\n', 'x'],
     // Only a space after it, which Markdown doesn't count either.
     ['with only a space after it', 'A\\\nB\\\n<span>x\n', ' '],
+    // First once the empty line before it goes.
+    ['after an empty line', 'A\\\nB\\\n\\\n<span>\nD\n', 'x'],
   ])(
     'splits nothing that would make a line of HTML read as a block of it, %s',
     async (_, page, after) => {
@@ -377,7 +379,11 @@ describe('a list button across Shift+Enter line breaks', () => {
       const next = pressed(state, FORMATS.orderedList);
       const markdown = await written(next);
       expect(writesAsShown(next.doc, markdown, (await transformer()).parse)).toBe(true);
-      expect(oneItem(next)).toEqual({ kind: 'ordered_list', items: 1, breaks: 2 });
+      expect(oneItem(next)).toEqual({
+        kind: 'ordered_list',
+        items: 1,
+        breaks: page.split('\\').length - 1,
+      });
     },
   );
 

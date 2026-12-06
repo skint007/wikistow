@@ -315,11 +315,12 @@ function itemsAs(tr: Transaction, start: number, kind: ListKind, from = 0, to = 
 // Whether `line`, a paragraph of its own, reads as one: not a line that
 // starts with HTML Markdown reads as a block of its own once it's first in
 // its block, as `<span>` alone on its line is.
-const startsAsText = (line: Node) => {
-  const first = line.firstChild;
+// From its child `at` on, as it will be once those before it go.
+const startsAsText = (line: Node, at = 0) => {
+  const first = line.maybeChild(at);
   if (first?.type.name !== 'html') return true;
   // Nor with only spaces after it, which Markdown doesn't count.
-  const next = line.maybeChild(1);
+  const next = line.maybeChild(at + 1);
   return !!next?.text?.trim() && inlineHtml(String(first.attrs['value']), true);
 };
 
@@ -403,7 +404,6 @@ function splitLines(state: EditorState): Transaction | null {
       lines.push({ pos, line });
       pos += line.nodeSize;
     }
-    if (!lines.every(({ line }) => startsAsText(line))) return null;
     // The lines before the first selected and after the last, if any.
     const before = first > 0 ? 1 : 0;
     const after = last < breaks.length ? lines.length - 1 : lines.length;
@@ -411,9 +411,12 @@ function splitLines(state: EditorState): Transaction | null {
     // line breaks they'd now end (or start) with, which Markdown can't
     // write, and go only if that leaves them empty.
     const gone: [number, number][] = [];
+    // Each line as left must read as a paragraph, not start with HTML read as a block.
+    let safe = true;
     lines.forEach(({ pos, line }, i) => {
       if (i >= before && i < after) {
         if (blank(line)) gone.push([pos, pos + line.nodeSize]);
+        else if (!startsAsText(line)) safe = false;
         return;
       }
       let keep = 0;
@@ -422,6 +425,7 @@ function splitLines(state: EditorState): Transaction | null {
       if (i < before) while (end > 0 && isBreak(end - 1)) end--;
       else while (keep < end && isBreak(keep)) keep++;
       if (keep === end) return void gone.push([pos, pos + line.nodeSize]);
+      if (!startsAsText(line, keep)) safe = false;
       let from = pos + 1;
       for (let n = 0; n < keep; n++) from += line.child(n).nodeSize;
       let to = from;
@@ -429,6 +433,7 @@ function splitLines(state: EditorState): Transaction | null {
       if (to < pos + line.nodeSize - 1) gone.push([to, pos + line.nodeSize - 1]);
       if (from > pos + 1) gone.push([pos + 1, from]);
     });
+    if (!safe) return null;
     for (const [from, to] of gone.sort(([a], [b]) => b - a)) tr.delete(from, to);
   }
   if (!(selection instanceof TextSelection))
