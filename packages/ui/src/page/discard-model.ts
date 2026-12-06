@@ -3,6 +3,7 @@
  * changes** to say whose changes go. Pure but for `open`, which reads one
  * draft.
  */
+import { linkTableOf, type PagePayload } from '@wikistow/client';
 
 /** One draft as the walk reads it: its signer, the draft it is based on, and who a live session's draft says edited with them. */
 export type DraftStep<Id extends string> = {
@@ -17,7 +18,11 @@ export type DraftStep<Id extends string> = {
   asPublished: boolean;
 };
 
-/** Parts of a payload a save works out or carries for itself, never a change of the person's. */
+/**
+ * Parts of a payload a save works out or carries for itself, compared
+ * apart if at all: the link table is worked out afresh for each audience,
+ * so only the pages its links go to count (`sameLinks`).
+ */
 const WORKED_OUT = new Set([
   'wikistow.live',
   'wikistow.links',
@@ -40,14 +45,17 @@ export type Compared = {
   title: string;
   markdown: string;
   attachments: readonly { id: string }[];
-  extensions: Readonly<Record<string, unknown>>;
+  extensions: Record<string, unknown>;
 };
 
 /**
  * Whether `draft` holds what `published` does: its title, text, files (by
- * ID, which a restore keeps) and every extension but those a save works
- * out for itself. A restore that wrote a link's newer title doesn't count,
- * so a walk goes on past it and may name more people, never fewer.
+ * ID, which a restore keeps), where its links go, and every other
+ * extension but those a save works out for itself. A link the draft points
+ * at a page the publication doesn't, or that only the draft's table names,
+ * counts as a change. A restore that wrote a link's newer title doesn't
+ * count as the publication, so a walk goes on past it and may name more
+ * people, never fewer.
  */
 export function readsAsPublished(draft: Compared, published: Compared): boolean {
   const extensions = (payload: Compared) =>
@@ -57,11 +65,18 @@ export function readsAsPublished(draft: Compared, published: Compared): boolean 
       ),
     );
   const files = (payload: Compared) => canonical(payload.attachments.map(({ id }) => id).sort());
+  // Read as the app reads any payload's table: one it doesn't know is none.
+  const tableOf = ({ extensions }: Compared) =>
+    linkTableOf({ extensions } as Pick<PagePayload, 'extensions'>);
+  const readers = tableOf(published);
+  // A key the publication lacks is one readers find by title: a choice only the draft makes.
+  const sameLinks = [...tableOf(draft)].every(([key, pageId]) => readers.get(key) === pageId);
   return (
     draft.title === published.title &&
     draft.markdown === published.markdown &&
     files(draft) === files(published) &&
-    extensions(draft) === extensions(published)
+    extensions(draft) === extensions(published) &&
+    sameLinks
   );
 }
 

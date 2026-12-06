@@ -500,6 +500,7 @@
     "description": "Utkastet går tilbake til versjon {{n}}, slik leserne ser den, og alt som er endret siden, forsvinner.",
     "checking": "Sjekker endringene i utkastet …",
     "nothing": "Utkastet har ingen endringer å forkaste.",
+    "newerFormat": "Dette utkastet ble lagret av en nyere versjon av WikiStow. Oppdater appen for å forkaste endringene.",
     "byOthers": "Dette omfatter endringer fra {{names}}.",
     "someone": "noen",
     "unknownWriters": "Appen kunne ikke sjekke hvem som gjorde alle sammen, så de kan omfatte endringer fra andre.",

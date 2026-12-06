@@ -509,6 +509,7 @@
     "description": "El borrador vuelve a la versión {{n}}, la que ven los lectores, y se pierde todo lo cambiado desde entonces.",
     "checking": "Comprobando los cambios del borrador…",
     "nothing": "El borrador no tiene cambios que descartar.",
+    "newerFormat": "Este borrador se guardó con una versión más reciente de WikiStow. Actualiza la app para descartar sus cambios.",
     "byOthers": "Incluye cambios de {{names}}.",
     "someone": "alguien",
     "unknownWriters": "Esta app no pudo comprobar quién hizo todos, así que pueden incluir cambios de otras personas.",

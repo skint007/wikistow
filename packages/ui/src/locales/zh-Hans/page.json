@@ -491,6 +491,7 @@
     "description": "草稿会回到读者看到的版本 {{n}}，此后的所有更改都会丢失。",
     "checking": "正在检查草稿的更改…",
     "nothing": "草稿没有可放弃的更改。",
+    "newerFormat": "此草稿由更新版本的 WikiStow 保存。请更新应用后再放弃其更改。",
     "byOthers": "其中包括 {{names}} 的更改。",
     "someone": "某人",
     "unknownWriters": "无法确认所有更改是谁做的，因此其中可能有其他人的更改。",

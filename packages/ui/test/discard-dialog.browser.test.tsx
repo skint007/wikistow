@@ -36,6 +36,7 @@ const fake = vi.hoisted(() => ({
       basedOn: string | null;
       markdown?: string;
       extensions?: Record<string, unknown>;
+      newer?: boolean;
     }
   >,
   calls: [] as string[],
@@ -72,6 +73,11 @@ vi.mock('@wikistow/client', async (importOriginal) => {
           };
         const draft = fake.drafts[id];
         if (!draft) throw new Error(`no draft ${id}`);
+        if (draft.newer)
+          return {
+            record: draft,
+            opened: { kind: 'newer-format', format: { major: 2, minor: 0 } },
+          };
         const payload = {
           ...published,
           markdown: draft.markdown ?? `Draft ${id}.`,
@@ -337,4 +343,13 @@ it('opens the draft again after a discard through the live session', async () =>
   await pollActing(() => onRestored.mock.calls.length).toBe(1);
   // Never also from outside the session.
   expect(fake.restored).toEqual([]);
+});
+
+it('refuses a draft a newer version of the app saved', async () => {
+  fake.drafts = { d3: { authorId: 'sam', basedOn: 'd2', newer: true } };
+  const dialog = await show(dialogFor());
+  await pollActing(() => dialog.textContent).toContain(
+    'This draft was saved by a newer version of WikiStow. Update the app to discard its changes.',
+  );
+  expect(discardButton(dialog).disabled).toBe(true);
 });

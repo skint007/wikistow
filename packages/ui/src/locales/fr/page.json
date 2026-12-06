@@ -509,6 +509,7 @@
     "description": "Le brouillon revient à la version {{n}}, telle que les lecteurs la voient, et tout ce qui a été modifié depuis est perdu.",
     "checking": "Vérification des modifications du brouillon…",
     "nothing": "Le brouillon n’a aucune modification à abandonner.",
+    "newerFormat": "Ce brouillon a été enregistré par une version plus récente de WikiStow. Mettez à jour l’app pour abandonner ses modifications.",
     "byOthers": "Cela comprend des modifications de {{names}}.",
     "someone": "quelqu’un",
     "unknownWriters": "Cette application n’a pas pu vérifier qui les a toutes faites : elles peuvent donc comprendre des modifications d’autres personnes.",

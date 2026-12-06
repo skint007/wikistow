@@ -115,3 +115,32 @@ describe('readsAsPublished', () => {
     }
   });
 });
+
+describe('readsAsPublished, by where links go', () => {
+  const table = (links: [string, string][]) => ({
+    'wikistow.links': { format: 1, links: links.map(([key, pageId]) => ({ key, pageId })) },
+  });
+  const published = {
+    title: 'Seeds',
+    markdown: 'See [[Notes]].',
+    attachments: [],
+    extensions: table([['notes', 'page-a']]),
+  };
+
+  it('tells a link pointed at another page of the same title apart', () => {
+    const draft = { ...published, extensions: table([['notes', 'page-b']]) };
+    expect(readsAsPublished(draft, published)).toBe(false);
+  });
+
+  it('tells a choice only the draft makes apart, but not one only readers have', () => {
+    const chosen = {
+      ...published,
+      extensions: table([
+        ['notes', 'page-a'],
+        ['beans', 'page-c'],
+      ]),
+    };
+    expect(readsAsPublished(chosen, published)).toBe(false);
+    expect(readsAsPublished({ ...published, extensions: table([]) }, published)).toBe(true);
+  });
+});

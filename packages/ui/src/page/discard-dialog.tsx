@@ -29,6 +29,8 @@ type Described = {
   /** The publication's number, as the Published pill gives it. */
   version: number;
   writers: DraftWriters;
+  /** The draft is of a newer format: this app must not write over it (protocol section 3.2). */
+  newerFormat: boolean;
 };
 
 /** The page changed after the confirmation described it. */
@@ -134,6 +136,13 @@ function Confirm({
       const { heads } = await pageOperations.loadPage(ctx, page.pageId);
       const { draftHead, publishedHead } = heads;
       if (!heads.draftChanges || !draftHead || !publishedHead) return null;
+      const version = heads.publishedCount;
+      // A draft this app can't read is never written over: an update discards it.
+      const head = await pageOperations.openRevisionOf(ctx, page, 'draft', draftHead);
+      if (head.opened.kind !== 'current') {
+        const writers = { others: [], complete: true };
+        return { draftHead, publishedHead, version, writers, newerFormat: true };
+      }
       const published = await pageOperations.openRevisionOf(ctx, page, 'published', publishedHead);
       const readers = published.opened.kind === 'current' ? published.opened.payload : null;
       const writers = await draftWriters({
@@ -153,7 +162,7 @@ function Confirm({
           };
         },
       });
-      return { draftHead, publishedHead, version: heads.publishedCount, writers };
+      return { draftHead, publishedHead, version, writers, newerFormat: false };
     },
     gcTime: 0,
     retry: false,
@@ -167,7 +176,7 @@ function Confirm({
     enabled: others.length > 0,
   });
   const names = others.map((id) => named?.get(id)?.name ?? t('discard.someone'));
-  const ready = !!shown && (others.length === 0 || !naming);
+  const ready = !!shown && !shown.newerFormat && (others.length === 0 || !naming);
 
   // Checked again as the restore is written: someone may join, and the
   // connection or this device's queue may change, while it is on its way.
@@ -212,6 +221,7 @@ function Confirm({
       {shown && others.length > 0 && (
         <p className="text-sm font-bold">{t('discard.byOthers', { names: joined(names) })}</p>
       )}
+      {shown?.newerFormat && <p className="text-sm font-bold">{t('discard.newerFormat')}</p>}
       {shown && !shown.writers.complete && <p className="text-sm">{t('discard.unknownWriters')}</p>}
       {editingToo && <p className="text-sm font-bold">{t('discard.othersEditing')}</p>}
       {waits && <p className="text-sm font-bold">{waits}</p>}
