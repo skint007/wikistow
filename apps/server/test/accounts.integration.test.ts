@@ -1,5 +1,5 @@
 import { accountRoutes } from '@wikistow/contracts';
-import { createInvitation, schema } from '@wikistow/server';
+import { createInvitation, schema, storedResetLink } from '@wikistow/server';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import {
@@ -197,11 +197,12 @@ describe('password reset', () => {
   it('ends the account’s other links once the password is reset', async () => {
     const { email } = await signedInAccount();
     const token = await requestReset(email);
-    // A link from before tokens were hashed, still live, and newer than the one used.
+    // A link from before tokens were hashed, still live, left beside the newer one.
     await t.db.insert(schema.verifications).values({
       identifier: 'reset-password:legacylinkstilllive00000',
       value: await accountId(email),
       expiresAt: sql`now() + interval '10 minutes'`,
+      createdAt: sql`now() - interval '1 minute'`,
     });
     expect((await reset(token)).status).toBe(200);
     expect((await reset('legacylinkstilllive00000', 'yet another long passphrase')).status).toBe(
@@ -210,6 +211,22 @@ describe('password reset', () => {
     expect((await signIn(new Browser(t.app), email, 'a different long passphrase')).status).toBe(
       200,
     );
+  });
+
+  it('refuses an older link even when a newer one was stored after the clean-up', async () => {
+    const { email } = await signedInAccount();
+    const older = await requestReset(email);
+    // As a request finishing at the same moment would leave it.
+    await t.db.insert(schema.verifications).values({
+      identifier: await storedResetLink('reset-password:concurrentlinknewer00000'),
+      value: await accountId(email),
+      expiresAt: sql`now() + interval '30 minutes'`,
+      createdAt: sql`now() + interval '1 second'`,
+    });
+    const refused = await reset(older);
+    expect(refused.status).toBe(400);
+    expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
+    expect((await reset('concurrentlinknewer00000')).status).toBe(200);
   });
 
   it('answers a known and an unknown address alike, and no sooner than the floor', async () => {

@@ -2,8 +2,8 @@
 // row in `verifications` under `reset-password:<token>`. The server stores
 // only the token's SHA-256 hash there, as it does for its own links
 // (link-tokens.ts), so a copy of the database can't reset a password. Only
-// an account's newest link works (#947).
-import { and, eq, like, or, sql } from 'drizzle-orm';
+// an account's newest link works, and using one ends the rest (#947).
+import { and, desc, eq, like, ne, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { verifications } from '../db/schema/index.ts';
 import { hashToken } from './link-tokens.ts';
@@ -37,27 +37,56 @@ const resetLinksOf = (accountId: string) =>
     ),
   );
 
+/** Serializes changes to one account's reset links. */
+const lockResetLinks = (tx: Database, accountId: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wikistow:reset-links:${accountId}`}))`);
+
+/** The account's newest reset link first; ties go by ID, so exactly one is newest. */
+const newestFirst = [desc(verifications.createdAt), desc(verifications.id)];
+
 /**
- * End the account's reset links made before the one `token` names, so only
- * the newest works. Of two requests at once, the later one's link is kept.
+ * Keep only the account's newest reset link, once a new one is stored. A
+ * request still being stored is caught when its link is used (`takeResetLink`).
  */
-export async function endOlderResetLinks(
-  db: Database,
-  accountId: string,
-  token: string,
-): Promise<void> {
-  const newest = await storedResetLink(`${RESET_LINK}${token}`);
-  await db
-    .delete(verifications)
-    .where(
-      and(
-        resetLinksOf(accountId),
-        sql`${verifications.createdAt} < (select newest.created_at from ${verifications} newest where newest.identifier = ${newest})`,
-      ),
-    );
+export async function keepNewestResetLink(db: Database, accountId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockResetLinks(tx, accountId);
+    const [newest] = await tx
+      .select({ id: verifications.id })
+      .from(verifications)
+      .where(resetLinksOf(accountId))
+      .orderBy(...newestFirst)
+      .limit(1);
+    if (!newest) return;
+    await tx
+      .delete(verifications)
+      .where(and(resetLinksOf(accountId), ne(verifications.id, newest.id)));
+  });
 }
 
-/** End every reset link the account has, once its password is reset. */
-export async function endResetLinks(db: Database, accountId: string): Promise<void> {
-  await db.delete(verifications).where(resetLinksOf(accountId));
+/**
+ * Before the reset link with row `id` is used: false, and the link ended, if
+ * the account has a newer one; otherwise true, with every other link of the
+ * account ended, so it is the last that works.
+ */
+export async function takeResetLink(db: Database, accountId: string, id: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lockResetLinks(tx, accountId);
+    const [newest] = await tx
+      .select({ id: verifications.id })
+      .from(verifications)
+      .where(resetLinksOf(accountId))
+      .orderBy(...newestFirst)
+      .limit(1);
+    const isNewest = newest?.id === id;
+    await tx
+      .delete(verifications)
+      .where(
+        and(
+          resetLinksOf(accountId),
+          isNewest ? ne(verifications.id, id) : eq(verifications.id, id),
+        ),
+      );
+    return isNewest;
+  });
 }
