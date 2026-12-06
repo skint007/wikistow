@@ -2,7 +2,7 @@
 // drafts say edited since the latest publication (#511), a file's change
 // saved while another app saves (#492), and a newer format, which asks to
 // update without ending the session (#504).
-import { pageOperations as pages } from '@wikistow/client';
+import { linkKey, linkTableOf, pageOperations as pages } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
   changeText,
@@ -436,5 +436,77 @@ describe('a restore through the session on a stuck server (#975)', () => {
     expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('published words');
     // The session couldn't hear of it from this app, which edits outside it now.
     expect(mine.status().state.kind).toBe('stopped');
+  });
+});
+
+describe('a restore through the session', () => {
+  /**
+   * An owner-region page whose publication links `[[Notes]]` to the first
+   * of two pages titled Notes (in the owner region a publication keeps the
+   * writer's choice), and `linked`, the page the draft head's table names.
+   */
+  async function notesPage() {
+    const { owner, lib } = await sharedPage(t);
+    const page = lib.beside;
+    const notes = async () => {
+      const ref = {
+        spaceId: lib.spaceId,
+        pageId: await pages.createPage(owner.ctx, {
+          spaceId: lib.spaceId,
+          parentId: lib.above,
+          title: 'Notes',
+        }),
+      };
+      await pages.publishPage(owner.ctx, ref);
+      return ref.pageId;
+    };
+    const first = await notes();
+    const second = await notes();
+    const key = linkKey({ target: 'Notes' });
+    const draft = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: draft.revisionId,
+      payload: { ...draft.payload, markdown: 'See [[Notes]].\n' },
+      linkChoices: new Map([[key, first]]),
+    });
+    await pages.publishPage(owner.ctx, page);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    const linked = async () => linkTableOf((await draftOf(owner.ctx, page)).payload).get(key);
+    expect(await linked()).toBe(first);
+    return { owner, page, first, second, key, publishedHead, linked };
+  }
+
+  // A choice for a key no link uses, which the publication's table doesn't hold.
+  const STRAY = 'stray';
+
+  it('puts back the publication’s link choices, not the session’s (#969)', async () => {
+    const { owner, page, first, second, key, publishedHead, linked } = await notesPage();
+    // In the session, the link is pointed at the second, and saved.
+    const mine = await join(owner, page);
+    mine.change({
+      entries: [
+        { root: 'links', key, value: JSON.stringify(second) },
+        { root: 'links', key: STRAY, value: JSON.stringify(second) },
+      ],
+    });
+    await expect.poll(linked, { timeout: 30_000 }).toBe(second);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+
+    const restored = await mine.restoreThrough((input) =>
+      pages.restorePublished(owner.ctx, page, publishedHead, input),
+    );
+    expect(restored).toBe(true);
+    expect(await linked()).toBe(first);
+    expect(mine.document.map('links').get(key)).toBe(JSON.stringify(first));
+    expect(mine.document.map('links').has(STRAY)).toBe(false);
+    // The next save from the session keeps the publication's choice.
+    type(mine, 'More.\n');
+    await expect.poll(() => body(mine)).toBe('See [[Notes]].\nMore.\n');
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe('See [[Notes]].\nMore.\n');
+    expect(await linked()).toBe(first);
   });
 });

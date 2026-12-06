@@ -300,6 +300,8 @@ export class DraftSession {
   // text grew from it (ADR 0013, decision 7). Until then, `#payload` is.
   #windowBase: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
+  // The live session's choices between pages of one title as this view last read them.
+  #shared = new Map<string, string>();
   // Work still uploading, which saving waits for: files attached here, which
   // the draft shows as uploading, and any other (`track`). And whether the
   // draft is still on screen to take them.
@@ -579,16 +581,28 @@ export class DraftSession {
   }
 
   // The table the last save wrote, and the picks it will keep. Every pick
-  // is sent with every save; one the audience rule refuses there leaves the
-  // link's entry as it was.
+  // is sent with every save until a saved table holds it; one the audience
+  // rule refuses there leaves the link's entry as it was.
   #table(): ReadonlyMap<string, string> {
     const allowed = this.linkTargets();
+    const saved = linkTableOf(this.#participant?.headPayload ?? this.#payload);
     const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
-    const saved = this.#participant?.headPayload ?? this.#payload;
-    const table = new Map<string, string>([...linkTableOf(saved), ...holding]);
+    const table = new Map<string, string>([...saved, ...holding]);
     const shown = this.#snapshot.links;
     const same = shown.size === table.size && [...table].every(([k, v]) => shown.get(k) === v);
     return same ? shown : table;
+  }
+
+  /**
+   * Drop the picks a save sent (`sent`) that `saved`, the table the next
+   * save builds on, now holds, unless picked again since: from then on that
+   * table carries them, and a later restore or another's pick replaces them
+   * there (#969), never undone by a pick still sent from here.
+   */
+  #retireSaved(sent: ReadonlyMap<string, PageId>, saved: ReadonlyMap<string, PageId>) {
+    for (const [key, pageId] of sent) {
+      if (this.#picks.get(key) === pageId && saved.get(key) === pageId) this.#picks.delete(key);
+    }
   }
 
   async #save(next: PagePayload) {
@@ -598,6 +612,7 @@ export class DraftSession {
     const previous = this.#region;
     const tree = this.#ports.tree();
     const basedOn = this.#base;
+    const sent = new Map(this.#picks);
     let saved: {
       revisionId: RevisionId;
       basedOn: RevisionId;
@@ -616,7 +631,7 @@ export class DraftSession {
         tableRegion: this.#tableRegion,
         payload: next,
         ...(tree ? { tree } : {}),
-        ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
+        ...(sent.size > 0 ? { linkChoices: sent } : {}),
         // Kept beside it if it goes into this device's queue; none once its base
         // moved on. A put-in's mark is the queue's to turn into a base.
         ...(!this.#keptLive?.putIn && { live: this.#keptLive }),
@@ -642,6 +657,7 @@ export class DraftSession {
       const renamed = written.markdown !== next.markdown;
       const shown = !renamed || this.#content.markdown === next.markdown;
       this.#payload = shown ? inUse : next;
+      this.#retireSaved(sent, linkTableOf(this.#payload));
       if (shown) this.#tableRegion = region;
       if (renamed && shown && this.#live) {
         this.#surface.current?.replace(written.markdown);
@@ -1661,6 +1677,7 @@ export class DraftSession {
   // In the session through `participant`: its status and changes shown here.
   #bind(participant: LiveParticipant) {
     this.#participant = participant;
+    this.#shared = new Map();
     // In: the join's own hold of the page's live lock takes over.
     this.#releaseRejoinHold();
     this.#beforeLive = {
@@ -1818,6 +1835,25 @@ export class DraftSession {
   }
 
   // Show the shared document as it is now; `show` puts its text in the editor too.
+  /**
+   * Drop this view's picks that the session's choices no longer hold:
+   * another pick for the key, or one it held and has since taken out, as
+   * a restore does (#969). Kept, a pick would show here, and go with a
+   * save from outside the session, over the session's.
+   */
+  #followShared(links: {
+    entries(): IterableIterator<[string, string]>;
+    get(key: string): string | undefined;
+  }) {
+    for (const [key, pageId] of this.#picks) {
+      const held = links.get(key);
+      const mine = JSON.stringify(pageId);
+      if (held === mine) continue;
+      if (held !== undefined || this.#shared.get(key) === mine) this.#picks.delete(key);
+    }
+    this.#shared = new Map(links.entries());
+  }
+
   #fromDocument(show: boolean) {
     const participant = this.#participant;
     if (!participant) return;
@@ -1827,6 +1863,7 @@ export class DraftSession {
     } catch {
       return;
     }
+    this.#followShared(participant.document.map('links'));
     const { title, markdown, attachments } = payload;
     const moved = markdown !== this.#content.markdown;
     this.#content = { title, markdown, attachments };
@@ -1854,6 +1891,9 @@ export class DraftSession {
     this.#known.add(status.checked);
     if (status.state.kind !== 'live') return void this.#leftLive(participant, status);
     this.#savedNow(status);
+    // A new head, as a restore's, brings its table: shown as it comes.
+    const links = this.#table();
+    if (links !== this.#snapshot.links) this.#set({ links });
     if (status.saved && !this.#unreported) {
       // A compared draft of the session holds what was kept here, or put in: it goes.
       if (this.#keepTimer) clearTimeout(this.#keepTimer);
