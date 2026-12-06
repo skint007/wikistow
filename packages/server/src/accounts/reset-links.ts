@@ -3,7 +3,7 @@
 // only the token's SHA-256 hash there, as it does for its own links
 // (link-tokens.ts), so a copy of the database can't reset a password. Only
 // an account's newest link works, and using one ends the rest (#947).
-import { and, desc, eq, like, ne, or, sql } from 'drizzle-orm';
+import { and, eq, like, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { verifications } from '../db/schema/index.ts';
 import { hashToken } from './link-tokens.ts';
@@ -37,56 +37,49 @@ const resetLinksOf = (accountId: string) =>
     ),
   );
 
-/** Serializes changes to one account's reset links. */
-const lockResetLinks = (tx: Database, accountId: string) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wikistow:reset-links:${accountId}`}))`);
+/**
+ * Where a link stands among the account's links: by when it was made, then
+ * by ID, so of two made in the same millisecond exactly one is newest.
+ */
+const position = sql`(${verifications.createdAt}, ${verifications.id})`;
 
-/** The account's newest reset link first; ties go by ID, so exactly one is newest. */
-const newestFirst = [desc(verifications.createdAt), desc(verifications.id)];
+/** The position of the account's newest reset link, as a row value for comparing. */
+const newestPosition = (accountId: string) => sql`(
+  select newest.created_at, newest.id from ${verifications} newest
+  where newest.value = ${accountId}
+    and (newest.identifier like ${`${RESET_LINK}%`} or newest.identifier like ${`${HASHED_RESET_LINK}%`})
+  order by newest.created_at desc, newest.id desc
+  limit 1
+)`;
 
 /**
- * Keep only the account's newest reset link, once a new one is stored. A
- * request still being stored is caught when its link is used (`takeResetLink`).
+ * Keep only the account's newest reset link, once a new one is stored. One
+ * statement, so a link stored while it runs is never mistaken for an older
+ * one; a link it misses is refused when used (`takeResetLink`).
  */
 export async function keepNewestResetLink(db: Database, accountId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    await lockResetLinks(tx, accountId);
-    const [newest] = await tx
-      .select({ id: verifications.id })
-      .from(verifications)
-      .where(resetLinksOf(accountId))
-      .orderBy(...newestFirst)
-      .limit(1);
-    if (!newest) return;
-    await tx
-      .delete(verifications)
-      .where(and(resetLinksOf(accountId), ne(verifications.id, newest.id)));
-  });
+  await db
+    .delete(verifications)
+    .where(and(resetLinksOf(accountId), sql`${position} < ${newestPosition(accountId)}`));
 }
 
 /**
  * Before the reset link with row `id` is used: false, and the link ended, if
- * the account has a newer one; otherwise true, with every other link of the
- * account ended, so it is the last that works.
+ * the account has a newer one; otherwise true, with the account's older links
+ * ended. A link stored after the check is ordered after this reset, as if
+ * asked for a moment later, and is left alone.
  */
 export async function takeResetLink(db: Database, accountId: string, id: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    await lockResetLinks(tx, accountId);
-    const [newest] = await tx
-      .select({ id: verifications.id })
-      .from(verifications)
-      .where(resetLinksOf(accountId))
-      .orderBy(...newestFirst)
-      .limit(1);
-    const isNewest = newest?.id === id;
-    await tx
-      .delete(verifications)
-      .where(
-        and(
-          resetLinksOf(accountId),
-          isNewest ? ne(verifications.id, id) : eq(verifications.id, id),
-        ),
-      );
-    return isNewest;
-  });
+  const own = sql`(select mine.created_at, mine.id from ${verifications} mine where mine.id = ${id})`;
+  const [newer] = await db
+    .select({ id: verifications.id })
+    .from(verifications)
+    .where(and(resetLinksOf(accountId), sql`${position} > ${own}`))
+    .limit(1);
+  if (newer) {
+    await db.delete(verifications).where(eq(verifications.id, id));
+    return false;
+  }
+  await db.delete(verifications).where(and(resetLinksOf(accountId), sql`${position} < ${own}`));
+  return true;
 }

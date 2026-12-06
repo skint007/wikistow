@@ -194,6 +194,26 @@ describe('password reset', () => {
     expect((await reset(newer)).status).toBe(200);
   });
 
+  it('checks the token Better Auth takes, from the query when the body’s is empty', async () => {
+    const { email } = await signedInAccount();
+    const older = await requestReset(email);
+    await requestReset(email);
+    // The newer request ended the older link; put it back, as a missed clean-up would leave it.
+    await t.db.insert(schema.verifications).values({
+      identifier: await storedResetLink(`reset-password:${older}`),
+      value: await accountId(email),
+      expiresAt: sql`now() + interval '30 minutes'`,
+      createdAt: sql`now() - interval '1 minute'`,
+    });
+    const refused = await new Browser(t.app).request(`/api/auth/reset-password?token=${older}`, {
+      method: 'POST',
+      json: { token: '', newPassword: 'a different long passphrase' },
+    });
+    expect(refused.status).toBe(400);
+    expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
+    expect((await signIn(new Browser(t.app), email)).status).toBe(200);
+  });
+
   it('ends the account’s other links once the password is reset', async () => {
     const { email } = await signedInAccount();
     const token = await requestReset(email);

@@ -181,7 +181,8 @@ async function refuseReplayedCode(db: Database, ctx: AuthHookContext) {
  * expired links are left for Better Auth to refuse.
  */
 async function refuseOlderResetLink(db: Database, ctx: AuthHookContext) {
-  const given: unknown = ctx.body?.token ?? ctx.query?.token;
+  // As Better Auth picks it: an empty body token gives way to the query's.
+  const given: unknown = ctx.body?.token || ctx.query?.token;
   if (typeof given !== 'string' || given === '') return;
   const link = await ctx.context.internalAdapter.findVerificationValue(`${RESET_LINK}${given}`);
   if (!link || link.expiresAt < new Date()) return;
