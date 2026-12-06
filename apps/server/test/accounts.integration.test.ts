@@ -128,6 +128,98 @@ describe('password reset', () => {
       200,
     );
   });
+
+  /** Ask for a reset link for `email`; answers the token it mailed. */
+  async function requestReset(email: string) {
+    await new Browser(t.app).request('/api/auth/request-password-reset', {
+      method: 'POST',
+      json: { email, redirectTo: '/reset-password' },
+    });
+    const link = new URL(linkIn(lastMailTo(t.mails, email)), ORIGIN);
+    const token = link.pathname.split('/').pop() ?? '';
+    expect(token).toMatch(/^[A-Za-z0-9]{24}$/);
+    return token;
+  }
+  const reset = (token: string, newPassword = 'a different long passphrase') =>
+    new Browser(t.app).request('/api/auth/reset-password', {
+      method: 'POST',
+      json: { token, newPassword },
+    });
+  const accountId = async (email: string) => {
+    const [user] = await t.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.email, email));
+    return user?.id ?? '';
+  };
+
+  it('stores only a hash of the token, which is no token itself', async () => {
+    const { email } = await signedInAccount();
+    const token = await requestReset(email);
+    const holding = await t.db
+      .select()
+      .from(schema.verifications)
+      .where(
+        sql`strpos(${schema.verifications.identifier}, ${token}) > 0 or strpos(${schema.verifications.value}, ${token}) > 0`,
+      );
+    expect(holding).toEqual([]);
+    const [row] = await t.db
+      .select({ identifier: schema.verifications.identifier })
+      .from(schema.verifications)
+      .where(eq(schema.verifications.value, await accountId(email)));
+    expect(row?.identifier).toMatch(/^reset-password-sha256:[0-9a-f]{64}$/);
+
+    // Better Auth also tries a submitted token as written, for older links.
+    const stored = row?.identifier ?? '';
+    for (const guess of [stored, stored.slice(stored.indexOf(':') + 1)]) {
+      const refused = await reset(guess);
+      expect(refused.status).toBe(400);
+      expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
+    }
+    expect((await reset(token)).status).toBe(200);
+    expect((await reset(token)).status).toBe(400);
+    expect((await signIn(new Browser(t.app), email, 'a different long passphrase')).status).toBe(
+      200,
+    );
+  });
+
+  it('still takes a link stored before tokens were hashed, until it expires', async () => {
+    const { email } = await signedInAccount();
+    const userId = await accountId(email);
+    const plain = (token: string, expiresAt: ReturnType<typeof sql>) =>
+      t.db
+        .insert(schema.verifications)
+        .values({ identifier: `reset-password:${token}`, value: userId, expiresAt });
+    await plain('olderlinkexpired00000000', sql`now() - interval '1 second'`);
+    expect((await reset('olderlinkexpired00000000')).status).toBe(400);
+
+    await plain('olderlinkstillgood000000', sql`now() + interval '10 minutes'`);
+    const callback = await new Browser(t.app).request(
+      '/api/auth/reset-password/olderlinkstillgood000000?callbackURL=%2Freset-password',
+    );
+    expect(callback.headers.get('location')).toContain('token=olderlinkstillgood000000');
+    expect((await reset('olderlinkstillgood000000')).status).toBe(200);
+    expect((await reset('olderlinkstillgood000000')).status).toBe(400);
+    expect((await signIn(new Browser(t.app), email, 'a different long passphrase')).status).toBe(
+      200,
+    );
+  });
+
+  it('keeps an opened link’s token out of the rate limiter’s table', async () => {
+    const limited = await scratchApp({ rateLimit: true });
+    const browser = new Browser(limited.app);
+    await browser.request('/api/auth/reset-password/openedlinktoken000000000?callbackURL=%2F');
+    await browser.request('/api/auth/reset-password', {
+      method: 'POST',
+      json: { token: 'submittedtoken0000000000', newPassword: 'a different long passphrase' },
+    });
+    const keys = (await limited.db.select({ key: schema.rateLimits.key }).from(schema.rateLimits))
+      .map(({ key }) => key)
+      .join('\n');
+    expect(keys).toContain('/reset-password');
+    expect(keys).not.toContain('openedlinktoken');
+    expect(keys).not.toContain('submittedtoken');
+  });
 });
 
 describe('changing the email address', () => {
