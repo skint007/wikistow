@@ -495,6 +495,24 @@
     "cancel": "Abbrechen",
     "button": "Veröffentlichung aufheben"
   },
+  "discard": {
+    "title": "Änderungen am Entwurf verwerfen?",
+    "description": "Der Entwurf kehrt zu Version {{n}} zurück, wie Leser sie sehen, und alles, was seitdem geändert wurde, geht verloren.",
+    "checking": "Änderungen am Entwurf werden geprüft…",
+    "nothing": "Der Entwurf hat keine Änderungen zum Verwerfen.",
+    "newerFormat": "Dieser Entwurf wurde mit einer neueren Version von WikiStow gespeichert. Aktualisiere die App, um seine Änderungen zu verwerfen.",
+    "byOthers": "Darunter sind Änderungen von <names/>.",
+    "someone": "jemandem",
+    "unknownWriters": "Diese App konnte nicht prüfen, wer sie alle gemacht hat, daher können Änderungen anderer darunter sein.",
+    "othersEditing": "Andere bearbeiten diese Seite gerade mit dir, daher gingen ihre Änderungen auch verloren. Verwirf sie, sobald sie fertig sind.",
+    "noWayBack": "Der Verlauf zeigt nur veröffentlichte Versionen, daher lassen sich verworfene Änderungen nicht zurückholen.",
+    "changed": "Diese Seite hat sich geändert, während du überlegt hast, daher wurde nichts verworfen. Sieh sie dir noch einmal an.",
+    "unknown": "Diese App konnte nicht feststellen, ob die Änderungen verworfen wurden, daher sind sie vielleicht schon weg. Sieh dir den Entwurf an, bevor du noch einmal verwirfst.",
+    "unsure": "Diese App konnte nicht prüfen, wer diese Seite gerade noch bearbeitet, da die Verbindung abgebrochen ist, daher wurde nichts verworfen. Versuch es gleich noch einmal.",
+    "cancel": "Abbrechen",
+    "button": "Änderungen verwerfen",
+    "discarding": "Wird verworfen…"
+  },
   "delete": {
     "title": "„<name/>“ löschen?",
     "dropChanges": "Meine auf diesem Gerät gespeicherten, noch nicht gesendeten Änderungen verwerfen. Sonst werden sie zuerst gesendet und landen mit im Papierkorb.",

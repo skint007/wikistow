@@ -72,6 +72,14 @@ export const PageInfo = z.strictObject({
     publishedCount: z.number().int(),
     /** The draft differs from the latest published version (always false for readers). */
     draftChanges: z.boolean(),
+    /**
+     * Only with `?restored=1`, for editors: the draft head names the
+     * current publication as `restoredFrom`, as **Discard changes** leaves
+     * it (#945). The server's word, which it can't check against the
+     * encrypted text: an app uses it only to say so, and never decides what
+     * to publish on it. Released apps read this answer strictly and never ask.
+     */
+    draftRestored: z.boolean().optional(),
   }),
   /**
    * The latest draft an agent saved since the latest publication, or null
@@ -99,6 +107,7 @@ export const getPage = {
   method: 'GET',
   path: '/api/pages/:pageId',
   params: PageParams,
+  query: z.object({ restored: z.literal('1').optional() }),
   response: PageInfo,
 } as const satisfies RouteDef;
 

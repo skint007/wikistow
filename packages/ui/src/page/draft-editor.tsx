@@ -106,6 +106,13 @@ export type DraftEditorHandle = {
   checkSize(changes?: PayloadChanges): void;
   /** The draft revision everything shown is saved in, or null while some of it isn't. */
   saved(): RevisionId | null;
+  /**
+   * Whether anyone else is in the page's live session now, as its
+   * participant last verified, read as asked rather than as last drawn;
+   * false outside a session, and null while its stream is down, when the
+   * list may be stale.
+   */
+  othersLive(): boolean | null;
   /** The draft's Markdown as the editor has it now, saved or not, an edit not yet reported included. */
   markdown(): string;
   /** The title as the editor shows it now, saved or not. */
@@ -266,6 +273,11 @@ export function DraftEditor({
       track: (work) => session.track(work),
       checkSize: (changes) => session.checkSize(changes),
       saved: () => session.savedRevision(),
+      othersLive: () => {
+        const status = session.participant?.status();
+        if (!status) return false;
+        return status.connected ? status.people.length > 0 : null;
+      },
       markdown: () => surface.current?.read() ?? markdown.current,
       title: () => title.current,
       selection: () => surface.current?.selection?.() ?? '',

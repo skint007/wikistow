@@ -495,6 +495,24 @@
     "cancel": "Avbryt",
     "button": "Avpubliser"
   },
+  "discard": {
+    "title": "Forkaste endringene i utkastet?",
+    "description": "Utkastet går tilbake til versjon {{n}}, slik leserne ser den, og alt som er endret siden, forsvinner.",
+    "checking": "Sjekker endringene i utkastet …",
+    "nothing": "Utkastet har ingen endringer å forkaste.",
+    "newerFormat": "Dette utkastet ble lagret av en nyere versjon av WikiStow. Oppdater appen for å forkaste endringene.",
+    "byOthers": "Dette omfatter endringer fra <names/>.",
+    "someone": "noen",
+    "unknownWriters": "Appen kunne ikke sjekke hvem som gjorde alle sammen, så de kan omfatte endringer fra andre.",
+    "othersEditing": "Andre redigerer denne siden sammen med deg, så endringene deres ville også forsvinne. Forkast når de har gått.",
+    "noWayBack": "Historikken viser bare publiserte versjoner, så forkastede endringer kan ikke hentes tilbake.",
+    "changed": "Siden ble endret mens du bestemte deg, så ingenting ble forkastet. Se på den igjen.",
+    "unknown": "Denne appen fikk ikke vite om endringene ble forkastet, så de kan allerede være borte. Se på utkastet før du forkaster igjen.",
+    "unsure": "Denne appen fikk ikke sjekket hvem andre som redigerer denne siden fordi forbindelsen ble brutt, så ingenting ble forkastet. Prøv igjen om litt.",
+    "cancel": "Avbryt",
+    "button": "Forkast endringer",
+    "discarding": "Forkaster …"
+  },
   "delete": {
     "title": "Slette «<name/>»?",
     "dropChanges": "Forkast endringene mine som er lagret på denne enheten og ikke sendt ennå. Ellers sendes de først og havner i papirkurven sammen med den.",

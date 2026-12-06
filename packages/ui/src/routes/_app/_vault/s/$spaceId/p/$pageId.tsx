@@ -20,7 +20,7 @@ import {
 import { ApiError } from '@wikistow/client/api';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router';
-import { Check, Globe, Image, MoreHorizontal, Pencil, Share, Unlink } from 'lucide-react';
+import { Check, Globe, Image, MoreHorizontal, Pencil, Share, Undo2, Unlink } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans } from 'react-i18next';
 import { z } from 'zod';
@@ -125,7 +125,14 @@ import { PublishedCopiesDialog } from '../../../../../../page/published-copies';
 import { LinkedFrom } from '../../../../../../page/linked-from';
 import { TableOfContents, useHeadings } from '../../../../../../page/table-of-contents';
 import { UnpublishDialog } from '../../../../../../page/unpublish-dialog';
-import { isUnpublishedCopy, pageViewModel, type Pill } from '../../../../../../page/view-model';
+import { DiscardDialog } from '../../../../../../page/discard-dialog';
+import type { RestoreGuard } from '../../../../../../page/restore-draft';
+import {
+  isUnpublishedCopy,
+  pageViewModel,
+  showsDraftChanges,
+  type Pill,
+} from '../../../../../../page/view-model';
 import { PageCard, PageColumns, PageToolbar } from '../../../../../../page/page-layout';
 import { LivePeople, useEditingToo } from '../../../../../../page/live/live-people';
 import { useAppPlugins } from '../../../../../../plugins/app-plugins';
@@ -411,6 +418,7 @@ function PageBody({
   reading: ReadingQueue;
 }) {
   const { t } = useT('routes');
+  const { t: tPage } = useT('page');
   const ctx = useClient();
   const navigate = useNavigate();
   const router = useRouter();
@@ -488,6 +496,7 @@ function PageBody({
   // The title Rename… opened with, while its dialog is open (#816).
   const [renaming, setRenaming] = useState<string | null>(null);
   const [unpublishing, setUnpublishing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [detaching, setDetaching] = useState(false);
   const [showingCopies, setShowingCopies] = useState(false);
@@ -927,6 +936,34 @@ function PageBody({
 
   // Where this page is published, which only someone who can publish it learns (section 13).
   const publisher = canEdit && info.canPublish;
+
+  // How the draft view takes part in a restore: History's, or Discard changes.
+  const restoreSteps = {
+    beforeRestore: async () => editor.current?.beforeRestore(),
+    restoreLive: async (publishedId: RevisionId, guard?: RestoreGuard) =>
+      (await editor.current?.restoreLive(async (input) => {
+        await guard?.(input.basedOn, input.revisionId);
+        return pageOperations.restorePublished(ctx, page, publishedId, {
+          read: readWikilinks,
+          ...input,
+        });
+      })) ?? false,
+  };
+  // Discard changes (#945): in the draft view of a published page whose
+  // draft has changes, the publication made the draft again. It waits for
+  // the connection and for a change waiting here, as History's restore
+  // does, and never goes while others edit the page live, as their typing
+  // would go too.
+  const discardable =
+    model.view === 'draft' && canEdit && publishedHead !== null && showsDraftChanges(info.heads);
+  const discardHint = here.hint('restore') ?? (editingToo ? tPage('discard.othersEditing') : null);
+  const discardWaits = discardHint
+    ? ({
+        'aria-disabled': true,
+        'data-hint': discardHint,
+        'aria-description': discardHint,
+      } as const)
+    : null;
   const {
     data: copies,
     error: copiesError,
@@ -1160,6 +1197,18 @@ function PageBody({
                   {t('page.done')}
                 </Button>
               )}
+              {discardable && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="max-[899px]:hidden"
+                  disabled={busy}
+                  {...discardWaits}
+                  onClick={(event) => (discardWaits ? event.preventDefault() : setDiscarding(true))}
+                >
+                  <Undo2 strokeWidth={1.75} /> {t('page.discardChanges')}
+                </Button>
+              )}
               {model.actions.publish && (
                 <Button
                   size="sm"
@@ -1206,7 +1255,18 @@ function PageBody({
                   >
                     {t('page.find')}
                   </DropdownMenuItem>
-                  {/* On phones the toolbar has no room for Banner. */}
+                  {/* On phones the toolbar has no room for Banner, nor Discard changes. */}
+                  {discardable && (
+                    <DropdownMenuItem
+                      className="min-[900px]:hidden"
+                      {...discardWaits}
+                      onSelect={(event) =>
+                        discardWaits ? event.preventDefault() : setDiscarding(true)
+                      }
+                    >
+                      {t('page.discardChanges')}
+                    </DropdownMenuItem>
+                  )}
                   {editingCover && (
                     <>
                       <DropdownMenuItem
@@ -1614,14 +1674,7 @@ function PageBody({
             model.view === 'draft'
               ? {
                   flush: async () => editor.current?.flush(),
-                  beforeRestore: async () => editor.current?.beforeRestore(),
-                  restoreLive: async (publishedId) =>
-                    (await editor.current?.restoreLive((input) =>
-                      pageOperations.restorePublished(ctx, page, publishedId, {
-                        read: readWikilinks,
-                        ...input,
-                      }),
-                    )) ?? false,
+                  ...restoreSteps,
                   reopen: onReopen,
                 }
               : null,
@@ -1703,6 +1756,21 @@ function PageBody({
           open={detaching}
           onOpenChange={setDetaching}
           onDone={() => go('draft')}
+        />
+      )}
+      {/* Kept while open, so the draft changing back doesn't take it away mid-discard. */}
+      {(discardable || discarding) && (
+        <DiscardDialog
+          ctx={ctx}
+          page={page}
+          open={discarding}
+          onOpenChange={setDiscarding}
+          editingToo={editingToo}
+          editor={() => editor.current}
+          waits={here.hint('restore')}
+          flush={async () => editor.current?.flush()}
+          {...restoreSteps}
+          onRestored={onReopen}
         />
       )}
       {publishedHead && (

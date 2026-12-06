@@ -186,7 +186,8 @@ export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
   const made = entry?.kind === 'page' && queueOperations.queuedPageInfo(entry);
   if (made) return made;
   return orKept(
-    () => pageOperations.loadPage(ctx, pageId),
+    // With whether a discard left the draft as the publication, for the page to say (#945).
+    () => pageOperations.loadPage(ctx, pageId, { restored: true }),
     () => keptOperations.keptPageInfo(ctx, pageId),
   );
 }

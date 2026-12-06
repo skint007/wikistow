@@ -854,8 +854,10 @@ export function mountContentRoutes(
     { rateLimit: WRITE_LIMIT, idempotent: true },
   );
 
-  routes.content(pageRoutes.getPage, async ({ params }, { actor }) =>
-    pageInfo(db, actor, params.pageId, report).catch(toApiError),
+  routes.content(pageRoutes.getPage, async ({ params, query }, { actor }) =>
+    pageInfo(db, actor, params.pageId, report, { restored: query.restored === '1' }).catch(
+      toApiError,
+    ),
   );
 
   routes.content(

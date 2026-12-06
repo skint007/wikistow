@@ -1,5 +1,5 @@
-import { pageOperations, type ClientContext, type RevisionId } from '@wikistow/client';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { pageOperations, ClientContext, RevisionId } from '@wikistow/client';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Fragment, useState } from 'react';
 import { Trans } from 'react-i18next';
@@ -12,11 +12,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AgentName, agentPersonName } from '../agents/agent-name';
-import { contentChanged } from '../data/content-changed';
 import { historyQuery, pageQuery, versionChangesQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { useAvailability } from '../shell/availability';
-import { readWikilinks } from './page-reader';
+import { useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 import { ErrorLine } from '@/components/use-action';
 import { dayTime } from '../lib/format';
 import { useT } from '../i18n';
@@ -56,17 +55,7 @@ export function HistorySheet({
   onOpenChange: (open: boolean) => void;
   canRestore: boolean;
   showing: RevisionId | null;
-  /** Runs first; throwing stops the restore. */
-  beforeRestore?: (() => Promise<void> | undefined) | undefined;
-  /**
-   * Restores through the page's live session first, as the person's change
-   * (ADR 0015 decision 8); false when it can't, and the restore goes as
-   * from outside the session.
-   */
-  restoreLive?: ((revisionId: RevisionId) => Promise<boolean>) | undefined;
-  /** Runs once the restored version is the draft. */
-  onRestored?: (() => Promise<void>) | undefined;
-}) {
+} & RestoreSteps) {
   const { data: versions } = useQuery({ ...historyQuery(ctx, page), enabled: open });
   // Where readers' history starts, which editors are told and readers aren't.
   const { data: info } = useQuery(pageQuery(ctx, page.pageId));
@@ -75,7 +64,7 @@ export function HistorySheet({
   const readersFrom = info?.readerHistoryFrom ?? null;
   const unpublished = info?.role !== 'reader' && info?.heads.publishedHead === null;
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const restoreAsDraft = useRestoreAsDraft(ctx, page, { beforeRestore, restoreLive, onRestored });
   const [error, setError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<RevisionId | null>(null);
   const [listed, setListed] = useState(LISTED);
@@ -138,17 +127,7 @@ export function HistorySheet({
     setRestoring(revisionId);
     setError(null);
     try {
-      if (await restoreLive?.(revisionId)) {
-        // In the session already: the draft view goes on, everyone seeing it.
-        await contentChanged(queryClient, ctx, page);
-        onOpenChange(false);
-        void navigate({ to: '/s/$spaceId/p/$pageId', params: page, search: { view: 'draft' } });
-        return;
-      }
-      await beforeRestore?.();
-      await pageOperations.restorePublished(ctx, page, revisionId, { read: readWikilinks });
-      await onRestored?.();
-      await contentChanged(queryClient, ctx, page);
+      await restoreAsDraft(revisionId);
       onOpenChange(false);
       void navigate({ to: '/s/$spaceId/p/$pageId', params: page, search: { view: 'draft' } });
     } catch (caught) {

@@ -504,6 +504,24 @@
     "button": "Despublicar",
     "publishedIn_many": "Está publicada en {{count}} espacios más"
   },
+  "discard": {
+    "title": "¿Descartar los cambios del borrador?",
+    "description": "El borrador vuelve a la versión {{n}}, la que ven los lectores, y se pierde todo lo cambiado desde entonces.",
+    "checking": "Comprobando los cambios del borrador…",
+    "nothing": "El borrador no tiene cambios que descartar.",
+    "newerFormat": "Este borrador se guardó con una versión más reciente de WikiStow. Actualiza la app para descartar sus cambios.",
+    "byOthers": "Incluye cambios de <names/>.",
+    "someone": "alguien",
+    "unknownWriters": "Esta app no pudo comprobar quién hizo todos, así que pueden incluir cambios de otras personas.",
+    "othersEditing": "Otras personas están editando esta página contigo, así que sus cambios también se perderían. Descarta cuando hayan salido.",
+    "noWayBack": "El historial solo muestra las versiones publicadas, así que los cambios descartados no se pueden recuperar.",
+    "changed": "Esta página cambió mientras decidías, así que no se descartó nada. Vuelve a mirarla.",
+    "unknown": "Esta app no pudo saber si los cambios se descartaron, así que puede que ya no estén. Revisa el borrador antes de descartar de nuevo.",
+    "unsure": "Esta app no pudo comprobar quién más está editando esta página porque se perdió la conexión, así que no se descartó nada. Vuelve a intentarlo en un momento.",
+    "cancel": "Cancelar",
+    "button": "Descartar cambios",
+    "discarding": "Descartando…"
+  },
   "delete": {
     "title": "¿Eliminar «<name/>»?",
     "dropChanges": "Descartar mis cambios guardados en este dispositivo que aún no se han enviado. Si no, se envían primero y van a la papelera con él.",

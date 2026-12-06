@@ -653,13 +653,18 @@ export async function unpublish(
 
 /**
  * What the page view needs. Readers see only published state. A page whose
- * stored IDs today's rules refuse is `not-found`, and reported.
+ * stored IDs today's rules refuse is `not-found`, and reported. With
+ * `restored`, an editor learns too whether the draft head names the current
+ * publication as `restoredFrom` (`draftRestored`), for display only:
+ * `draftChanges` never takes it into account, as nothing here checks that
+ * the draft's text is the publication's (#945).
  */
 export async function pageInfo(
   db: Database,
   actor: Actor,
   pageId: string,
   report: ReportUnreadable,
+  { restored = false }: { restored?: boolean } = {},
 ) {
   const caller = await requireCaller(db, actor);
   const page = await requirePage(db, pageId);
@@ -674,6 +679,13 @@ export async function pageInfo(
         .from(revisions)
         .where(eq(revisions.id, heads.publishedHead))
     : [];
+  const [draft] =
+    restored && !reader && heads.draftHead && heads.publishedHead
+      ? await db
+          .select({ restoredFrom: revisions.restoredFrom })
+          .from(revisions)
+          .where(eq(revisions.id, heads.draftHead))
+      : [];
   const info = readStored(
     pageRoutes.PageInfo,
     {
@@ -691,6 +703,12 @@ export async function pageInfo(
           ? heads.publishedCount - heads.readerHistoryFrom + 1
           : heads.publishedCount,
         draftChanges: !reader && heads.draftHead !== (published?.basedOn ?? null),
+        ...(restored && {
+          draftRestored:
+            !reader &&
+            heads.publishedHead !== null &&
+            (draft?.restoredFrom ?? null) === heads.publishedHead,
+        }),
       },
       agentEdit: reader ? null : await draftOnlyAgentEdit(db, page),
       readerHistoryFrom: reader || !heads.publishedHead ? null : heads.readerHistoryFrom,

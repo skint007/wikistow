@@ -504,6 +504,24 @@
     "button": "Annulla pubblicazione",
     "publishedIn_many": "È pubblicata in {{count}} altri spazi"
   },
+  "discard": {
+    "title": "Scartare le modifiche della bozza?",
+    "description": "La bozza torna alla versione {{n}}, come la vedono i lettori, e tutto ciò che è cambiato da allora va perso.",
+    "checking": "Controllo delle modifiche della bozza…",
+    "nothing": "La bozza non ha modifiche da scartare.",
+    "newerFormat": "Questa bozza è stata salvata da una versione più recente di WikiStow. Aggiorna l’app per scartarne le modifiche.",
+    "byOthers": "Include modifiche di <names/>.",
+    "someone": "qualcuno",
+    "unknownWriters": "Questa app non è riuscita a controllare chi le ha fatte tutte, quindi potrebbero includere modifiche di altre persone.",
+    "othersEditing": "Altre persone stanno modificando questa pagina con te, quindi andrebbero perse anche le loro modifiche. Scarta quando avranno finito.",
+    "noWayBack": "La cronologia elenca solo le versioni pubblicate, quindi le modifiche scartate non si possono recuperare.",
+    "changed": "Questa pagina è cambiata mentre decidevi, quindi non è stato scartato nulla. Ricontrolla.",
+    "unknown": "Questa app non ha potuto capire se le modifiche sono state scartate, quindi potrebbero non esserci già più. Controlla la bozza prima di scartare di nuovo.",
+    "unsure": "Questa app non ha potuto verificare chi altro sta modificando questa pagina perché la connessione si è interrotta, quindi non è stato scartato nulla. Riprova tra un momento.",
+    "cancel": "Annulla",
+    "button": "Scarta modifiche",
+    "discarding": "Scarto in corso…"
+  },
   "delete": {
     "title": "Eliminare “<name/>”?",
     "dropChanges": "Scarta le mie modifiche salvate su questo dispositivo e non ancora inviate. Altrimenti vengono inviate prima e finiscono nel cestino insieme a esso.",

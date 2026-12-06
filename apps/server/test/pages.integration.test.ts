@@ -226,6 +226,40 @@ describe('a page, end to end over HTTP', () => {
     expect(history[0]?.publisher.identityId).toBe(alice.vault.identity.public.id);
   });
 
+  it('keeps a restored draft as changed, and says only when asked that it is the publication restored', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    // `draftChanges` as the page view and the tree each say it, and `draftRestored` when asked.
+    const changes = async () => {
+      const { heads } = await pages.loadPage(alice.ctx, page.pageId, { restored: true });
+      const listed = (await spaceOperations.loadTree(alice.ctx, page.spaceId)).pages.find(
+        (p) => p.id === page.pageId,
+      );
+      return [heads.draftChanges, listed?.draftChanges, heads.draftRestored];
+    };
+    const { revisionId: first } = await pages.publishPage(alice.ctx, page);
+    await pages.editDraft(alice.ctx, page, { markdown: MARKERS.privateBody });
+    expect(await changes()).toEqual([true, true, false]);
+
+    // Discarded (#945): the publication restored as the draft. `draftChanges`
+    // stays true, as ticks while reading publish the whole draft on its
+    // word, and the server can't check what a restore holds.
+    await pages.restorePublished(alice.ctx, page, first);
+    expect(await changes()).toEqual([true, true, true]);
+    // Released apps read the answer strictly and never ask: they don't get it.
+    expect((await pages.loadPage(alice.ctx, page.pageId)).heads).not.toHaveProperty(
+      'draftRestored',
+    );
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed again.' });
+    expect(await changes()).toEqual([true, true, false]);
+
+    // An older publication restored isn't the one readers see.
+    await pages.publishPage(alice.ctx, page);
+    expect(await changes()).toEqual([false, false, false]);
+    await pages.restorePublished(alice.ctx, page, first);
+    expect(await changes()).toEqual([true, true, false]);
+  });
+
   it('shows titles in the tree: drafts for editors, publications for readers', async () => {
     const alice = await personWithVault(t);
     const carol = await personWithVault(t);

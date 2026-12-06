@@ -495,6 +495,24 @@
     "cancel": "Cancel",
     "button": "Unpublish"
   },
+  "discard": {
+    "title": "Discard the draft’s changes?",
+    "description": "The draft goes back to version {{n}}, as readers see it, and everything changed since goes.",
+    "checking": "Checking the draft’s changes…",
+    "nothing": "The draft has no changes to discard.",
+    "newerFormat": "This draft was saved by a newer version of WikiStow. Update the app to discard its changes.",
+    "byOthers": "This includes changes by <names/>.",
+    "someone": "someone",
+    "unknownWriters": "This app couldn’t check who made all of them, so they may include changes by others.",
+    "othersEditing": "Others are editing this page with you, so their changes would go too. Discard once they’ve left.",
+    "noWayBack": "History lists published versions only, so discarded changes can’t be brought back.",
+    "changed": "This page changed while you were deciding, so nothing was discarded. Look again.",
+    "unknown": "This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.",
+    "unsure": "This app couldn’t check who else is editing this page, as its connection dropped, so nothing was discarded. Try again in a moment.",
+    "cancel": "Cancel",
+    "button": "Discard changes",
+    "discarding": "Discarding…"
+  },
   "delete": {
     "title": "Delete “<name/>”?",
     "dropChanges": "Drop my changes saved on this device, not sent yet. Otherwise they’re sent first, and go to the trash with it.",
