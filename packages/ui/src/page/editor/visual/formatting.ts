@@ -324,12 +324,12 @@ const startsAsText = (line: Node) => {
 };
 
 // Whether `line`, a paragraph's lines from `from` to `to`, shows nothing:
-// no text but spaces, and nothing else.
+// no text but spaces, and nothing else but the breaks between them.
 function blank(line: Node, from = 0, to = line.content.size) {
   let shown = false;
   line.nodesBetween(from, to, (child, pos) => {
     if (child.isText) shown ||= !!child.text?.slice(Math.max(0, from - pos), to - pos).trim();
-    else if (child.isInline) shown = true;
+    else if (child.isInline && child.type.name !== 'hardbreak') shown = true;
     return !shown;
   });
   return !shown;
@@ -343,7 +343,8 @@ function blank(line: Node, from = 0, to = line.content.size) {
 // only touches at its start or end. A line that shows nothing makes no
 // paragraph. Soft wraps, which the reader shows as spaces, aren't line
 // breaks. Only the blocks a list would hold split, not paragraphs in a
-// quote among them. An alert's marker stays on its line, out of the list.
+// quote among them. The soft break after an alert's marker ends its line,
+// so the marker's line stays out of the list.
 // Null too for a selection of only line breaks and lines that show
 // nothing, and where a line would start with HTML read as a block.
 function splitLines(state: EditorState): Transaction | null {
@@ -395,10 +396,10 @@ function splitLines(state: EditorState): Transaction | null {
       pos += line.nodeSize;
     }
     if (!lines.every(({ line }) => startsAsText(line))) return null;
-    const empty = lines.filter(({ line }) => blank(line)).map(({ pos }) => pos);
+    const empty = lines.filter(({ line }) => blank(line));
     // All empty, one stays.
     if (empty.length === lines.length) empty.shift();
-    for (const pos of empty.reverse()) tr.delete(pos, pos + 2);
+    for (const { pos, line } of empty.reverse()) tr.delete(pos, pos + line.nodeSize);
   }
   if (!(selection instanceof TextSelection))
     return tr.setSelection(selection.map(tr.doc, tr.mapping));
@@ -430,16 +431,19 @@ function list(kind: ListKind): Format {
       const depth = depthOf(state, LISTS);
       if (depth === null) {
         // Each line selected across a line break is an item, the
-        // paragraphs split first in the same transaction.
-        const tr = splitLines(state) ?? state.tr;
-        const range = tr.selection.$from.blockRange(tr.selection.$to);
+        // paragraphs split first in the same transaction. Asked only
+        // whether it applies, as the toolbar asks on each change, it splits
+        // nothing: the lines wrap as their paragraph does.
+        const tr = dispatch ? (splitLines(state) ?? state.tr) : null;
+        const { $from, $to } = tr?.selection ?? state.selection;
+        const range = $from.blockRange($to);
         if (!range) return false;
         // Each selected block becomes an item.
         if (kind === 'task')
           for (let i = range.startIndex; i < range.endIndex; i++)
             if (!boxable(range.parent.child(i))) return false;
-        if (!dispatch) return wrapRangeInList(null, range, type);
         if (!wrapRangeInList(tr, range, type)) return false;
+        if (!tr || !dispatch) return true;
         // The new list is where the selected blocks start.
         if (kind === 'task') itemsAs(tr, range.start, kind);
         dispatch(tr.scrollIntoView());

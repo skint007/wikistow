@@ -228,6 +228,7 @@ describe('a list button across Shift+Enter line breaks', () => {
     ['a line break', 'A\\\nB\\\nC\n', 'B'],
     // The empty line between `A` and `B` alone, with the breaks either side.
     ['an empty line', 'A\\\n\\\nB\n', 'B'],
+    ['two empty lines', 'A\\\n\\\n\\\nB\n', 'B'],
   ])('splits nothing for a selection of only %s', async (_, page, upTo) => {
     const state = await opened(
       page,
@@ -237,14 +238,14 @@ describe('a list button across Shift+Enter line breaks', () => {
     expect(oneItem(pressed(state, FORMATS.orderedList))).toEqual({
       kind: 'ordered_list',
       items: 1,
-      breaks: 2,
+      breaks: page.split('\\').length - 1,
     });
   });
 
-  it('makes no item of a line of only spaces', async () => {
+  it.each([' ', '   '])('makes no item of a line of only spaces (%j)', async (spaces) => {
     const opening = await opened('A\\\nx\\\nB\n', (doc) => at(doc, 'A'));
-    // A space where `x` was: a line that shows nothing.
-    const tr = opening.tr.insertText(' ', at(opening.doc, 'x'), end(opening.doc, 'x'));
+    // Spaces where `x` was: a line that shows nothing.
+    const tr = opening.tr.insertText(spaces, at(opening.doc, 'x'), end(opening.doc, 'x'));
     const state = opening.apply(
       tr.setSelection(TextSelection.create(tr.doc, at(tr.doc, 'A'), end(tr.doc, 'B'))),
     );
@@ -310,6 +311,17 @@ describe('a list button across Shift+Enter line breaks', () => {
     );
     const { selection } = pressed(state, FORMATS.orderedList);
     expect(selection.head).toBeLessThan(selection.anchor);
+  });
+
+  it('asks whether it applies, as the toolbar does, without making the split', async () => {
+    const state = await opened(RECIPE, ...ALL);
+    // Each split is a step over the whole paragraph: a long one took seconds.
+    let made = 0;
+    const tr = Object.getOwnPropertyDescriptor(EditorState.prototype, 'tr')!;
+    Object.defineProperty(state, 'tr', { get: () => (made++, tr.get!.call(state)) });
+    for (const format of [FORMATS.orderedList, FORMATS.bulletList, FORMATS.taskList])
+      expect(format.run(state)).toBe(true);
+    expect(made).toBe(0);
   });
 
   it('gives the paragraph back on one undo', async () => {
