@@ -21,7 +21,13 @@ import { getAuthenticatorName, passkey } from '@better-auth/passkey';
 import type { Config } from '../config.ts';
 import type { Log } from '../http/logger.ts';
 import { sendInBackground, type Mail, type Mailer } from '../mail/mailer.ts';
-import { passwordChangedMail, resetPasswordMail, verifyEmailMail } from '../mail/templates.ts';
+import {
+  passwordChangedMail,
+  resetPasswordMail,
+  signInChangedMail,
+  verifyEmailMail,
+  type SignInChange,
+} from '../mail/templates.ts';
 import { accountSetupMail } from './account-setup.ts';
 import type { PasswordGuesses } from './password-guesses.ts';
 
@@ -204,6 +210,71 @@ async function twoFactorUser(ctx: AuthHookContext): Promise<string | null> {
 
 type AuthHookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
+/**
+ * Changes to how an account signs in that its address is told of (#964).
+ * Each is read before Better Auth makes it (`ctx.context.session` then holds
+ * the account as it was), and mailed only once it has succeeded.
+ */
+const SIGN_IN_CHANGE_PATHS = new Set([
+  '/two-factor/verify-totp',
+  '/two-factor/disable',
+  '/two-factor/generate-backup-codes',
+  '/passkey/verify-registration',
+  '/passkey/delete-passkey',
+]);
+
+/** A passkey's name, read before /passkey/delete-passkey removes it. Keyed by request. */
+const removingPasskey = new WeakMap<object, string | null>();
+
+async function readRemovedPasskey(db: Database, ctx: AuthHookContext) {
+  const id: unknown = ctx.body?.id;
+  const session = await getSessionFromCtx(ctx);
+  if (typeof id !== 'string' || !session) return;
+  const [row] = await db
+    .select({ name: schema.passkeys.name })
+    .from(schema.passkeys)
+    .where(and(eq(schema.passkeys.id, id), eq(schema.passkeys.userId, session.user.id)));
+  if (row) removingPasskey.set(ctx.context, row.name);
+}
+
+/**
+ * What a successful sign-in change did, and whose account it was, or null
+ * when the answer was a refusal or nothing changed.
+ */
+function signInChange(ctx: AuthHookContext): { email: string; change: SignInChange } | null {
+  const returned = ctx.context.returned;
+  if (typeof returned !== 'object' || returned === null || returned instanceof APIError) {
+    return null;
+  }
+  const account = ctx.context.session?.user;
+  if (!account) return null;
+  const twoFactorWasOn = (account as { twoFactorEnabled?: unknown }).twoFactorEnabled === true;
+  const tell = (change: SignInChange) => ({ email: account.email, change });
+  switch (ctx.path) {
+    // With a session and two-factor off, a good code finishes setting it up
+    // (/two-factor/enable only starts it). With it on, the code only checks.
+    case '/two-factor/verify-totp':
+      return twoFactorWasOn ? null : tell({ kind: 'two-factor-on' });
+    // Turning off what was off, or a setup never finished, changes nothing.
+    case '/two-factor/disable':
+      return twoFactorWasOn ? tell({ kind: 'two-factor-off' }) : null;
+    case '/two-factor/generate-backup-codes':
+      return tell({ kind: 'backup-codes' });
+    case '/passkey/verify-registration': {
+      const passkey = returned as { userId?: unknown; name?: unknown };
+      if (passkey.userId !== account.id) return null;
+      const name = typeof passkey.name === 'string' ? passkey.name : null;
+      return tell({ kind: 'passkey-added', name });
+    }
+    case '/passkey/delete-passkey': {
+      if (!removingPasskey.has(ctx.context)) return null;
+      return tell({ kind: 'passkey-removed', name: removingPasskey.get(ctx.context) ?? null });
+    }
+    default:
+      return null;
+  }
+}
+
 /** The account a successful /change-password answered with, or null for a refusal. */
 function changedAccount(returned: unknown): { email: string } | null {
   if (typeof returned !== 'object' || returned === null || returned instanceof APIError) {
@@ -251,6 +322,18 @@ export function createAuth({
         config.publicOrigin,
       ),
     );
+  /** The same, for a change to two-factor sign-in or the passkeys. */
+  const tellSignInChanged = (email: string, change: SignInChange) =>
+    sendInBackground(
+      mailer.deliver,
+      log,
+      signInChangedMail(
+        email,
+        `${config.publicOrigin}/sign-in`,
+        { ...change, at: new Date() },
+        config.publicOrigin,
+      ),
+    );
   return betterAuth({
     appName: 'WikiStow',
     baseURL: config.publicOrigin,
@@ -291,6 +374,11 @@ export function createAuth({
         }
         if (ctx.path === '/two-factor/verify-totp') await refuseReplayedCode(db, ctx);
         if (ctx.path === '/reset-password') await refuseOlderResetLink(db, ctx);
+        if (SIGN_IN_CHANGE_PATHS.has(ctx.path)) {
+          // The account as it was, before the change (signInChange).
+          await getSessionFromCtx(ctx);
+          if (ctx.path === '/passkey/delete-passkey') await readRemovedPasskey(db, ctx);
+        }
       }),
       // An unconfirmed address is told a new link went out at sign-in (after
       // its password matched); with no mail, none did.
@@ -322,6 +410,11 @@ export function createAuth({
             const othersSignedOut = ctx.body?.revokeOtherSessions === true;
             tellPasswordChanged(changed.email, { via: 'change', othersSignedOut });
           }
+        }
+        // And that two-factor sign-in or a passkey changed (#964).
+        if (SIGN_IN_CHANGE_PATHS.has(ctx.path)) {
+          const changed = signInChange(ctx);
+          if (changed) tellSignInChanged(changed.email, changed.change);
         }
       }),
     },

@@ -75,7 +75,7 @@ server {
 
 ### Set up mail
 
-WikiStow sends email for invitations, email confirmations, password resets, email changes, and a notice when an account's password is reset or changed.
+WikiStow sends email for invitations, email confirmations, password resets, email changes, and a notice to an account's address when its password, two-factor sign-in, backup codes or passkeys change.
 
 Each email goes out as plain text and HTML in the same words, the HTML with WikiStow's mark attached, so nothing loads from a server when it's opened. Its footer names this server by its `PUBLIC_ORIGIN` and says why the person got it.
 
