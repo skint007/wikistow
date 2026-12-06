@@ -1,6 +1,7 @@
 import { passkeyClient } from '@better-auth/passkey/client';
 import { twoFactorClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
+import { forgetSharedReads } from '../api';
 import { desktop } from '../desktop';
 
 // The desktop app's pages live at `app://wikistow`, which Better Auth won't
@@ -17,5 +18,13 @@ const sendToOwnOrigin = (input: string | URL | Request, init?: RequestInit) => {
 export const authClient = createAuthClient({
   basePath: '/api/auth',
   plugins: [twoFactorClient(), passkeyClient()],
-  ...(desktop && { baseURL: STAND_IN, fetchOptions: { customFetchImpl: sendToOwnOrigin } }),
+  fetchOptions: {
+    // Signing in or out, or changing how, makes what `api` shares from
+    // before another session's: it is read afresh (#943), from when it is
+    // asked until it is answered.
+    onRequest: () => forgetSharedReads(),
+    onResponse: () => forgetSharedReads(),
+    ...(desktop && { customFetchImpl: sendToOwnOrigin }),
+  },
+  ...(desktop && { baseURL: STAND_IN }),
 });

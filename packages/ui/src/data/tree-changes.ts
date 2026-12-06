@@ -1,6 +1,7 @@
 import { watchTreeChanges, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { forgetSharedReads } from '../api';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PLAIN } from '../vault/store';
 import { useOffline } from './connection';
@@ -65,6 +66,8 @@ export function useTreeChanges(ctx: ClientContext | null) {
     void watchTreeChanges({
       signal: stop.signal,
       onChange: (spaceIds) => {
+        // What loads again now is read afresh, not shared from before (#943).
+        forgetSharedReads();
         void contentChanged(
           queryClient,
           ctx,
@@ -77,6 +80,7 @@ export function useTreeChanges(ctx: ClientContext | null) {
         keepChanged(ctx, { spaces: spaceIds });
       },
       onMissed: () => {
+        forgetSharedReads();
         void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'] });
         void queryClient.invalidateQueries({ queryKey: [PLAIN, 'public-links'] });
         reloadLists();

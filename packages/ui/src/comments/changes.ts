@@ -1,6 +1,7 @@
 import { watchCommentChanges, type ClientContext } from '@wikistow/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
+import { forgetSharedReads } from '../api';
 import { useOffline } from '../data/connection';
 import { commentsChanged } from './queries';
 
@@ -22,8 +23,15 @@ export function useCommentChanges(ctx: ClientContext | null) {
     const stop = new AbortController();
     void watchCommentChanges({
       signal: stop.signal,
-      onChange: (pageIds) => commentsChanged(queryClient, pageIds),
-      onMissed: () => commentsChanged(queryClient),
+      // What loads again is read afresh, not shared from before (#943).
+      onChange: (pageIds) => {
+        forgetSharedReads();
+        commentsChanged(queryClient, pageIds);
+      },
+      onMissed: () => {
+        forgetSharedReads();
+        commentsChanged(queryClient);
+      },
     });
     return () => stop.abort();
   }, [ctx, visible, offline, queryClient]);
