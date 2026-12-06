@@ -19,8 +19,10 @@ const alice = { identity: { id: 'alice' }, name: 'Alice' } as unknown as Directo
 // The server and the person's record, as each test sets them.
 const fake = vi.hoisted(() => ({
   /** Each load of the space list, answered in turn. */
-  spaceLoads: [] as (() => Promise<unknown>)[],
+  spaceLoads: [] as ((shared: boolean) => Promise<unknown>)[],
   spacesLoaded: 0,
+  /** Whether each load of the space list asked to share (`CallOptions.shared`). */
+  sharedLoads: [] as boolean[],
   /** Owners this app follows at their new key, so they are ones to add again. */
   followed: false,
   follows: [] as unknown[],
@@ -34,9 +36,10 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     ...actual,
     spaceOperations: {
       ...actual.spaceOperations,
-      loadSpaces: () => {
+      loadSpaces: (_ctx: unknown, { shared = false } = {}) => {
+        fake.sharedLoads.push(shared);
         const load = fake.spaceLoads[fake.spacesLoaded++];
-        return load ? load() : Promise.resolve([house]);
+        return load ? load(shared) : Promise.resolve([house]);
       },
     },
     groupOperations: { ...actual.groupOperations, loadWaiting: async () => [] },
@@ -69,6 +72,7 @@ afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
   fake.spaceLoads = [];
   fake.spacesLoaded = 0;
+  fake.sharedLoads = [];
   fake.followed = false;
   fake.follows = [];
   fake.shares = null;
@@ -77,7 +81,22 @@ afterEach(() => {
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 describe('the owner work', () => {
-  it('is worked out though the space list it joined loads again meanwhile', async () => {
+  it('checks the spaces the server lists, not the list shown (#943)', async () => {
+    const client = newClient();
+    fake.followed = true;
+    // The list shown came before another owner made this person an owner
+    // of `other`; a read shared with it would still give that list.
+    fake.spaceLoads = [async () => [house], async (shared) => (shared ? [house] : [house, other])];
+    const shown = new QueryObserver(client, spacesQuery(ctx));
+    unmounts.push(shown.subscribe(() => {}));
+    await vi.waitFor(() => expect(shown.getCurrentResult().data).toEqual([house]));
+
+    const work = await client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
+    expect(work.spaces.map((space) => space.spaceId)).toEqual([spaceId, other.id]);
+    expect(fake.sharedLoads).toEqual([true, false]);
+  });
+
+  it('is worked out though the space list shown loads again meanwhile', async () => {
     const client = newClient();
     fake.followed = true;
     // The list is shown (as in the sidebar), and loading again, held.
@@ -92,12 +111,10 @@ describe('the owner work', () => {
     void shown.refetch();
     await vi.waitFor(() => expect(fake.spacesLoaded).toBe(2));
 
-    // The work joins that load, which then gives way to another, as the
-    // server's tree changes ask for (`useTreeChanges`).
+    // The work reads the list itself, while the load shown gives way to
+    // another, as the server's tree changes ask for (`useTreeChanges`).
     const work = client.fetchQuery(pendingOwnerWorkQuery(ctx, client));
-    // A turn, not a wait for time, for the work to join the load: joining
-    // shows nothing to wait for.
-    await new Promise((resolve) => setTimeout(resolve));
+    await vi.waitFor(() => expect(fake.spacesLoaded).toBe(3));
     await client.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
     release();
 
@@ -106,10 +123,10 @@ describe('the owner work', () => {
       unchecked: 0,
       followed: '',
     });
-    expect(fake.spacesLoaded).toBe(3);
+    expect(fake.sharedLoads).toEqual([true, true, false, true]);
   });
 
-  it('isn’t worked out once locking drops the space list it joined', async () => {
+  it('isn’t worked out once locking drops the space list it reads', async () => {
     const client = newClient();
     fake.spaceLoads = [() => new Promise(() => {})];
     const work = client.fetchQuery(pendingOwnerWorkQuery(ctx, client));

@@ -66,6 +66,57 @@ describe('shared reads', () => {
     expect(sent.map((s) => s.url)).toEqual([SPACES, OWNERS, `${SPACES}?x=1`, SPACES]);
   });
 
+  it('gives a shared read no answer older than one read from the server before it', async () => {
+    const { sent, send } = server();
+    const { fetch, shared } = shareReads(send);
+    // A shared answer, then the same read from the server, as owner work
+    // reads a space's owners while the app shows the ones it read before.
+    const shown = shared(OWNERS, get);
+    await Promise.resolve();
+    sent[0]!.answer();
+    await shown;
+    const fresh = fetch(OWNERS, get);
+    const after = shared(OWNERS, get);
+    await Promise.resolve();
+    expect(sent).toHaveLength(2);
+    sent[1]!.answer();
+    // Each reads the server's answer whole.
+    expect(await body(fresh)).toEqual({ url: OWNERS, n: 2 });
+    expect(await body(after)).toEqual({ url: OWNERS, n: 2 });
+    expect(await body(shared(OWNERS, get))).toEqual({ url: OWNERS, n: 2 });
+  });
+
+  it('gives a shared read no answer asked for before a read from the server', async () => {
+    const { sent, send } = server();
+    const { fetch, shared } = shareReads(send);
+    const before = shared(OWNERS, get);
+    await Promise.resolve();
+    const fresh = fetch(OWNERS, get);
+    const after = shared(OWNERS, get);
+    await Promise.resolve();
+    sent[0]!.answer();
+    expect(await body(before)).toEqual({ url: OWNERS, n: 1 });
+    sent[1]!.answer();
+    expect(await body(fresh)).toEqual({ url: OWNERS, n: 2 });
+    expect(await body(after)).toEqual({ url: OWNERS, n: 2 });
+  });
+
+  it('reads afresh after a read from the server given a signal, never sharing it', async () => {
+    const { sent, send } = server();
+    const { fetch, shared } = shareReads(send);
+    const shown = shared(OWNERS, get);
+    await Promise.resolve();
+    sent[0]!.answer();
+    await shown;
+    const stop = new AbortController();
+    void fetch(OWNERS, { ...get, signal: stop.signal });
+    const after = shared(OWNERS, get);
+    await Promise.resolve();
+    expect(sent).toHaveLength(3);
+    sent[2]!.answer();
+    expect(await body(after)).toEqual({ url: OWNERS, n: 3 });
+  });
+
   it('reads afresh after a write, whether it is on its way or answered', async () => {
     const { sent, send } = server();
     const { fetch, shared } = shareReads(send);
