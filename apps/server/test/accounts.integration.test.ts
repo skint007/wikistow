@@ -188,6 +188,12 @@ describe('password reset', () => {
     const { email } = await signedInAccount();
     const older = await requestReset(email);
     const newer = await requestReset(email);
+    // The newer request already ended the older link, before either is used.
+    const links = await t.db
+      .select({ identifier: schema.verifications.identifier })
+      .from(schema.verifications)
+      .where(eq(schema.verifications.value, await accountId(email)));
+    expect(links).toEqual([{ identifier: await storedResetLink(`reset-password:${newer}`) }]);
     const refused = await reset(older);
     expect(refused.status).toBe(400);
     expect(await authErrorCode(refused)).toBe('INVALID_TOKEN');
