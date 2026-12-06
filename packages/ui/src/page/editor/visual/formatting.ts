@@ -1,7 +1,7 @@
 import { setBlockType, toggleMark, wrapIn } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import { Fragment, type MarkType, type Node } from '@milkdown/kit/prose/model';
-import { liftListItem, wrapInList } from '@milkdown/kit/prose/schema-list';
+import { liftListItem, wrapRangeInList } from '@milkdown/kit/prose/schema-list';
 import {
   TextSelection,
   type Command,
@@ -312,6 +312,142 @@ function itemsAs(tr: Transaction, start: number, kind: ListKind, from = 0, to = 
   });
 }
 
+// Whether `line`, a paragraph of its own, reads as one: not a line that
+// starts with HTML Markdown reads as a block of its own once it's first in
+// its block, as `<span>` alone on its line is.
+// From its child `at` on, as it will be once those before it go.
+const startsAsText = (line: Node, at = 0) => {
+  const first = line.maybeChild(at);
+  if (first?.type.name !== 'html') return true;
+  // Nor with only spaces after it, which Markdown doesn't count.
+  const next = line.maybeChild(at + 1);
+  return !!next?.text?.trim() && inlineHtml(String(first.attrs['value']), true);
+};
+
+// Whether `line`, a paragraph's lines from `from` to `to`, shows nothing:
+// no text but spaces, and nothing else but the breaks between them.
+function blank(line: Node, from = 0, to = line.content.size) {
+  let shown = false;
+  line.nodesBetween(from, to, (child, pos) => {
+    // Only spaces and tabs: Markdown keeps a no-break space.
+    const text = child.text?.slice(Math.max(0, from - pos), to - pos);
+    if (child.isText) shown ||= /[^ \t]/.test(text ?? '');
+    else if (child.isInline && child.type.name !== 'hardbreak') shown = true;
+    return !shown;
+  });
+  return !shown;
+}
+
+// The selected paragraphs split into a paragraph a line, so a list makes
+// an item of each line (#956); null if the selection crosses no line break.
+// Only the lines selected split: those before the first and after the last
+// stay one paragraph. A line the selection only touches, at its end before
+// a break or its start after one, isn't selected, nor is a paragraph it
+// only touches at its start or end. A selected line that shows nothing,
+// only spaces and tabs, makes no paragraph. Soft wraps, which the reader shows as spaces, aren't line
+// breaks. Only the blocks a list would hold split, not paragraphs in a
+// quote among them. The soft break after an alert's marker ends its line,
+// so lines selected after it go into the list without the marker.
+// Null too for a selection of only line breaks and lines that show
+// nothing, and where a line would start with HTML read as a block.
+function splitLines(state: EditorState): Transaction | null {
+  const { selection } = state;
+  const { from, to, $from, $to } = selection;
+  const range = $from.blockRange($to);
+  if (!range || from === to) return null;
+  // `lead`: the lines first that stay out of the list, an alert's marker.
+  const blocks: { at: number; node: Node; breaks: number[]; lead: number }[] = [];
+  for (let i = range.startIndex, at = range.start; i < range.endIndex; i++) {
+    const node = range.parent.child(i);
+    const breaks: number[] = [];
+    // The line break after an alert's marker, a soft one, ends its line as shown.
+    const alert = i === 0 && range.parent.type.name === 'blockquote' && alertIn(range.parent);
+    const marker = alert && alert.next?.type.name === 'hardbreak' ? at + 1 + alert.length : -1;
+    if (node.type.name === 'paragraph' && from < at + node.nodeSize - 1 && to > at + 1)
+      node.forEach((child, offset) => {
+        const pos = at + 1 + offset;
+        if (child.type.name === 'hardbreak' && (!child.attrs['isInline'] || pos === marker))
+          breaks.push(pos);
+      });
+    blocks.push({ at, node, breaks, lead: breaks[0] === marker ? 1 : 0 });
+    at += node.nodeSize;
+  }
+  if (!blocks.some(({ breaks }) => breaks.some((pos) => from <= pos && pos + 1 <= to))) return null;
+  // Each block's first and last lines selected, and the breaks either side of each.
+  const plans = [];
+  for (const { at, node, breaks, lead } of blocks) {
+    const first = Math.max(lead, breaks.filter((pos) => pos <= from).length);
+    const last = breaks.filter((pos) => pos + 1 < to).length;
+    if (last < first) return null;
+    const splits = breaks.slice(Math.max(0, first - 1), last + 1);
+    const lineFrom = first ? (breaks[first - 1] as number) + 1 : at + 1;
+    const lineTo = breaks[last] ?? at + node.nodeSize - 1;
+    // A block wrapped whole shows what it shows.
+    const shown = !splits.length || !blank(node, lineFrom - at - 1, lineTo - at - 1);
+    plans.push({ at, node, breaks, first, last, splits, shown });
+  }
+  // Lines that show nothing, alone in the selection, make no list of them.
+  if (!plans.some(({ shown }) => shown)) return null;
+  const tr = state.tr;
+  // Where the lines selected start: after an alert's marker, if on it.
+  const marked = blocks.find(({ lead }) => lead);
+  const start =
+    marked && (marked.breaks[0] as number) >= from ? (marked.breaks[0] as number) + 1 : from;
+  // From the last, so the ones before keep their place.
+  for (const { at, node, breaks, first, last, splits } of plans.reverse()) {
+    if (!splits.length) continue;
+    for (const pos of [...splits].reverse()) tr.delete(pos, pos + 1).split(pos);
+    const lines: { pos: number; line: Node }[] = [];
+    for (let pos = at, end = at + node.nodeSize + splits.length; pos < end;) {
+      const line = tr.doc.nodeAt(pos);
+      if (!line) break;
+      lines.push({ pos, line });
+      pos += line.nodeSize;
+    }
+    // The lines before the first selected and after the last, if any.
+    const before = first > 0 ? 1 : 0;
+    const after = last < breaks.length ? lines.length - 1 : lines.length;
+    // A selected line that shows nothing goes. The lines outside lose the
+    // line breaks they'd now end (or start) with, which Markdown can't
+    // write, and go only if that leaves them empty.
+    const gone: [number, number][] = [];
+    // Each line as left must read as a paragraph, not start with HTML read as a block.
+    let safe = true;
+    lines.forEach(({ pos, line }, i) => {
+      if (i >= before && i < after) {
+        if (blank(line)) gone.push([pos, pos + line.nodeSize]);
+        else if (!startsAsText(line)) safe = false;
+        return;
+      }
+      let keep = 0;
+      let end = line.childCount;
+      const isBreak = (n: number) => line.child(n).type.name === 'hardbreak';
+      if (i < before) while (end > 0 && isBreak(end - 1)) end--;
+      else while (keep < end && isBreak(keep)) keep++;
+      if (keep === end) return void gone.push([pos, pos + line.nodeSize]);
+      if (!startsAsText(line, keep)) safe = false;
+      let from = pos + 1;
+      for (let n = 0; n < keep; n++) from += line.child(n).nodeSize;
+      let to = from;
+      for (let n = keep; n < end; n++) to += line.child(n).nodeSize;
+      if (to < pos + line.nodeSize - 1) gone.push([to, pos + line.nodeSize - 1]);
+      if (from > pos + 1) gone.push([pos + 1, from]);
+    });
+    if (!safe) return null;
+    for (const [from, to] of gone.sort(([a], [b]) => b - a)) tr.delete(from, to);
+  }
+  if (!(selection instanceof TextSelection))
+    return tr.setSelection(selection.map(tr.doc, tr.mapping));
+  const head = tr.mapping.map(start, 1);
+  const $start = tr.doc.resolve(head);
+  const $end = tr.doc.resolve(Math.max(head, tr.mapping.map(to, -1)));
+  // Made backwards, it stays backwards.
+  const backwards = selection.head < selection.anchor;
+  return tr.setSelection(
+    backwards ? TextSelection.between($end, $start) : TextSelection.between($start, $end),
+  );
+}
+
 // Numbered, bulleted or a checklist: on text out of a list, a list of it;
 // on a list of another kind, the list turns into this kind; on one of this
 // kind, the selected items come out of it. A checklist is always bulleted,
@@ -329,19 +465,32 @@ function list(kind: ListKind): Format {
       if (!type || !item) return false;
       const depth = depthOf(state, LISTS);
       if (depth === null) {
-        const { $from, $to } = state.selection;
-        const range = $from.blockRange($to);
-        if (kind !== 'task') return wrapInList(type)(state, dispatch);
-        // Each selected block becomes an item.
+        // The list the selected blocks make, on `tr` if given, and where it starts.
+        const wrapped = (tr: Transaction | null) => {
+          const { $from, $to } = tr?.selection ?? state.selection;
+          const range = $from.blockRange($to);
+          if (!range) return null;
+          // Each selected block becomes an item.
+          if (kind === 'task')
+            for (let i = range.startIndex; i < range.endIndex; i++)
+              if (!boxable(range.parent.child(i))) return null;
+          return wrapRangeInList(tr, range, type) ? range : null;
+        };
+        // Asked only whether it applies, as the toolbar asks on each change,
+        // it splits nothing: the lines wrap as their paragraph does.
+        if (!dispatch) return wrapped(null) !== null;
+        // Each line selected across a line break is an item, the paragraphs
+        // split first in the same transaction. Lines that can't make a list
+        // once split, as a heading first would, make it unsplit.
+        const split = splitLines(state);
+        let tr = split ?? state.tr;
+        let range = wrapped(tr);
+        if (!range && split) range = wrapped((tr = state.tr));
         if (!range) return false;
-        for (let i = range.startIndex; i < range.endIndex; i++)
-          if (!boxable(range.parent.child(i))) return false;
-        if (!dispatch) return wrapInList(type)(state);
-        // The new list is where the selected blocks start, as `wrapInList` puts it.
-        return wrapInList(type)(state, (tr) => {
-          itemsAs(tr, range.start, kind);
-          dispatch(tr);
-        });
+        // The new list is where the selected blocks start.
+        if (kind === 'task') itemsAs(tr, range.start, kind);
+        dispatch(tr.scrollIntoView());
+        return true;
       }
       const { $from } = state.selection;
       const current = $from.node(depth);
