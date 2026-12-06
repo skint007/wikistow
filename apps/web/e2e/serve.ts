@@ -47,13 +47,18 @@ const smtp = new SMTPServer({
   onData(stream, _session, callback) {
     void simpleParser(stream)
       .then((mail) => {
-        if (!mail.to || mail.subject === undefined || mail.text === undefined) {
-          throw new Error('SMTP message is missing its recipient, subject or text');
+        if (
+          !mail.to ||
+          mail.subject === undefined ||
+          mail.text === undefined ||
+          typeof mail.html !== 'string'
+        ) {
+          throw new Error('SMTP message is missing its recipient, subject, text or HTML');
         }
         const recipients = Array.isArray(mail.to) ? mail.to : [mail.to];
         for (const { address } of recipients.flatMap((recipient) => recipient.value)) {
           if (!address) throw new Error('SMTP message has no recipient address');
-          mails.push({ to: address, subject: mail.subject, text: mail.text });
+          mails.push({ to: address, subject: mail.subject, text: mail.text, html: mail.html });
         }
         // Acknowledge delivery only after the decoded message is in the mailbox.
         callback();

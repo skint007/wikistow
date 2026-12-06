@@ -125,7 +125,7 @@ export function mountAdminRoutes(
     sendInBackground(
       mailer.deliver,
       log,
-      invitationMail(invitation.email, inviteLink(token), inviter),
+      invitationMail(invitation.email, inviteLink(token), inviter, config.publicOrigin),
     );
     return null;
   };
