@@ -140,13 +140,9 @@ const UNLABELLED = {
   region: null,
 } satisfies Record<keyof PageLabel, null>;
 
-/**
- * A space's tree as the server lists it, its shares checked to be in the
- * space, each folder and page with its place in its folder's own order, or
- * null to list it by name (#400).
- */
-export type ListedTree = Awaited<ReturnType<typeof listTree>>;
-
+// A space's tree as the server lists it, its shares checked to be in the
+// space, each folder and page with its place in its folder's own order, or
+// null to list it by name (#400).
 async function listTree(ctx: ClientContext, spaceId: SpaceId) {
   const { positions = [], ...listed } = await ctx.api.call(structureRoutes.tree, {
     params: { spaceId },
@@ -170,7 +166,7 @@ async function listTree(ctx: ClientContext, spaceId: SpaceId) {
 async function openNames(
   ctx: ClientContext,
   spaceId: SpaceId,
-  { space, shares, folders, pages, agentActivity }: ListedTree,
+  { space, shares, folders, pages, agentActivity }: Awaited<ReturnType<typeof listTree>>,
 ) {
   return {
     space: space && {
@@ -212,13 +208,8 @@ async function openNames(
  * folder shares in the space gets no space (section 7.7): their folders
  * start at each share root.
  */
-export async function loadStructure(
-  ctx: ClientContext,
-  spaceId: SpaceId,
-  /** The tree as listed just now, as `loadTree` gave it to `onListed`, rather than listed again. */
-  listed?: ListedTree,
-) {
-  return openNames(ctx, spaceId, listed ?? (await listTree(ctx, spaceId)));
+export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
+  return openNames(ctx, spaceId, await listTree(ctx, spaceId));
 }
 
 /**
@@ -227,18 +218,8 @@ export async function loadStructure(
  * be opened, and the region that version's key material puts it in, which
  * `writeLinks` goes by rather than the tree.
  */
-export async function loadTree(
-  ctx: ClientContext,
-  spaceId: SpaceId,
-  {
-    onListed,
-  }: {
-    /** Given the listing as it is asked for, for what else needs it now (`loadStructure`). */
-    onListed?: (listed: Promise<ListedTree>) => void;
-  } = {},
-) {
+export async function loadTree(ctx: ClientContext, spaceId: SpaceId) {
   const listing = listTree(ctx, spaceId);
-  onListed?.(listing);
   // The space's keys open what it lists: asked beside the listing rather
   // than after it (#943). A failure here is met again where they're needed.
   void Promise.resolve()

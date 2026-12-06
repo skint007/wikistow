@@ -405,9 +405,8 @@ export async function waitForSave(page: Page) {
 /**
  * Marks `html[data-keeping]` running while the keeper holds the kept
  * store's lock, and done once it lets go, from the next load on. It wraps
- * the lock itself: taking what the app reads as the vault opens rather than
- * reading it again (#943), the keeper can hold it for less time than any
- * poll would see.
+ * the lock itself, so a short hold is seen too, which a poll of
+ * `navigator.locks.query()` could miss.
  */
 export async function watchKeeping(page: Page) {
   await page.addInitScript(() => {

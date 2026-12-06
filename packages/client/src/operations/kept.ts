@@ -31,13 +31,7 @@ import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
 import { unreachable } from './search.ts';
 import type { ClientContext } from './session.ts';
-import {
-  loadSpaceOrder,
-  loadSpaces,
-  loadStructure,
-  type ListedTree,
-  type loadTree,
-} from './spaces.ts';
+import { loadSpaceOrder, loadSpaces, loadStructure, type loadTree } from './spaces.ts';
 
 /** A space's tree as last listed: its folders' names and looks, and its pages' heads, no titles. */
 export type KeptTree = Awaited<ReturnType<typeof loadStructure>>;
@@ -383,18 +377,6 @@ export class KeptContent {
     return this.#spaces.get(spaceId);
   }
 
-  /**
-   * What the lists kept say, as a string to compare: the space list and
-   * when each space was listed. Read again after another tab's keeper kept
-   * a list or a tree, it differs from what it was.
-   */
-  listed(): string {
-    return JSON.stringify([
-      this.#list,
-      [...this.#spaces].map(([spaceId, { listedAt }]) => [spaceId, listedAt]),
-    ]);
-  }
-
   /** The space list and order as last loaded, or null. */
   spaceList(): KeptSpaceList | null {
     return this.#list;
@@ -693,31 +675,8 @@ export type KeeperSource = {
   blob(blobHash: string): Promise<Uint8Array>;
 };
 
-/**
- * Spaces' trees the app listed (`loadTree`'s `onListed`) just as the keeper
- * was asked to keep, which the keeper takes rather than list them again
- * (#943). Each is used for one run only. One that fails is listed again.
- */
-export type HandedReads = {
-  trees?: ReadonlyMap<SpaceId, Promise<ListedTree>>;
-  /**
-   * What was kept as the first of them started (`KeptContent.listed`).
-   * Should what's kept differ once the run reads it again, as another
-   * tab's keeper kept a list or a tree since, none is used: what it kept
-   * may be newer.
-   */
-  keptAs?: string;
-};
-
-/** What the keeper keeps, from the server, or from reads the app just made (`handed`). */
-export function serverSource(ctx: ClientContext, handed: HandedReads = {}): KeeperSource {
-  // Asked first under the kept store's lock, once `keep` has read again
-  // what's kept; the handed reads stay the run's own object, so what a
-  // change drops from it meanwhile isn't used.
-  let usable: HandedReads | undefined;
-  const take = () =>
-    (usable ??=
-      handed.keptAs !== undefined && ctx.keptContent?.listed() === handed.keptAs ? handed : {});
+/** What the keeper keeps, from the server. */
+export function serverSource(ctx: ClientContext): KeeperSource {
   return {
     async spaces() {
       const [spaces, order, opened] = await Promise.all([
@@ -738,10 +697,7 @@ export function serverSource(ctx: ClientContext, handed: HandedReads = {}): Keep
     },
     async tree(spaceId) {
       try {
-        const listed = await take()
-          .trees?.get(spaceId)
-          ?.catch(() => undefined);
-        return await loadStructure(ctx, spaceId, listed);
+        return await loadStructure(ctx, spaceId);
       } catch (error) {
         if (error instanceof CryptoError || unreachable(error)) return null;
         throw error;

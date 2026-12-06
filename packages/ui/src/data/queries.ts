@@ -31,7 +31,7 @@ import { readIndexLinks } from '../page/page-reader';
 import { connection, noAnswer } from './connection';
 import { searchIndexFile } from './index-file';
 import { createIndexTracker, type IndexChange, type IndexTracker } from './index-tracker';
-import { handToKeeper, keepChanged } from './keeper';
+import { keepChanged } from './keeper';
 
 // Everything here is decrypted or describes encrypted content, so every key
 // starts with PLAIN and locking the vault drops it all.
@@ -143,10 +143,7 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
     queryFn: async () => {
       const [tree, entries] = await Promise.all([
         orKept(
-          () =>
-            spaceOperations.loadTree(ctx, spaceId, {
-              onListed: (listed) => handToKeeper(ctx, { tree: spaceId, listed }),
-            }),
+          () => spaceOperations.loadTree(ctx, spaceId),
           () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),

@@ -1,5 +1,7 @@
 import { spaceOperations } from '@wikistow/client';
+import { structureRoutes } from '@wikistow/contracts';
 import { createFileRoute, redirect } from '@tanstack/react-router';
+import { quietApi } from '../../../api';
 import { connection } from '../../../data/connection';
 import { spaceOrderQuery, spacesQuery } from '../../../data/queries';
 import { i18n, textLocale } from '../../../i18n';
@@ -18,9 +20,11 @@ export const Route = createFileRoute('/_app/_vault/')({
     if (vault.status !== 'unlocked') return;
     // From the server only: failing, or offline, home goes by the list, as
     // it did before. What's kept may name a home space it kept nothing of.
+    // Quietly: a proxy's error here mustn't take the app offline, which
+    // would send the list's read to what's kept, perhaps nothing yet.
     const homeId = connection.get().online
-      ? await spaceOperations
-          .loadSpaceOrder(vault.ctx)
+      ? await quietApi
+          .call(structureRoutes.spaceOrder)
           .then((order) => order.homeId)
           .catch(() => null)
       : null;
