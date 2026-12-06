@@ -507,6 +507,7 @@
     "othersEditing": "Andere bearbeiten diese Seite gerade mit dir, daher gingen ihre Änderungen auch verloren. Verwirf sie, sobald sie fertig sind.",
     "noWayBack": "Der Verlauf zeigt nur veröffentlichte Versionen, daher lassen sich verworfene Änderungen nicht zurückholen.",
     "changed": "Diese Seite hat sich geändert, während du überlegt hast, daher wurde nichts verworfen. Sieh sie dir noch einmal an.",
+    "unknown": "Diese App konnte nicht feststellen, ob die Änderungen verworfen wurden, daher sind sie vielleicht schon weg. Sieh dir den Entwurf an, bevor du noch einmal verwirfst.",
     "cancel": "Abbrechen",
     "button": "Änderungen verwerfen",
     "discarding": "Wird verworfen…"

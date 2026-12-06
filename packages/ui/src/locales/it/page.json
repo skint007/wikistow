@@ -516,6 +516,7 @@
     "othersEditing": "Altre persone stanno modificando questa pagina con te, quindi andrebbero perse anche le loro modifiche. Scarta quando avranno finito.",
     "noWayBack": "La cronologia elenca solo le versioni pubblicate, quindi le modifiche scartate non si possono recuperare.",
     "changed": "Questa pagina è cambiata mentre decidevi, quindi non è stato scartato nulla. Ricontrolla.",
+    "unknown": "Questa app non ha potuto capire se le modifiche sono state scartate, quindi potrebbero non esserci già più. Controlla la bozza prima di scartare di nuovo.",
     "cancel": "Annulla",
     "button": "Scarta modifiche",
     "discarding": "Scarto in corso…"

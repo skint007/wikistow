@@ -28,7 +28,7 @@ import { availability, waitingOf } from '../shell/availability';
 import { AgentName } from '../agents/agent-name';
 import { draftWriters, readsAsPublished, type DraftWriters } from './discard-model';
 import { Named } from './named';
-import { useRestoreAsDraft, type RestoreSteps } from './restore-draft';
+import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 
 /** The page as the confirmation describes it: what goes back, and whose changes go. */
 type Described = {
@@ -48,6 +48,7 @@ class ChangedMeanwhile extends Error {}
 
 /** What a failed discard says, in this app's words for a page changed meanwhile. */
 function discardMessage(error: unknown): string {
+  if (error instanceof RestoreUnknown) return i18n.t('discard.unknown', { ns: 'page' });
   if (
     error instanceof ChangedMeanwhile ||
     (error instanceof ApiError && error.code === 'stale-head')
@@ -227,10 +228,11 @@ function Confirm({
   // Checked again as the restore is written: someone may join, and the
   // connection or this device's queue may change, while it is on its way.
   // Who is in the session, and what waits here, are read as they are now.
+  // `first` is the check as Discard is pressed, before the restore picks its way.
   const allowed = async (
     basedOn: RevisionId,
-    draftHead: RevisionId,
-    where: 'live' | 'outside' = 'outside',
+    { draftHead, publishedHead }: Described,
+    where: 'first' | 'live' | 'outside',
   ) => {
     if (waitsNow.current) throw new Error(waitsNow.current);
     if (othersNow()) throw new Error(t('discard.othersEditing'));
@@ -241,6 +243,13 @@ function Confirm({
     const entries = (await queueOf(ctx)?.waiting(page.pageId)) ?? [];
     const now = availability('restore', { offline: false, waiting: waitingOf(entries) });
     if (!now.allowed) throw new Error(now.hint);
+    // Nothing goes that the person wasn't told of: the publication restored
+    // is still the one readers see. Outside the session the draft is the one
+    // described too; in it, the session's own head (`basedOn`) says so, as
+    // the server's may lag behind its stream.
+    const { heads } = await pageOperations.loadPage(ctx, page.pageId);
+    if (heads.publishedHead !== publishedHead) throw new ChangedMeanwhile();
+    if (where !== 'live' && heads.draftHead !== draftHead) throw new ChangedMeanwhile();
   };
   // Anyone else present in the page's open live session, as the server
   // lists joins; none from a server without sessions.
@@ -254,16 +263,12 @@ function Confirm({
       throw caught;
     }
   };
-  const discard = async ({ draftHead, publishedHead }: Described) => {
-    await allowed(draftHead, draftHead);
-    // Nothing goes that the person wasn't told of: the publication restored
-    // is still the one readers see, and it goes on top of the draft described.
-    const { heads } = await pageOperations.loadPage(ctx, page.pageId);
-    if (heads.draftHead !== draftHead || heads.publishedHead !== publishedHead)
-      throw new ChangedMeanwhile();
+  const discard = async (told: Described) => {
+    const { draftHead, publishedHead } = told;
+    await allowed(draftHead, told, 'first');
     const went = await restore(publishedHead, {
       basedOn: draftHead,
-      guard: (basedOn, where) => allowed(basedOn, draftHead, where),
+      guard: (basedOn, where) => allowed(basedOn, told, where),
     });
     // Through the session the draft view goes on, but what it chose itself,
     // such as a banner, still shows: opened again, it shows the draft as it is.

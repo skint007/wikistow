@@ -516,6 +516,7 @@
     "othersEditing": "Otras personas están editando esta página contigo, así que sus cambios también se perderían. Descarta cuando hayan salido.",
     "noWayBack": "El historial solo muestra las versiones publicadas, así que los cambios descartados no se pueden recuperar.",
     "changed": "Esta página cambió mientras decidías, así que no se descartó nada. Vuelve a mirarla.",
+    "unknown": "Esta app no pudo saber si los cambios se descartaron, así que puede que ya no estén. Revisa el borrador antes de descartar de nuevo.",
     "cancel": "Cancelar",
     "button": "Descartar cambios",
     "discarding": "Descartando…"

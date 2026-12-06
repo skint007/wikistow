@@ -213,7 +213,8 @@ it('says which version comes back, whose changes go, and puts it back as the dra
   await act(() => userEvent.click(discardButton(dialog)));
   // On top of the draft described, never whatever the head is by then.
   await pollActing(() => fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
-  expect(fake.calls).toEqual(['flush', 'load', 'load', 'before', 'restore']);
+  // Checked as pressed, then before and after leaving the session, each time on the server.
+  expect(fake.calls).toEqual(['flush', 'load', 'load', 'load', 'before', 'load', 'restore']);
   expect(onRestored).toHaveBeenCalledOnce();
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
@@ -392,4 +393,44 @@ it('discards nothing from outside a session while the server lists someone else 
     'Others are editing this page with you, so their changes would go too. Discard once they’ve left.',
   );
   expect(fake.restored).toEqual([]);
+});
+
+it('discards nothing when the page is unpublished as it is written', async () => {
+  // Described, then checked as pressed; unpublished by the time it is written.
+  fake.heads = [HEADS, HEADS, { ...HEADS, publishedHead: null, draftChanges: true }];
+  const dialog = await show(dialogFor());
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This page changed while you were deciding, so nothing was discarded. Look again.',
+  );
+  expect(fake.restored).toEqual([]);
+});
+
+it('says it can’t tell when a write through the session failed and the draft moved on', async () => {
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    await guard?.(RevisionId.parse('d3'));
+    // Its answer lost, though it landed: the draft is the restore now.
+    fake.heads = [{ ...HEADS, draftHead: 'd5', draftChanges: false }];
+    return false;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.',
+  );
+  expect(fake.calls).not.toContain('before');
+  expect(fake.restored).toEqual([]);
+});
+
+it('goes on from outside the session when a write through it failed and nothing moved', async () => {
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    await guard?.(RevisionId.parse('d3'));
+    return false;
+  };
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
 });

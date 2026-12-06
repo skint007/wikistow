@@ -29,6 +29,12 @@ export type RestoreSteps = {
   onRestored?: (() => Promise<void>) | undefined;
 };
 
+/**
+ * A restore sent through the session whose answer said it failed, though
+ * the draft moved on since: it may have landed, its answer lost.
+ */
+export class RestoreUnknown extends Error {}
+
 /** What a restore must hold to: the draft it goes on top of, checked as it is written (`guard`). */
 export type RestoreOn = { basedOn: RevisionId; guard: PlacedGuard };
 
@@ -56,6 +62,8 @@ export function useRestoreAsDraft(
   return async (revisionId: RevisionId, on?: RestoreOn): Promise<'live' | 'outside'> => {
     // What the guard threw in the session, which tells the session only that it didn't go.
     let refused: { error: unknown } | null = null;
+    // The draft a write through the session was sent on top of, once the guard let it go.
+    let sentOn: RevisionId | null = null;
     const guard =
       on &&
       (async (basedOn: RevisionId) => {
@@ -65,10 +73,18 @@ export function useRestoreAsDraft(
           refused = { error };
           throw error;
         }
+        sentOn = basedOn;
       });
     // In the session already: the draft view goes on, everyone seeing it.
     const live = (await restoreLive?.(revisionId, guard)) ?? false;
     if (refused) throw (refused as { error: unknown }).error;
+    // Sent, and said to have failed: if the draft moved on since, the write
+    // may have landed with its answer lost, and trying again from outside
+    // would be refused as stale. Unmoved, nothing landed, and it goes on.
+    if (!live && sentOn !== null) {
+      const { heads } = await pageOperations.loadPage(ctx, page.pageId);
+      if (heads.draftHead !== sentOn) throw new RestoreUnknown();
+    }
     if (!live) {
       // Checked while the draft view still knows who is in the session, and
       // again once it has left and saved, for a change waiting on this

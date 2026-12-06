@@ -91,8 +91,12 @@ export function readsAsPublished(draft: Compared, published: Compared): boolean 
 /** Who else wrote the drafts walked, and whether the walk reached the publication's draft. */
 export type DraftWriters = { others: string[]; complete: boolean };
 
-/** Drafts read before the walk stops as incomplete. */
-export const WALK_LIMIT = 200;
+/**
+ * Drafts read before the walk stops as incomplete: few enough that, read
+ * one by one, they leave the account's revision requests a minute (120)
+ * room for the restore itself.
+ */
+export const WALK_LIMIT = 50;
 
 /**
  * The people other than `me` who wrote a draft from `head` back to

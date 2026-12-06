@@ -507,6 +507,7 @@
     "othersEditing": "Andre redigerer denne siden sammen med deg, så endringene deres ville også forsvinne. Forkast når de har gått.",
     "noWayBack": "Historikken viser bare publiserte versjoner, så forkastede endringer kan ikke hentes tilbake.",
     "changed": "Siden ble endret mens du bestemte deg, så ingenting ble forkastet. Se på den igjen.",
+    "unknown": "Denne appen fikk ikke vite om endringene ble forkastet, så de kan allerede være borte. Se på utkastet før du forkaster igjen.",
     "cancel": "Avbryt",
     "button": "Forkast endringer",
     "discarding": "Forkaster …"

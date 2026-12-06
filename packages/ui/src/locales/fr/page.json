@@ -516,6 +516,7 @@
     "othersEditing": "D’autres personnes modifient cette page avec vous, leurs modifications seraient donc perdues aussi. Abandonnez-les une fois qu’elles sont parties.",
     "noWayBack": "L’historique ne liste que les versions publiées : les modifications abandonnées ne peuvent pas être récupérées.",
     "changed": "Cette page a changé pendant que vous décidiez, donc rien n’a été abandonné. Vérifiez à nouveau.",
+    "unknown": "Cette app n’a pas pu vérifier si les modifications ont été abandonnées : elles ont peut-être déjà disparu. Vérifiez le brouillon avant d’abandonner à nouveau.",
     "cancel": "Annuler",
     "button": "Abandonner les modifications",
     "discarding": "Abandon…"
