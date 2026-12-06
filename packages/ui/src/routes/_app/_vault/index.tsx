@@ -1,5 +1,6 @@
 import { spaceOperations } from '@wikistow/client';
 import { createFileRoute, redirect } from '@tanstack/react-router';
+import { connection } from '../../../data/connection';
 import { spaceOrderQuery, spacesQuery } from '../../../data/queries';
 import { i18n, textLocale } from '../../../i18n';
 import { vaultStore } from '../../../vault/store';
@@ -8,18 +9,22 @@ import { vaultStore } from '../../../vault/store';
  * Home opens the first space, creating "Personal" if there is none yet. The
  * home space, which the list always puts first, is known from the order
  * alone: the list, which opens every space's name, loads with the space
- * opened rather than before it (#943). Sent home from the home space as
- * gone, it goes by the list.
+ * opened rather than before it (#943). Offline, or sent home from the home
+ * space as gone, it goes by the list.
  */
 export const Route = createFileRoute('/_app/_vault/')({
   beforeLoad: async ({ context, location }) => {
     const vault = vaultStore.get();
     if (vault.status !== 'unlocked') return;
-    // Failing, home goes by the list, as it did before.
-    const homeId = await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx)).then(
-      (order) => order.homeId,
-      () => null,
-    );
+    // Failing, home goes by the list, as it did before; offline too, as
+    // reading what's kept asks nothing, and the kept list holds only spaces
+    // it could name.
+    const homeId = connection.get().online
+      ? await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx)).then(
+          (order) => order.homeId,
+          () => null,
+        )
+      : null;
     // Not the home space just left as gone: the list leaves out a space
     // whose name the server can't serve, and opens the first it lists.
     if (homeId && location.state.leftSpace !== homeId)

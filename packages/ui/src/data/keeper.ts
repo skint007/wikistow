@@ -46,6 +46,7 @@ type Handed = {
   spaces?: NonNullable<keptOperations.HandedReads['spaces']>;
   order?: NonNullable<keptOperations.HandedReads['order']>;
   trees: Map<SpaceId, Promise<spaceOperations.ListedTree>>;
+  keptAs?: string;
 };
 
 /** For each session: what changed since the keeper last ran, and whether it runs. */
@@ -56,14 +57,20 @@ type Following = {
   running: boolean;
   /** What the next run takes rather than read again (`handToKeeper`). */
   handed: Handed;
+  /** What the run under way took, which a change still reaches until it uses them. */
+  inUse: Handed | null;
 };
 const following = new WeakMap<ClientContext, Following>();
 
 /** For each session, the app's reads of what the keeper keeps that are on their way. */
 const onTheirWay = new WeakMap<ClientContext, Handed>();
 
-/** When each handed read started, which the run checks against what's kept since. */
-const startedAt = new WeakMap<Promise<unknown>, number>();
+/**
+ * What was kept as each handed read started (`KeptContent.listed`), in the
+ * order they started, which the run checks against what's kept then.
+ */
+const keptAsRead = new WeakMap<Promise<unknown>, { order: number; keptAs: string }>();
+let reads = 0;
 
 /** How long changes gather before the keeper follows them together. */
 const GATHER_MS = 300;
@@ -110,7 +117,7 @@ export function handToKeeper(
 ) {
   if (!ctx.keptContent) return;
   const promise = 'spaces' in read ? read.spaces : 'order' in read ? read.order : read.listed;
-  startedAt.set(promise, Date.now());
+  keptAsRead.set(promise, { order: reads++, keptAs: ctx.keptContent.listed() });
   let way = onTheirWay.get(ctx);
   if (!way) onTheirWay.set(ctx, (way = { trees: new Map() }));
   const state = following.get(ctx);
@@ -149,13 +156,14 @@ function forget(handed: Handed, spaces: readonly SpaceId[] | 'all') {
   else for (const spaceId of spaces) handed.trees.delete(spaceId);
 }
 
-/** When the first of `handed` started, for the run to check against what's kept since. */
-function since(handed: Handed): number | undefined {
-  const times = [handed.spaces, handed.order, ...handed.trees.values()].flatMap((read) => {
-    const at = read && startedAt.get(read);
-    return at === undefined ? [] : [at];
-  });
-  return times.length > 0 ? Math.min(...times) : undefined;
+/** What was kept as the first of `handed` started, for the run to check against what's kept then. */
+function keptAs(handed: Handed): string | undefined {
+  let first: { order: number; keptAs: string } | undefined;
+  for (const read of [handed.spaces, handed.order, ...handed.trees.values()]) {
+    const as = read && keptAsRead.get(read);
+    if (as && (!first || as.order < first.order)) first = as;
+  }
+  return first?.keptAs;
 }
 
 function put(handed: Handed, read: Parameters<typeof handToKeeper>[1]) {
@@ -190,7 +198,14 @@ function note(
   if (!ctx.keptContent || ctx.keptContent.closed) return;
   let state = following.get(ctx);
   if (!state) {
-    state = { spaces: null, opened: [], timer: null, running: false, handed: { trees: new Map() } };
+    state = {
+      spaces: null,
+      opened: [],
+      timer: null,
+      running: false,
+      handed: { trees: new Map() },
+      inUse: null,
+    };
     following.set(ctx, state);
   }
   // A change: what was handed before it, or is on its way, may not show
@@ -198,6 +213,7 @@ function note(
   // the spaces named. Joining is no change: what was handed stays.
   if (!joining && (spaces === 'all' || spaces.length > 0)) {
     forget(state.handed, spaces);
+    if (state.inUse) forget(state.inUse, spaces);
     const way = onTheirWay.get(ctx);
     if (way) forget(way, spaces);
   }
@@ -236,6 +252,9 @@ async function run(ctx: ClientContext, state: Following) {
       state.opened = [];
       state.handed = { trees: new Map() };
       taken(ctx, handed);
+      const as = keptAs(handed);
+      if (as !== undefined) handed.keptAs = as;
+      state.inUse = handed;
       // Without a keyring, only what this launch opens is kept.
       const scope = onDisk && keepEveryPage().get() ? 'every' : 'opened';
       try {
@@ -243,7 +262,7 @@ async function run(ctx: ClientContext, state: Following) {
           scope,
           spaces,
           opened,
-          source: keptOperations.serverSource(ctx, { ...handed, since: since(handed) ?? 0 }),
+          source: keptOperations.serverSource(ctx, handed),
           onProgress: (progress) => report({ progress }),
         });
       } catch {
@@ -257,6 +276,7 @@ async function run(ctx: ClientContext, state: Following) {
     }
   } finally {
     state.running = false;
+    state.inUse = null;
     report({ progress: null, runs: keeping.runs + 1 });
   }
 }

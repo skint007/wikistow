@@ -383,11 +383,16 @@ export class KeptContent {
     return this.#spaces.get(spaceId);
   }
 
-  /** When a space kept was last listed, by any run on this device, as a time in ms, or 0. */
-  lastListed(): number {
-    let last = 0;
-    for (const { listedAt } of this.#spaces.values()) last = Math.max(last, Date.parse(listedAt));
-    return last;
+  /**
+   * What the lists kept say, as a string to compare: the space list and
+   * when each space was listed. Read again after another tab's keeper kept
+   * a list or a tree, it differs from what it was.
+   */
+  listed(): string {
+    return JSON.stringify([
+      this.#list,
+      [...this.#spaces].map(([spaceId, { listedAt }]) => [spaceId, listedAt]),
+    ]);
   }
 
   /** The space list and order as last loaded, or null. */
@@ -700,22 +705,23 @@ export type HandedReads = {
   order?: ReturnType<typeof loadSpaceOrder>;
   trees?: ReadonlyMap<SpaceId, Promise<ListedTree>>;
   /**
-   * When the first of them started (`Date.now()`). Should a run on this
-   * device, another tab's say, have kept anything listed since, none is
-   * used: what it kept may be newer.
+   * What was kept as the first of them started (`KeptContent.listed`).
+   * Should what's kept differ once the run reads it again, as another
+   * tab's keeper kept a list or a tree since, none is used: what it kept
+   * may be newer.
    */
-  since?: number;
+  keptAs?: string;
 };
 
 /** What the keeper keeps, from the server, or from reads the app just made (`handed`). */
 export function serverSource(ctx: ClientContext, handed: HandedReads = {}): KeeperSource {
-  // Asked first under the kept store's lock, once it has read what's kept.
+  // Asked first under the kept store's lock, once `keep` has read again
+  // what's kept; the handed reads stay the run's own object, so what a
+  // change drops from it meanwhile isn't used.
   let usable: HandedReads | undefined;
   const take = () =>
     (usable ??=
-      handed.since !== undefined && (ctx.keptContent?.lastListed() ?? 0) < handed.since
-        ? handed
-        : {});
+      handed.keptAs !== undefined && ctx.keptContent?.listed() === handed.keptAs ? handed : {});
   return {
     async spaces() {
       const { spaces: listing, order: ordering } = take();

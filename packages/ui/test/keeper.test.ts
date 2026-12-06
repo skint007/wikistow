@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 // each for one run.
 
 const runs = vi.hoisted(() => [] as keptOperations.HandedReads[]);
+// While set, a run waits on it, as one reading from the server would.
+const busy = vi.hoisted(() => ({ until: null as Promise<void> | null }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wikistow/client')>();
@@ -20,6 +22,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         { source }: { source: { handed: keptOperations.HandedReads } },
       ) => {
         runs.push(source.handed);
+        await busy.until;
       },
     },
   };
@@ -30,7 +33,8 @@ vi.mock(import('../src/data/kept-store.ts'), () => ({
 
 const { handToKeeper, keepChanged } = await import('../src/data/keeper.ts');
 
-const session = () => ({ keptContent: { closed: false } }) as unknown as ClientContext;
+const session = () =>
+  ({ keptContent: { closed: false, listed: () => 'kept' } }) as unknown as ClientContext;
 const HOME = 'home' as SpaceId;
 const OTHER = 'other' as SpaceId;
 const list = () => Promise.resolve([]) as never;
@@ -38,6 +42,7 @@ const list = () => Promise.resolve([]) as never;
 beforeEach(() => {
   vi.useFakeTimers();
   runs.length = 0;
+  busy.until = null;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -107,6 +112,20 @@ it('drops a read handed before a later change, while the run gathers', async () 
   keepChanged(ctx, { spaces: [HOME] });
   await ran();
   expect(runs[0]?.trees?.has(HOME)).toBe(false);
+});
+
+it('drops a tree from the run under way when a change comes after it', async () => {
+  const ctx = session();
+  let done = () => {};
+  busy.until = new Promise((resolve) => (done = resolve));
+  keepChanged(ctx);
+  handToKeeper(ctx, { tree: HOME, listed: new Promise(() => {}) as never });
+  await ran();
+  expect(runs[0]?.trees?.has(HOME)).toBe(true);
+  keepChanged(ctx, { spaces: [HOME] });
+  expect(runs[0]?.trees?.has(HOME)).toBe(false);
+  done();
+  await ran();
 });
 
 it('gives each read to one run', async () => {
