@@ -4,7 +4,7 @@
 // read again for each message, and logs every message it gets.
 //
 //   FAKE_HOST_DIR=… FAKE_HOST_NAME=stable node fake-host.ts
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROTOCOL, type Answer, type AppState, type Folder } from '../src/protocol.ts';
 
@@ -36,6 +36,15 @@ const dir = process.env['FAKE_HOST_DIR']!;
 const name = process.env['FAKE_HOST_NAME']!;
 const scenarioFile = join(dir, `${name}.json`);
 const read = (): Scenario => JSON.parse(readFileSync(scenarioFile, 'utf8')) as Scenario;
+/**
+ * Whole, by a rename: the test and the other helpers read the file at any
+ * time, and a file written in place is empty for a moment.
+ */
+function write(scenario: Scenario) {
+  const next = `${scenarioFile}.${process.pid}`;
+  writeFileSync(next, JSON.stringify(scenario));
+  renameSync(next, scenarioFile);
+}
 
 function send(message: object) {
   const body = Buffer.from(JSON.stringify(message));
@@ -78,8 +87,9 @@ async function answer(message: { v: number; id: string; type: string; [key: stri
             while (!held(step.hold)) await sleep(50);
             continue;
           }
+          // Kept before it's said, so a test that sees it can change it.
+          write({ ...read(), app: step });
           status(step);
-          writeFileSync(scenarioFile, JSON.stringify({ ...read(), app: step }));
           await sleep(50);
         }
       })();
