@@ -165,7 +165,7 @@ export async function openSession(
 ): Promise<ClientContext> {
   // One asked for early that failed is asked again: the server may answer
   // now, as it did the vault.
-  const ask = () => api.call(systemRoutes.installation);
+  const ask = () => api.call(systemRoutes.installation, {}, { shared: true });
   const { installationId, restore } = await (early ? early.catch(ask) : ask());
   // The vault's retired keys open what was sealed to them (section 4.6).
   openWithRetired(vault.identity, vault.retired);

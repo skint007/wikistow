@@ -76,6 +76,12 @@ export type CallOptions = {
   idempotencyKey?: string;
   /** Gives up on the request, its answer's body included, when aborted. */
   signal?: AbortSignal;
+  /**
+   * A read for showing, which may take the answer to the same read asked
+   * for at the same time (`shareReads`, #943). Never for a read the caller
+   * acts on, as keys it seals with: those always ask the server.
+   */
+  shared?: boolean;
 };
 
 type CallArgs<R extends RouteDef> =
@@ -100,21 +106,17 @@ export function createApiClient({
   baseUrl = '',
   fetch: send = (url, init) => globalThis.fetch(url, init),
   token,
-  forget = () => {},
+  shared = send,
 }: {
   baseUrl?: string;
   fetch?: Fetch;
   token?: string;
-  /**
-   * Make `fetch` read afresh what it shares from before (`shareReads`), for
-   * a caller that found what it read out of date, as keys missing for what
-   * it opens. A no-op where nothing is shared.
-   */
-  forget?: () => void;
+  /** How the calls given `shared` send, as `shareReads` shares them; `fetch` where nothing is shared. */
+  shared?: Fetch;
 } = {}) {
   // fetch rejects only when no answer came back (no connection, a dropped
   // one, CORS); every answer, even an error, resolves.
-  async function fetch(path: string, init: RequestInit): Promise<Response> {
+  async function fetch(path: string, init: RequestInit, share = false): Promise<Response> {
     const request =
       token === undefined
         ? init
@@ -127,7 +129,7 @@ export function createApiClient({
             },
           };
     try {
-      return await send(baseUrl + path, request);
+      return await (share ? shared : send)(baseUrl + path, request);
     } catch (cause) {
       throw new ApiError(0, 'network', `No answer from ${path}`, {}, { cause });
     }
@@ -138,18 +140,22 @@ export function createApiClient({
     ...args: CallArgs<R>
   ): Promise<z.output<R['response']>> {
     const input: { params?: unknown; query?: unknown; body?: unknown } = args[0] ?? {};
-    const { idempotencyKey, signal } = args[1] ?? {};
+    const { idempotencyKey, signal, shared: share = false } = args[1] ?? {};
     const hasBody = 'body' in input && input.body !== undefined;
-    const res = await fetch(url(route, input), {
-      method: route.method,
-      credentials: 'same-origin',
-      headers: {
-        ...(hasBody ? { 'content-type': 'application/json' } : {}),
-        ...(idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey }),
+    const res = await fetch(
+      url(route, input),
+      {
+        method: route.method,
+        credentials: 'same-origin',
+        headers: {
+          ...(hasBody ? { 'content-type': 'application/json' } : {}),
+          ...(idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey }),
+        },
+        ...(hasBody ? { body: JSON.stringify(input.body) } : {}),
+        ...(signal ? { signal } : {}),
       },
-      ...(hasBody ? { body: JSON.stringify(input.body) } : {}),
-      ...(signal ? { signal } : {}),
-    });
+      share,
+    );
     const { json, defective } = await readJson(res, route.path);
     // Given up on while its answer was read: no status of it counts.
     // Status 0, as no answer: the headers' status mustn't be taken for one.
@@ -199,7 +205,7 @@ export function createApiClient({
     }
   }
 
-  return { call, upload, download, forget };
+  return { call, upload, download };
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

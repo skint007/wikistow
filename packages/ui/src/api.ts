@@ -3,11 +3,8 @@ import {
   accountRoutes,
   ANSWER_WAIT_HEADER,
   contactsRoutes,
-  ownerRoutes,
   pageRoutes,
   peopleRoutes,
-  sharingRoutes,
-  structureRoutes,
   systemRoutes,
   vaultRoutes,
 } from '@wikistow/contracts';
@@ -145,35 +142,15 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
-// What opening a vault asks for from several places at once (#943): the
-// session, the space list and order, the space's tree, what the app works
-// out about its owners and keys, and its shares. Each is asked once, and
-// its answer shared, until anything changes (`shareReads`).
-const sharedReads = shareReads(connected, {
-  routes: [
-    vaultRoutes.getVault,
-    systemRoutes.installation,
-    structureRoutes.listSpaces,
-    structureRoutes.spaceOrder,
-    structureRoutes.tree,
-    sharingRoutes.sharedWithMe,
-    sharingRoutes.listShares,
-    sharingRoutes.myEnvelopes,
-    ownerRoutes.owners,
-    ownerRoutes.statements,
-  ],
-  reads,
-});
+// What opening a vault asks for from several places at once (#943), the
+// reads that only show things ask once, and share the answer, until
+// anything changes (`shareReads`).
+const sharedReads = shareReads(connected, { reads });
 
-/**
- * Read afresh from here on what `api` shares: something may have changed
- * that the app didn't change through it, as the server telling of a change,
- * or the tab coming back into view.
- */
 export const forgetSharedReads = sharedReads.forget;
 
 /** The typed API client. The browser sends the session cookie itself. */
-export const api = createApiClient({ fetch: sharedReads.fetch, forget: sharedReads.forget });
+export const api = createApiClient({ fetch: sharedReads.fetch, shared: sharedReads.shared });
 
 /**
  * The same, but telling `connection` nothing, for reads whose failure says
@@ -240,5 +217,5 @@ export const meQuery = queryOptions({
 /** Public facts about the installation, such as whether anyone may register. */
 export const installationQuery = queryOptions({
   queryKey: ['installation'],
-  queryFn: () => api.call(systemRoutes.installation),
+  queryFn: () => api.call(systemRoutes.installation, {}, { shared: true }),
 });

@@ -64,15 +64,13 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
       // Read first: a follow landing meanwhile, the work's own lookups'
       // included, makes it out of date.
       const followed = followedNow(ctx);
-      // The server's list of who waits, for every space this person owns,
-      // asked for alongside the spaces (#943).
-      const waitingLoad = groupOperations.loadWaiting(ctx).catch(() => null);
       // The spaces load again as the app opens (`useTreeChanges`).
       const spaces = await fetchLatest(queryClient, spacesQuery(ctx)).catch((error: unknown) => {
         if (typeof error === 'object' && error !== null) failedUnder.set(error, followed);
         throw error;
       });
-      const waiting = await waitingLoad;
+      // The server's list of who waits, for every space this person owns.
+      const waiting = await groupOperations.loadWaiting(ctx).catch(() => null);
       const found = await Promise.all(
         spaces
           .filter((space) => space.role === 'owner')
@@ -89,7 +87,7 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
               }
               if (ownerOperations.transferPending(ctx, keys)) work.push('renew-keys');
               // An agent revoked, or its pick removed, still holds the keys (section 9.7).
-              const shares = await sharingOperations.listShares(ctx, space.id);
+              const shares = await sharingOperations.listShares(ctx, space.id, { shared: true });
               if (shares.some((share) => share.formerAgents.length > 0)) {
                 work.push('rotate-for-agents');
               }

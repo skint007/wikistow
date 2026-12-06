@@ -1,4 +1,3 @@
-import type { RouteDef } from '@wikistow/contracts';
 import type { Fetch } from './client.ts';
 
 /**
@@ -7,9 +6,12 @@ import type { Fetch } from './client.ts';
  */
 export const SHARE_MS = 5_000;
 
-/** A `fetch` whose reads of the same thing at the same time share one request (`shareReads`). */
+/** A `fetch`, and one whose reads of the same thing at the same time share one request (`shareReads`). */
 export type SharedReads = {
+  /** Every request sent, as `send` would; any that isn't a read forgets what is shared. */
   fetch: Fetch;
+  /** A GET that takes an answer shared from the same GET at the same time, or asks. */
+  shared: Fetch;
   /** Share nothing asked before now: what changed since must be read afresh. */
   forget: () => void;
 };
@@ -27,37 +29,35 @@ type Entry = { generation: number; answer: Promise<Answer>; settledAt: number | 
 const EMPTY = new Set([101, 204, 205, 304]);
 
 /**
- * `send`, where a GET of one of `routes` asked while the same one is on its
- * way, or within `ms` of its answer, gets that answer instead of a request
- * of its own (#943): opening a vault asks for the spaces, a space's tree
- * and its owners from several places at once. Each caller gets a Response
- * of its own, so each reads and parses it itself.
+ * `send`, and beside it `shared`: a GET sent through `shared` while the
+ * same one is on its way through it, or within `ms` of its answer, gets
+ * that answer instead of a request of its own (#943). Opening a vault asks
+ * for the spaces, a space's tree and its owners from several places at
+ * once. Only reads that show things go through `shared`; what acts on an
+ * answer asks through `fetch`, which always asks the server. Each caller
+ * gets a Response of its own, so each reads and parses it itself.
  *
  * An answer is shared only until something may have changed it: any
- * request that isn't a read (`reads`), as it is sent and again once it is
- * answered, and `forget`, which the app calls when it hears of a change
- * from elsewhere. A failure, or an answer that isn't a success, is shared
- * only with those that asked while it was on its way. A request given an
- * abort signal is never shared, so one caller giving up can't fail another.
+ * request through either that isn't a read (`reads`), as it is sent and
+ * again once it is answered, and `forget`, which the app calls when it
+ * hears of a change from elsewhere. A failure, or an answer that isn't a
+ * success, is shared only with those that asked while it was on its way.
+ * A request given an abort signal is never shared, so one caller giving
+ * up can't fail another.
  */
 export function shareReads(
   send: Fetch,
   {
-    routes,
     reads = (_path, init) => (init.method ?? 'GET') === 'GET',
     ms = SHARE_MS,
     now = () => Date.now(),
   }: {
-    routes: readonly RouteDef[];
     /** Whether a request only reads, and so changes nothing a shared answer says. */
     reads?: (path: string, init: RequestInit) => boolean;
     ms?: number;
     now?: () => number;
-  },
+  } = {},
 ): SharedReads {
-  const shared = routes
-    .filter((route) => route.method === 'GET')
-    .map((route) => pattern(route.path));
   const entries = new Map<string, Entry>();
   let generation = 0;
 
@@ -72,18 +72,17 @@ export function shareReads(
     (entry.settledAt === null || now() - entry.settledAt < ms);
 
   async function fetch(url: string, init: RequestInit): Promise<Response> {
-    const path = new URL(url, 'http://app').pathname;
-    if (!reads(path, init)) {
+    if (reads(new URL(url, 'http://app').pathname, init)) return send(url, init);
+    forget();
+    try {
+      return await send(url, init);
+    } finally {
       forget();
-      try {
-        return await send(url, init);
-      } finally {
-        forget();
-      }
     }
-    if ((init.method ?? 'GET') !== 'GET' || init.signal || !shared.some((p) => p.test(path))) {
-      return send(url, init);
-    }
+  }
+
+  async function shared(url: string, init: RequestInit): Promise<Response> {
+    if ((init.method ?? 'GET') !== 'GET' || init.signal) return fetch(url, init);
     let entry = entries.get(url);
     if (!current(entry)) {
       for (const [key, old] of entries) if (!current(old)) entries.delete(key);
@@ -103,19 +102,10 @@ export function shareReads(
     return replay(await entry.answer);
   }
 
-  return { fetch, forget };
+  return { fetch, shared, forget };
 }
 
 const ok = (status: number) => status >= 200 && status < 300;
-
-// A route's path as a pattern for the paths it serves: each `:param` one segment.
-function pattern(path: string): RegExp {
-  const escaped = path
-    .split(/:[A-Za-z0-9_]+/)
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('[^/]+');
-  return new RegExp(`^${escaped}$`);
-}
 
 async function read(response: Response): Promise<Answer> {
   return {
