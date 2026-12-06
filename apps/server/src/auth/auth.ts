@@ -1,8 +1,10 @@
 import {
   accountState,
   markSessionEnding,
+  RESET_LINK,
   revokeAgentCredentials,
   schema,
+  storedResetLink,
   usablePassword,
   type Database,
 } from '@wikistow/server';
@@ -214,6 +216,13 @@ export function createAuth({
       log: (level) => log({ level: level === 'error' ? 'error' : 'warn', event: 'better-auth' }),
     },
     database: drizzleAdapter(db, { provider: 'pg', usePlural: true, schema }),
+    // Reset links are mailed tokens, stored only as hashes (#946). Better
+    // Auth's other rows stay plain: a sign-in waiting for its two-factor code
+    // and a passkey challenge are named by a cookie signed with the server's
+    // secret, and the rest by nothing a person holds.
+    verification: {
+      storeIdentifier: { default: 'plain', overrides: { [RESET_LINK]: { hash: storedResetLink } } },
+    },
     disabledPaths: [...DISABLED_AUTH_PATHS],
     hooks: {
       // disabledPaths only covers HTTP. Before-hooks also run for in-process
@@ -419,6 +428,10 @@ export function createAuth({
         '/request-password-reset': { window: 60, max: 3 },
         '/send-verification-email': { window: 60, max: 3 },
         '/reset-password': { window: 60, max: 5 },
+        // The link's own path holds its token, and the limiter keeps each
+        // path it counts in the database, so opening a link isn't counted.
+        // It only checks the link; using it is the POST above (#946).
+        '/reset-password/*': false,
         // Both take a password guess from a session holder, so they get
         // sign-in's limit rather than Better Auth's loose default.
         '/verify-password': { window: 60, max: 5 },
