@@ -711,6 +711,11 @@ export type HandedReads = {
    * may be newer.
    */
   keptAs?: string;
+  /**
+   * Set once the run took the handed list and order: a change after that
+   * can't take them back, so the next run lists the spaces again.
+   */
+  listTaken?: boolean;
 };
 
 /** What the keeper keeps, from the server, or from reads the app just made (`handed`). */
@@ -725,6 +730,7 @@ export function serverSource(ctx: ClientContext, handed: HandedReads = {}): Keep
   return {
     async spaces() {
       const { spaces: listing, order: ordering } = take();
+      if (listing || ordering) handed.listTaken = true;
       const [spaces, order, opened] = await Promise.all([
         listing?.catch(() => loadSpaces(ctx)) ?? loadSpaces(ctx),
         ordering?.catch(() => loadSpaceOrder(ctx)) ?? loadSpaceOrder(ctx),

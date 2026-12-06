@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 // each for one run.
 
 const runs = vi.hoisted(() => [] as keptOperations.HandedReads[]);
+const spacesOf = vi.hoisted(() => [] as unknown[]);
 // While set, a run waits on it, as one reading from the server would.
 const busy = vi.hoisted(() => ({ until: null as Promise<void> | null }));
 
@@ -19,9 +20,10 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       serverSource: (_ctx: unknown, handed: keptOperations.HandedReads) => ({ handed }),
       keep: async (
         _ctx: unknown,
-        { source }: { source: { handed: keptOperations.HandedReads } },
+        { source, spaces }: { source: { handed: keptOperations.HandedReads }; spaces: unknown },
       ) => {
         runs.push(source.handed);
+        spacesOf.push(spaces);
         await busy.until;
       },
     },
@@ -42,6 +44,7 @@ const list = () => Promise.resolve([]) as never;
 beforeEach(() => {
   vi.useFakeTimers();
   runs.length = 0;
+  spacesOf.length = 0;
   busy.until = null;
 });
 afterEach(() => vi.useRealTimers());
@@ -126,6 +129,22 @@ it('drops a tree from the run under way when a change comes after it', async () 
   expect(runs[0]?.trees?.has(HOME)).toBe(false);
   done();
   await ran();
+});
+
+it('lists the spaces again after a change, once the run under way took a handed list', async () => {
+  const ctx = session();
+  let done = () => {};
+  busy.until = new Promise((resolve) => (done = resolve));
+  keepChanged(ctx);
+  handToKeeper(ctx, { spaces: list() });
+  await ran();
+  // As `serverSource` marks it once its listing takes the handed list.
+  runs[0]!.listTaken = true;
+  keepChanged(ctx, { spaces: [HOME] });
+  busy.until = null;
+  done();
+  await ran();
+  expect(spacesOf).toEqual(['all', 'all']);
 });
 
 it('gives each read to one run', async () => {

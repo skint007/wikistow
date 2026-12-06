@@ -19,12 +19,11 @@ export const Route = createFileRoute('/_app/_vault/')({
     // Failing, home goes by the list, as it did before; offline too, as
     // reading what's kept asks nothing, and the kept list holds only spaces
     // it could name.
-    const homeId = connection.get().online
-      ? await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx)).then(
-          (order) => order.homeId,
-          () => null,
-        )
+    const order = connection.get().online
+      ? await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx)).catch(() => null)
       : null;
+    // Gone offline while it was asked: what's kept answered it, not the server.
+    const homeId = connection.get().online ? (order?.homeId ?? null) : null;
     // Not the home space just left as gone: the list leaves out a space
     // whose name the server can't serve, and opens the first it lists.
     if (homeId && location.state.leftSpace !== homeId)

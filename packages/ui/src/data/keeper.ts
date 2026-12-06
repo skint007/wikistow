@@ -47,6 +47,7 @@ type Handed = {
   order?: NonNullable<keptOperations.HandedReads['order']>;
   trees: Map<SpaceId, Promise<spaceOperations.ListedTree>>;
   keptAs?: string;
+  listTaken?: boolean;
 };
 
 /** For each session: what changed since the keeper last ran, and whether it runs. */
@@ -191,11 +192,16 @@ export function pageOpened(ctx: ClientContext, page: pageOperations.PageRef) {
 
 function note(
   ctx: ClientContext,
-  spaces: readonly SpaceId[] | 'all',
+  named: readonly SpaceId[] | 'all',
   opened: pageOperations.PageRef[],
   joining: boolean,
 ) {
   if (!ctx.keptContent || ctx.keptContent.closed) return;
+  // The run under way listed the spaces from a handed read already: a
+  // change may have renamed one, so the next run lists them again too.
+  const relist =
+    !joining && named !== 'all' && named.length > 0 && following.get(ctx)?.inUse?.listTaken;
+  const spaces = relist ? 'all' : named;
   let state = following.get(ctx);
   if (!state) {
     state = {
