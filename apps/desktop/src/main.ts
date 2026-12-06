@@ -49,6 +49,7 @@ import { macMenu, type MenuAction } from './mac-menu.ts';
 import { libraryPlugins } from './plugins/library.ts';
 import { desktopPlugins, pluginAddress } from './plugins/plugins.ts';
 import { sealedByKeyring, secretFile, type Cipher, type Secrets } from './secrets.ts';
+import { serverFetch } from './server-fetch.ts';
 import { shortcut } from './shortcuts.ts';
 import {
   checkServer,
@@ -72,6 +73,13 @@ const QUIT_SIGN_OUT_MS = 3_000;
 const QUIT_PLUGINS_MS = 5_000;
 /** How long one request downloading a library plugin may take. */
 const LIBRARY_REQUEST_MS = 60_000;
+
+// Main's `fetch` only goes to the server: the pages' API requests, the
+// plugin library's downloads and sign-in (files and update checks use
+// Electron's `net.fetch`). Electron's Node `fetch` speaks only HTTP/1.1 and
+// closes idle connections after 4 seconds, so this one keeps a long-lived
+// HTTP/2 connection to the server instead (#944).
+globalThis.fetch = serverFetch();
 
 protocol.registerSchemesAsPrivileged([
   {

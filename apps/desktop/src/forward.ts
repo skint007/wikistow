@@ -48,9 +48,11 @@ const DROPPED_RESPONSE = ['set-cookie', 'content-encoding', 'content-length', 't
  * Electron doesn't say when a page gives a request up before its answer's
  * headers (its `request.signal`, passed on in case it does, never aborts
  * then), so a read waits only a moment longer than the page said it would
- * (`ANSWER_WAIT_HEADER`), and is then given up, which closes its
- * connection. A page that stops reading a body cancels it, which closes the
- * connection too.
+ * (`ANSWER_WAIT_HEADER`), and is then given up, which ends it on the server.
+ * A page that stops reading a body cancels it, which ends it too. Over
+ * HTTP/1.1 either closes the request's connection; over HTTP/2 (main's
+ * `fetch`, `server-fetch.ts`) it resets only the request's stream, and the
+ * connection stays for the others.
  */
 export async function forward(
   request: Request,

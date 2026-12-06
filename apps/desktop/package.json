@@ -19,6 +19,7 @@
     "@wikistow/plugin-sdk": "workspace:*",
     "electron": "44.12.1",
     "resedit": "^3.1.0",
+    "undici": "^8.14.1",
     "zod": "^4.6.5"
   },
   "productName": "WikiStow"
