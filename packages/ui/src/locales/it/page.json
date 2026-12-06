@@ -577,6 +577,7 @@
     "view": "Visualizza",
     "restoring": "Ripristino…",
     "restore": "Ripristina come bozza",
+    "restoreUnknown": "Questa app non ha potuto capire se la versione è stata ripristinata come bozza. Controlla la bozza prima di ripristinarla di nuovo.",
     "showEarlier_one": "Mostra {{count}} modifica precedente fatta durante la lettura",
     "showEarlier_other": "Mostra {{count}} modifiche precedenti fatte durante la lettura",
     "hideEarlier_one": "Nascondi {{count}} modifica precedente fatta durante la lettura",

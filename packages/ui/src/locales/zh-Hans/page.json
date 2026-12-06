@@ -549,6 +549,7 @@
     "view": "查看",
     "restoring": "正在恢复…",
     "restore": "恢复为草稿",
+    "restoreUnknown": "本应用无法确定该版本是否已恢复为草稿。再次恢复前，请先查看草稿。",
     "showEarlier_other": "显示 {{count}} 个更早的阅读时更改",
     "hideEarlier_other": "隐藏 {{count}} 个更早的阅读时更改",
     "readersStart": "读者只能看到以上版本",

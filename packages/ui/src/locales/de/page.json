@@ -563,6 +563,7 @@
     "view": "Ansehen",
     "restoring": "Wird wiederhergestellt…",
     "restore": "Als Entwurf wiederherstellen",
+    "restoreUnknown": "Diese App konnte nicht feststellen, ob die Version als Entwurf wiederhergestellt wurde. Sieh dir den Entwurf an, bevor du sie noch einmal wiederherstellst.",
     "showEarlier_one": "{{count}} frühere Änderung beim Lesen anzeigen",
     "showEarlier_other": "{{count}} frühere Änderungen beim Lesen anzeigen",
     "hideEarlier_one": "{{count}} frühere Änderung beim Lesen ausblenden",

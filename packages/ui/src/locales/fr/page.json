@@ -577,6 +577,7 @@
     "view": "Voir",
     "restoring": "Restauration…",
     "restore": "Restaurer comme brouillon",
+    "restoreUnknown": "Cette app n’a pas pu vérifier si la version a été restaurée comme brouillon. Vérifiez le brouillon avant de la restaurer à nouveau.",
     "showEarlier_one": "Afficher {{count}} modification antérieure faite pendant la lecture",
     "showEarlier_other": "Afficher {{count}} modifications antérieures faites pendant la lecture",
     "hideEarlier_one": "Masquer {{count}} modification antérieure faite pendant la lecture",
