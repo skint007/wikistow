@@ -440,11 +440,14 @@ describe('a restore through the session on a stuck server (#975)', () => {
 });
 
 describe('a restore through the session', () => {
-  it('puts back the publication’s link choices, not the session’s (#969)', async () => {
-    // In the owner region, where a publication keeps the writer's choice.
+  /**
+   * An owner-region page whose publication links `[[Notes]]` to the first
+   * of two pages titled Notes (in the owner region a publication keeps the
+   * writer's choice), and `linked`, the page the draft head's table names.
+   */
+  async function notesPage() {
     const { owner, lib } = await sharedPage(t);
     const page = lib.beside;
-    // Two pages titled Notes, which `[[Notes]]` can't tell apart by title.
     const notes = async () => {
       const ref = {
         spaceId: lib.spaceId,
@@ -460,7 +463,6 @@ describe('a restore through the session', () => {
     const first = await notes();
     const second = await notes();
     const key = linkKey({ target: 'Notes' });
-    // The publication links to the first.
     const draft = await draftOf(owner.ctx, page);
     await pages.saveDraft(owner.ctx, {
       page,
@@ -473,10 +475,22 @@ describe('a restore through the session', () => {
     if (!publishedHead) throw new Error('not published');
     const linked = async () => linkTableOf((await draftOf(owner.ctx, page)).payload).get(key);
     expect(await linked()).toBe(first);
+    return { owner, page, first, second, key, publishedHead, linked };
+  }
 
+  // A choice for a key no link uses, which the publication's table doesn't hold.
+  const STRAY = 'stray';
+
+  it('puts back the publication’s link choices, not the session’s (#969)', async () => {
+    const { owner, page, first, second, key, publishedHead, linked } = await notesPage();
     // In the session, the link is pointed at the second, and saved.
     const mine = await join(owner, page);
-    mine.change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
+    mine.change({
+      entries: [
+        { root: 'links', key, value: JSON.stringify(second) },
+        { root: 'links', key: STRAY, value: JSON.stringify(second) },
+      ],
+    });
     await expect.poll(linked, { timeout: 30_000 }).toBe(second);
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
 
@@ -485,6 +499,8 @@ describe('a restore through the session', () => {
     );
     expect(restored).toBe(true);
     expect(await linked()).toBe(first);
+    expect(mine.document.map('links').get(key)).toBe(JSON.stringify(first));
+    expect(mine.document.map('links').has(STRAY)).toBe(false);
     // The next save from the session keeps the publication's choice.
     type(mine, 'More.\n');
     await expect.poll(() => body(mine)).toBe('See [[Notes]].\nMore.\n');
@@ -492,6 +508,40 @@ describe('a restore through the session', () => {
       .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
       .toBe('See [[Notes]].\nMore.\n');
     expect(await linked()).toBe(first);
-    expect(mine.document.map('links').get(key)).toBe(JSON.stringify(first));
   });
+
+  it('puts them back too when the restorer leaves before its change goes out, as it is folded in', async () => {
+    const { owner, page, first, second, key, publishedHead, linked } = await notesPage();
+    // Two windows of the owner's in the session; the first points the link at the second page.
+    const mine = await join(owner, page);
+    const other = await join(owner, page);
+    mine.change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
+    await expect.poll(linked, { timeout: 30_000 }).toBe(second);
+    await expect
+      .poll(() => other.document.map('links').get(key), { timeout: 30_000 })
+      .toBe(JSON.stringify(second));
+    await expect
+      .poll(() => other.status().checked, { timeout: 30_000 })
+      .toBe(mine.status().checked);
+
+    // The restore lands, and its window closes before its change goes out:
+    // the other folds the restored draft in.
+    const restored = await mine.restoreThrough(async (input) => {
+      const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
+      mine.close();
+      return written;
+    });
+    expect(restored).toBe(true);
+    expect(await linked()).toBe(first);
+    // Once the closed window's join has gone, 30 s on.
+    await expect
+      .poll(() => other.document.map('links').get(key), { timeout: 60_000 })
+      .toBe(JSON.stringify(first));
+    type(other, 'More.\n');
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe('See [[Notes]].\nMore.\n');
+    expect(await linked()).toBe(first);
+    // The fold waits for the restorer's join to go.
+  }, 120_000);
 });

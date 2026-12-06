@@ -3,6 +3,7 @@
 // session ends the draft goes on as before and joins the next one.
 import {
   LINKS_NAMESPACE,
+  linkTableOf,
   linksInUse,
   newPayload,
   OWNER_REGION,
@@ -269,9 +270,9 @@ class FakeParticipant {
     this.document.edit(() => {
       changeText(this.document.text('body'), this.restored.markdown);
       const links = this.document.map('links');
-      const table = (this.restored.extensions[LINKS_NAMESPACE] ?? {}) as Record<string, string>;
+      const table = linkTableOf(this.restored);
       for (const key of [...links.keys()]) {
-        const pageId = table[key];
+        const pageId = table.get(key);
         if (pageId === undefined) links.delete(key);
         else links.set(key, JSON.stringify(pageId));
       }

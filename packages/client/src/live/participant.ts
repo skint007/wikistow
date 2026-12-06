@@ -3402,6 +3402,7 @@ export class LiveParticipant {
     });
     const misplaced = copy.edit(() => {
       writeTarget(copy, folded.target);
+      followTable(copy, linkTableOf(base.payload), linkTableOf(draft.payload));
       if (folded.parts.length > 0) {
         copy.map('overlaps').set(head, JSON.stringify({ revision: head, parts: folded.parts }));
       }
@@ -4934,6 +4935,28 @@ function chooseAsIn(document: LiveDocument, table: ReadonlyMap<string, PageId>):
   const links = document.map('links');
   for (const key of [...links.keys()]) {
     const pageId = table.get(key);
+    if (pageId === undefined) links.delete(key);
+    else if (links.get(key) !== JSON.stringify(pageId)) links.set(key, JSON.stringify(pageId));
+  }
+}
+
+/**
+ * Make the session's choices in `document` follow what a folded draft
+ * changed of the link table since the merge base (#969): a choice whose
+ * key's entry the draft changed names the draft's page, or goes where the
+ * draft names none. So a restore that landed but whose change never went
+ * out, or a writer outside the session who picked another page, isn't
+ * undone by the session's older choice at its next save.
+ */
+function followTable(
+  document: LiveDocument,
+  base: ReadonlyMap<string, PageId>,
+  draft: ReadonlyMap<string, PageId>,
+): void {
+  const links = document.map('links');
+  for (const key of [...links.keys()]) {
+    const pageId = draft.get(key);
+    if (pageId === base.get(key)) continue;
     if (pageId === undefined) links.delete(key);
     else if (links.get(key) !== JSON.stringify(pageId)) links.set(key, JSON.stringify(pageId));
   }
