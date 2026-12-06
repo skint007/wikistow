@@ -11,7 +11,7 @@ import {
   type ShareId,
   type SpaceId,
 } from '@wikistow/contracts';
-import { fetchToSettle, settleShareChanges } from './share-changes.ts';
+import { fetchToSettle, pendingIn, settleShareChanges } from './share-changes.ts';
 import { applyContactsChange, type ContactsChange, type SpaceOwners } from '../contacts.ts';
 import { CryptoError, type CryptoErrorCode } from '../errors.ts';
 import { openFolderKeys } from '../folder-keys.ts';
@@ -45,8 +45,8 @@ export type SpaceKeys = {
  * dialog for `owners.adderToConfirm` (section 6.5, step 2). What the
  * session's first load of a space reads may be shared with the same reads
  * at the same time (#943), as may a refresh given `shared`, for what only
- * shows the space; nothing that seals or acts on keys passes it, and a
- * load to settle pending changes asks the server.
+ * shows the space; nothing that seals or acts on keys passes it, and
+ * while a change is pending in the space every load asks the server.
  */
 export function spaceKeys(
   ctx: ClientContext,
@@ -61,7 +61,9 @@ export function spaceKeys(
   // Changes left pending that a fetch may settle make the app fetch again,
   // at most once per grace period.
   if (cached && !refresh && !confirmedAdder && !fetchToSettle(ctx, spaceId)) return cached;
-  const share = (shared && !confirmedAdder) || (!cached && !refresh && !confirmedAdder);
+  // Never with a change pending there: settling it needs this app's
+  // envelopes as the server holds them now.
+  const share = !confirmedAdder && !pendingIn(ctx, spaceId) && (shared || (!cached && !refresh));
   const loading = ctx.agent
     ? loadAgentSpaceKeys(ctx, spaceId, ctx.agent.person, share)
     : loadSpaceKeys(ctx, spaceId, confirmedAdder, share).then(async (keys) => {

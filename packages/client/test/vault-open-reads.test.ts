@@ -12,7 +12,7 @@ const spaceId = SpaceId.parse('space');
 
 // A session whose server never answers: what it asks, and whether each
 // read may be shared (`CallOptions.shared`).
-function session() {
+function session(pending: { spaceId: SpaceId }[] = []) {
   const asked: { path: string; shared: boolean }[] = [];
   const ctx = {
     api: {
@@ -22,6 +22,7 @@ function session() {
       },
     },
     spaces: new Map(),
+    marks: { pending: () => pending },
   } as unknown as ClientContext;
   return { ctx, asked };
 }
@@ -53,5 +54,13 @@ describe('opening a vault', () => {
     expect(await sharing(() => spaceKeys(ctx, spaceId, { refresh: true, shared: true }))).toBe(
       true,
     );
+  });
+
+  it('shares no read of a space with a change pending, which settling needs afresh', async () => {
+    const { ctx, asked } = session([{ spaceId }]);
+    void spaceKeys(ctx, spaceId, { refresh: true, shared: true });
+    await Promise.resolve();
+    expect(asked.map((a) => a.path)).toEqual(KEYS);
+    expect(asked.some((a) => a.shared)).toBe(false);
   });
 });

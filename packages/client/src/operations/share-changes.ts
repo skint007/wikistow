@@ -109,6 +109,10 @@ function settleAfterGrace(ctx: ClientContext, changes: readonly NewChange[]): vo
   }
 }
 
+/** Whether the space has a change pending, settleable or not. */
+export const pendingIn = (ctx: Pick<ClientContext, 'marks'>, spaceId: SpaceId): boolean =>
+  (ctx.marks.pending?.() ?? []).some((change) => change.spaceId === spaceId);
+
 /**
  * The space's pending changes a fetch may settle: those whose answer was
  * lost a while ago, or whose sender went silent. A change still being
