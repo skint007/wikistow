@@ -1044,6 +1044,32 @@ describe('a link pick saved before a live session (#969)', () => {
   });
 });
 
+describe('a link pick while a save is on its way (#969)', () => {
+  it('keeps a pick made again while the save of an earlier one is on its way', async () => {
+    const home = PageId.parse('p-home');
+    const away = PageId.parse('p-away');
+    const { draft, saves, holdSaves } = session(
+      newPayload({ title: 'Notes', markdown: 'See [[Notes]].', extensions: {} }),
+      undefined,
+      { targets: [home, away] },
+    );
+    // Saved pointing at `away`.
+    expect(draft.chooseLink('notes', away)).toBe(true);
+    await draft.flush();
+    const release = holdSaves();
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    const first = draft.flush();
+    await pass(10);
+    expect(saves.at(-1)?.linkChoices?.get('notes')).toBe(home);
+    // Back to `away`, while that save is on its way.
+    expect(draft.chooseLink('notes', away)).toBe(true);
+    release();
+    await first;
+    await draft.flush();
+    expect(saves.at(-1)?.linkChoices?.get('notes')).toBe(away);
+  });
+});
+
 describe('putting typing back from a live session', () => {
   it('puts only the person’s typing back by block onto the head when it can’t catch up', async () => {
     const opened = page('A\n\nB');

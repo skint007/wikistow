@@ -586,7 +586,6 @@ export class DraftSession {
   #table(): ReadonlyMap<string, string> {
     const allowed = this.linkTargets();
     const saved = linkTableOf(this.#participant?.headPayload ?? this.#payload);
-    this.#retireSaved(saved);
     const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
     const table = new Map<string, string>([...saved, ...holding]);
     const shown = this.#snapshot.links;
@@ -595,25 +594,25 @@ export class DraftSession {
   }
 
   /**
-   * Drop the picks `saved`, the table the next save builds on, holds as
-   * picked: from then on that table carries them, and a later restore or
-   * another's pick replaces them there (#969), never undone by a pick
-   * still sent from here.
+   * Drop the picks a save sent (`sent`) that `saved`, the table the next
+   * save builds on, now holds, unless picked again since: from then on that
+   * table carries them, and a later restore or another's pick replaces them
+   * there (#969), never undone by a pick still sent from here.
    */
-  #retireSaved(saved: ReadonlyMap<string, PageId>) {
-    for (const [key, pageId] of this.#picks) {
-      if (saved.get(key) === pageId) this.#picks.delete(key);
+  #retireSaved(sent: ReadonlyMap<string, PageId>, saved: ReadonlyMap<string, PageId>) {
+    for (const [key, pageId] of sent) {
+      if (this.#picks.get(key) === pageId && saved.get(key) === pageId) this.#picks.delete(key);
     }
   }
 
   async #save(next: PagePayload) {
-    this.#retireSaved(linkTableOf(this.#payload));
     this.#saving = true;
     const epoch = this.#ports.epoch();
     const generation = this.#ports.generation();
     const previous = this.#region;
     const tree = this.#ports.tree();
     const basedOn = this.#base;
+    const sent = new Map(this.#picks);
     let saved: {
       revisionId: RevisionId;
       basedOn: RevisionId;
@@ -632,7 +631,7 @@ export class DraftSession {
         tableRegion: this.#tableRegion,
         payload: next,
         ...(tree ? { tree } : {}),
-        ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
+        ...(sent.size > 0 ? { linkChoices: sent } : {}),
         // Kept beside it if it goes into this device's queue; none once its base
         // moved on. A put-in's mark is the queue's to turn into a base.
         ...(!this.#keptLive?.putIn && { live: this.#keptLive }),
@@ -658,6 +657,7 @@ export class DraftSession {
       const renamed = written.markdown !== next.markdown;
       const shown = !renamed || this.#content.markdown === next.markdown;
       this.#payload = shown ? inUse : next;
+      this.#retireSaved(sent, linkTableOf(this.#payload));
       if (shown) this.#tableRegion = region;
       if (renamed && shown && this.#live) {
         this.#surface.current?.replace(written.markdown);
