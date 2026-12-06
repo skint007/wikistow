@@ -13,7 +13,7 @@ import {
   type Worker,
 } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -191,7 +191,9 @@ async function launch(
     set: async (key: HostKey, patch: Partial<Scenario>) => {
       const file = join(dir, `${key}.json`);
       const scenario = JSON.parse(await readFile(file, 'utf8')) as Scenario;
-      await writeFile(file, JSON.stringify({ ...scenario, ...patch }));
+      // Whole, by a rename, as the host writes it: a helper may read it at any time.
+      await writeFile(`${file}.test`, JSON.stringify({ ...scenario, ...patch }));
+      await rename(`${file}.test`, file);
     },
     /** Let a held clip answer go on. */
     release: (name: string) => writeFile(join(dir, name), ''),
