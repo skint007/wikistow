@@ -53,6 +53,7 @@ import {
   type Moving,
 } from '../page/move-dialog';
 import type { Destination } from '../page/move-model';
+import { showsDraftChanges } from '../page/view-model';
 import { PublicLinkDialog, PublicMarker } from '../page/public-link';
 import { PublishDialog } from '../page/publish-dialog';
 import { UnpublishDialog } from '../page/unpublish-dialog';
@@ -186,7 +187,8 @@ function visibleRows(tree: Tree, expanded: ReadonlySet<string>, filter: string):
         emoji: page.emoji,
         icon: page.icon,
         symbol: page.symbol,
-        unpublished: page.draftChanges || page.publishedHead === null,
+        // As the page itself shows it: not after a discard left the draft as the publication (#978).
+        unpublished: showsDraftChanges(page) || page.publishedHead === null,
       });
     }
   };

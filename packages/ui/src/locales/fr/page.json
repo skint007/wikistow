@@ -738,7 +738,8 @@
       "older": "Ceci est une version antérieure. Ouvrez la plus récente pour cocher ceci",
       "pinned": "Ouvrez la version la plus récente pour cocher ceci",
       "cantPublish": "Ouvrez le brouillon pour cocher ceci : vous ne pouvez pas publier cette page",
-      "draftChanges": "Ouvrez le brouillon pour cocher ceci : il contient des modifications non publiées"
+      "draftChanges": "Ouvrez le brouillon pour cocher ceci : il contient des modifications non publiées",
+      "draftRestored": "Ouvrez le brouillon pour cocher ceci : il a été restauré, et cette app ne peut pas confirmer qu’il correspond à ce que voient les lecteurs"
     },
     "cantChange": "Impossible de modifier {{key}} : {{reason}}",
     "notice": {

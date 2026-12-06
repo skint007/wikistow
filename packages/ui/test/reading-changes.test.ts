@@ -184,6 +184,14 @@ describe('who may change a page while reading it', () => {
       allowed: false,
       hint: 'Open the draft to tick this: it has unpublished changes',
     });
+    // A discard left the draft as the publication, on the server's word only
+    // (#978): still refused, as a tick would publish the whole draft, but
+    // without saying it has changes the page no longer shows.
+    expect(rights({ heads: { ...heads, draftChanges: true, draftRestored: true } })).toEqual({
+      allowed: false,
+      hint: 'Open the draft to tick this: it was restored, and this app can’t confirm it matches what readers see',
+    });
+    expect(rights({ heads: { ...heads, draftRestored: true } })).toEqual({ allowed: true });
     expect(rights({ revision: 'p0' })).toMatchObject({ allowed: false, hint: /older version/ });
     // Named by the address, it stays that version once a tick publishes.
     expect(rights({ pinned: true })).toEqual({
@@ -303,6 +311,19 @@ describe('a flush', () => {
       dropped: [],
     });
     expect(page.draft()).toBe(`${LIST.replace('[ ] milk', '[x] milk')}\nMy own edit.\n`);
+    expect(page.state.published).toEqual([]);
+  });
+
+  it('only saves to the draft after a discard, as on main: the server can’t vouch for a restore (#978)', async () => {
+    const page = server(LIST, { draftChanges: true });
+    const operations: FlushOperations = {
+      ...page.operations,
+      heads: async () => ({ ...(await page.operations.heads()), draftRestored: true }),
+    };
+    expect(await flushChanges(operations, [task(LIST, 'milk', true)])).toEqual({
+      outcome: 'in-draft',
+      dropped: [],
+    });
     expect(page.state.published).toEqual([]);
   });
 

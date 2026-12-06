@@ -578,7 +578,8 @@ export async function saveSpaceOrder(db: Database, accountId: string, spaceIds: 
  * withheld, so nothing above it is named, not even by ID. An agent sees the
  * same of what it was granted, from a granted folder down, which its share
  * lists as its root. With `order`, it lists each listed node's position too
- * (section 10, Order). It is all read in one snapshot, so a move or a share
+ * (section 10, Order), and with `restored`, whether each page's draft is the
+ * current publication restored (`listPages`). It is all read in one snapshot, so a move or a share
  * change can't land between two of its reads and mix the old tree and the new.
  */
 export function loadTree(
@@ -586,9 +587,9 @@ export function loadTree(
   actor: Actor,
   spaceId: string,
   report: ReportUnreadable,
-  { order = false }: { order?: boolean } = {},
+  { order = false, restored = false }: { order?: boolean; restored?: boolean } = {},
 ) {
-  return readSnapshot(db, (tx) => readTree(tx, actor, spaceId, report, order));
+  return readSnapshot(db, (tx) => readTree(tx, actor, spaceId, report, { order, restored }));
 }
 
 async function readTree(
@@ -596,7 +597,7 @@ async function readTree(
   actor: Actor,
   spaceId: string,
   report: ReportUnreadable,
-  order: boolean,
+  { order, restored }: { order: boolean; restored: boolean },
 ) {
   const caller = await requireCaller(db, actor);
   const [space] = await db.select().from(spaces).where(eq(spaces.id, spaceId));
@@ -642,6 +643,7 @@ async function readTree(
       node.kind === 'page' ? [{ id: node.id, reader: !canEdit(access) }] : [],
     ),
     report,
+    { restored },
   );
   const listedFolders = folders.flatMap(({ node }) => {
     const head = node.metadataHead ? heads.get(node.metadataHead) : undefined;

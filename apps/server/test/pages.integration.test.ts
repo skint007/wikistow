@@ -230,35 +230,64 @@ describe('a page, end to end over HTTP', () => {
   it('keeps a restored draft as changed, and says only when asked that it is the publication restored', async () => {
     const alice = await personWithVault(t);
     const page = await pageOf(alice);
-    // `draftChanges` as the page view and the tree each say it, and `draftRestored` when asked.
+    // `draftChanges` as the page view and the tree each say it, then
+    // `draftRestored` as each says it when asked (#945, #978).
     const changes = async () => {
       const { heads } = await pages.loadPage(alice.ctx, page.pageId, { restored: true });
       const listed = (await spaceOperations.loadTree(alice.ctx, page.spaceId)).pages.find(
         (p) => p.id === page.pageId,
       );
-      return [heads.draftChanges, listed?.draftChanges, heads.draftRestored];
+      return [heads.draftChanges, listed?.draftChanges, heads.draftRestored, listed?.draftRestored];
+    };
+    // The tree as a released app asks for it: its pages exactly as before.
+    const unasked = async (person: Person) => {
+      const { pages: listed } = await person.api.call(structureRoutes.tree, {
+        params: { spaceId: page.spaceId },
+        query: { order: '1' },
+      });
+      return listed.find((p) => p.id === page.pageId);
     };
     const { revisionId: first } = await pages.publishPage(alice.ctx, page);
     await pages.editDraft(alice.ctx, page, { markdown: MARKERS.privateBody });
-    expect(await changes()).toEqual([true, true, false]);
+    expect(await changes()).toEqual([true, true, false, false]);
 
     // Discarded (#945): the publication restored as the draft. `draftChanges`
     // stays true, as ticks while reading publish the whole draft on its
     // word, and the server can't check what a restore holds.
     await pages.restorePublished(alice.ctx, page, first);
-    expect(await changes()).toEqual([true, true, true]);
+    expect(await changes()).toEqual([true, true, true, true]);
     // Released apps read the answer strictly and never ask: they don't get it.
     expect((await pages.loadPage(alice.ctx, page.pageId)).heads).not.toHaveProperty(
       'draftRestored',
     );
+    expect(Object.keys((await unasked(alice)) ?? {}).sort()).toEqual([
+      'draftChanges',
+      'draftHead',
+      'id',
+      'parentId',
+      'permissionVersion',
+      'publishedHead',
+    ]);
+    // A reader, who never sees drafts, is told nothing of one.
+    const carol = await personWithVault(t);
+    await share(alice, carol, page.spaceId, 'reader');
+    const { pages: forCarol } = await carol.api.call(structureRoutes.tree, {
+      params: { spaceId: page.spaceId },
+      query: { restored: '1' },
+    });
+    expect(forCarol.find((p) => p.id === page.pageId)).toMatchObject({
+      draftHead: null,
+      draftChanges: false,
+      draftRestored: false,
+    });
     await pages.editDraft(alice.ctx, page, { markdown: 'Changed again.' });
-    expect(await changes()).toEqual([true, true, false]);
+    expect(await changes()).toEqual([true, true, false, false]);
 
     // An older publication restored isn't the one readers see.
     await pages.publishPage(alice.ctx, page);
-    expect(await changes()).toEqual([false, false, false]);
+    expect(await changes()).toEqual([false, false, false, false]);
     await pages.restorePublished(alice.ctx, page, first);
-    expect(await changes()).toEqual([true, true, false]);
+    expect(await changes()).toEqual([true, true, false, false]);
   });
 
   it('sends a restore whose answer was lost again exactly: the first answer if it saved, saved now if not, refused again if refused', async () => {

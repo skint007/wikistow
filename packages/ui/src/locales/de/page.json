@@ -714,7 +714,8 @@
       "older": "Das ist eine ältere Version. Öffne die neueste, um dies abzuhaken",
       "pinned": "Öffne die neueste Version, um dies abzuhaken",
       "cantPublish": "Öffne den Entwurf, um dies abzuhaken: Du kannst diese Seite nicht veröffentlichen",
-      "draftChanges": "Öffne den Entwurf, um dies abzuhaken: Er hat unveröffentlichte Änderungen"
+      "draftChanges": "Öffne den Entwurf, um dies abzuhaken: Er hat unveröffentlichte Änderungen",
+      "draftRestored": "Öffne den Entwurf, um dies abzuhaken: Er wurde wiederhergestellt, und diese App kann nicht bestätigen, dass er dem entspricht, was Leser sehen"
     },
     "cantChange": "{{key}} konnte nicht geändert werden: {{reason}}",
     "notice": {

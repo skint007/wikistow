@@ -14,7 +14,7 @@ import {
   type Property,
   type PropertyData,
   type RevisionId,
-  type searchOperations,
+  searchOperations,
   type SpaceId,
   type spaceOperations,
 } from '@wikistow/client';
@@ -470,7 +470,7 @@ function TitleLink({
       >
         <Name>{pageTitle(entry.title)}</Name>
       </Link>
-      {entry.draft && (
+      {searchOperations.showsDraft(entry) && (
         <span
           data-hint={t('folder.draftHint')}
           aria-description={t('folder.draftHint')}

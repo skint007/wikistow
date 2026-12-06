@@ -142,11 +142,12 @@ const UNLABELLED = {
 
 // A space's tree as the server lists it, its shares checked to be in the
 // space, each folder and page with its place in its folder's own order, or
-// null to list it by name (#400).
+// null to list it by name (#400), and each page with whether its draft is
+// the publication restored (`draftRestored`), for display only (#978).
 async function listTree(ctx: ClientContext, spaceId: SpaceId) {
   const { positions = [], ...listed } = await ctx.api.call(structureRoutes.tree, {
     params: { spaceId },
-    query: { order: '1' },
+    query: { order: '1', restored: '1' },
   });
   for (const share of listed.shares) {
     if (share.spaceId !== spaceId) {

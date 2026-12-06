@@ -26,7 +26,12 @@ const ctx = {} as ClientContext;
 const spaceId = 's-home' as SpaceId;
 const pageId = 'p-self' as PageId;
 
-type Heads = { draftHead: string | null; publishedHead: string | null; draftChanges: boolean };
+type Heads = {
+  draftHead: string | null;
+  publishedHead: string | null;
+  draftChanges: boolean;
+  draftRestored?: boolean;
+};
 type Entry = Heads & { permissionVersion: number };
 
 const unmounts: (() => void)[] = [];
@@ -141,6 +146,20 @@ describe('the open page', () => {
     // Listed and loaded alike now: nothing more.
     await page.settle();
     expect(page.loads()).toBe(2);
+  });
+
+  it('loads again, while read, once a discard left the draft as the publication, or changed it after (#978)', async () => {
+    const changed = { ...V1, draftChanges: true, draftRestored: false };
+    const page = await open({ info: changed, listed: changed });
+    // Discarded elsewhere: the draft head moves, which reading doesn't follow, but what it shows does.
+    const discarded = { ...changed, draftHead: 'd2', draftRestored: true };
+    await page.change(discarded);
+    expect(page.loads()).toBe(2);
+    expect(page.shown()).toMatchObject({ heads: { draftRestored: true } });
+    const again = { ...changed, draftHead: 'd3' };
+    await page.change(again);
+    expect(page.loads()).toBe(3);
+    expect(page.shown()).toMatchObject({ heads: { draftRestored: false } });
   });
 
   it('loads again, while read, once the tree no longer lists it or its access changed', async () => {

@@ -20,7 +20,7 @@ const STREAMS: readonly string[] = [
 const AT_MOST: readonly [RegExp, number][] = [
   [/^\/api\/spaces$/, 2],
   [/^\/api\/me\/space-order$/, 3],
-  [/^\/api\/spaces\/[^/]+\/tree\?order=1$/, 2],
+  [/^\/api\/spaces\/[^/]+\/tree\?order=1&restored=1$/, 2],
   [/^\/api\/spaces\/[^/]+\/owners$/, 3],
   [/^\/api\/spaces\/[^/]+\/owner-statements$/, 3],
   [/^\/api\/spaces\/[^/]+\/my-envelopes$/, 3],

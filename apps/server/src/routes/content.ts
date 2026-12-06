@@ -383,7 +383,10 @@ export function mountContentRoutes(
   );
 
   routes.content(structureRoutes.tree, async ({ params, query }, { actor }) =>
-    loadTree(db, actor, params.spaceId, report, { order: query.order === '1' }).catch(toApiError),
+    loadTree(db, actor, params.spaceId, report, {
+      order: query.order === '1',
+      restored: query.restored === '1',
+    }).catch(toApiError),
   );
 
   routes.content(
