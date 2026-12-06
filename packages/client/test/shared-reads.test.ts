@@ -7,7 +7,7 @@ function server() {
   const sent: {
     url: string;
     method: string;
-    answer: (status?: number) => void;
+    answer: (status?: number, type?: string) => void;
     fail: () => void;
   }[] = [];
   const send: Fetch = (url, init) =>
@@ -16,8 +16,13 @@ function server() {
       sent.push({
         url,
         method: init.method ?? 'GET',
-        answer: (status = 200) =>
-          resolve(new Response(status === 204 ? null : JSON.stringify({ url, n }), { status })),
+        answer: (status = 200, type = 'application/json') =>
+          resolve(
+            new Response(status === 204 ? null : JSON.stringify({ url, n }), {
+              status,
+              headers: { 'content-type': type },
+            }),
+          ),
         fail: () => reject(new TypeError('Failed to fetch')),
       });
     });
@@ -106,7 +111,7 @@ describe('shared reads', () => {
     expect(sent.map((s) => s.url)).toEqual([SPACES, '/api/revisions', SPACES]);
   });
 
-  it('keeps no failure, and no answer that is not a success, past those waiting for it', async () => {
+  it('keeps no failure, and no answer that is not a success in JSON, past those waiting for it', async () => {
     const { sent, send } = server();
     const { shared } = shareReads(send);
     const failing = [shared(SPACES, get), shared(SPACES, get)];
@@ -117,9 +122,14 @@ describe('shared reads', () => {
     await Promise.resolve();
     sent[1]!.answer(503);
     for (const answer of refused) expect((await answer).status).toBe(503);
+    // A proxy's page, not the API's JSON, as a server that moved gives.
+    const proxied = shared(SPACES, get);
+    await Promise.resolve();
+    sent[2]!.answer(200, 'text/html');
+    await proxied;
     void shared(SPACES, get);
     await Promise.resolve();
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
   });
 
   it('shares no request given an abort signal, and none asked through fetch', async () => {

@@ -341,7 +341,7 @@ export const sharedWithMeQuery = (ctx: ClientContext) =>
 export const ownerToConfirmQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'owner-to-confirm', spaceId],
-    queryFn: () => ownerOperations.ownerToConfirm(ctx, spaceId),
+    queryFn: () => ownerOperations.ownerToConfirm(ctx, spaceId, { shared: true }),
   });
 
 /** This person's agents as the server lists them, revoked ones too, with their picks. */
