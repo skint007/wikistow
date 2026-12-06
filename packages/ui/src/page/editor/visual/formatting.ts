@@ -1,7 +1,7 @@
 import { setBlockType, toggleMark, wrapIn } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import { Fragment, type MarkType, type Node } from '@milkdown/kit/prose/model';
-import { liftListItem, wrapInList } from '@milkdown/kit/prose/schema-list';
+import { liftListItem, wrapRangeInList } from '@milkdown/kit/prose/schema-list';
 import {
   TextSelection,
   type Command,
@@ -312,6 +312,55 @@ function itemsAs(tr: Transaction, start: number, kind: ListKind, from = 0, to = 
   });
 }
 
+// The selected paragraphs split into a paragraph a line, so a list makes
+// an item of each line (#956); null if the selection crosses no line break.
+// Only the lines selected split: those before the first and after the last
+// stay one paragraph, and a line break at the selection's very edge belongs
+// to the line outside it. A line left empty makes no paragraph. Only the
+// blocks a list would hold split, not paragraphs in a quote among them.
+function splitLines(state: EditorState): Transaction | null {
+  const { from, to, $from, $to } = state.selection;
+  const range = $from.blockRange($to);
+  if (!range || from === to) return null;
+  const blocks: { at: number; node: Node; breaks: number[] }[] = [];
+  for (let i = range.startIndex, at = range.start; i < range.endIndex; i++) {
+    const node = range.parent.child(i);
+    const breaks: number[] = [];
+    if (node.type.name === 'paragraph')
+      node.forEach((child, offset) => {
+        if (child.type.name === 'hardbreak') breaks.push(at + 1 + offset);
+      });
+    blocks.push({ at, node, breaks });
+    at += node.nodeSize;
+  }
+  if (!blocks.some(({ breaks }) => breaks.some((pos) => from <= pos && pos + 1 <= to))) return null;
+  const tr = state.tr;
+  // From the last, so the ones before keep their place.
+  for (const { at, node, breaks } of blocks.reverse()) {
+    // The first and last lines selected, and the breaks either side of each.
+    const first = breaks.filter((pos) => pos <= from).length;
+    const last = Math.max(first, breaks.filter((pos) => pos + 1 < to).length);
+    const splits = breaks.slice(Math.max(0, first - 1), last + 1);
+    if (!splits.length) continue;
+    for (const pos of splits.reverse()) tr.delete(pos, pos + 1).split(pos);
+    const empty: number[] = [];
+    for (let pos = at, end = at + node.nodeSize + splits.length; pos < end;) {
+      const line = tr.doc.nodeAt(pos);
+      if (!line) break;
+      if (!line.content.size) empty.push(pos);
+      pos += line.nodeSize;
+    }
+    // All empty, one stays.
+    if (empty.length > splits.length) empty.shift();
+    for (const pos of empty.reverse()) tr.delete(pos, pos + 2);
+  }
+  if (!(state.selection instanceof TextSelection))
+    return tr.setSelection(state.selection.map(tr.doc, tr.mapping));
+  const head = tr.mapping.map(from, 1);
+  const tail = Math.max(head, tr.mapping.map(to, -1));
+  return tr.setSelection(TextSelection.between(tr.doc.resolve(head), tr.doc.resolve(tail)));
+}
+
 // Numbered, bulleted or a checklist: on text out of a list, a list of it;
 // on a list of another kind, the list turns into this kind; on one of this
 // kind, the selected items come out of it. A checklist is always bulleted,
@@ -329,19 +378,21 @@ function list(kind: ListKind): Format {
       if (!type || !item) return false;
       const depth = depthOf(state, LISTS);
       if (depth === null) {
-        const { $from, $to } = state.selection;
-        const range = $from.blockRange($to);
-        if (kind !== 'task') return wrapInList(type)(state, dispatch);
-        // Each selected block becomes an item.
+        // Each line selected across a line break is an item, the
+        // paragraphs split first in the same transaction.
+        const tr = splitLines(state) ?? state.tr;
+        const range = tr.selection.$from.blockRange(tr.selection.$to);
         if (!range) return false;
-        for (let i = range.startIndex; i < range.endIndex; i++)
-          if (!boxable(range.parent.child(i))) return false;
-        if (!dispatch) return wrapInList(type)(state);
-        // The new list is where the selected blocks start, as `wrapInList` puts it.
-        return wrapInList(type)(state, (tr) => {
-          itemsAs(tr, range.start, kind);
-          dispatch(tr);
-        });
+        // Each selected block becomes an item.
+        if (kind === 'task')
+          for (let i = range.startIndex; i < range.endIndex; i++)
+            if (!boxable(range.parent.child(i))) return false;
+        if (!dispatch) return wrapRangeInList(null, range, type);
+        if (!wrapRangeInList(tr, range, type)) return false;
+        // The new list is where the selected blocks start.
+        if (kind === 'task') itemsAs(tr, range.start, kind);
+        dispatch(tr.scrollIntoView());
+        return true;
       }
       const { $from } = state.selection;
       const current = $from.node(depth);
