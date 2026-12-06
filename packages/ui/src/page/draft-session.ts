@@ -1099,7 +1099,15 @@ export class DraftSession {
     if (!participant) return false;
     this.#pull();
     const restored = await participant.restoreThrough(write);
-    if (restored) this.#fromDocument(true);
+    if (restored) {
+      // The restore made the session's link choices the restored version's
+      // (#969): this view's own picks go where the session no longer holds them.
+      const chosen = participant.document.map('links');
+      for (const [key, pageId] of this.#picks) {
+        if (chosen.get(key) !== JSON.stringify(pageId)) this.#picks.delete(key);
+      }
+      this.#fromDocument(true);
+    }
     return restored;
   }
 

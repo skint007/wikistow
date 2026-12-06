@@ -260,6 +260,27 @@ class FakeParticipant {
   sessionDrafts() {
     return [R0];
   }
+  /**
+   * A restore through the session, as `restoreThrough` puts it in: the
+   * version's text, and the session's link choices as the restored
+   * version's table has them, those it lacks taken out (#969).
+   */
+  async restoreThrough(_write: Parameters<LiveParticipant['restoreThrough']>[0]) {
+    this.document.edit(() => {
+      changeText(this.document.text('body'), this.restored.markdown);
+      const links = this.document.map('links');
+      const table = (this.restored.extensions[LINKS_NAMESPACE] ?? {}) as Record<string, string>;
+      for (const key of [...links.keys()]) {
+        const pageId = table[key];
+        if (pageId === undefined) links.delete(key);
+        else links.set(key, JSON.stringify(pageId));
+      }
+    }, 'remote');
+    for (const listener of this.#changes) listener(false);
+    return true;
+  }
+  /** The version a restore puts in. */
+  restored: PagePayload = newPayload({ title: 'Notes', markdown: 'As published.', extensions: {} });
   async recheck() {}
   presenceChanged() {}
   regionIs() {}
@@ -282,6 +303,7 @@ function session(
     claimed = false,
     catchUp,
     duringJoin,
+    targets,
   }: {
     waiting?: boolean;
     /** The page's change waiting here, which a join puts in. */
@@ -294,6 +316,8 @@ function session(
     catchUp?: { revisionId: RevisionId; payload: PagePayload };
     /** Run as the join is under way, as the person typing meanwhile. */
     duringJoin?: () => void;
+    /** The pages a link in the draft may name. */
+    targets?: readonly PageId[];
   } = {},
 ) {
   const surface = new FakeSurface(payload.markdown);
@@ -335,7 +359,7 @@ function session(
     generation: () => 0,
     epoch: () => 0,
     tree: () => undefined,
-    linkTargets: () => null,
+    linkTargets: () => (targets ? new Set(targets) : null),
     saved: async () => {},
     overtaken: () => undefined,
     readLinks: async () => {
@@ -874,6 +898,36 @@ describe('a draft session in a live session', () => {
 });
 
 const page = (markdown: string) => newPayload({ title: 'Notes', markdown, extensions: {} });
+
+describe('a restore through a live session (#969)', () => {
+  it('drops this view’s link picks the restored version doesn’t hold', async () => {
+    const home = PageId.parse('p-home');
+    const { draft, joins, saves } = session(
+      newPayload({ title: 'Notes', markdown: 'See [[Notes]].', extensions: {} }),
+      undefined,
+      { targets: [home] },
+    );
+    await draft.joinLive();
+    const [live] = joins;
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    expect(live?.document.map('links').get('notes')).toBe(JSON.stringify(home));
+    expect(draft.snapshot().links.get('notes')).toBe(home);
+
+    // The publication holds no choice for it.
+    await expect(
+      draft.restoreLive(async () => ({ revisionId: R0, payload: live!.base })),
+    ).resolves.toBe(true);
+    expect(live?.document.map('links').has('notes')).toBe(false);
+    expect(draft.snapshot().links.has('notes')).toBe(false);
+    // Saved from outside once the session ends, it sends no pick.
+    live?.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    draft.edit('As published, and more.');
+    await draft.flush();
+    expect(saves.length).toBeGreaterThan(0);
+    expect(saves.every((save) => !save.linkChoices?.has('notes'))).toBe(true);
+  });
+});
 
 describe('putting typing back from a live session', () => {
   it('puts only the person’s typing back by block onto the head when it can’t catch up', async () => {

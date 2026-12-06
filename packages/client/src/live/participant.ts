@@ -32,7 +32,7 @@ import { isAgentId } from '../identity.ts';
 import { withDeadline } from '../json-lines.ts';
 import { changePending, requireNotBehind } from '../key-versions.ts';
 import { newId } from '../ids.ts';
-import { LINKS_NAMESPACE, withoutLinkTable } from '../link-table.ts';
+import { LINKS_NAMESPACE, linkTableOf, withoutLinkTable } from '../link-table.ts';
 import type { ClientContext } from '../operations/session.ts';
 import { checkPayloadSize, PageTooLarge, type PagePayload } from '../payload.ts';
 import { sameRegion, type Region } from '../regions.ts';
@@ -1453,7 +1453,10 @@ export class LiveParticipant {
       copy.doc.on('update', (update: Uint8Array, origin: unknown) => {
         if (origin === LOCAL_ORIGIN) updates.push(update);
       });
-      const misplaced = copy.edit(() => writeTarget(copy, targetOf(restored)), LOCAL_ORIGIN);
+      const misplaced = copy.edit(() => {
+        writeTarget(copy, targetOf(restored));
+        chooseAsIn(copy, linkTableOf(restored));
+      }, LOCAL_ORIGIN);
       if (misplaced.length > 0) throw new Error('The version doesn’t fit the live page');
       const written = this.#payload(restored, copy);
       const update = updates.length > 0 ? Y.mergeUpdates(updates) : new Uint8Array([0, 0]);
@@ -4919,6 +4922,21 @@ function writeTarget(document: LiveDocument, target: FoldTarget): void {
       Object.entries(target.extensions).filter(([namespace]) => !UNHELD_NAMESPACES.has(namespace)),
     ),
   );
+}
+
+/**
+ * Make the session's choices between pages of one title in `document`
+ * those of a restored version's link table (#969): a choice whose key the
+ * table holds names the table's page, and one whose key it doesn't hold
+ * goes, so the next save works the table out from the restored one alone.
+ */
+function chooseAsIn(document: LiveDocument, table: ReadonlyMap<string, PageId>): void {
+  const links = document.map('links');
+  for (const key of [...links.keys()]) {
+    const pageId = table.get(key);
+    if (pageId === undefined) links.delete(key);
+    else if (links.get(key) !== JSON.stringify(pageId)) links.set(key, JSON.stringify(pageId));
+  }
 }
 
 // Gone joins' clients whose changes a fold put in, by session: kept across
