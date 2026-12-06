@@ -12,7 +12,7 @@ import {
 } from '@wikistow/server';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { symmetricDecrypt } from 'better-auth/crypto';
 import { createOTP } from '@better-auth/utils/otp';
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
@@ -21,7 +21,13 @@ import { getAuthenticatorName, passkey } from '@better-auth/passkey';
 import type { Config } from '../config.ts';
 import type { Log } from '../http/logger.ts';
 import { sendInBackground, type Mail, type Mailer } from '../mail/mailer.ts';
-import { passwordChangedMail, resetPasswordMail, verifyEmailMail } from '../mail/templates.ts';
+import {
+  passwordChangedMail,
+  resetPasswordMail,
+  signInChangedMail,
+  verifyEmailMail,
+  type SignInChange,
+} from '../mail/templates.ts';
 import { accountSetupMail } from './account-setup.ts';
 import type { PasswordGuesses } from './password-guesses.ts';
 
@@ -204,9 +210,67 @@ async function twoFactorUser(ctx: AuthHookContext): Promise<string | null> {
 
 type AuthHookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
+/**
+ * Changes to how an account signs in that its address is told of (#964),
+ * mailed only once Better Auth has made them. Each route loads the session
+ * before making its change, so `ctx.context.session` holds the account as it
+ * was. The hooks never load it themselves: a session loaded in a before-hook
+ * renews an ageing one in the database, and its new cookie is lost.
+ */
+const SIGN_IN_CHANGE_PATHS = new Set([
+  '/two-factor/verify-totp',
+  '/two-factor/disable',
+  '/two-factor/generate-backup-codes',
+  '/passkey/verify-registration',
+  '/passkey/delete-passkey',
+]);
+
+/**
+ * What a successful sign-in change did, and whose account it was, or null
+ * when the answer was a refusal or nothing changed.
+ */
+function signInChange(ctx: AuthHookContext): { email: string; change: SignInChange } | null {
+  const returned = ctx.context.returned;
+  if (typeof returned !== 'object' || returned === null || isAPIError(returned)) {
+    return null;
+  }
+  const account = ctx.context.session?.user;
+  if (!account) return null;
+  const twoFactorWasOn = (account as { twoFactorEnabled?: unknown }).twoFactorEnabled === true;
+  const tell = (change: SignInChange) => ({ email: account.email, change });
+  switch (ctx.path) {
+    // With a session and two-factor off, a good code finishes setting it up
+    // (/two-factor/enable only starts it). With it on, the code only checks.
+    case '/two-factor/verify-totp':
+      return twoFactorWasOn ? null : tell({ kind: 'two-factor-on' });
+    // Turning off what was off, or a setup never finished, changes nothing.
+    case '/two-factor/disable':
+      return twoFactorWasOn ? tell({ kind: 'two-factor-off' }) : null;
+    case '/two-factor/generate-backup-codes':
+      return tell({ kind: 'backup-codes' });
+    case '/passkey/verify-registration': {
+      const passkey = returned as { userId?: unknown; name?: unknown };
+      if (passkey.userId !== account.id) return null;
+      const name = typeof passkey.name === 'string' ? passkey.name : null;
+      return tell({ kind: 'passkey-added', name });
+    }
+    case '/passkey/delete-passkey': {
+      // The passkey as Better Auth found it, owned by the account, before removing it.
+      const passkey = (ctx.context as { verifiedResource?: unknown }).verifiedResource as
+        | { userId?: unknown; name?: unknown }
+        | undefined;
+      if (passkey?.userId !== account.id) return null;
+      const name = typeof passkey.name === 'string' ? passkey.name : null;
+      return tell({ kind: 'passkey-removed', name });
+    }
+    default:
+      return null;
+  }
+}
+
 /** The account a successful /change-password answered with, or null for a refusal. */
 function changedAccount(returned: unknown): { email: string } | null {
-  if (typeof returned !== 'object' || returned === null || returned instanceof APIError) {
+  if (typeof returned !== 'object' || returned === null || isAPIError(returned)) {
     return null;
   }
   const user: unknown = (returned as { user?: unknown }).user;
@@ -248,6 +312,18 @@ export function createAuth({
         email,
         `${config.publicOrigin}/sign-in`,
         { at: new Date(), ...change },
+        config.publicOrigin,
+      ),
+    );
+  /** The same, for a change to two-factor sign-in or the passkeys. */
+  const tellSignInChanged = (email: string, change: SignInChange) =>
+    sendInBackground(
+      mailer.deliver,
+      log,
+      signInChangedMail(
+        email,
+        `${config.publicOrigin}/sign-in`,
+        { ...change, at: new Date() },
         config.publicOrigin,
       ),
     );
@@ -303,7 +379,7 @@ export function createAuth({
           ctx.path === '/passkey/generate-authenticate-options' &&
           typeof returned === 'object' &&
           returned !== null &&
-          !(returned instanceof APIError)
+          !isAPIError(returned)
         ) {
           return ctx.json({ ...returned, userVerification: 'required' });
         }
@@ -322,6 +398,11 @@ export function createAuth({
             const othersSignedOut = ctx.body?.revokeOtherSessions === true;
             tellPasswordChanged(changed.email, { via: 'change', othersSignedOut });
           }
+        }
+        // And that two-factor sign-in or a passkey changed (#964).
+        if (SIGN_IN_CHANGE_PATHS.has(ctx.path)) {
+          const changed = signInChange(ctx);
+          if (changed) tellSignInChanged(changed.email, changed.change);
         }
       }),
     },
@@ -476,10 +557,21 @@ export function createAuth({
           // app.ts). Better Auth's own "fresh session" check counts from when
           // the session began, so confirming it's you again wouldn't pass it.
           requireSession: false,
-          afterVerification: ({ verification }) => {
+          afterVerification: ({ ctx, verification, user, context }) => {
             const info = verification.registrationInfo;
             if (!info?.userVerified) throw notVerified();
-            const name = getAuthenticatorName(info.aaguid);
+            // Only for a session still signed in as the account, which is
+            // then told of the new passkey (#964). Signing out elsewhere
+            // after the recent sign-in check ends the session.
+            if (ctx.context.session?.user.id !== user.id) {
+              throw new APIError('UNAUTHORIZED', { message: 'Sign in again to add a passkey' });
+            }
+            // The name typed in Settings comes as the challenge's context:
+            // a `name` there would also become the account name the browser
+            // shows when choosing a passkey, in place of the email. Saved
+            // with the passkey, so the notice names it too.
+            const typed = typeof context === 'string' ? context.trim() : '';
+            const name = typed || getAuthenticatorName(info.aaguid);
             return name ? { name } : undefined;
           },
         },

@@ -10,9 +10,11 @@ import {
   confirmNewEmailMail,
   emailChangedMail,
   invitationMail,
+  PASSKEY_NAME_LIMIT,
   passwordChangedMail,
   resetPasswordMail,
   setPasswordMail,
+  signInChangedMail,
   testMail,
   verifyEmailMail,
 } from '../src/mail/templates.ts';
@@ -76,6 +78,20 @@ const EMAILS: [Mail, string, string | null, string][] = [
     'Open the sign-in page',
     "You got this email because this is the account's address.",
   ],
+  ...(
+    [
+      [{ kind: 'two-factor-on' }, 'Two-factor sign-in turned on'],
+      [{ kind: 'two-factor-off' }, 'Two-factor sign-in turned off'],
+      [{ kind: 'backup-codes' }, 'New backup codes'],
+      [{ kind: 'passkey-added', name: 'Work laptop' }, 'Passkey added'],
+      [{ kind: 'passkey-removed', name: null }, 'Passkey removed'],
+    ] as const
+  ).map(([change, heading]): [Mail, string, string, string] => [
+    signInChangedMail(TO, URL_, { ...change, at: new Date('2026-12-05T21:14:00Z') }, ORIGIN),
+    heading,
+    'Open the sign-in page',
+    "You got this email because this is the account's address.",
+  ]),
   [
     testMail(TO, ORIGIN),
     'Test email',
@@ -139,6 +155,44 @@ describe('emails', () => {
     );
   });
 
+  describe('a sign-in notice', () => {
+    const at = new Date('2026-12-05T21:14:00Z');
+    const added = (name: string | null) =>
+      signInChangedMail(TO, URL_, { kind: 'passkey-added', name, at }, ORIGIN).text;
+
+    it('says what changed and when, in UTC, and what to do if it was someone else', () => {
+      expect(signInChangedMail(TO, URL_, { kind: 'two-factor-off', at }, ORIGIN).text).toBe(
+        'Two-factor sign-in was turned off for your WikiStow account on Saturday, 5 December ' +
+          '2026 at 21:14 UTC. Signing in with the password no longer needs a code, and the ' +
+          'backup codes no longer work.\n\n' +
+          "If you made this change, there's nothing more to do. You can sign in here:\n\n" +
+          `${URL_}\n\n` +
+          "If you didn't, someone else may be able to sign in to your account. Sign in, then " +
+          "in Settings → Sign-in remove any passkey you don't recognise and change your " +
+          'password.\n\n' +
+          'Ask your WikiStow administrator for help.\n\n' +
+          `Sent by the WikiStow at ${ORIGIN}. You got this email because this is the ` +
+          "account's address.\n",
+      );
+    });
+
+    it('quotes a passkey name on one line, without reordering marks, cut short', () => {
+      expect(added('Work\n\nlaptop‮‏')).toMatch(/^A passkey named "Work laptop" was added /);
+      expect(added('YubiKey 5.7 NFC')).toMatch(/^A passkey named "YubiKey 5.7 NFC" was added /);
+      // Only the start of a very long name is read.
+      expect(added(`Ada${'\u0301'.repeat(100_000)}`)).toMatch(/^A passkey named "Ada\u0301+…" was/);
+      expect(added('x'.repeat(100_000)).length).toBeLessThan(2_000);
+      expect(added('  \n\t')).toMatch(/^A passkey was added /);
+      expect(added(null)).toMatch(/^A passkey was added /);
+      // Counted as people see characters: a family emoji is one.
+      const family = '👩‍👩‍👧';
+      const long = `${family.repeat(PASSKEY_NAME_LIMIT)}more`;
+      expect(added(long)).toMatch(
+        new RegExp(`^A passkey named "${family.repeat(PASSKEY_NAME_LIMIT)}…" was added `),
+      );
+    });
+  });
+
   describe('escapes every value in the HTML', () => {
     const hostile = [
       '<script>alert(1)</script>',
@@ -164,6 +218,38 @@ describe('emails', () => {
       expect(mail.html).not.toContain(value);
       expect(mail.html).toContain(escapeHtml(value));
       expect(anchors(mail.html)).toEqual([]);
+    });
+
+    it.each(['<script>alert(1)', '"><img src=x onerror=alert(1)>', "'><b>Ada's & co"])(
+      'a passkey named %s comes out as text',
+      (name) => {
+        for (const kind of ['passkey-added', 'passkey-removed'] as const) {
+          const mail = signInChangedMail(TO, URL_, { kind, name, at: new Date() }, ORIGIN);
+          expect(mail.html).not.toContain(name);
+          expect(mail.html).toContain(escapeHtml(`"${name}"`));
+          expect(mail.html).not.toMatch(/<script|evil\.example"|<img src=x/);
+          expect(anchors(mail.html)).toHaveLength(2);
+          expect(mail.text).toContain(`"${name}"`);
+        }
+      },
+    );
+
+    it.each([
+      'https://evil.example',
+      'evil.example',
+      'help@evil.example',
+      'see evil/help',
+      'Call +1 (555) 010-9999',
+    ])('leaves out a passkey name a mail app could link: %s', (name) => {
+      const mail = signInChangedMail(
+        TO,
+        URL_,
+        { kind: 'passkey-added', name, at: new Date() },
+        ORIGIN,
+      );
+      expect(mail.text).toMatch(/^A passkey was added /);
+      expect(mail.text).not.toContain(name);
+      expect(mail.html).not.toContain(escapeHtml(name));
     });
 
     it('escapes the link and the installation address', () => {
