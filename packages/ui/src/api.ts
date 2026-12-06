@@ -102,8 +102,10 @@ async function withDeadline(
 async function connected(url: string, init: RequestInit): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   if (!connection.get().online && (!reads(path, init) || ASKED_READS.has(path))) {
-    await connection.check();
+    // Its caller may give it up meanwhile, as a restore's deadline does (#975).
+    await givenUpOr(connection.check(), init.signal);
   }
+  if (init.signal?.aborted) throw new TypeError('Given up');
   if (!connection.get().online) throw new TypeError('Offline');
   // A 5xx that isn't WikiStow's JSON is a proxy's: the server behind it is
   // down, as its headers say, whatever becomes of its body.
@@ -140,6 +142,16 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   proxied = proxy(response);
   if (proxied) connection.lost();
   return response;
+}
+
+/** `waiting`, or no longer once `signal` aborts. */
+function givenUpOr(waiting: Promise<void>, signal: AbortSignal | null | undefined): Promise<void> {
+  if (!signal) return waiting;
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    signal.addEventListener('abort', () => resolve(), { once: true });
+    void waiting.finally(resolve);
+  });
 }
 
 /** The typed API client. The browser sends the session cookie itself. */

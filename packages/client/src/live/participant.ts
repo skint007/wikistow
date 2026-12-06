@@ -1953,13 +1953,14 @@ export class LiveParticipant {
   async #sendAgain(body: Parameters<LiveTransport['send']>[0], cutoff?: AbortSignal) {
     for (let tries = 0; ; tries++) {
       if (!this.#accessHolds()) throw new CryptoError('key-version', 'Access to the page changed');
+      if (cutoff?.aborted) throw new ApiError(0, 'network', 'The request was given up');
       try {
         return await this.#transport.send(body, cutoff && { signal: cutoff });
       } catch (error) {
         const again =
           error instanceof ApiError && (outcomeUnknown(error) || error.code === 'rate-limited');
         if (!again || tries >= 20 || !this.#keyed() || cutoff?.aborted) throw error;
-        await sleep(Math.min(250 * 2 ** tries, 2_000), this.#abort.signal);
+        await sleep(Math.min(250 * 2 ** tries, 2_000), this.#abort.signal, cutoff);
       }
     }
   }
@@ -4828,16 +4829,18 @@ function toBase64Url(bytes: Uint8Array): string {
  */
 const BEAT_MS = 60_000;
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+function sleep(ms: number, signal: AbortSignal, also?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
+    if (signal.aborted || also?.aborted) return resolve();
     const done = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', done);
+      also?.removeEventListener('abort', done);
       resolve();
     };
     const timer = setTimeout(done, ms);
     signal.addEventListener('abort', done);
+    also?.addEventListener('abort', done);
   });
 }
 

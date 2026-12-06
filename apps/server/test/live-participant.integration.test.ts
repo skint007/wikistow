@@ -358,12 +358,14 @@ async function stuckFurther(person: Person, page: Page) {
         stuck.beganAt ??= stuck.seconds;
         beating();
       }
-      return new Promise((_, reject) =>
-        options?.signal?.addEventListener('abort', () => {
+      return new Promise((_, reject) => {
+        const giveUp = () => {
           stuck.givenUp++;
           reject(new ApiError(0, 'network', 'The request was given up'));
-        }),
-      );
+        };
+        if (options?.signal?.aborted) giveUp();
+        else options?.signal?.addEventListener('abort', giveUp);
+      });
     }) as typeof api.call;
     ports.ctx = { ...ports.ctx, api: { ...api, call } };
   });
