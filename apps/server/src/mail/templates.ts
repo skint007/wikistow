@@ -66,6 +66,42 @@ export const emailChangedMail = (to: string, newEmail: string): Mail => ({
     `If you didn't make this change, ask your WikiStow administrator for help.\n`,
 });
 
+/** Says when, in UTC (`Saturday, 5 December 2026 at 21:14 UTC`), and how; links only to sign-in. */
+export const passwordChangedMail = (
+  to: string,
+  signInUrl: string,
+  change: { at: Date; via: 'reset' | 'change'; othersSignedOut: boolean },
+): Mail => {
+  const utc = { timeZone: 'UTC' } as const;
+  const day = change.at.toLocaleDateString('en-GB', {
+    ...utc,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const time = change.at.toLocaleTimeString('en-GB', {
+    ...utc,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return {
+    to,
+    subject: 'Your WikiStow password changed',
+    text:
+      `The password for your WikiStow account was ` +
+      `${change.via === 'reset' ? 'reset with an emailed link' : 'changed while signed in'} ` +
+      `on ${day} at ${time} UTC. ` +
+      (change.othersSignedOut
+        ? `Your other sessions were signed out.\n\n`
+        : `Your other sessions stay signed in.\n\n`) +
+      `If you made this change, there's nothing more to do. You can sign in here:\n\n` +
+      `${signInUrl}\n\n` +
+      `If you didn't, use "Forgot password" on that page to set a new password, ` +
+      `and ask your WikiStow administrator for help.\n`,
+  };
+};
+
 export const testMail = (to: string, origin: string): Mail => ({
   to,
   subject: 'WikiStow test email',

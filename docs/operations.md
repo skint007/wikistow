@@ -75,7 +75,7 @@ server {
 
 ### Set up mail
 
-WikiStow sends email for invitations, email confirmations, password resets, and email changes.
+WikiStow sends email for invitations, email confirmations, password resets, email changes, and a notice when an account's password is reset or changed.
 
 Configure SMTP in **Administration -> Settings -> Mail**: SMTP server and port, security (`STARTTLS`, `TLS`, or none), optional username and password, and From address (e.g. `WikiStow <wiki@example.com>`).
 - **Send test email** sends to your address using the current form values (saved or not) and reports why if it fails.

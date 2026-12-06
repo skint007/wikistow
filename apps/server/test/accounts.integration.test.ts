@@ -12,7 +12,7 @@ import {
   type TestApp,
 } from './support/harness.ts';
 import { EQUAL_TIME_FLOOR_MS } from '../src/auth/auth.ts';
-import { PASSWORD, signIn, testIssuer } from './support/accounts.ts';
+import { PASSWORD, resetPassword, signIn, testIssuer } from './support/accounts.ts';
 
 let t: TestApp;
 const scratchApp = scratchApps();
@@ -101,6 +101,30 @@ describe('accepting an invitation', () => {
   });
 });
 
+/** Ask for a reset link for `email`; answers the token it mailed. */
+async function requestReset(email: string) {
+  await new Browser(t.app).request('/api/auth/request-password-reset', {
+    method: 'POST',
+    json: { email, redirectTo: '/reset-password' },
+  });
+  const link = new URL(linkIn(lastMailTo(t.mails, email)), ORIGIN);
+  const token = link.pathname.split('/').pop() ?? '';
+  expect(token).toMatch(/^[A-Za-z0-9]{24}$/);
+  return token;
+}
+const reset = (token: string, newPassword = 'a different long passphrase') =>
+  new Browser(t.app).request('/api/auth/reset-password', {
+    method: 'POST',
+    json: { token, newPassword },
+  });
+const accountId = async (email: string) => {
+  const [user] = await t.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, email));
+  return user?.id ?? '';
+};
+
 describe('password reset', () => {
   it('signs out every existing session and leaves the old password useless', async () => {
     const { browser, email } = await signedInAccount();
@@ -129,30 +153,6 @@ describe('password reset', () => {
       200,
     );
   });
-
-  /** Ask for a reset link for `email`; answers the token it mailed. */
-  async function requestReset(email: string) {
-    await new Browser(t.app).request('/api/auth/request-password-reset', {
-      method: 'POST',
-      json: { email, redirectTo: '/reset-password' },
-    });
-    const link = new URL(linkIn(lastMailTo(t.mails, email)), ORIGIN);
-    const token = link.pathname.split('/').pop() ?? '';
-    expect(token).toMatch(/^[A-Za-z0-9]{24}$/);
-    return token;
-  }
-  const reset = (token: string, newPassword = 'a different long passphrase') =>
-    new Browser(t.app).request('/api/auth/reset-password', {
-      method: 'POST',
-      json: { token, newPassword },
-    });
-  const accountId = async (email: string) => {
-    const [user] = await t.db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.email, email));
-    return user?.id ?? '';
-  };
 
   it('stores only a hash of the token, which is no token itself', async () => {
     const { email } = await signedInAccount();
@@ -310,6 +310,83 @@ describe('password reset', () => {
     expect(keys).not.toContain('openedlinktoken');
     expect(keys).not.toContain('submittedtoken');
   });
+});
+
+describe('the password changed notice', () => {
+  const CHANGED = 'Your WikiStow password changed';
+  const noticesTo = (email: string) =>
+    t.mails.filter((m) => m.to === email && m.subject === CHANGED);
+  const changePassword = (browser: Browser, current: string, revokeOtherSessions = true) =>
+    browser.request('/api/auth/change-password', {
+      method: 'POST',
+      json: {
+        currentPassword: current,
+        newPassword: 'a changed long passphrase',
+        revokeOtherSessions,
+      },
+    });
+
+  it('goes to the address after a reset, saying when and what to do, linking only to sign-in', async () => {
+    const { email } = await signedInAccount();
+    await resetPassword(t, email, 'a different long passphrase');
+    const [notice, ...more] = noticesTo(email);
+    expect(more).toEqual([]);
+    expect(notice?.text).toMatch(
+      /^The password for your WikiStow account was reset with an emailed link on \w+, \d{1,2} \w+ \d{4} at \d\d:\d\d UTC\. Your other sessions were signed out\./,
+    );
+    expect(notice?.text).toContain('"Forgot password"');
+    expect(notice?.text).toContain('administrator');
+    expect(notice?.text.match(/https?:\/\/\S+/g)).toEqual([`${ORIGIN}/sign-in`]);
+  });
+
+  it('goes after a change while signed in, and not after a refused one', async () => {
+    const { browser, email } = await signedInAccount();
+    expect((await changePassword(browser, 'not the current password')).status).toBe(400);
+    expect(noticesTo(email)).toEqual([]);
+    expect((await changePassword(browser, PASSWORD)).status).toBe(200);
+    const notices = noticesTo(email);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.text).toMatch(
+      /was changed while signed in on .+ UTC\. Your other sessions were signed out\./,
+    );
+  });
+
+  it('says other sessions stay signed in when the change kept them', async () => {
+    const { browser, email } = await signedInAccount();
+    expect((await changePassword(browser, PASSWORD, false)).status).toBe(200);
+    expect(noticesTo(email)[0]?.text).toContain('Your other sessions stay signed in.');
+  });
+
+  it.each(['reset', 'change'] as const)(
+    'never holds up or undoes a %s when it can’t be sent',
+    async (how) => {
+      const { browser, email } = await signedInAccount();
+      // A reset mails its link first, so the transport fails only after that.
+      const token = how === 'reset' ? await requestReset(email) : '';
+      const deliver = t.mails.push.bind(t.mails);
+      const failedBefore = t.logs.filter((l) => l.event === 'mail-failed').length;
+      t.mails.push = () => {
+        throw new Error('the mail server is down');
+      };
+      try {
+        const done =
+          how === 'reset'
+            ? await reset(token, 'a changed long passphrase')
+            : await changePassword(browser, PASSWORD);
+        expect(done.status).toBe(200);
+        await expect
+          .poll(() => t.logs.filter((l) => l.event === 'mail-failed').length)
+          .toBe(failedBefore + 1);
+      } finally {
+        t.mails.push = deliver;
+      }
+      expect((await signIn(new Browser(t.app), email, 'a changed long passphrase')).status).toBe(
+        200,
+      );
+      // Signed out by a reset, or kept by a change made with revokeOtherSessions.
+      expect((await browser.request('/api/me')).status).toBe(how === 'reset' ? 401 : 200);
+    },
+  );
 });
 
 describe('changing the email address', () => {
