@@ -63,6 +63,10 @@ it.each(['open', 'generic'] as const)(
     expect(await userAt(email)).toMatchObject({ name: `Owner ${kind}`, emailVerified: true });
     expect((await signIn(new Browser(t.app), email, PASSWORD)).status).toBe(401);
     expect((await signIn(new Browser(t.app), email, ownerPassword)).status).toBe(200);
+    // The first password replaces none, so no "password changed" notice goes.
+    expect(t.mails.filter((m) => m.to === email).map((m) => m.subject)).not.toContain(
+      'Your WikiStow password changed',
+    );
     // The link works once.
     const again = await finish(link, 'Someone', 'another password entirely');
     expect([

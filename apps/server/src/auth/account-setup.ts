@@ -12,5 +12,9 @@ export async function accountSetupMail(
   account: { id: string; email: string },
 ) {
   const token = await createSetupToken(db, account.id);
-  return setPasswordMail(account.email, `${publicOrigin}/reset-password?token=${token}&setup=1`);
+  return setPasswordMail(
+    account.email,
+    `${publicOrigin}/reset-password?token=${token}&setup=1`,
+    publicOrigin,
+  );
 }

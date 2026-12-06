@@ -21,7 +21,7 @@ import { getAuthenticatorName, passkey } from '@better-auth/passkey';
 import type { Config } from '../config.ts';
 import type { Log } from '../http/logger.ts';
 import { sendInBackground, type Mail, type Mailer } from '../mail/mailer.ts';
-import { resetPasswordMail, verifyEmailMail } from '../mail/templates.ts';
+import { passwordChangedMail, resetPasswordMail, verifyEmailMail } from '../mail/templates.ts';
 import { accountSetupMail } from './account-setup.ts';
 import type { PasswordGuesses } from './password-guesses.ts';
 
@@ -204,6 +204,17 @@ async function twoFactorUser(ctx: AuthHookContext): Promise<string | null> {
 
 type AuthHookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
+/** The account a successful /change-password answered with, or null for a refusal. */
+function changedAccount(returned: unknown): { email: string } | null {
+  if (typeof returned !== 'object' || returned === null || returned instanceof APIError) {
+    return null;
+  }
+  const user: unknown = (returned as { user?: unknown }).user;
+  if (typeof user !== 'object' || user === null) return null;
+  const email: unknown = (user as { email?: unknown }).email;
+  return typeof email === 'string' ? { email } : null;
+}
+
 export function createAuth({
   db,
   config,
@@ -222,6 +233,24 @@ export function createAuth({
     (await usablePassword(db, user.id)) === null
       ? accountSetupMail(db, config.publicOrigin, user)
       : mail();
+  /**
+   * Mails the account's address that its password changed, in the
+   * background: a failed send neither undoes nor holds up the change.
+   */
+  const tellPasswordChanged = (
+    email: string,
+    change: { via: 'reset' | 'change'; othersSignedOut: boolean },
+  ) =>
+    sendInBackground(
+      mailer.deliver,
+      log,
+      passwordChangedMail(
+        email,
+        `${config.publicOrigin}/sign-in`,
+        { at: new Date(), ...change },
+        config.publicOrigin,
+      ),
+    );
   return betterAuth({
     appName: 'WikiStow',
     baseURL: config.publicOrigin,
@@ -286,6 +315,14 @@ export function createAuth({
         ) {
           throw mailOff();
         }
+        // The account's address is told its password changed (#948).
+        if (ctx.path === '/change-password') {
+          const changed = changedAccount(returned);
+          if (changed) {
+            const othersSignedOut = ctx.body?.revokeOtherSessions === true;
+            tellPasswordChanged(changed.email, { via: 'change', othersSignedOut });
+          }
+        }
       }),
     },
     advanced: {
@@ -345,6 +382,8 @@ export function createAuth({
             name: error instanceof Error ? error.name : 'unknown',
           });
         }
+        // Better Auth ends every session next (revokeSessionsOnPasswordReset).
+        tellPasswordChanged(user.email, { via: 'reset', othersSignedOut: true });
       },
       minPasswordLength: 12,
       maxPasswordLength: 256,
@@ -364,7 +403,7 @@ export function createAuth({
         sendInBackground(
           mailer.deliver,
           log,
-          await mailFor(user, () => resetPasswordMail(user.email, url)),
+          await mailFor(user, () => resetPasswordMail(user.email, url, config.publicOrigin)),
         );
       },
     },
@@ -376,7 +415,7 @@ export function createAuth({
         sendInBackground(
           mailer.deliver,
           log,
-          await mailFor(user, () => verifyEmailMail(user.email, url)),
+          await mailFor(user, () => verifyEmailMail(user.email, url, config.publicOrigin)),
         );
       },
     },

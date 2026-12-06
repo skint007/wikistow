@@ -1,8 +1,10 @@
 import nodemailer from 'nodemailer';
 import { ApiError } from '../http/errors.ts';
 import type { Log } from '../http/logger.ts';
+import { markAttachment } from './layout.ts';
 
-export type Mail = { to: string; subject: string; text: string };
+/** One email: plain text and HTML that say the same (templates.ts). */
+export type Mail = { to: string; subject: string; text: string; html: string };
 
 /** Sends one message. */
 export type Deliver = (mail: Mail) => Promise<void>;
@@ -46,7 +48,8 @@ export const smtpDeliver: Transport = ({ from, connection }) => {
         },
   );
   return async (mail) => {
-    await transport.sendMail({ from, ...mail });
+    // multipart/alternative, the HTML with the mark it shows attached inline.
+    await transport.sendMail({ from, ...mail, attachments: [markAttachment] });
   };
 };
 
