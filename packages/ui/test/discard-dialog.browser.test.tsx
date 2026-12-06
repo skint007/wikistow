@@ -29,11 +29,21 @@ const fake = vi.hoisted(() => ({
     publishedCount: number;
     draftChanges: boolean;
   }[],
-  drafts: {} as Record<string, { authorId: string; basedOn: string | null; markdown?: string }>,
+  drafts: {} as Record<
+    string,
+    {
+      authorId: string;
+      basedOn: string | null;
+      markdown?: string;
+      extensions?: Record<string, unknown>;
+    }
+  >,
   calls: [] as string[],
   restored: [] as { id: string; basedOn: unknown }[],
   // Who else has the draft open as the restore is written.
   others: false,
+  // What waits on this device for the page as the restore is written.
+  queued: [] as { kind: string }[],
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -49,7 +59,12 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         return { heads };
       },
       openRevisionOf: async (_ctx: unknown, _page: unknown, audience: string, id: string) => {
-        const published = { title: 'Seeds', markdown: 'As published.', extensions: {} };
+        const published = {
+          title: 'Seeds',
+          markdown: 'As published.',
+          attachments: [],
+          extensions: { 'wikistow.cover': { banner: 'theme' } },
+        };
         if (audience === 'published')
           return {
             record: { authorId: 'me', basedOn: 'd1' },
@@ -57,7 +72,11 @@ vi.mock('@wikistow/client', async (importOriginal) => {
           };
         const draft = fake.drafts[id];
         if (!draft) throw new Error(`no draft ${id}`);
-        const payload = { ...published, markdown: draft.markdown ?? `Draft ${id}.` };
+        const payload = {
+          ...published,
+          markdown: draft.markdown ?? `Draft ${id}.`,
+          extensions: draft.extensions ?? published.extensions,
+        };
         return { record: draft, opened: { kind: 'current', payload } };
       },
       restorePublished: async (
@@ -72,9 +91,6 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     },
   };
 });
-vi.mock('../src/page/live/live-people.tsx', () => ({
-  othersEditingNow: () => fake.others,
-}));
 vi.mock('../src/sharing/people.ts', () => ({
   peopleQuery: (_ctx: unknown, ids: readonly string[]) => ({
     queryKey: ['people', ...ids],
@@ -84,6 +100,7 @@ vi.mock('../src/sharing/people.ts', () => ({
 
 const ctx = {
   identity: { public: { id: 'me' } },
+  keptContent: { queue: { waiting: async () => fake.queued } },
   api: {
     call: async () => {
       throw new Error('No answer');
@@ -103,6 +120,7 @@ beforeEach(() => {
   fake.calls = [];
   fake.restored = [];
   fake.others = false;
+  fake.queued = [];
 });
 afterEach(() => cleanup());
 
@@ -146,6 +164,7 @@ function dialogFor({
       open
       onOpenChange={onOpenChange}
       editingToo={editingToo}
+      othersNow={() => fake.others}
       waits={waits}
       flush={async () => void fake.calls.push('flush')}
       beforeRestore={async () => void fake.calls.push('before')}
@@ -282,4 +301,40 @@ it('waits, saying why, while it can’t go now', async () => {
   await pollActing(() => dialog.textContent).toContain('This includes changes by Sam Doe.');
   expect(dialog.textContent).toContain('Available when you’re back online');
   expect(discardButton(dialog).disabled).toBe(true);
+});
+
+it('names someone whose only change was the banner', async () => {
+  fake.drafts = drafts({ authorId: 'me', basedOn: 'd2' }, { authorId: 'sam', basedOn: 'd1' });
+  // Sam's draft holds the published text, with a banner of its own.
+  Object.assign(fake.drafts['d2']!, {
+    markdown: 'As published.',
+    extensions: { 'wikistow.cover': { banner: 'image' } },
+  });
+  // And the later draft keeps it.
+  Object.assign(fake.drafts['d3']!, { extensions: { 'wikistow.cover': { banner: 'image' } } });
+  const dialog = await show(dialogFor());
+  await pollActing(() => dialog.textContent).toContain('This includes changes by Sam Doe.');
+});
+
+it('discards nothing when a change for the page comes to wait on this device', async () => {
+  const dialog = await show(dialogFor());
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  fake.queued = [{ kind: 'page' }];
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toMatch(/\S/);
+  expect(fake.restored).toEqual([]);
+});
+
+it('opens the draft again after a discard through the live session', async () => {
+  const onRestored = vi.fn(async () => {});
+  const restoreLive: RestoreLive = async (_id, guard) => {
+    await guard?.(RevisionId.parse('d3'));
+    return true;
+  };
+  const dialog = await show(dialogFor({ restoreLive, onRestored }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onRestored.mock.calls.length).toBe(1);
+  // Never also from outside the session.
+  expect(fake.restored).toEqual([]);
 });

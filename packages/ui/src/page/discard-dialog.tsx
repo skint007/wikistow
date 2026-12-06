@@ -16,9 +16,10 @@ import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-ac
 import { errorMessage } from '../errors';
 import { i18n, textLocale, useT } from '../i18n';
 import { peopleQuery } from '../sharing/people';
-import { othersEditingNow } from './live/live-people';
 import { PLAIN } from '../vault/store';
-import { draftWriters, type DraftWriters } from './discard-model';
+import { queueOf } from '../data/queries';
+import { availability, waitingOf } from '../shell/availability';
+import { draftWriters, readsAsPublished, type DraftWriters } from './discard-model';
 import { useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 
 /** The page as the confirmation describes it: what goes back, and whose changes go. */
@@ -61,6 +62,7 @@ export function DiscardDialog({
   open,
   onOpenChange,
   editingToo,
+  othersNow,
   waits,
   flush,
   ...steps
@@ -71,6 +73,8 @@ export function DiscardDialog({
   onOpenChange: (open: boolean) => void;
   /** Who else is in the page's live session, as Publish says it; null alone. */
   editingToo: string | null;
+  /** Whether anyone else is in the page's live session at this moment, as its participant says. */
+  othersNow: () => boolean;
   /** Why it can't go now (offline, or a change waiting on this device), as History's restore says; null if it can. */
   waits: string | null;
   /** Saves what the person typed, so the draft described is all of it. */
@@ -85,6 +89,7 @@ export function DiscardDialog({
             ctx={ctx}
             page={page}
             editingToo={editingToo}
+            othersNow={othersNow}
             waits={waits}
             flush={flush}
             steps={steps}
@@ -100,6 +105,7 @@ function Confirm({
   ctx,
   page,
   editingToo,
+  othersNow,
   waits,
   flush,
   steps,
@@ -108,6 +114,7 @@ function Confirm({
   ctx: ClientContext;
   page: pageOperations.PageRef;
   editingToo: string | null;
+  othersNow: () => boolean;
   waits: string | null;
   flush: () => Promise<void>;
   steps: RestoreSteps;
@@ -142,11 +149,7 @@ function Confirm({
             authorId: draft.record.authorId,
             basedOn: draft.record.basedOn,
             with: live?.kind === 'live' ? live.extension.with : [],
-            asPublished:
-              !!payload &&
-              !!readers &&
-              payload.title === readers.title &&
-              payload.markdown === readers.markdown,
+            asPublished: !!payload && !!readers && readsAsPublished(payload, readers),
           };
         },
       });
@@ -168,22 +171,29 @@ function Confirm({
 
   // Checked again as the restore is written: someone may join, and the
   // connection or this device's queue may change, while it is on its way.
-  const allowed = (basedOn: RevisionId, draftHead: RevisionId) => {
+  // Who is in the session, and what waits here, are read as they are now.
+  const allowed = async (basedOn: RevisionId, draftHead: RevisionId) => {
     if (waitsNow.current) throw new Error(waitsNow.current);
-    if (othersEditingNow(page.pageId)) throw new Error(t('discard.othersEditing'));
+    if (othersNow()) throw new Error(t('discard.othersEditing'));
     if (basedOn !== draftHead) throw new ChangedMeanwhile();
+    const entries = (await queueOf(ctx)?.waiting(page.pageId)) ?? [];
+    const now = availability('restore', { offline: false, waiting: waitingOf(entries) });
+    if (!now.allowed) throw new Error(now.hint);
   };
   const discard = async ({ draftHead, publishedHead }: Described) => {
-    allowed(draftHead, draftHead);
+    await allowed(draftHead, draftHead);
     // Nothing goes that the person wasn't told of: the publication restored
     // is still the one readers see, and it goes on top of the draft described.
     const { heads } = await pageOperations.loadPage(ctx, page.pageId);
     if (heads.draftHead !== draftHead || heads.publishedHead !== publishedHead)
       throw new ChangedMeanwhile();
-    await restore(publishedHead, {
+    const went = await restore(publishedHead, {
       basedOn: draftHead,
-      guard: async (basedOn) => allowed(basedOn, draftHead),
+      guard: (basedOn) => allowed(basedOn, draftHead),
     });
+    // Through the session the draft view goes on, but what it chose itself,
+    // such as a banner, still shows: opened again, it shows the draft as it is.
+    if (went === 'live') await steps.onRestored?.();
     onClose();
   };
 

@@ -11,11 +11,59 @@ export type DraftStep<Id extends string> = {
   /** `wikistow.live`'s `with`, on the saver's word (protocol section 5.5); empty outside a session. */
   with: readonly string[];
   /**
-   * Its title and text are the publication's, as an earlier discard or a
-   * restore leaves them: no change from before it is in the draft now.
+   * It holds what the publication does (`readsAsPublished`), as an earlier
+   * discard leaves it: no change from before it is in the draft now.
    */
   asPublished: boolean;
 };
+
+/** Parts of a payload a save works out or carries for itself, never a change of the person's. */
+const WORKED_OUT = new Set([
+  'wikistow.live',
+  'wikistow.links',
+  'wikistow.overlaps',
+  'wikistow.change',
+]);
+
+/** `value` as JSON with every object's keys in order, so two saves' key orders compare alike. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : inner,
+  );
+
+/** What a draft or publication holds, as far as `readsAsPublished` compares it. */
+export type Compared = {
+  title: string;
+  markdown: string;
+  attachments: readonly { id: string }[];
+  extensions: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * Whether `draft` holds what `published` does: its title, text, files (by
+ * ID, which a restore keeps) and every extension but those a save works
+ * out for itself. A restore that wrote a link's newer title doesn't count,
+ * so a walk goes on past it and may name more people, never fewer.
+ */
+export function readsAsPublished(draft: Compared, published: Compared): boolean {
+  const extensions = (payload: Compared) =>
+    canonical(
+      Object.fromEntries(
+        Object.entries(payload.extensions).filter(([key]) => !WORKED_OUT.has(key)),
+      ),
+    );
+  const files = (payload: Compared) => canonical(payload.attachments.map(({ id }) => id).sort());
+  return (
+    draft.title === published.title &&
+    draft.markdown === published.markdown &&
+    files(draft) === files(published) &&
+    extensions(draft) === extensions(published)
+  );
+}
 
 /** Who else wrote the drafts walked, and whether the walk reached the publication's draft. */
 export type DraftWriters = { others: string[]; complete: boolean };

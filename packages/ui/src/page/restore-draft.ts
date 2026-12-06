@@ -35,7 +35,11 @@ export type RestoreOn = { basedOn: RevisionId; guard: RestoreGuard };
  * With `on`, the restore goes only on top of `on.basedOn`, the draft the
  * person was shown, and `on.guard` runs as it is written, in the live
  * session or outside it: if it throws, nothing is written and the restore
- * throws that, never trying the other way.
+ * throws that, never trying the other way. Outside the session it runs
+ * before and after `beforeRestore`, which may take a while.
+ *
+ * Resolves to where it went: `live`, through the session, whose draft view
+ * goes on, or `outside` it, after `onRestored`.
  */
 export function useRestoreAsDraft(
   ctx: ClientContext,
@@ -43,7 +47,7 @@ export function useRestoreAsDraft(
   { beforeRestore, restoreLive, onRestored }: RestoreSteps,
 ) {
   const queryClient = useQueryClient();
-  return async (revisionId: RevisionId, on?: RestoreOn) => {
+  return async (revisionId: RevisionId, on?: RestoreOn): Promise<'live' | 'outside'> => {
     // What the guard threw in the session, which tells the session only that it didn't go.
     let refused: { error: unknown } | null = null;
     const guard =
@@ -60,10 +64,13 @@ export function useRestoreAsDraft(
     const live = (await restoreLive?.(revisionId, guard)) ?? false;
     if (refused) throw (refused as { error: unknown }).error;
     if (!live) {
-      // Checked while the draft view still knows who is in the session; the
-      // server then refuses the write if anything was saved on top since.
+      // Checked while the draft view still knows who is in the session, and
+      // again once it has left and saved, for a change waiting on this
+      // device meanwhile; the server then refuses the write if anything was
+      // saved on top since.
       if (on) await on.guard(on.basedOn);
       await beforeRestore?.();
+      if (on) await on.guard(on.basedOn);
       await pageOperations.restorePublished(ctx, page, revisionId, {
         read: readWikilinks,
         ...(on && { basedOn: on.basedOn }),
@@ -71,5 +78,6 @@ export function useRestoreAsDraft(
       await onRestored?.();
     }
     await contentChanged(queryClient, ctx, page);
+    return live ? 'live' : 'outside';
   };
 }

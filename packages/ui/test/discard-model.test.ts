@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { draftWriters, type DraftStep } from '../src/page/discard-model';
+import { draftWriters, readsAsPublished, type DraftStep } from '../src/page/discard-model';
 
 /** Drafts by ID, each naming the one before it. */
 const chain = (steps: Record<string, DraftStep<string>>) => {
@@ -79,5 +79,39 @@ describe('draftWriters', () => {
     await expect(
       draftWriters({ head: 'd3', until: 'd1', me: 'me', open: loop.open }),
     ).resolves.toEqual({ others: [], complete: false });
+  });
+});
+
+describe('readsAsPublished', () => {
+  const published = {
+    title: 'Seeds',
+    markdown: 'Beans.',
+    attachments: [{ id: 'a1' }],
+    extensions: { 'wikistow.cover': { banner: 'theme', emoji: '🌱' } },
+  };
+
+  it('takes what a save works out, key order and file order as alike', () => {
+    const draft = {
+      ...published,
+      attachments: [{ id: 'a1' }],
+      extensions: {
+        'wikistow.cover': { emoji: '🌱', banner: 'theme' },
+        'wikistow.live': { format: 1 },
+        'wikistow.links': { format: 1 },
+      },
+    };
+    expect(readsAsPublished(draft, published)).toBe(true);
+  });
+
+  it('tells a changed banner, file, title or text apart', () => {
+    const changed = [
+      { extensions: { 'wikistow.cover': { banner: 'image', emoji: '🌱' } } },
+      { attachments: [{ id: 'a1' }, { id: 'a2' }] },
+      { title: 'Seed list' },
+      { markdown: 'Beans and peas.' },
+    ];
+    for (const change of changed) {
+      expect(readsAsPublished({ ...published, ...change }, published)).toBe(false);
+    }
   });
 });

@@ -1761,6 +1761,7 @@ function PageBody({
           open={discarding}
           onOpenChange={setDiscarding}
           editingToo={editingToo}
+          othersNow={() => editor.current?.othersLive() ?? false}
           waits={here.hint('restore')}
           flush={async () => editor.current?.flush()}
           {...restoreSteps}
