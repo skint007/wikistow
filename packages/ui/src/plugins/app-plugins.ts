@@ -17,7 +17,14 @@ import { createContext, use } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { noAnswer } from '../data/connection';
-import { queueOf, searchIndexQuery, spacesQuery, trashQuery, treeQuery } from '../data/queries';
+import {
+  queueOf,
+  searchIndexQuery,
+  spaceKeysQuery,
+  spacesQuery,
+  trashQuery,
+  treeQuery,
+} from '../data/queries';
 import { showNotice } from '../page/undo-notice';
 import { pageTitle } from '../shell/sidebar';
 import { desktop } from '../desktop';
@@ -118,10 +125,12 @@ export function startAppPlugins(queryClient: QueryClient) {
       throw new PluginError('forbidden', 'Only a space’s owners move its pages to the trash');
     // As the app's own Delete (`mayDelete`): not while the person has yet to
     // confirm who added them as an owner; offline, the check waits for the
-    // server. Asked afresh, as it decides, not from what the space shows.
+    // server. From the owner check's read (`ownerToConfirmQuery` shares
+    // `spaceKeysQuery`'s), so an adder known to be unconfirmed still blocks
+    // when the server doesn't answer.
     for (const spaceId of spaceIds) {
-      const adder = await ownerOperations.ownerToConfirm(ctx, spaceId).then(
-        (toConfirm) => (toConfirm ? 'unconfirmed' : 'owner'),
+      const adder = await latest(spaceKeysQuery(ctx, spaceId)).then(
+        (keys) => (ownerOperations.adderToConfirm(ctx, keys) ? 'unconfirmed' : 'owner'),
         (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
       );
       if (adder === 'unconfirmed')
