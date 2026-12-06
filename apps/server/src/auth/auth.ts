@@ -1,5 +1,7 @@
 import {
   accountState,
+  endOlderResetLinks,
+  endResetLinks,
   markSessionEnding,
   RESET_LINK,
   revokeAgentCredentials,
@@ -203,6 +205,15 @@ export function createAuth({
     (await usablePassword(db, user.id)) === null
       ? accountSetupMail(db, config.publicOrigin, user)
       : mail();
+  /** Logs that ending an account's reset links failed, without the error's text. */
+  const failed = (step: 'end' | 'end-older', accountId: string, error: unknown) =>
+    log({
+      level: 'error',
+      event: 'password-reset-links',
+      step,
+      accountId,
+      name: error instanceof Error ? error.name : 'unknown',
+    });
   return betterAuth({
     appName: 'WikiStow',
     baseURL: config.publicOrigin,
@@ -325,11 +336,18 @@ export function createAuth({
             name: error instanceof Error ? error.name : 'unknown',
           });
         }
+        // Other links mailed to the account stop working too (#947).
+        await endResetLinks(db, user.id).catch((error: unknown) => failed('end', user.id, error));
       },
       minPasswordLength: 12,
       maxPasswordLength: 256,
       resetPasswordTokenExpiresIn: 30 * 60,
-      sendResetPassword: async ({ user, url }) => {
+      sendResetPassword: async ({ user, url, token }) => {
+        // Only the newest link works (#947). A failure must not change the
+        // answer, which would show the address has an account.
+        await endOlderResetLinks(db, user.id, token).catch((error: unknown) =>
+          failed('end-older', user.id, error),
+        );
         sendInBackground(
           mailer.deliver,
           log,
