@@ -510,7 +510,7 @@
     "checking": "Verificando as alterações do rascunho…",
     "nothing": "O rascunho não tem alterações para descartar.",
     "newerFormat": "Este rascunho foi salvo por uma versão mais nova do WikiStow. Atualize o app para descartar as alterações dele.",
-    "byOthers": "Isso inclui alterações de {{names}}.",
+    "byOthers": "Isso inclui alterações de <names/>.",
     "someone": "alguém",
     "unknownWriters": "Este app não conseguiu verificar quem fez todas elas, então podem incluir alterações de outras pessoas.",
     "othersEditing": "Outras pessoas estão editando esta página com você, então as alterações delas também seriam perdidas. Descarte quando elas tiverem saído.",

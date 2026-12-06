@@ -501,7 +501,7 @@
     "checking": "Sjekker endringene i utkastet …",
     "nothing": "Utkastet har ingen endringer å forkaste.",
     "newerFormat": "Dette utkastet ble lagret av en nyere versjon av WikiStow. Oppdater appen for å forkaste endringene.",
-    "byOthers": "Dette omfatter endringer fra {{names}}.",
+    "byOthers": "Dette omfatter endringer fra <names/>.",
     "someone": "noen",
     "unknownWriters": "Appen kunne ikke sjekke hvem som gjorde alle sammen, så de kan omfatte endringer fra andre.",
     "othersEditing": "Andre redigerer denne siden sammen med deg, så endringene deres ville også forsvinne. Forkast når de har gått.",

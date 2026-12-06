@@ -501,7 +501,7 @@
     "checking": "Änderungen am Entwurf werden geprüft…",
     "nothing": "Der Entwurf hat keine Änderungen zum Verwerfen.",
     "newerFormat": "Dieser Entwurf wurde mit einer neueren Version von WikiStow gespeichert. Aktualisiere die App, um seine Änderungen zu verwerfen.",
-    "byOthers": "Darunter sind Änderungen von {{names}}.",
+    "byOthers": "Darunter sind Änderungen von <names/>.",
     "someone": "jemandem",
     "unknownWriters": "Diese App konnte nicht prüfen, wer sie alle gemacht hat, daher können Änderungen anderer darunter sein.",
     "othersEditing": "Andere bearbeiten diese Seite gerade mit dir, daher gingen ihre Änderungen auch verloren. Verwirf sie, sobald sie fertig sind.",

@@ -492,7 +492,7 @@
     "checking": "正在检查草稿的更改…",
     "nothing": "草稿没有可放弃的更改。",
     "newerFormat": "此草稿由更新版本的 WikiStow 保存。请更新应用后再放弃其更改。",
-    "byOthers": "其中包括 {{names}} 的更改。",
+    "byOthers": "其中包括 <names/> 的更改。",
     "someone": "某人",
     "unknownWriters": "无法确认所有更改是谁做的，因此其中可能有其他人的更改。",
     "othersEditing": "其他人正在与你一起编辑此页面，因此他们的更改也会丢失。请等他们离开后再放弃。",

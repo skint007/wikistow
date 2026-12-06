@@ -501,7 +501,7 @@
     "checking": "Checking the draft’s changes…",
     "nothing": "The draft has no changes to discard.",
     "newerFormat": "This draft was saved by a newer version of WikiStow. Update the app to discard its changes.",
-    "byOthers": "This includes changes by {{names}}.",
+    "byOthers": "This includes changes by <names/>.",
     "someone": "someone",
     "unknownWriters": "This app couldn’t check who made all of them, so they may include changes by others.",
     "othersEditing": "Others are editing this page with you, so their changes would go too. Discard once they’ve left.",

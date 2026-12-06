@@ -97,7 +97,7 @@ describe('readsAsPublished', () => {
       extensions: {
         'wikistow.cover': { emoji: '🌱', banner: 'theme' },
         'wikistow.live': { format: 1 },
-        'wikistow.links': { format: 1 },
+        'wikistow.links': { format: 1, links: [] },
       },
     };
     expect(readsAsPublished(draft, published)).toBe(true);
@@ -132,7 +132,7 @@ describe('readsAsPublished, by where links go', () => {
     expect(readsAsPublished(draft, published)).toBe(false);
   });
 
-  it('tells a choice only the draft makes apart, but not one only readers have', () => {
+  it('tells a choice only one of them makes apart, either way', () => {
     const chosen = {
       ...published,
       extensions: table([
@@ -141,6 +141,14 @@ describe('readsAsPublished, by where links go', () => {
       ]),
     };
     expect(readsAsPublished(chosen, published)).toBe(false);
-    expect(readsAsPublished({ ...published, extensions: table([]) }, published)).toBe(true);
+    // The draft leaves the link for readers to find by title, where the publication pins it.
+    expect(readsAsPublished({ ...published, extensions: table([]) }, published)).toBe(false);
+    const same = { ...published, extensions: table([['notes', 'page-a']]) };
+    expect(readsAsPublished(same, published)).toBe(true);
+  });
+
+  it('counts a table this app can’t read as a change', () => {
+    const unread = { ...published, extensions: { 'wikistow.links': { format: 2, links: [] } } };
+    expect(readsAsPublished(unread, published)).toBe(false);
   });
 });

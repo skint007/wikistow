@@ -5,6 +5,7 @@ import {
   type SpaceId,
   type UnlockedVault,
 } from '@wikistow/client';
+import { liveRoutes } from '@wikistow/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -45,6 +46,10 @@ const fake = vi.hoisted(() => ({
   others: false,
   // What waits on this device for the page as the restore is written.
   queued: [] as { kind: string }[],
+  // The page's open live session as the server lists it, if any.
+  session: null as { joins: { senderId: string; present: boolean }[] } | null,
+  // Signers whose pinned key is an agent's.
+  agents: new Set<string>(),
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -107,8 +112,18 @@ vi.mock('../src/sharing/people.ts', () => ({
 const ctx = {
   identity: { public: { id: 'me' } },
   keptContent: { queue: { waiting: async () => fake.queued } },
+  trust: {
+    requireForOpening: (id: string) => ({
+      identity: { id, kind: fake.agents.has(id) ? 'agent' : 'human' },
+      earlier: false,
+    }),
+  },
+  contacts: {
+    book: { payloads: { shared: { agents: [], contacts: [] }, private: { labels: [] } } },
+  },
   api: {
-    call: async () => {
+    call: async (route: unknown) => {
+      if (route === liveRoutes.getLive) return { open: fake.session, ended: null, draftHead: null };
       throw new Error('No answer');
     },
   },
@@ -127,6 +142,8 @@ beforeEach(() => {
   fake.restored = [];
   fake.others = false;
   fake.queued = [];
+  fake.session = null;
+  fake.agents = new Set();
 });
 afterEach(() => cleanup());
 
@@ -352,4 +369,27 @@ it('refuses a draft a newer version of the app saved', async () => {
     'This draft was saved by a newer version of WikiStow. Update the app to discard its changes.',
   );
   expect(discardButton(dialog).disabled).toBe(true);
+});
+
+it('names an agent as an agent, never by a name the server gives', async () => {
+  fake.drafts = drafts({ authorId: 'me', basedOn: 'd2' }, { authorId: 'helper', basedOn: 'd1' });
+  fake.agents = new Set(['helper']);
+  const dialog = await show(dialogFor());
+  await pollActing(() => dialog.textContent).toMatch(/This includes changes by an agent/);
+});
+
+it('discards nothing from outside a session while the server lists someone else in it', async () => {
+  fake.session = {
+    joins: [
+      { senderId: 'me', present: false },
+      { senderId: 'sam', present: true },
+    ],
+  };
+  const dialog = await show(dialogFor());
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'Others are editing this page with you, so their changes would go too. Discard once they’ve left.',
+  );
+  expect(fake.restored).toEqual([]);
 });

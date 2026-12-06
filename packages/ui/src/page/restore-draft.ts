@@ -9,6 +9,12 @@ import { readWikilinks } from './page-reader';
  */
 export type RestoreGuard = (basedOn: RevisionId) => Promise<void>;
 
+/**
+ * A guard told where the restore goes: through the page's live session
+ * this app is in, or from outside any it is in.
+ */
+export type PlacedGuard = (basedOn: RevisionId, where: 'live' | 'outside') => Promise<void>;
+
 /** How the draft view in front of the person takes part in a restore, where there is one. */
 export type RestoreSteps = {
   /** Runs first when the restore goes from outside a live session; throwing stops it. */
@@ -24,7 +30,7 @@ export type RestoreSteps = {
 };
 
 /** What a restore must hold to: the draft it goes on top of, checked as it is written (`guard`). */
-export type RestoreOn = { basedOn: RevisionId; guard: RestoreGuard };
+export type RestoreOn = { basedOn: RevisionId; guard: PlacedGuard };
 
 /**
  * Make a published version of `page` the draft, as History's **Restore as
@@ -54,7 +60,7 @@ export function useRestoreAsDraft(
       on &&
       (async (basedOn: RevisionId) => {
         try {
-          await on.guard(basedOn);
+          await on.guard(basedOn, 'live');
         } catch (error) {
           refused = { error };
           throw error;
@@ -68,9 +74,9 @@ export function useRestoreAsDraft(
       // again once it has left and saved, for a change waiting on this
       // device meanwhile; the server then refuses the write if anything was
       // saved on top since.
-      if (on) await on.guard(on.basedOn);
+      if (on) await on.guard(on.basedOn, 'outside');
       await beforeRestore?.();
-      if (on) await on.guard(on.basedOn);
+      if (on) await on.guard(on.basedOn, 'outside');
       await pageOperations.restorePublished(ctx, page, revisionId, {
         read: readWikilinks,
         ...(on && { basedOn: on.basedOn }),

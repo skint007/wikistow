@@ -510,7 +510,7 @@
     "checking": "Controllo delle modifiche della bozza…",
     "nothing": "La bozza non ha modifiche da scartare.",
     "newerFormat": "Questa bozza è stata salvata da una versione più recente di WikiStow. Aggiorna l’app per scartarne le modifiche.",
-    "byOthers": "Include modifiche di {{names}}.",
+    "byOthers": "Include modifiche di <names/>.",
     "someone": "qualcuno",
     "unknownWriters": "Questa app non è riuscita a controllare chi le ha fatte tutte, quindi potrebbero includere modifiche di altre persone.",
     "othersEditing": "Altre persone stanno modificando questa pagina con te, quindi andrebbero perse anche le loro modifiche. Scarta quando avranno finito.",

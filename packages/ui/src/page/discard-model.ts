@@ -3,7 +3,7 @@
  * changes** to say whose changes go. Pure but for `open`, which reads one
  * draft.
  */
-import { linkTableOf, type PagePayload } from '@wikistow/client';
+import { LINKS_NAMESPACE, LinkTable, linkTableOf, type PagePayload } from '@wikistow/client';
 
 /** One draft as the walk reads it: its signer, the draft it is based on, and who a live session's draft says edited with them. */
 export type DraftStep<Id extends string> = {
@@ -51,9 +51,10 @@ export type Compared = {
 /**
  * Whether `draft` holds what `published` does: its title, text, files (by
  * ID, which a restore keeps), where its links go, and every other
- * extension but those a save works out for itself. A link the draft points
- * at a page the publication doesn't, or that only the draft's table names,
- * counts as a change. A restore that wrote a link's newer title doesn't
+ * extension but those a save works out for itself. The two link tables
+ * must name the same pages by the same keys, both ways, and one this app
+ * can't read counts as a change: a link pointed elsewhere, or left for
+ * readers to find by title, may be someone's change. A restore that wrote a link's newer title doesn't
  * count as the publication, so a walk goes on past it and may name more
  * people, never fewer.
  */
@@ -65,12 +66,19 @@ export function readsAsPublished(draft: Compared, published: Compared): boolean 
       ),
     );
   const files = (payload: Compared) => canonical(payload.attachments.map(({ id }) => id).sort());
-  // Read as the app reads any payload's table: one it doesn't know is none.
-  const tableOf = ({ extensions }: Compared) =>
-    linkTableOf({ extensions } as Pick<PagePayload, 'extensions'>);
+  // Key → page, or null for a table this app can't read.
+  const tableOf = ({ extensions }: Compared) => {
+    const raw = extensions[LINKS_NAMESPACE];
+    if (raw !== undefined && !LinkTable.safeParse(raw).success) return null;
+    return linkTableOf({ extensions } as Pick<PagePayload, 'extensions'>);
+  };
+  const drafted = tableOf(draft);
   const readers = tableOf(published);
-  // A key the publication lacks is one readers find by title: a choice only the draft makes.
-  const sameLinks = [...tableOf(draft)].every(([key, pageId]) => readers.get(key) === pageId);
+  const sameLinks =
+    drafted !== null &&
+    readers !== null &&
+    drafted.size === readers.size &&
+    [...drafted].every(([key, pageId]) => readers.get(key) === pageId);
   return (
     draft.title === published.title &&
     draft.markdown === published.markdown &&

@@ -1,8 +1,14 @@
-import { pageOperations, type ClientContext, type RevisionId } from '@wikistow/client';
+import {
+  pageOperations,
+  type ClientContext,
+  type PagePayload,
+  type RevisionId,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { draftLive } from '@wikistow/client/live';
+import { LIVE_NAMESPACE, LiveExtension, liveRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { Fragment, useRef, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,7 +25,9 @@ import { peopleQuery } from '../sharing/people';
 import { PLAIN } from '../vault/store';
 import { queueOf } from '../data/queries';
 import { availability, waitingOf } from '../shell/availability';
+import { AgentName } from '../agents/agent-name';
 import { draftWriters, readsAsPublished, type DraftWriters } from './discard-model';
+import { Named } from './named';
 import { useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 
 /** The page as the confirmation describes it: what goes back, and whose changes go. */
@@ -29,6 +37,8 @@ type Described = {
   /** The publication's number, as the Published pill gives it. */
   version: number;
   writers: DraftWriters;
+  /** Those of `writers.others` whose pinned key is an agent's, signed so. */
+  agents: ReadonlySet<string>;
   /** The draft is of a newer format: this app must not write over it (protocol section 3.2). */
   newerFormat: boolean;
 };
@@ -46,9 +56,33 @@ function discardMessage(error: unknown): string {
   return errorMessage(error);
 }
 
-/** Names joined as the text around them is written: "Sam and Rita". */
-const joined = (names: readonly string[]) =>
-  new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(names);
+/** Names joined as the text around them is written: "Sam and Rita", each its own element. */
+function NameList({ names }: { names: readonly ReactNode[] }) {
+  const parts = new Intl.ListFormat(textLocale(), { type: 'conjunction' }).formatToParts(
+    names.map((_, i) => String(i)),
+  );
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.type === 'element' ? (
+          <Fragment key={i}>{names[Number(part.value)]}</Fragment>
+        ) : (
+          part.value
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * Who a live session's draft says edited it (`wikistow.live`'s `with`),
+ * read here without loading the live module; none from one that doesn't
+ * name this draft, or of a format this app doesn't know.
+ */
+function liveWith(payload: PagePayload, revisionId: RevisionId): readonly string[] {
+  const parsed = LiveExtension.safeParse(payload.extensions[LIVE_NAMESPACE]);
+  return parsed.success && parsed.data.revision === revisionId ? parsed.data.with : [];
+}
 
 /**
  * **Discard changes** (#945): the page's published version made the draft
@@ -141,8 +175,10 @@ function Confirm({
       const head = await pageOperations.openRevisionOf(ctx, page, 'draft', draftHead);
       if (head.opened.kind !== 'current') {
         const writers = { others: [], complete: true };
-        return { draftHead, publishedHead, version, writers, newerFormat: true };
+        return { draftHead, publishedHead, version, writers, agents: new Set(), newerFormat: true };
       }
+      // Signers whose pinned key is an agent's: named as agents, never by the server's word.
+      const agents = new Set<string>();
       const published = await pageOperations.openRevisionOf(ctx, page, 'published', publishedHead);
       const readers = published.opened.kind === 'current' ? published.opened.payload : null;
       const writers = await draftWriters({
@@ -151,18 +187,20 @@ function Confirm({
         me: ctx.identity.public.id,
         open: async (revisionId) => {
           const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', revisionId);
-          const live =
-            draft.opened.kind === 'current' ? draftLive(draft.opened.payload, revisionId) : null;
           const payload = draft.opened.kind === 'current' ? draft.opened.payload : null;
+          const { authorId, authorKeyVersion } = draft.record;
+          // Opened, so its signer is pinned.
+          if (ctx.trust.requireForOpening(authorId, authorKeyVersion).identity.kind === 'agent')
+            agents.add(authorId);
           return {
-            authorId: draft.record.authorId,
+            authorId,
             basedOn: draft.record.basedOn,
-            with: live?.kind === 'live' ? live.extension.with : [],
+            with: payload ? liveWith(payload, revisionId) : [],
             asPublished: !!payload && !!readers && readsAsPublished(payload, readers),
           };
         },
       });
-      return { draftHead, publishedHead, version, writers, newerFormat: false };
+      return { draftHead, publishedHead, version, writers, agents, newerFormat: false };
     },
     gcTime: 0,
     retry: false,
@@ -171,23 +209,50 @@ function Confirm({
   });
   const shown = described.data;
   const others = shown?.writers.others ?? [];
+  const people = others.filter((id) => !shown?.agents.has(id));
   const { data: named, isPending: naming } = useQuery({
-    ...peopleQuery(ctx, others),
-    enabled: others.length > 0,
+    ...peopleQuery(ctx, people),
+    enabled: people.length > 0,
   });
-  const names = others.map((id) => named?.get(id)?.name ?? t('discard.someone'));
-  const ready = !!shown && !shown.newerFormat && (others.length === 0 || !naming);
+  // An agent as the app names one: the person's own by their name for it, any other as "an agent".
+  const names = others.map((id) =>
+    shown?.agents.has(id) ? (
+      <AgentName ctx={ctx} agentId={id} serverName="" person={null} told />
+    ) : (
+      <Named text={named?.get(id)?.name ?? t('discard.someone')} />
+    ),
+  );
+  const ready = !!shown && !shown.newerFormat && (people.length === 0 || !naming);
 
   // Checked again as the restore is written: someone may join, and the
   // connection or this device's queue may change, while it is on its way.
   // Who is in the session, and what waits here, are read as they are now.
-  const allowed = async (basedOn: RevisionId, draftHead: RevisionId) => {
+  const allowed = async (
+    basedOn: RevisionId,
+    draftHead: RevisionId,
+    where: 'live' | 'outside' = 'outside',
+  ) => {
     if (waitsNow.current) throw new Error(waitsNow.current);
     if (othersNow()) throw new Error(t('discard.othersEditing'));
+    // Outside a session this app is in, the server says who has the draft open.
+    if (where === 'outside' && (await othersInSession()))
+      throw new Error(t('discard.othersEditing'));
     if (basedOn !== draftHead) throw new ChangedMeanwhile();
     const entries = (await queueOf(ctx)?.waiting(page.pageId)) ?? [];
     const now = availability('restore', { offline: false, waiting: waitingOf(entries) });
     if (!now.allowed) throw new Error(now.hint);
+  };
+  // Anyone else present in the page's open live session, as the server
+  // lists joins; none from a server without sessions.
+  const othersInSession = async () => {
+    try {
+      const { open } = await ctx.api.call(liveRoutes.getLive, { params: { pageId: page.pageId } });
+      const me = ctx.identity.public.id;
+      return !!open && open.joins.some((join) => join.present && join.senderId !== me);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === 'not-found') return false;
+      throw caught;
+    }
   };
   const discard = async ({ draftHead, publishedHead }: Described) => {
     await allowed(draftHead, draftHead);
@@ -198,7 +263,7 @@ function Confirm({
       throw new ChangedMeanwhile();
     const went = await restore(publishedHead, {
       basedOn: draftHead,
-      guard: (basedOn) => allowed(basedOn, draftHead),
+      guard: (basedOn, where) => allowed(basedOn, draftHead, where),
     });
     // Through the session the draft view goes on, but what it chose itself,
     // such as a banner, still shows: opened again, it shows the draft as it is.
@@ -219,7 +284,13 @@ function Confirm({
         <p className="text-sm text-muted-foreground">{t('discard.nothing')}</p>
       )}
       {shown && others.length > 0 && (
-        <p className="text-sm font-bold">{t('discard.byOthers', { names: joined(names) })}</p>
+        <p className="text-sm font-bold">
+          <Trans
+            t={t}
+            i18nKey="discard.byOthers"
+            components={{ names: <NameList names={names} /> }}
+          />
+        </p>
       )}
       {shown?.newerFormat && <p className="text-sm font-bold">{t('discard.newerFormat')}</p>}
       {shown && !shown.writers.complete && <p className="text-sm">{t('discard.unknownWriters')}</p>}
