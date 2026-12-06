@@ -1,8 +1,10 @@
 import {
   accountState,
   markSessionEnding,
+  RESET_LINK,
   revokeAgentCredentials,
   schema,
+  storedResetLink,
   usablePassword,
   type Database,
 } from '@wikistow/server';
@@ -214,6 +216,13 @@ export function createAuth({
       log: (level) => log({ level: level === 'error' ? 'error' : 'warn', event: 'better-auth' }),
     },
     database: drizzleAdapter(db, { provider: 'pg', usePlural: true, schema }),
+    // Reset links are mailed tokens, stored only as hashes (#946). Better
+    // Auth's other rows stay plain: a sign-in waiting for its two-factor code
+    // and a passkey challenge are named by a cookie signed with the server's
+    // secret, and the rest by nothing a person holds.
+    verification: {
+      storeIdentifier: { default: 'plain', overrides: { [RESET_LINK]: { hash: storedResetLink } } },
+    },
     disabledPaths: [...DISABLED_AUTH_PATHS],
     hooks: {
       // disabledPaths only covers HTTP. Before-hooks also run for in-process

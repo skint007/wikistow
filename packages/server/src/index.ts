@@ -7,6 +7,7 @@ export * from './accounts/errors.ts';
 export * from './accounts/invitations.ts';
 export * from './accounts/avatar.ts';
 export * from './accounts/profile.ts';
+export * from './accounts/reset-links.ts';
 export * from './accounts/state.ts';
 export * from './db/client.ts';
 export * as schema from './db/schema/index.ts';
