@@ -143,7 +143,7 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
     queryFn: async () => {
       const [tree, entries] = await Promise.all([
         orKept(
-          () => spaceOperations.loadTree(ctx, spaceId),
+          () => spaceOperations.loadTree(ctx, spaceId, { shared: true }),
           () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),

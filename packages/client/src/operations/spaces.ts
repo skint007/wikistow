@@ -142,8 +142,8 @@ const UNLABELLED = {
 
 // A space's tree as the server lists it, its shares checked to be in the
 // space, each folder and page with its place in its folder's own order, or
-// null to list it by name (#400).
-async function listTree(ctx: ClientContext, spaceId: SpaceId) {
+// null to list it by name (#400). `shared` as for `loadTree`.
+async function listTree(ctx: ClientContext, spaceId: SpaceId, shared: boolean) {
   // Opening the names in it needs the space worked out (`spaceKeys`), which
   // asks the server nothing the tree says: asked for alongside, not after (#943).
   // Its failure, if any, is the opening's to report.
@@ -151,7 +151,7 @@ async function listTree(ctx: ClientContext, spaceId: SpaceId) {
   const { positions = [], ...listed } = await ctx.api.call(
     structureRoutes.tree,
     { params: { spaceId }, query: { order: '1' } },
-    { shared: true },
+    { shared },
   );
   for (const share of listed.shares) {
     if (share.spaceId !== spaceId) {
@@ -211,20 +211,31 @@ async function openNames(
  * and each folder's name decrypted, but no page opened. A space or folder
  * whose name can't be verified or opened has `metadata: null`. Someone who holds only
  * folder shares in the space gets no space (section 7.7): their folders
- * start at each share root.
+ * start at each share root. `shared` as for `loadTree`.
  */
-export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
-  return openNames(ctx, spaceId, await listTree(ctx, spaceId));
+export async function loadStructure(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  { shared = false }: { shared?: boolean } = {},
+) {
+  return openNames(ctx, spaceId, await listTree(ctx, spaceId, shared));
 }
 
 /**
  * A space's folders and pages, decrypted (`loadStructure`), each page with
  * the title and emoji of the version this person sees, or null if it can't
  * be opened, and the region that version's key material puts it in, which
- * `writeLinks` goes by rather than the tree.
+ * `writeLinks` goes by rather than the tree. With `shared`, for a tree only
+ * shown or kept, the listing may be the one asked for at the same time
+ * (`CallOptions.shared`, #943); what moves, copies or orders by it asks
+ * the server.
  */
-export async function loadTree(ctx: ClientContext, spaceId: SpaceId) {
-  const listed = await listTree(ctx, spaceId);
+export async function loadTree(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  { shared = false }: { shared?: boolean } = {},
+) {
+  const listed = await listTree(ctx, spaceId, shared);
   // Pages open before names, as they always have: it decides which check fails first.
   const labels = await pageLabels(ctx, spaceId, listed.pages);
   // A version opened before a share or move is remembered in its old region:

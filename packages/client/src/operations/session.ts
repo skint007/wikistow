@@ -7,7 +7,6 @@ import {
   type SpaceId,
 } from '@wikistow/contracts';
 import { ApiError, type ApiClient } from '../api/client.ts';
-import type { z } from 'zod';
 import {
   applyContactsChange,
   type ContactsChange,
@@ -146,27 +145,19 @@ export class MemoryAgentPins implements AgentPins {
  * point (`unseenRestore`); the app tells the person itself. Without `kept`
  * each session starts with none. With `content`, the session reads and
  * keeps pages there (`keptContent`), and keeps the installation ID for
- * opening offline (`openKeptSession`). `installation` is the server's
- * answer about the installation, when the caller asked for it already,
- * alongside the vault (#943).
+ * opening offline (`openKeptSession`).
  */
 export async function openSession(
   api: ApiClient,
   vault: UnlockedVault,
-  {
-    kept: file,
-    content,
-    installation: early,
-  }: {
-    kept?: KeptFile;
-    content?: KeptStore;
-    installation?: Promise<z.output<typeof systemRoutes.installation.response>>;
-  } = {},
+  { kept: file, content }: { kept?: KeptFile; content?: KeptStore } = {},
 ): Promise<ClientContext> {
-  // One asked for early that failed is asked again: the server may answer
-  // now, as it did the vault.
-  const ask = () => api.call(systemRoutes.installation, {}, { shared: true });
-  const { installationId, restore } = await (early ? early.catch(ask) : ask());
+  // The app shows the same facts as it opens (#943): one answer for both.
+  const { installationId, restore } = await api.call(
+    systemRoutes.installation,
+    {},
+    { shared: true },
+  );
   // The vault's retired keys open what was sealed to them (section 4.6).
   openWithRetired(vault.identity, vault.retired);
   const kept =
