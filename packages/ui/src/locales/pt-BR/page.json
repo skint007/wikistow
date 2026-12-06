@@ -738,7 +738,8 @@
       "older": "Esta é uma versão anterior. Abra a mais recente para marcar isto",
       "pinned": "Abra a versão mais recente para marcar isto",
       "cantPublish": "Abra o rascunho para marcar isto: você não pode publicar esta página",
-      "draftChanges": "Abra o rascunho para marcar isto: ele tem alterações não publicadas"
+      "draftChanges": "Abra o rascunho para marcar isto: ele tem alterações não publicadas",
+      "draftRestored": "Abra o rascunho para marcar isto: ele foi restaurado, e este app não consegue confirmar que corresponde ao que os leitores veem"
     },
     "cantChange": "Não foi possível alterar {{key}}: {{reason}}",
     "notice": {

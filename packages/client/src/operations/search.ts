@@ -53,11 +53,22 @@ export type SearchPage = {
    */
   draft: boolean;
   /**
+   * Only with `draft`: the tree says the draft is the publication restored
+   * (`draftRestored`), as **Discard changes** leaves it, so it is shown
+   * without a draft label, as the sidebar shows it (#978). The server's word,
+   * for display only: the text indexed and the view a hit opens go by `draft`.
+   */
+  restored?: boolean;
+  /**
    * The page is a copy unpublished where it is: readers don't see it, and
    * the text indexed is its last publication. Never with `draft`.
    */
   unpublished: boolean;
 };
+
+/** Whether a page is shown with a draft label: its `draft`, unless the tree says it is the publication restored (#978). */
+export const showsDraft = (doc: Pick<SearchPage, 'draft' | 'restored'>) =>
+  doc.draft && doc.restored !== true;
 
 export type IndexProgress = { pages: number; total: number };
 
@@ -348,6 +359,7 @@ function sameDoc(held: IndexedEntry, doc: SearchPage): boolean {
     held.revisionId === doc.revisionId &&
     held.parentId === doc.parentId &&
     held.draft === doc.draft &&
+    (held.restored ?? false) === (doc.restored ?? false) &&
     held.unpublished === doc.unpublished &&
     same(held.folderIds, doc.folderIds) &&
     same(held.path, doc.path)
@@ -690,11 +702,11 @@ async function waitingOver(
   for (const draft of drafts) {
     const page = found.get(pageKey(draft.spaceId, draft.pageId));
     if (!page || page[0].revisionId !== draft.basedOn) continue;
-    const [doc, given] = page;
+    const [{ restored: _, ...doc }, given] = page;
     // As in `readPages`: locking stops the links' reads.
     live();
     waiting.push([
-      // As a save is labelled: what was typed is no reader's.
+      // As a save is labelled: what was typed is no reader's, nor a restore any more.
       { ...doc, draft: true },
       {
         ...(await contentOfPayload(draft.payload, readLinks)),
@@ -858,6 +870,10 @@ async function readPages(
             folderIds,
             path: [...top, ...path],
             draft: page.draftHead !== null && (page.publishedHead === null || page.draftChanges),
+            ...(page.draftHead !== null &&
+              page.publishedHead !== null &&
+              page.draftChanges &&
+              page.draftRestored === true && { restored: true }),
             unpublished: page.draftHead === null && page.publishedHead === null,
           },
           version.content,

@@ -91,7 +91,12 @@ export function useTreeChanges(ctx: ClientContext | null) {
 /** What the open page's info says of it that its space's tree says too. */
 type Followed = {
   permissionVersion: number;
-  heads: { draftHead: string | null; publishedHead: string | null; draftChanges: boolean };
+  heads: {
+    draftHead: string | null;
+    publishedHead: string | null;
+    draftChanges: boolean;
+    draftRestored?: boolean | undefined;
+  };
 };
 
 /**
@@ -246,13 +251,14 @@ function listing(
 /**
  * What of the page the view follows: the draft view its heads, and the
  * reading view its publication, permissions and whether its draft has
- * changes, which decides who may tick, not each save of the draft.
+ * changes, which decides who may tick, not each save of the draft, and
+ * whether a discard left it as the publication, which it shows (#978).
  */
 const said = ({ permissionVersion, heads }: Followed, editing: boolean) =>
   JSON.stringify(
     editing
       ? [heads.draftHead, heads.publishedHead, heads.draftChanges]
-      : [permissionVersion, heads.publishedHead, heads.draftChanges],
+      : [permissionVersion, heads.publishedHead, heads.draftChanges, heads.draftRestored ?? false],
   );
 
 /**

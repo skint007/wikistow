@@ -110,6 +110,23 @@ describe('a search index', () => {
     ]);
   });
 
+  it('shows a draft left as the publication by a discard without its label, until it changes (#978)', async () => {
+    const { ed, lib } = await shared();
+    // The label shown, and whether the text indexed (and the view a hit opens) is the draft's.
+    const labels = async () => {
+      const doc = (await search.indexSpaces(ed.ctx)).page(lib.spaceId, lib.page.pageId);
+      return doc && [search.showsDraft(doc), doc.draft];
+    };
+    expect(await labels()).toEqual([true, true]);
+    const { heads } = await pages.loadPage(ed.ctx, lib.page.pageId);
+    if (!heads.publishedHead) throw new Error('expected a publication');
+    // Discard changes: the publication readers see restored as the draft.
+    await pages.restorePublished(ed.ctx, lib.page, heads.publishedHead);
+    expect(await labels()).toEqual([false, true]);
+    await pages.editDraft(ed.ctx, lib.page, { markdown: `changed again ${DRAFT_ONLY}` });
+    expect(await labels()).toEqual([true, true]);
+  });
+
   it('keeps each page’s properties from the version it holds, a draft only for its editors', async () => {
     const { bob, ed, lib } = await shared();
     await pages.editDraft(ed.ctx, lib.page, {

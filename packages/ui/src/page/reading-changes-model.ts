@@ -105,7 +105,14 @@ export const publicLinkHint = () => say('hint.publicLink');
  * it's drawn, so rights kept across a change of language say it in the new one.
  */
 const hinted = (
-  key: 'copy' | 'older' | 'pinned' | 'cantPublish' | 'publicLink' | 'draftChanges',
+  key:
+    | 'copy'
+    | 'older'
+    | 'pinned'
+    | 'cantPublish'
+    | 'publicLink'
+    | 'draftChanges'
+    | 'draftRestored',
 ): ReadingRights => ({
   allowed: false,
   get hint() {
@@ -116,8 +123,9 @@ const hinted = (
 /**
  * Whether `viewer` may change the page while reading the version
  * `revision` of `view`: an editor who can publish, on the latest
- * publication of a page with a draft, while the draft has no changes,
- * and the page has no public link (`publicLink`, null until that's
+ * publication of a page with a draft, while the draft has no changes
+ * (`draftChanges`, even where a discard left it as the publication), and
+ * the page has no public link (`publicLink`, null until that's
  * known). A version its address names (`?rev=`, `pinned`) isn't the latest
  * even when it is now, as it stays that one once a tick publishes. Each
  * publish ends a public page's copy, which Publish asks about first (ADR
@@ -156,7 +164,10 @@ export function readingRights({
   // Offline, links not known are checked as the publish is sent, as a publish waiting is (#331).
   if (publicLink === null && !offline) return { allowed: false, hint: null };
   if (publicLink) return hinted('publicLink');
-  if (heads.draftChanges) return hinted('draftChanges');
+  // Refused on `draftChanges` alone, as a tick would publish the whole
+  // draft; `draftRestored` only says why without claiming changes the page
+  // no longer shows after a discard (#978).
+  if (heads.draftChanges) return hinted(heads.draftRestored ? 'draftRestored' : 'draftChanges');
   return { allowed: true };
 }
 

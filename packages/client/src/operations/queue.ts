@@ -2434,6 +2434,8 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
           title: entry.payload.title,
           ...labelCover(entry.payload, 'draft'),
           draftChanges: true,
+          // Changed here since, whatever the server last said of it (#978).
+          ...(page.draftRestored !== undefined && { draftRestored: false }),
         };
       }),
       ...pages,

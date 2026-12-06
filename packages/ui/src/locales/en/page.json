@@ -714,7 +714,8 @@
       "older": "This is an older version. Open the latest to tick this",
       "pinned": "Open the latest version to tick this",
       "cantPublish": "Open the draft to tick this: you can’t publish this page",
-      "draftChanges": "Open the draft to tick this: it has unpublished changes"
+      "draftChanges": "Open the draft to tick this: it has unpublished changes",
+      "draftRestored": "Open the draft to tick this: it was restored, and this app can’t confirm it matches what readers see"
     },
     "cantChange": "{{key}} couldn’t be changed: {{reason}}",
     "notice": {

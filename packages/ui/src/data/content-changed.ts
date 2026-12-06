@@ -99,9 +99,11 @@ async function reloadTree(
 
 /**
  * Show the version saved (its title, emoji, icon and region) as the page's
- * in its tree. Loaded again only for the first save since publishing, which
- * changes the tree's unpublished marker, or when a load was running: one
- * fetched before the save would land on the patch with the old title.
+ * in its tree. Loaded again only for the first save since publishing or
+ * since a discard (`draftRestored`), which changes the tree's unpublished
+ * marker, or when a load was running: one fetched before the save would
+ * land on the patch with the old title. A save of the version the tree
+ * lists already keeps what the tree says of it.
  */
 async function patchTree(
   queryClient: QueryClient,
@@ -119,7 +121,8 @@ async function patchTree(
       ...loaded,
       pages: loaded.pages.map((entry) => {
         if (entry.id !== saved.pageId) return entry;
-        changedStatus = !entry.draftChanges;
+        const listed = entry.draftHead === saved.revisionId;
+        changedStatus = !entry.draftChanges || (!listed && entry.draftRestored === true);
         return {
           ...entry,
           title: saved.payload.title,
@@ -127,6 +130,8 @@ async function patchTree(
           region: saved.region,
           draftHead: saved.revisionId,
           draftChanges: true,
+          // A new version isn't the restore the tree said the draft was; the load says.
+          ...(!listed && entry.draftRestored !== undefined && { draftRestored: false }),
         };
       }),
     };

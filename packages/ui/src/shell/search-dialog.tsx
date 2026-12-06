@@ -1,4 +1,9 @@
-import type { ClientContext, Marked, SearchHit, searchOperations } from '@wikistow/client';
+import {
+  searchOperations,
+  type ClientContext,
+  type Marked,
+  type SearchHit,
+} from '@wikistow/client';
 import { useNavigate } from '@tanstack/react-router';
 import { ChevronRight, Search } from 'lucide-react';
 import {
@@ -510,7 +515,7 @@ function ResultRow({
         >
           {hit.title.text.trim() ? <Highlighted {...hit.title} /> : t('sidebar.untitled')}
         </span>
-        {(hit.doc.draft || hit.doc.unpublished) && (
+        {(searchOperations.showsDraft(hit.doc) || hit.doc.unpublished) && (
           <span
             data-hint={hit.doc.unpublished ? t('search.unpublishedHint') : undefined}
             aria-description={hit.doc.unpublished ? t('search.unpublishedHint') : undefined}
