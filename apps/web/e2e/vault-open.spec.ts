@@ -11,16 +11,17 @@ const STREAMS: readonly string[] = [
 
 // What opening a vault asks for, each once, whoever needs it (#943)...
 const ASKED_FOR = [
-  /^\/api\/spaces$/,
   /^\/api\/me\/space-order$/,
   /^\/api\/spaces\/[^/]+\/tree\?order=1$/,
   /^\/api\/shared-with-me$/,
   /^\/api\/me\/waiting$/,
 ];
 // ...but these twice: once for what shows, and once afresh for what acts
-// on them, the session's restore marker and the owner work.
+// on them, the session's restore marker and the owner work (the spaces it
+// checks, and their owners).
 const TWICE = [
   /^\/api\/installation$/,
+  /^\/api\/spaces$/,
   /^\/api\/spaces\/[^/]+\/owners$/,
   /^\/api\/spaces\/[^/]+\/owner-statements$/,
   /^\/api\/spaces\/[^/]+\/my-envelopes$/,
