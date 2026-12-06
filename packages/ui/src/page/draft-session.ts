@@ -581,19 +581,33 @@ export class DraftSession {
   }
 
   // The table the last save wrote, and the picks it will keep. Every pick
-  // is sent with every save; one the audience rule refuses there leaves the
-  // link's entry as it was.
+  // is sent with every save until a saved table holds it; one the audience
+  // rule refuses there leaves the link's entry as it was.
   #table(): ReadonlyMap<string, string> {
     const allowed = this.linkTargets();
+    const saved = linkTableOf(this.#participant?.headPayload ?? this.#payload);
+    this.#retireSaved(saved);
     const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
-    const saved = this.#participant?.headPayload ?? this.#payload;
-    const table = new Map<string, string>([...linkTableOf(saved), ...holding]);
+    const table = new Map<string, string>([...saved, ...holding]);
     const shown = this.#snapshot.links;
     const same = shown.size === table.size && [...table].every(([k, v]) => shown.get(k) === v);
     return same ? shown : table;
   }
 
+  /**
+   * Drop the picks `saved`, the table the next save builds on, holds as
+   * picked: from then on that table carries them, and a later restore or
+   * another's pick replaces them there (#969), never undone by a pick
+   * still sent from here.
+   */
+  #retireSaved(saved: ReadonlyMap<string, PageId>) {
+    for (const [key, pageId] of this.#picks) {
+      if (saved.get(key) === pageId) this.#picks.delete(key);
+    }
+  }
+
   async #save(next: PagePayload) {
+    this.#retireSaved(linkTableOf(this.#payload));
     this.#saving = true;
     const epoch = this.#ports.epoch();
     const generation = this.#ports.generation();
@@ -1877,6 +1891,9 @@ export class DraftSession {
     this.#known.add(status.checked);
     if (status.state.kind !== 'live') return void this.#leftLive(participant, status);
     this.#savedNow(status);
+    // A new head, as a restore's, brings its table: shown as it comes.
+    const links = this.#table();
+    if (links !== this.#snapshot.links) this.#set({ links });
     if (status.saved && !this.#unreported) {
       // A compared draft of the session holds what was kept here, or put in: it goes.
       if (this.#keepTimer) clearTimeout(this.#keepTimer);

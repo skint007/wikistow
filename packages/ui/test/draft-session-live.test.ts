@@ -121,8 +121,10 @@ class FakeParticipant {
   currentPayload() {
     return this.document.payload(this.base);
   }
+  /** The draft head's payload, once another than the base. */
+  headNow: PagePayload | null = null;
   get headPayload() {
-    return this.base;
+    return this.headNow ?? this.base;
   }
   change({ texts = {}, entries = [] }: Parameters<LiveParticipant['change']>[0]) {
     this.document.edit(() => {
@@ -345,12 +347,27 @@ function session(
     async saveDraft(input) {
       saves.push(input);
       await saving;
+      // The picks it sends go into its table, as a save writes them.
+      const table = new Map([...linkTableOf(input.payload), ...(input.linkChoices ?? [])]);
+      const written =
+        table.size === 0
+          ? input.payload
+          : {
+              ...input.payload,
+              extensions: {
+                ...input.payload.extensions,
+                [LINKS_NAMESPACE]: {
+                  format: 1,
+                  links: [...table].map(([key, pageId]) => ({ key, pageId })),
+                },
+              },
+            };
       return {
         revisionId: RevisionId.parse(`r${saves.length}`),
         repaired: false,
         region: OWNER_REGION,
-        payload: input.payload,
-        inUse: await linksInUse(input.payload),
+        payload: written,
+        inUse: await linksInUse(written),
         renamed: [],
         linksKept: false,
       } satisfies pageOperations.Written;
@@ -978,10 +995,52 @@ describe('this view’s link picks, as the session changes its choices (#969)', 
     expect(await sentOutside(s)).not.toContain(home);
   });
 
+  it('shows the table of a new head, as a restore elsewhere brings, once it is the head', async () => {
+    const s = await picked();
+    s.live.theirLinks({ notes: null });
+    // The restore's draft, the head now, names the other page.
+    s.live.headNow = {
+      ...s.live.base,
+      extensions: {
+        ...s.live.base.extensions,
+        [LINKS_NAMESPACE]: { format: 1, links: [{ key: 'notes', pageId: away }] },
+      },
+    };
+    s.live.set({ head: RevisionId.parse('r-restored'), checked: RevisionId.parse('r-restored') });
+    expect(s.draft.snapshot().links.get('notes')).toBe(away);
+  });
+
   it('keeps a pick the session still holds', async () => {
     const s = await picked();
     s.live.theirs('See [[Notes]]. Theirs.');
     expect(s.draft.snapshot().links.get('notes')).toBe(home);
+  });
+});
+
+describe('a link pick saved before a live session (#969)', () => {
+  it('is no longer sent once a restore through the session replaced the table that held it', async () => {
+    const home = PageId.parse('p-home');
+    const { draft, joins, saves } = session(
+      newPayload({ title: 'Notes', markdown: 'See [[Notes]].', extensions: {} }),
+      undefined,
+      { targets: [home] },
+    );
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    await draft.flush();
+    expect(saves.at(-1)?.linkChoices?.get('notes')).toBe(home);
+    await draft.joinLive();
+    const live = joins[0]!;
+    // The publication holds no choice for it.
+    await expect(
+      draft.restoreLive(async () => ({ revisionId: R0, payload: live.base })),
+    ).resolves.toBe(true);
+    live.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    const before = saves.length;
+    draft.edit('As published, and more.');
+    await draft.flush();
+    expect(saves.length).toBeGreaterThan(before);
+    expect(saves.slice(before).map((save) => save.linkChoices?.get('notes'))).not.toContain(home);
   });
 });
 
