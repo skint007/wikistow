@@ -123,6 +123,17 @@ export function handToKeeper(
   promise.then(settled, settled);
 }
 
+/** What a run took is no longer on its way for another to join: each read serves one run. */
+function taken(ctx: ClientContext, handed: Handed) {
+  const way = onTheirWay.get(ctx);
+  if (!way) return;
+  if (handed.spaces && way.spaces === handed.spaces) delete way.spaces;
+  if (handed.order && way.order === handed.order) delete way.order;
+  for (const [spaceId, listed] of handed.trees) {
+    if (way.trees.get(spaceId) === listed) way.trees.delete(spaceId);
+  }
+}
+
 function put(handed: Handed, read: Parameters<typeof handToKeeper>[1]) {
   if ('spaces' in read) handed.spaces = read.spaces;
   else if ('order' in read) handed.order = read.order;
@@ -158,6 +169,16 @@ function note(
     state = { spaces: null, opened: [], timer: null, running: false, handed: { trees: new Map() } };
     following.set(ctx, state);
   }
+  // A change: what was handed before it may not show it, so only reads
+  // started from now on serve the run, for the lists and the spaces named.
+  if (joining) {
+    // Not a change: what was handed stays.
+  } else if (spaces === 'all') state.handed = { trees: new Map() };
+  else if (spaces.length > 0) {
+    delete state.handed.spaces;
+    delete state.handed.order;
+    for (const spaceId of spaces) state.handed.trees.delete(spaceId);
+  }
   // Reads on their way, for a run that may join them; one handed since it
   // was asked for is as new.
   const way = joining ? onTheirWay.get(ctx) : undefined;
@@ -192,6 +213,7 @@ async function run(ctx: ClientContext, state: Following) {
       state.spaces = null;
       state.opened = [];
       state.handed = { trees: new Map() };
+      taken(ctx, handed);
       // Without a keyring, only what this launch opens is kept.
       const scope = onDisk && keepEveryPage().get() ? 'every' : 'opened';
       try {

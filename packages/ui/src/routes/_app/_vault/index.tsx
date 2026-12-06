@@ -8,14 +8,18 @@ import { vaultStore } from '../../../vault/store';
  * Home opens the first space, creating "Personal" if there is none yet. The
  * home space, which the list always puts first, is known from the order
  * alone: the list, which opens every space's name, loads with the space
- * opened rather than before it (#943).
+ * opened rather than before it (#943). Sent home from the home space as
+ * gone, it goes by the list.
  */
 export const Route = createFileRoute('/_app/_vault/')({
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, location }) => {
     const vault = vaultStore.get();
     if (vault.status !== 'unlocked') return;
     const { homeId } = await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx));
-    if (homeId) throw redirect({ to: '/s/$spaceId', params: { spaceId: homeId } });
+    // Not the home space just left as gone: the list leaves out a space
+    // whose name the server can't serve, and opens the first it lists.
+    if (homeId && location.state.leftSpace !== homeId)
+      throw redirect({ to: '/s/$spaceId', params: { spaceId: homeId } });
     let spaces = await context.queryClient.fetchQuery(spacesQuery(vault.ctx));
     if (spaces.length === 0) {
       // Named in the language shown (English under the pseudo-language); it is

@@ -17,14 +17,7 @@ import { createContext, use } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { noAnswer } from '../data/connection';
-import {
-  spaceKeysQuery,
-  queueOf,
-  searchIndexQuery,
-  spacesQuery,
-  trashQuery,
-  treeQuery,
-} from '../data/queries';
+import { queueOf, searchIndexQuery, spacesQuery, trashQuery, treeQuery } from '../data/queries';
 import { showNotice } from '../page/undo-notice';
 import { pageTitle } from '../shell/sidebar';
 import { desktop } from '../desktop';
@@ -124,10 +117,11 @@ export function startAppPlugins(queryClient: QueryClient) {
     if (!spaceIds.every((id) => spaces.find((space) => space.id === id)?.role === 'owner'))
       throw new PluginError('forbidden', 'Only a space’s owners move its pages to the trash');
     // As the app's own Delete (`mayDelete`): not while the person has yet to
-    // confirm who added them as an owner; offline, the check waits for the server.
+    // confirm who added them as an owner; offline, the check waits for the
+    // server. Asked afresh, as it decides, not from what the space shows.
     for (const spaceId of spaceIds) {
-      const adder = await latest(spaceKeysQuery(ctx, spaceId)).then(
-        (keys) => (ownerOperations.adderToConfirm(ctx, keys) ? 'unconfirmed' : 'owner'),
+      const adder = await ownerOperations.ownerToConfirm(ctx, spaceId).then(
+        (toConfirm) => (toConfirm ? 'unconfirmed' : 'owner'),
         (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
       );
       if (adder === 'unconfirmed')

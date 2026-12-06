@@ -68,6 +68,17 @@ it('takes a read on its way only when joining', async () => {
   expect(runs[1]?.spaces).toBe(spaces);
 });
 
+it('lets no later run join a read an earlier one took', async () => {
+  const ctx = session();
+  keepChanged(ctx);
+  const spaces = new Promise(() => {}) as never;
+  handToKeeper(ctx, { spaces });
+  await ran();
+  keepChanged(ctx, { joining: true });
+  await ran();
+  expect(runs.map((run) => run.spaces)).toEqual([spaces, undefined]);
+});
+
 it('never takes a read that ended before it was asked', async () => {
   const ctx = session();
   handToKeeper(ctx, { order: list() });
@@ -75,6 +86,16 @@ it('never takes a read that ended before it was asked', async () => {
   keepChanged(ctx, { joining: true });
   await ran();
   expect(runs[0]?.order).toBeUndefined();
+});
+
+it('drops a read handed before a later change, while the run gathers', async () => {
+  const ctx = session();
+  keepChanged(ctx, { spaces: [HOME] });
+  const before = new Promise(() => {}) as never;
+  handToKeeper(ctx, { tree: HOME, listed: before });
+  keepChanged(ctx, { spaces: [HOME] });
+  await ran();
+  expect(runs[0]?.trees?.has(HOME)).toBe(false);
 });
 
 it('gives each read to one run', async () => {
