@@ -4,6 +4,21 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.38.0-beta.2 - 2026-12-06
+
+### Highlights
+
+#### Fixes
+
+- Signing out now removes your account from what this device keeps for offline use, even when the app was still reading your account as you signed out, in this tab or another.
+
+### Changes
+
+#### App
+
+- Signing out deletes the account kept for starting offline even when a read of `/api/me` sent before it answers afterwards. A tab counts the sign-outs it started or heard of, and refuses to keep an answer once the count has moved; sign-out deletes in turn with keeps, so a keep already writing finishes first. (#950)
+- Another tab's sign-out stops this tab keeping the account offline too. An answer is kept only while what's kept is still whose it was when the read began, checked in a turn the tabs share (the Web Lock `wikistow-kept-account`). Where `indexedDB.databases()` is missing, the kept store is opened to check rather than taken as empty. (#952)
+
 ## 0.38.0-beta.1 - 2026-12-05
 
 ### Highlights
