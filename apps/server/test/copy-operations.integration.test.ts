@@ -167,7 +167,6 @@ function busyOnce(ctx: ClientContext, retryAfterSeconds = 0) {
       busy('download');
       return api.download(...args);
     },
-    forget: () => api.forget(),
   };
   return { ctx: { ...ctx, api: busyApi }, asked };
 }

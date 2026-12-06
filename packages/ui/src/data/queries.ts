@@ -278,7 +278,7 @@ export const versionChangesQuery = (
 export const sharesQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'shares', spaceId],
-    queryFn: () => sharingOperations.listShares(ctx, spaceId),
+    queryFn: () => sharingOperations.listShares(ctx, spaceId, { shared: true }),
   });
 
 /**
@@ -316,7 +316,7 @@ export const spaceAccessQuery = (ctx: ClientContext, spaceId: SpaceId) =>
 export const spaceKeysQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'space-keys', spaceId],
-    queryFn: () => spaceKeys(ctx, spaceId, { refresh: true }),
+    queryFn: () => spaceKeys(ctx, spaceId, { refresh: true, shared: true }),
   });
 
 /** What is in the trash of the spaces this person owns (protocol section 10). */

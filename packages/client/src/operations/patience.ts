@@ -51,7 +51,6 @@ export function patient(
       waiting(() => api.call(...args))) as ApiClient['call'],
     upload: (...args) => waiting(() => api.upload(...args)),
     download: (...args) => waiting(() => api.download(...args)),
-    forget: () => api.forget(),
   };
   return { ...ctx, api: patientApi };
 }

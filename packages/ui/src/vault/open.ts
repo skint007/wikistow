@@ -73,11 +73,11 @@ export async function startSession(
 
 /**
  * The installation's facts, which the session opens with, asked for as the
- * vault is: they don't wait on it (#943). Its failure is the session's to
- * report, as when the session asks itself.
+ * vault is: they don't wait on it (#943). The session asks again if this
+ * fails (`openSession`).
  */
 function askInstallation() {
-  const asked = api.call(systemRoutes.installation);
+  const asked = api.call(systemRoutes.installation, {}, { shared: true });
   asked.catch(() => {});
   return asked;
 }
@@ -118,12 +118,15 @@ export async function unlockWith(
     vaultStore.dropStaged();
     return new Error(sharingT()('vault.errors.lockedWhileOpening'));
   };
-  const installation = askInstallation();
   const content = await keptContent();
   // A wrapper of the same keyring, as after a passphrase change elsewhere,
   // is kept at once, as before; a new keyring only once it opened to keys
   // this device takes (section 4.6).
-  const opened = await vaultWrapper(api, content, { keep: false });
+  const wrapper = vaultWrapper(api, content, { keep: false });
+  // Once the vault is asked for: the installation failing first mustn't
+  // keep the vault from being asked (`connection`).
+  const installation = askInstallation();
+  const opened = await wrapper;
   if (content && !opened.keptAt) {
     const kept = await keptUnlock(content).vault();
     if (!kept || sameKeyring(kept.wrapper, opened.wrapper)) {

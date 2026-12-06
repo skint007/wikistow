@@ -86,7 +86,7 @@ async function unlessUnreadable<T>(read: () => Promise<T>): Promise<T | null> {
  * they arranged them (`saveSpaceOrder`), then the rest.
  */
 export async function loadSpaces(ctx: ClientContext) {
-  const { spaces } = await ctx.api.call(structureRoutes.listSpaces);
+  const { spaces } = await ctx.api.call(structureRoutes.listSpaces, {}, { shared: true });
   return Promise.all(
     spaces.map(async (space) => ({
       id: space.id,
@@ -120,7 +120,7 @@ export async function deleteSpace(
 
 /** This person's home space, which the space list always puts first, and their saved order. */
 export async function loadSpaceOrder(ctx: ClientContext) {
-  return ctx.api.call(structureRoutes.spaceOrder);
+  return ctx.api.call(structureRoutes.spaceOrder, {}, { shared: true });
 }
 
 /**
@@ -148,10 +148,11 @@ async function listTree(ctx: ClientContext, spaceId: SpaceId) {
   // asks the server nothing the tree says: asked for alongside, not after (#943).
   // Its failure, if any, is the opening's to report.
   spaceKeys(ctx, spaceId).catch(() => {});
-  const { positions = [], ...listed } = await ctx.api.call(structureRoutes.tree, {
-    params: { spaceId },
-    query: { order: '1' },
-  });
+  const { positions = [], ...listed } = await ctx.api.call(
+    structureRoutes.tree,
+    { params: { spaceId }, query: { order: '1' } },
+    { shared: true },
+  );
   for (const share of listed.shares) {
     if (share.spaceId !== spaceId) {
       throw new CryptoError('binding-mismatch', `Share ${share.shareId} is in another space`);

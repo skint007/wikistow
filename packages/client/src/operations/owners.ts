@@ -126,7 +126,8 @@ export async function ownerToConfirm(
   ctx: ClientContext,
   spaceId: SpaceId,
 ): Promise<PublicIdentity | null> {
-  const keys = await spaceKeys(ctx, spaceId, { refresh: true });
+  // Asked to show it, never to act on: what it reads may be shared (#943).
+  const keys = await spaceKeys(ctx, spaceId, { refresh: true, shared: true });
   if (keys.owners.adderToConfirm) return keys.owners.adderToConfirm;
   const adder = keys.owners.adder;
   const self = ctx.identity.public;
