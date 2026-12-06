@@ -15,7 +15,11 @@ export const Route = createFileRoute('/_app/_vault/')({
   beforeLoad: async ({ context, location }) => {
     const vault = vaultStore.get();
     if (vault.status !== 'unlocked') return;
-    const { homeId } = await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx));
+    // Failing, home goes by the list, as it did before.
+    const homeId = await context.queryClient.fetchQuery(spaceOrderQuery(vault.ctx)).then(
+      (order) => order.homeId,
+      () => null,
+    );
     // Not the home space just left as gone: the list leaves out a space
     // whose name the server can't serve, and opens the first it lists.
     if (homeId && location.state.leftSpace !== homeId)

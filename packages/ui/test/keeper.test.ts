@@ -32,6 +32,7 @@ const { handToKeeper, keepChanged } = await import('../src/data/keeper.ts');
 
 const session = () => ({ keptContent: { closed: false } }) as unknown as ClientContext;
 const HOME = 'home' as SpaceId;
+const OTHER = 'other' as SpaceId;
 const list = () => Promise.resolve([]) as never;
 
 beforeEach(() => {
@@ -57,15 +58,25 @@ it('takes a read the app starts once the keeper was asked', async () => {
 
 it('takes a read on its way only when joining', async () => {
   const ctx = session();
-  const spaces = new Promise(() => {}) as never;
-  handToKeeper(ctx, { spaces });
-  keepChanged(ctx);
+  const listed = new Promise(() => {}) as never;
+  handToKeeper(ctx, { tree: HOME, listed });
+  keepChanged(ctx, { spaces: [OTHER] });
   await ran();
-  expect(runs[0]?.spaces).toBeUndefined();
+  expect(runs[0]?.trees?.has(HOME)).toBe(false);
 
   keepChanged(ctx, { joining: true });
   await ran();
-  expect(runs[1]?.spaces).toBe(spaces);
+  expect(runs[1]?.trees?.get(HOME)).toBe(listed);
+});
+
+it('lets no later run join a read a change came after', async () => {
+  const ctx = session();
+  const listed = new Promise(() => {}) as never;
+  handToKeeper(ctx, { tree: HOME, listed });
+  keepChanged(ctx, { spaces: [HOME] });
+  keepChanged(ctx, { joining: true });
+  await ran();
+  expect(runs[0]?.trees?.has(HOME)).toBe(false);
 });
 
 it('lets no later run join a read an earlier one took', async () => {

@@ -383,6 +383,13 @@ export class KeptContent {
     return this.#spaces.get(spaceId);
   }
 
+  /** When a space kept was last listed, by any run on this device, as a time in ms, or 0. */
+  lastListed(): number {
+    let last = 0;
+    for (const { listedAt } of this.#spaces.values()) last = Math.max(last, Date.parse(listedAt));
+    return last;
+  }
+
   /** The space list and order as last loaded, or null. */
   spaceList(): KeptSpaceList | null {
     return this.#list;
@@ -692,15 +699,29 @@ export type HandedReads = {
   spaces?: ReturnType<typeof loadSpaces>;
   order?: ReturnType<typeof loadSpaceOrder>;
   trees?: ReadonlyMap<SpaceId, Promise<ListedTree>>;
+  /**
+   * When the first of them started (`Date.now()`). Should a run on this
+   * device, another tab's say, have kept anything listed since, none is
+   * used: what it kept may be newer.
+   */
+  since?: number;
 };
 
 /** What the keeper keeps, from the server, or from reads the app just made (`handed`). */
 export function serverSource(ctx: ClientContext, handed: HandedReads = {}): KeeperSource {
+  // Asked first under the kept store's lock, once it has read what's kept.
+  let usable: HandedReads | undefined;
+  const take = () =>
+    (usable ??=
+      handed.since !== undefined && (ctx.keptContent?.lastListed() ?? 0) < handed.since
+        ? handed
+        : {});
   return {
     async spaces() {
+      const { spaces: listing, order: ordering } = take();
       const [spaces, order, opened] = await Promise.all([
-        handed.spaces?.catch(() => loadSpaces(ctx)) ?? loadSpaces(ctx),
-        handed.order?.catch(() => loadSpaceOrder(ctx)) ?? loadSpaceOrder(ctx),
+        listing?.catch(() => loadSpaces(ctx)) ?? loadSpaces(ctx),
+        ordering?.catch(() => loadSpaceOrder(ctx)) ?? loadSpaceOrder(ctx),
         // Shared with me as its page shows it, or null if it fails.
         // With the session's space keys, not worked out afresh at every run.
         sharedWithMe(ctx, { refresh: false }).catch(() => null),
@@ -716,7 +737,9 @@ export function serverSource(ctx: ClientContext, handed: HandedReads = {}): Keep
     },
     async tree(spaceId) {
       try {
-        const listed = await handed.trees?.get(spaceId)?.catch(() => undefined);
+        const listed = await take()
+          .trees?.get(spaceId)
+          ?.catch(() => undefined);
         return await loadStructure(ctx, spaceId, listed);
       } catch (error) {
         if (error instanceof CryptoError || unreachable(error)) return null;

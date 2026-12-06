@@ -62,6 +62,9 @@ const following = new WeakMap<ClientContext, Following>();
 /** For each session, the app's reads of what the keeper keeps that are on their way. */
 const onTheirWay = new WeakMap<ClientContext, Handed>();
 
+/** When each handed read started, which the run checks against what's kept since. */
+const startedAt = new WeakMap<Promise<unknown>, number>();
+
 /** How long changes gather before the keeper follows them together. */
 const GATHER_MS = 300;
 
@@ -106,13 +109,14 @@ export function handToKeeper(
     | { tree: SpaceId; listed: Promise<spaceOperations.ListedTree> },
 ) {
   if (!ctx.keptContent) return;
+  const promise = 'spaces' in read ? read.spaces : 'order' in read ? read.order : read.listed;
+  startedAt.set(promise, Date.now());
   let way = onTheirWay.get(ctx);
   if (!way) onTheirWay.set(ctx, (way = { trees: new Map() }));
   const state = following.get(ctx);
   // Asked for and not yet started: the run takes it.
   const waiting = state && state.spaces !== null ? state.handed : null;
   for (const handed of waiting ? [way, waiting] : [way]) put(handed, read);
-  const promise = 'spaces' in read ? read.spaces : 'order' in read ? read.order : read.listed;
   // Settled, it is no longer on its way; the run that took it still has it.
   const settled = () => {
     if (!way) return;
@@ -132,6 +136,26 @@ function taken(ctx: ClientContext, handed: Handed) {
   for (const [spaceId, listed] of handed.trees) {
     if (way.trees.get(spaceId) === listed) way.trees.delete(spaceId);
   }
+}
+
+/**
+ * After a change to `spaces` (every one for 'all'), what `handed` holds of
+ * them, and of the lists, may predate it: none of it serves a run.
+ */
+function forget(handed: Handed, spaces: readonly SpaceId[] | 'all') {
+  delete handed.spaces;
+  delete handed.order;
+  if (spaces === 'all') handed.trees.clear();
+  else for (const spaceId of spaces) handed.trees.delete(spaceId);
+}
+
+/** When the first of `handed` started, for the run to check against what's kept since. */
+function since(handed: Handed): number | undefined {
+  const times = [handed.spaces, handed.order, ...handed.trees.values()].flatMap((read) => {
+    const at = read && startedAt.get(read);
+    return at === undefined ? [] : [at];
+  });
+  return times.length > 0 ? Math.min(...times) : undefined;
 }
 
 function put(handed: Handed, read: Parameters<typeof handToKeeper>[1]) {
@@ -169,15 +193,13 @@ function note(
     state = { spaces: null, opened: [], timer: null, running: false, handed: { trees: new Map() } };
     following.set(ctx, state);
   }
-  // A change: what was handed before it may not show it, so only reads
-  // started from now on serve the run, for the lists and the spaces named.
-  if (joining) {
-    // Not a change: what was handed stays.
-  } else if (spaces === 'all') state.handed = { trees: new Map() };
-  else if (spaces.length > 0) {
-    delete state.handed.spaces;
-    delete state.handed.order;
-    for (const spaceId of spaces) state.handed.trees.delete(spaceId);
+  // A change: what was handed before it, or is on its way, may not show
+  // it, so only reads started from now on serve a run, for the lists and
+  // the spaces named. Joining is no change: what was handed stays.
+  if (!joining && (spaces === 'all' || spaces.length > 0)) {
+    forget(state.handed, spaces);
+    const way = onTheirWay.get(ctx);
+    if (way) forget(way, spaces);
   }
   // Reads on their way, for a run that may join them; one handed since it
   // was asked for is as new.
@@ -221,7 +243,7 @@ async function run(ctx: ClientContext, state: Following) {
           scope,
           spaces,
           opened,
-          source: keptOperations.serverSource(ctx, handed),
+          source: keptOperations.serverSource(ctx, { ...handed, since: since(handed) ?? 0 }),
           onProgress: (progress) => report({ progress }),
         });
       } catch {
