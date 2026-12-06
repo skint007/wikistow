@@ -457,6 +457,149 @@ describe('a list button across Shift+Enter line breaks', () => {
   });
 });
 
+// An alert's marker stays first in its quote, on its own line, out of a
+// list made at a cursor or a selection within one line (#965).
+describe('a list button in an alert', () => {
+  const KINDS = [
+    ['numbered list', FORMATS.orderedList, '1. '],
+    ['bulleted list', FORMATS.bulletList, '- '],
+    ['checklist', FORMATS.taskList, '- [ ] '],
+  ] as const;
+
+  it.each(KINDS)(
+    'makes a %s of only the lines after the marker, at a cursor',
+    async (_, format, marker) => {
+      const state = await opened('> [!NOTE]\n> One\n', (doc) => at(doc, 'One', 1));
+      expect(await written(pressed(state, format))).toBe(`> [!NOTE]\n>\n> ${marker}One\n`);
+    },
+  );
+
+  it.each(KINDS)(
+    'makes a %s of only the lines after the marker, for a selection within one line',
+    async (_, format, marker) => {
+      const state = await opened(
+        '> [!NOTE]\n> One two\n',
+        (doc) => at(doc, 'One'),
+        (doc) => end(doc, 'One'),
+      );
+      expect(await written(pressed(state, format))).toBe(`> [!NOTE]\n>\n> ${marker}One two\n`);
+    },
+  );
+
+  it.each(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'])(
+    'keeps a %s alert an alert',
+    async (type) => {
+      const state = await opened(`> [!${type}]\n> One\n`, (doc) => at(doc, 'One', 1));
+      expect(await written(pressed(state, FORMATS.bulletList))).toBe(`> [!${type}]\n>\n> - One\n`);
+    },
+  );
+
+  it('lists the lines after the marker with the cursor on the marker', async () => {
+    const state = await opened('> [!NOTE]\n> One\n', (doc) => at(doc, 'NOTE'));
+    const next = pressed(state, FORMATS.orderedList);
+    expect(await written(next)).toBe('> [!NOTE]\n>\n> 1. One\n');
+    // The cursor goes into the list, which its button shows.
+    expect(FORMATS.orderedList.active(next)).toBe(true);
+  });
+
+  it('keeps the line breaks after the marker’s line in one item, at a cursor', async () => {
+    const state = await opened('> [!NOTE]\n> One\\\n> two\n', (doc) => at(doc, 'One', 1));
+    expect(await written(pressed(state, FORMATS.bulletList))).toBe(
+      '> [!NOTE]\n>\n> - One\\\n>   two\n',
+    );
+  });
+
+  it('leaves the marker out for a selection across paragraphs that crosses no line break', async () => {
+    const state = await opened(
+      '> [!NOTE]\n> One\n>\n> Two\n',
+      (doc) => end(doc, 'One'),
+      (doc) => end(doc, 'Two'),
+    );
+    expect(await written(pressed(state, FORMATS.bulletList))).toBe(
+      '> [!NOTE]\n>\n> - One\n> - Two\n',
+    );
+  });
+
+  describe('whose first line has only the marker', () => {
+    it.each(KINDS)('makes a %s of the paragraph after it', async (_, format, marker) => {
+      const state = await opened('> [!NOTE]\n>\n> One\n', (doc) => at(doc, 'One', 1));
+      expect(await written(pressed(state, format))).toBe(`> [!NOTE]\n>\n> ${marker}One\n`);
+    });
+
+    it.each(KINDS)(
+      'leaves the marker out of a %s from it to the paragraph after',
+      async (_, format, marker) => {
+        const state = await opened(
+          '> [!NOTE]\n>\n> One\n',
+          (doc) => at(doc, 'NOTE'),
+          (doc) => end(doc, 'One'),
+        );
+        expect(await written(pressed(state, format))).toBe(`> [!NOTE]\n>\n> ${marker}One\n`);
+      },
+    );
+
+    it.each(KINDS)('doesn’t apply to the marker alone, for a %s', async (_, format) => {
+      for (const page of ['> [!NOTE]\n>\n> One\n', '> [!NOTE]\n'] as const) {
+        const state = await opened(page, (doc) => at(doc, 'NOTE'));
+        // Not to the toolbar, and not when pressed.
+        expect(format.run(state), page).toBe(false);
+        expect(
+          format.run(state, () => {}),
+          page,
+        ).toBe(false);
+      }
+    });
+  });
+
+  it('doesn’t apply where the line after the marker would read as HTML of its own', async () => {
+    const state = await opened('> [!NOTE]\n> <span>\n> One\n', (doc) => at(doc, 'One', 1));
+    for (const format of [FORMATS.orderedList, FORMATS.bulletList, FORMATS.taskList]) {
+      expect(format.run(state)).toBe(false);
+      expect(format.run(state, () => {})).toBe(false);
+    }
+  });
+
+  it('applies, as pressing it does, to lines split from an alert’s first line that can’t be listed', async () => {
+    // `<span>` would start the lines after the marker, but only `Gamma` is selected.
+    const page = '> [!NOTE]\n> <span>\n> Beta\\\n> Gamma\n';
+    for (const [format, marker] of [
+      [FORMATS.orderedList, '1. '],
+      [FORMATS.bulletList, '- '],
+      [FORMATS.taskList, '- [ ] '],
+    ] as const) {
+      const state = await opened(
+        page,
+        (doc) => end(doc, 'Beta'),
+        (doc) => at(doc, 'Gamma', 1),
+      );
+      expect(await written(pressed(state, format))).toBe(
+        `> [!NOTE]\n> <span>\n> Beta\n>\n> ${marker}Gamma\n`,
+      );
+    }
+  });
+
+  it('makes no list of a rule after a marker alone, which can’t start an item', async () => {
+    const state = await opened(
+      '> [!NOTE]\n>\n> ---\n>\n> Alpha\n',
+      (doc) => at(doc, 'NOTE'),
+      (doc) => end(doc, 'Alpha'),
+    );
+    // Not by taking the marker into the list either, as it did.
+    for (const format of [FORMATS.orderedList, FORMATS.bulletList, FORMATS.taskList]) {
+      expect(format.run(state)).toBe(false);
+      expect(format.run(state, () => {})).toBe(false);
+    }
+  });
+
+  it('gives the alert back on one undo', async () => {
+    const state = await opened('> [!NOTE]\n> One\n', (doc) => at(doc, 'One', 1));
+    const next = pressed(state, FORMATS.orderedList);
+    let undone = next;
+    expect(undo(next, (tr) => (undone = next.apply(tr)))).toBe(true);
+    expect(undone.doc.eq(state.doc)).toBe(true);
+  });
+});
+
 describe('the list shortcuts across Shift+Enter line breaks', () => {
   const unmounts: (() => void)[] = [];
   afterEach(() => {
@@ -525,4 +668,23 @@ describe('the list shortcuts across Shift+Enter line breaks', () => {
     await act(() => userEvent.keyboard(`{Control>}{Alt>}${key}{/Alt}{/Control}`));
     await pollActing(() => handle.read()).toBe(list);
   });
+
+  it.each([
+    ['7', '1. '],
+    ['8', '- '],
+    ['9', '- [ ] '],
+  ])(
+    'Mod-Alt-%s keeps an alert’s marker out of the list, as its button does',
+    async (key, marker) => {
+      const { dom, handle } = await mount('> [!NOTE]\n> One\n');
+      const view = viewOf(dom);
+      dom.focus();
+      act(() => {
+        const selection = TextSelection.create(view.state.doc, at(view.state.doc, 'One', 1));
+        view.dispatch(view.state.tr.setSelection(selection));
+      });
+      await act(() => userEvent.keyboard(`{Control>}{Alt>}${key}{/Alt}{/Control}`));
+      await pollActing(() => handle.read()).toBe(`> [!NOTE]\n>\n> ${marker}One\n`);
+    },
+  );
 });
