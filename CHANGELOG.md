@@ -4,6 +4,48 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.38.0 - 2026-12-06
+
+### Highlights
+
+#### Features
+
+- WikiStow is available in ten more languages: Spanish, French, German, Portuguese (Brazil), Italian, Chinese (Simplified), Japanese, Korean, Russian and Norwegian Bokmål. Pick one in Settings → Appearance → Language, or leave it on System to follow your device. They are translated by machine: if you read one well, Help improve it beside the picker says how.
+
+#### Fixes
+
+- Signing out now removes your account from what this device keeps for offline use, even when the app was still reading your account as you signed out, in this tab or another.
+
+### Changes
+
+#### App
+
+- Settings → Appearance has a Language setting, kept with your account. System follows your device. Dates and sort order follow it. (#928)
+- The app's frame, command palette, search, sign-in, Administration and error messages are translated. The palette still finds commands by their English names. (#934)
+- The sign-in, setup, vault, Administration, Trash, sharing, agents and page screens are translated. (#933)
+- Settings, the AI assistant, agents, clipping and What's new are translated. (#936)
+- Reading a page is translated: properties, query tables, history, the table of contents, the page's cover pickers, and the move, copy, publish, public link, unpublish, delete and detach dialogs. (#938)
+- The page editors, live editing, merging and Find on page are translated. (#939)
+- Sharing, keys and the vault, folders and comments are translated. (#935)
+- Plugins and the plugin workshop are translated: Settings' Installed, Catalog, This server and Build and test, the approval and plugin dialogs, and the workshop. (#937)
+- The ten languages are listed in Settings → Appearance → Language, and System picks one from your device's languages. The agent setup guide's steps, the History button, the counts under What's new's and the property name's search, the reset-password form's checks, and the messages for a lost connection and a library plugin that couldn't be installed are translated too. (#940)
+- Signing out deletes the account kept for starting offline even when a read of `/api/me` sent before it answers afterwards. A tab counts the sign-outs it started or heard of, and refuses to keep an answer once the count has moved; sign-out deletes in turn with keeps, so a keep already writing finishes first. (#950)
+- Another tab's sign-out stops this tab keeping the account offline too. An answer is kept only while what's kept is still whose it was when the read began, checked in a turn the tabs share (the Web Lock `wikistow-kept-account`). Where `indexedDB.databases()` is missing, the kept store is opened to check rather than taken as empty. (#952)
+
+#### Desktop
+
+- The desktop app's own menus follow the language the app shows. (#928)
+- The web clipper shows its text in the browser's language, in any of the app's eleven. (#931)
+- The desktop app's own refusals that the web clipper shows, such as “You signed out of WikiStow.”, follow the language the app shows. (#932, #940)
+
+#### Server
+
+- Accounts keep the app's language (`PUT /api/me/language`). (#928)
+
+#### Development
+
+- `node scripts/locales.ts check` checks every translation against English in CI, and `docs/translating.md` says how to improve one. (#928)
+
 ## 0.38.0-beta.2 - 2026-12-06
 
 ### Highlights
