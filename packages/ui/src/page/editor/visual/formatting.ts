@@ -312,53 +312,85 @@ function itemsAs(tr: Transaction, start: number, kind: ListKind, from = 0, to = 
   });
 }
 
+// Whether `line`, a paragraph of its own, reads as one: not a line that
+// starts with HTML Markdown reads as a block of its own once it's first in
+// its block, as `<span>` alone on its line is.
+const startsAsText = (line: Node) => {
+  const first = line.firstChild;
+  if (first?.type.name !== 'html') return true;
+  const next = line.maybeChild(1);
+  return next?.isText === true && inlineHtml(String(first.attrs['value']), true);
+};
+
 // The selected paragraphs split into a paragraph a line, so a list makes
 // an item of each line (#956); null if the selection crosses no line break.
 // Only the lines selected split: those before the first and after the last
 // stay one paragraph, and a line break at the selection's very edge belongs
-// to the line outside it. A line left empty makes no paragraph. Only the
-// blocks a list would hold split, not paragraphs in a quote among them.
+// to the line outside it, as does a paragraph the selection only touches
+// at its start or end. A line left empty makes no paragraph. Soft wraps,
+// which the reader shows as spaces, aren't line breaks. Only the blocks a
+// list would hold split, not paragraphs in a quote among them. Null too
+// for a selection of only a line break, and where a line would start with
+// HTML read as a block. An alert's marker stays on its line, out of the list.
 function splitLines(state: EditorState): Transaction | null {
-  const { from, to, $from, $to } = state.selection;
+  const { selection } = state;
+  const { from, to, $from, $to } = selection;
   const range = $from.blockRange($to);
   if (!range || from === to) return null;
-  const blocks: { at: number; node: Node; breaks: number[] }[] = [];
+  // `lead`: the lines first that stay out of the list, an alert's marker.
+  const blocks: { at: number; node: Node; breaks: number[]; lead: number }[] = [];
   for (let i = range.startIndex, at = range.start; i < range.endIndex; i++) {
     const node = range.parent.child(i);
     const breaks: number[] = [];
-    if (node.type.name === 'paragraph')
+    // The line break after an alert's marker, a soft one, ends its line as shown.
+    const alert = i === 0 && range.parent.type.name === 'blockquote' && alertIn(range.parent);
+    const marker = alert && alert.next?.type.name === 'hardbreak' ? at + 1 + alert.length : -1;
+    if (node.type.name === 'paragraph' && from < at + node.nodeSize - 1 && to > at + 1)
       node.forEach((child, offset) => {
-        if (child.type.name === 'hardbreak') breaks.push(at + 1 + offset);
+        const pos = at + 1 + offset;
+        if (child.type.name === 'hardbreak' && (!child.attrs['isInline'] || pos === marker))
+          breaks.push(pos);
       });
-    blocks.push({ at, node, breaks });
+    blocks.push({ at, node, breaks, lead: breaks[0] === marker ? 1 : 0 });
     at += node.nodeSize;
   }
   if (!blocks.some(({ breaks }) => breaks.some((pos) => from <= pos && pos + 1 <= to))) return null;
   const tr = state.tr;
+  // Where the lines selected start: after an alert's marker, if on it.
+  let start = from;
   // From the last, so the ones before keep their place.
-  for (const { at, node, breaks } of blocks.reverse()) {
+  for (const { at, node, breaks, lead } of blocks.reverse()) {
+    if (lead && breaks[0]! >= from) start = breaks[0]! + 1;
     // The first and last lines selected, and the breaks either side of each.
-    const first = breaks.filter((pos) => pos <= from).length;
-    const last = Math.max(first, breaks.filter((pos) => pos + 1 < to).length);
+    const first = Math.max(lead, breaks.filter((pos) => pos <= from).length);
+    const last = breaks.filter((pos) => pos + 1 < to).length;
+    if (last < first) return null;
     const splits = breaks.slice(Math.max(0, first - 1), last + 1);
     if (!splits.length) continue;
     for (const pos of splits.reverse()) tr.delete(pos, pos + 1).split(pos);
-    const empty: number[] = [];
+    const lines: { pos: number; line: Node }[] = [];
     for (let pos = at, end = at + node.nodeSize + splits.length; pos < end;) {
       const line = tr.doc.nodeAt(pos);
       if (!line) break;
-      if (!line.content.size) empty.push(pos);
+      lines.push({ pos, line });
       pos += line.nodeSize;
     }
+    if (!lines.every(({ line }) => startsAsText(line))) return null;
+    const empty = lines.filter(({ line }) => !line.content.size).map(({ pos }) => pos);
     // All empty, one stays.
-    if (empty.length > splits.length) empty.shift();
+    if (empty.length === lines.length) empty.shift();
     for (const pos of empty.reverse()) tr.delete(pos, pos + 2);
   }
-  if (!(state.selection instanceof TextSelection))
-    return tr.setSelection(state.selection.map(tr.doc, tr.mapping));
-  const head = tr.mapping.map(from, 1);
-  const tail = Math.max(head, tr.mapping.map(to, -1));
-  return tr.setSelection(TextSelection.between(tr.doc.resolve(head), tr.doc.resolve(tail)));
+  if (!(selection instanceof TextSelection))
+    return tr.setSelection(selection.map(tr.doc, tr.mapping));
+  const head = tr.mapping.map(start, 1);
+  const $start = tr.doc.resolve(head);
+  const $end = tr.doc.resolve(Math.max(head, tr.mapping.map(to, -1)));
+  // Made backwards, it stays backwards.
+  const backwards = selection.head < selection.anchor;
+  return tr.setSelection(
+    backwards ? TextSelection.between($end, $start) : TextSelection.between($start, $end),
+  );
 }
 
 // Numbered, bulleted or a checklist: on text out of a list, a list of it;

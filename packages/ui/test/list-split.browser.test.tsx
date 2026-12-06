@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser/context';
 import type { EditorSurfaceHandle } from '../src/page/editor/surface.ts';
 import { loadSyntaxNodes, transformer } from '../src/page/editor/visual/config.ts';
+import { writesAsShown } from '../src/page/editor/visual/fidelity.ts';
 import { FORMATS, type Format } from '../src/page/editor/visual/formatting.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import { viewOf } from './editor-view.ts';
@@ -154,12 +155,20 @@ describe('a list button across Shift+Enter line breaks', () => {
       'a quote',
       '> One\\\n> two\n>\n> three\\\n> four\n',
       '> - One\n> - two\n> - three\n> - four\n',
+      'One',
     ],
-    ['an alert', '> [!NOTE]\n> One\\\n> two\n', '> [!NOTE]\n>\n> - One\n> - two\n'],
-  ])('splits each selected paragraph, in %s too', async (_, page, list) => {
+    ['an alert', '> [!NOTE]\n> One\\\n> two\n', '> [!NOTE]\n>\n> - One\n> - two\n', 'One'],
+    // Its marker stays on its own line, out of the list.
+    [
+      'an alert from its marker',
+      '> [!NOTE]\n> One\\\n> two\n',
+      '> [!NOTE]\n>\n> - One\n> - two\n',
+      '[!NOTE]',
+    ],
+  ])('splits each selected paragraph, in %s too', async (_, page, list, from) => {
     const state = await opened(
       page,
-      (doc) => at(doc, 'One'),
+      (doc) => at(doc, from),
       (doc) => end(doc, page.includes('four') ? 'four' : 'two'),
     );
     expect(await written(pressed(state, FORMATS.bulletList))).toBe(list);
@@ -180,6 +189,90 @@ describe('a list button across Shift+Enter line breaks', () => {
     let breaks = 0;
     list?.descendants((node) => void (breaks += node.type.name === 'hardbreak' ? 1 : 0));
     expect(breaks).toBe(0);
+  });
+
+  it('leaves a soft wrap, which the reader shows as a space, in its line', async () => {
+    const state = await opened(
+      'First line\ncontinues here.\\\nSecond\n',
+      (doc) => at(doc, 'First'),
+      (doc) => end(doc, 'Second'),
+    );
+    expect(await written(pressed(state, FORMATS.orderedList))).toBe(
+      '1. First line\n   continues here.\n2. Second\n',
+    );
+  });
+
+  it('splits no paragraph the selection only touches at its edge', async () => {
+    // To the start of the third paragraph, from the end of the first.
+    const state = await opened(
+      'A\\\nB\n\nC\\\nD\n\nE\\\nF\n',
+      (doc) => end(doc, 'B'),
+      (doc) => at(doc, 'E'),
+    );
+    expect(await written(pressed(state, FORMATS.orderedList))).toBe(
+      '1. A\\\n   B\n2. C\n3. D\n4. E\\\n   F\n',
+    );
+  });
+
+  it('splits nothing for a selection of only a line break', async () => {
+    const state = await opened(
+      'A\\\nB\\\nC\n',
+      (doc) => end(doc, 'A'),
+      (doc) => at(doc, 'B'),
+    );
+    expect(await written(pressed(state, FORMATS.orderedList))).toBe('1. A\\\n   B\\\n   C\n');
+  });
+
+  it('splits nothing that would make a line of HTML read as a block of it', async () => {
+    const state = await opened(
+      'A\\\nB\\\n<span>\nD\n',
+      (doc) => at(doc, 'A'),
+      (doc) => end(doc, 'B'),
+    );
+    const next = pressed(state, FORMATS.orderedList);
+    const markdown = await written(next);
+    expect(writesAsShown(next.doc, markdown, (await transformer()).parse)).toBe(true);
+    expect(markdown).toBe('1. A\\\n   B\\\n   <span>\n   D\n');
+  });
+
+  it.each([
+    '# h',
+    '- x',
+    '1. y',
+    '> q',
+    '===',
+    '---',
+    '```',
+    '    code',
+    '| a |',
+    '<kbd>K</kbd> key',
+  ])('writes a line %s as it shows once it is an item or a paragraph of its own', async (line) => {
+    const t = await transformer();
+    for (const format of [FORMATS.orderedList, FORMATS.bulletList, FORMATS.taskList])
+      for (const [from, to] of [
+        ['A', 'Z'],
+        ['A', 'A'],
+      ]) {
+        const state = await opened(
+          `A\\\n${line}\\\nZ\n`,
+          (doc) => at(doc, from as string),
+          (doc) => end(doc, to as string),
+        );
+        // A selection within one line (`A`) still splits nothing.
+        let next = state;
+        format.run(state, (tr) => (next = state.apply(tr)));
+        expect(writesAsShown(next.doc, t.serialize(next.doc), t.parse), `${line}`).toBe(true);
+      }
+  });
+
+  it('keeps a selection made backwards backwards', async () => {
+    const state = await opened(
+      RECIPE,
+      (doc) => end(doc, LINES[5] as string),
+      (doc) => at(doc, LINES[0] as string),
+    );
+    const { selection } = pressed(state, FORMATS.orderedList);
+    expect(selection.head).toBeLessThan(selection.anchor);
   });
 
   it('gives the paragraph back on one undo', async () => {
