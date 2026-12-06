@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { i18n, useT } from '../i18n';
 import { HistorySheet } from '../page/history-sheet';
+import type { RestoreSteps } from '../page/restore-draft';
 import { TableOfContents, type Heading } from '../page/table-of-contents';
 import {
   PluginsContext,
@@ -64,8 +65,8 @@ export type PagePanelProps = {
     reopen: () => Promise<void>;
     /** Save, and leave the page's live session, before a version is restored from outside it. */
     beforeRestore?: () => Promise<void>;
-    /** Restore the published version through the page's live session; false when it can't. */
-    restoreLive?: (publishedId: RevisionId) => Promise<boolean>;
+    /** Restore the published version through the page's live session; false when it didn't go. */
+    restoreLive?: RestoreSteps['restoreLive'];
   } | null;
 };
 

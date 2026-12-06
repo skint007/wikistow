@@ -57,8 +57,13 @@ const fake = vi.hoisted(() => ({
   agents: new Set<string>(),
   // The IDs restores from outside the session were written under.
   outsideIds: [] as unknown[],
-  // How a restore from outside the session ends: its answer lost, and saved or not.
-  outsideLost: null as 'saved' | 'unsaved' | null,
+  // How a restore from outside the session ends: its answer lost, and saved or not,
+  // or lost before its save was sent.
+  outsideLost: null as 'saved' | 'unsaved' | 'unsent' | null,
+  // How each save sent again ends, in turn, the last from then on: saved
+  // (the first answer, or saved now), its answer lost, busy as the first is
+  // still being saved, or refused.
+  resends: [] as ('ok' | 'lost' | 'busy' | 'refused')[],
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -103,17 +108,22 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         _ctx: unknown,
         _page: unknown,
         id: string,
-        options: { basedOn?: unknown; revisionId?: unknown },
+        options: {
+          basedOn?: unknown;
+          revisionId?: unknown;
+          onSend?: (sendAgain: () => Promise<unknown>) => void;
+        },
       ) => {
         fake.calls.push('restore');
         fake.restored.push({ id, basedOn: options.basedOn });
         fake.outsideIds.push(options.revisionId);
+        const { ApiError } = await import('@wikistow/client/api');
+        if (fake.outsideLost === 'unsent')
+          throw new ApiError(0, 'network', 'No answer from /blobs');
+        options.onSend?.(() => sendAgain(String(options.revisionId)));
         if (fake.outsideLost === 'saved' && Array.isArray(fake.saved))
           fake.saved.push(String(options.revisionId));
-        if (fake.outsideLost) {
-          const { ApiError } = await import('@wikistow/client/api');
-          throw new ApiError(0, 'network', 'No answer from the server');
-        }
+        if (fake.outsideLost) throw new ApiError(0, 'network', 'No answer from the server');
       },
     },
   };
@@ -148,6 +158,7 @@ const ctx = {
     call: async (route: unknown, input: { body?: { ids?: string[] } }) => {
       if (route === liveRoutes.getLive) return { open: fake.session, ended: null, draftHead: null };
       if (route === pageRoutes.fetchRevisions) {
+        fake.calls.push('lookup');
         if (fake.saved === 'unanswered') throw new Error('No answer');
         const saved = fake.saved;
         const ids = (input.body?.ids ?? []).filter((id) => saved.includes(id));
@@ -161,6 +172,19 @@ const ctx = {
   },
 } as unknown as ClientContext;
 vaultStore.unlock(ctx, {} as UnlockedVault);
+
+/** A save sent again under `id`, exactly, ending as `fake.resends` says. */
+async function sendAgain(id: string) {
+  fake.calls.push('resend');
+  const outcome = (fake.resends.length > 1 ? fake.resends.shift() : fake.resends[0]) ?? 'ok';
+  const { ApiError } = await import('@wikistow/client/api');
+  if (outcome === 'lost') throw new ApiError(504, 'unreadable-response', 'Gateway timeout');
+  if (outcome === 'busy')
+    throw new ApiError(429, 'rate-limited', 'The first request with this key is still running');
+  if (outcome === 'refused')
+    throw new ApiError(409, 'stale-head', 'The page changed since you loaded it');
+  if (Array.isArray(fake.saved)) fake.saved.push(id);
+}
 
 const page = { spaceId: 'garden-space' as SpaceId, pageId: 'seed-list-page' as PageId };
 const HEADS = { draftHead: 'd3', publishedHead: 'p2', publishedCount: 2, draftChanges: true };
@@ -180,6 +204,7 @@ beforeEach(() => {
   fake.agents = new Set();
   fake.outsideIds = [];
   fake.outsideLost = null;
+  fake.resends = [];
 });
 afterEach(() => cleanup());
 
@@ -197,6 +222,10 @@ async function show(node: ReactNode) {
   };
   return document.querySelector('dialog')!;
 }
+
+const UNKNOWN =
+  'This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.';
+const CHANGED = 'This page changed while you were deciding, so nothing was discarded. Look again.';
 
 const discardButton = (dialog: HTMLElement) =>
   [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Discard changes')!;
@@ -317,11 +346,11 @@ it('names nobody whose changes an earlier discard already took out', async () =>
 
 it('discards nothing when someone joins the live session as it is written', async () => {
   let wrote = false;
-  const restoreLive: RestoreLive = async (_id, guard) => {
+  const restoreLive: RestoreLive = async (_id, through) => {
     // As the session's restore does: the guard throwing means it didn't go.
     fake.others = true;
     try {
-      await guard?.(RevisionId.parse('d3'), TRIED);
+      await through?.guard(RevisionId.parse('d3'), TRIED);
     } catch {
       return false;
     }
@@ -341,9 +370,9 @@ it('discards nothing when someone joins the live session as it is written', asyn
 });
 
 it('discards nothing when the live session’s draft moved on from the one described', async () => {
-  const restoreLive: RestoreLive = async (_id, guard) => {
+  const restoreLive: RestoreLive = async (_id, through) => {
     try {
-      await guard?.(RevisionId.parse('d4'), TRIED);
+      await through?.guard(RevisionId.parse('d4'), TRIED);
     } catch {
       return false;
     }
@@ -389,8 +418,8 @@ it('discards nothing when a change for the page comes to wait on this device', a
 
 it('opens the draft again after a discard through the live session', async () => {
   const onRestored = vi.fn(async () => {});
-  const restoreLive: RestoreLive = async (_id, guard) => {
-    await guard?.(RevisionId.parse('d3'), TRIED);
+  const restoreLive: RestoreLive = async (_id, through) => {
+    await through?.guard(RevisionId.parse('d3'), TRIED);
     return true;
   };
   const dialog = await show(dialogFor({ restoreLive, onRestored }));
@@ -445,11 +474,12 @@ it('discards nothing when the page is unpublished as it is written', async () =>
   expect(fake.restored).toEqual([]);
 });
 
-// A write through the session the guard let go, said to have failed.
+// A write through the session the guard let go and whose save was sent, said to have failed.
 const failedLive =
   (after: () => void = () => {}): RestoreLive =>
-  async (_id, guard) => {
-    await guard?.(RevisionId.parse('d3'), TRIED);
+  async (_id, through) => {
+    await through?.guard(RevisionId.parse('d3'), TRIED);
+    through?.onSend(() => sendAgain(TRIED));
     after();
     return false;
   };
@@ -480,13 +510,16 @@ it('takes a write through the session whose answer was lost as done, once it is 
   await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
   expect(onRestored).toHaveBeenCalledOnce();
   expect(dialog.querySelector('[role=alert]')?.textContent ?? '').toBe('');
-  // Never written again from outside.
+  // Never sent again, nor written again from outside.
+  expect(fake.calls).not.toContain('resend');
   expect(fake.calls).not.toContain('before');
   expect(fake.restored).toEqual([]);
 });
 
 it('says nothing was discarded when a write through the session wasn’t saved and the draft moved on', async () => {
-  // Someone's ordinary save moved the draft on; the restore itself never landed.
+  // Someone's ordinary save moved the draft on; the restore itself never
+  // landed, and sent again, the server refuses it as it did the first.
+  fake.resends = ['refused'];
   const restoreLive = failedLive(() => (fake.heads = [{ ...HEADS, draftHead: 'd5' }]));
   const dialog = await show(dialogFor({ restoreLive }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
@@ -497,42 +530,62 @@ it('says nothing was discarded when a write through the session wasn’t saved a
   expect(fake.restored).toEqual([]);
 });
 
-it('takes a write through the session that lands late as done, though the restore from outside was refused', async () => {
+it('takes a write through the session that lands after it was looked for as done, once its resend is answered (#971)', async () => {
   const onOpenChange = vi.fn();
-  // Not saved when looked for; saved by the time the restore from outside is refused.
-  const restoreLive = failedLive(() => {
-    fake.heads = [HEADS, { ...HEADS, draftHead: TRIED, draftRestored: true }];
-    fake.onQueueRead = () => void (fake.saved = [TRIED]);
-  });
-  const dialog = await show(dialogFor({ restoreLive, onOpenChange }));
+  const onRestored = vi.fn(async () => {});
+  // Not saved when looked for (a proxy gave up while the server saved it):
+  // sent again exactly, the server gives the first answer.
+  const restoreLive = failedLive();
+  const dialog = await show(dialogFor({ restoreLive, onOpenChange, onRestored }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
   await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(onRestored).toHaveBeenCalledOnce();
+  expect(dialog.querySelector('[role=alert]')?.textContent ?? '').toBe('');
+  expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(1);
+  // Never also restored from outside the session.
+  expect(fake.calls).not.toContain('before');
   expect(fake.restored).toEqual([]);
 });
 
-it('says it can’t tell when a restore from outside is refused and it can’t learn whether the write through the session landed late', async () => {
-  // Not saved when first looked for; then the server can't be asked.
-  const restoreLive = failedLive(() => {
-    fake.heads = [HEADS, { ...HEADS, draftHead: TRIED, draftRestored: true }];
-    fake.onQueueRead = () => void (fake.saved = 'unanswered');
-  });
+it('says it can’t tell when a write through the session loses its answer again as it is sent again', async () => {
+  fake.resends = ['lost'];
+  const onOpenChange = vi.fn();
+  const dialog = await show(dialogFor({ restoreLive: failedLive(), onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(fake.restored).toEqual([]);
+});
+
+it('sends a write through the session again only once the check lets it', async () => {
+  // Someone joins after the write's answer was lost: it isn't sent again,
+  // and as it may still land, this can't tell.
+  const restoreLive = failedLive(() => (fake.others = true));
   const dialog = await show(dialogFor({ restoreLive }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
-  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
-    'This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.',
-  );
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
+  expect(fake.calls).not.toContain('resend');
   expect(fake.restored).toEqual([]);
+});
+
+it('goes on from outside the session when the server refuses a write through it sent again', async () => {
+  fake.resends = ['refused'];
+  const dialog = await show(dialogFor({ restoreLive: failedLive() }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
 });
 
 it('discards nothing when someone joins the live session while the check waits', async () => {
   let wrote = false;
-  const restoreLive: RestoreLive = async (_id, guard) => {
+  const restoreLive: RestoreLive = async (_id, through) => {
     // Their join arrives while the check reads this device's queue.
     fake.onQueueRead = () => void (fake.others = true);
     try {
-      await guard?.(RevisionId.parse('d3'), TRIED);
+      await through?.guard(RevisionId.parse('d3'), TRIED);
     } catch {
       return false;
     }
@@ -551,11 +604,11 @@ it('discards nothing when someone joins the live session while the check waits',
 
 it('discards nothing through a live session whose stream is down', async () => {
   let wrote = false;
-  const restoreLive: RestoreLive = async (_id, guard) => {
+  const restoreLive: RestoreLive = async (_id, through) => {
     // Who is in the session is as it was when the stream dropped.
     fake.others = null;
     try {
-      await guard?.(RevisionId.parse('d3'), TRIED);
+      await through?.guard(RevisionId.parse('d3'), TRIED);
     } catch {
       return false;
     }
@@ -581,9 +634,9 @@ it('says there is nothing to discard once a discard left the draft as the public
   expect(discardButton(dialog).disabled).toBe(true);
 });
 
-it('goes on from outside the session when a write through it failed and nothing moved', async () => {
-  const restoreLive: RestoreLive = async (_id, guard) => {
-    await guard?.(RevisionId.parse('d3'), TRIED);
+it('goes on from outside the session when a write through it failed before its save was sent', async () => {
+  const restoreLive: RestoreLive = async (_id, through) => {
+    await through?.guard(RevisionId.parse('d3'), TRIED);
     return false;
   };
   const dialog = await show(dialogFor({ restoreLive }));
@@ -601,9 +654,9 @@ it('discards nothing through a live session while the server lists someone else 
     ],
   };
   let wrote = false;
-  const restoreLive: RestoreLive = async (_id, guard) => {
+  const restoreLive: RestoreLive = async (_id, through) => {
     try {
-      await guard?.(RevisionId.parse('d3'), TRIED);
+      await through?.guard(RevisionId.parse('d3'), TRIED);
     } catch {
       return false;
     }
@@ -636,20 +689,91 @@ it('takes a restore from outside the session whose answer was lost as done, once
   expect(fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
   expect(fake.outsideIds).toEqual([expect.any(String)]);
   expect(fake.saved).toEqual(fake.outsideIds);
+  expect(fake.calls).not.toContain('resend');
 });
 
-it('says the restore from outside the session failed when its answer was lost and it wasn’t saved', async () => {
+it('takes a restore from outside the session that lands after it was looked for as done, once its resend is answered (#971)', async () => {
+  // Not saved when looked for (a proxy gave up while the server saved it):
+  // sent again exactly, the server gives the first answer.
   fake.outsideLost = 'unsaved';
   const onOpenChange = vi.fn();
+  const onRestored = vi.fn(async () => {});
+  const dialog = await show(dialogFor({ onOpenChange, onRestored }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(onRestored).toHaveBeenCalledOnce();
+  expect(dialog.querySelector('[role=alert]')?.textContent ?? '').toBe('');
+  // Written once, and sent again under its own ID, checked again first.
+  expect(fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
+  expect(fake.saved).toEqual(fake.outsideIds);
+  expect(fake.calls.slice(fake.calls.indexOf('restore'))).toEqual([
+    'restore',
+    'lookup',
+    'load',
+    'resend',
+  ]);
+});
+
+it('says why when a restore from outside the session whose answer was lost is refused as it is sent again', async () => {
+  fake.outsideLost = 'unsaved';
+  fake.resends = ['refused'];
+  const onOpenChange = vi.fn();
   const dialog = await show(dialogFor({ onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(CHANGED);
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(1);
+});
+
+it('says it can’t tell when a restore from outside the session loses its answer again as it is sent again', async () => {
+  fake.outsideLost = 'unsaved';
+  fake.resends = ['lost'];
+  const onOpenChange = vi.fn();
+  const dialog = await show(dialogFor({ onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
+  expect(onOpenChange).not.toHaveBeenCalled();
+});
+
+it('waits while the first save is still being saved, then takes the answer to its resend', async () => {
+  fake.outsideLost = 'unsaved';
+  fake.resends = ['busy', 'ok'];
+  const onOpenChange = vi.fn();
+  const dialog = await show(dialogFor({ onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(2);
+});
+
+it('says it can’t tell when the check refuses a resend and the first save isn’t found', async () => {
+  // Described, pressed, checked before and after leaving the session; the
+  // draft has moved on by the check before the resend.
+  fake.heads = [HEADS, HEADS, HEADS, HEADS, { ...HEADS, draftHead: 'd5' }];
+  fake.outsideLost = 'unsaved';
+  const dialog = await show(dialogFor());
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
+  expect(fake.calls).not.toContain('resend');
+  // Looked for again once the check refused it.
+  expect(fake.calls.filter((call) => call === 'lookup')).toHaveLength(2);
+});
+
+it('says what failed, without looking for it, when a restore from outside failed before its save was sent', async () => {
+  fake.outsideLost = 'unsent';
+  const dialog = await show(dialogFor());
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
   const { ApiError } = await import('@wikistow/client/api');
   const { errorMessage } = await import('../src/errors.ts');
   await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
-    errorMessage(new ApiError(0, 'network', 'No answer from the server')),
+    errorMessage(new ApiError(0, 'network', 'No answer from /blobs')),
   );
-  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(fake.calls).not.toContain('lookup');
 });
 
 it('says it can’t tell when a restore from outside the session lost its answer and the server can’t be asked', async () => {

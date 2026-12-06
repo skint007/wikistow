@@ -563,6 +563,7 @@
     "view": "View",
     "restoring": "Restoring…",
     "restore": "Restore as draft",
+    "restoreUnknown": "This app couldn’t tell whether the version was restored as the draft. Look at the draft before you restore it again.",
     "showEarlier_one": "Show {{count}} earlier change while reading",
     "showEarlier_other": "Show {{count}} earlier changes while reading",
     "hideEarlier_one": "Hide {{count}} earlier change while reading",

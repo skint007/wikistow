@@ -126,7 +126,7 @@ import { LinkedFrom } from '../../../../../../page/linked-from';
 import { TableOfContents, useHeadings } from '../../../../../../page/table-of-contents';
 import { UnpublishDialog } from '../../../../../../page/unpublish-dialog';
 import { DiscardDialog } from '../../../../../../page/discard-dialog';
-import type { RestoreGuard } from '../../../../../../page/restore-draft';
+import type { ThroughSession } from '../../../../../../page/restore-draft';
 import {
   isUnpublishedCopy,
   pageViewModel,
@@ -940,12 +940,13 @@ function PageBody({
   // How the draft view takes part in a restore: History's, or Discard changes.
   const restoreSteps = {
     beforeRestore: async () => editor.current?.beforeRestore(),
-    restoreLive: async (publishedId: RevisionId, guard?: RestoreGuard) =>
+    restoreLive: async (publishedId: RevisionId, through?: ThroughSession) =>
       (await editor.current?.restoreLive(async (input) => {
-        await guard?.(input.basedOn, input.revisionId);
+        await through?.guard(input.basedOn, input.revisionId);
         return pageOperations.restorePublished(ctx, page, publishedId, {
           read: readWikilinks,
           ...input,
+          ...(through && { onSend: through.onSend }),
         });
       })) ?? false,
   };

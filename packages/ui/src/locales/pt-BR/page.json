@@ -577,6 +577,7 @@
     "view": "Ver",
     "restoring": "Restaurando…",
     "restore": "Restaurar como rascunho",
+    "restoreUnknown": "Este app não conseguiu saber se a versão foi restaurada como rascunho. Confira o rascunho antes de restaurá-la de novo.",
     "showEarlier_one": "Mostrar {{count}} alteração anterior feita durante a leitura",
     "showEarlier_other": "Mostrar {{count}} alterações anteriores feitas durante a leitura",
     "hideEarlier_one": "Ocultar {{count}} alteração anterior feita durante a leitura",

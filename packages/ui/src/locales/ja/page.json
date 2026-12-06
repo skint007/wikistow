@@ -549,6 +549,7 @@
     "view": "表示",
     "restoring": "復元しています…",
     "restore": "下書きとして復元",
+    "restoreUnknown": "このバージョンが下書きとして復元されたかどうかをこのアプリで確認できませんでした。もう一度復元する前に、下書きを確認してください。",
     "showEarlier_other": "閲覧中の以前の変更 {{count}} 件を表示",
     "hideEarlier_other": "閲覧中の以前の変更 {{count}} 件を隠す",
     "readersStart": "閲覧者に見えるのはここより上のバージョンだけです",

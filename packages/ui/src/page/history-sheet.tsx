@@ -15,7 +15,7 @@ import { AgentName, agentPersonName } from '../agents/agent-name';
 import { historyQuery, pageQuery, versionChangesQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { useAvailability } from '../shell/availability';
-import { useRestoreAsDraft, type RestoreSteps } from './restore-draft';
+import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 import { ErrorLine } from '@/components/use-action';
 import { dayTime } from '../lib/format';
 import { useT } from '../i18n';
@@ -131,7 +131,9 @@ export function HistorySheet({
       onOpenChange(false);
       void navigate({ to: '/s/$spaceId/p/$pageId', params: page, search: { view: 'draft' } });
     } catch (caught) {
-      setError(errorMessage(caught));
+      setError(
+        caught instanceof RestoreUnknown ? t('history.restoreUnknown') : errorMessage(caught),
+      );
     } finally {
       setRestoring(null);
     }

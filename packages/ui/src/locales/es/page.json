@@ -577,6 +577,7 @@
     "view": "Ver",
     "restoring": "Restaurando…",
     "restore": "Restaurar como borrador",
+    "restoreUnknown": "Esta app no pudo saber si la versión se restauró como borrador. Revisa el borrador antes de restaurarla de nuevo.",
     "showEarlier_one": "Mostrar {{count}} cambio anterior al leer",
     "showEarlier_other": "Mostrar {{count}} cambios anteriores al leer",
     "hideEarlier_one": "Ocultar {{count}} cambio anterior al leer",

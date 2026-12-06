@@ -1,0 +1,171 @@
+import { RevisionId, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import { pageRoutes } from '@wikistow/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from '../src/page/restore-draft.ts';
+
+// History's Restore as draft (#971): a restore whose answer is lost is
+// sent again exactly, through a live session and from outside one, with
+// no check of its own, as History has none.
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+type Outcome = 'ok' | 'lost' | 'refused';
+
+const fake = vi.hoisted(() => ({
+  calls: [] as string[],
+  // Revisions the server lists as saved.
+  saved: [] as string[],
+  // How the restore from outside ends: answered, or its answer lost.
+  outside: 'ok' as 'ok' | 'lost',
+  // How each save sent again ends, in turn.
+  resends: [] as ('ok' | 'lost' | 'refused')[],
+}));
+
+async function sendAgain(id: string) {
+  fake.calls.push('resend');
+  const outcome: Outcome = fake.resends.shift() ?? 'ok';
+  if (outcome === 'lost') throw new ApiError(0, 'network', 'No answer');
+  if (outcome === 'refused') throw new ApiError(409, 'stale-head', 'The page changed');
+  fake.saved.push(id);
+}
+
+vi.mock('@wikistow/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wikistow/client')>();
+  return {
+    ...actual,
+    pageOperations: {
+      ...actual.pageOperations,
+      restorePublished: async (
+        _ctx: unknown,
+        _page: unknown,
+        _id: string,
+        options: {
+          revisionId?: unknown;
+          onSend?: (sendAgain: () => Promise<unknown>) => void;
+        },
+      ) => {
+        fake.calls.push('restore');
+        const id = String(options.revisionId);
+        options.onSend?.(() => sendAgain(id));
+        if (fake.outside === 'lost') {
+          const { ApiError } = await import('@wikistow/client/api');
+          throw new ApiError(504, 'unreadable-response', 'Gateway timeout');
+        }
+        fake.saved.push(id);
+      },
+    },
+  };
+});
+
+const ctx = {
+  identity: { public: { id: 'me' } },
+  api: {
+    call: async (route: unknown, input: { body?: { ids?: string[] } }) => {
+      if (route === pageRoutes.fetchRevisions) {
+        fake.calls.push('lookup');
+        const ids = (input.body?.ids ?? []).filter((id) => fake.saved.includes(id));
+        return {
+          deferred: [],
+          revisions: ids.map((revisionId) => ({ revision: { record: { revisionId } } })),
+        };
+      }
+      throw new Error('No answer');
+    },
+  },
+} as unknown as ClientContext;
+
+const page = { spaceId: 'orchard-space' as SpaceId, pageId: 'pear-trees-page' as PageId };
+const PUBLISHED = RevisionId.parse('p2');
+const TRIED = RevisionId.parse('d-live-restore');
+
+let cleanup = () => {};
+beforeEach(() => {
+  fake.calls = [];
+  fake.saved = [];
+  fake.outside = 'ok';
+  fake.resends = [];
+});
+afterEach(() => cleanup());
+
+/** History's restore with `steps`, as its sheet makes it. */
+async function historyRestore(steps: RestoreSteps) {
+  let restore: ReturnType<typeof useRestoreAsDraft> | null = null;
+  function Restorer() {
+    restore = useRestoreAsDraft(ctx, page, steps);
+    return null;
+  }
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Restorer />
+      </QueryClientProvider>,
+    ),
+  );
+  cleanup = () => {
+    act(() => root.unmount());
+    container.remove();
+  };
+  return () => restore!(PUBLISHED);
+}
+
+// A write through the session whose save was sent and whose answer was lost.
+const lostLive: RestoreSteps['restoreLive'] = async (_id, through) => {
+  await through?.guard(RevisionId.parse('d3'), TRIED);
+  through?.onSend(() => sendAgain(TRIED));
+  return false;
+};
+
+it('takes a restore through the session that lands after it was looked for as done', async () => {
+  const restore = await historyRestore({ restoreLive: lostLive });
+  await expect(restore()).resolves.toBe('live');
+  expect(fake.calls).toEqual(['lookup', 'resend']);
+  expect(fake.saved).toEqual([TRIED]);
+});
+
+it('goes on from outside when the server refuses a restore through the session sent again', async () => {
+  fake.resends = ['refused'];
+  const onRestored = vi.fn(async () => {});
+  const restore = await historyRestore({ restoreLive: lostLive, onRestored });
+  await expect(restore()).resolves.toBe('outside');
+  expect(fake.calls).toEqual(['lookup', 'resend', 'restore']);
+  expect(onRestored).toHaveBeenCalledOnce();
+});
+
+it('can’t tell when a restore through the session loses its answer twice', async () => {
+  fake.resends = ['lost'];
+  const restore = await historyRestore({ restoreLive: lostLive });
+  await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
+  expect(fake.calls).not.toContain('restore');
+});
+
+it('takes a restore from outside that lands after it was looked for as done', async () => {
+  fake.outside = 'lost';
+  const onRestored = vi.fn(async () => {});
+  const restore = await historyRestore({ onRestored });
+  await expect(restore()).resolves.toBe('outside');
+  expect(fake.calls).toEqual(['restore', 'lookup', 'resend']);
+  expect(onRestored).toHaveBeenCalledOnce();
+});
+
+it('keeps a restore from outside refused when it is refused as it is sent again', async () => {
+  fake.outside = 'lost';
+  fake.resends = ['refused'];
+  const onRestored = vi.fn(async () => {});
+  const restore = await historyRestore({ onRestored });
+  await expect(restore()).rejects.toMatchObject({ code: 'stale-head' });
+  expect(onRestored).not.toHaveBeenCalled();
+});
+
+it('can’t tell when a restore from outside loses its answer twice', async () => {
+  fake.outside = 'lost';
+  fake.resends = ['lost'];
+  const restore = await historyRestore({});
+  await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
+});
