@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import type { TFunction } from 'i18next';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { accountRoutes, isPlainText } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
@@ -51,7 +51,16 @@ const setupValues = (t: TFunction<'routes'>) =>
 
 function ResetPassword() {
   const { t } = useT('routes');
-  const { token, error: linkError, setup } = Route.useSearch();
+  const search = Route.useSearch();
+  const { error: linkError, setup } = search;
+  const navigate = Route.useNavigate();
+  // Read once, then taken out of the address, so the link isn't left in the
+  // browser's history (#947). Reloading the page then asks for a new link.
+  const [token] = useState(search.token);
+  useEffect(() => {
+    if (search.token === undefined) return;
+    void navigate({ search: (prev) => ({ ...prev, token: undefined }), replace: true });
+  }, [search.token, navigate]);
   const [expired, setExpired] = useState(false);
   if (!token || linkError || expired)
     return (
