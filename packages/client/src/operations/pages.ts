@@ -1471,8 +1471,11 @@ export async function unpublishPage(
 export type SentRestore = {
   /** What it restores, once saved. */
   restore: Written;
-  /** Send the identical save again, under its revision ID as its `Idempotency-Key`. */
-  sendAgain: () => Promise<Written>;
+  /**
+   * Send the identical save again, under its revision ID as its
+   * `Idempotency-Key`; given up (no answer) once `signal` aborts.
+   */
+  sendAgain: (signal?: AbortSignal) => Promise<Written>;
 };
 
 /**
@@ -1578,16 +1581,17 @@ export async function restorePublished(
       params: { pageId: page.pageId },
       body: { ...commit, restoredFrom: publishedId },
     };
-    const send = async () => {
+    const send = async (signal?: AbortSignal) => {
       const result = await ctx.api.call(pageRoutes.saveDraft, request, {
         idempotencyKey: commit.revision.record.revisionId,
+        ...(signal && { signal }),
       });
       cacheWritten(ctx, commit, restored, generation);
       return { ...result, payload: restored };
     };
     onSend?.({
       restore: restoredOf({ revisionId: commit.revision.record.revisionId, payload: restored }),
-      sendAgain: async () => restoredOf(await send()),
+      sendAgain: async (signal) => restoredOf(await send(signal)),
     });
     return send();
   });

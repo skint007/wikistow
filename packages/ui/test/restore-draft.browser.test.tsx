@@ -20,7 +20,7 @@ import { vaultStore } from '../src/vault/store.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type Outcome = 'ok' | 'lost' | 'refused' | 'busy' | 'full';
+type Outcome = 'ok' | 'lost' | 'refused' | 'busy' | 'full' | 'stall';
 
 const fake = vi.hoisted(() => ({
   calls: [] as string[],
@@ -30,7 +30,7 @@ const fake = vi.hoisted(() => ({
   outside: 'ok' as 'ok' | 'lost',
   live: 'ok' as 'ok' | 'lost',
   // How each save sent again ends, in turn.
-  resends: [] as ('ok' | 'lost' | 'refused' | 'busy' | 'full')[],
+  resends: [] as ('ok' | 'lost' | 'refused' | 'busy' | 'full' | 'stall')[],
   // Runs after each save sent again.
   afterResend: null as (() => void) | null,
   // Whether this app is still in the live session.
@@ -39,7 +39,7 @@ const fake = vi.hoisted(() => ({
   during: null as (() => void) | null,
 }));
 
-async function sendAgain(id: string) {
+async function sendAgain(id: string, signal?: AbortSignal) {
   fake.calls.push('resend');
   const outcome: Outcome = fake.resends.shift() ?? 'ok';
   try {
@@ -47,6 +47,13 @@ async function sendAgain(id: string) {
     if (outcome === 'refused') throw new ApiError(409, 'stale-head', 'The page changed');
     if (outcome === 'busy') throw new ApiError(429, 'rate-limited', 'Still running');
     if (outcome === 'full') throw new ApiError(413, 'storage-full', 'Storage is full');
+    // No answer, until the request is given up, as the API client gives one up.
+    if (outcome === 'stall')
+      await new Promise((_, reject) =>
+        signal?.addEventListener('abort', () =>
+          reject(new ApiError(0, 'network', 'The request was given up')),
+        ),
+      );
   } finally {
     fake.afterResend?.();
   }
@@ -74,7 +81,10 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         fake.calls.push(live ? 'live-save' : 'restore');
         const id = String(options.revisionId);
         const restore = { revisionId: id, payload: { title: 'Pears' } };
-        options.onSend?.({ restore, sendAgain: async () => (await sendAgain(id), restore) });
+        options.onSend?.({
+          restore,
+          sendAgain: async (signal?: AbortSignal) => (await sendAgain(id, signal), restore),
+        });
         fake.during?.();
         if ((live ? fake.live : fake.outside) === 'lost') {
           const { ApiError } = await import('@wikistow/client/api');
@@ -265,4 +275,28 @@ it('sends a write through the session nothing again once this app has left the s
   const restore = await historyRestore({ restoreLive: lostLive });
   await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
   expect(fake.calls).toEqual(['live-save', 'lookup', 'lookup']);
+});
+
+it('gives up a resend whose answer doesn’t come, and can’t tell', async () => {
+  fake.outside = 'lost';
+  fake.resends = ['stall'];
+  const restore = await historyRestore({});
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let outcome: unknown = null;
+  try {
+    void restore().then(
+      () => (outcome = 'done'),
+      (error: unknown) => (outcome = error),
+    );
+    // The clock moves a second at a time, with a real frame between, as the
+    // restore reaches its resend through real awaits (a module loaded).
+    for (let second = 0; second < 120 && outcome === null; second++) {
+      await new Promise((frame) => requestAnimationFrame(frame));
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(outcome).toBeInstanceOf(RestoreUnknown);
+  expect(fake.calls).toEqual(['restore', 'lookup', 'resend']);
 });

@@ -66,6 +66,8 @@ const fake = vi.hoisted(() => ({
   resends: [] as ('ok' | 'lost' | 'busy' | 'refused' | 'signed-out' | 'origin')[],
   // The server lists every revision asked for as deferred, sending none.
   deferAll: false,
+  // Which lookups, counted from 1, get no answer.
+  failLookups: [] as number[],
   // Runs after each save sent again.
   afterResend: null as (() => void) | null,
   // How a save through the session ends, as `outsideLost` does for one from outside.
@@ -178,6 +180,8 @@ const ctx = {
       if (route === liveRoutes.getLive) return { open: fake.session, ended: null, draftHead: null };
       if (route === pageRoutes.fetchRevisions) {
         fake.calls.push('lookup');
+        const nth = fake.calls.filter((call) => call === 'lookup').length;
+        if (fake.failLookups.includes(nth)) throw new Error('No answer');
         if (fake.saved === 'unanswered') throw new Error('No answer');
         if (fake.deferAll) return { deferred: input.body?.ids ?? [], revisions: [] };
         const saved = fake.saved;
@@ -233,6 +237,7 @@ beforeEach(() => {
   fake.resends = [];
   fake.afterResend = null;
   fake.deferAll = false;
+  fake.failLookups = [];
   fake.liveLost = null;
   fake.duringLive = null;
 });
@@ -848,4 +853,20 @@ it('counts a save as found only when the server sends it, not when it lists it a
   // Never put in the session's document on that word.
   expect(fake.calls).not.toContain('put-in');
   expect(fake.calls).toContain('resend');
+});
+
+it('goes on trying when a lookup within the tries gets no answer', async () => {
+  const onOpenChange = vi.fn();
+  // The stream is down a moment, and the lookup made while the check refuses gets no answer.
+  fake.failLookups = [2];
+  const restoreLive = lostLive(() => {
+    fake.others = null;
+    setTimeout(() => void (fake.others = false), 200);
+  });
+  const dialog = await show(dialogFor({ restoreLive, onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(1);
+  expect(fake.calls).toContain('put-in');
 });

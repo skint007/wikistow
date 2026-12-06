@@ -81,6 +81,12 @@ async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boo
  */
 const WAITS_MS = [500, 1000, 2000, 4000];
 
+/**
+ * How long a resend waits for its answer before it counts as lost: writes
+ * keep no deadline of their own (`api`), and the person waits on this one.
+ */
+const RESEND_MS = 60_000;
+
 /** The restore can't go on at all: the vault locked, or this app left the session. */
 class Stopped extends Error {}
 
@@ -148,24 +154,39 @@ async function settledSave(
     };
     if (await wasSaved(ctx, restore.revisionId)) return restore;
     for (const wait of [...WAITS_MS, null]) {
-      // Asked first, so the check's reads go, and the resend after it never waits on the connection.
+      // Asked first, so the check's reads go, and the resend after it never
+      // waits on the connection; while it doesn't answer, this waits instead.
       await connection.check();
-      let checked = true;
-      try {
-        await check();
-      } catch (refusal) {
-        if (refusal instanceof Stopped || wait === null) return unlessSaved();
-        if (await wasSaved(ctx, restore.revisionId)) return restore;
-        checked = false;
-      }
+      let checked = connection.get().online;
       if (checked) {
         try {
-          return await sendAgain();
+          await check();
+        } catch (refusal) {
+          if (refusal instanceof Stopped || wait === null) return unlessSaved();
+          checked = false;
+        }
+      }
+      if (!checked) {
+        if (wait === null) return unlessSaved();
+        // A lookup that fails now uses up this try, as the check's refusal does.
+        const found = await wasSaved(ctx, restore.revisionId).catch((failed: unknown) => {
+          if (failed instanceof RestoreUnknown) return false;
+          throw failed;
+        });
+        if (found) return restore;
+      }
+      if (checked) {
+        const deadline = new AbortController();
+        const timer = setTimeout(() => deadline.abort(), RESEND_MS);
+        try {
+          return await sendAgain(deadline.signal);
         } catch (again) {
           if (outcomeUnknown(again)) throw new RestoreUnknown();
           const code = again instanceof ApiError ? again.code : null;
           if (code !== null && REFUSES_THE_SAVE.has(code)) throw again;
           if (code === null || !BUSY.has(code) || wait === null) return unlessSaved();
+        } finally {
+          clearTimeout(timer);
         }
       }
       // Nothing tells this app when the first save finishes but its key, nor
