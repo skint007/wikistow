@@ -32,10 +32,11 @@ const WORKED_OUT = new Set([
 
 /**
  * What sealing a file again for the draft changes in its reference, as a
- * restore does (`resealAll`): its key, the encrypted blob's hash and size,
- * and a plaintext hash it may add. Compared apart: `plainHash` where both have one.
+ * restore does (`resealAll`): its key, the encrypted blob's hash, and a
+ * plaintext hash it may add. Its `size`, the plaintext's, stays. Compared
+ * apart: `plainHash` where both have one.
  */
-const RESEALED = new Set(['key', 'blobHash', 'size', 'plainHash']);
+const RESEALED = new Set(['key', 'blobHash', 'plainHash']);
 
 /** `value` as JSON with every object's keys in order, so two saves' key orders compare alike. */
 const canonical = (value: unknown): string =>

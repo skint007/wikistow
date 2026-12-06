@@ -120,8 +120,9 @@ export function useRestoreAsDraft(
         await onRestored?.();
       } catch (error) {
         // The write through the session may have landed late, after it was
-        // looked for, and moved the draft on: then it went that way.
-        if (tried === null || !(await landed(tried).catch(() => false))) throw error;
+        // looked for, and moved the draft on: then it went that way. If
+        // that can't be learned, it may have, so this can't tell either.
+        if (tried === null || !(await landed(tried))) throw error;
         live = true;
       }
     }

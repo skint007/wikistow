@@ -29,6 +29,7 @@ import { AgentName } from '../agents/agent-name';
 import { draftWriters, readsAsPublished, type DraftWriters } from './discard-model';
 import { showsDraftChanges } from './view-model';
 import { Named } from './named';
+import type { DraftEditorHandle } from './draft-editor';
 import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 
 /** The page as the confirmation describes it: what goes back, and whose changes go. */
@@ -100,7 +101,7 @@ export function DiscardDialog({
   open,
   onOpenChange,
   editingToo,
-  othersNow,
+  editor,
   waits,
   flush,
   ...steps
@@ -112,10 +113,10 @@ export function DiscardDialog({
   /** Who else is in the page's live session, as Publish says it; null alone. */
   editingToo: string | null;
   /**
-   * Whether anyone else is in the page's live session at this moment, as
-   * its participant says: false outside one, null while its stream is down.
+   * The draft editor in front of the person, if any, asked at this moment
+   * whether anyone else is in the page's live session (`othersLive`).
    */
-  othersNow: () => boolean | null;
+  editor: () => Pick<DraftEditorHandle, 'othersLive'> | null | undefined;
   /** Why it can't go now (offline, or a change waiting on this device), as History's restore says; null if it can. */
   waits: string | null;
   /** Saves what the person typed, so the draft described is all of it. */
@@ -130,7 +131,11 @@ export function DiscardDialog({
             ctx={ctx}
             page={page}
             editingToo={editingToo}
-            othersNow={othersNow}
+            othersNow={() => {
+              // No draft editor, no session; one whose stream is down can't say (null).
+              const shown = editor();
+              return shown ? shown.othersLive() : false;
+            }}
             waits={waits}
             flush={flush}
             steps={steps}

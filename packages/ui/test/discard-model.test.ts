@@ -128,7 +128,7 @@ describe('readsAsPublished', () => {
     const withFile = { ...published, attachments: [file] };
 
     it('takes a file sealed again for the draft as the same file', () => {
-      const resealed = { ...file, size: 136, key: 'k-draft', blobHash: 'b-draft' };
+      const resealed = { ...file, key: 'k-draft', blobHash: 'b-draft' };
       expect(readsAsPublished({ ...withFile, attachments: [resealed] }, withFile)).toBe(true);
       // A plaintext hash only one of them has, as sealing again may add.
       const { plainHash: _, ...older } = file;
@@ -140,6 +140,8 @@ describe('readsAsPublished', () => {
         { name: 'peas.png' },
         { mediaType: 'image/webp' },
         { plainHash: 'h2' },
+        // Another file's plaintext length, where only one says its hash.
+        { size: 98, plainHash: undefined },
         { caption: 'A field the app doesn’t know' },
       ]) {
         const draft = { ...withFile, attachments: [{ ...file, ...change }] };

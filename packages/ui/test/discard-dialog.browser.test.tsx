@@ -212,7 +212,7 @@ function dialogFor({
       open
       onOpenChange={onOpenChange}
       editingToo={editingToo}
-      othersNow={() => fake.others}
+      editor={() => ({ othersLive: () => fake.others })}
       waits={waits}
       flush={async () => void fake.calls.push('flush')}
       beforeRestore={async () => void fake.calls.push('before')}
@@ -495,6 +495,21 @@ it('takes a write through the session that lands late as done, though the restor
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
   await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(fake.restored).toEqual([]);
+});
+
+it('says it can’t tell when a restore from outside is refused and it can’t learn whether the write through the session landed late', async () => {
+  // Not saved when first looked for; then the server can't be asked.
+  const restoreLive = failedLive(() => {
+    fake.heads = [HEADS, { ...HEADS, draftHead: TRIED, draftRestored: true }];
+    fake.onQueueRead = () => void (fake.saved = 'unanswered');
+  });
+  const dialog = await show(dialogFor({ restoreLive }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+    'This app couldn’t tell whether the changes were discarded, so they may already be gone. Look at the draft before you discard again.',
+  );
   expect(fake.restored).toEqual([]);
 });
 
