@@ -74,8 +74,15 @@ async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boo
   }
 }
 
-/** How long to wait before each resend the server says is busy, as the first is still being saved. */
-const BUSY_WAITS_MS = [500, 1000, 2000];
+/**
+ * How long to wait before each try again: while the first save is still
+ * being saved (busy), or while the check refuses for now, as a live
+ * session's stream comes back after the lost answer took it down too.
+ */
+const WAITS_MS = [500, 1000, 2000, 4000];
+
+/** The restore can't go on at all: the vault locked, or this app left the session. */
+class Stopped extends Error {}
 
 /**
  * Refusals of a resend that hold for the first save with its key too,
@@ -85,7 +92,8 @@ const BUSY_WAITS_MS = [500, 1000, 2000];
  * server looks at the key (the caller's session, the request's origin, a
  * 404 from outside the API), or may not hold a moment later (storage
  * freed, old drafts swept, a page back from the trash), and says nothing
- * of a first save still on its way.
+ * of a first save still on its way. `duplicate` says the revision ID is
+ * taken, which only this app's own save could have done.
  */
 const REFUSES_THE_SAVE = new Set([
   'stale-head',
@@ -96,7 +104,6 @@ const REFUSES_THE_SAVE = new Set([
   'bad-signature',
   'recipients-mismatch',
   'missing-blob',
-  'duplicate',
   'invalid-request',
 ]);
 
@@ -112,12 +119,15 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
  * lets it go again, the exact save is sent again under the same revision
  * ID and `Idempotency-Key`: the server answers as it did the first time if
  * that saved it, saves it now if not, and is busy while the first is still
- * being saved, which is waited out, with `check` run again before each
- * try. Resolves to what was saved; throws the server's refusal of the
- * resend, with nothing written, or `RestoreUnknown` when that can't be
- * learned: the server can't be asked, the resend's answer is lost too, it
- * stays busy, or it is refused, by `check` or in a way that may come before
- * the server looks at its key, while the first may still land.
+ * being saved. A busy server, or a check that refuses, is tried again a
+ * few times over some seconds, the check run again before each resend,
+ * after asking the server whether it answers, so neither the check's reads
+ * nor the resend wait on the connection. Resolves to what was saved;
+ * throws the server's refusal of the resend, with nothing written, or
+ * `RestoreUnknown` when that can't be learned: the server can't be asked,
+ * the resend's answer is lost too, it stays busy, it is refused in a way
+ * that may come before the server looks at its key, or the check still
+ * refuses (at once when it stopped), while the first may still land.
  */
 async function settledSave(
   ctx: ClientContext,
@@ -137,22 +147,30 @@ async function settledSave(
       throw new RestoreUnknown();
     };
     if (await wasSaved(ctx, restore.revisionId)) return restore;
-    for (const wait of [...BUSY_WAITS_MS, null]) {
+    for (const wait of [...WAITS_MS, null]) {
+      // Asked first, so the check's reads go, and the resend after it never waits on the connection.
+      await connection.check();
+      let checked = true;
       try {
         await check();
-      } catch {
-        return unlessSaved();
+      } catch (refusal) {
+        if (refusal instanceof Stopped || wait === null) return unlessSaved();
+        if (await wasSaved(ctx, restore.revisionId)) return restore;
+        checked = false;
       }
-      try {
-        return await sendAgain();
-      } catch (again) {
-        if (outcomeUnknown(again)) throw new RestoreUnknown();
-        const code = again instanceof ApiError ? again.code : null;
-        if (code !== null && REFUSES_THE_SAVE.has(code)) throw again;
-        if (code === null || !BUSY.has(code) || wait === null) return unlessSaved();
-        // Nothing tells this app when the first save finishes but its key, so it waits and asks again.
-        await new Promise((resolve) => setTimeout(resolve, wait));
+      if (checked) {
+        try {
+          return await sendAgain();
+        } catch (again) {
+          if (outcomeUnknown(again)) throw new RestoreUnknown();
+          const code = again instanceof ApiError ? again.code : null;
+          if (code !== null && REFUSES_THE_SAVE.has(code)) throw again;
+          if (code === null || !BUSY.has(code) || wait === null) return unlessSaved();
+        }
       }
+      // Nothing tells this app when the first save finishes but its key, nor
+      // when its session's stream is back, so it waits and asks again.
+      await new Promise((resolve) => setTimeout(resolve, wait ?? 0));
     }
     return unlessSaved();
   }
@@ -196,7 +214,7 @@ export function useRestoreAsDraft(
     // Nothing is sent, or sent again, once the vault locks: the person left.
     const epoch = vaultStore.epoch();
     const stillOpen = () => {
-      if (vaultStore.epoch() !== epoch) throw new Error('The vault locked');
+      if (vaultStore.epoch() !== epoch) throw new Stopped('The vault locked');
     };
     // What the guard threw in the session, which tells the session only that it didn't go.
     let refused: { error: unknown } | null = null;
@@ -206,7 +224,7 @@ export function useRestoreAsDraft(
       // Again after the guard's waits, just before anything is sent.
       const joined = () => {
         stillOpen();
-        if (!stillJoined()) throw new Error('This app left the live session');
+        if (!stillJoined()) throw new Stopped('This app left the live session');
       };
       const check = async () => {
         joined();

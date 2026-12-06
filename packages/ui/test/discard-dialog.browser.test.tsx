@@ -761,8 +761,24 @@ it('says it canâ€™t tell when the check refuses a resend and the first save isnâ
   await act(() => userEvent.click(discardButton(dialog)));
   await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
   expect(fake.calls).not.toContain('resend');
-  // Looked for again once the check refused it.
-  expect(fake.calls.filter((call) => call === 'lookup')).toHaveLength(2);
+  // Looked for again each time the check refused it, over a few seconds: the first save, then 5 tries.
+  expect(fake.calls.filter((call) => call === 'lookup')).toHaveLength(6);
+});
+
+it('sends a write through the session again once its stream is back, after the lost answer took it down', async () => {
+  const onOpenChange = vi.fn();
+  // The lost answer drops the session's stream too; it comes back a moment later.
+  const restoreLive = lostLive(() => {
+    fake.others = null;
+    setTimeout(() => void (fake.others = false), 200);
+  });
+  const dialog = await show(dialogFor({ restoreLive, onOpenChange }));
+  await pollActing(() => discardButton(dialog).disabled).toBe(false);
+  await act(() => userEvent.click(discardButton(dialog)));
+  await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
+  expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(1);
+  expect(fake.calls).toContain('put-in');
+  expect(fake.restored).toEqual([]);
 });
 
 it('says what failed, without looking for it, when a restore from outside failed before its save was sent', async () => {
