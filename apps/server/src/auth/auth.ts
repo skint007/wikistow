@@ -1,8 +1,12 @@
 import {
   accountState,
+  keepNewestResetLink,
   markSessionEnding,
+  RESET_LINK,
   revokeAgentCredentials,
   schema,
+  storedResetLink,
+  takeResetLink,
   usablePassword,
   type Database,
 } from '@wikistow/server';
@@ -170,6 +174,23 @@ async function refuseReplayedCode(db: Database, ctx: AuthHookContext) {
   }
 }
 
+/**
+ * Only an account's newest reset link works, and using it ends the others
+ * (#947), checked before Better Auth takes the link. A link that isn't the
+ * newest is ended and refused as Better Auth refuses a used one. Unknown and
+ * expired links are left for Better Auth to refuse.
+ */
+async function refuseOlderResetLink(db: Database, ctx: AuthHookContext) {
+  // As Better Auth picks it: an empty body token gives way to the query's.
+  const given: unknown = ctx.body?.token || ctx.query?.token;
+  if (typeof given !== 'string' || given === '') return;
+  const link = await ctx.context.internalAdapter.findVerificationValue(`${RESET_LINK}${given}`);
+  if (!link || link.expiresAt < new Date()) return;
+  if (!(await takeResetLink(db, link.value, link.id))) {
+    throw new APIError('BAD_REQUEST', { message: 'Invalid token', code: 'INVALID_TOKEN' });
+  }
+}
+
 /** Whose code this is: the signed-in account, or the one midway through signing in. */
 async function twoFactorUser(ctx: AuthHookContext): Promise<string | null> {
   const session = await getSessionFromCtx(ctx);
@@ -214,6 +235,13 @@ export function createAuth({
       log: (level) => log({ level: level === 'error' ? 'error' : 'warn', event: 'better-auth' }),
     },
     database: drizzleAdapter(db, { provider: 'pg', usePlural: true, schema }),
+    // Reset links are mailed tokens, stored only as hashes (#946). Better
+    // Auth's other rows stay plain: a sign-in waiting for its two-factor code
+    // and a passkey challenge are named by a cookie signed with the server's
+    // secret, and the rest by nothing a person holds.
+    verification: {
+      storeIdentifier: { default: 'plain', overrides: { [RESET_LINK]: { hash: storedResetLink } } },
+    },
     disabledPaths: [...DISABLED_AUTH_PATHS],
     hooks: {
       // disabledPaths only covers HTTP. Before-hooks also run for in-process
@@ -233,6 +261,7 @@ export function createAuth({
           throw new APIError('BAD_REQUEST', { message: 'Trusted devices are not supported' });
         }
         if (ctx.path === '/two-factor/verify-totp') await refuseReplayedCode(db, ctx);
+        if (ctx.path === '/reset-password') await refuseOlderResetLink(db, ctx);
       }),
       // An unconfirmed address is told a new link went out at sign-in (after
       // its password matched); with no mail, none did.
@@ -321,6 +350,17 @@ export function createAuth({
       maxPasswordLength: 256,
       resetPasswordTokenExpiresIn: 30 * 60,
       sendResetPassword: async ({ user, url }) => {
+        // Only the newest link works (#947), which `refuseOlderResetLink`
+        // enforces; this only clears the rest away. A failure must not change
+        // the answer, which would show the address has an account.
+        await keepNewestResetLink(db, user.id).catch((error: unknown) =>
+          log({
+            level: 'error',
+            event: 'password-reset-links',
+            accountId: user.id,
+            name: error instanceof Error ? error.name : 'unknown',
+          }),
+        );
         sendInBackground(
           mailer.deliver,
           log,
@@ -419,6 +459,10 @@ export function createAuth({
         '/request-password-reset': { window: 60, max: 3 },
         '/send-verification-email': { window: 60, max: 3 },
         '/reset-password': { window: 60, max: 5 },
+        // The link's own path holds its token, and the limiter keeps each
+        // path it counts in the database, so opening a link isn't counted.
+        // It only checks the link; using it is the POST above (#946).
+        '/reset-password/*': false,
         // Both take a password guess from a session holder, so they get
         // sign-in's limit rather than Better Auth's loose default.
         '/verify-password': { window: 60, max: 5 },

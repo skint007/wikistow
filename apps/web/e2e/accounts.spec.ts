@@ -51,8 +51,19 @@ test('a forgotten password is reset by email', async ({ freshPage, admin }) => {
   await page.getByRole('button', { name: 'Send reset link' }).click();
   await expect(page.getByText('a reset link is on its way')).toBeVisible();
 
-  await page.goto(await linkFor(email, /Reset/));
-  await expect(page).toHaveURL(/\/reset-password\?token=/);
+  const link = await linkFor(email, /Reset/);
+  await page.goto(link);
+  // The page keeps the token but takes it out of the address, so no history
+  // entry holds it: back and forward again come to the page without it.
+  await expect(page.getByLabel('New password')).toBeVisible();
+  await expect(page).toHaveURL(/\/reset-password$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/forgot-password$/);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/reset-password$/);
+  await expect(page.getByText('This link has expired')).toBeVisible();
+  // Opening the link doesn't use it up.
+  await page.goto(link);
   const fresh = 'a brand new password for this test';
   await page.getByLabel('New password').fill(fresh);
   await page.getByLabel('Repeat password').fill(fresh);

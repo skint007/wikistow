@@ -29,6 +29,7 @@ import {
 } from './keyfile.ts';
 import { PROGRAM } from './program.ts';
 import { REMEDIES, systemStore, type SecretStore } from './secret-store.ts';
+import { serverFetch } from './server-fetch.ts';
 import { LocalState } from './state.ts';
 
 export const KEY_FILE = 'agent.key';
@@ -46,12 +47,15 @@ export type UnlockOptions = {
 export type StoreFactory = (tool: string, io: Io) => SecretStore;
 export const systemSecretStore: StoreFactory = (tool, io) => systemStore(tool, io.env);
 
+const toServer = serverFetch();
+
 /**
  * The `fetch` the CLI sends with: no cookie, no Origin (a bearer request
  * with either is refused, section 9.6), and no redirects, so the token
- * never follows one to another host.
+ * never follows one to another host. Its requests share one HTTP/2
+ * connection when the server offers it (#944).
  */
-export const cliFetch: Fetch = (url, init) => globalThis.fetch(url, { ...init, redirect: 'error' });
+export const cliFetch: Fetch = (url, init) => toServer(url, { ...init, redirect: 'error' });
 
 /** A passphrase from an inherited file descriptor: its whole content, less one line end. */
 export function passphraseFromFd(io: Io, fd: number): string {
