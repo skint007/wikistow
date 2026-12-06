@@ -562,16 +562,17 @@ export class KeptContent {
 
   /**
    * Keep `space` as what's kept of `spaceId`, its versions and blobs written
-   * first. Its tree is kept without `draftRestored` (#978): a tab still on an
-   * older build reads what is kept strictly, and would let it all go.
+   * first. Its tree is written without `draftRestored`, which only this
+   * session holds (#978): a tab still on an older build reads what is kept
+   * strictly, and would let it all go.
    */
-  async keepSpace(spaceId: SpaceId, given: KeptSpace): Promise<void> {
-    const pagesListed = given.tree.pages.map((listed) => {
+  async keepSpace(spaceId: SpaceId, space: KeptSpace): Promise<void> {
+    const written = space.tree.pages.map((listed) => {
       const { draftRestored: _restored, ...page } = listed;
       return page;
     });
-    const space = { ...given, tree: { ...given.tree, pages: pagesListed } };
-    const json = { listedAt: space.listedAt, tree: space.tree, pages: [...space.pages.values()] };
+    const tree = { ...space.tree, pages: written };
+    const json = { listedAt: space.listedAt, tree, pages: [...space.pages.values()] };
     await this.#writeBytes(spaceItem(spaceId), utf8(JSON.stringify(json)));
     const known = this.#spaces.has(spaceId);
     this.#spaces.set(spaceId, space);
@@ -1010,6 +1011,8 @@ export function keptPageInfo(
         publishedHead: page.publishedHead,
         publishedCount: 0,
         draftChanges: page.draftChanges,
+        // Known only to the session that listed it, as it isn't written (`keepSpace`).
+        ...(page.draftRestored !== undefined && { draftRestored: page.draftRestored }),
       },
       agentEdit: null,
       readerHistoryFrom: null,
