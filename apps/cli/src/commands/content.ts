@@ -186,10 +186,11 @@ export async function tree(
         out.line(`${indent}${out.foreign(folder?.name ?? '(unreadable name)')}/  ${node.id}`);
         continue;
       }
+      // As the app's sidebar shows it: not after a discard left the draft as the publication (#978).
       const state =
         node.publishedHead === null
           ? 'unpublished'
-          : node.draftChanges
+          : node.draftChanges && !node.draftRestored
             ? 'draft changes'
             : 'published';
       out.line(

@@ -714,7 +714,8 @@
       "older": "Dette er en eldre versjon. Åpne den nyeste for å krysse av dette",
       "pinned": "Åpne den nyeste versjonen for å krysse av dette",
       "cantPublish": "Åpne utkastet for å krysse av dette: Du kan ikke publisere denne siden",
-      "draftChanges": "Åpne utkastet for å krysse av dette: Det har upubliserte endringer"
+      "draftChanges": "Åpne utkastet for å krysse av dette: Det har upubliserte endringer",
+      "draftRestored": "Åpne utkastet for å krysse av dette: Det ble gjenopprettet, og denne appen kan ikke bekrefte at det samsvarer med det leserne ser"
     },
     "cantChange": "{{key}} kunne ikke endres: {{reason}}",
     "notice": {

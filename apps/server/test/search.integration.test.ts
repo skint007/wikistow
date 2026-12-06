@@ -110,6 +110,20 @@ describe('a search index', () => {
     ]);
   });
 
+  it('labels a draft left as the publication by a discard as the publication, until it changes (#978)', async () => {
+    const { ed, lib } = await shared();
+    const draftOf = async () =>
+      (await search.indexSpaces(ed.ctx)).page(lib.spaceId, lib.page.pageId)?.draft;
+    expect(await draftOf()).toBe(true);
+    const { heads } = await pages.loadPage(ed.ctx, lib.page.pageId);
+    if (!heads.publishedHead) throw new Error('expected a publication');
+    // Discard changes: the publication readers see restored as the draft.
+    await pages.restorePublished(ed.ctx, lib.page, heads.publishedHead);
+    expect(await draftOf()).toBe(false);
+    await pages.editDraft(ed.ctx, lib.page, { markdown: `changed again ${DRAFT_ONLY}` });
+    expect(await draftOf()).toBe(true);
+  });
+
   it('keeps each page’s properties from the version it holds, a draft only for its editors', async () => {
     const { bob, ed, lib } = await shared();
     await pages.editDraft(ed.ctx, lib.page, {

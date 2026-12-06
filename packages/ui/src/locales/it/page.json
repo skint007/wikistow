@@ -738,7 +738,8 @@
       "older": "Questa è una versione precedente. Apri la più recente per spuntare questo",
       "pinned": "Apri la versione più recente per spuntare questo",
       "cantPublish": "Apri la bozza per spuntare questo: non puoi pubblicare questa pagina",
-      "draftChanges": "Apri la bozza per spuntare questo: ha modifiche non pubblicate"
+      "draftChanges": "Apri la bozza per spuntare questo: ha modifiche non pubblicate",
+      "draftRestored": "Apri la bozza per spuntare questo: è stata ripristinata, e questa app non può confermare che corrisponda a ciò che vedono i lettori"
     },
     "cantChange": "Impossibile modificare {{key}}: {{reason}}",
     "notice": {

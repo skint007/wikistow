@@ -21,6 +21,9 @@ test('discarding in a live session waits for the others, and names their changes
     'Tove Typist',
   );
   const discard = owner.getByRole('button', { name: 'Discard changes' });
+  const dot = owner
+    .getByRole('treeitem', { name: /Watering rota/ })
+    .getByText('Unpublished changes', { exact: true });
 
   await test.step('both open the draft, and the other one changes it', async () => {
     await newSpace(owner, 'Allotment');
@@ -37,6 +40,7 @@ test('discarding in a live session waits for the others, and names their changes
     await fillSource(editor, 'Every day in August.');
     await expectSource(owner, 'Every day in August.', { timeout: 30_000 });
     await expect(saveStatus(owner)).toHaveText('All changes saved', { timeout: 30_000 });
+    await expect(dot).toHaveCount(1);
   });
 
   await test.step('with someone else there, Discard changes waits', async () => {
@@ -63,5 +67,7 @@ test('discarding in a live session waits for the others, and names their changes
     await expectSource(owner, 'Mondays and Thursdays.');
     await expect(saveStatus(owner)).toHaveText('All changes saved', { timeout: 30_000 });
     await expect(discard).toHaveCount(0);
+    // Nor does the sidebar show it as a draft any more (#978).
+    await expect(dot).toHaveCount(0);
   });
 });

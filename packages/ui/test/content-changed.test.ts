@@ -147,4 +147,72 @@ describe('contentChanged', () => {
     await contentChanged(queryClient, ctx, { saved: queued });
     expect(vi.mocked(searchIndexChanged).mock.calls).toEqual([[queryClient, { saved: queued }]]);
   });
+
+  it('shows the first save after a discard as a change again, and keeps what the tree says of its own version (#978)', async () => {
+    const { queryClient, loadsOf } = shown();
+    const saved = (revisionId: string) => ({
+      spaceId: home,
+      pageId: soup,
+      basedOn: RevisionId.parse('r1'),
+      revisionId: RevisionId.parse(revisionId),
+      payload: {
+        format: { major: 1 as const, minor: 0 },
+        title: 'Soup',
+        markdown: 'soup',
+        attachments: [],
+        extensions: {},
+      },
+      region: { kind: 'owner' as const },
+    });
+    const tree = () =>
+      (queryClient.getQueryData([PLAIN, 'tree', home]) as { pages: (typeof entry)[] }).pages[0];
+    // The tree says the draft is the publication restored, as a discard leaves it.
+    const restored = { ...entry, draftChanges: true, draftRestored: true };
+    const list = (pages: object[]) => queryClient.setQueryData([PLAIN, 'tree', home], { pages });
+    // The restore's own save, heard after the tree listed it: nothing changes.
+    const own = await loadsOf(() => {
+      list([restored]);
+      return contentChanged(queryClient, ctx, { saved: saved('r1') });
+    });
+    expect(own).toEqual(['history soup', 'page soup']);
+    expect(tree()).toMatchObject({ draftHead: 'r1', draftRestored: true });
+    // A new version: shown as a change at once, and the tree loads again to say.
+    const shownAtOnce: unknown[] = [];
+    const next = await loadsOf(async () => {
+      list([restored]);
+      const changed = contentChanged(queryClient, ctx, { saved: saved('r2') });
+      shownAtOnce.push(tree());
+      await changed;
+    });
+    expect(shownAtOnce).toMatchObject([{ draftHead: 'r2', draftRestored: false }]);
+    expect(next).toEqual(['history soup', 'page soup', `tree ${home}`]);
+  });
+
+  it('leaves a tree listed without `draftRestored` without it', async () => {
+    const { queryClient, loadsOf } = shown();
+    await loadsOf(() => {
+      queryClient.setQueryData([PLAIN, 'tree', home], {
+        pages: [{ ...entry, draftChanges: true }],
+      });
+      return contentChanged(queryClient, ctx, {
+        saved: {
+          spaceId: home,
+          pageId: soup,
+          basedOn: RevisionId.parse('r1'),
+          revisionId: RevisionId.parse('r2'),
+          payload: {
+            format: { major: 1 as const, minor: 0 },
+            title: 'Soup',
+            markdown: 'soup',
+            attachments: [],
+            extensions: {},
+          },
+          region: { kind: 'owner' as const },
+        },
+      });
+    });
+    expect(
+      (queryClient.getQueryData([PLAIN, 'tree', home]) as { pages: object[] }).pages[0],
+    ).not.toHaveProperty('draftRestored');
+  });
 });

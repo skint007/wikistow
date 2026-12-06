@@ -98,3 +98,49 @@ describe('withQueued and a folder’s order', () => {
     expect(listed.at(-1)).toBe('x');
   });
 });
+
+describe('withQueued and a draft changed offline', () => {
+  // Listed as a discard left it: the publication restored, on the server's word (#978).
+  const restored = {
+    ...tree,
+    pages: [
+      {
+        ...page('a', null),
+        draftHead: 'd1',
+        publishedHead: 'p1',
+        draftChanges: true,
+        draftRestored: true,
+        region: { kind: 'owner' },
+      },
+    ],
+  } as unknown as Tree;
+  const draft = {
+    kind: 'page',
+    id: PageId.parse('a'),
+    spaceId,
+    payload: {
+      format: { major: 1, minor: 0 },
+      title: 'Changed',
+      markdown: 'changed',
+      attachments: [],
+      extensions: {},
+    },
+    failure: null,
+    at: 1,
+  } as unknown as queueOperations.QueueEntry;
+
+  it('shows its change, whatever the server said of the draft before', () => {
+    const [shown] = queueOperations.withQueued(restored, spaceId, [draft]).pages;
+    expect(shown).toMatchObject({ title: 'Changed', draftChanges: true, draftRestored: false });
+  });
+
+  it('adds nothing to a tree listed without it', () => {
+    const [listed] = restored.pages;
+    if (!listed) throw new Error('expected the page');
+    const { draftRestored: _, ...plain } = listed;
+    const [shown] = queueOperations.withQueued({ ...restored, pages: [plain] }, spaceId, [
+      draft,
+    ]).pages;
+    expect(shown).not.toHaveProperty('draftRestored');
+  });
+});

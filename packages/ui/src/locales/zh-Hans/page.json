@@ -690,7 +690,8 @@
       "older": "这是较早的版本。请打开最新版本后勾选",
       "pinned": "请打开最新版本后勾选",
       "cantPublish": "请打开草稿后勾选：你无法发布此页面",
-      "draftChanges": "请打开草稿后勾选：它有未发布的更改"
+      "draftChanges": "请打开草稿后勾选：它有未发布的更改",
+      "draftRestored": "请打开草稿后勾选：它是恢复的版本，本应用无法确认它与读者看到的内容一致"
     },
     "cantChange": "无法更改 {{key}}：{{reason}}",
     "notice": {

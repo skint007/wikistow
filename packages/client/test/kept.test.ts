@@ -350,6 +350,9 @@ describe('keeping pages for offline', () => {
     const spaceId = newId(SpaceId);
     const recipes = server.addPage(spaceId, 'Recipes');
     const notes = server.addPage(spaceId, 'Notes');
+    // Listed as a discard left it: the publication restored (#978).
+    const listed = server.trees.get(spaceId)?.find((p) => p.id === recipes.pageId);
+    if (listed) listed.draftRestored = true;
     const ctx = await session(identity, store);
     // The person owns the space, and opened Recipes here only.
     const source = {
@@ -402,7 +405,13 @@ describe('keeping pages for offline', () => {
       spaceId,
       role: 'owner',
       canPublish: true,
-      heads: { draftHead: recipes.draft.revisionId, publishedHead: recipes.published.revisionId },
+      heads: {
+        draftHead: recipes.draft.revisionId,
+        publishedHead: recipes.published.revisionId,
+        draftChanges: true,
+        // As the tree kept says it, for the page's display only.
+        draftRestored: true,
+      },
     });
     expect(() => keptOperations.keptPageInfo(later, notes.pageId)).toThrow(keptOperations.NotKept);
 

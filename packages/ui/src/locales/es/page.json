@@ -738,7 +738,8 @@
       "older": "Esta es una versión anterior. Abre la más reciente para marcar esto",
       "pinned": "Abre la versión más reciente para marcar esto",
       "cantPublish": "Abre el borrador para marcar esto: no puedes publicar esta página",
-      "draftChanges": "Abre el borrador para marcar esto: tiene cambios sin publicar"
+      "draftChanges": "Abre el borrador para marcar esto: tiene cambios sin publicar",
+      "draftRestored": "Abre el borrador para marcar esto: se restauró, y esta app no puede confirmar que coincide con lo que ven los lectores"
     },
     "cantChange": "No se pudo cambiar {{key}}: {{reason}}",
     "notice": {

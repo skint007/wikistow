@@ -20,6 +20,7 @@ import {
 } from '@wikistow/client';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { BlobTooLarge, type BlobStore, type StagedBlob } from '../blobs/store.ts';
 import { anyId } from '../db/any.ts';
 import type { Database } from '../db/client.ts';
@@ -1060,15 +1061,21 @@ async function readerHistoriesFrom(
   return new Map(heads.map((head) => [head.pageId, head.publishedHead ? head.from : null]));
 }
 
+/** A page's draft head, beside its published head, in `listPages`. */
+const draftRevisions = alias(revisions, 'draft_revisions');
+
 /**
  * The given pages with their heads, for the tree; a reader's only if
  * published, and without their drafts. A page whose stored IDs today's rules
- * refuse is left out and reported.
+ * refuse is left out and reported. With `restored`, each says too whether
+ * its draft head names the current publication as `restoredFrom`
+ * (`draftRestored`), as `pageInfo` does, for display only (#978).
  */
 export async function listPages(
   db: Database,
   visible: readonly { id: string; reader: boolean }[],
   report: ReportUnreadable,
+  { restored = false }: { restored?: boolean } = {},
 ) {
   if (visible.length === 0) return [];
   const readers = new Set(visible.flatMap(({ id, reader }) => (reader ? [id] : [])));
@@ -1079,10 +1086,12 @@ export async function listPages(
       permissionVersion: nodes.permissionVersion,
       heads: pageHeads,
       publishedFrom: revisions.basedOn,
+      draftFrom: draftRevisions.restoredFrom,
     })
     .from(nodes)
     .innerJoin(pageHeads, eq(pageHeads.pageId, nodes.id))
     .leftJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
+    .leftJoin(draftRevisions, restored ? eq(draftRevisions.id, pageHeads.draftHead) : sql`false`)
     .where(
       and(
         inArray(
@@ -1105,6 +1114,12 @@ export async function listPages(
           draftHead: reader ? null : row.heads.draftHead,
           publishedHead: row.heads.publishedHead,
           draftChanges: !reader && row.heads.draftHead !== row.publishedFrom,
+          ...(restored && {
+            draftRestored:
+              !reader &&
+              row.heads.publishedHead !== null &&
+              row.draftFrom === row.heads.publishedHead,
+          }),
         },
         { table: 'nodes', id: row.id },
         report,

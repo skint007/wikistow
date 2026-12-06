@@ -49,7 +49,9 @@ export type SearchPage = {
   path: (string | null)[];
   /**
    * The text indexed is a draft readers don't see: this person edits the
-   * page, and it was never published or changed since.
+   * page, and it was never published or changed since. A draft the tree
+   * says is the publication restored (`draftRestored`, as after **Discard
+   * changes**) isn't one, for display only (#978).
    */
   draft: boolean;
   /**
@@ -857,7 +859,9 @@ async function readPages(
             parentId: page.parentId,
             folderIds,
             path: [...top, ...path],
-            draft: page.draftHead !== null && (page.publishedHead === null || page.draftChanges),
+            draft:
+              page.draftHead !== null &&
+              (page.publishedHead === null || (page.draftChanges && !page.draftRestored)),
             unpublished: page.draftHead === null && page.publishedHead === null,
           },
           version.content,

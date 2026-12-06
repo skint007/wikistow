@@ -68,6 +68,14 @@ export const PageSummary = z.strictObject({
   publishedHead: RevisionId.nullable(),
   /** The draft differs from the latest publication (always false for readers). */
   draftChanges: z.boolean(),
+  /**
+   * Only with `restored=1` on the tree: the draft head names the current
+   * publication as `restoredFrom`, as **Discard changes** leaves it (always
+   * false for readers), as the page info's `draftRestored` says (#978). The
+   * server's word, which it can't check against the encrypted text: an app
+   * uses it only to say so, and never decides what to publish on it.
+   */
+  draftRestored: z.boolean().optional(),
 });
 
 /** A share the caller can see in the tree, and their role in it. */
@@ -135,14 +143,18 @@ export const Placed = z.strictObject({ id: NodeId, position: Position });
  * of the space's share; for a member of folder shares, only those folders
  * and what is in them, with no space name and nothing above them (section
  * 7.7). With `order=1`, `positions` lists the place of each folder and page
- * it lists that has one (#400). Released apps parse this answer strictly and
- * never ask, so they get it as before.
+ * it lists that has one (#400), and with `restored=1`, each page says
+ * `draftRestored` (#978). Released apps parse this answer strictly and never
+ * ask, so they get it as before.
  */
 export const tree = {
   method: 'GET',
   path: '/api/spaces/:spaceId/tree',
   params: SpaceParams,
-  query: z.object({ order: z.literal('1').optional() }),
+  query: z.object({
+    order: z.literal('1').optional(),
+    restored: z.literal('1').optional(),
+  }),
   response: z.strictObject({
     /** Null for someone who holds only folder shares in the space. */
     space: SpaceSummary.nullable(),

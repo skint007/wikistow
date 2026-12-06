@@ -1001,6 +1001,7 @@ export function keptPageInfo(
         publishedHead: page.publishedHead,
         publishedCount: 0,
         draftChanges: page.draftChanges,
+        ...(page.draftRestored !== undefined && { draftRestored: page.draftRestored }),
       },
       agentEdit: null,
       readerHistoryFrom: null,
