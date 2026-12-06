@@ -1,4 +1,5 @@
-import { Agent, EnvHttpProxyAgent, fetch as agentFetch } from 'undici';
+import { globalAgent, type AgentOptions } from 'node:https';
+import { Agent, EnvHttpProxyAgent, fetch as agentFetch, type Dispatcher } from 'undici';
 
 /**
  * How long a connection to the server stays open with nothing on it. Node's
@@ -11,66 +12,61 @@ import { Agent, EnvHttpProxyAgent, fetch as agentFetch } from 'undici';
  */
 export const IDLE_CONNECTION_MS = 60_000;
 
-/** Tests' own certificate authority, environment and Node options. */
+/** The proxy settings Node took from the environment, as `http.Agent` reads them. */
+export type ProxyEnv = NonNullable<AgentOptions['proxyEnv']>;
+
 export type ServerFetchOptions = {
+  /** Tests' own certificate authority. */
   ca?: string;
-  env?: Record<string, string | undefined>;
-  execArgv?: readonly string[];
+  /**
+   * The environment's proxies, or null to go straight to the server. By
+   * default, what Node itself uses: it sets them on its global agents only
+   * when asked to (`NODE_USE_ENV_PROXY=1`, `--use-env-proxy`), and Electron's
+   * main process does too.
+   */
+  proxyEnv?: ProxyEnv | null;
 };
 
 /**
- * Whether Node's own `fetch` uses the proxy the environment names, decided
- * as Node decides it: the last `--use-env-proxy` or `--no-use-env-proxy` in
- * `NODE_OPTIONS` and then the command line, or else `NODE_USE_ENV_PROXY=1`.
+ * Whether undici 7, the `fetch` in Electron's Node, sent a request for
+ * `url` through the proxy, given `NO_PROXY`. Undici 8 reads `NO_PROXY`
+ * differently (`*.example.org` no longer covers `example.org`; `*` counts
+ * anywhere in the list), so the app keeps the rules it had.
  */
-export function usesEnvProxy(
-  env: Record<string, string | undefined>,
-  execArgv: readonly string[],
-): boolean {
-  const options = (env['NODE_OPTIONS'] ?? '')
-    .split(/\s+/)
-    .map((option) => option.replace(/^(["'])(.*)\1$/, '$2'));
-  const flags = [...options, ...execArgv].filter(
-    (option) => option === '--use-env-proxy' || option === '--no-use-env-proxy',
-  );
-  const last = flags.at(-1);
-  return last ? last === '--use-env-proxy' : env['NODE_USE_ENV_PROXY'] === '1';
-}
-
-/**
- * The proxies `env` names, as Electron's Node `fetch` (undici 7) read them.
- * Each is given, empty when unnamed, so undici never reads `process.env`
- * instead. Undici 7 took `*.example.org` in `NO_PROXY` to cover
- * `example.org` too, where undici 8 covers only its subdomains, so the
- * domain is named as well.
- */
-function proxies(env: Record<string, string | undefined>) {
-  const noProxy = (env['no_proxy'] ?? env['NO_PROXY'] ?? '')
+export function proxiedByUndici7(url: URL, noProxy: string): boolean {
+  const entries = noProxy
     .split(/[,\s]/)
-    .flatMap((entry) => (entry.startsWith('*.') ? [entry, entry.slice(2)] : [entry]))
-    .join(',');
-  return {
-    httpProxy: env['http_proxy'] ?? env['HTTP_PROXY'] ?? '',
-    httpsProxy: env['https_proxy'] ?? env['HTTPS_PROXY'] ?? '',
-    noProxy,
-    // Undici 7 reached a plain-HTTP server through a proxy's tunnel too.
-    proxyTunnel: true,
-  };
+    .filter(Boolean)
+    .map((entry) => {
+      const parsed = /^(.+):(\d+)$/.exec(entry);
+      return {
+        hostname: (parsed?.[1] ?? entry).replace(/^\*?\./, '').toLowerCase(),
+        port: parsed ? Number.parseInt(parsed[2] ?? '', 10) : 0,
+      };
+    });
+  if (entries.length === 0) return true;
+  if (noProxy === '*') return false;
+  const hostname = url.host.replace(/:\d*$/, '').toLowerCase();
+  const port = Number.parseInt(url.port, 10) || (url.protocol === 'https:' ? 443 : 80);
+  return !entries.some(
+    (entry) =>
+      (!entry.port || entry.port === port) &&
+      (hostname === entry.hostname || hostname.endsWith(`.${entry.hostname}`)),
+  );
 }
 
 /**
  * A `fetch` for the server's API (#944): HTTP/2 when the server offers it
  * (ALPN), so every request to a server shares one long-lived connection,
- * and HTTP/1.1 otherwise, kept alive as long. Otherwise it is Node's
- * `fetch`: it keeps no cookies, follows the caller's `redirect`, streams
- * bodies both ways, and gives a request up when its signal aborts (over
- * HTTP/2, by resetting only its stream). It takes an address, never a
- * `Request`. Like Node's `fetch`, it goes through the proxy `HTTPS_PROXY` or
- * `HTTP_PROXY` names only when Node is asked to (`NODE_USE_ENV_PROXY=1` or
- * `--use-env-proxy`).
+ * and HTTP/1.1 otherwise, kept alive as long. Otherwise it is the `fetch`
+ * it replaces, Electron's Node one: it keeps no cookies, follows the
+ * caller's `redirect`, streams bodies both ways, gives a request up when its
+ * signal aborts (over HTTP/2, by resetting only its stream), says it is
+ * `node`, and goes through the environment's proxy only when Node does, as
+ * undici 7 went. It takes an address, never a `Request`.
  */
 export function serverFetch(options: ServerFetchOptions = {}): typeof fetch {
-  const { ca, env = process.env, execArgv = process.execArgv } = options;
+  const { ca, proxyEnv = globalAgent.options.proxyEnv ?? null } = options;
   const settings = {
     allowH2: true,
     keepAliveTimeout: IDLE_CONNECTION_MS,
@@ -78,14 +74,29 @@ export function serverFetch(options: ServerFetchOptions = {}): typeof fetch {
     // the client's choice would pick.
     connect: { preferH2: true, ...(ca ? { ca } : {}) },
   };
-  const dispatcher = usesEnvProxy(env, execArgv)
-    ? new EnvHttpProxyAgent({ ...settings, ...proxies(env) })
-    : new Agent(settings);
-  const send = (address: string | URL, init?: RequestInit) => {
+  const direct = new Agent(settings);
+  // Every request it gets goes through the proxy named for its protocol, if
+  // any; which go to it is decided here, as undici 7 decided.
+  const proxied = proxyEnv
+    ? new EnvHttpProxyAgent({
+        ...settings,
+        httpProxy: proxyEnv.http_proxy ?? proxyEnv.HTTP_PROXY ?? '',
+        httpsProxy: proxyEnv.https_proxy ?? proxyEnv.HTTPS_PROXY ?? '',
+        noProxy: '',
+        // Undici 7 reached a plain-HTTP server through a proxy's tunnel too.
+        proxyTunnel: true,
+      })
+    : null;
+  const noProxy = proxyEnv?.no_proxy ?? proxyEnv?.NO_PROXY ?? '';
+  const send = async (address: string | URL, init?: RequestInit) => {
     if (typeof address !== 'string' && !(address instanceof URL))
-      return Promise.reject(new TypeError('serverFetch takes an address, not a Request'));
+      throw new TypeError('serverFetch takes an address, not a Request');
+    const dispatcher: Dispatcher =
+      proxied && proxiedByUndici7(new URL(address), noProxy) ? proxied : direct;
+    const headers = new Headers(init?.headers);
+    if (!headers.has('user-agent')) headers.set('user-agent', 'node');
     // undici's own types, for the same Fetch standard Node's global follows.
-    return agentFetch(address, { ...(init as object), dispatcher });
+    return agentFetch(address, { ...(init as object), headers: [...headers], dispatcher });
   };
   return send as unknown as typeof fetch;
 }

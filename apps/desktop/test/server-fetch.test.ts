@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { forward } from '../src/forward.ts';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { serverFetch, usesEnvProxy } from '../src/server-fetch.ts';
+import { proxiedByUndici7, serverFetch } from '../src/server-fetch.ts';
 import {
   selfSigned,
   tlsServer,
@@ -39,6 +39,7 @@ const echo: Handler = (request, response) => {
         path: request.url,
         cookie: request.headers.cookie ?? null,
         origin: request.headers.origin ?? null,
+        agent: request.headers['user-agent'] ?? null,
         note: request.headers['x-hop-note'] ?? null,
         body: Buffer.concat(chunks).toString(),
       }),
@@ -50,7 +51,8 @@ async function start(handler: Handler, h2 = true) {
   server = await tlsServer(tls, handler, { h2 });
   return {
     upstream: { origin: server.origin, cookie: COOKIE },
-    send: serverFetch({ ca: tls.cert }),
+    // Straight to the server, whatever proxy the machine running the tests has.
+    send: serverFetch({ ca: tls.cert, proxyEnv: null }),
   };
 }
 
@@ -73,6 +75,8 @@ describe('serverFetch', () => {
           path: `/api/pages?n=${n}`,
           cookie: COOKIE,
           origin: upstream.origin,
+          // As Node's own `fetch` says, when the page names none.
+          agent: 'node',
         });
       }
     }
@@ -105,7 +109,7 @@ describe('serverFetch', () => {
   });
 
   it('takes only an address, as forward sends', async () => {
-    const send = serverFetch();
+    const send = serverFetch({ proxyEnv: null });
     await expect(send(new Request('https://wiki.example.com/api/me'))).rejects.toThrow(TypeError);
   });
 
@@ -211,12 +215,11 @@ describe('serverFetch through a proxy', () => {
     const proxy = await tunnelProxy();
     try {
       // Through a tunnel, as Electron's own `fetch` (undici 7) went.
-      const env = { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy.url };
-      const proxied = serverFetch({ env, execArgv: [] });
+      const proxied = serverFetch({ proxyEnv: { HTTP_PROXY: proxy.url } });
       expect(await (await proxied(`http://127.0.0.1:${port}/`)).text()).toBe('plain');
       expect(proxy.tunnels()).toBe(1);
       // `*.localhost` covers `localhost` itself, as it did for undici 7.
-      const left = serverFetch({ env: { ...env, NO_PROXY: '*.localhost' }, execArgv: [] });
+      const left = serverFetch({ proxyEnv: { HTTP_PROXY: proxy.url, NO_PROXY: '*.localhost' } });
       expect(await (await left(`http://localhost:${port}/`)).text()).toBe('plain');
       expect(proxy.tunnels()).toBe(1);
     } finally {
@@ -226,10 +229,21 @@ describe('serverFetch through a proxy', () => {
     }
   });
 
-  it('is used only when Node is asked to, as Node decides it', () => {
-    expect(usesEnvProxy({ NODE_USE_ENV_PROXY: '1' }, [])).toBe(true);
-    expect(usesEnvProxy({ HTTPS_PROXY: 'http://proxy' }, [])).toBe(false);
-    expect(usesEnvProxy({ NODE_USE_ENV_PROXY: '1' }, ['--no-use-env-proxy'])).toBe(false);
-    expect(usesEnvProxy({ NODE_OPTIONS: "'--use-env-proxy'" }, [])).toBe(true);
+  it('reads NO_PROXY as undici 7 did', () => {
+    const proxied = (url: string, noProxy: string) => proxiedByUndici7(new URL(url), noProxy);
+    expect(proxied('https://wiki.example.org/', '')).toBe(true);
+    expect(proxied('https://wiki.example.org/', '*')).toBe(false);
+    // `*` counts only on its own.
+    expect(proxied('https://wiki.example.org/', 'internal.example,*')).toBe(true);
+    expect(proxied('https://wiki.example.org/', ' * ')).toBe(true);
+    for (const entry of ['example.org', '.example.org', '*.example.org']) {
+      expect(proxied('https://example.org/', entry)).toBe(false);
+      expect(proxied('https://wiki.example.org/', entry)).toBe(false);
+      expect(proxied('https://wikiexample.org/', entry)).toBe(true);
+    }
+    expect(proxied('https://wiki.example.org/', 'example.org:443')).toBe(false);
+    expect(proxied('https://wiki.example.org:8443/', 'example.org:443')).toBe(true);
+    expect(proxied('http://[::1]:3000/', '[::1]')).toBe(false);
+    expect(proxied('http://[::1]:3000/', '::1')).toBe(true);
   });
 });

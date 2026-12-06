@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { serverFetch, usesEnvProxy } from '../src/server-fetch.ts';
+import { serverFetch } from '../src/server-fetch.ts';
 // The desktop app's test servers: the CLI sends to the server as it does.
 import {
   selfSigned,
@@ -31,7 +31,7 @@ const version: Handler = (request, response) => {
 describe('serverFetch', () => {
   it('sends requests sent together over one HTTP/2 connection', async () => {
     server = await tlsServer(tls, version);
-    const send = serverFetch({ ca: tls.cert });
+    const send = serverFetch({ ca: tls.cert, proxyEnv: null });
     const answers = await Promise.all(
       Array.from({ length: 8 }, (_, n) =>
         send(`${server!.origin}/api/blobs/${n}`, {
@@ -47,64 +47,68 @@ describe('serverFetch', () => {
 
   it('falls back to HTTP/1.1 for a server without HTTP/2', async () => {
     server = await tlsServer(tls, version, { h2: false });
-    const send = serverFetch({ ca: tls.cert });
+    const send = serverFetch({ ca: tls.cert, proxyEnv: null });
     const response = await send(`${server.origin}/api/installation`, { redirect: 'error' });
     expect(await response.text()).toBe('1.1');
   });
+});
 
+/**
+ * Run a Node process that sends one request to `address` with `serverFetch`,
+ * as the CLI does, with the given Node options and environment (none of the
+ * test runner's proxy settings), and give back what it was answered.
+ */
+async function sendFromNode(address: string, options: string[], env: Record<string, string>) {
+  // A URL, which the child imports on any system (a Windows path would not do).
+  const module = new URL('../src/server-fetch.ts', import.meta.url).href;
+  const script = `
+    const { serverFetch } = await import(process.argv[1]);
+    const send = serverFetch({ ca: process.env.TEST_CA });
+    console.log(await (await send(process.argv[2], {})).text());
+  `;
+  const kept = Object.entries(process.env).filter(
+    ([name]) => !/^(https?_proxy|no_proxy|node_use_env_proxy|node_options)$/i.test(name),
+  );
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [...options, '--input-type=module', '-e', script, module, address],
+    { env: { ...Object.fromEntries(kept), TEST_CA: tls.cert, ...env }, timeout: 15_000 },
+  );
+  return stdout.trim();
+}
+
+describe('serverFetch in a command', () => {
   it('lets the command exit with the connection still open', { timeout: 20_000 }, async () => {
     server = await tlsServer(tls, version);
-    // A URL, which the child imports on any system (a Windows path would not do).
-    const module = new URL('../src/server-fetch.ts', import.meta.url).href;
-    const script = `
-      const { serverFetch } = await import(process.argv[1]);
-      const send = serverFetch({ ca: process.env.TEST_CA });
-      console.log(await (await send(process.argv[2], {})).text());
-    `;
     const started = Date.now();
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      ['--input-type=module', '-e', script, module, `${server.origin}/api/installation`],
-      { env: { ...process.env, TEST_CA: tls.cert }, timeout: 15_000 },
-    );
-    expect(stdout.trim()).toBe('2.0');
+    expect(await sendFromNode(`${server.origin}/api/installation`, [], {})).toBe('2.0');
     // Well before the connection would close on its own.
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  it('goes through the proxy the environment names when Node is asked to', async () => {
-    server = await tlsServer(tls, version);
-    const proxy = await tunnelProxy();
-    const env = { HTTPS_PROXY: proxy.url, NO_PROXY: '' };
-    try {
-      // Named but not asked for: straight to the server, as Node's own `fetch` goes.
-      const direct = serverFetch({ ca: tls.cert, env, execArgv: [] });
-      await (await direct(`${server.origin}/api/installation`, {})).text();
-      expect(proxy.tunnels()).toBe(0);
-      for (const asked of [
-        { env: { ...env, NODE_USE_ENV_PROXY: '1' }, execArgv: [] },
-        { env, execArgv: ['--use-env-proxy'] },
-      ]) {
-        const send = serverFetch({ ca: tls.cert, ...asked });
-        const response = await send(`${server.origin}/api/installation`, {});
-        expect(await response.text()).toBe('2.0');
+  it(
+    'goes through the proxy the environment names when Node does',
+    { timeout: 30_000 },
+    async () => {
+      server = await tlsServer(tls, version);
+      const proxy = await tunnelProxy();
+      const address = `${server.origin}/api/installation`;
+      const named = { HTTPS_PROXY: proxy.url };
+      try {
+        // Named but not asked for: straight to the server, as Node's own `fetch` goes.
+        expect(await sendFromNode(address, [], named)).toBe('2.0');
+        expect(proxy.tunnels()).toBe(0);
+        // Asked for, however Node is asked: the proxy, still HTTP/2 inside its tunnel.
+        expect(await sendFromNode(address, [], { ...named, NODE_USE_ENV_PROXY: '1' })).toBe('2.0');
+        expect(await sendFromNode(address, ['--use_env_proxy'], named)).toBe('2.0');
+        expect(proxy.tunnels()).toBe(2);
+        // And not when told otherwise after.
+        const unasked = { ...named, NODE_OPTIONS: '--use-env-proxy' };
+        expect(await sendFromNode(address, ['--no-use-env-proxy'], unasked)).toBe('2.0');
+        expect(proxy.tunnels()).toBe(2);
+      } finally {
+        await proxy.close();
       }
-      expect(proxy.tunnels()).toBe(2);
-    } finally {
-      await proxy.close();
-    }
-  });
-});
-
-describe('usesEnvProxy', () => {
-  it('decides as Node does: the last flag, NODE_OPTIONS first, or else the variable', () => {
-    const on = { NODE_USE_ENV_PROXY: '1' };
-    expect(usesEnvProxy(on, [])).toBe(true);
-    expect(usesEnvProxy({ NODE_USE_ENV_PROXY: 'true' }, [])).toBe(false);
-    expect(usesEnvProxy({}, ['--use-env-proxy'])).toBe(true);
-    expect(usesEnvProxy(on, ['--no-use-env-proxy'])).toBe(false);
-    expect(usesEnvProxy({ NODE_OPTIONS: '"--use-env-proxy"' }, [])).toBe(true);
-    expect(usesEnvProxy({ NODE_OPTIONS: '--use-env-proxy' }, ['--no-use-env-proxy'])).toBe(false);
-    expect(usesEnvProxy({ NODE_OPTIONS: '--no-use-env-proxy' }, ['--use-env-proxy'])).toBe(true);
-  });
+    },
+  );
 });
