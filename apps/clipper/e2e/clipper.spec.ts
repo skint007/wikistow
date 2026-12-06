@@ -198,12 +198,14 @@ async function launch(
     /** Let a held clip answer go on. */
     release: (name: string) => writeFile(join(dir, name), ''),
     /** What the host got, of a type. */
-    got: async (key: HostKey, type: string) =>
-      (await readFile(join(dir, `${key}.log`), 'utf8').catch(() => ''))
-        .split('\n')
-        .filter(Boolean)
+    got: async (key: HostKey, type: string) => {
+      const lines = (await readFile(join(dir, `${key}.log`), 'utf8').catch(() => '')).split('\n');
+      // What follows the last line break is a line the host is still writing, if anything.
+      lines.pop();
+      return lines
         .map((line) => JSON.parse(line) as Record<string, unknown>)
-        .filter((message) => message['type'] === type),
+        .filter((message) => message['type'] === type);
+    },
   };
 }
 
