@@ -147,11 +147,13 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
 /** `waiting`, or no longer once `signal` aborts. */
 function givenUpOr(waiting: Promise<void>, signal: AbortSignal | null | undefined): Promise<void> {
   if (!signal) return waiting;
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    signal.addEventListener('abort', () => resolve(), { once: true });
-    void waiting.finally(resolve);
+  if (signal.aborted) return Promise.resolve();
+  let given: () => void = () => {};
+  const givenUp = new Promise<void>((resolve) => {
+    given = resolve;
+    signal.addEventListener('abort', given, { once: true });
   });
+  return Promise.race([waiting, givenUp]).finally(() => signal.removeEventListener('abort', given));
 }
 
 /** The typed API client. The browser sends the session cookie itself. */
