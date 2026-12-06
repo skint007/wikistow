@@ -1,5 +1,6 @@
 // The account's address is told when two-factor sign-in or a passkey
 // changes (#964): one notice for each change, none for a refused one.
+import { randomUUID } from 'node:crypto';
 import { schema } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
@@ -71,8 +72,9 @@ describe('two-factor sign-in notices', () => {
     expect((await post(browser, '/two-factor/enable', { password: 'not it' })).status).toBe(400);
     const secret = await startTwoFactor(browser);
     expect(noticesTo(email)).toEqual([]);
-    const wrong = totp(secret, Date.now() + 10 * 60_000);
-    expect((await post(browser, '/two-factor/verify-totp', { code: wrong })).status).toBe(401);
+    // Letters never match a code; a request the schema refuses changes nothing either.
+    expect((await post(browser, '/two-factor/verify-totp', { code: 'abcdef' })).status).toBe(401);
+    expect((await post(browser, '/two-factor/verify-totp', { code: 123456 })).status).toBe(400);
     expect(noticesTo(email)).toEqual([]);
 
     expect((await post(browser, '/two-factor/verify-totp', { code: totp(secret) })).status).toBe(
@@ -117,6 +119,7 @@ describe('two-factor sign-in notices', () => {
     const { browser, email } = await withTwoFactor();
     const before = noticesTo(email).length;
     expect((await post(browser, '/two-factor/disable', { password: 'not it' })).status).toBe(400);
+    expect((await post(browser, '/two-factor/disable', { password: 12 })).status).toBe(400);
     expect(noticesTo(email)).toHaveLength(before);
     expect((await post(browser, '/two-factor/disable', { password: PASSWORD })).status).toBe(200);
     const notices = noticesTo(email).slice(before);
@@ -137,6 +140,9 @@ describe('two-factor sign-in notices', () => {
     const make = (password: string) =>
       post(browser, '/two-factor/generate-backup-codes', { password });
     expect((await make('not it')).status).toBe(400);
+    expect(
+      (await post(browser, '/two-factor/generate-backup-codes', { password: 12 })).status,
+    ).toBe(400);
     expect(noticesTo(email)).toHaveLength(before);
     expect((await make(PASSWORD)).status).toBe(200);
     const notices = noticesTo(email).slice(before);
@@ -152,7 +158,7 @@ describe('passkey notices', () => {
     expect(refused.status).toBe(401);
     expect(noticesTo(email)).toEqual([]);
 
-    const name = '<b>Ada\'s "work" & home</b>';
+    const name = '<b>Ada\'s "work" & home';
     expect((await addPasskey(browser, { name })).status).toBe(200);
     const [notice, ...more] = noticesTo(email);
     expect(more).toEqual([]);
@@ -180,7 +186,7 @@ describe('passkey notices', () => {
 
     // Someone else's passkey, and one that isn't there.
     expect((await remove(other.browser, passkey!.id)).ok).toBe(false);
-    expect((await remove(browser, 'no-such-passkey')).ok).toBe(false);
+    expect((await remove(browser, randomUUID())).status).toBe(404);
     expect(noticesTo(other.email)).toEqual([]);
     expect(noticesTo(email).map((m) => m.subject)).toEqual([SUBJECTS.added]);
 

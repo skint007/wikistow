@@ -153,15 +153,22 @@ export type SignInChange =
 export const PASSKEY_NAME_LIMIT = 64;
 
 /**
+ * Names a notice leaves out: ones a mail app could turn into a link (a
+ * scheme, a slash, an @, or a dot before a letter, as in a domain).
+ */
+const LINK_LIKE = /\/|@|\.\p{L}/u;
+
+/**
  * A passkey's name as a notice quotes it: on one line, without characters
- * that reorder text, and cut short. Anyone who adds a passkey names it.
+ * that reorder text, and cut short. Anyone who adds a passkey names it, so a
+ * name that could become a link in the notice is left out.
  */
 function quotedName(name: string | null): string | null {
   const plain = name
-    ?.replace(/[\p{Cc}‪-‮⁦-⁩]/gu, ' ')
+    ?.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!plain) return null;
+  if (!plain || LINK_LIKE.test(plain)) return null;
   // Cut between characters as people see them, so an emoji stays whole.
   const chars = Array.from(new Intl.Segmenter('en').segment(plain), (s) => s.segment);
   return chars.length > PASSKEY_NAME_LIMIT

@@ -177,7 +177,8 @@ describe('emails', () => {
     });
 
     it('quotes a passkey name on one line, without reordering marks, cut short', () => {
-      expect(added('Work\n\nlaptop‮')).toMatch(/^A passkey named "Work laptop" was added /);
+      expect(added('Work\n\nlaptop‮‏')).toMatch(/^A passkey named "Work laptop" was added /);
+      expect(added('YubiKey 5.7 NFC')).toMatch(/^A passkey named "YubiKey 5.7 NFC" was added /);
       expect(added('  \n\t')).toMatch(/^A passkey was added /);
       expect(added(null)).toMatch(/^A passkey was added /);
       // Counted as people see characters: a family emoji is one.
@@ -216,16 +217,34 @@ describe('emails', () => {
       expect(anchors(mail.html)).toEqual([]);
     });
 
-    it.each(hostile)('a passkey named %s comes out as text', (name) => {
-      for (const kind of ['passkey-added', 'passkey-removed'] as const) {
-        const mail = signInChangedMail(TO, URL_, { kind, name, at: new Date() }, ORIGIN);
-        expect(mail.html).not.toContain(name);
-        expect(mail.html).toContain(escapeHtml(`"${name}"`));
-        expect(mail.html).not.toMatch(/<script|evil\.example"|<img src=x/);
-        expect(anchors(mail.html)).toHaveLength(2);
-        expect(mail.text).toContain(`"${name}"`);
-      }
-    });
+    it.each(['<script>alert(1)', '"><img src=x onerror=alert(1)>', "'><b>Ada's & co"])(
+      'a passkey named %s comes out as text',
+      (name) => {
+        for (const kind of ['passkey-added', 'passkey-removed'] as const) {
+          const mail = signInChangedMail(TO, URL_, { kind, name, at: new Date() }, ORIGIN);
+          expect(mail.html).not.toContain(name);
+          expect(mail.html).toContain(escapeHtml(`"${name}"`));
+          expect(mail.html).not.toMatch(/<script|evil\.example"|<img src=x/);
+          expect(anchors(mail.html)).toHaveLength(2);
+          expect(mail.text).toContain(`"${name}"`);
+        }
+      },
+    );
+
+    it.each(['https://evil.example', 'evil.example', 'help@evil.example', 'see evil/help'])(
+      'leaves out a passkey name a mail app could link: %s',
+      (name) => {
+        const mail = signInChangedMail(
+          TO,
+          URL_,
+          { kind: 'passkey-added', name, at: new Date() },
+          ORIGIN,
+        );
+        expect(mail.text).toMatch(/^A passkey was added /);
+        expect(mail.text).not.toContain(name);
+        expect(mail.html).not.toContain(escapeHtml(name));
+      },
+    );
 
     it('escapes the link and the installation address', () => {
       const url = 'https://wiki.example/x?a="><script>alert(1)</script>&b=1';

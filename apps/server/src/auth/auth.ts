@@ -12,7 +12,7 @@ import {
 } from '@wikistow/server';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { symmetricDecrypt } from 'better-auth/crypto';
 import { createOTP } from '@better-auth/utils/otp';
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
@@ -243,7 +243,7 @@ async function readRemovedPasskey(db: Database, ctx: AuthHookContext) {
  */
 function signInChange(ctx: AuthHookContext): { email: string; change: SignInChange } | null {
   const returned = ctx.context.returned;
-  if (typeof returned !== 'object' || returned === null || returned instanceof APIError) {
+  if (typeof returned !== 'object' || returned === null || isAPIError(returned)) {
     return null;
   }
   const account = ctx.context.session?.user;
@@ -277,7 +277,7 @@ function signInChange(ctx: AuthHookContext): { email: string; change: SignInChan
 
 /** The account a successful /change-password answered with, or null for a refusal. */
 function changedAccount(returned: unknown): { email: string } | null {
-  if (typeof returned !== 'object' || returned === null || returned instanceof APIError) {
+  if (typeof returned !== 'object' || returned === null || isAPIError(returned)) {
     return null;
   }
   const user: unknown = (returned as { user?: unknown }).user;
@@ -391,7 +391,7 @@ export function createAuth({
           ctx.path === '/passkey/generate-authenticate-options' &&
           typeof returned === 'object' &&
           returned !== null &&
-          !(returned instanceof APIError)
+          !isAPIError(returned)
         ) {
           return ctx.json({ ...returned, userVerification: 'required' });
         }
