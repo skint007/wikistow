@@ -63,7 +63,9 @@ const fake = vi.hoisted(() => ({
   // How each save sent again ends, in turn, the last from then on: saved
   // (the first answer, or saved now), its answer lost, busy as the first is
   // still being saved, or refused.
-  resends: [] as ('ok' | 'lost' | 'busy' | 'refused' | 'signed-out')[],
+  resends: [] as ('ok' | 'lost' | 'busy' | 'refused' | 'signed-out' | 'origin')[],
+  // The server lists every revision asked for as deferred, sending none.
+  deferAll: false,
   // Runs after each save sent again.
   afterResend: null as (() => void) | null,
   // How a save through the session ends, as `outsideLost` does for one from outside.
@@ -177,6 +179,7 @@ const ctx = {
       if (route === pageRoutes.fetchRevisions) {
         fake.calls.push('lookup');
         if (fake.saved === 'unanswered') throw new Error('No answer');
+        if (fake.deferAll) return { deferred: input.body?.ids ?? [], revisions: [] };
         const saved = fake.saved;
         const ids = (input.body?.ids ?? []).filter((id) => saved.includes(id));
         return {
@@ -202,6 +205,7 @@ async function sendAgain(id: string) {
     if (outcome === 'refused')
       throw new ApiError(409, 'stale-head', 'The page changed since you loaded it');
     if (outcome === 'signed-out') throw new ApiError(401, 'unauthenticated', 'Sign in again');
+    if (outcome === 'origin') throw new ApiError(403, 'forbidden', 'Cross-origin request refused');
   } finally {
     fake.afterResend?.();
   }
@@ -228,6 +232,7 @@ beforeEach(() => {
   fake.outsideLost = null;
   fake.resends = [];
   fake.afterResend = null;
+  fake.deferAll = false;
   fake.liveLost = null;
   fake.duringLive = null;
 });
@@ -321,11 +326,12 @@ it('says which version comes back, whose changes go, and puts it back as the dra
 
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
+  // The draft view opens again once it is restored.
+  await pollActing(() => onRestored.mock.calls.length).toBe(1);
   // On top of the draft described, never whatever the head is by then.
-  await pollActing(() => fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
+  expect(fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
   // Checked as pressed, then before and after leaving the session, each time on the server.
   expect(fake.calls).toEqual(['flush', 'load', 'load', 'load', 'before', 'load', 'restore']);
-  expect(onRestored).toHaveBeenCalledOnce();
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
@@ -794,14 +800,31 @@ it('checks again before each resend while the first save is busy, and sends noth
   expect(onOpenChange).not.toHaveBeenCalled();
 });
 
-it('says it can’t tell when a resend is refused before the server looks at its key', async () => {
-  // Signed out in another tab: the first save may still be on its way.
-  fake.outsideLost = 'unsaved';
-  fake.resends = ['signed-out'];
-  const dialog = await show(dialogFor());
+it.each(['signed-out', 'origin'] as const)(
+  'says it can’t tell when a resend is refused before the server may look at its key (%s)',
+  async (refusal) => {
+    // Signed out in another tab, or refused by the origin check: the first save may still be on its way.
+    fake.outsideLost = 'unsaved';
+    fake.resends = [refusal];
+    const dialog = await show(dialogFor());
+    await pollActing(() => discardButton(dialog).disabled).toBe(false);
+    await act(() => userEvent.click(discardButton(dialog)));
+    await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
+    // Looked for again after the refusal.
+    expect(fake.calls.filter((call) => call === 'lookup')).toHaveLength(2);
+  },
+);
+
+it('counts a save as found only when the server sends it, not when it lists it as deferred', async () => {
+  // Asked for alone, a saved revision is always sent: deferred, it wasn't found.
+  fake.deferAll = true;
+  fake.liveLost = 'unsaved';
+  fake.resends = ['lost'];
+  const dialog = await show(dialogFor({ restoreLive: session() }));
   await pollActing(() => discardButton(dialog).disabled).toBe(false);
   await act(() => userEvent.click(discardButton(dialog)));
   await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(UNKNOWN);
-  // Looked for again after the refusal.
-  expect(fake.calls.filter((call) => call === 'lookup')).toHaveLength(2);
+  // Never put in the session's document on that word.
+  expect(fake.calls).not.toContain('put-in');
+  expect(fake.calls).toContain('resend');
 });

@@ -9,6 +9,7 @@ import { ApiError, outcomeUnknown } from '@wikistow/client/api';
 import { pageRoutes } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { contentChanged } from '../data/content-changed';
+import { vaultStore } from '../vault/store';
 import { readWikilinks } from './page-reader';
 
 /**
@@ -50,16 +51,18 @@ export type RestoreSteps = {
  */
 export class RestoreUnknown extends Error {}
 
-/** Whether the revision `revisionId` was saved, as the server lists it; `RestoreUnknown` if it can't say. */
+/**
+ * Whether the revision `revisionId` was saved, as the server sends it;
+ * `RestoreUnknown` if it can't say. Asked for alone, a saved revision is
+ * always sent whole, never deferred, so only one sent counts: a found save
+ * through a live session goes into its document.
+ */
 async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boolean> {
   try {
-    const { revisions, deferred } = await ctx.api.call(pageRoutes.fetchRevisions, {
+    const { revisions } = await ctx.api.call(pageRoutes.fetchRevisions, {
       body: { ids: [revisionId] },
     });
-    return (
-      deferred.includes(revisionId) ||
-      revisions.some(({ revision }) => revision.record.revisionId === revisionId)
-    );
+    return revisions.some(({ revision }) => revision.record.revisionId === revisionId);
   } catch {
     throw new RestoreUnknown();
   }
@@ -69,16 +72,26 @@ async function wasSaved(ctx: ClientContext, revisionId: RevisionId): Promise<boo
 const BUSY_WAITS_MS = [500, 1000, 2000];
 
 /**
- * Refusals of a request before the server looks at its `Idempotency-Key`,
- * which say nothing of a first save with that key still on its way: the
- * caller's session, the account, or the request's own body deadline.
+ * Refusals of a resend that hold for the first save with its key too: the
+ * save's own checks, past the key (`saveDraft`), or the identical body
+ * read the same way. Any other refusal, such as the caller's session or
+ * the request's origin, may come before the server looks at the key, and
+ * says nothing of a first save still on its way.
  */
-const BEFORE_THE_KEY = new Set([
-  'unauthenticated',
-  'account-suspended',
-  'reauth-required',
-  'email-unverified',
-  'request-timeout',
+const REFUSES_THE_SAVE = new Set([
+  'stale-head',
+  'permission-version',
+  'key-version',
+  'region-mismatch',
+  'binding-mismatch',
+  'bad-signature',
+  'recipients-mismatch',
+  'missing-blob',
+  'storage-full',
+  'draft-limit',
+  'duplicate',
+  'not-found',
+  'invalid-request',
 ]);
 
 /** The first save with the key still being saved (`busy`), or a rate limit: both wait. */
@@ -97,8 +110,8 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
  * try. Resolves to what was saved; throws the server's refusal of the
  * resend, with nothing written, or `RestoreUnknown` when that can't be
  * learned: the server can't be asked, the resend's answer is lost too, it
- * stays busy, or it is refused, by `check` or before the server looks at
- * its key, while the first may still land.
+ * stays busy, or it is refused, by `check` or in a way that may come before
+ * the server looks at its key, while the first may still land.
  */
 async function settledSave(
   ctx: ClientContext,
@@ -129,9 +142,8 @@ async function settledSave(
       } catch (again) {
         if (outcomeUnknown(again)) throw new RestoreUnknown();
         const code = again instanceof ApiError ? again.code : null;
-        if (code !== null && BEFORE_THE_KEY.has(code)) return unlessSaved();
-        if (code === null || !BUSY.has(code)) throw again;
-        if (wait === null) return unlessSaved();
+        if (code !== null && REFUSES_THE_SAVE.has(code)) throw again;
+        if (code === null || !BUSY.has(code) || wait === null) return unlessSaved();
         // Nothing tells this app when the first save finishes but its key, so it waits and asks again.
         await new Promise((resolve) => setTimeout(resolve, wait));
       }
@@ -175,12 +187,20 @@ export function useRestoreAsDraft(
     options: Omit<Parameters<typeof pageOperations.restorePublished>[3] & {}, 'read'>,
   ) => pageOperations.restorePublished(ctx, page, revisionId, { read: readWikilinks, ...options });
   return async (revisionId: RevisionId, on?: RestoreOn): Promise<'live' | 'outside'> => {
+    // Nothing is sent, or sent again, once the vault locks: the person left.
+    const epoch = vaultStore.epoch();
+    const stillOpen = () => {
+      if (vaultStore.epoch() !== epoch) throw new Error('The vault locked');
+    };
     // What the guard threw in the session, which tells the session only that it didn't go.
     let refused: { error: unknown } | null = null;
     // Whether a write through the session saved it, or why it didn't.
     let wrote: { error: unknown } | true | null = null;
     const write: LiveWrite = async (input) => {
-      const check = async () => on?.guard(input.basedOn, 'live');
+      const check = async () => {
+        stillOpen();
+        await on?.guard(input.basedOn, 'live');
+      };
       try {
         await check();
       } catch (error) {
@@ -215,7 +235,10 @@ export function useRestoreAsDraft(
       // again once it has left and saved, for a change waiting on this
       // device meanwhile; the server then refuses the write if anything was
       // saved on top since.
-      const check = async () => on?.guard(on.basedOn, 'outside');
+      const check = async () => {
+        stillOpen();
+        await on?.guard(on.basedOn, 'outside');
+      };
       await check();
       await beforeRestore?.();
       await check();

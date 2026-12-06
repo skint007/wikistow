@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from '../src/page/restore-draft.ts';
+import { vaultStore } from '../src/vault/store.ts';
 
 // History's Restore as draft (#971): a restore whose answer is lost is
 // sent again exactly, through a live session and from outside one, with
@@ -13,7 +14,7 @@ import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from '../src/pag
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type Outcome = 'ok' | 'lost' | 'refused';
+type Outcome = 'ok' | 'lost' | 'refused' | 'busy';
 
 const fake = vi.hoisted(() => ({
   calls: [] as string[],
@@ -23,14 +24,21 @@ const fake = vi.hoisted(() => ({
   outside: 'ok' as 'ok' | 'lost',
   live: 'ok' as 'ok' | 'lost',
   // How each save sent again ends, in turn.
-  resends: [] as ('ok' | 'lost' | 'refused')[],
+  resends: [] as ('ok' | 'lost' | 'refused' | 'busy')[],
+  // Runs after each save sent again.
+  afterResend: null as (() => void) | null,
 }));
 
 async function sendAgain(id: string) {
   fake.calls.push('resend');
   const outcome: Outcome = fake.resends.shift() ?? 'ok';
-  if (outcome === 'lost') throw new ApiError(0, 'network', 'No answer');
-  if (outcome === 'refused') throw new ApiError(409, 'stale-head', 'The page changed');
+  try {
+    if (outcome === 'lost') throw new ApiError(0, 'network', 'No answer');
+    if (outcome === 'refused') throw new ApiError(409, 'stale-head', 'The page changed');
+    if (outcome === 'busy') throw new ApiError(429, 'rate-limited', 'Still running');
+  } finally {
+    fake.afterResend?.();
+  }
   fake.saved.push(id);
 }
 
@@ -95,6 +103,7 @@ beforeEach(() => {
   fake.outside = 'ok';
   fake.live = 'lost';
   fake.resends = [];
+  fake.afterResend = null;
 });
 afterEach(() => cleanup());
 
@@ -180,4 +189,13 @@ it('can’t tell when a restore from outside loses its answer twice', async () =
   fake.resends = ['lost'];
   const restore = await historyRestore({});
   await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
+});
+
+it('sends nothing again once the vault locks while it waits for the first save', async () => {
+  fake.outside = 'lost';
+  fake.resends = ['busy', 'ok'];
+  fake.afterResend = () => vaultStore.lock({ forget: false });
+  const restore = await historyRestore({});
+  await expect(restore()).rejects.toBeInstanceOf(RestoreUnknown);
+  expect(fake.calls.filter((call) => call === 'resend')).toHaveLength(1);
 });
