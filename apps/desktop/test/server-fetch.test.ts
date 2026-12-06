@@ -9,8 +9,8 @@ const COOKIE = '__Secure-better-auth.session_token=abc.def';
 let tls: { key: string; cert: string };
 let server: TlsServer | null = null;
 
-beforeAll(() => {
-  tls = selfSigned();
+beforeAll(async () => {
+  tls = await selfSigned();
 });
 
 afterEach(async () => {
@@ -106,7 +106,15 @@ describe('serverFetch', () => {
     const { response } = await forward(
       new Request('app://wikistow/api/drafts', {
         method: 'PUT',
-        headers: { 'content-type': 'application/json', connection: 'keep-alive' },
+        // The page's connection's own headers, which HTTP/2 refuses.
+        headers: {
+          'content-type': 'application/json',
+          connection: 'keep-alive',
+          'keep-alive': 'timeout=5',
+          'proxy-connection': 'keep-alive',
+          te: 'gzip',
+          upgrade: 'h2c',
+        },
         body,
       }),
       upstream,

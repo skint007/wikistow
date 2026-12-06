@@ -16,6 +16,8 @@ export type Forwarded = { response: Response; cookie: string | null | undefined 
 
 // Headers a page may not choose: who it is and what it carries are the app's
 // to say. The body is re-sent whole, so its length and framing are recomputed.
+// The connection's own headers stay with the page's connection, as any
+// proxy's do (RFC 9110, 7.6.1); HTTP/2 refuses a request that carries them.
 const DROPPED_REQUEST = [
   'cookie',
   'origin',
@@ -24,6 +26,11 @@ const DROPPED_REQUEST = [
   'host',
   'content-length',
   'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'proxy-connection',
+  'te',
+  'upgrade',
   ANSWER_WAIT_HEADER,
 ];
 
