@@ -4,6 +4,26 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.39.0-beta.2 - 2026-12-06
+
+### Highlights
+
+#### Fixes
+
+- After Discard changes, the sidebar no longer shows the page with a draft dot, and search, a folder's view and Linked from no longer label it a draft, until someone changes the draft again.
+- Discard changes and Restore as draft in a live session put back the published version's links too, so a link pointed at another page of the same title no longer comes back at the next edit.
+- The list buttons with the cursor in an alert's first line keep the alert: its marker stays on its own line, and only the lines after it become the list.
+- A discard or restore whose answer was lost no longer gives up at once when the first check gets no answer, and no longer waits on a stuck server for more than a minute in a live session.
+
+### Changes
+
+#### App
+
+- After **Discard changes**, the sidebar no longer shows the page with a draft dot, and search, a folder's view and Linked from no longer label it a draft, until someone changes the draft again. The tree listing says so with `?restored=1`; what publishes still reads `draftChanges`. (#981)
+- A restore through a live session (Discard changes, or History's Restore as draft) now puts back the publication's link choices, so a link pointed at another page of the same title no longer comes back at the next edit. (#985)
+- A restore whose answer was lost now looks again when its first lookup gets no answer, and one through a live session no longer waits on a stuck server past a minute. (#980)
+- The list buttons and shortcuts at a cursor in an alert's first line keep the alert: its marker stays on its own line and only the lines after it become the list. (#979)
+
 ## 0.39.0-beta.1 - 2026-12-06
 
 ### Highlights
