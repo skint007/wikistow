@@ -214,26 +214,63 @@ describe('a list button across Shift+Enter line breaks', () => {
     );
   });
 
-  it('splits nothing for a selection of only a line break', async () => {
+  /** `state`'s first block, and how many items and line breaks (not soft wraps) it holds. */
+  const oneItem = (state: EditorState) => {
+    const list = state.doc.firstChild;
+    let breaks = 0;
+    list?.descendants((node) => {
+      if (node.type.name === 'hardbreak' && !node.attrs['isInline']) breaks++;
+    });
+    return { kind: list?.type.name, items: list?.childCount, breaks };
+  };
+
+  it.each([
+    ['a line break', 'A\\\nB\\\nC\n', 'B'],
+    // The empty line between `A` and `B` alone, with the breaks either side.
+    ['an empty line', 'A\\\n\\\nB\n', 'B'],
+  ])('splits nothing for a selection of only %s', async (_, page, upTo) => {
     const state = await opened(
-      'A\\\nB\\\nC\n',
+      page,
       (doc) => end(doc, 'A'),
-      (doc) => at(doc, 'B'),
+      (doc) => at(doc, upTo),
     );
-    expect(await written(pressed(state, FORMATS.orderedList))).toBe('1. A\\\n   B\\\n   C\n');
+    expect(oneItem(pressed(state, FORMATS.orderedList))).toEqual({
+      kind: 'ordered_list',
+      items: 1,
+      breaks: 2,
+    });
   });
 
-  it('splits nothing that would make a line of HTML read as a block of it', async () => {
-    const state = await opened(
-      'A\\\nB\\\n<span>\nD\n',
-      (doc) => at(doc, 'A'),
-      (doc) => end(doc, 'B'),
+  it('makes no item of a line of only spaces', async () => {
+    const opening = await opened('A\\\nx\\\nB\n', (doc) => at(doc, 'A'));
+    // A space where `x` was: a line that shows nothing.
+    const tr = opening.tr.insertText(' ', at(opening.doc, 'x'), end(opening.doc, 'x'));
+    const state = opening.apply(
+      tr.setSelection(TextSelection.create(tr.doc, at(tr.doc, 'A'), end(tr.doc, 'B'))),
     );
-    const next = pressed(state, FORMATS.orderedList);
-    const markdown = await written(next);
-    expect(writesAsShown(next.doc, markdown, (await transformer()).parse)).toBe(true);
-    expect(markdown).toBe('1. A\\\n   B\\\n   <span>\n   D\n');
+    expect(await written(pressed(state, FORMATS.bulletList))).toBe('- A\n- B\n');
   });
+
+  it.each([
+    ['alone on its line', 'A\\\nB\\\n<span>\nD\n', 'x'],
+    // Only a space after it, which Markdown doesn't count either.
+    ['with only a space after it', 'A\\\nB\\\n<span>x\n', ' '],
+  ])(
+    'splits nothing that would make a line of HTML read as a block of it, %s',
+    async (_, page, after) => {
+      const opening = await opened(page, (doc) => at(doc, 'A'));
+      const tr = page.includes('<span>x')
+        ? opening.tr.insertText(after, at(opening.doc, 'x'), end(opening.doc, 'x'))
+        : opening.tr;
+      const state = opening.apply(
+        tr.setSelection(TextSelection.create(tr.doc, at(tr.doc, 'A'), end(tr.doc, 'B'))),
+      );
+      const next = pressed(state, FORMATS.orderedList);
+      const markdown = await written(next);
+      expect(writesAsShown(next.doc, markdown, (await transformer()).parse)).toBe(true);
+      expect(oneItem(next)).toEqual({ kind: 'ordered_list', items: 1, breaks: 2 });
+    },
+  );
 
   it.each([
     '# h',

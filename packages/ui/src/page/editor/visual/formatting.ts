@@ -318,20 +318,34 @@ function itemsAs(tr: Transaction, start: number, kind: ListKind, from = 0, to = 
 const startsAsText = (line: Node) => {
   const first = line.firstChild;
   if (first?.type.name !== 'html') return true;
+  // Nor with only spaces after it, which Markdown doesn't count.
   const next = line.maybeChild(1);
-  return next?.isText === true && inlineHtml(String(first.attrs['value']), true);
+  return !!next?.text?.trim() && inlineHtml(String(first.attrs['value']), true);
 };
+
+// Whether `line`, a paragraph's lines from `from` to `to`, shows nothing:
+// no text but spaces, and nothing else.
+function blank(line: Node, from = 0, to = line.content.size) {
+  let shown = false;
+  line.nodesBetween(from, to, (child, pos) => {
+    if (child.isText) shown ||= !!child.text?.slice(Math.max(0, from - pos), to - pos).trim();
+    else if (child.isInline) shown = true;
+    return !shown;
+  });
+  return !shown;
+}
 
 // The selected paragraphs split into a paragraph a line, so a list makes
 // an item of each line (#956); null if the selection crosses no line break.
 // Only the lines selected split: those before the first and after the last
-// stay one paragraph, and a line break at the selection's very edge belongs
-// to the line outside it, as does a paragraph the selection only touches
-// at its start or end. A line left empty makes no paragraph. Soft wraps,
-// which the reader shows as spaces, aren't line breaks. Only the blocks a
-// list would hold split, not paragraphs in a quote among them. Null too
-// for a selection of only a line break, and where a line would start with
-// HTML read as a block. An alert's marker stays on its line, out of the list.
+// stay one paragraph. A line the selection only touches, at its end before
+// a break or its start after one, isn't selected, nor is a paragraph it
+// only touches at its start or end. A line that shows nothing makes no
+// paragraph. Soft wraps, which the reader shows as spaces, aren't line
+// breaks. Only the blocks a list would hold split, not paragraphs in a
+// quote among them. An alert's marker stays on its line, out of the list.
+// Null too for a selection of only line breaks and lines that show
+// nothing, and where a line would start with HTML read as a block.
 function splitLines(state: EditorState): Transaction | null {
   const { selection } = state;
   const { from, to, $from, $to } = selection;
@@ -367,6 +381,11 @@ function splitLines(state: EditorState): Transaction | null {
     if (last < first) return null;
     const splits = breaks.slice(Math.max(0, first - 1), last + 1);
     if (!splits.length) continue;
+    // Lines that show nothing, alone in the selection, make no list of them.
+    const shown = (pos: number, end: number) => !blank(node, pos - at - 1, end - at - 1);
+    const lineFrom = first ? breaks[first - 1]! + 1 : at + 1;
+    const lineTo = breaks[last] ?? at + node.nodeSize - 1;
+    if (blocks.length === 1 && !shown(lineFrom, lineTo)) return null;
     for (const pos of splits.reverse()) tr.delete(pos, pos + 1).split(pos);
     const lines: { pos: number; line: Node }[] = [];
     for (let pos = at, end = at + node.nodeSize + splits.length; pos < end;) {
@@ -376,7 +395,7 @@ function splitLines(state: EditorState): Transaction | null {
       pos += line.nodeSize;
     }
     if (!lines.every(({ line }) => startsAsText(line))) return null;
-    const empty = lines.filter(({ line }) => !line.content.size).map(({ pos }) => pos);
+    const empty = lines.filter(({ line }) => blank(line)).map(({ pos }) => pos);
     // All empty, one stays.
     if (empty.length === lines.length) empty.shift();
     for (const pos of empty.reverse()) tr.delete(pos, pos + 2);
