@@ -12,7 +12,7 @@ import {
   type TestApp,
 } from './support/harness.ts';
 import { EQUAL_TIME_FLOOR_MS } from '../src/auth/auth.ts';
-import { PASSWORD, signIn, testIssuer } from './support/accounts.ts';
+import { PASSWORD, resetPassword, signIn, testIssuer } from './support/accounts.ts';
 
 let t: TestApp;
 const scratchApp = scratchApps();
@@ -309,6 +309,67 @@ describe('password reset', () => {
     expect(keys).toContain('/reset-password');
     expect(keys).not.toContain('openedlinktoken');
     expect(keys).not.toContain('submittedtoken');
+  });
+});
+
+describe('the password changed notice', () => {
+  const CHANGED = 'Your WikiStow password changed';
+  const noticesTo = (email: string) =>
+    t.mails.filter((m) => m.to === email && m.subject === CHANGED);
+  const changePassword = (browser: Browser, current: string, revokeOtherSessions = true) =>
+    browser.request('/api/auth/change-password', {
+      method: 'POST',
+      json: {
+        currentPassword: current,
+        newPassword: 'a changed long passphrase',
+        revokeOtherSessions,
+      },
+    });
+
+  it('goes to the address after a reset, saying when and what to do, linking only to sign-in', async () => {
+    const { email } = await signedInAccount();
+    await resetPassword(t, email, 'a different long passphrase');
+    const [notice, ...more] = noticesTo(email);
+    expect(more).toEqual([]);
+    expect(notice?.text).toMatch(
+      /^The password for your WikiStow account was reset with an emailed link on \w+, \d{1,2} \w+ \d{4} at \d\d:\d\d UTC\. Your other sessions were signed out\./,
+    );
+    expect(notice?.text).toContain('"Forgot password"');
+    expect(notice?.text).toContain('administrator');
+    expect(notice?.text.match(/https?:\/\/\S+/g)).toEqual([`${ORIGIN}/sign-in`]);
+  });
+
+  it('goes after a change while signed in, and not after a refused one', async () => {
+    const { browser, email } = await signedInAccount();
+    expect((await changePassword(browser, 'not the current password')).status).toBe(400);
+    expect(noticesTo(email)).toEqual([]);
+    expect((await changePassword(browser, PASSWORD)).status).toBe(200);
+    const notices = noticesTo(email);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.text).toMatch(
+      /was changed while signed in on .+ UTC\. Your other sessions were signed out\./,
+    );
+  });
+
+  it('says other sessions stay signed in when the change kept them', async () => {
+    const { browser, email } = await signedInAccount();
+    expect((await changePassword(browser, PASSWORD, false)).status).toBe(200);
+    expect(noticesTo(email)[0]?.text).toContain('Your other sessions stay signed in.');
+  });
+
+  it('never holds up or undoes the change when it can’t be sent', async () => {
+    const { browser, email } = await signedInAccount();
+    const deliver = t.mails.push.bind(t.mails);
+    t.mails.push = () => {
+      throw new Error('the mail server is down');
+    };
+    try {
+      expect((await changePassword(browser, PASSWORD)).status).toBe(200);
+      await expect.poll(() => t.logs.some((l) => l.event === 'mail-failed')).toBe(true);
+    } finally {
+      t.mails.push = deliver;
+    }
+    expect((await signIn(new Browser(t.app), email, 'a changed long passphrase')).status).toBe(200);
   });
 });
 
