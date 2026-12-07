@@ -758,22 +758,26 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await settles('Top\nBottom\n');
   });
 
-  it('leaves a run as Yjs merges it where another window replaced the character this one took out', async () => {
+  it('leaves a run as Yjs merges it where another window took out the character this one did', async () => {
     const { editor, page, hook, mine, theirs, settles } = await foldingOn('Inside.\n\nxx\n');
-    // Both take the first x out at once, the other window typing y for it,
-    // as the fold, deleting the second, goes out.
+    // Both take the first x out at once, as the fold, deleting the second,
+    // goes out. This app takes the other window's deletion in after its own,
+    // so only the update names it: another window took from the run, which
+    // stays as Yjs merges it.
     hook.arm(async () => {
       const at = 'Inside.\n\n'.length;
+      // With a title in the same change, which says when it reached this app.
       theirs.edit((document) => {
-        const text = document.text('body');
-        text.delete(at, 1);
-        text.insert(at, 'y');
+        document.text('body').delete(at, 1);
+        changeText(document.text('title'), 'Both took one');
       });
       deleteAt(mine, at);
-      await expect.poll(() => body(mine), { timeout: 30_000 }).toBe('Inside.\n\nyx\n');
+      await expect
+        .poll(() => mine.document.text('title').toJSON(), { timeout: 30_000 })
+        .toBe('Both took one');
     });
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
-    await settles('Inside.\n\ny\n');
+    await settles('Inside.\n\n\n');
   });
 
   it('counts typing an editor writes as it hears the fold go in, and keeps it', async () => {

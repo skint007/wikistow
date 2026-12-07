@@ -4,7 +4,7 @@
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vite-plus/test';
 import { decodeUpdate } from '../src/live/decode.ts';
-import { byClient, putBack, takenTwice } from '../src/live/put-back.ts';
+import { byClient, MOST_RUNS, putBack, takenTwice } from '../src/live/put-back.ts';
 
 type Edit = (body: Y.Text) => void;
 
@@ -91,6 +91,8 @@ describe('takenTwice', () => {
     );
     expect(placed('xx', replace(1, 'z'), replace(0, 'y'))).toBe('yz');
     expect(placed('a xx b', replace(3, 'z'), del(2))).toBe('a z b');
+    // A replacement that took the character after the run too: Yjs puts it after that one.
+    expect(placed('axxb', (body) => (body.delete(2, 2), body.insert(2, 'z')), del(1))).toBe('az');
     // Text put in elsewhere doesn't count.
     expect(placed('a xx b', (body) => (del(3)(body), body.insert(0, 'q')), del(2))).toBe('qa x b');
   });
@@ -128,9 +130,23 @@ describe('takenTwice', () => {
     // It deleted the line: the x put back would join the next one.
     expect(placed('Top\nxx\nBottom\n', del(5), del(4), del(4, 3))).toBe('Top\nBottom\n');
     // It replaced the x this one took out: deleted here already, it still counts.
-    const replace = (body: Y.Text) => (body.delete(0, 1), body.insert(0, 'y'));
-    expect(placed('xx', del(1), del(0), replace)).toBe('y');
+    expect(placed('xx', del(1), del(0), del(0))).toBe('');
     // A run it didn't touch is still put back.
     expect(placed('xx yy', del(1), del(0), del(3))).toBe('x y');
+  });
+
+  it('puts runs side by side back in their order', () => {
+    // Each alone leaves xy.
+    expect(placed('xxyy', del(1, 2), (body) => (del(3)(body), del(0)(body)))).toBe('xy');
+  });
+
+  it('puts back nothing past a number of runs', () => {
+    // The copy takes the second x of each run, the person the first.
+    const each = (runs: number, offset: number) => (body: Y.Text) => {
+      for (let run = runs - 1; run >= 0; run--) body.delete(run * 3 + offset, 1);
+    };
+    const runs = (count: number) => placed('xx-'.repeat(count), each(count, 1), each(count, 0));
+    expect(runs(MOST_RUNS)).toBe('x-'.repeat(MOST_RUNS));
+    expect(runs(MOST_RUNS + 1)).toBe('-'.repeat(MOST_RUNS + 1));
   });
 });
