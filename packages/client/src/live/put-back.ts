@@ -42,20 +42,26 @@ function holds(deletions: Deletions, client: number, clock: number): boolean {
   return false;
 }
 
+type Id = { client: number; clock: number };
+
 /**
- * What to put back after a copy of the document as `base` (an update
- * holding it) took out `theirs` and the person took out `mine`, both of
- * `base`'s characters: in each run of one character repeated, as `base`
- * reads, where both took some out, as many as the smaller of the two took
- * out, less those both took out, so the run ends as short as the one that
- * took out more would have made it. Counted by code point. Nothing else:
- * characters either put in, deletions of other text, runs only one of them
- * took from, and runs `others` (other windows, meanwhile) took any
- * character from, whose deletion may have meant the whole run, stay as Yjs
- * merged them. Each set of deletions must be merged as `byClient` merges.
+ * What to put back into `now`, the document once a copy of it as `base`
+ * (an update holding it) is in, which took out `theirs` while the person
+ * took out `mine`, both of `base`'s characters: in each run of one
+ * character repeated, as `base` reads, where both took some out, as many as
+ * the smaller of the two took out, less those both took out, so the run
+ * ends as short as the one that took out more would have made it. Counted
+ * by code point. Only for a run whose characters were just taken out:
+ * where `now` holds text put in since among or beside them, as when either
+ * replaced one, there's no telling what each meant. Nothing else: runs only
+ * one of them took from, deletions of other text, and runs `others` (other
+ * windows, meanwhile) took any character from, whose deletion may have
+ * meant the whole run, stay as Yjs merged them. Each set of deletions must
+ * be merged as `byClient` merges.
  */
 export function takenTwice(
   base: Uint8Array,
+  now: Y.Doc,
   theirs: Deletions,
   mine: Deletions,
   others: Deletions = new Map(),
@@ -65,28 +71,40 @@ export function takenTwice(
   Y.applyUpdate(doc, base);
   const backs: TakenTwice[] = [];
   for (const root of TEXT_ROOTS) {
+    // Runs to put back into, each with the characters either side of it in `base`, if any.
+    const found: (TakenTwice & { before: Id | null; after: Id | null })[] = [];
     // The run being read: its character, how many of it each took out, and where the first went.
-    const fresh = () => ({
+    const fresh = (before: Id | null) => ({
       text: '',
       theirs: 0,
       mine: 0,
       both: 0,
       others: false,
-      at: null as TakenTwice['at'] | null,
+      at: null as Id | null,
+      before,
     });
-    const run = fresh();
-    const end = () => {
+    let run = fresh(null);
+    // The run ends before `after`, or at the text's end.
+    const end = (after: Id | null, last: Id | null) => {
       const count = Math.min(run.theirs, run.mine) - run.both;
       if (run.at && count > 0 && !run.others) {
-        backs.push({ root, at: run.at, text: run.text.repeat(count) });
+        found.push({
+          root,
+          at: run.at,
+          text: run.text.repeat(count),
+          before: run.before,
+          after,
+        });
       }
-      Object.assign(run, fresh());
+      run = fresh(last);
     };
+    let last: Id | null = null;
     for (let item = doc.getText(root)._start; item !== null; item = item.right) {
       if (item.deleted || !item.countable) continue;
       if (!(item.content instanceof Y.ContentString)) {
         // An embed isn't a character: it ends a run.
-        end();
+        last = { client: item.id.client, clock: item.id.clock };
+        end(last, last);
         continue;
       }
       const text = item.content.str;
@@ -96,7 +114,7 @@ export function takenTwice(
         const at = { client: item.id.client, clock: item.id.clock + i };
         i += units;
         if (run.text !== point) {
-          end();
+          end(at, last);
           run.text = point;
         }
         const byTheirs = holds(theirs, at.client, at.clock);
@@ -106,12 +124,50 @@ export function takenTwice(
         if (byTheirs && byMine) run.both++;
         if (holds(others, at.client, at.clock)) run.others = true;
         if ((byTheirs || byMine) && !run.at) run.at = at;
+        last = { client: at.client, clock: at.clock + units - 1 };
       }
     }
-    end();
+    end(null, last);
+    if (found.length > 0) backs.push(...justTakenOut(found, now.getText(root), doc));
   }
   doc.destroy();
   return backs;
+}
+
+/**
+ * Of `found`, the runs `text` holds nothing put in since `base` (`based`)
+ * among or beside: between the characters either side of it there.
+ */
+function justTakenOut(
+  found: readonly (TakenTwice & { before: Id | null; after: Id | null })[],
+  text: Y.Text,
+  based: Y.Doc,
+): TakenTwice[] {
+  const vector = Y.decodeStateVector(Y.encodeStateVector(based));
+  // Each unit of `based`'s items by place in `text`, and where text put in since and still there starts.
+  const places = new Map<string, number>();
+  const added: number[] = [];
+  let place = 0;
+  for (let item = text._start; item !== null; item = item.right) {
+    const { client, clock } = item.id;
+    const known = vector.get(client) ?? 0;
+    for (let i = 0; i < item.length; i++) {
+      if (clock + i < known) places.set(`${client}:${clock + i}`, place + i);
+      else if (!item.deleted && item.countable && (i === 0 || clock + i === known)) {
+        added.push(place + i);
+      }
+    }
+    place += item.length;
+  }
+  return found
+    .filter(({ before, after }) => {
+      const from = before ? (places.get(`${before.client}:${before.clock}`) ?? NaN) : -1;
+      const to = after ? (places.get(`${after.client}:${after.clock}`) ?? NaN) : Infinity;
+      // A place not found: nothing put back.
+      if (Number.isNaN(from) || Number.isNaN(to)) return false;
+      return !added.some((at) => at > from && at < to);
+    })
+    .map(({ root, at, text: chars }) => ({ root, at, text: chars }));
 }
 
 /**

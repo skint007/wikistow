@@ -55,7 +55,7 @@ function placed(text: string, theirs: Edit, mine: Edit, others?: Edit): string {
       ranges.map((range) => ({ client, ...range })),
     ),
   );
-  const backs = takenTwice(base, byThem, byClient(deleted), byClient(byOthers));
+  const backs = takenTwice(base, doc, byThem, byClient(deleted), byClient(byOthers));
   doc.transact(() => putBack(doc, backs), 'put-back');
   return doc.getText('body').toJSON();
 }
@@ -81,6 +81,18 @@ describe('takenTwice', () => {
     expect(placed('xxxx', del(2, 2), del(0, 3))).toBe('x');
     // One shared, one more each: three of four would be gone, two are.
     expect(placed('xxxx', del(1, 2), del(2, 2))).toBe('xx');
+  });
+
+  it('puts back nothing where either put text in among or beside the run', () => {
+    // Each replaced a different x: both replacements stay.
+    const replace = (at: number, by: string) => (body: Y.Text) => (
+      body.delete(at, 1),
+      body.insert(at, by)
+    );
+    expect(placed('xx', replace(1, 'z'), replace(0, 'y'))).toBe('yz');
+    expect(placed('a xx b', replace(3, 'z'), del(2))).toBe('a z b');
+    // Text put in elsewhere doesn't count.
+    expect(placed('a xx b', (body) => (del(3)(body), body.insert(0, 'q')), del(2))).toBe('qa x b');
   });
 
   it('counts each run on its own', () => {

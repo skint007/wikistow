@@ -1118,6 +1118,7 @@ export class LiveParticipant {
       );
       backs = takenTwice(
         copied.base,
+        this.document.doc,
         theirs,
         byClient(since.filter((one) => one.mine)),
         byClient(since.filter((one) => !one.mine)),
