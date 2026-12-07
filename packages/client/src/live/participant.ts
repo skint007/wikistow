@@ -3395,6 +3395,13 @@ export class LiveParticipant {
     if (copy.apply(Y.encodeStateAsUpdate(this.document.doc), 'copy').length > 0) {
       return this.#armFold();
     }
+    // A gone join's draft of the session: the choices its change made, which
+    // never came (#986). Its save binds them, and they go into `links` once
+    // the fold is in, never in the fold's own change, where a choice made
+    // meanwhile would meet them as concurrent.
+    const gone = this.#goneJoins.has(head)
+      ? goneChoices(this.document, base, draft.payload)
+      : new Map<string, GoneChoice>();
     const covers = this.#covers;
     const updates: Uint8Array[] = [];
     copy.doc.on('update', (update: Uint8Array, origin: unknown) => {
@@ -3402,8 +3409,6 @@ export class LiveParticipant {
     });
     const misplaced = copy.edit(() => {
       writeTarget(copy, folded.target);
-      // A gone join's draft of the session: the choices its change made, which never came (#986).
-      if (this.#goneJoins.has(head)) chooseAsGone(copy, base, draft.payload);
       if (folded.parts.length > 0) {
         copy.map('overlaps').set(head, JSON.stringify({ revision: head, parts: folded.parts }));
       }
@@ -3467,7 +3472,10 @@ export class LiveParticipant {
               state: stateBytes,
               with: people,
             }),
-            linkChoices: this.#linkChoices(copy),
+            linkChoices: new Map([
+              ...this.#linkChoices(copy),
+              ...[...gone].map(([key, { pageId }]) => [key, pageId] as const),
+            ]),
           }),
         );
       }
@@ -3524,6 +3532,27 @@ export class LiveParticipant {
       this.#schedule();
       this.#update();
     }
+    this.#takeGoneChoices(gone);
+  }
+
+  /**
+   * Once a fold is in, put a gone join's choices (`goneChoices`) into
+   * `links` as a change of this app's own, each only where the choice is
+   * still the one the fold's copy held: one made since stands.
+   */
+  #takeGoneChoices(gone: ReadonlyMap<string, GoneChoice>): void {
+    if (gone.size === 0 || !this.#keyed()) return;
+    this.edit((document) => {
+      const links = document.map('links');
+      const items = (links as unknown as { _map: Map<string, Y.Item> })._map;
+      for (const [key, { pageId, item }] of gone) {
+        const now = items.get(key);
+        if (!now || now.deleted || now.id.client !== item.client || now.id.clock !== item.clock) {
+          continue;
+        }
+        links.set(key, JSON.stringify(pageId));
+      }
+    });
   }
 
   /**
@@ -4941,26 +4970,35 @@ function chooseAsIn(document: LiveDocument, table: ReadonlyMap<string, PageId>):
   }
 }
 
+/** A gone join's choice for a key, and the `links` item holding the choice it replaces. */
+type GoneChoice = { pageId: PageId; item: { client: number; clock: number } };
+
 /**
  * The link choices of a gone join's session draft, `theirs`, whose change
- * never reached the session (#986), put into `document`, the fold's copy:
+ * never reached the session (#986), as `document` holds the session now:
  * where its table names another page for a key than `base`'s, the session
  * draft it was saved over, and the session still holds the choice it held
  * at `base`, unchanged since, the choice is the draft's. A choice made since
  * `base` stands, and no key becomes a choice that wasn't one.
  */
-function chooseAsGone(document: LiveDocument, base: SessionDraft, theirs: PagePayload): void {
+function goneChoices(
+  document: LiveDocument,
+  base: SessionDraft,
+  theirs: PagePayload,
+): Map<string, GoneChoice> {
   const links = document.map('links');
   const items = (links as unknown as { _map: Map<string, Y.Item> })._map;
   const before = linkTableOf(base.payload);
+  const choices = new Map<string, GoneChoice>();
   for (const [key, pageId] of linkTableOf(theirs)) {
     if (before.get(key) === pageId) continue;
     const now = links.get(key);
     if (now === undefined || now === JSON.stringify(pageId)) continue;
     const item = items.get(key);
     if (!item || (base.state.vector.get(item.id.client) ?? 0) <= item.id.clock) continue;
-    links.set(key, JSON.stringify(pageId));
+    choices.set(key, { pageId, item: { client: item.id.client, clock: item.id.clock } });
   }
+  return choices;
 }
 
 // Gone joins' clients whose changes a fold put in, by session: kept across
