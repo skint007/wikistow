@@ -231,6 +231,20 @@ export const publicLinksQuery = (ctx: ClientContext, spaceId: SpaceId) =>
     queryFn: () => publicLinkOperations.list(ctx, spaceId),
   });
 
+/**
+ * Whether `page` has a public link, as the server lists them now. The
+ * links load again whenever the space's tree changes, as a save just made
+ * changes it, so the load this joins may be replaced (`fetchLatest`).
+ */
+export const hasPublicLink = async (
+  queryClient: QueryClient,
+  ctx: ClientContext,
+  page: { spaceId: SpaceId; pageId: PageId },
+): Promise<boolean> =>
+  (await fetchLatest(queryClient, { ...publicLinksQuery(ctx, page.spaceId), staleTime: 0 })).some(
+    (link) => link.pageId === page.pageId,
+  );
+
 /** A copy of a page in another space that has a version: one the page lists. */
 export type ListedCopy = publicationOperations.PublishedCopy & {
   copy: { state: 'live' | 'blocked' };

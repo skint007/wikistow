@@ -26,7 +26,7 @@ import { NameTag } from '@/components/name';
 import { connection, useOffline } from '../data/connection';
 import { contentChanged } from '../data/content-changed';
 import { queueQuery } from '../data/offline-changes';
-import { publicLinksQuery } from '../data/queries';
+import { hasPublicLink, publicLinksQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { readWikilinks } from '../page/page-reader';
 import {
@@ -264,10 +264,7 @@ function onlineOperations(
         read: readWikilinks,
       });
     },
-    publicLink: async () =>
-      (await queryClient.fetchQuery({ ...publicLinksQuery(ctx, page.spaceId), staleTime: 0 })).some(
-        (link) => link.pageId === page.pageId,
-      ),
+    publicLink: () => hasPublicLink(queryClient, ctx, page),
   };
 }
 
