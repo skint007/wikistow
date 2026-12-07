@@ -306,6 +306,12 @@ const MAX_WAIT_MS = 10_000;
 const TAKE_OVER_MS = 20_000;
 const CHECK_MS = 10_000;
 const HOLD_MS = 30_000;
+// A join unheard this long, its presence due every 15 s, may be gone without
+// leaving; the server lists it as gone once 30 s pass after its stream broke,
+// which may be 15 s after its latest presence, and its list refreshes every
+// 2 s: so it is waited for until unheard `FADE_MS` (#1000).
+const UNHEARD_MS = 20_000;
+const FADE_MS = 60_000;
 // How long a stream's backlog is given once the server has marked one's end.
 const MARKED_BACKLOG_MS = 120_000;
 const GRACE_MS = 25_000;
@@ -884,6 +890,11 @@ export class LiveParticipant {
   #caughtUp = false;
   #markerSeen = false;
   #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
+  // When this app last heard from each main join (a further join's messages
+  // are its parent's), or first saw it listed; and a look again once a join
+  // that may have gone has been waited for.
+  readonly #heardAt = new Map<string, number>();
+  #fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2361,6 +2372,7 @@ export class LiveParticipant {
       this.#noticeTimer,
       this.#outOfStepTimer,
       this.#caughtUpTimer,
+      this.#fadeTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2509,6 +2521,7 @@ export class LiveParticipant {
     const ref = key({ senderId: join.senderId, joinId: join.joinId });
     this.#order.set(ref, join.order);
     this.#present.set(ref, join.present);
+    if (!this.#heardAt.has(ref)) this.#heardAt.set(ref, Date.now());
     // A join that went while publishing: its publish may have gone out.
     if (!join.present && this.#publishingJoins.delete(ref)) void this.#learnPublished();
     if (join.parent) {
@@ -2542,6 +2555,7 @@ export class LiveParticipant {
       return;
     }
     this.#verified.add(key(ref));
+    this.#heard(key(ref));
     const read = readPresence(opened.content);
     this.#presence.set(key(ref), read);
     this.#publishingSeen(key(ref), message.senderId, read.shown?.publishing === true);
@@ -2735,6 +2749,7 @@ export class LiveParticipant {
     if (opened.kind === 'snapshot' && key(opened) !== key(this.#me)) this.#bytesSinceSnapshot = 0;
     this.#joins.take(opened);
     this.#verified.add(key(opened));
+    this.#heard(key(opened));
     // A change placed by this document itself, from what the session served.
     if (opened.kind === 'update') this.#placedSeq.set(key(opened), opened.seq);
     this.#taken(stored.position);
@@ -3016,6 +3031,21 @@ export class LiveParticipant {
       // only 30 s on too, and its draft is then folded in.
       // Nor while the stream's backlog may still hold what it lacks.
       if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > this.#heldOpen(head)) {
+        // Unless what it lacks is a join's that may have gone without
+        // leaving, about to be listed as gone: its draft is then folded in.
+        const until = this.#fadingUntil(head, state);
+        if (until > Date.now()) {
+          if (!this.#fadeTimer) {
+            this.#fadeTimer = setTimeout(
+              () => {
+                this.#fadeTimer = null;
+                this.#compare();
+              },
+              until - Date.now() + 100,
+            );
+          }
+          return;
+        }
         this.#stop('the saved page claims changes that never came', null, false);
       }
       return;
@@ -3052,6 +3082,43 @@ export class LiveParticipant {
   }
 
   // ---- Drafts from outside the session (ADR 0015 decision 8) ----
+
+  // Heard from `join` now, and from its parent, whose app sends a further join's messages.
+  #heard(join: string): void {
+    const now = Date.now();
+    this.#heardAt.set(join, now);
+    const parent = this.#parents.get(join);
+    if (parent) this.#heardAt.set(parent, now);
+  }
+
+  /**
+   * Until when to wait before taking `draft` as out of step (#1000): what
+   * `state` lacks of it is under a join still listed as present but not
+   * heard from for over 20 s, as one closed without leaving is, which the
+   * server lists as gone in a moment, when its draft is folded in. A join
+   * listed past that is waited for until unheard `FADE_MS`. 0 for none.
+   */
+  #fadingUntil(draft: SessionDraft, state: LiveState): number {
+    const clients = new Set<number>();
+    for (const [client, clock] of draft.state.vector) {
+      if ((state.vector.get(client) ?? 0) < clock) clients.add(client);
+    }
+    for (const [client, ranges] of draft.state.deletes) {
+      const one = { vector: new Map<number, number>(), deletes: new Map([[client, ranges]]) };
+      if (!holdsState(state, one)) clients.add(client);
+    }
+    const now = Date.now();
+    let until = 0;
+    for (const client of clients) {
+      const join = this.#joins.joinOf(client);
+      if (!join) continue;
+      const main = this.#parents.get(key(join)) ?? key(join);
+      if (main === key(this.#me) || this.#present.get(main) === false) continue;
+      const last = this.#heardAt.get(main) ?? now;
+      if (now - last > UNHEARD_MS && now - last < FADE_MS) until = Math.max(until, last + FADE_MS);
+    }
+    return until;
+  }
 
   // When the 30 s rule makes `draft` out of step: 30 s after this app had
   // both it and its stream open.

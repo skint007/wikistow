@@ -563,7 +563,19 @@ describe('a restore whose change never reached the session (#986)', () => {
     const held = new Promise<void>((resolve) => (release = resolve));
     // With `stays`, the other window joins first, so it is the saver that would fold.
     const other = stays ? await join(owner, page, otherPorts) : null;
-    const restorer = await join(owner, page);
+    // Its window closes without leaving, as a crash or a lost connection
+    // does: listed as gone only once its join lapses, 30 s on.
+    const restorer = await join(owner, page, (ports) => {
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) =>
+          String(url).endsWith('/leave')
+            ? Promise.reject(new TypeError('closed'))
+            : send(url, init),
+      };
+    });
     const otherWindow = other ?? (await join(owner, page, otherPorts));
     const window = { restorer, other: otherWindow };
     const picked = by.picks === 'nobody' ? first : second;
@@ -852,4 +864,68 @@ describe('a window reconnecting across a restore whose writer went (#999)', () =
     // It took the restore from the replay: it never asked to fold anything in.
     expect(folds).toEqual([]);
   }, 150_000);
+});
+
+describe('a window typing as a closed join’s draft goes out of step (#1000)', () => {
+  it('waits for the join to be listed as gone, and folds the draft in', async () => {
+    const { owner, lib } = await sharedPage(t);
+    const page = lib.beside;
+    await pages.publishPage(owner.ctx, page);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    const published = (await draftOf(owner.ctx, page)).payload.markdown;
+
+    const survivor = await join(owner, page);
+    // Closes without leaving: listed as gone only once its join lapses.
+    const restorer = await join(owner, page, (ports) => {
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) =>
+          String(url).endsWith('/leave')
+            ? Promise.reject(new TypeError('closed'))
+            : send(url, init),
+      };
+    });
+    type(restorer, 'Typed.\n');
+    for (const one of [survivor, restorer]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toBe(`${published}Typed.\n`);
+    }
+    await expect.poll(() => restorer.status().saved, { timeout: 30_000 }).toBe(true);
+    // A wait: an app opens a new draft head at most every 10 s, which has no
+    // signal; past that, the survivor opens the restored draft as it lands.
+    await new Promise((resolve) => setTimeout(resolve, 11_000));
+    // It restores the publication, and its window closes 5 s after the save
+    // lands, before its change goes out: its join is listed as gone about
+    // 35 s after the save, 5 s after the restored draft is out of step by
+    // the 30 s rule.
+    let landed = 0;
+    const restored = await restorer.restoreThrough(async (input) => {
+      const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
+      landed = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      restorer.close();
+      return written;
+    });
+    expect(restored).toBe(true);
+    // The survivor types a paragraph a second from 24 s to 44 s after the
+    // save: across both moments. A wait: the second has no signal.
+    await new Promise((resolve) => setTimeout(resolve, landed + 24_000 - Date.now()));
+    const typed: string[] = [];
+    for (let at = 24; at <= 44; at++) {
+      const line = `\nLine ${at}.\n`;
+      type(survivor, line);
+      typed.push(line);
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      expect(survivor.status().state).toEqual({ kind: 'live' });
+    }
+    // The restore is in, the survivor's typing beside it, all saved.
+    const expected = `${published}${typed.join('')}`;
+    await expect.poll(() => body(survivor), { timeout: 30_000 }).toBe(expected);
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe(expected);
+    expect(survivor.status().state).toEqual({ kind: 'live' });
+  }, 180_000);
 });
