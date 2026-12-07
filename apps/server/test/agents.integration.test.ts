@@ -712,6 +712,12 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     await pages.publishPage(mixed.alice.ctx, mixed.lib.page);
     await pages.editDraft(mixed.alice.ctx, mixed.lib.page, { markdown: 'and Alice’s' });
     await pages.publishPage(mixer.ctx, mixed.lib.page);
+    // An agent's edit discarded, and the restored draft published.
+    const thrown = await publishedPage(['thrown']);
+    const [thrower] = thrown.agents as [Agent];
+    await pages.editDraft(thrower.ctx, thrown.lib.page, { markdown: 'thrown words' });
+    await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, thrown.first);
+    const { revisionId: restored } = await pages.publishPage(thrown.alice.ctx, thrown.lib.page);
     // An agent's restore of a person's version, which it published.
     const back = await publishedPage(['restorer']);
     const [restorer] = back.agents as [Agent];
@@ -743,6 +749,13 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     expect(await only.told()).toEqual({ note: null, card: null });
     await back.unpublish();
     expect(await back.told()).toEqual({ note: null, card: null });
+
+    // The version published from the discard holds nothing of the agent's.
+    expect(await thrown.told()).toEqual({ note: null, card: null });
+    await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, thrown.first);
+    await pages.publishPage(thrown.alice.ctx, thrown.lib.page);
+    await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, restored);
+    expect(await thrown.told()).toEqual({ note: null, card: null });
 
     expect(await mixed.told()).toEqual({ note: null, card: ['mixer', 'published'] });
     await pages.publishPage(mixed.alice.ctx, mixed.lib.page);
