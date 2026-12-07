@@ -296,19 +296,13 @@ export async function storeRevision(
     sourceRevisionId,
   });
   // A restore, as **Discard changes** makes, puts a published version in
-  // place of the draft: agents' drafts of the page that no publication came
-  // after are gone from it, and their activity no longer shows them as
-  // drafts (#982). Any publication counts, the page's current one or not,
-  // as it stays in history when the page is unpublished. Recorded now, as
-  // retention may remove the restore's version later.
+  // place of the draft: no agent's draft of the page is in it any more
+  // (#982). Recorded now, as retention may remove the restore's version
+  // later; `latestAgentEdit` still tells of one a publication came after.
   if (restoredFrom !== null) {
     await tx.execute(sql`
       update ${agentEdits} set discarded = true
-      where page_id = ${record.pageId} and audience = 'draft' and not discarded
-        and not exists (
-          select 1 from ${revisions}
-          where ${revisions.pageId} = ${record.pageId} and ${revisions.audience} = 'published'
-            and ${revisions.createdAt} >= ${agentEdits.createdAt})`);
+      where page_id = ${record.pageId} and audience = 'draft' and not discarded`);
   }
   // An agent's latest edit of the page, kept when draft retention removes the version.
   await tx.execute(sql`
@@ -741,9 +735,10 @@ export async function pageInfo(
  * with its agent's name and that agent's person's account name, and whether
  * it is still only a draft: no publication of its page came after it. Read
  * from what was recorded as agents wrote (`agentEdits`), since draft
- * retention may have removed the version, leaving out drafts a restore
- * discarded since (#982). Null when no agent wrote any. Only for pages the
- * caller can edit, since it tells of drafts.
+ * retention may have removed the version. A draft a restore discarded
+ * since (#982) is left out, unless a publication came after it, even one
+ * unpublished since; it is never a draft. Null when no agent wrote any.
+ * Only for pages the caller can edit, since it tells of drafts.
  */
 export async function latestAgentEdit(db: Database, spaceId: string, pageIds: readonly string[]) {
   if (pageIds.length === 0) return null;
@@ -756,6 +751,7 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
       personName: users.name,
       audience: agentEdits.audience,
       at: agentEdits.createdAt,
+      discarded: agentEdits.discarded,
     })
     .from(agentEdits)
     .innerJoin(nodes, eq(nodes.id, agentEdits.pageId))
@@ -767,7 +763,13 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
       and(
         eq(nodes.spaceId, spaceId),
         sql`${agentEdits.pageId} = any(${sql.param([...pageIds])}::text[])`,
-        eq(agentEdits.discarded, false),
+        or(
+          eq(agentEdits.discarded, false),
+          sql`exists (
+            select 1 from ${revisions}
+            where ${revisions.pageId} = ${agentEdits.pageId} and ${revisions.audience} = 'published'
+              and ${revisions.createdAt} >= ${agentEdits.createdAt})`,
+        ),
       ),
     )
     .orderBy(desc(agentEdits.createdAt), desc(agentEdits.revisionId))
@@ -778,11 +780,11 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
     .from(pageHeads)
     .innerJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
     .where(eq(pageHeads.pageId, edit.pageId));
-  const { audience, at, ...rest } = edit;
+  const { audience, at, discarded, ...rest } = edit;
   return {
     ...rest,
     at: at.toISOString(),
-    draftOnly: audience === 'draft' && !(published && published.at >= at),
+    draftOnly: audience === 'draft' && !discarded && !(published && published.at >= at),
   };
 }
 

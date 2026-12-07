@@ -182,8 +182,8 @@ export const agentEdits = pgTable(
     createdAt: timestamptz().notNull().defaultNow(),
     /**
      * A draft a restore, as **Discard changes** makes, put a published
-     * version in place of before anyone published it (#982): not the
-     * page's draft any more. The agent's next edit of the page clears it.
+     * version in place of (#982): not in the page's draft any more. The
+     * agent's next edit of the page clears it.
      */
     discarded: boolean().notNull().default(false),
   },
