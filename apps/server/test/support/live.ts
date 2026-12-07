@@ -334,10 +334,10 @@ export function typist(person: Person, session: TestSession, joinId: JoinId = ne
 export async function openStream(
   person: Person,
   session: Pick<TestSession, 'sessionId'>,
-  { joinId, after = 0 }: { joinId: JoinId; after?: number },
+  { joinId, after = 0, marks = false }: { joinId: JoinId; after?: number; marks?: boolean },
 ) {
   const response = await person.browser.request(
-    `/api/live/${session.sessionId}/stream?after=${after}&joinId=${joinId}`,
+    `/api/live/${session.sessionId}/stream?after=${after}&joinId=${joinId}${marks ? '&marks=1' : ''}`,
   );
   if (!response.ok || !response.body) {
     const { error } = (await response.json()) as { error: { code: string } };

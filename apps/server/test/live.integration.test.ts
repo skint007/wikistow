@@ -546,6 +546,30 @@ describe('messages', () => {
     );
   });
 
+  it('says, when asked, once what was stored before a stream opened is all sent (#999)', async () => {
+    const { owner, editor, lib } = await sharedLibrary(t);
+    const session = await startSession(editor, lib.page);
+    const me = typist(editor, session, session.joinId);
+    me.started();
+    await stream(editor, session, me.joinId, 1);
+    await me.send([me.message('update'), me.message('update')]);
+    const marked = await openStream(owner, session, { joinId: newId(JoinId), marks: true });
+    streams.push(marked);
+    const caughtUp = await marked.next((l) => 'caughtUp' in l);
+    const before = marked.lines.slice(0, marked.lines.indexOf(caughtUp));
+    expect('joins' in (before[0] ?? {})).toBe(true);
+    expect(before.flatMap((l) => ('message' in l ? [l.message.position] : []))).toEqual([1, 2, 3]);
+    // What comes after it, after.
+    await me.send([me.message('update')]);
+    const later = await marked.next((l) => 'message' in l);
+    expect('message' in later && later.message.position).toBe(4);
+    expect(marked.lines.filter((l) => 'caughtUp' in l)).toHaveLength(1);
+    // Not asked: an older app's stream, which never has one.
+    const plain = await stream(owner, session, newId(JoinId));
+    await plain.next((l) => 'message' in l && l.message.position === 4);
+    expect(plain.lines.some((l) => 'caughtUp' in l)).toBe(false);
+  });
+
   it('keeps a presence sent before any stream opened, for the first that does', async () => {
     const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
@@ -1362,6 +1386,7 @@ describe('snapshots', () => {
     expect(await storedAfter(t.db, session.sessionId, 1, { upTo: 2 })).toEqual({
       messages: [],
       snapshotCovers: 4,
+      found: 0,
     });
     // None covers less than the latest, and what it covered can't be fetched again.
     expect(await rejection(post(3, 2))).toBe('stale-head');

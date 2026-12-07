@@ -2146,6 +2146,8 @@ export async function storedAfter(
     where s.id = ${sessionId}
     order by b.position`);
   const snapshotCovers = Number(rows[0]?.snapshot_covers ?? 0);
+  // Rows read, those that can't be served included.
+  const found = rows.filter((row) => row.position !== null).length;
   const messages = rows.flatMap((row) => {
     if (row.position === null) return [];
     const served = readStored(
@@ -2161,7 +2163,7 @@ export async function storedAfter(
     );
     return served ? [served] : [];
   });
-  return { messages, snapshotCovers };
+  return { messages, snapshotCovers, found };
 }
 
 /**

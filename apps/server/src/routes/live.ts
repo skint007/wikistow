@@ -613,7 +613,7 @@ export function mountLiveRoutes(
     liveRoutes.stream,
     async (_body, { c, principal, signal, input, stop }) => {
       const { sessionId } = input.params;
-      const { joinId, after, kept } = input.query;
+      const { joinId, after, kept, marks } = input.query;
       // A GET that joins: never from another site, nor a navigation, which
       // asks for a page and can't ask for this stream's lines.
       const site = c.req.header('sec-fetch-site');
@@ -759,9 +759,11 @@ export function mountLiveRoutes(
       const sending = () => !stream.closed || stream.final !== null;
       // Where a read last found nothing more stored, so the loop doesn't ask again.
       let emptyAfter = -1;
+      // Where a read last found no rows at all, not even ones it can't serve.
+      let drainedAt = -1;
       async function* catchUp(upTo: number) {
         while (stream.sent < upTo && sending()) {
-          const { messages, snapshotCovers } = await inTurn(account, () =>
+          const { messages, snapshotCovers, found } = await inTurn(account, () =>
             storedAfter(db, sessionId, stream.sent, { upTo }),
           );
           here.snapshotCovers = Math.max(here.snapshotCovers, snapshotCovers);
@@ -771,6 +773,7 @@ export function mountLiveRoutes(
           }
           if (messages.length === 0) {
             emptyAfter = stream.sent;
+            if (found === 0) drainedAt = stream.sent;
             return;
           }
           for (const stored of messages) {
@@ -795,14 +798,19 @@ export function mountLiveRoutes(
             yield { grant, draftHead: head() } satisfies Line;
           }
           // What was stored before it opened, up to where its first joins
-          // line stood, ahead of anything queued since; then the draft head
-          // alone, so its app knows it has every message the joins it was
-          // told of sent before (#999); a read that finds no more there has
-          // them all. Before that, no other line of the draft head alone
-          // goes, as it would read as that: only a stream closing has any.
+          // line stood, ahead of anything queued since; then, when asked,
+          // `caughtUp`, so its app knows it has every message the joins it
+          // was told of sent before (#999). Only once all of it is sent, or
+          // a read found nothing more there: a row that can't be served
+          // keeps it back, as the stream can't go past it.
           yield* catchUp(joined.lastPosition);
-          const marked = sending();
-          if (marked) yield { draftHead: head() } satisfies Line;
+          if (
+            marks &&
+            sending() &&
+            (stream.sent >= joined.lastPosition || drainedAt === stream.sent)
+          ) {
+            yield { caughtUp: true, draftHead: head() } satisfies Line;
+          }
           for (;;) {
             // The backlog from the database, once what is queued has gone out
             // first, so a joins line queued is never passed by what it lists.
@@ -826,7 +834,7 @@ export function mountLiveRoutes(
                   stream.sent = item.stored.position;
                   yield { message: item.stored, draftHead: head() } satisfies Line;
                 }
-              } else if (marked || Object.keys(item.line).length > 0) {
+              } else {
                 yield { ...item.line, draftHead: head() } as Line;
               }
               continue;
