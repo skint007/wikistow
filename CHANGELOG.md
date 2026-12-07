@@ -4,6 +4,41 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.40.0-beta.1 - 2026-12-07
+
+### Highlights
+
+#### Fixes
+
+- After Discard changes, Rename says the draft was restored, instead of saying it has changes nobody has published.
+- After Discard changes, or a version restored from History, an agent's edit the restore threw away no longer shows as a pending draft in Agent activity or the page's "Draft edited by" note.
+- Discard changes and Restore as draft in a live session reach everyone else in it, even when the window that restored closes right after, and put back the restored version's links.
+- A link pointed at another page of the same title while offline no longer comes back after a later restore.
+- Ticking a task while reading, or renaming a page, no longer fails with "CancelledError" while the space is reloading.
+
+### Changes
+
+#### App
+
+- After **Discard changes**, **Rename…** says the draft was restored and that this app can’t confirm it matches what readers see, instead of saying the draft has unpublished changes. (#991)
+- After **Discard changes**, or a version restored from History, an agent's edit the restore threw away no longer shows as a pending draft in the Agent activity card or the page's "Draft edited by" note. An edit the current publication holds still shows as published. An agent that only published someone else's draft no longer shows on the card. (#997)
+- A link pointed at another page of the same title while offline no longer comes back after a restore through a live session (Discard changes, or History's Restore as draft), once its save has landed. (#992)
+- A task ticked while reading, or a rename, no longer fails with "CancelledError" when the space changes while it is being published. (#994)
+- A restore through a live session (Discard changes, or History's Restore as draft) now puts back the publication's link choices even when the restoring window closed before its change reached the others. (#996)
+- A restore through a live session now reaches the other windows even when the restoring window closed before its change went out and the restore replaced a link choice or text another window made (#1002), or only deleted text another window typed (#1003).
+- A window whose connection to a live session came back just as another window's restore went out, and that window then closed, now takes the restore in as it was sent, instead of folding it in again and leaving the session. (#1005)
+- A window that is typing just as another window's restore, never sent because that window closed, goes out of step now waits for the closed window to be listed as gone and takes the restore in, instead of leaving the session and putting its typing back. (#1006)
+- A live session no longer stops with "the server served an older version of this page" after a save from outside, when that window had counted another window's fold of a restore whose writer left before its change went out. (#1008)
+
+#### Server
+
+- The server records which agent edits a page's draft and each of its publications hold, as they are saved, published and restored, and fills them in for existing pages when it upgrades. (#997)
+- A live session's stream sends what was stored before it opened ahead of anything newer, then a `caughtUp` line to apps that ask with `?marks=1`. (#1005)
+
+#### Development
+
+- The e2e helpers that make a page wait for the New page dialog to close before typing, which fixes a flaky reading-changes test. (#994)
+
 ## 0.39.0 - 2026-12-07
 
 ### Highlights
