@@ -4,6 +4,64 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.39.0 - 2026-12-07
+
+### Highlights
+
+#### Features
+
+- Discard changes, beside Publish, throws away a draft's changes and puts back the version readers see. It says whose changes go first, and waits while others are editing the page with you.
+- WikiStow's emails now come as HTML too, with WikiStow's mark, in a layout that reads well in light and dark mode. Nothing in them loads from a server.
+- You get an email when your password is reset or changed, when two-factor sign-in is turned on or off, when new backup codes are made, and when a passkey is added or removed.
+
+#### Fixes
+
+- The Bulleted, Numbered and Checklist buttons make an item of each selected line typed with Shift+Enter, instead of one item holding every line. With the cursor in an alert's first line, they keep the alert and make a list of the lines after it.
+- Restore as draft in a live session puts back the restored version's links too, so a link pointed at another page of the same title no longer comes back at the next edit.
+- A restore as draft that the server saved after a slow answer no longer says it failed, and one whose answer was lost no longer waits on a stuck server for more than a minute in a live session.
+- The Assistant's conversation stays at its end while you drag its message box taller.
+- Only your newest password reset link works: asking for another ends the older ones. Reset links are stored only as a hash, and the reset page takes the link out of your browser history.
+
+#### Optimizations
+
+- Opening a vault sends fewer requests: 32 instead of 40 in our measurement, with the sidebar showing in 2.7 s rather than 3.0 s at 360 ms of latency.
+- The desktop app and the CLI keep one connection to the server open, over HTTP/2 when the server offers it, instead of opening new connections for each burst of requests.
+
+### Changes
+
+#### App
+
+- **Discard changes** beside Publish throws away a draft's changes and puts back the published version, after saying whose changes go. It waits while others are editing the page with you. (#967)
+- After **Discard changes**, the sidebar no longer shows the page with a draft dot, and search, a folder's view and Linked from no longer label it a draft, until someone changes the draft again. The tree listing says so with `?restored=1`; what publishes still reads `draftChanges`. (#981)
+- A restore through a live session (Discard changes, or History's Restore as draft) now puts back the publication's link choices, so a link pointed at another page of the same title no longer comes back at the next edit. (#985)
+- A discard or a restore as draft whose answer is lost, such as behind a proxy that gives up while the server is still saving, is sent again under the same revision ID before the app says it failed, so a save that lands late no longer shows an error. (#973)
+- A restore whose answer was lost now looks again when its first lookup gets no answer, and one through a live session no longer waits on a stuck server past a minute. (#980)
+- The Bulleted, Numbered and Checklist buttons (and Ctrl+Alt+7/8/9) make an item of each selected line typed with Shift+Enter, instead of one item holding every line. One undo restores the paragraph. (#962)
+- The list buttons and shortcuts at a cursor in an alert's first line keep the alert: its marker stays on its own line and only the lines after it become the list. (#979)
+- The Assistant's conversation stays at its end while you drag its message box taller, even when the page is busy. (#959)
+- Opening a vault no longer reloads the space list and the space's owners it has just loaded, and asks for a space's keys alongside its tree: 32 requests instead of 40, and the sidebar shows in 2.7 s rather than 3.0 s with 360 ms of latency. A proxy error on home's space-order read no longer marks the app offline. (#974)
+- The reset password page removes the link's token from the address bar and browser history once it opens. (#961)
+
+#### Desktop
+
+- The desktop app sends its requests to the server over one long-lived HTTP/2 connection when the server offers HTTP/2, instead of opening a new HTTP/1.1 connection for each burst. (#963)
+
+#### Server
+
+- Password reset links are stored only as a hash of their token, so a copy of the database or a backup can't be used to reset a password. Links sent before the upgrade work until they expire. (#958)
+- Only an account's newest password reset link works: asking for another ends the older ones, and a reset ends any that are left. (#961)
+- The account's address gets an email when its password is reset or changed, saying when, and what to do if it wasn't them. (#968)
+- The account's address is emailed when two-factor sign-in is turned on or off, new backup codes are made, or a passkey is added or removed, with when it happened and what to do if it wasn't them. (#972)
+- Emails are sent as HTML as well as plain text, in a layout with WikiStow's mark that reads well in light and dark mode. Nothing in them loads from a server, and a footer names the server and says why the email was sent. (#960)
+
+#### CLI
+
+- The CLI keeps its connection to the server open for a minute between requests, over HTTP/2 when the server offers it. (#963)
+
+#### Development
+
+- The clipper's tests no longer read the fake app's state or log while it's half written. (#966)
+
 ## 0.39.0-beta.2 - 2026-12-06
 
 ### Highlights
