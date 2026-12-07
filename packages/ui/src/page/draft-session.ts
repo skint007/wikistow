@@ -845,9 +845,10 @@ export class DraftSession {
     this.#joinTries = 0;
     // Looked up before the session is joined, which opens on what this view holds.
     const before = this.#retiring;
+    const epoch = this.#ports.epoch();
     const run: Promise<void> = (async () => {
       await before;
-      await this.#retireLanded(revisionId);
+      await this.#retireLanded(revisionId, epoch);
     })().finally(() => {
       if (this.#retiring === run) this.#retiring = null;
     });
@@ -855,7 +856,7 @@ export class DraftSession {
     this.#joinSoon();
   }
 
-  // Looking up what a save landed from this device's queue holds: joining waits for it.
+  // Looking up what a save landed from this device's queue holds: joining waits for it while picks remain.
   #retiring: Promise<void> | null = null;
 
   /**
@@ -865,11 +866,14 @@ export class DraftSession {
    * table carries them, and a restore through a session replaces them there,
    * never undone by a pick still sent from here. Outside a session and still
    * on that save, the view's table takes them in first, so the link stays
-   * put; a pick the table the view shows doesn't hold stays, as before.
+   * put; a pick the table the view shows doesn't hold stays, as before. In
+   * a session joined meanwhile on what the view held before, one the session
+   * holds no choice for goes into its choices, as a pick made in it does.
+   * `epoch` is the vault's as the landing was heard.
    */
-  async #retireLanded(revisionId: RevisionId) {
+  async #retireLanded(revisionId: RevisionId, epoch: number) {
     if (this.#picks.size === 0 || !this.#ports.landedDraft) return;
-    const epoch = this.#ports.epoch();
+    if (this.#ports.epoch() !== epoch) return;
     const landed = await this.#ports.landedDraft(revisionId).catch(() => null);
     // A save on its way answers with the payload it sent, which the table taken in goes into.
     while (this.#saving && this.#inFlight) await this.#inFlight;
@@ -886,7 +890,15 @@ export class DraftSession {
       const payload = withEntries(this.#payload, held);
       if (payload) this.#payload = payload;
     }
-    this.#retireSaved(held, linkTableOf(this.#participant?.headPayload ?? this.#payload));
+    const participant = this.#participant;
+    this.#retireSaved(held, linkTableOf(participant?.headPayload ?? this.#payload));
+    if (participant) {
+      const links = participant.document.map('links');
+      const entries = [...held]
+        .filter(([key, pageId]) => this.#picks.get(key) === pageId && !links.has(key))
+        .map(([key, pageId]) => ({ root: 'links' as const, key, value: JSON.stringify(pageId) }));
+      if (entries.length > 0) participant.change({ entries });
+    }
     this.#set({ links: this.#table() });
   }
 
@@ -1333,7 +1345,9 @@ export class DraftSession {
     // Not while leaving the last session settles: it may still change the text.
     if (this.#settling) return void this.#settling.then(() => this.#joinSoon());
     // Nor while what a save landed from the queue holds is looked up (#987).
-    if (this.#retiring) return void this.#retiring.then(() => this.#joinSoon());
+    if (this.#retiring && this.#picks.size > 0) {
+      return void this.#retiring.then(() => this.#joinSoon());
+    }
     if (!live.allowed() || this.#theirs || this.#autosave.isStopped()) return;
     if (this.#autosave.isSaving() || this.#uploads.size > 0) return;
     this.#joining = true;

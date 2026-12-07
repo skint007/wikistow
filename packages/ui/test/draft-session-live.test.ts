@@ -354,6 +354,8 @@ function session(
   let queued: Parameters<DraftPorts['saveDraft']>[0] | null = null;
   const landedDrafts = new Map<RevisionId, PagePayload>();
   let looking: Promise<void> | null = null;
+  let lookups = 0;
+  let epoch = 0;
   const ports: DraftPorts = {
     async saveDraft(input) {
       if (offline) {
@@ -410,7 +412,7 @@ function session(
     },
     draftHead: async () => R0,
     generation: () => 0,
-    epoch: () => 0,
+    epoch: () => epoch,
     tree: () => undefined,
     linkTargets: () => (targets ? new Set(targets) : null),
     saved: async () => {},
@@ -433,6 +435,7 @@ function session(
     }),
     ...(entry && { openDraft: async () => entry.payload }),
     async landedDraft(revisionId) {
+      lookups++;
       await looking;
       const landed = landedDrafts.get(revisionId);
       return landed ? { payload: landed, region: OWNER_REGION } : null;
@@ -509,6 +512,10 @@ function session(
       });
       draft.landed(revisionId);
     },
+    /** How many landed drafts were looked up. */
+    lookups: () => lookups,
+    /** The vault locks and opens again: a new epoch. */
+    nextEpoch: () => void epoch++,
     /** Looking up a landed draft waits until the function this returns lets it go. */
     holdLookup: () => {
       let release = () => {};
@@ -1212,6 +1219,68 @@ describe('a link pick made offline, while its landed save is looked up (#987)', 
     // On what landed, its table holding the pick.
     expect(s.openings[0]?.revisionId).toBe('r-landed');
     expect(linkTableOf(s.openings[0]!.payload).get('notes')).toBe(home);
+  });
+
+  it('gives the session a pick it lacks, when it joined before the landing was heard', async () => {
+    const s = opened();
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    await s.draft.joinLive();
+    const live = s.joins[0]!;
+    expect(live.document.map('links').has('notes')).toBe(false);
+    s.landQueued(RevisionId.parse('r-landed'));
+    await pass(10);
+    expect(live.document.map('links').get('notes')).toBe(JSON.stringify(home));
+    // A restore through the session puts the publication's choice back, and the pick goes.
+    live.restored = live.base;
+    await expect(
+      s.draft.restoreLive(async () => ({ revisionId: R0, payload: live.base })),
+    ).resolves.toBe(true);
+    live.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    const before = s.saves.length;
+    s.draft.edit('See [[Notes]], and more.');
+    await s.draft.flush();
+    expect(s.saves.length).toBeGreaterThan(before);
+    expect(s.saves.slice(before).map((save) => save.linkChoices?.get('notes'))).not.toContain(home);
+    expect(s.draft.snapshot().links.get('notes')).toBe(away);
+  });
+
+  it('joins without waiting once a save of its own retired every pick', async () => {
+    const s = opened();
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    const release = s.holdLookup();
+    s.landQueued(RevisionId.parse('r-landed'));
+    // Saved online meanwhile: its answer's table holds the pick.
+    s.draft.edit('See [[Notes]], and more.');
+    await s.draft.flush();
+    await pass(10);
+    await s.draft.joinLive();
+    expect(s.joins).toHaveLength(1);
+    release();
+  });
+
+  it('looks up nothing more once the vault locked', async () => {
+    const s = opened();
+    s.noJoining();
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    const release = s.holdLookup();
+    s.landQueued(RevisionId.parse('r-landed'));
+    s.offline();
+    s.draft.edit('See [[Notes]], and more.');
+    await s.draft.flush();
+    s.landQueued(RevisionId.parse('r-landed-2'));
+    await pass(10);
+    expect(s.lookups()).toBe(1);
+    s.nextEpoch();
+    release();
+    await pass(10);
+    expect(s.lookups()).toBe(1);
   });
 
   it('keeps the link where it is when a save into the queue is on its way meanwhile', async () => {
