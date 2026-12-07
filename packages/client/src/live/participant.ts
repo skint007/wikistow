@@ -2971,7 +2971,7 @@ export class LiveParticipant {
       if (placed && !head.foldedBy && !holdsState(state, head.state)) {
         // Its update and notice may still be in the stream's backlog, or its
         // notice being counted.
-        const waiting = !this.#caughtUp || this.#counting.has(head.revisionId);
+        const waiting = !this.#caughtUp || this.#countingNow(head.revisionId);
         if (Date.now() - placed.at > HOLD_MS && !waiting) {
           return this.#stop(
             'a change folded in from outside never said it was saved',
@@ -3321,7 +3321,7 @@ export class LiveParticipant {
     if (!grant || grant.position === null || !placed) return;
     if (Date.now() - placed.at < HOLD_MS || this.#drafts.get(head)?.foldedBy) return;
     // Its update and notice may still be in the stream's backlog, or its notice being counted.
-    if (!this.#caughtUp || this.#counting.has(head)) return;
+    if (!this.#caughtUp || this.#countingNow(head)) return;
     // Nobody can save over it, and the server grants it no second fold: the
     // session ends, so the next starts from the head (section 5.10, **Saving**).
     this.#stop('a change folded in from outside never said it was saved', null, true, true);
@@ -3680,15 +3680,24 @@ export class LiveParticipant {
     if (!placed) return void this.#foldNotices.set(id, { revision, join, state });
     this.#foldNotices.delete(id);
     if (placed.join !== join || this.#drafts.get(revision)?.foldedBy) return;
-    this.#counting.add(revision);
+    const counting = { since: Date.now() };
+    this.#counting.set(revision, counting);
     void this.#countFold(revision, grant, placed.decoded, state).finally(() => {
-      this.#counting.delete(revision);
+      if (this.#counting.get(revision) === counting) this.#counting.delete(revision);
       this.#compare();
     });
   }
 
-  // Folds whose Saved notice is being counted now.
-  readonly #counting = new Set<RevisionId>();
+  // Folds whose Saved notice is being counted now, and since when: the
+  // latest count of each.
+  readonly #counting = new Map<RevisionId, { since: number }>();
+
+  // Whether a notice of `revision`'s fold is being counted, for at most 30 s:
+  // one whose drafts never open holds nothing back for good.
+  #countingNow(revision: RevisionId): boolean {
+    const counting = this.#counting.get(revision);
+    return counting !== undefined && Date.now() - counting.since < HOLD_MS;
+  }
 
   async #countFold(
     revision: RevisionId,

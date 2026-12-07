@@ -759,8 +759,10 @@ export function mountLiveRoutes(
       const sending = () => !stream.closed || stream.final !== null;
       // Where a read last found nothing more stored, so the loop doesn't ask again.
       let emptyAfter = -1;
-      // Where a read last found no rows at all, not even ones it can't serve.
+      // Where a read last found no rows at all, not even ones it can't serve,
+      // and whether any read found one it can't, which it went past.
       let drainedAt = -1;
+      let skipped = false;
       async function* catchUp(upTo: number) {
         while (stream.sent < upTo && sending()) {
           const { messages, snapshotCovers, found } = await inTurn(account, () =>
@@ -771,6 +773,7 @@ export function mountLiveRoutes(
             close(stream, null, { drop: true });
             return;
           }
+          if (found > messages.length) skipped = true;
           if (messages.length === 0) {
             emptyAfter = stream.sent;
             if (found === 0) drainedAt = stream.sent;
@@ -802,11 +805,12 @@ export function mountLiveRoutes(
           // `caughtUp`, so its app knows it has every message the joins it
           // was told of sent before (#999). Only once all of it is sent, or
           // a read found nothing more there: a row that can't be served
-          // keeps it back, as the stream can't go past it.
+          // keeps it back, whether the stream stops at it or goes past it.
           yield* catchUp(joined.lastPosition);
           if (
             marks &&
             sending() &&
+            !skipped &&
             (stream.sent >= joined.lastPosition || drainedAt === stream.sent)
           ) {
             yield { caughtUp: true, draftHead: head() } satisfies Line;
