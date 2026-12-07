@@ -173,4 +173,13 @@ describe('takenTwice', () => {
     expect(run(MOST_CHARACTERS * 2)).toBe('x'.repeat(MOST_CHARACTERS));
     expect(run(half)).toBe('');
   });
+
+  it('puts back nothing past four times the number of runs', () => {
+    // Every run replaced in, and too many to look at: none put back, none read.
+    const count = MOST_RUNS * 4 + 1;
+    const each = (offset: number) => (body: Y.Text) => {
+      for (let run = count - 1; run >= 0; run--) body.delete(run * 3 + offset, 1);
+    };
+    expect(placed('xx-'.repeat(count), each(1), each(0))).toBe('-'.repeat(count));
+  });
 });
