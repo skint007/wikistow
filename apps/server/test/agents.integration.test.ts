@@ -8,6 +8,7 @@ import {
   openAgentSession,
   ownerOperations as owners,
   pageOperations as pages,
+  RevisionId,
   sharingOperations as sharing,
   spaceOperations,
   toBase64,
@@ -30,6 +31,7 @@ import {
   vaultRoutes,
 } from '@wikistow/contracts';
 import { schema } from '@wikistow/server';
+import { readFile } from 'node:fs/promises';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { resetPassword } from './support/accounts.ts';
@@ -566,6 +568,254 @@ describe('what people see of agents', () => {
     // A reader never learns a draft exists, nor which agent wrote it.
     expect((await pages.loadPage(carol.ctx, lib.page.pageId)).agentEdit).toBeNull();
     expect((await spaceOperations.loadTree(carol.ctx, lib.spaceId)).agentActivity).toBeNull();
+  });
+});
+
+describe('which agent edits the draft and the publication hold (#982)', () => {
+  /** A published page of Alice's library, Bob's agents on it, and what she is told of them. */
+  async function publishedPage(names: string[]) {
+    const { alice, bob, lib } = await sharedLibrary('editor', true);
+    const agents = await Promise.all(
+      names.map((name) =>
+        enrolledAgent(t, bob, {
+          name,
+          picks: [{ spaceId: lib.spaceId, folderId: lib.shared, role: 'editor', canPublish: true }],
+        }),
+      ),
+    );
+    const { revisionId: first } = await pages.publishPage(alice.ctx, lib.page);
+    const name = new Map(agents.map((agent, i) => [agent.agentId, names[i]]));
+    /**
+     * The page's "Draft edited by" note, as the agent's name, and the
+     * activity card, as its agent's name and "draft" or "published".
+     */
+    const told = async () => {
+      const note = (await pages.loadPage(alice.ctx, lib.page.pageId)).agentEdit;
+      const card = (await spaceOperations.loadTree(alice.ctx, lib.spaceId)).agentActivity;
+      return {
+        note: note ? name.get(note.agentId) : null,
+        card: card ? [name.get(card.agentId), card.draftOnly ? 'draft' : 'published'] : null,
+      };
+    };
+    const publishedHead = async () => {
+      const { heads, permissionVersion } = await pages.loadPage(alice.ctx, lib.page.pageId);
+      if (!heads.publishedHead) throw new Error('expected the page published');
+      return { publishedHead: RevisionId.parse(heads.publishedHead), permissionVersion };
+    };
+    const unpublish = async () => pages.unpublishPage(alice.ctx, lib.page, await publishedHead());
+    return { alice, lib, agents, first, told, unpublish };
+  }
+
+  it('drops an agent’s draft that Discard changes throws away', async () => {
+    const { alice, lib, agents, first, told } = await publishedPage(['agent']);
+    const [agent] = agents as [Agent];
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent’s words' });
+    expect(await told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    expect(await told()).toEqual({ note: null, card: null });
+    // Later saves, and draft retention removing the restore, change nothing.
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s words' });
+    await t.db.delete(schema.revisions).where(sql`page_id = ${lib.page.pageId}
+      and restored_from is not null`);
+    expect(await told()).toEqual({ note: null, card: null });
+    // The agent's next edit is in the draft again.
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent again' });
+    expect(await told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
+  });
+
+  it('keeps telling of an edit the publication holds when History restores an older version', async () => {
+    const { alice, lib, agents, first, told } = await publishedPage(['agent']);
+    const [agent] = agents as [Agent];
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent’s words' });
+    await pages.publishPage(alice.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
+    // Publishing the older text leaves the agent's words out of the publication too.
+    await pages.publishPage(alice.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: null });
+  });
+
+  it('never brings a discarded edit back with a later discard', async () => {
+    const { alice, lib, agents, first, told } = await publishedPage(['agent']);
+    const [agent] = agents as [Agent];
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent’s words' });
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    const { revisionId: second } = await pages.publishPage(alice.ctx, lib.page);
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s words' });
+    await pages.restorePublished(alice.ctx, lib.page, second);
+    expect(await told()).toEqual({ note: null, card: null });
+    await pages.publishPage(alice.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: null });
+  });
+
+  it('tells two agents’ edits apart on one page', async () => {
+    const { alice, lib, agents, first, told, unpublish } = await publishedPage([
+      'first agent',
+      'second agent',
+    ]);
+    const [one, two] = agents as [Agent, Agent];
+    await pages.editDraft(one.ctx, lib.page, { markdown: 'the first agent’s words' });
+    const { revisionId: second } = await pages.publishPage(alice.ctx, lib.page);
+    await pages.editDraft(two.ctx, lib.page, { markdown: 'the second agent’s words' });
+    expect(await told()).toEqual({ note: 'second agent', card: ['second agent', 'draft'] });
+    // Discarding the second's draft leaves the first's published edit.
+    await pages.restorePublished(alice.ctx, lib.page, second);
+    expect(await told()).toEqual({ note: null, card: ['first agent', 'published'] });
+    // An older version restored holds neither; the publication still holds the first's.
+    await pages.editDraft(two.ctx, lib.page, { markdown: 'the second agent again' });
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    expect(await told()).toEqual({ note: null, card: ['first agent', 'published'] });
+    // Once unpublished, only the draft counts, and it holds neither.
+    await unpublish();
+    expect(await told()).toEqual({ note: null, card: null });
+    // Restoring the version that held the first's edit brings it back, as a draft.
+    await pages.restorePublished(alice.ctx, lib.page, second);
+    expect(await told()).toEqual({ note: 'first agent', card: ['first agent', 'draft'] });
+    await pages.publishPage(alice.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: ['first agent', 'published'] });
+  });
+
+  it('tells of no edit when an agent only publishes a person’s draft', async () => {
+    const { alice, lib, agents, told, unpublish } = await publishedPage(['agent']);
+    const [agent] = agents as [Agent];
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s words' });
+    await pages.publishPage(agent.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: null });
+    await unpublish();
+    expect(await told()).toEqual({ note: null, card: null });
+  });
+
+  it('tells of edits from before migration 0055 as it did then', async () => {
+    // A published edit, then the same agent's later draft.
+    const later = await publishedPage(['agent']);
+    const [agent] = later.agents as [Agent];
+    await pages.editDraft(agent.ctx, later.lib.page, { markdown: 'the agent’s words' });
+    const { revisionId: second } = await pages.publishPage(later.alice.ctx, later.lib.page);
+    await pages.editDraft(agent.ctx, later.lib.page, { markdown: 'the agent again' });
+    // An agent's publication of a person's draft.
+    const only = await publishedPage(['publisher']);
+    const [publisher] = only.agents as [Agent];
+    await pages.editDraft(only.alice.ctx, only.lib.page, { markdown: 'Alice’s words' });
+    await pages.publishPage(publisher.ctx, only.lib.page);
+    // An agent's publication of its own draft, which a person published again.
+    const own = await publishedPage(['author']);
+    const [author] = own.agents as [Agent];
+    await pages.editDraft(author.ctx, own.lib.page, { markdown: 'the author’s words' });
+    await pages.publishPage(author.ctx, own.lib.page);
+    await pages.editDraft(own.alice.ctx, own.lib.page, { markdown: 'and Alice’s' });
+    await pages.publishPage(own.alice.ctx, own.lib.page);
+    // An agent's edit a person published and added to, which the agent published.
+    const mixed = await publishedPage(['mixer']);
+    const [mixer] = mixed.agents as [Agent];
+    await pages.editDraft(mixer.ctx, mixed.lib.page, { markdown: 'the mixer’s words' });
+    await pages.publishPage(mixed.alice.ctx, mixed.lib.page);
+    await pages.editDraft(mixed.alice.ctx, mixed.lib.page, { markdown: 'and Alice’s' });
+    await pages.publishPage(mixer.ctx, mixed.lib.page);
+    // An agent's edit discarded, and the restored draft published.
+    const thrown = await publishedPage(['thrown']);
+    const [thrower] = thrown.agents as [Agent];
+    await pages.editDraft(thrower.ctx, thrown.lib.page, { markdown: 'thrown words' });
+    await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, thrown.first);
+    const { revisionId: restored } = await pages.publishPage(thrown.alice.ctx, thrown.lib.page);
+    // A restore that started before a publication of the agent's edit, waiting
+    // on its writer, and saved after it.
+    const queued = await publishedPage(['queued']);
+    const [waiter] = queued.agents as [Agent];
+    await pages.editDraft(waiter.ctx, queued.lib.page, { markdown: 'queued words' });
+    const { revisionId: held } = await pages.publishPage(queued.alice.ctx, queued.lib.page);
+    const { revisionId: waited } = await pages.restorePublished(
+      queued.alice.ctx,
+      queued.lib.page,
+      queued.first,
+    );
+    await t.db.execute(sql`update revisions set created_at =
+      (select created_at from revisions where id = ${held}) - interval '1 millisecond'
+      where id = ${waited}`);
+    // A discard saved after an agent's edit, with a clock that went back.
+    const clock = await publishedPage(['clock']);
+    const [timed] = clock.agents as [Agent];
+    const { revisionId: timedEdit } = await pages.editDraft(timed.ctx, clock.lib.page, {
+      markdown: 'timed words',
+    });
+    const { revisionId: discard } = await pages.restorePublished(
+      clock.alice.ctx,
+      clock.lib.page,
+      clock.first,
+    );
+    await t.db.execute(sql`update revisions set created_at =
+      (select created_at from revisions where id = ${timedEdit}) - interval '1 second'
+      where id = ${discard}`);
+    // An agent's restore of a person's version, which it published.
+    const back = await publishedPage(['restorer']);
+    const [restorer] = back.agents as [Agent];
+    await pages.editDraft(back.alice.ctx, back.lib.page, { markdown: 'Alice’s words' });
+    await pages.restorePublished(restorer.ctx, back.lib.page, back.first);
+    await pages.publishPage(restorer.ctx, back.lib.page);
+
+    // As before the migration: only each agent's latest version, in `agentEdits`.
+    await t.db.delete(schema.draftAgentEdits);
+    await t.db.delete(schema.publishedAgentEdits);
+    const migration = await readFile(
+      new URL('../../../packages/server/drizzle/0055_agent_edits_held.sql', import.meta.url),
+      'utf8',
+    );
+    for (const statement of migration.split('--> statement-breakpoint')) {
+      if (statement.includes('INSERT')) await t.db.execute(sql.raw(statement));
+    }
+
+    expect(await later.told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
+    // The publication holds the draft it was made from, the agent's.
+    await pages.restorePublished(later.alice.ctx, later.lib.page, second);
+    expect(await later.told()).toEqual({ note: null, card: ['agent', 'published'] });
+    await pages.restorePublished(later.alice.ctx, later.lib.page, later.first);
+    expect(await later.told()).toEqual({ note: null, card: ['agent', 'published'] });
+
+    // Publishing and restoring write no edit.
+    expect(await only.told()).toEqual({ note: null, card: null });
+    await only.unpublish();
+    expect(await only.told()).toEqual({ note: null, card: null });
+    await back.unpublish();
+    expect(await back.told()).toEqual({ note: null, card: null });
+
+    expect(await queued.told()).toEqual({ note: null, card: ['queued', 'published'] });
+
+    expect(await clock.told()).toEqual({ note: null, card: null });
+
+    // The version published from the discard holds nothing of the agent's.
+    expect(await thrown.told()).toEqual({ note: null, card: null });
+    await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, thrown.first);
+    await pages.publishPage(thrown.alice.ctx, thrown.lib.page);
+    await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, restored);
+    expect(await thrown.told()).toEqual({ note: null, card: null });
+
+    expect(await mixed.told()).toEqual({ note: null, card: ['mixer', 'published'] });
+    await pages.publishPage(mixed.alice.ctx, mixed.lib.page);
+    expect(await mixed.told()).toEqual({ note: null, card: ['mixer', 'published'] });
+
+    expect(await own.told()).toEqual({ note: null, card: ['author', 'published'] });
+    await own.unpublish();
+    expect(await own.told()).toEqual({ note: 'author', card: ['author', 'draft'] });
+  });
+
+  it('carries an agent’s edit through later publishes, and its own publish and restore', async () => {
+    const { alice, lib, agents, first, told, unpublish } = await publishedPage(['agent']);
+    const [agent] = agents as [Agent];
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent’s words' });
+    await pages.publishPage(agent.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'the agent’s words, and Alice’s' });
+    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
+    const { revisionId: third } = await pages.publishPage(alice.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
+    // Unpublished, the draft still holds it.
+    await unpublish();
+    expect(await told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
+    // The agent's own restore of a version without its words is a restore like any other.
+    await pages.restorePublished(agent.ctx, lib.page, first);
+    expect(await told()).toEqual({ note: null, card: null });
+    await pages.restorePublished(alice.ctx, lib.page, third);
+    expect(await told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
   });
 });
 

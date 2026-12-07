@@ -29,12 +29,14 @@ import {
   agentEdits,
   agentProfiles,
   blobs,
+  draftAgentEdits,
   identities,
   keyEnvelopes,
   metadataRevisions,
   nodes,
   pageHeads,
   publications,
+  publishedAgentEdits,
   revisionBlobs,
   revisions,
   revisionWraps,
@@ -302,6 +304,7 @@ export async function storeRevision(
     from ${agentProfiles} where agent_id = ${record.authorId}
     on conflict (agent_id, page_id) do update set revision_id = excluded.revision_id,
       audience = excluded.audience, created_at = excluded.created_at`);
+  await holdAgentEdits(tx, record, restoredFrom);
   if (commit.envelopes.length > 0) {
     await tx.insert(keyEnvelopes).values(
       commit.envelopes.map((envelope) => ({
@@ -328,6 +331,52 @@ export async function storeRevision(
     accountId,
     blobRefs: commit.blobRefs,
   });
+}
+
+/**
+ * Keep which agent edits the page's draft and its publications hold
+ * (#982), as `version` is stored: the server can't read them from the
+ * encrypted text, and draft retention may remove the versions that
+ * changed them. A restore makes the draft hold exactly what the restored
+ * publication held, whoever restores. Otherwise an agent's draft puts its
+ * edit in the draft, in place of its earlier one. A publication made from
+ * the draft holds what the draft holds: publishing, an agent's or a
+ * person's, adds nothing. One made from no draft, as a version sent from
+ * another page or a copy's of an older publication, holds none.
+ */
+async function holdAgentEdits(
+  tx: Database,
+  version: {
+    pageId: string;
+    revisionId: string;
+    audience: Audience;
+    authorId: string;
+    basedOn: string | null;
+  },
+  restoredFrom: string | null,
+) {
+  const { pageId, revisionId, audience, authorId, basedOn } = version;
+  if (restoredFrom !== null) {
+    await tx.delete(draftAgentEdits).where(eq(draftAgentEdits.pageId, pageId));
+    await tx.execute(sql`
+      insert into ${draftAgentEdits} (page_id, agent_id, revision_id, created_at)
+      select ${pageId}, agent_id, revision_id, created_at
+      from ${publishedAgentEdits} where publication_id = ${restoredFrom}`);
+  } else if (audience === 'draft') {
+    // At the transaction's time, as the agent's activity (`agentEdits`) is.
+    await tx.execute(sql`
+      insert into ${draftAgentEdits} (page_id, agent_id, revision_id, created_at)
+      select ${pageId}, agent_id, ${revisionId}, now()
+      from ${agentProfiles} where agent_id = ${authorId}
+      on conflict (page_id, agent_id) do update set revision_id = excluded.revision_id,
+        created_at = excluded.created_at`);
+  }
+  if (audience === 'published' && basedOn !== null) {
+    await tx.execute(sql`
+      insert into ${publishedAgentEdits} (publication_id, agent_id, revision_id, created_at)
+      select ${revisionId}, agent_id, revision_id, created_at
+      from ${draftAgentEdits} where page_id = ${pageId}`);
+  }
 }
 
 /** A new page under a folder (or the space root), with its first draft. */
@@ -722,57 +771,72 @@ export async function pageInfo(
 }
 
 /**
- * The newest version an agent wrote of any of `pageIds` (all in `spaceId`),
- * with its agent's name and that agent's person's account name, and whether
- * it is still only a draft: no publication of its page came after it. Read
- * from what was recorded as agents wrote (`agentEdits`), since draft
- * retention may have removed the version. Null when no agent wrote any.
- * Only for pages the caller can edit, since it tells of drafts.
+ * The newest agent edit that the draft or the current publication of any
+ * of `pageIds` (all in `spaceId`) holds, with its agent's name and that
+ * agent's person's account name, and whether it is only in the draft: the
+ * current publication, if any, doesn't hold it. Edits neither holds, as a
+ * restore or a publication of other text leaves, are left out. Read from
+ * what was recorded as the page changed (`holdAgentEdits`), since draft
+ * retention may have removed the versions. With `draftOnly`, only edits in
+ * the draft alone count. Null when there is none. Only for pages the
+ * caller can edit, since it tells of drafts.
  */
-export async function latestAgentEdit(db: Database, spaceId: string, pageIds: readonly string[]) {
+export async function latestAgentEdit(
+  db: Database,
+  spaceId: string,
+  pageIds: readonly string[],
+  { draftOnly = false }: { draftOnly?: boolean } = {},
+) {
   if (pageIds.length === 0) return null;
-  const [edit] = await db
-    .select({
-      pageId: agentEdits.pageId,
-      agentId: agentEdits.agentId,
-      agentName: agentProfiles.name,
-      personId: agentProfiles.ownerIdentityId,
-      personName: users.name,
-      audience: agentEdits.audience,
-      at: agentEdits.createdAt,
-    })
-    .from(agentEdits)
-    .innerJoin(nodes, eq(nodes.id, agentEdits.pageId))
-    .innerJoin(agentProfiles, eq(agentProfiles.agentId, agentEdits.agentId))
-    .leftJoin(users, eq(users.id, agentProfiles.accountId))
-    // One array parameter, however many pages: a list of them could pass
-    // Postgres's limit on parameters in a large space.
-    .where(
-      and(
-        eq(nodes.spaceId, spaceId),
-        sql`${agentEdits.pageId} = any(${sql.param([...pageIds])}::text[])`,
-      ),
+  // One array parameter, however many pages: a list of them could pass
+  // Postgres's limit on parameters in a large space.
+  const listed = sql`any(${sql.param([...pageIds])}::text[])`;
+  const [edit] = await db.execute<{
+    page_id: string;
+    agent_id: string;
+    agent_name: string;
+    person_id: string;
+    person_name: string | null;
+    at: string;
+    published: boolean;
+  }>(sql`
+    with held as (
+      select page_id, agent_id, revision_id, created_at, false as published
+      from ${draftAgentEdits} where page_id = ${listed}
+      union all
+      select h.page_id, p.agent_id, p.revision_id, p.created_at, true
+      from ${pageHeads} h join ${publishedAgentEdits} p on p.publication_id = h.published_head
+      where h.page_id = ${listed}
     )
-    .orderBy(desc(agentEdits.createdAt), desc(agentEdits.revisionId))
-    .limit(1);
+    select e.page_id, e.agent_id, a.name as agent_name, a.owner_identity_id as person_id,
+      u.name as person_name,
+      to_char(e.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
+      bool_or(e.published) as published
+    from held e
+    join ${nodes} n on n.id = e.page_id
+    join ${agentProfiles} a on a.agent_id = e.agent_id
+    left join ${users} u on u.id = a.account_id
+    where n.space_id = ${spaceId}
+    group by e.page_id, e.agent_id, e.revision_id, e.created_at, a.name, a.owner_identity_id, u.name
+    ${draftOnly ? sql`having not bool_or(e.published)` : sql``}
+    order by e.created_at desc, e.revision_id desc
+    limit 1`);
   if (!edit) return null;
-  const [published] = await db
-    .select({ at: revisions.createdAt })
-    .from(pageHeads)
-    .innerJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
-    .where(eq(pageHeads.pageId, edit.pageId));
-  const { audience, at, ...rest } = edit;
   return {
-    ...rest,
-    at: at.toISOString(),
-    draftOnly: audience === 'draft' && !(published && published.at >= at),
+    pageId: edit.page_id,
+    agentId: edit.agent_id,
+    agentName: edit.agent_name,
+    personId: edit.person_id,
+    personName: edit.person_name,
+    at: edit.at,
+    draftOnly: !edit.published,
   };
 }
 
-// The latest draft an agent saved of a page since its latest publication.
+// The newest agent edit the page's draft holds and its publication doesn't.
 async function draftOnlyAgentEdit(db: Database, page: { id: string; spaceId: string }) {
-  const edit = await latestAgentEdit(db, page.spaceId, [page.id]);
-  if (!edit?.draftOnly) return null;
+  const edit = await latestAgentEdit(db, page.spaceId, [page.id], { draftOnly: true });
+  if (!edit) return null;
   const { agentId, agentName, personId, personName, at } = edit;
   return { agentId, agentName, personId, personName, at };
 }
