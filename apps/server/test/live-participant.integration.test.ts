@@ -875,7 +875,56 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     if (!publishedHead) throw new Error('not published');
     const published = (await draftOf(owner.ctx, page)).payload.markdown;
 
-    const survivor = await join(owner, page);
+    // Once the restore has landed, hears that a join went 8 s after the
+    // server says so, as on a slow connection: a moment in which the restored
+    // draft is out of step by the 30 s rule while its writer's joins are
+    // still listed as present.
+    let landed = 0;
+    const survivor = await join(owner, page, (ports) => {
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: async (url, init) => {
+          const response = await send(url, init);
+          if (!String(url).includes('/stream?') || !response.body) return response;
+          let rest = '';
+          const lines = new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, out) {
+              rest += new TextDecoder().decode(chunk);
+              const parts = rest.split('\n');
+              rest = parts.pop() ?? '';
+              for (const line of parts) {
+                const bytes = new TextEncoder().encode(`${line}\n`);
+                const departs = line.startsWith('{"joins"') && line.includes('"present":false');
+                if (!landed || !departs) {
+                  out.enqueue(bytes);
+                  continue;
+                }
+                // Every join it lists, as still present for now, so a join
+                // it lists first still counts; as it is, 8 s on.
+                out.enqueue(
+                  new TextEncoder().encode(
+                    `${line.replaceAll('"present":false', '"present":true')}\n`,
+                  ),
+                );
+                setTimeout(() => {
+                  try {
+                    out.enqueue(bytes);
+                  } catch {
+                    // The stream closed meanwhile.
+                  }
+                }, 8_000);
+              }
+            },
+          });
+          return new Response(response.body.pipeThrough(lines), {
+            status: response.status,
+            headers: response.headers,
+          });
+        },
+      };
+    });
     // Closes without leaving: listed as gone only once its join lapses.
     const restorer = await join(owner, page, (ports) => {
       const send = ports.live?.fetch;
@@ -897,10 +946,8 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     // signal; past that, the survivor opens the restored draft as it lands.
     await new Promise((resolve) => setTimeout(resolve, 11_000));
     // It restores the publication, and its window closes 5 s after the save
-    // lands, before its change goes out: its join is listed as gone about
-    // 35 s after the save, 5 s after the restored draft is out of step by
-    // the 30 s rule.
-    let landed = 0;
+    // lands, before its change goes out: its joins are listed as gone 30 to
+    // 35 s after the save, which the survivor hears 8 s later.
     const restored = await restorer.restoreThrough(async (input) => {
       const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
       landed = Date.now();
@@ -910,7 +957,8 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     });
     expect(restored).toBe(true);
     // The survivor types a paragraph a second from 24 s to 44 s after the
-    // save: across both moments. A wait: the second has no signal.
+    // save: across the moment the draft is out of step and the one it hears
+    // the joins went. A wait: the second has no signal.
     await new Promise((resolve) => setTimeout(resolve, landed + 24_000 - Date.now()));
     const typed: string[] = [];
     for (let at = 24; at <= 44; at++) {

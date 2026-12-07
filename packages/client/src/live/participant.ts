@@ -3096,7 +3096,8 @@ export class LiveParticipant {
    * `state` lacks of it is under a join still listed as present but not
    * heard from for over 20 s, as one closed without leaving is, which the
    * server lists as gone in a moment, when its draft is folded in. A join
-   * listed past that is waited for until unheard `FADE_MS`. 0 for none.
+   * listed past that is waited for until unheard `FADE_MS`, and a draft 30 s
+   * past the 30 s rule at most. 0 for none.
    */
   #fadingUntil(draft: SessionDraft, state: LiveState): number {
     const clients = new Set<number>();
@@ -3117,7 +3118,8 @@ export class LiveParticipant {
       const last = this.#heardAt.get(main) ?? now;
       if (now - last > UNHEARD_MS && now - last < FADE_MS) until = Math.max(until, last + FADE_MS);
     }
-    return until;
+    // However its joins are heard meanwhile, a draft is waited for 30 s at most.
+    return Math.min(until, this.#heldOpen(draft) + HOLD_MS);
   }
 
   // When the 30 s rule makes `draft` out of step: 30 s after this app had
