@@ -3281,16 +3281,16 @@ export class LiveParticipant {
 
   #lastHeadBefore: SessionDraft | null = null;
   // The latest session draft seen as head that didn't hold the last head's state.
-  #heldBack: SessionDraft | null = null;
+  #heldBack: RevisionId | null = null;
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
-      if (this.#heldBack === draft) this.#heldBack = null;
+      if (this.#heldBack === draft.revisionId) this.#heldBack = null;
     } else {
-      this.#heldBack = draft;
+      this.#heldBack = draft.revisionId;
     }
     for (
       let at = this.#basedOn.get(draft.revisionId) ?? null;
@@ -3841,8 +3841,15 @@ export class LiveParticipant {
     const wasLast = counted !== undefined && this.#lastHead?.revisionId === revision;
     if (wasLast) this.#lastHead = counted;
     if (counted && this.#head === revision) this.#sawHead(counted);
-    const later = this.#heldBack;
-    if (wasLast && later && later !== counted && !this.#ancestors.has(later.revisionId)) {
+    // Only as it is filed now, and only one whose signed chain reaches the counted draft.
+    const later = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
+    if (
+      wasLast &&
+      later &&
+      later !== counted &&
+      !this.#ancestors.has(later.revisionId) &&
+      this.#chainHas(later.revisionId, revision)
+    ) {
       this.#sawHead(later);
     }
     this.#compare();
