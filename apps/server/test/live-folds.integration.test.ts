@@ -744,6 +744,24 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await settles('Top\nBottom\n');
   });
 
+  it('leaves a run as Yjs merges it where another window replaced the character this one took out', async () => {
+    const { editor, page, hook, mine, theirs, settles } = await foldingOn('Inside.\n\nxx\n');
+    // Both take the first x out at once, the other window typing y for it,
+    // as the fold, deleting the second, goes out.
+    hook.arm(async () => {
+      const at = 'Inside.\n\n'.length;
+      theirs.edit((document) => {
+        const text = document.text('body');
+        text.delete(at, 1);
+        text.insert(at, 'y');
+      });
+      deleteAt(mine, at);
+      await expect.poll(() => body(mine), { timeout: 30_000 }).toBe('Inside.\n\nyx\n');
+    });
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\ny\n');
+  });
+
   it('counts typing an editor writes as it hears the fold go in, and keeps it', async () => {
     const { editor, page, hook, mine, settles } = await foldingOn('old\n\nxx\n\nBody.\n');
     // As the draft view reads the visual editor once it hears the fold's
