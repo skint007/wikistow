@@ -828,13 +828,9 @@ export class LiveParticipant {
   #outOfStepTimer: ReturnType<typeof setTimeout> | null = null;
   #foldAsk: { revision: RevisionId; answer: (grant: liveRoutes.Grant | null) => void } | null =
     null;
-  // Each further join's parent, and the updates further joins sent, by
-  // position, with the state this document had before placing each.
+  // Each further join's parent, and the updates further joins sent, by position.
   readonly #parents = new Map<string, string>();
-  readonly #furtherUpdates = new Map<
-    number,
-    { join: string; decoded: DecodedUpdate; before?: LiveState }
-  >();
+  readonly #furtherUpdates = new Map<number, { join: string; decoded: DecodedUpdate }>();
   // A fold placed without a save whose Saved notice came before its grant did.
   // By revision and join, so one join's notice never puts another's out.
   readonly #foldNotices = new Map<
@@ -880,11 +876,6 @@ export class LiveParticipant {
   #connected = false;
   // Since when the stream has been open this time.
   #connectedAt = 0;
-  // In the order this app heard of them: when each draft was first named
-  // as head, and when each join was first listed as gone.
-  #heard = 0;
-  readonly #headHeard = new Map<RevisionId, number>();
-  readonly #goneHeard = new Map<string, number>();
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -1468,6 +1459,14 @@ export class LiveParticipant {
       const misplaced = copy.edit(() => {
         writeTarget(copy, targetOf(restored));
         chooseAsIn(copy, linkTableOf(restored));
+        // A character put in and taken out again: the change always holds a
+        // struct of this further join's own, which nobody else can hold. So
+        // a restore that only deleted others' text, its writer gone before
+        // sending it, is still told from a present join's deletion on its
+        // way, and once folded in, never counted as the session's own (#998).
+        const body = copy.text('body');
+        body.insert(body.length, '\n');
+        body.delete(body.length - 1, 1);
       }, LOCAL_ORIGIN);
       if (misplaced.length > 0) throw new Error('The version doesn’t fit the live page');
       const written = this.#payload(restored, copy);
@@ -2473,7 +2472,6 @@ export class LiveParticipant {
     const ref = key({ senderId: join.senderId, joinId: join.joinId });
     this.#order.set(ref, join.order);
     this.#present.set(ref, join.present);
-    if (!join.present && !this.#goneHeard.has(ref)) this.#goneHeard.set(ref, ++this.#heard);
     // A join that went while publishing: its publish may have gone out.
     if (!join.present && this.#publishingJoins.delete(ref)) void this.#learnPublished();
     if (join.parent) {
@@ -2644,17 +2642,7 @@ export class LiveParticipant {
       }
       // Known before it is placed, as a note it places counts by it.
       if (this.#further.has(key(opened)) && held.decoded) {
-        let before: LiveState | undefined;
-        try {
-          before = this.document.state();
-        } catch {
-          // A state Yjs wrote: it decodes.
-        }
-        this.#furtherUpdates.set(stored.position, {
-          join: key(opened),
-          decoded: held.decoded,
-          ...(before && { before }),
-        });
+        this.#furtherUpdates.set(stored.position, { join: key(opened), decoded: held.decoded });
         // A fold's update is wanted only until its grant line and notice: the latest few.
         for (const old of [...this.#furtherUpdates.keys()].slice(0, -64)) {
           this.#furtherUpdates.delete(old);
@@ -2741,10 +2729,6 @@ export class LiveParticipant {
   }
 
   #setHead(head: RevisionId | null): void {
-    if (head && !this.#headHeard.has(head)) {
-      this.#headHeard.set(head, ++this.#heard);
-      for (const old of [...this.#headHeard.keys()].slice(0, -64)) this.#headHeard.delete(old);
-    }
     if (head === this.#head) {
       this.#staleSince = null;
       return;
@@ -3037,8 +3021,8 @@ export class LiveParticipant {
   // The clients of the changes `draft` claims that `state` lacks, when each
   // is a join that has gone; null otherwise. Deletions it lacks of a present
   // join's items count as a gone join's too, alongside a gone join's items,
-  // or when its signer has a join that went (#998), once the draft is out of
-  // step by the 30 s rule (#995); the gone clients alone are returned.
+  // once the draft is out of step by the 30 s rule (#995); the gone clients
+  // alone are returned.
   #goneFrom(
     draft: SessionDraft,
     state: LiveState,
@@ -3069,17 +3053,12 @@ export class LiveParticipant {
     // own, still on its way: folded in before it comes, the merge's own
     // deletions could meet it and take more text. Only once the 30 s rule
     // has passed, when a present join would have sent it, is it a gone
-    // join's: beside a gone join's items, or, claiming nothing else, when a
-    // join of its signer went since the draft it was saved on was head,
-    // which then never sent it. Counting another app's fold, at once, and a
-    // join of its signer gone at any time will do; a fold's own update can
-    // make exactly those deletions, so that is judged by the state before it
-    // (`#stateBefore`).
-    const late = folded
-      ? made.size > 0 || this.#signerWent(draft, { since: null })
-      : this.#connected &&
-        Date.now() > this.#heldOpen(draft) &&
-        (made.size > 0 || this.#signerWent(draft));
+    // join's; counting another app's fold, at once. Either way only beside
+    // a gone join's items, which no app can hold: a fold's own update could
+    // make exactly the deletions a draft of nothing else claims, and an app
+    // holding them would count that draft as the session's own.
+    const late =
+      made.size > 0 && (folded || (this.#connected && Date.now() > this.#heldOpen(draft)));
     for (const client of deleted) {
       if (gone(client)) clients.add(client);
       else if (!late || !this.#joins.joinOf(client)) return null;
@@ -3090,40 +3069,6 @@ export class LiveParticipant {
       if (!folded && this.#foldedGone.has(client)) return null;
     }
     return [...clients];
-  }
-
-  // Whether a join of `draft`'s signer has gone since the draft it was saved
-  // on was named head, as this app heard them: the join that saved it was
-  // there then, and may have gone before sending what it claims. One that
-  // went earlier, such as a tab closed before, can't have saved it. With
-  // `since: null`, gone at any time.
-  #signerWent(
-    draft: SessionDraft,
-    { since = this.#baseHeard(draft) }: { since?: number | null } = {},
-  ): boolean {
-    const author = draft.opened?.authorId;
-    if (!author || since === undefined) return false;
-    for (const [join, heard] of this.#goneHeard) {
-      if (join.startsWith(`${author} `) && (since === null || heard > since)) return true;
-    }
-    return false;
-  }
-
-  // When the draft `draft` was saved on was first named head, if it was.
-  #baseHeard(draft: SessionDraft): number | undefined {
-    const base = draft.opened?.basedOn;
-    return base ? this.#headHeard.get(base) : undefined;
-  }
-
-  /**
-   * The state to count a fold's subject by: this document's before it
-   * placed the grant's `update`, when it placed that itself, and its state
-   * now otherwise. A fold's own change can make exactly the deletions a
-   * draft claims, and the draft would then seem the session's own (#998).
-   */
-  #stateBefore(position: number | null | undefined): LiveState {
-    const before = position == null ? undefined : this.#furtherUpdates.get(position)?.before;
-    return before ?? this.document.state();
   }
 
   // Joins whose changes a draft claims but that went without sending them, by that draft.
@@ -3230,14 +3175,7 @@ export class LiveParticipant {
   #grant(grant: liveRoutes.Grant): void {
     const first = this.#placedAt.get(grant.subject);
     const subject = RevisionId.safeParse(grant.subject);
-    // Checked once, as it was placed: told again, as after reconnecting, it
-    // stands, though the state from before it may be gone by then.
-    if (
-      grant.position !== null &&
-      first?.position !== grant.position &&
-      subject.success &&
-      this.#ownSessionDraft(subject.data, grant.position)
-    ) {
+    if (grant.position !== null && subject.success && this.#ownSessionDraft(subject.data)) {
       // A fold of a draft of the session: its holder shows itself dishonest.
       return this.#stop(
         'someone folded in a draft of this session as if from outside',
@@ -3721,14 +3659,13 @@ export class LiveParticipant {
     // One filed as a session draft before its join went counts now as the fold says.
     const existing = this.#drafts.get(revision);
     // Only one it filed as a session draft claiming what it lacks: never an honest one it holds.
-    const before = this.#stateBefore(grant.position);
     const replaceable =
       !existing ||
       (!existing.foldedBy &&
         !existing.compared &&
-        !holdsState(before, existing.state) &&
+        !holdsState(this.document.state(), existing.state) &&
         (this.#goneJoins.has(revision) ||
-          this.#goneFrom(existing, before, { folded: true }) !== null));
+          this.#goneFrom(existing, this.document.state(), { folded: true }) !== null));
     if (!base || typeof base === 'string' || !replaceable) return;
     const state = plusUpdate(base.state, decoded);
     if (!sameState(state, noticed)) return;
@@ -3758,16 +3695,12 @@ export class LiveParticipant {
   // ---- Notes and Review (ADR 0015 decision 8) ----
 
   // A draft this app counts as the session's by the ordinary rule: not one
-  // folded in, from outside or as a gone join's; judged, once its fold is
-  // placed at `position`, by the state before that.
-  #ownSessionDraft(
-    revision: RevisionId,
-    position: number | null | undefined = this.#grants.get(revision)?.position,
-  ): boolean {
+  // folded in, from outside or as a gone join's.
+  #ownSessionDraft(revision: RevisionId): boolean {
     const draft = this.#drafts.get(revision);
     if (!draft || draft.foldedBy || this.#goneJoins.has(revision)) return false;
     // One claiming changes of joins gone without sending them is from outside.
-    return this.#goneFrom(draft, this.#stateBefore(position), { folded: true }) === null;
+    return this.#goneFrom(draft, this.document.state(), { folded: true }) === null;
   }
 
   /**
@@ -3908,7 +3841,7 @@ export class LiveParticipant {
             with: [],
             openedAt: 0,
           },
-          this.#stateBefore(this.#grants.get(revision)?.position),
+          this.document.state(),
           { folded: true },
         ) !== null;
       if (!gone) return null;

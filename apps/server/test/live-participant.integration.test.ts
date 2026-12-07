@@ -519,8 +519,7 @@ describe('a restore whose change never reached the session (#986)', () => {
    * types, all saved.
    * Then the restoring window restores the publication and closes once the
    * restore's save lands, before its change goes out; or, with `stays`, the
-   * save's answer is held up until `release`, its window still there, and a
-   * window of the same person closed before anyone typed.
+   * save's answer is held up until `release`, its window still there.
    */
   async function restoredUnsent(
     otherPorts: (ports: ParticipantPorts) => void = () => {},
@@ -566,19 +565,6 @@ describe('a restore whose change never reached the session (#986)', () => {
     const other = stays ? await join(owner, page, otherPorts) : null;
     const restorer = await join(owner, page);
     const otherWindow = other ?? (await join(owner, page, otherPorts));
-    if (stays) {
-      // Gone before the draft the restore is saved on: it can't have saved the restore.
-      const present = async () =>
-        ((await liveOf(owner, page.pageId)).open?.joins ?? []).filter((one) => one.present).length;
-      const before = await join(owner, page);
-      // Live, so leaving tells the server at once.
-      await expect.poll(present, { timeout: 30_000 }).toBe(3);
-      await expect.poll(() => before.status().state.kind, { timeout: 30_000 }).toBe('live');
-      expect(await before.leave()).toBe(true);
-      // Listed as gone before anyone types, so every window hears that first:
-      // at once, or, if its leave was lost, once its join lapses 30 s on.
-      await expect.poll(present, { timeout: 45_000 }).toBe(2);
-    }
     const window = { restorer, other: otherWindow };
     const picked = by.picks === 'nobody' ? first : second;
     if (by.picks !== 'nobody') {
@@ -695,8 +681,8 @@ describe('a restore whose change never reached the session (#986)', () => {
     expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.first));
   }, 150_000);
 
-  // The restore's change only deletes text a window still present typed: it
-  // claims nothing of the restorer's own (#998).
+  // The restore's change deletes only text a window still present typed, and
+  // no choice changes (#998).
   it('folds the restored draft in when it only deleted text the window still present typed', async () => {
     const s = await restoredUnsent(undefined, { picks: 'nobody', types: 'other' });
     // A third window, opened 10 s after the restore landed, counts its 30 s
