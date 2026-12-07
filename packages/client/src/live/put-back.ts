@@ -55,6 +55,7 @@ type Found = TakenTwice & { before: Id | null; after: Id | null };
  * waiting to be sent with it, which goes in one message.
  */
 export const MOST_RUNS = 64;
+// Runs looked at for text put in beside them, at most: four times as many.
 export const MOST_CHARACTERS = 1024;
 
 /**
@@ -145,6 +146,8 @@ export function takenTwice(
   }
   const vector = Y.decodeStateVector(Y.encodeStateVector(doc));
   doc.destroy();
+  // Too many to look at each one's neighbourhood: left as Yjs merged them.
+  if (backs.length > MOST_RUNS * 4) return [];
   const due = backs.filter((run) => !putInBeside(now, vector, run));
   // Many runs or characters at once, as a change of many scattered
   // characters or a long run makes: left as Yjs merged them.

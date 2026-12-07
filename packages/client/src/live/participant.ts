@@ -1128,6 +1128,10 @@ export class LiveParticipant {
       return;
     }
     if (backs.length === 0) return;
+    // The person's own waiting changes go in a message of their own first,
+    // queued until the copy's is placed: what's put back never takes them
+    // past what one message holds.
+    if (this.#keyed() && this.#accessHolds() && !this.#sealPending()) return;
     const misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -4893,36 +4897,45 @@ export class LiveParticipant {
     return run;
   }
 
+  /**
+   * Seal the changes waiting to be sent as one message, queued; false once
+   * they're too large for one, which stops the session.
+   */
+  #sealPending(): boolean {
+    if (this.#pending.length === 0) return true;
+    const merged = Y.mergeUpdates(this.#pending);
+    this.#pending = [];
+    const clock = Y.getState(this.document.doc.store, this.#clientId);
+    let message: LiveMessage;
+    try {
+      message = this.#seal({
+        kind: 'update',
+        joinId: this.#me.joinId,
+        seq: this.#seq,
+        clock,
+        content: merged,
+      });
+    } catch (error) {
+      if (error instanceof CryptoError) {
+        // Too large for one message: it can't go into the session.
+        this.#stop('a change is too large to send', null, false);
+        return false;
+      }
+      throw error;
+    }
+    this.#clock = clock;
+    this.#clocks.set(this.#seq, clock);
+    this.#ownLog.push({ seq: this.#seq, update: merged });
+    this.#seq++;
+    this.#queue.push({ message });
+    this.#bytesSinceSnapshot += message.sealed.ciphertext.length;
+    return true;
+  }
+
   async #sendOnce(): Promise<void> {
     // Nothing goes out once access to the page may have changed (section 5.10).
     if (!this.#keyed() || !this.#accessHolds()) return;
-    if (this.#pending.length > 0) {
-      const merged = Y.mergeUpdates(this.#pending);
-      this.#pending = [];
-      const clock = Y.getState(this.document.doc.store, this.#clientId);
-      let message: LiveMessage;
-      try {
-        message = this.#seal({
-          kind: 'update',
-          joinId: this.#me.joinId,
-          seq: this.#seq,
-          clock,
-          content: merged,
-        });
-      } catch (error) {
-        if (error instanceof CryptoError) {
-          // Too large for one message: it can't go into the session.
-          return this.#stop('a change is too large to send', null, false);
-        }
-        throw error;
-      }
-      this.#clock = clock;
-      this.#clocks.set(this.#seq, clock);
-      this.#ownLog.push({ seq: this.#seq, update: merged });
-      this.#seq++;
-      this.#queue.push({ message });
-      this.#bytesSinceSnapshot += message.sealed.ciphertext.length;
-    }
+    if (!this.#sealPending()) return;
     // Within the request limit: at most 32 messages, and about 700 KB of them.
     let size = 0;
     let count = 0;
