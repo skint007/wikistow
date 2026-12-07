@@ -248,6 +248,36 @@ describe('a draft saved from outside a live session', () => {
     await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
   }, 180_000);
 
+  it('folds in a gone writer’s draft that deleted text a window still present typed (#995)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    let crash = () => {};
+    const mine = await join(owner, page, { landed: () => crash() });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    setBody(theirs, `${body(theirs)}\n\nTheirs.\n`);
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(body(theirs));
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // Its draft deletes the other window's line, and it goes before sending that.
+    crash = () => mine.close();
+    const left = `${body(mine).replace('Theirs.\n', '')}Never sent.\n`;
+    expect(await mine.commitOwn({ texts: { body: left } })).toBe('landed');
+    await expect.poll(() => body(theirs), { timeout: 90_000 }).toBe(left);
+    expect(theirs.status().state).toEqual({ kind: 'live' });
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    expect((await draftOf(editor.ctx, page)).payload.markdown).toBe(left);
+    // A newcomer counts that fold, and stays.
+    const late = await join(owner, page);
+    expect(body(late)).toBe(left);
+    // A wait: that the join stays live has no signal, and the participant's
+    // timers take no clock. 35 s outlasts its 30 s hold.
+    await new Promise((resolve) => setTimeout(resolve, 35_000));
+    expect(JSON.stringify(late.status().state)).toBe(JSON.stringify({ kind: 'live' }));
+    setBody(late, `${body(late)}Later.\n`);
+    await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(theirs.status().state).toEqual({ kind: 'live' });
+  }, 240_000);
+
   it('folds without a save when the session changed nothing since', async () => {
     const { owner, editor, page } = await sharedPage(t);
     const mine = await join(owner, page);

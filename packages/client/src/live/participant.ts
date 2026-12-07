@@ -825,6 +825,7 @@ export class LiveParticipant {
   #outsiderSince: { head: RevisionId; at: number } | null = null;
   #foldTimer: ReturnType<typeof setTimeout> | null = null;
   #noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  #outOfStepTimer: ReturnType<typeof setTimeout> | null = null;
   #foldAsk: { revision: RevisionId; answer: (grant: liveRoutes.Grant | null) => void } | null =
     null;
   // Each further join's parent, and the updates further joins sent, by position.
@@ -873,6 +874,8 @@ export class LiveParticipant {
   readonly #placedSeq = new Map<string, number>();
   // Whether the stream is open now, and since when it hasn't been.
   #connected = false;
+  // Since when the stream has been open this time.
+  #connectedAt = 0;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2340,6 +2343,7 @@ export class LiveParticipant {
       this.#trailTimer,
       this.#foldTimer,
       this.#noticeTimer,
+      this.#outOfStepTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2382,6 +2386,7 @@ export class LiveParticipant {
           if (!this.#connected) {
             // Back: what it typed meanwhile goes out from its join, as it was made.
             this.#connected = true;
+            this.#connectedAt = Date.now();
             this.#schedule();
             this.#update();
           }
@@ -2904,7 +2909,7 @@ export class LiveParticipant {
    * draft that differs takes the session out of step, and this app saves
    * its own document over it in the open.
    */
-  #compare(): void {
+  #compare({ goneOnly = false }: { goneOnly?: boolean } = {}): void {
     const head = this.#head && this.#drafts.get(this.#head);
     if (!head || head.compared) return;
     let state: LiveState;
@@ -2947,8 +2952,21 @@ export class LiveParticipant {
         cantCatchUp.add(this.sessionId);
         return this.#stop('this app can’t catch up with the others', null, !twice, twice);
       }
-      // The 30 s rule: a draft whose state this app still doesn't hold.
-      if (!holdsState(state, head.state) && Date.now() - head.openedAt > HOLD_MS) {
+      if (holdsState(state, head.state)) return;
+      // Deletions under a present join's client may count as a gone join's
+      // then (`#goneFrom`): looked at again, even with nothing else under way.
+      const left = this.#heldOpen(head) - Date.now();
+      if (left >= 0 && this.#connected && !this.#outOfStepTimer && !this.#abort.signal.aborted) {
+        this.#outOfStepTimer = setTimeout(() => {
+          this.#outOfStepTimer = null;
+          this.#compare({ goneOnly: true });
+        }, left + 100);
+      }
+      // The 30 s rule: a draft whose state this app still doesn't hold, its
+      // stream open all that while, as for the gone joins' deletions above.
+      // Not from that look: a join gone without leaving is listed as gone
+      // only 30 s on too, and its draft is then folded in.
+      if (!goneOnly && this.#connected && Date.now() > this.#heldOpen(head)) {
         this.#stop('the saved page claims changes that never came', null, false);
       }
       return;
@@ -2986,29 +3004,61 @@ export class LiveParticipant {
 
   // ---- Drafts from outside the session (ADR 0015 decision 8) ----
 
+  // When the 30 s rule makes `draft` out of step: 30 s after this app had
+  // both it and its stream open.
+  #heldOpen(draft: SessionDraft): number {
+    return Math.max(draft.openedAt, this.#connectedAt) + HOLD_MS;
+  }
+
   // The clients of the changes `draft` claims that `state` lacks, when each
-  // is a join that has gone; null otherwise.
+  // is a join that has gone; null otherwise. Deletions it lacks of a present
+  // join's items count as a gone join's too, alongside a gone join's items,
+  // once the draft is out of step by the 30 s rule (#995); the gone clients
+  // alone are returned.
   #goneFrom(
     draft: SessionDraft,
     state: LiveState,
     /** Joins whose changes a fold put in count too, as for counting that fold. */
     { folded = false }: { folded?: boolean } = {},
   ): number[] | null {
-    const clients = new Set<number>();
+    const made = new Set<number>();
     for (const [client, clock] of draft.state.vector) {
-      if ((state.vector.get(client) ?? 0) < clock) clients.add(client);
+      if ((state.vector.get(client) ?? 0) < clock) made.add(client);
     }
+    const deleted = new Set<number>();
     for (const [client, ranges] of draft.state.deletes) {
       const one = { vector: new Map<number, number>(), deletes: new Map([[client, ranges]]) };
-      if (!holdsState(state, one)) clients.add(client);
+      if (!holdsState(state, one)) deleted.add(client);
     }
-    if (clients.size === 0) return null;
+    const gone = (client: number) => {
+      const join = this.#joins.joinOf(client);
+      return join !== undefined && this.#present.get(key(join)) === false;
+    };
+    if (made.size === 0 && deleted.size === 0) return null;
+    const clients = new Set<number>();
+    for (const client of made) {
+      if (!gone(client)) return null;
+      clients.add(client);
+    }
+    // A deletion names the client that made the item, not the one that
+    // deleted it, so one under a present join's client may be that join's
+    // own, still on its way: folded in before it comes, the merge's own
+    // deletions could meet it and take more text. Only once the 30 s rule
+    // has passed, when a present join would have sent it, is it a gone
+    // join's; counting another app's fold, at once. Either way only beside
+    // a gone join's items, which no app can hold: a fold's own update could
+    // make exactly the deletions a draft of nothing else claims, and an app
+    // holding them would count that draft as the session's own.
+    const late =
+      made.size > 0 && (folded || (this.#connected && Date.now() > this.#heldOpen(draft)));
+    for (const client of deleted) {
+      if (gone(client)) clients.add(client);
+      else if (!late || !this.#joins.joinOf(client)) return null;
+    }
     for (const client of clients) {
       // Its changes were folded in once already: putting them in again would
       // copy the text each time. This app can't catch up instead.
       if (!folded && this.#foldedGone.has(client)) return null;
-      const join = this.#joins.joinOf(client);
-      if (!join || this.#present.get(key(join)) !== false) return null;
     }
     return [...clients];
   }
