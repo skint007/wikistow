@@ -1145,6 +1145,8 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
       reconnects: { at: 33, untilGone: true },
     });
   }, 240_000);
+});
+
 describe('the person’s edit while a copy’s change goes in (#1001)', () => {
   /** A window on a page whose body, saved, reads `xx`, and whose publication reads `x`. */
   async function onRun() {
