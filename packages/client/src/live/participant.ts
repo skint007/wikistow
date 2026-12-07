@@ -2956,7 +2956,7 @@ export class LiveParticipant {
       // Deletions under a present join's client may count as a gone join's
       // then (`#goneFrom`): looked at again, even with nothing else under way.
       const left = this.#heldOpen(head) - Date.now();
-      if (left >= 0 && this.#connected && !this.#outOfStepTimer) {
+      if (left >= 0 && this.#connected && !this.#outOfStepTimer && !this.#abort.signal.aborted) {
         this.#outOfStepTimer = setTimeout(() => {
           this.#outOfStepTimer = null;
           this.#compare({ goneOnly: true });
