@@ -3236,6 +3236,10 @@ export class LiveParticipant {
       // Without its parent here, the last one seen before stays the bar.
       this.#lastHead = parent ?? this.#lastHeadBefore ?? null;
     }
+    if (this.#heldBack === draft.revisionId) {
+      const before = opened.basedOn;
+      this.#heldBack = before && this.#drafts.has(before) ? before : null;
+    }
     if (this.#checked === draft.revisionId && opened.basedOn) this.#checked = opened.basedOn;
     void this.#fromOutside(draft.revisionId);
   }
@@ -3280,7 +3284,7 @@ export class LiveParticipant {
   }
 
   #lastHeadBefore: SessionDraft | null = null;
-  // The latest session draft seen as head that didn't hold the last head's state.
+  // The latest session draft seen as head since the last, which didn't hold its state.
   #heldBack: RevisionId | null = null;
 
   // A session draft is head: what it descends from can't be head again.
@@ -3288,15 +3292,14 @@ export class LiveParticipant {
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
-      if (this.#heldBack === draft.revisionId) this.#heldBack = null;
+      this.#heldBack = null;
     } else {
       this.#heldBack = draft.revisionId;
     }
-    // All the way, as a link read since may reach past one marked before.
     for (
-      let at = this.#basedOn.get(draft.revisionId) ?? null, steps = 0;
-      at && steps < 256;
-      at = this.#basedOn.get(at) ?? null, steps++
+      let at = this.#basedOn.get(draft.revisionId) ?? null;
+      at && !this.#ancestors.has(at);
+      at = this.#basedOn.get(at) ?? null
     ) {
       this.#ancestors.add(at);
     }
@@ -3843,51 +3846,15 @@ export class LiveParticipant {
     const counted = this.#drafts.get(revision);
     if (counted && this.#lastHead?.revisionId === revision) {
       // One it saw as head counts as the fold says: its claim was never the
-      // bar. A later head it held back against that claim is the last
-      // instead, if its signed chain reaches the counted draft; till that's
-      // known the old claim stays the bar, and a fold waits, as the count runs.
-      let held: RevisionId | null = null;
-      let reaches = false;
-      for (let tries = 0; tries < 4 && this.#heldBack !== held; tries++) {
-        held = this.#heldBack;
-        reaches =
-          held !== null &&
-          held !== revision &&
-          !this.#ancestors.has(held) &&
-          (await this.#reaches(held, revision));
-      }
-      if (this.#lastHead?.revisionId === revision && this.#drafts.get(revision) === counted) {
-        this.#lastHead = counted;
-        const later = held && this.#heldBack === held ? this.#drafts.get(held) : undefined;
-        if (later && reaches && !this.#ancestors.has(later.revisionId)) this.#sawHead(later);
-      }
+      // bar. A later head held back against that claim is seen again on it.
+      this.#lastHead = counted;
+      const later = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
+      if (later && later !== counted) this.#sawHead(later);
     }
     if (counted && this.#head === revision) this.#sawHead(counted);
     this.#compare();
     this.#scheduleSave();
     this.#update();
-  }
-
-  // Whether `ancestor` is in `revision`'s signed `basedOn` chain within 64
-  // steps, opening the drafts this app hasn't read.
-  async #reaches(revision: RevisionId, ancestor: RevisionId): Promise<boolean> {
-    const parent = async (of: RevisionId) => {
-      const known = this.#basedOn.get(of);
-      if (known !== undefined) return known;
-      const opened = await this.#ports.openDraft(of);
-      this.#basedOn.set(of, opened.basedOn);
-      return opened.basedOn;
-    };
-    try {
-      let at = await parent(revision);
-      for (let steps = 0; at && steps < 64; steps++) {
-        if (at === ancestor) return true;
-        at = await parent(at);
-      }
-    } catch {
-      // Unreadable: it stays held back.
-    }
-    return false;
   }
 
   // ---- Notes and Review (ADR 0015 decision 8) ----
