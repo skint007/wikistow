@@ -834,6 +834,8 @@ export class LiveParticipant {
   readonly #ancestors = new Set<RevisionId>();
   #folding: Promise<void> | null = null;
   #outsiderSince: { head: RevisionId; at: number } | null = null;
+  // When a fold of this head from outside first found its base older than the last head.
+  #olderSince: { head: RevisionId; at: number } | null = null;
   #foldTimer: ReturnType<typeof setTimeout> | null = null;
   #noticeTimer: ReturnType<typeof setTimeout> | null = null;
   #outOfStepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2471,10 +2473,20 @@ export class LiveParticipant {
         if (this.#caughtUp || this.#connectedAt !== at || !this.#connected) return;
         if (this.#abort.signal.aborted) return;
         this.#caughtUp = true;
-        this.#compare();
+        this.#backlogIn();
       },
       this.#markerSeen ? MARKED_BACKLOG_MS : HOLD_MS,
     );
+  }
+
+  // The backlog is in: what waited for it looks again now, and so does a
+  // fold from outside that found its base older than the last head. Only
+  // that one: a placed fold's notice may be the next line.
+  #backlogIn(): void {
+    this.#compare();
+    const head = this.#head;
+    const waited = head && this.#olderSince?.head === head && this.#outsiders.has(head);
+    if (waited && !this.#folded.has(head)) void this.#fromOutside(head);
   }
 
   // The stream open now, which going offline breaks at once.
@@ -2503,7 +2515,7 @@ export class LiveParticipant {
       this.#markerSeen = true;
       if (!this.#caughtUp) {
         this.#caughtUp = true;
-        queueMicrotask(() => this.#compare());
+        queueMicrotask(() => this.#backlogIn());
       }
     }
     this.#setHead(line.draftHead);
@@ -3236,6 +3248,10 @@ export class LiveParticipant {
       // Without its parent here, the last one seen before stays the bar.
       this.#lastHead = parent ?? this.#lastHeadBefore ?? null;
     }
+    if (this.#heldBack === draft.revisionId) {
+      const before = opened.basedOn;
+      this.#heldBack = before && this.#drafts.has(before) ? before : null;
+    }
     if (this.#checked === draft.revisionId && opened.basedOn) this.#checked = opened.basedOn;
     void this.#fromOutside(draft.revisionId);
   }
@@ -3280,12 +3296,17 @@ export class LiveParticipant {
   }
 
   #lastHeadBefore: SessionDraft | null = null;
+  // The latest session draft seen as head since the last, which didn't hold its state.
+  #heldBack: RevisionId | null = null;
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
+      this.#heldBack = null;
+    } else {
+      this.#heldBack = draft.revisionId;
     }
     for (
       let at = this.#basedOn.get(draft.revisionId) ?? null;
@@ -3517,7 +3538,17 @@ export class LiveParticipant {
       );
     }
     // A newcomer that never saw an earlier fold doesn't fold it again.
-    if (this.#lastHead && !holdsState(base.state, this.#lastHead.state)) {
+    const last = this.#lastHead;
+    if (last && !holdsState(base.state, last.state)) {
+      // Unless the last head's own fold may yet be counted, which may lower
+      // its claim: the backlog still coming (for 30 s from the first look at
+      // this head that found it older, however often the stream breaks), its
+      // notice not in (for 30 s), or being counted.
+      if (this.#olderSince?.head !== head) this.#olderSince = { head, at: Date.now() };
+      const backlog = !this.#caughtUp && Date.now() - this.#olderSince.at < HOLD_MS;
+      const placed = this.#placedAt.get(last.revisionId);
+      const noticeDue = placed && !last.foldedBy && Date.now() - placed.at < HOLD_MS;
+      if (backlog || noticeDue || this.#countingNow(last.revisionId)) return this.#armFold();
       return this.#stop('the server served an older version of this page', head, false);
     }
     await this.flush();
@@ -3829,6 +3860,13 @@ export class LiveParticipant {
     this.#outsiders.delete(revision);
     this.#folded.add(revision);
     const counted = this.#drafts.get(revision);
+    if (counted && this.#lastHead?.revisionId === revision) {
+      // One it saw as head counts as the fold says: its claim was never the
+      // bar. A later head held back against that claim is seen again on it.
+      this.#lastHead = counted;
+      const later = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
+      if (later && later !== counted) this.#sawHead(later);
+    }
     if (counted && this.#head === revision) this.#sawHead(counted);
     this.#compare();
     this.#scheduleSave();
