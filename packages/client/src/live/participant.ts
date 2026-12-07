@@ -894,9 +894,11 @@ export class LiveParticipant {
   #markerSeen = false;
   #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
   // When this app last heard from each join (a further join's messages count
-  // for its parent too); and a look again once a stop held back for a join
-  // that may have gone has waited (#1000).
+  // for its parent too); and a stop held back for a join that may have gone
+  // (#1000): the draft, when it was out of step, and the look again once the
+  // wait is over.
   readonly #heardAt = new Map<string, number>();
+  #heldStop: { revision: RevisionId; out: number } | null = null;
   #fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
@@ -2971,7 +2973,14 @@ export class LiveParticipant {
    * draft that differs takes the session out of step, and this app saves
    * its own document over it in the open.
    */
-  #compare({ goneOnly = false }: { goneOnly?: boolean } = {}): void {
+  #compare({
+    goneOnly = false,
+    out: heldOut,
+  }: {
+    goneOnly?: boolean;
+    /** A held-back stop's look again: when the draft was out of step then. */
+    out?: number;
+  } = {}): void {
     const head = this.#head && this.#drafts.get(this.#head);
     if (!head || head.compared) return;
     let state: LiveState;
@@ -3033,19 +3042,17 @@ export class LiveParticipant {
       // only 30 s on too, and its draft is then folded in. Nor while the
       // stream's backlog may still hold what it lacks, nor while it lacks
       // what joins about to be listed as gone made (#1000).
-      if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > this.#heldOpen(head)) {
-        const until = this.#fadingUntil(head, state);
+      // A stop held back counts from when the draft was out of step then,
+      // a reconnect since notwithstanding.
+      const held = this.#heldStop?.revision === head.revisionId ? this.#heldStop.out : undefined;
+      const out = heldOut ?? held ?? this.#heldOpen(head);
+      if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > out) {
+        const until = this.#fadingUntil(head, state, out);
         if (until <= Date.now()) {
           this.#stop('the saved page claims changes that never came', null, false);
-        } else if (!this.#fadeTimer) {
+        } else {
           // Held back: looked at again once the wait is over, if nothing else does first.
-          this.#fadeTimer = setTimeout(
-            () => {
-              this.#fadeTimer = null;
-              this.#compare();
-            },
-            until - Date.now() + 100,
-          );
+          this.#holdStop(head.revisionId, out, until);
         }
       }
       return;
@@ -3083,6 +3090,26 @@ export class LiveParticipant {
 
   // ---- Drafts from outside the session (ADR 0015 decision 8) ----
 
+  // A stop held back for the draft `revision`, out of step since `out`:
+  // looked at again at `until`, while that draft is still the head.
+  #holdStop(revision: RevisionId, out: number, until: number): void {
+    this.#heldStop = { revision, out };
+    if (this.#fadeTimer) clearTimeout(this.#fadeTimer);
+    this.#fadeTimer = setTimeout(
+      () => {
+        this.#fadeTimer = null;
+        const held = this.#heldStop;
+        if (!held || held.revision !== this.#head || this.#abort.signal.aborted) return;
+        // Not while the stream is down or catching up: a little later.
+        if (!this.#connected || !this.#caughtUp) {
+          return this.#holdStop(held.revision, held.out, Date.now() + 2_000);
+        }
+        this.#compare({ out: held.out });
+      },
+      Math.max(0, until - Date.now()) + 100,
+    );
+  }
+
   // Heard from `join` now, and from its parent, whose app sends a further join's messages.
   #heard(join: string): void {
     const now = Date.now();
@@ -3102,8 +3129,7 @@ export class LiveParticipant {
    * from since and lately is still there; deletions name no writer. The
    * wait only holds a stop back. 0 for no wait.
    */
-  #fadingUntil(draft: SessionDraft, state: LiveState): number {
-    const out = this.#heldOpen(draft);
+  #fadingUntil(draft: SessionDraft, state: LiveState, out = this.#heldOpen(draft)): number {
     const now = Date.now();
     let until = 0;
     for (const [client, clock] of draft.state.vector) {
