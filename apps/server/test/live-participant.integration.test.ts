@@ -515,13 +515,14 @@ describe('a restore whose change never reached the session (#986)', () => {
   /**
    * Two windows in a session on a page whose publication links `[[Notes]]`
    * to the first of the pages titled Notes; the restoring window, or the
-   * other as `by` says, points it at the second, and one types, all saved.
+   * other as `by` says, points it at the second (or nobody does), and one
+   * types, all saved.
    * Then the restoring window restores the publication and closes once the
    * restore's save lands, before its change goes out.
    */
   async function restoredUnsent(
     otherPorts: (ports: ParticipantPorts) => void = () => {},
-    by: { picks: 'restorer' | 'other'; types: 'restorer' | 'other' } = {
+    by: { picks: 'restorer' | 'other' | 'nobody'; types: 'restorer' | 'other' } = {
       picks: 'restorer',
       types: 'restorer',
     },
@@ -559,15 +560,19 @@ describe('a restore whose change never reached the session (#986)', () => {
     const restorer = await join(owner, page);
     const other = await join(owner, page, otherPorts);
     const window = { restorer, other };
-    window[by.picks].change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
+    const picked = by.picks === 'nobody' ? first : second;
+    if (by.picks !== 'nobody') {
+      window[by.picks].change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
+    }
     type(window[by.types], 'Typed.\n');
     // Both in the draft the restore goes on from, and in both windows.
-    await expect.poll(linked, { timeout: 30_000 }).toBe(second);
+    await expect.poll(linked, { timeout: 30_000 }).toBe(picked);
     await expect
       .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
       .toBe('See [[Notes]].\nTyped.\n');
     for (const one of [other, restorer]) {
       await expect.poll(() => body(one), { timeout: 30_000 }).toBe('See [[Notes]].\nTyped.\n');
+      if (by.picks === 'nobody') continue;
       await expect
         .poll(() => one.document.map('links').get(key), { timeout: 30_000 })
         .toBe(JSON.stringify(second));
@@ -655,4 +660,35 @@ describe('a restore whose change never reached the session (#986)', () => {
     expect(await s.linked()).toBe(s.first);
     expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.first));
   }, 150_000);
+
+  // The restore's change only deletes text a window still present typed: it
+  // claims nothing of the restorer's own (#998).
+  it('folds the restored draft in when it only deleted text the window still present typed', async () => {
+    const s = await restoredUnsent(undefined, { picks: 'nobody', types: 'other' });
+    // A third window, opened 10 s after the restore landed, counts its 30 s
+    // from then: the fold reaches it while it still files the restored draft
+    // as the session's, and the fold's change holds exactly its deletions.
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    const third = await join(s.owner, s.page);
+    expect(body(third)).toBe('See [[Notes]].\nTyped.\n');
+    await foldedAndEdited(s);
+    expect(s.other.status().state).toEqual({ kind: 'live' });
+    expect(await s.linked()).toBe(s.first);
+    await expect.poll(() => body(third), { timeout: 30_000 }).toBe('See [[Notes]].\nMore.\n');
+    await expect.poll(() => third.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(third.status().state).toEqual({ kind: 'live' });
+    // A newcomer after the fold counts it, and stays. A wait: that a join
+    // stays live has no signal, and 35 s outlasts the participant's 30 s.
+    const late = await join(s.owner, s.page);
+    expect(body(late)).toBe('See [[Notes]].\nMore.\n');
+    await new Promise((resolve) => setTimeout(resolve, 35_000));
+    expect(late.status().state).toEqual({ kind: 'live' });
+    type(late, 'Later.\n');
+    await expect
+      .poll(async () => (await draftOf(s.owner.ctx, s.page)).payload.markdown, { timeout: 30_000 })
+      .toBe('See [[Notes]].\nMore.\nLater.\n');
+    for (const one of [s.other, third, late]) {
+      expect(one.status().state).toEqual({ kind: 'live' });
+    }
+  }, 240_000);
 });
