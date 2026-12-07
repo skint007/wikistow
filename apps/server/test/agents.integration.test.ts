@@ -705,6 +705,19 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     await pages.publishPage(author.ctx, own.lib.page);
     await pages.editDraft(own.alice.ctx, own.lib.page, { markdown: 'and Alice’s' });
     await pages.publishPage(own.alice.ctx, own.lib.page);
+    // An agent's edit a person published and added to, which the agent published.
+    const mixed = await publishedPage(['mixer']);
+    const [mixer] = mixed.agents as [Agent];
+    await pages.editDraft(mixer.ctx, mixed.lib.page, { markdown: 'the mixer’s words' });
+    await pages.publishPage(mixed.alice.ctx, mixed.lib.page);
+    await pages.editDraft(mixed.alice.ctx, mixed.lib.page, { markdown: 'and Alice’s' });
+    await pages.publishPage(mixer.ctx, mixed.lib.page);
+    // An agent's restore of a person's version, which it published.
+    const back = await publishedPage(['restorer']);
+    const [restorer] = back.agents as [Agent];
+    await pages.editDraft(back.alice.ctx, back.lib.page, { markdown: 'Alice’s words' });
+    await pages.restorePublished(restorer.ctx, back.lib.page, back.first);
+    await pages.publishPage(restorer.ctx, back.lib.page);
 
     // As before the migration: only each agent's latest version, in `agentEdits`.
     await t.db.delete(schema.draftAgentEdits);
@@ -724,10 +737,16 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     await pages.restorePublished(later.alice.ctx, later.lib.page, later.first);
     expect(await later.told()).toEqual({ note: null, card: ['agent', 'published'] });
 
-    // Publishing wrote nothing in the draft.
-    expect(await only.told()).toEqual({ note: null, card: ['publisher', 'published'] });
+    // Publishing and restoring write no edit.
+    expect(await only.told()).toEqual({ note: null, card: null });
     await only.unpublish();
     expect(await only.told()).toEqual({ note: null, card: null });
+    await back.unpublish();
+    expect(await back.told()).toEqual({ note: null, card: null });
+
+    expect(await mixed.told()).toEqual({ note: null, card: ['mixer', 'published'] });
+    await pages.publishPage(mixed.alice.ctx, mixed.lib.page);
+    expect(await mixed.told()).toEqual({ note: null, card: ['mixer', 'published'] });
 
     expect(await own.told()).toEqual({ note: null, card: ['author', 'published'] });
     await own.unpublish();

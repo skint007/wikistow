@@ -18,40 +18,35 @@ ALTER TABLE "draft_agent_edits" ADD CONSTRAINT "draft_agent_edits_page_id_nodes_
 ALTER TABLE "draft_agent_edits" ADD CONSTRAINT "draft_agent_edits_agent_id_agent_profiles_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent_profiles"("agent_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "published_agent_edits" ADD CONSTRAINT "published_agent_edits_publication_id_revisions_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."revisions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "published_agent_edits" ADD CONSTRAINT "published_agent_edits_agent_id_agent_profiles_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent_profiles"("agent_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
--- Edits recorded before (#982), as they were told of until now, from each
--- agent's latest version of each page (`agent_edits`). A publication's own
--- draft is never removed, nor its signed author, so where that version is
--- an agent's publication of its own draft, the edit is that draft; where it
--- published someone else's draft, it wrote nothing in the draft.
--- The draft holds an edit made in it.
+-- Edits from before (#982), as they were told of until now (each agent's
+-- latest edit is in the draft, and in what was published at or after it),
+-- from what is stored. An edit is a draft an agent signed that isn't a
+-- restore, or one draft retention removed since `agent_edits` recorded it.
+-- Publishing or restoring writes no edit.
+-- The draft holds each agent's newest edit.
 INSERT INTO draft_agent_edits (page_id, agent_id, revision_id, created_at)
-WITH backfilled AS (
-  SELECT e.page_id, e.agent_id, coalesce(d.id, e.revision_id) AS revision_id,
-    coalesce(d.created_at, e.created_at) AS created_at,
-    e.audience = 'draft' OR d.id IS NOT NULL AS drafted
-  FROM agent_edits e
-  LEFT JOIN revisions p ON e.audience = 'published' AND p.id = e.revision_id
-  LEFT JOIN revisions d ON d.id = p.based_on AND d.author_identity_id = e.agent_id
+WITH edits AS (
+  SELECT r.page_id, r.author_identity_id AS agent_id, r.id AS revision_id, r.created_at
+  FROM revisions r JOIN agent_profiles a ON a.agent_id = r.author_identity_id
+  WHERE r.audience = 'draft' AND r.restored_from IS NULL
+  UNION
+  SELECT e.page_id, e.agent_id, e.revision_id, e.created_at FROM agent_edits e
+  WHERE e.audience = 'draft' AND NOT EXISTS (SELECT 1 FROM revisions r WHERE r.id = e.revision_id)
 )
-SELECT page_id, agent_id, revision_id, created_at FROM backfilled WHERE drafted;--> statement-breakpoint
--- A publication holds the agent's draft it was made from, exactly.
+SELECT DISTINCT ON (page_id, agent_id) page_id, agent_id, revision_id, created_at FROM edits
+ORDER BY page_id, agent_id, created_at DESC, revision_id DESC;--> statement-breakpoint
+-- A version published from a draft holds each agent's newest edit made at
+-- or before it; one made from no draft holds none.
 INSERT INTO published_agent_edits (publication_id, agent_id, revision_id, created_at)
-SELECT q.id, a.agent_id, d.id, d.created_at
-FROM revisions q
-JOIN revisions d ON d.id = q.based_on
-JOIN agent_profiles a ON a.agent_id = d.author_identity_id
-WHERE q.audience = 'published';--> statement-breakpoint
--- And, where that doesn't say, each edit published at or after it.
-INSERT INTO published_agent_edits (publication_id, agent_id, revision_id, created_at)
-WITH backfilled AS (
-  SELECT e.page_id, e.agent_id, coalesce(d.id, e.revision_id) AS revision_id,
-    coalesce(d.created_at, e.created_at) AS created_at,
-    e.audience = 'draft' OR d.id IS NOT NULL AS drafted
-  FROM agent_edits e
-  LEFT JOIN revisions p ON e.audience = 'published' AND p.id = e.revision_id
-  LEFT JOIN revisions d ON d.id = p.based_on AND d.author_identity_id = e.agent_id
+WITH edits AS (
+  SELECT r.page_id, r.author_identity_id AS agent_id, r.id AS revision_id, r.created_at
+  FROM revisions r JOIN agent_profiles a ON a.agent_id = r.author_identity_id
+  WHERE r.audience = 'draft' AND r.restored_from IS NULL
+  UNION
+  SELECT e.page_id, e.agent_id, e.revision_id, e.created_at FROM agent_edits e
+  WHERE e.audience = 'draft' AND NOT EXISTS (SELECT 1 FROM revisions r WHERE r.id = e.revision_id)
 )
-SELECT q.id, e.agent_id, e.revision_id, e.created_at
-FROM backfilled e JOIN revisions q
-  ON q.page_id = e.page_id AND q.audience = 'published' AND q.created_at >= e.created_at
-ON CONFLICT DO NOTHING;
+SELECT DISTINCT ON (q.id, e.agent_id) q.id, e.agent_id, e.revision_id, e.created_at
+FROM revisions q JOIN edits e ON e.page_id = q.page_id AND e.created_at <= q.created_at
+WHERE q.audience = 'published' AND q.based_on IS NOT NULL
+ORDER BY q.id, e.agent_id, e.created_at DESC, e.revision_id DESC;
