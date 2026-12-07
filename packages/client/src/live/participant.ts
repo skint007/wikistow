@@ -877,8 +877,10 @@ export class LiveParticipant {
   // Since when the stream has been open this time.
   #connectedAt = 0;
   // Whether the stream open now has sent what was stored before it opened:
-  // the line of the draft head alone that follows that backlog (#999).
+  // the line of the draft head alone that follows that backlog (#999), or,
+  // from a server that sends none, 30 s on.
   #caughtUp = false;
+  #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2355,6 +2357,7 @@ export class LiveParticipant {
       this.#foldTimer,
       this.#noticeTimer,
       this.#outOfStepTimer,
+      this.#caughtUpTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2399,6 +2402,7 @@ export class LiveParticipant {
             // Back: what it typed meanwhile goes out from its join, as it was made.
             this.#connected = true;
             this.#connectedAt = Date.now();
+            this.#armCaughtUp();
             this.#schedule();
             this.#update();
           }
@@ -2430,6 +2434,20 @@ export class LiveParticipant {
       // break resumes within the join's 30 s (ADR 0015 decision 10).
       pause = Math.min(pause * 2, 2_000);
     }
+  }
+
+  // From a server that marks no backlog's end, the stream counts as caught
+  // up 30 s after it opened, as a change on its way would have come by then.
+  #armCaughtUp(): void {
+    if (this.#caughtUpTimer) clearTimeout(this.#caughtUpTimer);
+    const at = this.#connectedAt;
+    this.#caughtUpTimer = setTimeout(() => {
+      this.#caughtUpTimer = null;
+      if (this.#caughtUp || this.#connectedAt !== at || !this.#connected) return;
+      if (this.#abort.signal.aborted) return;
+      this.#caughtUp = true;
+      this.#compare();
+    }, HOLD_MS);
   }
 
   // The stream open now, which going offline breaks at once.
@@ -2983,7 +3001,8 @@ export class LiveParticipant {
       // stream open all that while, as for the gone joins' deletions above.
       // Not from that look: a join gone without leaving is listed as gone
       // only 30 s on too, and its draft is then folded in.
-      if (!goneOnly && this.#connected && Date.now() > this.#heldOpen(head)) {
+      // Nor while the stream's backlog may still hold what it lacks.
+      if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > this.#heldOpen(head)) {
         this.#stop('the saved page claims changes that never came', null, false);
       }
       return;

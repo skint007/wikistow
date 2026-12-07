@@ -785,7 +785,20 @@ describe('a window reconnecting across a restore whose writer went (#999)', () =
 
     let cut = false;
     // Joined first, the saver, which would fold the restore in.
-    const away = await join(owner, page, (ports) => cutStream(ports, () => cut, 12_000));
+    const folds: unknown[] = [];
+    const away = await join(owner, page, (ports) => {
+      cutStream(ports, () => cut, 12_000);
+      // Any fold grant it asks for.
+      const api = ports.ctx.api;
+      const call = ((route, ...args) => {
+        const [input] = args as unknown as [{ body?: { fold?: unknown } }?];
+        if ((route as unknown) === liveRoutes.sendMessages && input?.body?.fold) {
+          folds.push(input.body.fold);
+        }
+        return api.call(route, ...args);
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
+    });
     const third = await join(owner, page);
     const restorer = await join(owner, page, (ports) => {
       // In process, a request body can't be `keepalive`, which leaving
@@ -835,5 +848,7 @@ describe('a window reconnecting across a restore whose writer went (#999)', () =
       await expect.poll(() => body(one), { timeout: 30_000 }).toBe(`${published}More.\n`);
       expect(one.status().state).toEqual({ kind: 'live' });
     }
+    // It took the restore from the replay: it never asked to fold anything in.
+    expect(folds).toEqual([]);
   }, 150_000);
 });

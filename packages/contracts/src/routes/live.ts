@@ -220,7 +220,8 @@ export const startLive = {
  * again whenever one comes or goes; then each stored message after
  * `after`, in order, up to the last stored when the stream opened, ahead of
  * any line that came since, then `draftHead` alone, so the app knows it
- * has them all (#999); from then on each message as it is stored; each
+ * has them all (#999), and no other `draftHead` alone before that; from
+ * then on each message as it is stored; each
  * presence as it is relayed, and on opening each present join's latest;
  * each fold grant as it is given, placed or lapses; `draftHead` alone when
  * only it moved; and last `ended`, after which the stream closes.
