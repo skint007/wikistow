@@ -1459,6 +1459,14 @@ export class LiveParticipant {
       const misplaced = copy.edit(() => {
         writeTarget(copy, targetOf(restored));
         chooseAsIn(copy, linkTableOf(restored));
+        // A character put in and taken out again: the change always holds a
+        // struct of this further join's own, which nobody else can hold. So
+        // a restore that only deleted others' text, its writer gone before
+        // sending it, is still told from a present join's deletion on its
+        // way, and once folded in, never counted as the session's own (#998).
+        const body = copy.text('body');
+        body.insert(body.length, '\n');
+        body.delete(body.length - 1, 1);
       }, LOCAL_ORIGIN);
       if (misplaced.length > 0) throw new Error('The version doesn’t fit the live page');
       const written = this.#payload(restored, copy);
