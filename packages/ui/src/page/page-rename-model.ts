@@ -7,7 +7,7 @@ import {
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { i18n } from '../i18n';
-import type { PageHeads } from './view-model';
+import { showsDraftChanges, type PageHeads } from './view-model';
 
 // Renaming a page from its menu (#816). A page's title is part of its
 // version, so a rename saves a draft carrying the new title and, where that
@@ -16,12 +16,22 @@ import type { PageHeads } from './view-model';
 // public link takes the title in the draft only: publishing then would
 // publish someone's unfinished text, show a page nobody published, or
 // update a public page without asking, as Publish asks first (ADR 0005).
+// A draft a discard left as the publication (`draftRestored`) still counts
+// as changed: the server's word on it is for display only, so the rename
+// only says why differently (#983).
 
 /** The heads a rename goes by. */
-export type RenameHeads = Pick<PageHeads, 'draftHead' | 'publishedHead' | 'draftChanges'>;
+export type RenameHeads = Pick<
+  PageHeads,
+  'draftHead' | 'publishedHead' | 'draftChanges' | 'draftRestored'
+>;
 
-/** Why a rename goes into the draft only, or null where it publishes. */
-export type DraftOnly = 'draft-changes' | 'unpublished' | 'public-link';
+/**
+ * Why a rename goes into the draft only, or null where it publishes.
+ * `draft-restored` is `draft-changes` where a discard left the draft as
+ * the publication, which this app can't confirm.
+ */
+export type DraftOnly = 'draft-changes' | 'draft-restored' | 'unpublished' | 'public-link';
 
 /**
  * Whether a rename of a page with `heads` publishes, or why it goes into
@@ -31,7 +41,7 @@ export type DraftOnly = 'draft-changes' | 'unpublished' | 'public-link';
  */
 export function draftOnly(heads: RenameHeads, publicLink: boolean | null): DraftOnly | null {
   if (heads.publishedHead === null) return 'unpublished';
-  if (heads.draftChanges) return 'draft-changes';
+  if (heads.draftChanges) return heads.draftRestored ? 'draft-restored' : 'draft-changes';
   if (publicLink) return 'public-link';
   return null;
 }
@@ -103,12 +113,7 @@ export async function renamePage(operations: RenameOperations, title: string): P
   for (let tries = 1; ; tries++) {
     const heads = await operations.heads();
     if (heads.draftHead === null) throw new Error(say('error.noDraft'));
-    // Titled so already, as a rename whose publish failed leaves it, isn't known to be published.
-    if ((await operations.openDraft(heads.draftHead)) === title) {
-      return heads.draftChanges
-        ? { outcome: 'in-draft', why: 'title-unpublished' }
-        : { outcome: 'unchanged' };
-    }
+    if ((await operations.openDraft(heads.draftHead)) === title) return titledSo(heads);
     let saved: string;
     try {
       saved = await operations.saveDraft(heads.draftHead, title);
@@ -130,6 +135,17 @@ export async function renamePage(operations: RenameOperations, title: string): P
   }
 }
 
+/**
+ * A rename to the title the draft has already: unchanged, unless the draft
+ * has changes, as a rename whose publish failed leaves it, when the title
+ * isn't known to be published. A discard restores the publication's title
+ * with the rest, so a draft it left needs nothing.
+ */
+export const titledSo = (heads: RenameHeads): Renamed =>
+  showsDraftChanges(heads)
+    ? { outcome: 'in-draft', why: 'title-unpublished' }
+    : { outcome: 'unchanged' };
+
 /** What a rename that didn't do what the dialog said says instead, or null. */
 export function renamedNote(renamed: Renamed, said: DraftOnly | InEditor | null): string | null {
   if (renamed.outcome === 'published') {
@@ -138,7 +154,8 @@ export function renamedNote(renamed: Renamed, said: DraftOnly | InEditor | null)
   if (renamed.outcome !== 'in-draft' && renamed.outcome !== 'waiting') return null;
   const { why } = renamed;
   if (why === null || why === said) return null;
-  return say(`after.${why === 'draft-changes' ? 'changed-meanwhile' : why}`);
+  const meanwhile = why === 'draft-changes' || why === 'draft-restored';
+  return say(`after.${meanwhile ? 'changed-meanwhile' : why}`);
 }
 
 /**

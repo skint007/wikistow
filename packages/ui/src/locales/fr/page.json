@@ -768,6 +768,7 @@
       "others-editing": "D’autres personnes modifient cette page avec vous, le nouveau titre va donc dans le brouillon : publier maintenant publierait aussi leurs modifications.",
       "publishes": "Renommer publie la page, ses lecteurs voient donc le nouveau titre.",
       "draft-changes": "Le brouillon contient des modifications que personne n’a encore publiées, le nouveau titre va donc dans le brouillon. Les lecteurs le verront quand quelqu’un publiera le brouillon.",
+      "draft-restored": "Le brouillon a été restauré, et cette app ne peut pas confirmer qu’il correspond à ce que voient les lecteurs, le nouveau titre va donc dans le brouillon. Les lecteurs le verront quand quelqu’un publiera le brouillon.",
       "unpublished": "Cette page n’est pas publiée, le nouveau titre va donc dans son brouillon.",
       "public-link": "Cette page a un lien public, le nouveau titre va donc dans le brouillon. Publiez-le depuis la page, ce qui met aussi à jour la page publique."
     },
