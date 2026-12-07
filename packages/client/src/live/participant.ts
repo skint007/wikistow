@@ -306,6 +306,15 @@ const MAX_WAIT_MS = 10_000;
 const TAKE_OVER_MS = 20_000;
 const CHECK_MS = 10_000;
 const HOLD_MS = 30_000;
+// Past the 30 s rule, a draft lacking a join's changes is waited for while
+// that join is listed as present but may have gone without leaving (#1000):
+// not heard from within `RECENT_MS`, a presence being due every 15 s, or not
+// since the draft was out of step. The server lists a join as gone 30 s after
+// its latest message at most, its list refreshing every 2 s: so up to
+// `FADE_MS` after the later of those, and `FADE_CAP_MS` past the rule at most.
+const RECENT_MS = 20_000;
+const FADE_MS = 40_000;
+const FADE_CAP_MS = 70_000;
 // How long a stream's backlog is given once the server has marked one's end.
 const MARKED_BACKLOG_MS = 120_000;
 const GRACE_MS = 25_000;
@@ -884,6 +893,12 @@ export class LiveParticipant {
   #caughtUp = false;
   #markerSeen = false;
   #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
+  // When this app last heard from each join live (a further join's messages count
+  // for its parent too); and, for a stop held back for a join that may have
+  // gone (#1000), the look again once the wait is over, dropped when the
+  // stream breaks.
+  readonly #heardAt = new Map<string, number>();
+  #fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2361,6 +2376,7 @@ export class LiveParticipant {
       this.#noticeTimer,
       this.#outOfStepTimer,
       this.#caughtUpTimer,
+      this.#fadeTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2424,6 +2440,10 @@ export class LiveParticipant {
       }
       if (this.#abort.signal.aborted || this.#status.state.kind !== 'live') return;
       this.#caughtUp = false;
+      // A stop held back is the broken stream's: the next counts afresh,
+      // as the 30 s rule and a gone join's deletions do (#1000).
+      if (this.#fadeTimer) clearTimeout(this.#fadeTimer);
+      this.#fadeTimer = null;
       if (this.#connected) {
         this.#connected = false;
         this.#update();
@@ -2542,6 +2562,7 @@ export class LiveParticipant {
       return;
     }
     this.#verified.add(key(ref));
+    this.#heard(key(ref));
     const read = readPresence(opened.content);
     this.#presence.set(key(ref), read);
     this.#publishingSeen(key(ref), message.senderId, read.shown?.publishing === true);
@@ -2735,6 +2756,7 @@ export class LiveParticipant {
     if (opened.kind === 'snapshot' && key(opened) !== key(this.#me)) this.#bytesSinceSnapshot = 0;
     this.#joins.take(opened);
     this.#verified.add(key(opened));
+    this.#heard(key(opened));
     // A change placed by this document itself, from what the session served.
     if (opened.kind === 'update') this.#placedSeq.set(key(opened), opened.seq);
     this.#taken(stored.position);
@@ -3013,10 +3035,17 @@ export class LiveParticipant {
       // The 30 s rule: a draft whose state this app still doesn't hold, its
       // stream open all that while, as for the gone joins' deletions above.
       // Not from that look: a join gone without leaving is listed as gone
-      // only 30 s on too, and its draft is then folded in.
-      // Nor while the stream's backlog may still hold what it lacks.
+      // only 30 s on too, and its draft is then folded in. Nor while the
+      // stream's backlog may still hold what it lacks, nor while it lacks
+      // what joins about to be listed as gone made (#1000).
       if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > this.#heldOpen(head)) {
-        this.#stop('the saved page claims changes that never came', null, false);
+        const until = this.#fadingUntil(head, state);
+        if (until <= Date.now()) {
+          this.#stop('the saved page claims changes that never came', null, false);
+        } else {
+          // Held back: looked at again once the wait is over, if nothing else does first.
+          this.#holdStop(head.revisionId, until);
+        }
       }
       return;
     }
@@ -3052,6 +3081,59 @@ export class LiveParticipant {
   }
 
   // ---- Drafts from outside the session (ADR 0015 decision 8) ----
+
+  // A stop held back for the draft `revision`: looked at again at `until`,
+  // while that draft is still the head and the stream hasn't broken.
+  #holdStop(revision: RevisionId, until: number): void {
+    if (this.#fadeTimer) clearTimeout(this.#fadeTimer);
+    this.#fadeTimer = setTimeout(
+      () => {
+        this.#fadeTimer = null;
+        if (revision === this.#head && !this.#abort.signal.aborted) this.#compare();
+      },
+      Math.max(0, until - Date.now()) + 100,
+    );
+  }
+
+  // Heard from `join` now, and from its parent, whose app sends a further
+  // join's messages. Not from what the stream sends before it has caught up:
+  // the presences it sends again on opening and its backlog are from before.
+  #heard(join: string): void {
+    if (!this.#caughtUp) return;
+    const now = Date.now();
+    this.#heardAt.set(join, now);
+    const parent = this.#parents.get(join);
+    if (parent) this.#heardAt.set(parent, now);
+  }
+
+  /**
+   * Until when the 30 s rule waits before taking `draft` as out of step
+   * (#1000): while the structs it claims that `state` lacks, apart from
+   * those of joins listed as gone, are all under joins still listed as
+   * present (a further join's judged with its parent) that may have gone
+   * without leaving: not heard from within `RECENT_MS`, or not since the
+   * draft was out of step, as joins closed without leaving are, which the
+   * server lists as gone in a moment, when the draft is folded in. One heard
+   * from since and lately is still there; deletions name no writer. The
+   * wait only holds a stop back. 0 for no wait.
+   */
+  #fadingUntil(draft: SessionDraft, state: LiveState): number {
+    const out = this.#heldOpen(draft);
+    const now = Date.now();
+    let until = 0;
+    for (const [client, clock] of draft.state.vector) {
+      if ((state.vector.get(client) ?? 0) >= clock) continue;
+      const join = this.#joins.joinOf(client);
+      if (!join) return 0;
+      const main = this.#parents.get(key(join)) ?? key(join);
+      if (main === key(this.#me)) return 0;
+      if (this.#present.get(key(join)) === false || this.#present.get(main) === false) continue;
+      const heard = this.#heardAt.get(main) ?? 0;
+      if (heard > out && now - heard <= RECENT_MS) return 0;
+      until = Math.max(until, Math.max(out, heard) + FADE_MS);
+    }
+    return Math.min(until, out + FADE_CAP_MS);
+  }
 
   // When the 30 s rule makes `draft` out of step: 30 s after this app had
   // both it and its stream open.
