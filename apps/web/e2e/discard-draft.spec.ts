@@ -54,4 +54,26 @@ test('discarding a draft’s changes puts the published text back', async ({ pag
     await waitForSave(page);
     await expect(dot).toHaveCount(1);
   });
+
+  await test.step('after another discard, Rename says the draft was restored (#983)', async () => {
+    await discard.click();
+    const confirm = page.getByRole('dialog', { name: 'Discard the draft’s changes?' });
+    await confirm.getByRole('button', { name: 'Discard changes' }).click();
+    await expectSource(page, 'Tomatoes for beans.');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(dot).toHaveCount(0);
+    const row = page.getByRole('tree').getByRole('treeitem', { name: /^Seed swaps/ });
+    await row.hover();
+    await page.getByRole('button', { name: 'Actions for Seed swaps' }).click();
+    await page.getByRole('menuitem', { name: 'Rename…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Rename “Seed swaps”' });
+    await expect(dialog).toContainText('The draft was restored, and this app can’t confirm');
+    await expect(dialog).not.toContainText('changes nobody has published');
+    await dialog.getByLabel('Title').fill('Seed swaps, kept');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    // Into the draft only, as the dialog said: nothing more to tell, so no "Page renamed" note.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('Published v1')).toBeVisible();
+    await expect(dot).toHaveCount(1);
+  });
 });

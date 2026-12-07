@@ -6,9 +6,11 @@ import {
   editorRename,
   onlyTitleDiffers,
   renamedNote,
+  renameNote,
   renamePage,
   RENAME_TRIES,
   renamingInEditor,
+  titledSo,
   titleOf,
   type RenameHeads,
   type RenameOperations,
@@ -37,7 +39,7 @@ function fakePage(
     save(title: string) {
       const revision = `d${next++}`;
       drafts.set(revision, title);
-      page.heads = { ...page.heads, draftHead: revision, draftChanges: true };
+      page.heads = { ...page.heads, draftHead: revision, draftChanges: true, draftRestored: false };
     },
   };
   const operations: RenameOperations = {
@@ -57,7 +59,7 @@ function fakePage(
       page.saved.push({ basedOn, title });
       const revision = `d${next++}`;
       drafts.set(revision, title);
-      page.heads = { ...page.heads, draftHead: revision, draftChanges: true };
+      page.heads = { ...page.heads, draftHead: revision, draftChanges: true, draftRestored: false };
       return revision;
     },
     publish: async (expected) => {
@@ -80,6 +82,8 @@ function fakePage(
 }
 
 const PUBLISHED: RenameHeads = { draftHead: 'd0', publishedHead: 'p0', draftChanges: false };
+// As **Discard changes** leaves a page: the server still counts its draft as changed (#945).
+const DISCARDED: RenameHeads = { ...PUBLISHED, draftChanges: true, draftRestored: true };
 
 describe('whether a rename publishes', () => {
   it('publishes only a page whose draft is its publication, with no public link', () => {
@@ -91,6 +95,17 @@ describe('whether a rename publishes', () => {
     expect(draftOnly({ ...PUBLISHED, publishedHead: null, draftChanges: true }, false)).toBe(
       'unpublished',
     );
+  });
+
+  it('says a discarded draft was restored, and still leaves the title in the draft (#983)', () => {
+    expect(draftOnly(DISCARDED, false)).toBe('draft-restored');
+    expect(draftOnly({ ...DISCARDED, publishedHead: null }, false)).toBe('unpublished');
+    // The server's word alone decides nothing: a draft with no changes publishes.
+    expect(draftOnly({ ...PUBLISHED, draftRestored: true }, false)).toBeNull();
+    const note = renameNote(draftOnly(DISCARDED, false));
+    expect(note).toMatch(/restored/);
+    expect(note).toMatch(/can’t confirm it matches what readers see/);
+    expect(note).not.toMatch(/changes nobody has published/);
   });
 
   it('takes a title of 1 to 200 characters, trimmed', () => {
@@ -120,6 +135,15 @@ describe('renaming a page online', () => {
     });
     expect(page.saved).toHaveLength(1);
     expect(page.published).toEqual([]);
+  });
+
+  it('never publishes a restored draft, and says why as the dialog did (#983)', async () => {
+    const { page, operations } = fakePage({ title: 'Soup', heads: DISCARDED });
+    const renamed = await renamePage(operations, 'Stews');
+    expect(renamed).toEqual({ outcome: 'in-draft', why: 'draft-restored' });
+    expect(page.saved).toHaveLength(1);
+    expect(page.published).toEqual([]);
+    expect(renamedNote(renamed, draftOnly(DISCARDED, false))).toBeNull();
   });
 
   it('never publishes a page nobody published', async () => {
@@ -204,7 +228,23 @@ describe('renaming a page online', () => {
     expect(renamedNote(renamed, null)).toMatch(/isn’t published/);
   });
 
+  it('sends nothing, and says nothing, for the title a discard left in the draft (#983)', async () => {
+    const { page, operations } = fakePage({ title: 'Stews', heads: DISCARDED });
+    expect(await renamePage(operations, 'Stews')).toEqual({ outcome: 'unchanged' });
+    expect(page.saved).toEqual([]);
+    // In the draft view, a title typed since the discard, not saved yet, isn't the publication's.
+    expect(titledSo(DISCARDED, true)).toEqual({ outcome: 'in-draft', why: 'title-unpublished' });
+    expect(titledSo(PUBLISHED, true)).toEqual({ outcome: 'unchanged' });
+  });
+
   it('says so where it did otherwise than the dialog said', () => {
+    // A discard, or a save after one, meanwhile.
+    expect(renamedNote({ outcome: 'in-draft', why: 'draft-restored' }, null)).toMatch(
+      /changed the page meanwhile/,
+    );
+    // The draft had changes as the dialog said, whichever way it put them.
+    expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-restored')).toBeNull();
+    expect(renamedNote({ outcome: 'in-draft', why: 'draft-restored' }, 'draft-changes')).toBeNull();
     expect(renamedNote({ outcome: 'published' }, null)).toBeNull();
     expect(renamedNote({ outcome: 'published' }, 'draft-changes')).toMatch(/published the page/);
     expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-changes')).toBeNull();

@@ -768,6 +768,7 @@
       "others-editing": "Outras pessoas estão editando esta página com você, então o novo título vai para o rascunho: publicar agora publicaria as alterações delas também.",
       "publishes": "Renomear publica a página, então os leitores dela veem o novo título.",
       "draft-changes": "O rascunho tem alterações que ninguém publicou ainda, então o novo título vai para o rascunho. Os leitores o veem quando alguém publicar o rascunho.",
+      "draft-restored": "O rascunho foi restaurado, e este app não consegue confirmar que corresponde ao que os leitores veem, então o novo título vai para o rascunho. Os leitores o veem quando alguém publicar o rascunho.",
       "unpublished": "Esta página não está publicada, então o novo título vai para o rascunho dela.",
       "public-link": "Esta página tem um link público, então o novo título vai para o rascunho. Publique-o a partir da página, o que também atualiza a página pública."
     },

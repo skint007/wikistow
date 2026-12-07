@@ -768,6 +768,7 @@
       "others-editing": "Otras personas están editando esta página contigo, así que el nuevo título va al borrador: publicar ahora publicaría también sus cambios.",
       "publishes": "Cambiar el nombre publica la página, así que sus lectores ven el nuevo título.",
       "draft-changes": "El borrador tiene cambios que nadie ha publicado aún, así que el nuevo título va al borrador. Los lectores lo ven cuando alguien publica el borrador.",
+      "draft-restored": "El borrador se restauró, y esta app no puede confirmar que coincide con lo que ven los lectores, así que el nuevo título va al borrador. Los lectores lo ven cuando alguien publica el borrador.",
       "unpublished": "Esta página no está publicada, así que el nuevo título va a su borrador.",
       "public-link": "Esta página tiene un enlace público, así que el nuevo título va al borrador. Publícalo desde la página, lo que también actualiza la página pública."
     },

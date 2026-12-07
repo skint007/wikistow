@@ -35,6 +35,7 @@ import {
   renamedNote,
   renameNote,
   renamePage,
+  titledSo,
   titleOf,
   type RenameHeads,
   type Renamed,
@@ -224,7 +225,8 @@ function onlineOperations(
   // The drafts opened, by revision, for saving on top of one.
   const opened = new Map<string, { payload: PagePayload; region: Region }>();
   return {
-    heads: async () => (await pageOperations.loadPage(ctx, page.pageId)).heads,
+    // With whether a discard left the draft so, for the rename to say why it stays there.
+    heads: async () => (await pageOperations.loadPage(ctx, page.pageId, { restored: true })).heads,
     openDraft: async (revisionId) => {
       const draft = await pageOperations.openRevisionOf(
         ctx,
@@ -292,11 +294,7 @@ async function renameOnDevice(
   const head = RevisionId.parse(heads.draftHead);
   const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
   const based = revisePayload(draft.opened, {});
-  if (based.title === title) {
-    return heads.draftChanges
-      ? { outcome: 'in-draft', why: 'title-unpublished' }
-      : { outcome: 'unchanged' };
-  }
+  if (based.title === title) return titledSo(heads);
   const why = draftOnly(heads, linked);
   const { publishedHead } = heads;
   await queue.saveTicked(
