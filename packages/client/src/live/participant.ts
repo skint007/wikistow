@@ -834,8 +834,9 @@ export class LiveParticipant {
   readonly #ancestors = new Set<RevisionId>();
   #folding: Promise<void> | null = null;
   #outsiderSince: { head: RevisionId; at: number } | null = null;
-  // When a fold of this head from outside first found its base older than the last head.
-  #olderSince: { head: RevisionId; at: number } | null = null;
+  // When a fold of this head from outside first found its base older than
+  // the last head, and that base, which its signed chain keeps its own.
+  #olderSince: { head: RevisionId; at: number; base: RevisionId } | null = null;
   #foldTimer: ReturnType<typeof setTimeout> | null = null;
   #noticeTimer: ReturnType<typeof setTimeout> | null = null;
   #outOfStepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3512,7 +3513,9 @@ export class LiveParticipant {
    * lands, with the grant, and a Saved notice after it.
    */
   async #fold(head: RevisionId, draft: OpenedDraft): Promise<void> {
-    const base = await this.#foldBase(draft);
+    // A base found older before stays found when a read fails now, so the 30 s still ends.
+    const older = this.#olderSince?.head === head ? this.#olderSince.base : null;
+    const base = (await this.#foldBase(draft)) ?? (older && this.#drafts.get(older)) ?? null;
     if (base === null) return this.#armFold();
     if (base === 'rollback') {
       return this.#stop('this page’s draft doesn’t come from the live session’s', head, false);
@@ -3544,7 +3547,8 @@ export class LiveParticipant {
       // its claim: the backlog still coming (for 30 s from the first look at
       // this head that found it older, however often the stream breaks), its
       // notice not in (for 30 s), or being counted.
-      if (this.#olderSince?.head !== head) this.#olderSince = { head, at: Date.now() };
+      const since = this.#olderSince?.head === head ? this.#olderSince.at : Date.now();
+      this.#olderSince = { head, at: since, base: base.revisionId };
       const backlog = !this.#caughtUp && Date.now() - this.#olderSince.at < HOLD_MS;
       const placed = this.#placedAt.get(last.revisionId);
       const noticeDue = placed && !last.foldedBy && Date.now() - placed.at < HOLD_MS;
