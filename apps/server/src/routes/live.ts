@@ -795,23 +795,18 @@ export function mountLiveRoutes(
             yield { grant, draftHead: head() } satisfies Line;
           }
           // What was stored before it opened, up to where its first joins
-          // line stood, ahead of anything queued since; then, once all of
-          // that is sent, the draft head alone, so its app knows it has every
-          // message the joins it was told of sent before (#999). Until then
-          // no other line of the head alone goes, as it would read as that.
-          let marked = false;
-          function* mark() {
-            if (marked || !sending() || stream.sent < joined.lastPosition) return;
-            marked = true;
-            yield { draftHead: head() } satisfies Line;
-          }
+          // line stood, ahead of anything queued since; then the draft head
+          // alone, so its app knows it has every message the joins it was
+          // told of sent before (#999); a read that finds no more there has
+          // them all. Before that, no other line of the draft head alone
+          // goes, as it would read as that: only a stream closing has any.
           yield* catchUp(joined.lastPosition);
-          yield* mark();
+          const marked = sending();
+          if (marked) yield { draftHead: head() } satisfies Line;
           for (;;) {
             // The backlog from the database, once what is queued has gone out
             // first, so a joins line queued is never passed by what it lists.
             if (stream.queue.length === 0) yield* catchUp(stream.known);
-            yield* mark();
             const item = stream.queue.shift();
             if (item) {
               stream.queuedBytes -= sizeOf(item);

@@ -878,8 +878,9 @@ export class LiveParticipant {
   #connectedAt = 0;
   // Whether the stream open now has sent what was stored before it opened:
   // the line of the draft head alone that follows that backlog (#999), or,
-  // from a server that sends none, 30 s on.
+  // from a server that has sent none on any stream of this join, 30 s on.
   #caughtUp = false;
+  #markerSeen = false;
   #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
@@ -2440,6 +2441,8 @@ export class LiveParticipant {
   // up 30 s after it opened, as a change on its way would have come by then.
   #armCaughtUp(): void {
     if (this.#caughtUpTimer) clearTimeout(this.#caughtUpTimer);
+    // One that marked it once marks it every time, however long the backlog takes.
+    if (this.#markerSeen) return;
     const at = this.#connectedAt;
     this.#caughtUpTimer = setTimeout(() => {
       this.#caughtUpTimer = null;
@@ -2474,6 +2477,7 @@ export class LiveParticipant {
     } else if (!this.#caughtUp) {
       // The backlog is in: a draft claiming what a gone join never sent may count as so now.
       this.#caughtUp = true;
+      this.#markerSeen = true;
       queueMicrotask(() => this.#compare());
     }
     this.#setHead(line.draftHead);
@@ -2959,7 +2963,8 @@ export class LiveParticipant {
       // Its fold is placed: it counts as the fold's notice says, so wait for that.
       const placed = this.#placedAt.get(head.revisionId);
       if (placed && !head.foldedBy && !holdsState(state, head.state)) {
-        if (Date.now() - placed.at > HOLD_MS) {
+        // Its update and notice may still be in the stream's backlog.
+        if (Date.now() - placed.at > HOLD_MS && this.#caughtUp) {
           return this.#stop(
             'a change folded in from outside never said it was saved',
             null,
@@ -3307,6 +3312,8 @@ export class LiveParticipant {
     const placed = this.#placedAt.get(head);
     if (!grant || grant.position === null || !placed) return;
     if (Date.now() - placed.at < HOLD_MS || this.#drafts.get(head)?.foldedBy) return;
+    // Its update and notice may still be in the stream's backlog.
+    if (!this.#caughtUp) return;
     // Nobody can save over it, and the server grants it no second fold: the
     // session ends, so the next starts from the head (section 5.10, **Saving**).
     this.#stop('a change folded in from outside never said it was saved', null, true, true);

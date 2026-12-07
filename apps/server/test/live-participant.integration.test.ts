@@ -830,10 +830,11 @@ describe('a window reconnecting across a restore whose writer went (#999)', () =
     expect(restored).toBe(true);
     await expect.poll(() => body(third), { timeout: 30_000 }).toBe(published);
     expect(await restorer.leave()).toBe(true);
-    // Listed as gone: the restorer's join, the third made.
-    const gone = async () =>
-      (await liveOf(owner, page.pageId)).open?.joins.find((one) => one.order === 3)?.present;
-    await expect.poll(gone, { timeout: 20_000 }).toBe(false);
+    // Listed as gone, the restorer's joins: the other two are all that are
+    // present, the saver's still (its stream broke only now).
+    const present = async () =>
+      ((await liveOf(owner, page.pageId)).open?.joins ?? []).filter((one) => one.present).length;
+    await expect.poll(present, { timeout: 20_000 }).toBe(2);
 
     // Back: the restore comes in its replay, after the joins list its writer gone.
     cut = false;
