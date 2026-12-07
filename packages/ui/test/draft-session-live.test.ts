@@ -7,6 +7,7 @@ import {
   linksInUse,
   newPayload,
   OWNER_REGION,
+  readWikilinksHere,
   RevisionId,
   type KeptLive,
   type QueuedPage,
@@ -317,6 +318,7 @@ function session(
     catchUp,
     duringJoin,
     targets,
+    readsLinks = false,
   }: {
     waiting?: boolean;
     /** The page's change waiting here, which a join puts in. */
@@ -331,11 +333,15 @@ function session(
     duringJoin?: () => void;
     /** The pages a link in the draft may name. */
     targets?: readonly PageId[];
+    /** Read the draft's links as the app does; by default it has none, and opening trims its table. */
+    readsLinks?: boolean;
   } = {},
 ) {
   const surface = new FakeSurface(payload.markdown);
   const saves: Parameters<DraftPorts['saveDraft']>[0][] = [];
   const joins: FakeParticipant[] = [];
+  // What each join opened on.
+  const openings: { revisionId: RevisionId; payload: PagePayload }[] = [];
   const kept: { payload: PagePayload; live: KeptLive; basedOn: RevisionId }[] = [];
   const withdrawn: number[] = [];
   const marked: { version: number; putIn: KeptLive['putIn'] }[] = [];
@@ -347,11 +353,13 @@ function session(
   let offline = false;
   let queued: Parameters<DraftPorts['saveDraft']>[0] | null = null;
   const landedDrafts = new Map<RevisionId, PagePayload>();
+  let looking: Promise<void> | null = null;
   const ports: DraftPorts = {
     async saveDraft(input) {
       if (offline) {
         // As the queue answers: on its base, as typed, its links worked out once it is sent.
         queued = input;
+        await saving;
         return {
           revisionId: input.basedOn,
           repaired: false,
@@ -407,9 +415,9 @@ function session(
     linkTargets: () => (targets ? new Set(targets) : null),
     saved: async () => {},
     overtaken: () => undefined,
-    readLinks: async () => {
+    readLinks: async (markdown) => {
       await reading;
-      return [];
+      return readsLinks ? readWikilinksHere(markdown) : [];
     },
     waitingChange: async () =>
       waiting || entry ? { version: entry?.version ?? 1, head: R0, payload } : null,
@@ -423,7 +431,12 @@ function session(
         seen = version;
       },
     }),
-    openDraft: async (revisionId) => landedDrafts.get(revisionId) ?? entry?.payload ?? null,
+    ...(entry && { openDraft: async () => entry.payload }),
+    async landedDraft(revisionId) {
+      await looking;
+      const landed = landedDrafts.get(revisionId);
+      return landed ? { payload: landed, region: OWNER_REGION } : null;
+    },
     async keep(input) {
       kept.push(input);
       return 40 + kept.length;
@@ -441,7 +454,8 @@ function session(
       head: async () => ({ revisionId: R0, payload: shared, region: OWNER_REGION }),
       descends: async () => true,
       claim: async () => (claimed ? null : () => {}),
-      async join(_opening, caughtUp) {
+      async join(opening, caughtUp) {
+        openings.push(opening);
         duringJoin?.();
         if (catchUp) {
           const { revisionId, payload: caught } = catchUp;
@@ -467,6 +481,7 @@ function session(
     surface,
     saves,
     joins,
+    openings,
     kept,
     withdrawn,
     marked,
@@ -493,6 +508,15 @@ function session(
         },
       });
       draft.landed(revisionId);
+    },
+    /** Looking up a landed draft waits until the function this returns lets it go. */
+    holdLookup: () => {
+      let release = () => {};
+      looking = new Promise((resolve) => (release = resolve));
+      return () => {
+        looking = null;
+        release();
+      };
     },
     /** Reading the draft's links waits until the function this returns lets it go. */
     holdLinks: () => {
@@ -1095,7 +1119,8 @@ describe('a link pick made offline (#987)', () => {
         [LINKS_NAMESPACE]: { format: 1, links: [{ key: 'notes', pageId: away }] },
       },
     });
-    const s = session(published, undefined, { targets: [home, away] });
+    const s = session(published, undefined, { targets: [home, away], readsLinks: true });
+    expect(s.draft.snapshot().links.get('notes')).toBe(away);
     s.offline();
     expect(s.draft.chooseLink('notes', home)).toBe(true);
     await s.draft.flush();
@@ -1108,6 +1133,7 @@ describe('a link pick made offline (#987)', () => {
     const live = s.joins.at(-1)!;
     // The session never held the pick: it was made before joining.
     expect(live.document.map('links').has('notes')).toBe(false);
+    live.restored = published;
     await expect(
       s.draft.restoreLive(async () => ({ revisionId: R0, payload: published })),
     ).resolves.toBe(true);
@@ -1118,9 +1144,9 @@ describe('a link pick made offline (#987)', () => {
     await s.draft.flush();
     expect(s.saves.length).toBeGreaterThan(before);
     expect(s.saves.slice(before).map((save) => save.linkChoices?.get('notes'))).not.toContain(home);
-    // Nor shown: the link points where the restored table points. (This fake
-    // reads no links, so opening trims the publication's entry away.)
-    expect(s.draft.snapshot().links.get('notes')).not.toBe(home);
+    // The link points where the publication points.
+    expect(s.draft.snapshot().links.get('notes')).toBe(away);
+    expect(linkTableOf(s.saves.at(-1)!.payload).get('notes')).toBe(away);
   });
 
   it('shows the pick from the landed table while still outside a session', async () => {
@@ -1149,6 +1175,72 @@ describe('a link pick made offline (#987)', () => {
     await s.draft.flush();
     const save = s.saves.at(-1)!;
     expect(save.basedOn).toBe('r-landed');
+    expect(save.linkChoices?.get('notes') ?? linkTableOf(save.payload).get('notes')).toBe(home);
+  });
+});
+
+describe('a link pick made offline, while its landed save is looked up (#987)', () => {
+  const home = PageId.parse('p-home');
+  const away = PageId.parse('p-away');
+  const opened = () =>
+    session(
+      newPayload({
+        title: 'Notes',
+        markdown: 'See [[Notes]].',
+        extensions: {
+          [LINKS_NAMESPACE]: { format: 1, links: [{ key: 'notes', pageId: away }] },
+        },
+      }),
+      undefined,
+      { targets: [home, away], readsLinks: true },
+    );
+
+  it('joins the session only once it is looked up', async () => {
+    const s = opened();
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    const release = s.holdLookup();
+    s.landQueued(RevisionId.parse('r-landed'));
+    await pass(10);
+    await s.draft.joinLive();
+    expect(s.joins).toHaveLength(0);
+    release();
+    await pass(10);
+    await s.draft.joinLive();
+    expect(s.joins).toHaveLength(1);
+    // On what landed, its table holding the pick.
+    expect(s.openings[0]?.revisionId).toBe('r-landed');
+    expect(linkTableOf(s.openings[0]!.payload).get('notes')).toBe(home);
+  });
+
+  it('keeps the link where it is when a save into the queue is on its way meanwhile', async () => {
+    const s = opened();
+    s.noJoining();
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    const looked = s.holdLookup();
+    s.landQueued(RevisionId.parse('r-landed'));
+    // Offline again, the next save goes into the queue, and waits for its answer.
+    s.offline();
+    const answered = s.holdSaves();
+    s.draft.edit('See [[Notes]], and more.');
+    const saving = s.draft.flush();
+    await pass(10);
+    looked();
+    await pass(10);
+    answered();
+    await saving;
+    await pass(10);
+    expect(s.draft.snapshot().links.get('notes')).toBe(home);
+    // That save lands too, and the next goes out from here, keeping the link on `home`.
+    s.landQueued(RevisionId.parse('r-landed-2'));
+    await pass(10);
+    expect(s.draft.snapshot().links.get('notes')).toBe(home);
+    s.draft.edit('See [[Notes]], and more again.');
+    await s.draft.flush();
+    const save = s.saves.at(-1)!;
     expect(save.linkChoices?.get('notes') ?? linkTableOf(save.payload).get('notes')).toBe(home);
   });
 });
