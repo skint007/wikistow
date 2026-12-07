@@ -15,6 +15,7 @@ import {
 import { timestamptz } from './helpers.ts';
 import { identities } from './identities.ts';
 import { SHARE_ROLES, shares } from './shares.ts';
+import { revisions } from './revisions.ts';
 import { nodes } from './spaces.ts';
 import { users } from './users.ts';
 
@@ -185,6 +186,49 @@ export const agentEdits = pgTable(
     primaryKey({ columns: [table.agentId, table.pageId] }),
     index('agent_edits_page_created_idx').on(table.pageId, table.createdAt),
   ],
+);
+
+/**
+ * The agent edits a page's draft holds, one per agent: its latest edit the
+ * draft has. Kept as the draft changes (#982), since the server can't read
+ * what an encrypted draft holds: an agent's save or publish puts its edit
+ * in, and a restore makes the set what the restored publication's
+ * (`publishedAgentEdits`) is. `revisionId` and `createdAt` are the edit's,
+ * which draft retention may remove, so it is no reference.
+ */
+export const draftAgentEdits = pgTable(
+  'draft_agent_edits',
+  {
+    pageId: text()
+      .notNull()
+      .references(() => nodes.id, { onDelete: 'cascade' }),
+    agentId: text()
+      .notNull()
+      .references(() => agentProfiles.agentId, { onDelete: 'cascade' }),
+    revisionId: text().notNull(),
+    createdAt: timestamptz().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.pageId, table.agentId] })],
+);
+
+/**
+ * The agent edits each published version holds: the draft's
+ * (`draftAgentEdits`) when it was published. The current publication's
+ * are the ones a page's editors are told are published.
+ */
+export const publishedAgentEdits = pgTable(
+  'published_agent_edits',
+  {
+    publicationId: text()
+      .notNull()
+      .references(() => revisions.id, { onDelete: 'cascade' }),
+    agentId: text()
+      .notNull()
+      .references(() => agentProfiles.agentId, { onDelete: 'cascade' }),
+    revisionId: text().notNull(),
+    createdAt: timestamptz().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.publicationId, table.agentId] })],
 );
 
 /**

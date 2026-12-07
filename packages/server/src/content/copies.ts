@@ -32,6 +32,7 @@ import { moveLinks } from '../public-links/endings.ts';
 import {
   copies,
   copyNodes,
+  draftAgentEdits,
   keyEnvelopes,
   metadataRevisions,
   metadataWraps,
@@ -613,6 +614,8 @@ async function clearPage(tx: Database, pageId: string) {
   // Their wraps and attachment lists go with them.
   await tx.delete(revisions).where(eq(revisions.pageId, pageId));
   await tx.delete(pageHeads).where(eq(pageHeads.pageId, pageId));
+  // What its draft held went with it; its publications' records cascade.
+  await tx.delete(draftAgentEdits).where(eq(draftAgentEdits.pageId, pageId));
 }
 
 /** Remove what was sent for a hidden folder before: its metadata and key material. */
