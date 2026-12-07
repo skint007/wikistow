@@ -296,17 +296,18 @@ export async function storeRevision(
     sourceRevisionId,
   });
   // A restore, as **Discard changes** makes, puts a published version in
-  // place of the draft: agents' drafts of the page not published since are
-  // gone from it, and their activity no longer shows them as drafts (#982).
-  // Recorded now, as retention may remove the restore's version later.
+  // place of the draft: agents' drafts of the page that no publication came
+  // after are gone from it, and their activity no longer shows them as
+  // drafts (#982). Any publication counts, the page's current one or not,
+  // as it stays in history when the page is unpublished. Recorded now, as
+  // retention may remove the restore's version later.
   if (restoredFrom !== null) {
     await tx.execute(sql`
       update ${agentEdits} set discarded = true
       where page_id = ${record.pageId} and audience = 'draft' and not discarded
         and not exists (
-          select 1 from ${pageHeads}
-          join ${revisions} on ${revisions.id} = ${pageHeads.publishedHead}
-          where ${pageHeads.pageId} = ${record.pageId}
+          select 1 from ${revisions}
+          where ${revisions.pageId} = ${record.pageId} and ${revisions.audience} = 'published'
             and ${revisions.createdAt} >= ${agentEdits.createdAt})`);
   }
   // An agent's latest edit of the page, kept when draft retention removes the version.

@@ -8,6 +8,7 @@ import {
   openAgentSession,
   ownerOperations as owners,
   pageOperations as pages,
+  RevisionId,
   sharingOperations as sharing,
   spaceOperations,
   toBase64,
@@ -29,6 +30,7 @@ import {
   systemRoutes,
   vaultRoutes,
 } from '@wikistow/contracts';
+import { readFile } from 'node:fs/promises';
 import { schema } from '@wikistow/server';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
@@ -612,6 +614,59 @@ describe('what people see of agents', () => {
     await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice again' });
     await pages.restorePublished(alice.ctx, lib.page, first);
     expect(await pending()).toEqual([false, false]);
+
+    // So does one a person published, through a restore while unpublished:
+    // its publication stays in history.
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent, then Alice published' });
+    await pages.publishPage(alice.ctx, lib.page);
+    const { heads, permissionVersion } = await pages.loadPage(alice.ctx, lib.page.pageId);
+    if (!heads.publishedHead) throw new Error('expected the page published');
+    await pages.unpublishPage(alice.ctx, lib.page, {
+      publishedHead: RevisionId.parse(heads.publishedHead),
+      permissionVersion,
+    });
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    await pages.publishPage(alice.ctx, lib.page);
+    expect(await pending()).toEqual([false, false]);
+  });
+
+  it('marks the agent drafts restores discarded before it was recorded (#982)', async () => {
+    const { alice, bob, lib } = await sharedLibrary('editor', true);
+    const picks = [
+      { spaceId: lib.spaceId, folderId: lib.shared, role: 'editor' as const, canPublish: true },
+    ];
+    const published = await enrolledAgent(t, bob, { name: 'published agent', picks });
+    const thrown = await enrolledAgent(t, bob, { name: 'thrown agent', picks });
+    await pages.publishPage(alice.ctx, lib.page);
+    // One agent's draft is published, then the other's is discarded, then
+    // something else is published.
+    await pages.editDraft(published.ctx, lib.page, { markdown: 'published words' });
+    const { revisionId: second } = await pages.publishPage(alice.ctx, lib.page);
+    await pages.editDraft(thrown.ctx, lib.page, { markdown: 'thrown words' });
+    await pages.restorePublished(alice.ctx, lib.page, second);
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s words' });
+    await pages.publishPage(alice.ctx, lib.page);
+    const discarded = async () =>
+      Object.fromEntries(
+        (
+          await t.db
+            .select({ agentId: schema.agentEdits.agentId, discarded: schema.agentEdits.discarded })
+            .from(schema.agentEdits)
+            .where(eq(schema.agentEdits.pageId, lib.page.pageId))
+        ).map((row) => [row.agentId, row.discarded]),
+      );
+    const expected = { [published.agentId]: false, [thrown.agentId]: true };
+    expect(await discarded()).toEqual(expected);
+
+    // As a server before it recorded them left them, and its migration marks them.
+    await t.db.update(schema.agentEdits).set({ discarded: false });
+    const migration = await readFile(
+      new URL('../../../packages/server/drizzle/0055_agent_edits_discarded.sql', import.meta.url),
+      'utf8',
+    );
+    const [, backfill] = migration.split('--> statement-breakpoint');
+    await t.db.execute(sql.raw(backfill ?? ''));
+    expect(await discarded()).toEqual(expected);
   });
 });
 
