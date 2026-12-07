@@ -4,7 +4,7 @@
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vite-plus/test';
 import { decodeUpdate } from '../src/live/decode.ts';
-import { byClient, MOST_RUNS, putBack, takenTwice } from '../src/live/put-back.ts';
+import { byClient, MOST_CHARACTERS, MOST_RUNS, putBack, takenTwice } from '../src/live/put-back.ts';
 
 type Edit = (body: Y.Text) => void;
 
@@ -148,5 +148,29 @@ describe('takenTwice', () => {
     const runs = (count: number) => placed('xx-'.repeat(count), each(count, 1), each(count, 0));
     expect(runs(MOST_RUNS)).toBe('x-'.repeat(MOST_RUNS));
     expect(runs(MOST_RUNS + 1)).toBe('-'.repeat(MOST_RUNS + 1));
+  });
+
+  it('counts toward the limit only runs it would put back into', () => {
+    // Every run but the last was replaced in: only the last is put back.
+    const text = `${'xx-'.repeat(MOST_RUNS)}xx`;
+    const theirs = (body: Y.Text) => {
+      body.delete(MOST_RUNS * 3 + 1, 1);
+      for (let run = MOST_RUNS - 1; run >= 0; run--) {
+        body.delete(run * 3 + 1, 1);
+        body.insert(run * 3 + 1, 'y');
+      }
+    };
+    const mine = (body: Y.Text) => {
+      for (let run = MOST_RUNS; run >= 0; run--) body.delete(run * 3, 1);
+    };
+    expect(placed(text, theirs, mine)).toBe(`${'y-'.repeat(MOST_RUNS)}x`);
+  });
+
+  it('puts back nothing past a number of characters', () => {
+    const half = (MOST_CHARACTERS + 1) * 2;
+    const run = (length: number) =>
+      placed('x'.repeat(length), del(length / 2, length / 2), del(0, length / 2));
+    expect(run(MOST_CHARACTERS * 2)).toBe('x'.repeat(MOST_CHARACTERS));
+    expect(run(half)).toBe('');
   });
 });
