@@ -3292,10 +3292,11 @@ export class LiveParticipant {
     } else {
       this.#heldBack = draft.revisionId;
     }
+    // All the way, as a link read since may reach past one marked before.
     for (
-      let at = this.#basedOn.get(draft.revisionId) ?? null;
-      at && !this.#ancestors.has(at);
-      at = this.#basedOn.get(at) ?? null
+      let at = this.#basedOn.get(draft.revisionId) ?? null, steps = 0;
+      at && steps < 256;
+      at = this.#basedOn.get(at) ?? null, steps++
     ) {
       this.#ancestors.add(at);
     }
@@ -3522,9 +3523,13 @@ export class LiveParticipant {
       );
     }
     // A newcomer that never saw an earlier fold doesn't fold it again.
-    if (this.#lastHead && !holdsState(base.state, this.#lastHead.state)) {
-      // Unless the last head's own fold is being counted, which may lower its claim.
-      if (this.#countingNow(this.#lastHead.revisionId)) return this.#armFold();
+    const last = this.#lastHead;
+    if (last && !holdsState(base.state, last.state)) {
+      // Unless the last head's own fold is placed, its notice not yet in
+      // (for 30 s) or being counted: the count may lower its claim.
+      const placed = this.#placedAt.get(last.revisionId);
+      const noticeDue = placed && !last.foldedBy && Date.now() - placed.at < HOLD_MS;
+      if (noticeDue || this.#countingNow(last.revisionId)) return this.#armFold();
       return this.#stop('the server served an older version of this page', head, false);
     }
     await this.flush();
@@ -3836,28 +3841,31 @@ export class LiveParticipant {
     this.#outsiders.delete(revision);
     this.#folded.add(revision);
     const counted = this.#drafts.get(revision);
-    // One it saw as head counts as the fold says: its claim was never the
-    // bar, and a later head it held back against that claim is the last now.
-    const wasLast = counted !== undefined && this.#lastHead?.revisionId === revision;
-    if (wasLast) this.#lastHead = counted;
+    if (counted && this.#lastHead?.revisionId === revision) {
+      // One it saw as head counts as the fold says: its claim was never the
+      // bar. A later head it held back against that claim is the last
+      // instead, if its signed chain reaches the counted draft; till that's
+      // known the old claim stays the bar, and a fold waits, as the count runs.
+      let held: RevisionId | null = null;
+      let reaches = false;
+      for (let tries = 0; tries < 4 && this.#heldBack !== held; tries++) {
+        held = this.#heldBack;
+        reaches =
+          held !== null &&
+          held !== revision &&
+          !this.#ancestors.has(held) &&
+          (await this.#reaches(held, revision));
+      }
+      if (this.#lastHead?.revisionId === revision && this.#drafts.get(revision) === counted) {
+        this.#lastHead = counted;
+        const later = held && this.#heldBack === held ? this.#drafts.get(held) : undefined;
+        if (later && reaches && !this.#ancestors.has(later.revisionId)) this.#sawHead(later);
+      }
+    }
     if (counted && this.#head === revision) this.#sawHead(counted);
     this.#compare();
     this.#scheduleSave();
     this.#update();
-    // Only one whose signed chain reaches the counted draft, as it is filed
-    // once that's known; a fold waits for this, as the count runs till then.
-    const held = this.#heldBack;
-    if (!wasLast || !held || held === revision || this.#ancestors.has(held)) return;
-    if (!(await this.#reaches(held, revision))) return;
-    const later = this.#drafts.get(held);
-    if (
-      later &&
-      this.#lastHead === counted &&
-      this.#heldBack === held &&
-      !this.#ancestors.has(held)
-    ) {
-      this.#sawHead(later);
-    }
   }
 
   // Whether `ancestor` is in `revision`'s signed `basedOn` chain within 64
