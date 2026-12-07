@@ -683,6 +683,20 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(putIn[0]).not.toBe(mine.localOrigin);
   });
 
+  it('keeps both replacements where the fold and the person each replaced a character of a run', async () => {
+    const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    // The fold makes the second x a z; the person makes the first a y.
+    hook.arm(() =>
+      mine.edit((document) => {
+        const text = document.text('body');
+        text.delete('Inside.\n\n'.length, 1);
+        text.insert('Inside.\n\n'.length, 'y');
+      }),
+    );
+    await saveOutside(editor, page, () => 'Inside.\n\nxz\n');
+    await settles('Inside.\n\nyz\n');
+  });
+
   it('keeps both insertions where the fold and the person put in the same character', async () => {
     const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
     // The fold appends an x; the person puts one in before the run.
