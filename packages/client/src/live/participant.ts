@@ -825,6 +825,7 @@ export class LiveParticipant {
   #outsiderSince: { head: RevisionId; at: number } | null = null;
   #foldTimer: ReturnType<typeof setTimeout> | null = null;
   #noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  #outOfStepTimer: ReturnType<typeof setTimeout> | null = null;
   #foldAsk: { revision: RevisionId; answer: (grant: liveRoutes.Grant | null) => void } | null =
     null;
   // Each further join's parent, and the updates further joins sent, by position.
@@ -2340,6 +2341,7 @@ export class LiveParticipant {
       this.#trailTimer,
       this.#foldTimer,
       this.#noticeTimer,
+      this.#outOfStepTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2948,8 +2950,15 @@ export class LiveParticipant {
         return this.#stop('this app can’t catch up with the others', null, !twice, twice);
       }
       // The 30 s rule: a draft whose state this app still doesn't hold.
-      if (!holdsState(state, head.state) && Date.now() - head.openedAt > HOLD_MS) {
-        this.#stop('the saved page claims changes that never came', null, false);
+      if (holdsState(state, head.state)) return;
+      const left = head.openedAt + HOLD_MS - Date.now();
+      if (left < 0) return this.#stop('the saved page claims changes that never came', null, false);
+      // Checked then even with nothing else under way.
+      if (!this.#outOfStepTimer) {
+        this.#outOfStepTimer = setTimeout(() => {
+          this.#outOfStepTimer = null;
+          this.#compare();
+        }, left + 100);
       }
       return;
     }
@@ -2988,8 +2997,8 @@ export class LiveParticipant {
 
   // The clients of the changes `draft` claims that `state` lacks, when each
   // is a join that has gone; null otherwise. Deletions it lacks of a present
-  // join's items count as the gone joins' too, once a gone join made items
-  // it lacks (#995).
+  // join's items count as a gone join's too once the draft is out of step by
+  // the 30 s rule (#995); the gone clients alone are returned, maybe none.
   #goneFrom(
     draft: SessionDraft,
     state: LiveState,
@@ -3009,21 +3018,24 @@ export class LiveParticipant {
       const join = this.#joins.joinOf(client);
       return join !== undefined && this.#present.get(key(join)) === false;
     };
+    if (made.size === 0 && deleted.size === 0) return null;
     const clients = new Set<number>();
     for (const client of made) {
       if (!gone(client)) return null;
       clients.add(client);
     }
     // A deletion names the client that made the item, not the one that
-    // deleted it. Under a present join it is a gone join's, or one the gone
-    // join took from someone, which reaches this app too: folding the
-    // draft's text in makes it either way. Without items of a gone join it
-    // may be a present join's own, not here yet, and is waited for.
+    // deleted it, so one under a present join's client may be that join's
+    // own, still on its way: folded in before it comes, the merge's own
+    // deletions could meet it and take more text. Only once the 30 s rule
+    // has passed, when a present join would have sent it, is it a gone
+    // join's. Counting another app's fold, it is at once with a gone join's
+    // items, which no app can hold.
+    const late = Date.now() - draft.openedAt > HOLD_MS || (folded && made.size > 0);
     for (const client of deleted) {
       if (gone(client)) clients.add(client);
-      else if (made.size === 0 || !this.#joins.joinOf(client)) return null;
+      else if (!late || !this.#joins.joinOf(client)) return null;
     }
-    if (clients.size === 0) return null;
     for (const client of clients) {
       // Its changes were folded in once already: putting them in again would
       // copy the text each time. This app can't catch up instead.
