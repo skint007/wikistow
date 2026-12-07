@@ -3841,20 +3841,45 @@ export class LiveParticipant {
     const wasLast = counted !== undefined && this.#lastHead?.revisionId === revision;
     if (wasLast) this.#lastHead = counted;
     if (counted && this.#head === revision) this.#sawHead(counted);
-    // Only as it is filed now, and only one whose signed chain reaches the counted draft.
-    const later = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-    if (
-      wasLast &&
-      later &&
-      later !== counted &&
-      !this.#ancestors.has(later.revisionId) &&
-      this.#chainHas(later.revisionId, revision)
-    ) {
-      this.#sawHead(later);
-    }
     this.#compare();
     this.#scheduleSave();
     this.#update();
+    // Only one whose signed chain reaches the counted draft, as it is filed
+    // once that's known; a fold waits for this, as the count runs till then.
+    const held = this.#heldBack;
+    if (!wasLast || !held || held === revision || this.#ancestors.has(held)) return;
+    if (!(await this.#reaches(held, revision))) return;
+    const later = this.#drafts.get(held);
+    if (
+      later &&
+      this.#lastHead === counted &&
+      this.#heldBack === held &&
+      !this.#ancestors.has(held)
+    ) {
+      this.#sawHead(later);
+    }
+  }
+
+  // Whether `ancestor` is in `revision`'s signed `basedOn` chain within 64
+  // steps, opening the drafts this app hasn't read.
+  async #reaches(revision: RevisionId, ancestor: RevisionId): Promise<boolean> {
+    const parent = async (of: RevisionId) => {
+      const known = this.#basedOn.get(of);
+      if (known !== undefined) return known;
+      const opened = await this.#ports.openDraft(of);
+      this.#basedOn.set(of, opened.basedOn);
+      return opened.basedOn;
+    };
+    try {
+      let at = await parent(revision);
+      for (let steps = 0; at && steps < 64; steps++) {
+        if (at === ancestor) return true;
+        at = await parent(at);
+      }
+    } catch {
+      // Unreadable: it stays held back.
+    }
+    return false;
   }
 
   // ---- Notes and Review (ADR 0015 decision 8) ----
