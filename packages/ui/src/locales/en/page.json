@@ -744,6 +744,7 @@
       "others-editing": "Others are editing this page with you, so the new title goes into the draft: publishing now would publish their changes too.",
       "publishes": "Renaming publishes the page, so its readers see the new title.",
       "draft-changes": "The draft has changes nobody has published yet, so the new title goes into the draft. Readers see it once someone publishes the draft.",
+      "draft-restored": "The draft was restored, and this app can’t confirm it matches what readers see, so the new title goes into the draft. Readers see it once someone publishes the draft.",
       "unpublished": "This page isn’t published, so the new title goes into its draft.",
       "public-link": "This page has a public link, so the new title goes into the draft. Publish it from the page, which updates the public page too."
     },

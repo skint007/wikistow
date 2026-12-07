@@ -19,6 +19,7 @@ import {
   draftOnly,
   onlyTitleDiffers,
   renamingInEditor,
+  titledSo,
   type DraftOnly,
   type EditorRename,
   type InEditor,
@@ -83,7 +84,9 @@ export function useEditorRename({
   const rename = async (title: string): Promise<Renamed> => {
     const handle = editor.current;
     if (!handle) throw new Error(i18n.t('rename.error.notOpen', { ns: 'page' }));
-    const now = offline ? heads : (await pageOperations.loadPage(ctx, page.pageId)).heads;
+    const now = offline
+      ? heads
+      : (await pageOperations.loadPage(ctx, page.pageId, { restored: true })).heads;
     // Offline, the links last listed: a page known to have one never publishes from here.
     const linked = offline
       ? (queryClient
@@ -95,12 +98,8 @@ export function useEditorRename({
     // Before the title changes: the draft all of what is shown is saved in.
     const saved = handle.saved();
     const why: DraftOnly | InEditor | null = draftOnly(now, linked) ?? inEditor(handle, now);
-    // Over the latest title, as the editor holds it. Titled so already, it isn't known to be published.
-    if (handle.title() === title) {
-      return now.draftChanges
-        ? { outcome: 'in-draft', why: 'title-unpublished' }
-        : { outcome: 'unchanged' };
-    }
+    // Over the latest title, as the editor holds it, which may hold changes the heads don't.
+    if (handle.title() === title) return titledSo(now, inEditor(handle, now) !== null);
     handle.revise(() => ({ title }));
     // Whatever stops it from here, the title is in the draft already.
     const unpublished = (error: unknown) =>

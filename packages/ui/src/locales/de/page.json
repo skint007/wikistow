@@ -744,6 +744,7 @@
       "others-editing": "Andere bearbeiten diese Seite gerade mit dir, daher kommt der neue Titel in den Entwurf: Jetzt zu veröffentlichen, würde auch ihre Änderungen veröffentlichen.",
       "publishes": "Umbenennen veröffentlicht die Seite, sodass ihre Leser den neuen Titel sehen.",
       "draft-changes": "Der Entwurf hat Änderungen, die noch niemand veröffentlicht hat, daher kommt der neue Titel in den Entwurf. Leser sehen ihn, sobald jemand den Entwurf veröffentlicht.",
+      "draft-restored": "Der Entwurf wurde wiederhergestellt, und diese App kann nicht bestätigen, dass er dem entspricht, was Leser sehen, daher kommt der neue Titel in den Entwurf. Leser sehen ihn, sobald jemand den Entwurf veröffentlicht.",
       "unpublished": "Diese Seite ist nicht veröffentlicht, daher kommt der neue Titel in ihren Entwurf.",
       "public-link": "Diese Seite hat einen öffentlichen Link, daher kommt der neue Titel in den Entwurf. Veröffentliche ihn von der Seite aus, dann wird auch die öffentliche Seite aktualisiert."
     },

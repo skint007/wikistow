@@ -768,6 +768,7 @@
       "others-editing": "Altre persone stanno modificando questa pagina con te, quindi il nuovo titolo va nella bozza: pubblicare ora pubblicherebbe anche le loro modifiche.",
       "publishes": "Rinominare pubblica la pagina, così i suoi lettori vedono il nuovo titolo.",
       "draft-changes": "La bozza ha modifiche che nessuno ha ancora pubblicato, quindi il nuovo titolo va nella bozza. I lettori lo vedranno quando qualcuno pubblicherà la bozza.",
+      "draft-restored": "La bozza è stata ripristinata, e questa app non può confermare che corrisponda a ciò che vedono i lettori, quindi il nuovo titolo va nella bozza. I lettori lo vedranno quando qualcuno pubblicherà la bozza.",
       "unpublished": "Questa pagina non è pubblicata, quindi il nuovo titolo va nella sua bozza.",
       "public-link": "Questa pagina ha un link pubblico, quindi il nuovo titolo va nella bozza. Pubblicala dalla pagina, il che aggiorna anche la pagina pubblica."
     },

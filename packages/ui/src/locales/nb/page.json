@@ -744,6 +744,7 @@
       "others-editing": "Andre redigerer denne siden sammen med deg, så den nye tittelen går inn i utkastet: Å publisere nå ville også publisere endringene deres.",
       "publishes": "Å gi nytt navn publiserer siden, så leserne ser den nye tittelen.",
       "draft-changes": "Utkastet har endringer som ingen har publisert ennå, så den nye tittelen går inn i utkastet. Leserne ser den når noen publiserer utkastet.",
+      "draft-restored": "Utkastet ble gjenopprettet, og denne appen kan ikke bekrefte at det samsvarer med det leserne ser, så den nye tittelen går inn i utkastet. Leserne ser den når noen publiserer utkastet.",
       "unpublished": "Denne siden er ikke publisert, så den nye tittelen går inn i utkastet.",
       "public-link": "Denne siden har en offentlig lenke, så den nye tittelen går inn i utkastet. Publiser den fra siden, så oppdateres også den offentlige siden."
     },
