@@ -92,7 +92,7 @@ import {
   type OpenedLiveSession,
 } from './session.ts';
 import { openSnapshot } from './snapshot.ts';
-import { changeText, changeTextByLines, textChanges } from './text-change.ts';
+import { changeText, changeTextByLines, mergeTexts, textChanges } from './text-change.ts';
 
 /** A draft of the page, opened. */
 export type OpenedDraft = {
@@ -1026,6 +1026,34 @@ export class LiveParticipant {
   }
 
   readonly #beforeRemote = new Set<(senderId: IdentityId) => void>();
+  // How many changes of the person's own this app has made, so a change
+  // made in a copy knows whether the person edited meanwhile (#1001).
+  #localEdits = 0;
+
+  /**
+   * After placing a change made in a copy, worked out on `base` to make
+   * `target`, when the person edited meanwhile (`mine`: the text parts as
+   * the document held them just before): where both took out text from one
+   * run of equal characters, Yjs can take out different ones, and so more
+   * than either meant. Each text part is made what merging both from `base`
+   * makes, where they don't overlap, as a change of the person's own,
+   * which goes out after the copy's (#1001).
+   */
+  #reconcile(base: Texts, mine: Texts, target: Texts): void {
+    const wanted = TEXT_PARTS.flatMap((part) => {
+      const merged = mergeTexts(base[part], mine[part], target[part]);
+      return merged === null || merged === this.document.text(part).toJSON()
+        ? []
+        : [[part, merged] as const];
+    });
+    if (wanted.length === 0) return;
+    this.edit((document) => {
+      for (const [part, merged] of wanted) {
+        if (part === 'title') changeText(document.text(part), merged);
+        else changeTextByLines(document.text(part), merged);
+      }
+    });
+  }
 
   /** Hear every change to the document, `local` for this app's own. */
   onChange(listener: (local: boolean) => void): () => void {
@@ -1036,6 +1064,7 @@ export class LiveParticipant {
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
     if (this.#status.state.kind !== 'live') return;
+    this.#localEdits++;
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -1450,16 +1479,19 @@ export class LiveParticipant {
     const seenSeq = this.#publishedSeq;
     const revisionId = newId(RevisionId);
     const base = Y.encodeStateAsUpdate(this.document.doc);
+    const editsAt = this.#localEdits;
     // Made afresh each time the write asks, as it may again with fresh keys.
     let made: {
       copy: LiveDocument;
       update: Uint8Array;
       written: PagePayload;
       message: LiveMessage;
+      texts: { base: Texts; target: Texts };
     } | null = null;
     const shape = (restored: PagePayload): PagePayload => {
       const copy = new LiveDocument(clientId);
       if (copy.apply(base, 'copy').length > 0) throw new Error('The page couldn’t be copied');
+      const baseTexts = textsOf(copy);
       const updates: Uint8Array[] = [];
       copy.doc.on('update', (update: Uint8Array, origin: unknown) => {
         if (origin === LOCAL_ORIGIN) updates.push(update);
@@ -1481,7 +1513,7 @@ export class LiveParticipant {
       const update = updates.length > 0 ? Y.mergeUpdates(updates) : new Uint8Array([0, 0]);
       // Sealed before the save, so one too large to send is never saved.
       const message = seal(2, 'update', Y.getState(copy.doc.store, clientId), update);
-      made = { copy, update, written, message };
+      made = { copy, update, written, message, texts: { base: baseTexts, target: textsOf(copy) } };
       return withLive(written, {
         revision: revisionId,
         session: this.sessionId,
@@ -1534,6 +1566,7 @@ export class LiveParticipant {
       update: Uint8Array;
       written: PagePayload;
       message: LiveMessage;
+      texts: { base: Texts; target: Texts };
     } | null;
     if (!done) {
       clearTimeout(cutoffTimer);
@@ -1548,7 +1581,9 @@ export class LiveParticipant {
     }
     this.#placing = true;
     try {
+      const mine = textsOf(this.document);
       this.document.apply(done.update, COPY_ORIGIN);
+      if (this.#localEdits !== editsAt) this.#reconcile(done.texts.base, mine, done.texts.target);
       const clock = Y.getState(done.copy.doc.store, clientId);
       await send(done.message);
       this.#drafts.set(result.revisionId, {
@@ -1718,6 +1753,8 @@ export class LiveParticipant {
       const build = () => {
         const copy = new LiveDocument(clientId);
         if (copy.apply(Y.encodeStateAsUpdate(this.document.doc), 'copy').length > 0) return null;
+        const editsAt = this.#localEdits;
+        const base = textsOf(copy);
         const updates: Uint8Array[] = [];
         copy.doc.on('update', (update: Uint8Array, origin: unknown) => {
           if (origin === LOCAL_ORIGIN) updates.push(update);
@@ -1730,6 +1767,7 @@ export class LiveParticipant {
           copy,
           update: Y.mergeUpdates(updates),
           payload: this.#payload(head.payload, copy),
+          texts: { base, target: textsOf(copy), editsAt },
         };
       };
       let built: ReturnType<typeof build>;
@@ -1739,7 +1777,7 @@ export class LiveParticipant {
         built = null;
       }
       if (!built) return giveUp();
-      const { copy, update, payload } = built;
+      const { copy, update, payload, texts } = built;
       // What the copy holds of the stored messages: everything up to here.
       const covers = this.#covers;
       let result: { revisionId: RevisionId; payload: PagePayload };
@@ -1791,7 +1829,9 @@ export class LiveParticipant {
       // Landed: the change goes into this app's document and out to everyone.
       this.#placing = true;
       try {
+        const mine = textsOf(this.document);
         this.document.apply(update, COPY_ORIGIN);
+        if (this.#localEdits !== texts.editsAt) this.#reconcile(texts.base, mine, texts.target);
         // Recorded with the change, before sending: a stop while the send is
         // held up settles on this draft, as the document holds it.
         this.#drafts.set(result.revisionId, {
@@ -3498,6 +3538,8 @@ export class LiveParticipant {
     if (copy.apply(Y.encodeStateAsUpdate(this.document.doc), 'copy').length > 0) {
       return this.#armFold();
     }
+    const editsAt = this.#localEdits;
+    const baseTexts = textsOf(copy);
     // A gone join's draft of the session: the choices its change made, which
     // never came (#986). Its save binds them, and they go into `links` once
     // the fold is in, never in the fold's own change, where a choice made
@@ -3524,6 +3566,7 @@ export class LiveParticipant {
       );
     }
     const update = updates.length > 0 ? Y.mergeUpdates(updates) : new Uint8Array([0, 0]);
+    const targetTexts = textsOf(copy);
     const written = this.#payload(draft.payload, copy);
     // Nothing of the session's since the base, and theirs is what the document then writes.
     const unsaved = !sameState(before, base.state) || !samePayload(written, draft.payload);
@@ -3602,7 +3645,9 @@ export class LiveParticipant {
           carried: false,
         });
       }
+      const mine = textsOf(this.document);
       this.document.apply(update, COPY_ORIGIN);
+      if (this.#localEdits !== editsAt) this.#reconcile(baseTexts, mine, targetTexts);
       await send(placing, { fold: head });
       const revisionId = saved?.revisionId ?? head;
       this.#drafts.set(revisionId, {
@@ -5047,6 +5092,15 @@ function sameJson(a: unknown, b: unknown): boolean {
  * text by its smallest change, each attachment and namespace whose value
  * differs set, and those the target lacks taken out.
  */
+// The text parts of the document, by name.
+const TEXT_PARTS = ['title', 'frontmatter', 'body'] as const;
+type Texts = Record<(typeof TEXT_PARTS)[number], string>;
+const textsOf = (document: LiveDocument): Texts => ({
+  title: document.text('title').toJSON(),
+  frontmatter: document.text('frontmatter').toJSON(),
+  body: document.text('body').toJSON(),
+});
+
 function writeTarget(document: LiveDocument, target: FoldTarget): void {
   changeText(document.text('title'), target.title);
   changeTextByLines(document.text('frontmatter'), target.frontmatter);

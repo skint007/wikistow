@@ -3,7 +3,7 @@
 // surrogate pair, so Yjs never stores a half of one as U+FFFD.
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vite-plus/test';
-import { changeText, textChange, textChanges } from '../src/live/text-change.ts';
+import { changeText, mergeTexts, textChange, textChanges } from '../src/live/text-change.ts';
 
 describe('textChange', () => {
   it('is the span between the common start and end', () => {
@@ -61,5 +61,29 @@ describe('textChanges', () => {
       text = text.slice(0, change.from) + change.insert + text.slice(change.from + change.remove);
     }
     expect(text).toBe(after);
+  });
+});
+
+describe('mergeTexts (#1001)', () => {
+  it('takes one change both made once', () => {
+    expect(mergeTexts('a\nxx\nb\n', 'a\nx\nb\n', 'a\nx\nb\n')).toBe('a\nx\nb\n');
+  });
+
+  it('takes both sides’ changes to different lines', () => {
+    expect(mergeTexts('a\nb\nc\n', 'A\nb\nc\n', 'a\nb\nC\n')).toBe('A\nb\nC\n');
+    expect(mergeTexts('a\nb\nc\n', 'a\nb\nc\nd\n', 'b\nc\n')).toBe('b\nc\nd\n');
+  });
+
+  it('is one side when the other changed nothing', () => {
+    expect(mergeTexts('same', 'same', 'theirs')).toBe('theirs');
+    expect(mergeTexts('same', 'mine', 'same')).toBe('mine');
+  });
+
+  it('is null where they changed one place differently', () => {
+    expect(mergeTexts('a\nb\n', 'a\nB\n', 'a\nβ\n')).toBeNull();
+    // Touching: one changes a line, the other adds one at its very start.
+    expect(mergeTexts('a\nb\n', 'a\nB\n', 'a\nnew\nb\n')).toBeNull();
+    // A line break between them keeps them apart.
+    expect(mergeTexts('a\nb\n', 'A\nb\n', 'a\nnew\nb\n')).toBe('A\nnew\nb\n');
   });
 });

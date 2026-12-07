@@ -109,3 +109,35 @@ export function changeTextByLines(text: Y.Text, after: string): boolean {
   }
   return changes.length > 0;
 }
+
+/**
+ * `base` with both `mine`'s changes and `theirs`'s, each run of lines
+ * changed as `textChanges` finds it: one change both made counts once; null
+ * when they changed overlapping or touching places differently, which the
+ * caller leaves as it is.
+ */
+export function mergeTexts(base: string, mine: string, theirs: string): string | null {
+  if (mine === base || theirs === mine) return theirs;
+  if (theirs === base) return mine;
+  const changes: TextChange[] = [];
+  const end = (change: TextChange) => change.from + change.remove;
+  for (const change of [...textChanges(base, mine), ...textChanges(base, theirs)]) {
+    const same = changes.find(
+      (other) =>
+        other.from === change.from &&
+        other.remove === change.remove &&
+        other.insert === change.insert,
+    );
+    if (same) continue;
+    if (changes.some((other) => other.from <= end(change) && change.from <= end(other))) {
+      return null;
+    }
+    changes.push(change);
+  }
+  let merged = base;
+  // From the end, so each change's place is still where it was worked out.
+  for (const change of changes.toSorted((a, b) => b.from - a.from)) {
+    merged = merged.slice(0, change.from) + change.insert + merged.slice(end(change));
+  }
+  return merged;
+}

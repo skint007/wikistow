@@ -16,7 +16,7 @@ import {
   sessionState,
   type LiveParticipant,
 } from '@wikistow/client/live';
-import { pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
+import { liveRoutes, pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
@@ -277,6 +277,50 @@ describe('a draft saved from outside a live session', () => {
     await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
     expect(theirs.status().state).toEqual({ kind: 'live' });
   }, 240_000);
+
+  it('keeps a local edit made while the fold is placed from deleting more than either meant (#1001)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // Run as the saver's fold first sends from its further join, after its copy.
+    let onFold: (() => void) | null = null;
+    const api = owner.ctx.api;
+    const call = ((route, ...args) => {
+      const [input] = args as unknown as [{ body?: { parent?: unknown } }?];
+      if ((route as unknown) === liveRoutes.sendMessages && input?.body?.parent && onFold) {
+        const run = onFold;
+        onFold = null;
+        run();
+      }
+      return api.call(route, ...args);
+    }) as typeof api.call;
+    const mine = await join(owner, page, { ctx: { ...owner.ctx, api: { ...api, call } } });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    setBody(mine, 'Inside.\n\nxx\n');
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe('Inside.\n\nxx\n');
+    // Saved: the draft from outside goes on from it, and is merged from it.
+    await expect
+      .poll(async () => (await draftOf(editor.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe('Inside.\n\nxx\n');
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    // The person deletes the first x as the fold goes out; the fold deletes the second.
+    let edited = false;
+    onFold = () => {
+      mine.edit((document) => {
+        const text = document.text('body');
+        text.delete(text.toJSON().indexOf('xx'), 1);
+      });
+      edited = true;
+    };
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    // Either alone leaves one x; so do both.
+    await expect.poll(() => edited, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(body(mine)).toBe('Inside.\n\nx\n');
+    expect(body(theirs)).toBe('Inside.\n\nx\n');
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('Inside.\n\nx\n');
+    for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
+  });
 
   it('folds without a save when the session changed nothing since', async () => {
     const { owner, editor, page } = await sharedPage(t);
