@@ -2962,10 +2962,11 @@ export class LiveParticipant {
           this.#compare({ goneOnly: true });
         }, left + 100);
       }
-      // The 30 s rule: a draft whose state this app still doesn't hold. Not
-      // from that look: a join gone without leaving is listed as gone only
-      // 30 s on too, and its draft is then folded in.
-      if (!goneOnly && Date.now() - head.openedAt > HOLD_MS) {
+      // The 30 s rule: a draft whose state this app still doesn't hold, its
+      // stream open all that while, as for the gone joins' deletions above.
+      // Not from that look: a join gone without leaving is listed as gone
+      // only 30 s on too, and its draft is then folded in.
+      if (!goneOnly && this.#connected && Date.now() > this.#heldOpen(head)) {
         this.#stop('the saved page claims changes that never came', null, false);
       }
       return;
