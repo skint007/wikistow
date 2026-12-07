@@ -834,6 +834,8 @@ export class LiveParticipant {
   readonly #ancestors = new Set<RevisionId>();
   #folding: Promise<void> | null = null;
   #outsiderSince: { head: RevisionId; at: number } | null = null;
+  // When a fold of this head from outside first found its base older than the last head.
+  #olderSince: { head: RevisionId; at: number } | null = null;
   #foldTimer: ReturnType<typeof setTimeout> | null = null;
   #noticeTimer: ReturnType<typeof setTimeout> | null = null;
   #outOfStepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2471,10 +2473,17 @@ export class LiveParticipant {
         if (this.#caughtUp || this.#connectedAt !== at || !this.#connected) return;
         if (this.#abort.signal.aborted) return;
         this.#caughtUp = true;
-        this.#compare();
+        this.#backlogIn();
       },
       this.#markerSeen ? MARKED_BACKLOG_MS : HOLD_MS,
     );
+  }
+
+  // The backlog is in: what waited for it looks again now, a fold from outside too.
+  #backlogIn(): void {
+    this.#compare();
+    const head = this.#head;
+    if (head && this.#outsiders.has(head)) void this.#fromOutside(head);
   }
 
   // The stream open now, which going offline breaks at once.
@@ -2503,7 +2512,7 @@ export class LiveParticipant {
       this.#markerSeen = true;
       if (!this.#caughtUp) {
         this.#caughtUp = true;
-        queueMicrotask(() => this.#compare());
+        queueMicrotask(() => this.#backlogIn());
       }
     }
     this.#setHead(line.draftHead);
@@ -3529,13 +3538,14 @@ export class LiveParticipant {
     const last = this.#lastHead;
     if (last && !holdsState(base.state, last.state)) {
       // Unless the last head's own fold may yet be counted, which may lower
-      // its claim: the backlog still coming, its notice not in (for 30 s),
-      // or being counted.
+      // its claim: the backlog still coming (for 30 s from the first look at
+      // this head that found it older, however often the stream breaks), its
+      // notice not in (for 30 s), or being counted.
+      if (this.#olderSince?.head !== head) this.#olderSince = { head, at: Date.now() };
+      const backlog = !this.#caughtUp && Date.now() - this.#olderSince.at < HOLD_MS;
       const placed = this.#placedAt.get(last.revisionId);
       const noticeDue = placed && !last.foldedBy && Date.now() - placed.at < HOLD_MS;
-      if (!this.#caughtUp || noticeDue || this.#countingNow(last.revisionId)) {
-        return this.#armFold();
-      }
+      if (backlog || noticeDue || this.#countingNow(last.revisionId)) return this.#armFold();
       return this.#stop('the server served an older version of this page', head, false);
     }
     await this.flush();

@@ -17,6 +17,7 @@ import {
   type ParticipantPorts,
 } from '@wikistow/client/live';
 import { liveRoutes, type PageId, type RevisionId, type SpaceId } from '@wikistow/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
@@ -1144,4 +1145,50 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
       reconnects: { at: 33, untilGone: true },
     });
   }, 240_000);
+});
+
+describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
+  it('stops within 30 s though each stream breaks before its backlog is in', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page, (ports) => {
+      // A stream that never marks its backlog's end: it counts as caught up
+      // only 30 s after it opened, which a break every few seconds never reaches.
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) => send(String(url).replace(/([?&])marks=1&?/, '$1'), init),
+      };
+    });
+    const markdown = async () => (await draftOf(owner.ctx, page)).payload.markdown;
+    const start = await markdown();
+    type(mine, 'One.\n');
+    await expect.poll(markdown, { timeout: 30_000 }).toBe(`${start}One.\n`);
+    const older = await draftOf(owner.ctx, page);
+    type(mine, 'Two.\n');
+    await expect.poll(markdown, { timeout: 30_000 }).toBe(`${start}One.\nTwo.\n`);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+
+    const breaking = setInterval(() => mine.offline(), 4_000);
+    try {
+      mine.offline();
+      // A server put back to the session's older draft, then a save from
+      // outside on it: this window saw a later one as head.
+      await t.db.execute(sql`
+        update page_heads set draft_head = ${older.revisionId} where page_id = ${page.pageId}`);
+      await pages.saveDraft(owner.ctx, {
+        page,
+        basedOn: older.revisionId,
+        payload: { ...older.payload, markdown: `${start}One.\nOutside.\n` },
+      });
+      const savedAt = Date.now();
+      await expect.poll(() => mine.status().state.kind, { timeout: 60_000 }).toBe('stopped');
+      expect(Date.now() - savedAt).toBeLessThan(40_000);
+      expect(mine.status().state).toMatchObject({
+        why: 'the server served an older version of this page',
+      });
+    } finally {
+      clearInterval(breaking);
+    }
+  }, 120_000);
 });
