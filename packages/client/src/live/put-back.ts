@@ -49,22 +49,38 @@ function holds(deletions: Deletions, client: number, clock: number): boolean {
  * reads, where both took some out, as many as the smaller of the two took
  * out, less those both took out, so the run ends as short as the one that
  * took out more would have made it. Counted by code point. Nothing else:
- * characters either put in, deletions of other text, and runs only one of
- * them took from stay as Yjs merged them. `theirs` must be merged as
- * `byClient` merges, and so must `mine`.
+ * characters either put in, deletions of other text, runs only one of them
+ * took from, and runs `others` (other windows, meanwhile) took any
+ * character from, whose deletion may have meant the whole run, stay as Yjs
+ * merged them. Each set of deletions must be merged as `byClient` merges.
  */
-export function takenTwice(base: Uint8Array, theirs: Deletions, mine: Deletions): TakenTwice[] {
+export function takenTwice(
+  base: Uint8Array,
+  theirs: Deletions,
+  mine: Deletions,
+  others: Deletions = new Map(),
+): TakenTwice[] {
   if (theirs.size === 0 || mine.size === 0) return [];
   const doc = new Y.Doc();
   Y.applyUpdate(doc, base);
   const backs: TakenTwice[] = [];
   for (const root of TEXT_ROOTS) {
     // The run being read: its character, how many of it each took out, and where the first went.
-    const run = { text: '', theirs: 0, mine: 0, both: 0, at: null as TakenTwice['at'] | null };
+    const fresh = () => ({
+      text: '',
+      theirs: 0,
+      mine: 0,
+      both: 0,
+      others: false,
+      at: null as TakenTwice['at'] | null,
+    });
+    const run = fresh();
     const end = () => {
       const count = Math.min(run.theirs, run.mine) - run.both;
-      if (run.at && count > 0) backs.push({ root, at: run.at, text: run.text.repeat(count) });
-      Object.assign(run, { text: '', theirs: 0, mine: 0, both: 0, at: null });
+      if (run.at && count > 0 && !run.others) {
+        backs.push({ root, at: run.at, text: run.text.repeat(count) });
+      }
+      Object.assign(run, fresh());
     };
     for (let item = doc.getText(root)._start; item !== null; item = item.right) {
       if (item.deleted || !item.countable) continue;
@@ -88,6 +104,7 @@ export function takenTwice(base: Uint8Array, theirs: Deletions, mine: Deletions)
         if (byTheirs) run.theirs++;
         if (byMine) run.mine++;
         if (byTheirs && byMine) run.both++;
+        if (holds(others, at.client, at.clock)) run.others = true;
         if ((byTheirs || byMine) && !run.at) run.at = at;
       }
     }

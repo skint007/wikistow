@@ -705,22 +705,43 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(mine.document.text('title').toJSON()).toBe('Renamed meanwhile');
   });
 
-  it('writes an editor’s held typing before the fold goes in, on the text it was made on', async () => {
+  it('writes an editor’s held typing just before the fold goes in, on the text it was made on', async () => {
     const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
     // As the visual editor writes the edit it holds, just before a change goes in.
-    let heard: string | null = null;
     let held = false;
     mine.onBeforeRemote(() => {
       if (!held) return;
       held = false;
-      heard = body(mine);
       deleteAt(mine, 'Inside.\n\n'.length);
+    });
+    // Each time it is told, whether the fold's change followed at once, and on what text.
+    let told: string | null = null;
+    let before: string | null = null;
+    mine.onBeforeRemote(() => {
+      told = body(mine);
+      queueMicrotask(() => (told = null));
+    });
+    mine.document.text('body').observe((_event, transaction) => {
+      if (told !== null && transaction.origin !== mine.localOrigin) before ??= told;
     });
     hook.arm(() => (held = true));
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
     await settles('Inside.\n\nx\n');
-    // Written before the fold's change went in.
-    expect(heard).toBe('Inside.\n\nxx\n');
+    // Told just before the fold's change went in, with the held edit written.
+    expect(before).toBe('Inside.\n\nx\n');
+  });
+
+  it('leaves a run another window took out meanwhile as Yjs merges it', async () => {
+    const { editor, page, hook, mine, theirs, settles } = await foldingOn('Top\nxx\nBottom\n');
+    // The other window deletes the line, and this one its first x, as the
+    // fold, deleting the second, goes out: put back, an x would join the next line.
+    hook.arm(async () => {
+      theirs.edit((document) => document.text('body').delete('Top\n'.length, 'xx\n'.length));
+      deleteAt(mine, 'Top\n'.length);
+      await expect.poll(() => body(mine), { timeout: 30_000 }).toBe('Top\nBottom\n');
+    });
+    await saveOutside(editor, page, () => 'Top\nx\nBottom\n');
+    await settles('Top\nBottom\n');
   });
 
   it('counts typing an editor writes as it hears the fold go in, and keeps it', async () => {
