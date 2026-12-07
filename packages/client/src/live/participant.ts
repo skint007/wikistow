@@ -3528,11 +3528,14 @@ export class LiveParticipant {
     // A newcomer that never saw an earlier fold doesn't fold it again.
     const last = this.#lastHead;
     if (last && !holdsState(base.state, last.state)) {
-      // Unless the last head's own fold is placed, its notice not yet in
-      // (for 30 s) or being counted: the count may lower its claim.
+      // Unless the last head's own fold may yet be counted, which may lower
+      // its claim: the backlog still coming, its notice not in (for 30 s),
+      // or being counted.
       const placed = this.#placedAt.get(last.revisionId);
       const noticeDue = placed && !last.foldedBy && Date.now() - placed.at < HOLD_MS;
-      if (noticeDue || this.#countingNow(last.revisionId)) return this.#armFold();
+      if (!this.#caughtUp || noticeDue || this.#countingNow(last.revisionId)) {
+        return this.#armFold();
+      }
       return this.#stop('the server served an older version of this page', head, false);
     }
     await this.flush();
