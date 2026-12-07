@@ -389,3 +389,33 @@ export async function openStream(
 }
 
 export type OpenStream = Awaited<ReturnType<typeof openStream>>;
+
+/**
+ * `person`'s context, through which `armed` runs once, as the app's next
+ * further join first sends: after a copy of the document is made, and
+ * before the copy's change goes into it (section 5.10, **The document**).
+ */
+export function atFurtherJoin(person: Person) {
+  let armed: (() => void) | null = null;
+  let ran = false;
+  const api = person.ctx.api;
+  const call = ((route, ...args) => {
+    const [input] = args as unknown as [{ body?: { parent?: unknown } }?];
+    if ((route as unknown) === liveRoutes.sendMessages && input?.body?.parent && armed) {
+      const run = armed;
+      armed = null;
+      ran = true;
+      run();
+    }
+    return api.call(route, ...args);
+  }) as typeof api.call;
+  return {
+    ctx: { ...person.ctx, api: { ...api, call } },
+    arm(run: () => void) {
+      armed = run;
+      ran = false;
+    },
+    /** Whether what was armed last ran. */
+    ran: () => ran,
+  };
+}
