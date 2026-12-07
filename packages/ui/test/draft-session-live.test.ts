@@ -343,8 +343,25 @@ function session(
   let joinable = true;
   let saving: Promise<void> | null = null;
   let reading: Promise<void> | null = null;
+  // Saves go into this device's queue while offline, and land from there.
+  let offline = false;
+  let queued: Parameters<DraftPorts['saveDraft']>[0] | null = null;
+  const landedDrafts = new Map<RevisionId, PagePayload>();
   const ports: DraftPorts = {
     async saveDraft(input) {
+      if (offline) {
+        // As the queue answers: on its base, as typed, its links worked out once it is sent.
+        queued = input;
+        return {
+          revisionId: input.basedOn,
+          repaired: false,
+          region: OWNER_REGION,
+          payload: input.payload,
+          inUse: input.payload,
+          renamed: [],
+          linksKept: true,
+        } satisfies pageOperations.Written;
+      }
       saves.push(input);
       await saving;
       // The picks it sends go into its table, as a save writes them.
@@ -405,8 +422,8 @@ function session(
       mergedWith(version) {
         seen = version;
       },
-      openDraft: async () => entry.payload,
     }),
+    openDraft: async (revisionId) => landedDrafts.get(revisionId) ?? entry?.payload ?? null,
     async keep(input) {
       kept.push(input);
       return 40 + kept.length;
@@ -455,6 +472,28 @@ function session(
     marked,
     held: () => held,
     noJoining: () => (joinable = false),
+    offline: () => (offline = true),
+    /**
+     * Back online, the queue sends the change waiting here, its picks
+     * written into its table as a save writes them, and it lands as `revisionId`.
+     */
+    landQueued: (revisionId: RevisionId) => {
+      offline = false;
+      const sent = queued!;
+      queued = null;
+      const table = new Map([...linkTableOf(sent.payload), ...(sent.linkChoices ?? [])]);
+      landedDrafts.set(revisionId, {
+        ...sent.payload,
+        extensions: {
+          ...sent.payload.extensions,
+          [LINKS_NAMESPACE]: {
+            format: 1,
+            links: [...table].map(([key, pageId]) => ({ key, pageId })),
+          },
+        },
+      });
+      draft.landed(revisionId);
+    },
     /** Reading the draft's links waits until the function this returns lets it go. */
     holdLinks: () => {
       let release = () => {};
@@ -1041,6 +1080,76 @@ describe('a link pick saved before a live session (#969)', () => {
     await draft.flush();
     expect(saves.length).toBeGreaterThan(before);
     expect(saves.slice(before).map((save) => save.linkChoices?.get('notes'))).not.toContain(home);
+  });
+});
+
+describe('a link pick made offline (#987)', () => {
+  it('is no longer sent once its queued save landed and a restore through the session replaced its table', async () => {
+    const home = PageId.parse('p-home');
+    const away = PageId.parse('p-away');
+    // The publication, which the draft opened on, points the link at `away`.
+    const published = newPayload({
+      title: 'Notes',
+      markdown: 'See [[Notes]].',
+      extensions: {
+        [LINKS_NAMESPACE]: { format: 1, links: [{ key: 'notes', pageId: away }] },
+      },
+    });
+    const s = session(published, undefined, { targets: [home, away] });
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    expect(s.saves).toHaveLength(0);
+    // Back online: the queued save lands, its table pointing the link at `home`.
+    s.landQueued(RevisionId.parse('r-landed'));
+    await pass(10);
+    expect(s.draft.snapshot().links.get('notes')).toBe(home);
+    await s.draft.joinLive();
+    const live = s.joins.at(-1)!;
+    // The session never held the pick: it was made before joining.
+    expect(live.document.map('links').has('notes')).toBe(false);
+    await expect(
+      s.draft.restoreLive(async () => ({ revisionId: R0, payload: published })),
+    ).resolves.toBe(true);
+    live.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    const before = s.saves.length;
+    s.draft.edit('See [[Notes]], and more.');
+    await s.draft.flush();
+    expect(s.saves.length).toBeGreaterThan(before);
+    expect(s.saves.slice(before).map((save) => save.linkChoices?.get('notes'))).not.toContain(home);
+    // Nor shown: the link points where the restored table points. (This fake
+    // reads no links, so opening trims the publication's entry away.)
+    expect(s.draft.snapshot().links.get('notes')).not.toBe(home);
+  });
+
+  it('shows the pick from the landed table while still outside a session', async () => {
+    const home = PageId.parse('p-home');
+    const away = PageId.parse('p-away');
+    const s = session(
+      newPayload({
+        title: 'Notes',
+        markdown: 'See [[Notes]].',
+        extensions: {
+          [LINKS_NAMESPACE]: { format: 1, links: [{ key: 'notes', pageId: away }] },
+        },
+      }),
+      undefined,
+      { targets: [home, away] },
+    );
+    s.noJoining();
+    s.offline();
+    expect(s.draft.chooseLink('notes', home)).toBe(true);
+    await s.draft.flush();
+    s.landQueued(RevisionId.parse('r-landed'));
+    await pass(10);
+    expect(s.draft.snapshot().links.get('notes')).toBe(home);
+    // The next save goes on what landed, whose table holds the pick: still `home`.
+    s.draft.edit('See [[Notes]], and more.');
+    await s.draft.flush();
+    const save = s.saves.at(-1)!;
+    expect(save.basedOn).toBe('r-landed');
+    expect(save.linkChoices?.get('notes') ?? linkTableOf(save.payload).get('notes')).toBe(home);
   });
 });
 

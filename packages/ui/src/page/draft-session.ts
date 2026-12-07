@@ -1,6 +1,8 @@
 import {
   byteSize,
   checkPayloadSize,
+  LINKS_NAMESPACE,
+  LinkTable,
   linksInUse,
   linkTableOf,
   PageTooLarge,
@@ -42,6 +44,24 @@ import { said, type Words } from './editor/said';
 
 // Extensions a save works out or drops, which a live session's document never holds.
 const UNHELD = new Set(['wikistow.live', 'wikistow.links', 'wikistow.change', 'wikistow.overlaps']);
+
+/**
+ * `payload` with its link table holding `entries` too, or null when its
+ * table is in a shape this app doesn't know.
+ */
+function withEntries(
+  payload: PagePayload,
+  entries: ReadonlyMap<string, PageId>,
+): PagePayload | null {
+  const present = payload.extensions[LINKS_NAMESPACE];
+  const parsed = LinkTable.safeParse(present ?? { format: 1, links: [] });
+  if (!parsed.success) return null;
+  const links = parsed.data.links.filter((link) => !entries.has(link.key));
+  for (const [key, pageId] of entries) links.push({ key, pageId });
+  // Read from JSON, as the rest of the table is: it goes back as it came.
+  const table = { ...parsed.data, links } as PagePayload['extensions'][string];
+  return { ...payload, extensions: { ...payload.extensions, [LINKS_NAMESPACE]: table } };
+}
 
 /** `extensions` without those the document never holds, as edits made outside a session keep them. */
 const held = (extensions: PagePayload['extensions']): PagePayload['extensions'] =>
@@ -816,6 +836,34 @@ export class DraftSession {
     // The change waiting on this device is sent: the session can be joined now.
     this.#joinTries = 0;
     this.#joinSoon();
+    void this.#retireLanded(revisionId);
+  }
+
+  /**
+   * Drop the picks that `revisionId`, a save landed from this device's
+   * queue, holds in its table (#987). The queue answered that save as typed,
+   * before its table was worked out, so `#save` couldn't: from now on that
+   * table carries them, and a restore through a session replaces them there,
+   * never undone by a pick still sent from here. Outside a session and still
+   * on that save, the view's table takes them in, so the link stays put.
+   */
+  async #retireLanded(revisionId: RevisionId) {
+    if (this.#picks.size === 0 || !this.#ports.openDraft) return;
+    const epoch = this.#ports.epoch();
+    const sent = new Map(this.#picks);
+    const landed = await this.#ports.openDraft(revisionId).catch(() => null);
+    if (!landed || this.#ports.epoch() !== epoch) return;
+    const table = linkTableOf(landed);
+    const held = new Map([...sent].filter(([key, pageId]) => table.get(key) === pageId));
+    if (held.size === 0) return;
+    if (!this.#participant && this.#base === revisionId) {
+      const payload = withEntries(this.#payload, held);
+      // A table this app can't read: the picks stay, as they were.
+      if (!payload) return;
+      this.#payload = payload;
+    }
+    this.#retireSaved(held, table);
+    this.#set({ links: this.#table() });
   }
 
   /** A save is waiting for its answer, or a file is still uploading. */
