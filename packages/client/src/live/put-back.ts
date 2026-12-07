@@ -48,11 +48,14 @@ type Id = { client: number; clock: number };
 type Found = TakenTwice & { before: Id | null; after: Id | null };
 
 /**
- * At most this many runs are put back at once: past it, as after a change
- * of many scattered characters, none are, and Yjs's merge stays, so the
- * change put back stays small and quick to make.
+ * At most this many runs, and characters (UTF-16 units), are put back at
+ * once: past either, as after a change of many scattered characters or of
+ * a long run, none are, and Yjs's merge stays. So the change put back
+ * stays small and quick to make, and adds little to the person's own
+ * waiting to be sent with it, which goes in one message.
  */
 export const MOST_RUNS = 64;
+export const MOST_CHARACTERS = 1024;
 
 /**
  * What to put back into `now`, the document once a copy of it as `base`
@@ -142,11 +145,12 @@ export function takenTwice(
   }
   const vector = Y.decodeStateVector(Y.encodeStateVector(doc));
   doc.destroy();
-  // Many runs at once, as a change of many scattered characters makes: left as Yjs merged them.
-  if (backs.length > MOST_RUNS) return [];
-  return backs
-    .filter((run) => !putInBeside(now, vector, run))
-    .map(({ root, at, text }) => ({ root, at, text }));
+  const due = backs.filter((run) => !putInBeside(now, vector, run));
+  // Many runs or characters at once, as a change of many scattered
+  // characters or a long run makes: left as Yjs merged them.
+  const characters = due.reduce((sum, run) => sum + run.text.length, 0);
+  if (due.length > MOST_RUNS || characters > MOST_CHARACTERS) return [];
+  return due.map(({ root, at, text }) => ({ root, at, text }));
 }
 
 /**
