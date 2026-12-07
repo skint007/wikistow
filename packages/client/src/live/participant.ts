@@ -3829,6 +3829,8 @@ export class LiveParticipant {
     this.#outsiders.delete(revision);
     this.#folded.add(revision);
     const counted = this.#drafts.get(revision);
+    // One it saw as head counts as the fold says: its claim was never the bar.
+    if (counted && this.#lastHead?.revisionId === revision) this.#lastHead = counted;
     if (counted && this.#head === revision) this.#sawHead(counted);
     this.#compare();
     this.#scheduleSave();

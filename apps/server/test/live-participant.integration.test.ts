@@ -725,6 +725,55 @@ describe('a restore whose change never reached the session (#986)', () => {
     }
   }, 240_000);
 
+  // A third window counts the fold of the restored draft it filed as head (#1004).
+  it('folds a save from outside in after a third window counted the restore’s fold', async () => {
+    const s = await restoredUnsent(
+      (ports) => {
+        // In process, a request body can't be `keepalive`, which leaving
+        // sends; without it, the leave reaches the server.
+        const send = ports.live?.fetch;
+        if (!send) throw new Error('no live fetch');
+        ports.live = {
+          ...ports.live,
+          fetch: (url, init) => send(url, init && { ...init, keepalive: false }),
+        };
+      },
+      { picks: 'nobody', types: 'other' },
+    );
+    // Opened 10 s after the restore landed, it files the restored draft as
+    // the session's, and head, when the saver's fold reaches it.
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    const third = await join(s.owner, s.page);
+    expect(body(third)).toBe('See [[Notes]].\nTyped.\n');
+    for (const one of [s.other, third]) {
+      await expect.poll(() => body(one), { timeout: 60_000 }).toBe('See [[Notes]].\n');
+      await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
+    }
+    // The saver goes: the third window folds what comes from outside.
+    expect(await s.other.leave()).toBe(true);
+    const present = async () =>
+      ((await liveOf(s.owner, s.page.pageId)).open?.joins ?? []).filter((one) => one.present)
+        .length;
+    await expect.poll(present, { timeout: 20_000 }).toBe(1);
+    const markdown = async () => (await draftOf(s.owner.ctx, s.page)).payload.markdown;
+    // An ordinary save, then one from outside on top of it.
+    type(third, 'More.\n');
+    await expect.poll(markdown, { timeout: 30_000 }).toBe('See [[Notes]].\nMore.\n');
+    await expect.poll(() => third.status().saved, { timeout: 30_000 }).toBe(true);
+    const head = await draftOf(s.owner.ctx, s.page);
+    await pages.saveDraft(s.owner.ctx, {
+      page: s.page,
+      basedOn: head.revisionId,
+      payload: { ...head.payload, markdown: `${head.payload.markdown}Outside.\n` },
+    });
+    await expect
+      .poll(() => body(third), { timeout: 60_000 })
+      .toBe('See [[Notes]].\nMore.\nOutside.\n');
+    await expect.poll(() => third.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(third.status().state).toEqual({ kind: 'live' });
+    expect(await s.linked()).toBe(s.first);
+  }, 240_000);
+
   it('waits for a restore that only deleted text while its writer is still there', async () => {
     const s = await restoredUnsent(undefined, { picks: 'nobody', types: 'other' }, { stays: true });
     // The restored draft is head, which the other window doesn't hold yet.
