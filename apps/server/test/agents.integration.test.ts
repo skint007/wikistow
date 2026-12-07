@@ -687,12 +687,26 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
   });
 
   it('tells of edits from before migration 0055 as it did then', async () => {
-    const { alice, lib, agents, first, told } = await publishedPage(['agent']);
-    const [agent] = agents as [Agent];
-    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent’s words' });
-    await pages.publishPage(alice.ctx, lib.page);
-    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent again' });
-    // As before the migration: only the agent's latest edit, in `agentEdits`.
+    // A published edit, then the same agent's later draft.
+    const later = await publishedPage(['agent']);
+    const [agent] = later.agents as [Agent];
+    await pages.editDraft(agent.ctx, later.lib.page, { markdown: 'the agent’s words' });
+    const { revisionId: second } = await pages.publishPage(later.alice.ctx, later.lib.page);
+    await pages.editDraft(agent.ctx, later.lib.page, { markdown: 'the agent again' });
+    // An agent's publication of a person's draft.
+    const only = await publishedPage(['publisher']);
+    const [publisher] = only.agents as [Agent];
+    await pages.editDraft(only.alice.ctx, only.lib.page, { markdown: 'Alice’s words' });
+    await pages.publishPage(publisher.ctx, only.lib.page);
+    // An agent's publication of its own draft, which a person published again.
+    const own = await publishedPage(['author']);
+    const [author] = own.agents as [Agent];
+    await pages.editDraft(author.ctx, own.lib.page, { markdown: 'the author’s words' });
+    await pages.publishPage(author.ctx, own.lib.page);
+    await pages.editDraft(own.alice.ctx, own.lib.page, { markdown: 'and Alice’s' });
+    await pages.publishPage(own.alice.ctx, own.lib.page);
+
+    // As before the migration: only each agent's latest version, in `agentEdits`.
     await t.db.delete(schema.draftAgentEdits);
     await t.db.delete(schema.publishedAgentEdits);
     const migration = await readFile(
@@ -702,12 +716,22 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     for (const statement of migration.split('--> statement-breakpoint')) {
       if (statement.includes('INSERT')) await t.db.execute(sql.raw(statement));
     }
-    expect(await told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
-    // A version published after it holds it, and so does what it publishes.
-    await pages.publishPage(alice.ctx, lib.page);
-    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
-    await pages.restorePublished(alice.ctx, lib.page, first);
-    expect(await told()).toEqual({ note: null, card: ['agent', 'published'] });
+
+    expect(await later.told()).toEqual({ note: 'agent', card: ['agent', 'draft'] });
+    // The publication holds the draft it was made from, the agent's.
+    await pages.restorePublished(later.alice.ctx, later.lib.page, second);
+    expect(await later.told()).toEqual({ note: null, card: ['agent', 'published'] });
+    await pages.restorePublished(later.alice.ctx, later.lib.page, later.first);
+    expect(await later.told()).toEqual({ note: null, card: ['agent', 'published'] });
+
+    // Publishing wrote nothing in the draft.
+    expect(await only.told()).toEqual({ note: null, card: ['publisher', 'published'] });
+    await only.unpublish();
+    expect(await only.told()).toEqual({ note: null, card: null });
+
+    expect(await own.told()).toEqual({ note: null, card: ['author', 'published'] });
+    await own.unpublish();
+    expect(await own.told()).toEqual({ note: 'author', card: ['author', 'draft'] });
   });
 
   it('carries an agent’s edit through later publishes, and its own publish and restore', async () => {
