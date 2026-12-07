@@ -876,6 +876,9 @@ export class LiveParticipant {
   #connected = false;
   // Since when the stream has been open this time.
   #connectedAt = 0;
+  // Whether the stream open now has sent what was stored before it opened:
+  // the line of the draft head alone that follows that backlog (#999).
+  #caughtUp = false;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2381,6 +2384,7 @@ export class LiveParticipant {
         stopStream = () => stream.abort();
         this.#abort.signal.addEventListener('abort', stopStream, { once: true });
         const { signal } = stream;
+        this.#caughtUp = false;
         for await (const line of this.#transport.stream(
           { after: this.#position, joinId: this.#me.joinId, ...(kept !== undefined && { kept }) },
           signal,
@@ -2412,6 +2416,7 @@ export class LiveParticipant {
         this.#abort.signal.removeEventListener('abort', stopStream);
       }
       if (this.#abort.signal.aborted || this.#status.state.kind !== 'live') return;
+      this.#caughtUp = false;
       if (this.#connected) {
         this.#connected = false;
         this.#update();
@@ -2448,6 +2453,10 @@ export class LiveParticipant {
     else if ('ended' in line) {
       this.#setHead(line.draftHead);
       return this.#ended(line.ended);
+    } else if (!this.#caughtUp) {
+      // The backlog is in: a draft claiming what a gone join never sent may count as so now.
+      this.#caughtUp = true;
+      queueMicrotask(() => this.#compare());
     }
     this.#setHead(line.draftHead);
     this.#update();
@@ -2858,7 +2867,7 @@ export class LiveParticipant {
     if (!signer) {
       const since = (this.#unknownSigner ??= { head, at: Date.now() });
       if (since.head !== head) this.#unknownSigner = { head, at: Date.now() };
-      else if (Date.now() - since.at > HOLD_MS) {
+      else if (Date.now() - since.at > HOLD_MS && this.#caughtUp) {
         // Claiming typing of joins still here, this app just hasn't been sent it:
         // folding it would put that typing in twice. It can't catch up instead.
         const held = this.document.state().vector;
@@ -3029,6 +3038,8 @@ export class LiveParticipant {
     /** Joins whose changes a fold put in count too, as for counting that fold. */
     { folded = false }: { folded?: boolean } = {},
   ): number[] | null {
+    // What a gone join sent may still be in the stream's backlog (#999).
+    if (!folded && !this.#caughtUp) return null;
     const made = new Set<number>();
     for (const [client, clock] of draft.state.vector) {
       if ((state.vector.get(client) ?? 0) < clock) made.add(client);

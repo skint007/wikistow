@@ -794,6 +794,11 @@ export function mountLiveRoutes(
             }
             yield { grant, draftHead: head() } satisfies Line;
           }
+          // What was stored before it opened, ahead of anything queued since,
+          // then the draft head alone: its app then has every message the
+          // joins it was told of sent before (#999).
+          yield* catchUp(stream.known);
+          if (sending()) yield { draftHead: head() } satisfies Line;
           for (;;) {
             // The backlog from the database, once what is queued has gone out
             // first, so a joins line queued is never passed by what it lists.

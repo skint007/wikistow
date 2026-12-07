@@ -218,10 +218,12 @@ export const startLive = {
  * A line of the session's stream. Every line carries the page's draft
  * head. The first is `joins`, the session's joins past and present, sent
  * again whenever one comes or goes; then each stored message after
- * `after`, in order, and from then on each as it is stored; each presence
- * as it is relayed, and on opening each present join's latest; each fold
- * grant as it is given, placed or lapses; `draftHead` alone when only it
- * moved; and last `ended`, after which the stream closes.
+ * `after`, in order, up to the last stored when the stream opened, ahead of
+ * any line that came since, then `draftHead` alone, so the app knows it
+ * has them all (#999); from then on each message as it is stored; each
+ * presence as it is relayed, and on opening each present join's latest;
+ * each fold grant as it is given, placed or lapses; `draftHead` alone when
+ * only it moved; and last `ended`, after which the stream closes.
  */
 export const StreamLine = z.union([
   z.strictObject({ joins: z.array(Join), draftHead: RevisionId.nullable() }),
