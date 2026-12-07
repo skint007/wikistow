@@ -70,6 +70,8 @@ The fix takes the `test.fixme` out again, and its PR closes the issue.
 
 Waiting on the wrong thing is the commonest cause: 45% of flaky tests in open-source projects, 78% of fixes at Microsoft, and 52% of flaky web UI tests ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf); [Lam et al., 2020](https://mir.cs.illinois.edu/winglam/publications/2020/LamETAL20FaTB.pdf); [Romano et al., 2021](https://arxiv.org/abs/2103.02669)). At Microsoft, some fixes that only raised a time value didn't change how often the test failed (Lam et al.). Wait for what the user would see instead: a web-first assertion (`await expect(locator).toBeVisible()`), `expect.poll`, a route the test holds, or the clock API for time. "Tests that wait for time are inherently flaky" ([Playwright](https://playwright.dev/docs/api/class-page#page-wait-for-timeout)).
 
+An open modal dialog makes the page behind it inert. A click there waits for the dialog to close, but `fill` and typing are dropped without an error, so wait for the dialog to close before typing behind it (#984).
+
 ## Burn-in
 
 - **New and changed specs run five times before they merge.** On a pull request, CI's `burn-in` job runs each `apps/web/e2e/*.spec.ts` file the PR adds or changes with `--repeat-each=5 --retries=0 --workers=1`, on one server and one worker (a spec's repeats share folders, such as its plugin's build), in its own project (`live` or `chromium`, as the config assigns it). Any failure fails the PR. With no changed spec the job is skipped.

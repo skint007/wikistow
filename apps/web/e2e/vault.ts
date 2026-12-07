@@ -300,6 +300,16 @@ export async function newPage(page: Page, title: string) {
   // The title, not just an editor: the page open before may still be showing.
   await expect(page.locator('#page-title')).toHaveValue(title);
   await expect(page.locator('#page-source')).toBeVisible();
+  await newPageDialogClosed(page);
+}
+
+/**
+ * Wait for the New page dialog to close. The new page opens behind it
+ * while the space's tree loads again, and until it closes the page is
+ * inert: text filled into its editor is dropped without an error (#984).
+ */
+export async function newPageDialogClosed(page: Page) {
+  await expect(page.getByRole('dialog', { name: 'New page' })).toBeHidden();
 }
 
 /**

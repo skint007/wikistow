@@ -11,7 +11,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { errorMessage } from '../errors';
 import { i18n } from '../i18n';
-import { publicLinksQuery } from '../data/queries';
+import { hasPublicLink, publicLinksQuery } from '../data/queries';
 import type { Waiting } from '../shell/availability';
 import type { DraftEditorHandle } from './draft-editor';
 import { readWikilinks } from './page-reader';
@@ -92,9 +92,7 @@ export function useEditorRename({
       ? (queryClient
           .getQueryData(publicLinksQuery(ctx, page.spaceId).queryKey)
           ?.some((link) => link.pageId === page.pageId) ?? null)
-      : (
-          await queryClient.fetchQuery({ ...publicLinksQuery(ctx, page.spaceId), staleTime: 0 })
-        ).some((link) => link.pageId === page.pageId);
+      : await hasPublicLink(queryClient, ctx, page);
     // Before the title changes: the draft all of what is shown is saved in.
     const saved = handle.saved();
     const why: DraftOnly | InEditor | null = draftOnly(now, linked) ?? inEditor(handle, now);

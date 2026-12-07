@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { createContext, useCallback, useEffect, useMemo, useRef } from 'react';
 import { contentChanged } from '../data/content-changed';
-import { pageQuery, publicLinksQuery, revisionQuery } from '../data/queries';
+import { hasPublicLink, pageQuery, revisionQuery } from '../data/queries';
 import { i18n } from '../i18n';
 import { vaultStore } from '../vault/store';
 import { readWikilinks } from './page-reader';
@@ -198,10 +198,7 @@ export function useReadingQueue(
         ownPublished.set(publishedHead, written.revisionId);
         return written.revisionId;
       },
-      publicLink: async () =>
-        (await queryClient.fetchQuery({ ...publicLinksQuery(ctx, spaceId), staleTime: 0 })).some(
-          (link) => link.pageId === pageId,
-        ),
+      publicLink: () => hasPublicLink(queryClient, ctx, page),
     };
     // Loaded again whether or not anything shows it: a page left before its
     // flush settled may next open straight to its draft, which mustn't open

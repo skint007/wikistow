@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, pick } from './fixtures';
-import { fillSource, waitForSave } from './vault';
+import { fillSource, newPageDialogClosed, waitForSave } from './vault';
 
 /** Make a space from the rail; ends on it. */
 export async function newSpace(page: Page, name: string) {
@@ -24,6 +24,7 @@ export async function newPageIn(page: Page, folder: string, title: string) {
   await page.getByRole('dialog').getByLabel('Title').fill(title);
   await page.getByRole('button', { name: 'Create page' }).click();
   await expect(page.locator('#page-title')).toHaveValue(title);
+  await newPageDialogClosed(page);
 }
 
 /** Make a page in `folder` with `published` as its first publication; ends on the publication. */
