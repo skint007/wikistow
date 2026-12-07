@@ -691,29 +691,32 @@ describe('a restore whose change never reached the session (#986)', () => {
     await new Promise((resolve) => setTimeout(resolve, 10_000));
     const third = await join(s.owner, s.page);
     expect(body(third)).toBe('See [[Notes]].\nTyped.\n');
-    await foldedAndEdited(s);
-    expect(s.other.status().state).toEqual({ kind: 'live' });
+    // Folded in, and counted as saved by both before anyone types on.
+    for (const one of [s.other, third]) {
+      await expect.poll(() => body(one), { timeout: 60_000 }).toBe('See [[Notes]].\n');
+      await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
+    }
     expect(await s.linked()).toBe(s.first);
-    await expect.poll(() => body(third), { timeout: 30_000 }).toBe('See [[Notes]].\nMore.\n');
-    await expect.poll(() => third.status().saved, { timeout: 30_000 }).toBe(true);
-    expect(third.status().state).toEqual({ kind: 'live' });
-    // A newcomer after the fold counts it, and stays. A wait: that a join
+    // A newcomer after the fold counts it too, and stays. A wait: that a join
     // stays live has no signal, and 35 s outlasts the participant's 30 s.
     const late = await join(s.owner, s.page);
-    expect(body(late)).toBe('See [[Notes]].\nMore.\n');
+    expect(body(late)).toBe('See [[Notes]].\n');
+    await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 35_000));
-    expect(late.status().state).toEqual({ kind: 'live' });
     type(late, 'Later.\n');
     await expect
       .poll(async () => (await draftOf(s.owner.ctx, s.page)).payload.markdown, { timeout: 30_000 })
-      .toBe('See [[Notes]].\nMore.\nLater.\n');
+      .toBe('See [[Notes]].\nLater.\n');
     for (const one of [s.other, third, late]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toBe('See [[Notes]].\nLater.\n');
       expect(one.status().state).toEqual({ kind: 'live' });
     }
   }, 240_000);
 
   it('waits for a restore that only deleted text while its writer is still there', async () => {
     const s = await restoredUnsent(undefined, { picks: 'nobody', types: 'other' }, { stays: true });
+    // The restored draft is head, which the other window doesn't hold yet.
+    await expect.poll(() => s.other.status().saved, { timeout: 30_000 }).toBe(false);
     // A wait: a fold that never comes has no signal. 40 s outlasts the 30 s
     // after which a draft is out of step, and so a fold of it.
     await new Promise((resolve) => setTimeout(resolve, 40_000));
