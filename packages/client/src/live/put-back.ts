@@ -44,6 +44,16 @@ function holds(deletions: Deletions, client: number, clock: number): boolean {
 
 type Id = { client: number; clock: number };
 
+/** A run to put back into, with the characters of the base either side of it, if any. */
+type Found = TakenTwice & { before: Id | null; after: Id | null };
+
+/**
+ * At most this many runs are put back at once: past it, as after a change
+ * of many scattered characters, none are, and Yjs's merge stays, so the
+ * change put back stays small and quick to make.
+ */
+export const MOST_RUNS = 64;
+
 /**
  * What to put back into `now`, the document once a copy of it as `base`
  * (an update holding it) is in, which took out `theirs` while the person
@@ -69,10 +79,10 @@ export function takenTwice(
   if (theirs.size === 0 || mine.size === 0) return [];
   const doc = new Y.Doc();
   Y.applyUpdate(doc, base);
-  const backs: TakenTwice[] = [];
+  const backs: Found[] = [];
   for (const root of TEXT_ROOTS) {
     // Runs to put back into, each with the characters either side of it in `base`, if any.
-    const found: (TakenTwice & { before: Id | null; after: Id | null })[] = [];
+    const found: Found[] = [];
     // The run being read: its character, how many of it each took out, and where the first went.
     const fresh = (before: Id | null) => ({
       text: '',
@@ -128,46 +138,62 @@ export function takenTwice(
       }
     }
     end(null, last);
-    if (found.length > 0) backs.push(...justTakenOut(found, now.getText(root), doc));
+    backs.push(...found);
   }
+  const vector = Y.decodeStateVector(Y.encodeStateVector(doc));
   doc.destroy();
-  return backs;
+  // Many runs at once, as a change of many scattered characters makes: left as Yjs merged them.
+  if (backs.length > MOST_RUNS) return [];
+  return backs
+    .filter((run) => !putInBeside(now, vector, run))
+    .map(({ root, at, text }) => ({ root, at, text }));
 }
 
 /**
- * Of `found`, the runs `text` holds nothing put in since `base` (`based`)
- * among or beside: between the characters either side of it there.
+ * Whether `now` holds text put in since the base (past `vector`), and still
+ * there, among `run`'s characters or beside them: anywhere between the
+ * nearest characters of the base either side of the run that are still
+ * there. Walked from the run's first character taken out, item by item, so
+ * only the run's own neighbourhood is read. Said so too where it can't
+ * tell, so nothing is put back.
  */
-function justTakenOut(
-  found: readonly (TakenTwice & { before: Id | null; after: Id | null })[],
-  text: Y.Text,
-  based: Y.Doc,
-): TakenTwice[] {
-  const vector = Y.decodeStateVector(Y.encodeStateVector(based));
-  // Each unit of `based`'s items by place in `text`, and where text put in since and still there starts.
-  const places = new Map<string, number>();
-  const added: number[] = [];
-  let place = 0;
-  for (let item = text._start; item !== null; item = item.right) {
-    const { client, clock } = item.id;
-    const known = vector.get(client) ?? 0;
-    for (let i = 0; i < item.length; i++) {
-      if (clock + i < known) places.set(`${client}:${clock + i}`, place + i);
-      else if (!item.deleted && item.countable && (i === 0 || clock + i === known)) {
-        added.push(place + i);
-      }
-    }
-    place += item.length;
+function putInBeside(now: Y.Doc, vector: Map<number, number>, run: Found): boolean {
+  try {
+    const start = Y.getItem(now.store, Y.createID(run.at.client, run.at.clock));
+    if (!(start instanceof Y.Item)) return true;
+    return seenWalking(start, 1, run.after, vector) || seenWalking(start, -1, run.before, vector);
+  } catch {
+    return true;
   }
-  return found
-    .filter(({ before, after }) => {
-      const from = before ? (places.get(`${before.client}:${before.clock}`) ?? NaN) : -1;
-      const to = after ? (places.get(`${after.client}:${after.clock}`) ?? NaN) : Infinity;
-      // A place not found: nothing put back.
-      if (Number.isNaN(from) || Number.isNaN(to)) return false;
-      return !added.some((at) => at > from && at < to);
-    })
-    .map(({ root, at, text: chars }) => ({ root, at, text: chars }));
+}
+
+// Walking from `start` one way, whether text put in since the base, still
+// there, comes before a character of the base still there at or past `bound`
+// (none: the text's end), or the end.
+function seenWalking(
+  start: Y.Item,
+  way: 1 | -1,
+  bound: Id | null,
+  vector: Map<number, number>,
+): boolean {
+  let passed = false;
+  for (let item: Y.Item | null = start; item !== null; item = way > 0 ? item.right : item.left) {
+    const { client, clock } = item.id;
+    const holdsBound = bound !== null && bound.client === client && bound.clock >= clock;
+    const boundAt = holdsBound && bound.clock < clock + item.length ? bound.clock - clock : -1;
+    if (item.deleted || !item.countable) {
+      if (boundAt >= 0) passed = true;
+      continue;
+    }
+    const known = vector.get(client) ?? 0;
+    for (let i = way > 0 ? 0 : item.length - 1; i >= 0 && i < item.length; i += way) {
+      if (clock + i >= known) return true;
+      if (i === boundAt) passed = true;
+      // The run's own characters still there come first.
+      if (passed) return false;
+    }
+  }
+  return false;
 }
 
 /**
@@ -175,13 +201,15 @@ function justTakenOut(
  * have taken out of it by now. Call within a transaction.
  */
 export function putBack(doc: Y.Doc, backs: readonly TakenTwice[]): void {
-  for (const { root, at, text } of backs) {
+  // Each place found first, then filled from the last: runs side by side,
+  // all of each taken out, put back in their order.
+  const placed = backs.flatMap(({ root, at, text }) => {
     const type = doc.getText(root);
     const place = Y.createAbsolutePositionFromRelativePosition(
       Y.createRelativePositionFromJSON({ item: at, assoc: 0 }),
       doc,
     );
-    if (!place || place.type !== type) continue;
-    type.insert(place.index, text);
-  }
+    return place && place.type === type ? [{ type, index: place.index, text }] : [];
+  });
+  for (const { type, index, text } of placed.toReversed()) type.insert(index, text);
 }
