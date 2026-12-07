@@ -514,11 +514,18 @@ describe('a restore through the session', () => {
 describe('a restore whose change never reached the session (#986)', () => {
   /**
    * Two windows in a session on a page whose publication links `[[Notes]]`
-   * to the first of the pages titled Notes; one points it at the second,
-   * types, and saves, then restores the publication and closes once the
+   * to the first of the pages titled Notes; the restoring window, or the
+   * other as `by` says, points it at the second, and one types, all saved.
+   * Then the restoring window restores the publication and closes once the
    * restore's save lands, before its change goes out.
    */
-  async function restoredUnsent(otherPorts: (ports: ParticipantPorts) => void = () => {}) {
+  async function restoredUnsent(
+    otherPorts: (ports: ParticipantPorts) => void = () => {},
+    by: { picks: 'restorer' | 'other'; types: 'restorer' | 'other' } = {
+      picks: 'restorer',
+      types: 'restorer',
+    },
+  ) {
     const { owner, lib } = await sharedPage(t);
     const page = lib.beside;
     const notes = async () => {
@@ -551,12 +558,17 @@ describe('a restore whose change never reached the session (#986)', () => {
 
     const restorer = await join(owner, page);
     const other = await join(owner, page, otherPorts);
-    restorer.change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
-    type(restorer, 'Typed.\n');
+    const window = { restorer, other };
+    window[by.picks].change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
+    type(window[by.types], 'Typed.\n');
     await expect.poll(linked, { timeout: 30_000 }).toBe(second);
     await expect.poll(() => body(other), { timeout: 30_000 }).toBe('See [[Notes]].\nTyped.\n');
     await expect
       .poll(() => other.document.map('links').get(key), { timeout: 30_000 })
+      .toBe(JSON.stringify(second));
+    await expect.poll(() => body(restorer), { timeout: 30_000 }).toBe('See [[Notes]].\nTyped.\n');
+    await expect
+      .poll(() => restorer.document.map('links').get(key), { timeout: 30_000 })
       .toBe(JSON.stringify(second));
     await expect.poll(() => restorer.status().saved, { timeout: 30_000 }).toBe(true);
 
@@ -624,5 +636,21 @@ describe('a restore whose change never reached the session (#986)', () => {
     await foldedAndEdited(s);
     expect(await s.linked()).toBe(s.third);
     expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.third));
+  }, 150_000);
+
+  // The restore's change deletes what a window still present made: its
+  // choice, or its text (#995).
+  it('folds the restored draft in when the window still present made the choice it replaced', async () => {
+    const s = await restoredUnsent(undefined, { picks: 'other', types: 'restorer' });
+    await foldedAndEdited(s);
+    expect(await s.linked()).toBe(s.first);
+    expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.first));
+  }, 150_000);
+
+  it('folds the restored draft in when the window still present typed the text it replaced', async () => {
+    const s = await restoredUnsent(undefined, { picks: 'restorer', types: 'other' });
+    await foldedAndEdited(s);
+    expect(await s.linked()).toBe(s.first);
+    expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.first));
   }, 150_000);
 });

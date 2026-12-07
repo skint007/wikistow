@@ -2987,28 +2987,47 @@ export class LiveParticipant {
   // ---- Drafts from outside the session (ADR 0015 decision 8) ----
 
   // The clients of the changes `draft` claims that `state` lacks, when each
-  // is a join that has gone; null otherwise.
+  // is a join that has gone; null otherwise. Deletions it lacks of a present
+  // join's items count as the gone joins' too, once a gone join made items
+  // it lacks (#995).
   #goneFrom(
     draft: SessionDraft,
     state: LiveState,
     /** Joins whose changes a fold put in count too, as for counting that fold. */
     { folded = false }: { folded?: boolean } = {},
   ): number[] | null {
-    const clients = new Set<number>();
+    const made = new Set<number>();
     for (const [client, clock] of draft.state.vector) {
-      if ((state.vector.get(client) ?? 0) < clock) clients.add(client);
+      if ((state.vector.get(client) ?? 0) < clock) made.add(client);
     }
+    const deleted = new Set<number>();
     for (const [client, ranges] of draft.state.deletes) {
       const one = { vector: new Map<number, number>(), deletes: new Map([[client, ranges]]) };
-      if (!holdsState(state, one)) clients.add(client);
+      if (!holdsState(state, one)) deleted.add(client);
+    }
+    const gone = (client: number) => {
+      const join = this.#joins.joinOf(client);
+      return join !== undefined && this.#present.get(key(join)) === false;
+    };
+    const clients = new Set<number>();
+    for (const client of made) {
+      if (!gone(client)) return null;
+      clients.add(client);
+    }
+    // A deletion names the client that made the item, not the one that
+    // deleted it. Under a present join it is a gone join's, or one the gone
+    // join took from someone, which reaches this app too: folding the
+    // draft's text in makes it either way. Without items of a gone join it
+    // may be a present join's own, not here yet, and is waited for.
+    for (const client of deleted) {
+      if (gone(client)) clients.add(client);
+      else if (made.size === 0 || !this.#joins.joinOf(client)) return null;
     }
     if (clients.size === 0) return null;
     for (const client of clients) {
       // Its changes were folded in once already: putting them in again would
       // copy the text each time. This app can't catch up instead.
       if (!folded && this.#foldedGone.has(client)) return null;
-      const join = this.#joins.joinOf(client);
-      if (!join || this.#present.get(key(join)) !== false) return null;
     }
     return [...clients];
   }
