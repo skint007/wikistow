@@ -620,6 +620,12 @@ describe('what people see of agents', () => {
     await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s edit' });
     await pages.restorePublished(alice.ctx, lib.page, third);
     expect(await pending()).toEqual([false, false]);
+    // The version restored holds it, so the next publication does too.
+    await pages.editDraft(alice.ctx, lib.page, {
+      markdown: 'the agent, then Alice published, and more',
+    });
+    await pages.publishPage(alice.ctx, lib.page);
+    expect(await pending()).toEqual([false, false]);
     // A publication after the restore isn't the one that held it: the
     // restored older version republished is told of as nothing of the agent's.
     const { heads, permissionVersion } = await pages.loadPage(alice.ctx, lib.page.pageId);

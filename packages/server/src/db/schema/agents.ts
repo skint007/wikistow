@@ -181,12 +181,12 @@ export const agentEdits = pgTable(
     audience: text({ enum: ['draft', 'published'] }).notNull(),
     createdAt: timestamptz().notNull().defaultNow(),
     /**
-     * When a restore, as **Discard changes** makes, put a published version
-     * in place of this draft (#982): it isn't in the page's draft any more,
-     * and is in a publication only if one came between it and then. The
-     * agent's next edit of the page clears it.
+     * A draft the page's latest restore, as **Discard changes** makes, took
+     * out of the page's draft (#982): the version restored was published
+     * before it, so doesn't hold it. Each restore of the page sets it again,
+     * and the agent's next edit of the page clears it.
      */
-    discardedAt: timestamptz(),
+    discarded: boolean().notNull().default(false),
   },
   (table) => [
     primaryKey({ columns: [table.agentId, table.pageId] }),

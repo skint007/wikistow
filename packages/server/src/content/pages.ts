@@ -296,15 +296,16 @@ export async function storeRevision(
     sourceRevisionId,
   });
   // A restore, as **Discard changes** makes, puts a published version in
-  // place of the draft: no agent's draft of the page is in it any more
-  // (#982). Recorded now, as retention may remove the restore's version
-  // later, at the clock's time, which the page's locks put after every
-  // publication committed before it; `latestAgentEdit` tells of one a
-  // current publication made between the two as published.
+  // place of the draft (#982): an agent's draft of the page is in it only
+  // if that version was published since the agent wrote it, as
+  // `latestAgentEdit` counts a publication. Recorded now, as retention may
+  // remove the restore's version later; the agent's own edit is reset below.
   if (restoredFrom !== null) {
     await tx.execute(sql`
-      update ${agentEdits} set discarded_at = clock_timestamp()
-      where page_id = ${record.pageId} and audience = 'draft' and discarded_at is null`);
+      update ${agentEdits} set discarded = coalesce((
+        select ${revisions.createdAt} < ${agentEdits.createdAt} from ${revisions}
+        where ${revisions.id} = ${restoredFrom}), true)
+      where page_id = ${record.pageId} and audience = 'draft'`);
   }
   // An agent's latest edit of the page, kept when draft retention removes the version.
   await tx.execute(sql`
@@ -312,7 +313,7 @@ export async function storeRevision(
     select agent_id, ${record.pageId}, ${record.revisionId}, ${record.audience}
     from ${agentProfiles} where agent_id = ${record.authorId}
     on conflict (agent_id, page_id) do update set revision_id = excluded.revision_id,
-      audience = excluded.audience, created_at = excluded.created_at, discarded_at = null`);
+      audience = excluded.audience, created_at = excluded.created_at, discarded = false`);
   if (commit.envelopes.length > 0) {
     await tx.insert(keyEnvelopes).values(
       commit.envelopes.map((envelope) => ({
@@ -737,10 +738,8 @@ export async function pageInfo(
  * with its agent's name and that agent's person's account name, and whether
  * it is still only a draft: no publication of its page came after it. Read
  * from what was recorded as agents wrote (`agentEdits`), since draft
- * retention may have removed the version. A draft a restore discarded
- * since (#982) is never a draft, and is left out unless the page's current
- * publication came between it and the restore, which published it. Null
- * when no agent wrote any.
+ * retention may have removed the version, leaving out a draft a restore
+ * took out of the page's draft since (#982). Null when no agent wrote any.
  * Only for pages the caller can edit, since it tells of drafts.
  */
 export async function latestAgentEdit(db: Database, spaceId: string, pageIds: readonly string[]) {
@@ -754,7 +753,6 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
       personName: users.name,
       audience: agentEdits.audience,
       at: agentEdits.createdAt,
-      discardedAt: agentEdits.discardedAt,
     })
     .from(agentEdits)
     .innerJoin(nodes, eq(nodes.id, agentEdits.pageId))
@@ -766,15 +764,7 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
       and(
         eq(nodes.spaceId, spaceId),
         sql`${agentEdits.pageId} = any(${sql.param([...pageIds])}::text[])`,
-        or(
-          isNull(agentEdits.discardedAt),
-          sql`exists (
-            select 1 from ${pageHeads}
-            join ${revisions} on ${revisions.id} = ${pageHeads.publishedHead}
-            where ${pageHeads.pageId} = ${agentEdits.pageId}
-              and ${revisions.createdAt} >= ${agentEdits.createdAt}
-              and ${revisions.createdAt} < ${agentEdits.discardedAt})`,
-        ),
+        eq(agentEdits.discarded, false),
       ),
     )
     .orderBy(desc(agentEdits.createdAt), desc(agentEdits.revisionId))
@@ -785,11 +775,11 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
     .from(pageHeads)
     .innerJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
     .where(eq(pageHeads.pageId, edit.pageId));
-  const { audience, at, discardedAt, ...rest } = edit;
+  const { audience, at, ...rest } = edit;
   return {
     ...rest,
     at: at.toISOString(),
-    draftOnly: audience === 'draft' && !discardedAt && !(published && published.at >= at),
+    draftOnly: audience === 'draft' && !(published && published.at >= at),
   };
 }
 
