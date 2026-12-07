@@ -295,13 +295,27 @@ export async function storeRevision(
     restoredFrom,
     sourceRevisionId,
   });
+  // A restore, as **Discard changes** makes, puts a published version in
+  // place of the draft: agents' drafts of the page not published since are
+  // gone from it, and their activity no longer shows them as drafts (#982).
+  // Recorded now, as retention may remove the restore's version later.
+  if (restoredFrom !== null) {
+    await tx.execute(sql`
+      update ${agentEdits} set discarded = true
+      where page_id = ${record.pageId} and audience = 'draft' and not discarded
+        and not exists (
+          select 1 from ${pageHeads}
+          join ${revisions} on ${revisions.id} = ${pageHeads.publishedHead}
+          where ${pageHeads.pageId} = ${record.pageId}
+            and ${revisions.createdAt} >= ${agentEdits.createdAt})`);
+  }
   // An agent's latest edit of the page, kept when draft retention removes the version.
   await tx.execute(sql`
     insert into ${agentEdits} (agent_id, page_id, revision_id, audience)
     select agent_id, ${record.pageId}, ${record.revisionId}, ${record.audience}
     from ${agentProfiles} where agent_id = ${record.authorId}
     on conflict (agent_id, page_id) do update set revision_id = excluded.revision_id,
-      audience = excluded.audience, created_at = excluded.created_at`);
+      audience = excluded.audience, created_at = excluded.created_at, discarded = false`);
   if (commit.envelopes.length > 0) {
     await tx.insert(keyEnvelopes).values(
       commit.envelopes.map((envelope) => ({
@@ -726,8 +740,9 @@ export async function pageInfo(
  * with its agent's name and that agent's person's account name, and whether
  * it is still only a draft: no publication of its page came after it. Read
  * from what was recorded as agents wrote (`agentEdits`), since draft
- * retention may have removed the version. Null when no agent wrote any.
- * Only for pages the caller can edit, since it tells of drafts.
+ * retention may have removed the version, leaving out drafts a restore
+ * discarded since (#982). Null when no agent wrote any. Only for pages the
+ * caller can edit, since it tells of drafts.
  */
 export async function latestAgentEdit(db: Database, spaceId: string, pageIds: readonly string[]) {
   if (pageIds.length === 0) return null;
@@ -751,6 +766,7 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
       and(
         eq(nodes.spaceId, spaceId),
         sql`${agentEdits.pageId} = any(${sql.param([...pageIds])}::text[])`,
+        eq(agentEdits.discarded, false),
       ),
     )
     .orderBy(desc(agentEdits.createdAt), desc(agentEdits.revisionId))

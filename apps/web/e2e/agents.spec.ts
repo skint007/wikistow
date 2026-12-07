@@ -96,7 +96,19 @@ test('an agent enrolled from the browser reads, drafts and publishes, then is re
     await expect(activity).toBeVisible({ timeout: 15_000 });
     await activity.click();
     await expectSource(page, TEXT.drafted);
+    await expect(activity).toContainText('Draft only, not published yet');
+    await expect(page.getByText('🤖')).toHaveCount(1);
+  });
+
+  await test.step('Pat discards the agent’s draft, which no longer shows as one (#982)', async () => {
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Discard the draft’s changes?' });
+    await confirm.getByRole('button', { name: 'Discard changes' }).click();
+    await expectSource(page, TEXT.published);
     await page.getByRole('button', { name: 'Done' }).click();
+    // The agent's only edit is gone from the draft: no card, and no note on the page.
+    await expect(activity).toHaveCount(0);
+    await expect(page.getByText('🤖')).toHaveCount(0);
   });
 
   await test.step('the agent publishes, and history says it published for its person', async () => {

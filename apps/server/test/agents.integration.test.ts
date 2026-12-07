@@ -30,7 +30,7 @@ import {
   vaultRoutes,
 } from '@wikistow/contracts';
 import { schema } from '@wikistow/server';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { resetPassword } from './support/accounts.ts';
 import {
@@ -566,6 +566,52 @@ describe('what people see of agents', () => {
     // A reader never learns a draft exists, nor which agent wrote it.
     expect((await pages.loadPage(carol.ctx, lib.page.pageId)).agentEdit).toBeNull();
     expect((await spaceOperations.loadTree(carol.ctx, lib.spaceId)).agentActivity).toBeNull();
+  });
+
+  it('stops calling an agent’s edit a draft once a restore throws it away (#982)', async () => {
+    const { alice, bob, lib } = await sharedLibrary('editor', true);
+    const agent = await enrolledAgent(t, bob, {
+      picks: [{ spaceId: lib.spaceId, folderId: lib.shared, role: 'editor', canPublish: true }],
+    });
+    const { revisionId: first } = await pages.publishPage(alice.ctx, lib.page);
+    // The page view's attribution, and the activity card's "Draft only" (null: no card).
+    const pending = async () => [
+      (await pages.loadPage(alice.ctx, lib.page.pageId)).agentEdit !== null,
+      (await spaceOperations.loadTree(alice.ctx, lib.spaceId)).agentActivity?.draftOnly ?? null,
+    ];
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent’s words' });
+    expect(await pending()).toEqual([true, true]);
+
+    // Discard changes (#945): the publication restored as the draft.
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    expect(await pending()).toEqual([false, null]);
+    // A person's change after it leaves the agent's edit thrown away, even
+    // once draft retention removes the restore's version.
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s words' });
+    await t.db
+      .delete(schema.revisions)
+      .where(
+        and(eq(schema.revisions.pageId, lib.page.pageId), isNotNull(schema.revisions.restoredFrom)),
+      );
+    expect(await pending()).toEqual([false, null]);
+    // The agent's next edit is a draft again.
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent again' });
+    expect(await pending()).toEqual([true, true]);
+
+    // The agent's own restore is its draft, not one thrown away.
+    const { revisionId: second } = await pages.publishPage(alice.ctx, lib.page);
+    await pages.restorePublished(agent.ctx, lib.page, first);
+    expect(await pending()).toEqual([true, true]);
+    // Discarded, as anyone's restore since discards it.
+    await pages.restorePublished(alice.ctx, lib.page, second);
+    expect(await pending()).toEqual([false, null]);
+
+    // A published edit stays published, whatever is restored after it.
+    await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent, published' });
+    await pages.publishPage(agent.ctx, lib.page);
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice again' });
+    await pages.restorePublished(alice.ctx, lib.page, first);
+    expect(await pending()).toEqual([false, false]);
   });
 });
 
