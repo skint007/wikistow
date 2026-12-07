@@ -222,6 +222,12 @@ export function appPorts(
       const opened = await queryClient.fetchQuery(revisionQuery(ctx, page, 'draft', revisionId));
       return opened.opened.kind === 'current' ? opened.opened.payload : null;
     },
+    async landedDraft(revisionId) {
+      const opened = await queryClient.fetchQuery(revisionQuery(ctx, page, 'draft', revisionId));
+      return opened.opened.kind === 'current'
+        ? { payload: opened.opened.payload, region: opened.region }
+        : null;
+    },
     mergedWith: (version) => drafts.mergedWith(version),
     readLinks: readOpeningLinks,
     uploadAttachment: (file, options) => drafts.attach(file, options),
