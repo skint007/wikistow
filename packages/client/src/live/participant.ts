@@ -306,11 +306,15 @@ const MAX_WAIT_MS = 10_000;
 const TAKE_OVER_MS = 20_000;
 const CHECK_MS = 10_000;
 const HOLD_MS = 30_000;
-// Past the 30 s rule, how long a draft is waited for while a join whose
-// changes it lacks is listed as present but unheard since (#1000): the server
-// lists a join as gone 30 s after its latest message at most, and its list
-// refreshes every 2 s.
+// Past the 30 s rule, a draft lacking a join's changes is waited for while
+// that join is listed as present but may have gone without leaving (#1000):
+// not heard from within `RECENT_MS`, a presence being due every 15 s, or not
+// since the draft was out of step. The server lists a join as gone 30 s after
+// its latest message at most, its list refreshing every 2 s: so up to
+// `FADE_MS` after the later of those, and `FADE_CAP_MS` past the rule at most.
+const RECENT_MS = 20_000;
 const FADE_MS = 40_000;
+const FADE_CAP_MS = 70_000;
 // How long a stream's backlog is given once the server has marked one's end.
 const MARKED_BACKLOG_MS = 120_000;
 const GRACE_MS = 25_000;
@@ -890,8 +894,10 @@ export class LiveParticipant {
   #markerSeen = false;
   #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
   // When this app last heard from each join (a further join's messages count
-  // for its parent too).
+  // for its parent too); and a look again once a stop held back for a join
+  // that may have gone has waited (#1000).
   readonly #heardAt = new Map<string, number>();
+  #fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2369,6 +2375,7 @@ export class LiveParticipant {
       this.#noticeTimer,
       this.#outOfStepTimer,
       this.#caughtUpTimer,
+      this.#fadeTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -3026,14 +3033,20 @@ export class LiveParticipant {
       // only 30 s on too, and its draft is then folded in. Nor while the
       // stream's backlog may still hold what it lacks, nor while it lacks
       // what joins about to be listed as gone made (#1000).
-      if (
-        !goneOnly &&
-        this.#connected &&
-        this.#caughtUp &&
-        Date.now() > this.#heldOpen(head) &&
-        this.#fadingUntil(head, state) <= Date.now()
-      ) {
-        this.#stop('the saved page claims changes that never came', null, false);
+      if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > this.#heldOpen(head)) {
+        const until = this.#fadingUntil(head, state);
+        if (until <= Date.now()) {
+          this.#stop('the saved page claims changes that never came', null, false);
+        } else if (!this.#fadeTimer) {
+          // Held back: looked at again once the wait is over, if nothing else does first.
+          this.#fadeTimer = setTimeout(
+            () => {
+              this.#fadeTimer = null;
+              this.#compare();
+            },
+            until - Date.now() + 100,
+          );
+        }
       }
       return;
     }
@@ -3082,16 +3095,17 @@ export class LiveParticipant {
    * Until when the 30 s rule waits before taking `draft` as out of step
    * (#1000): while the structs it claims that `state` lacks, apart from
    * those of joins listed as gone, are all under joins still listed as
-   * present (a further join's judged with its parent) that this app hasn't
-   * heard from since the draft was out of step, as joins closed without
-   * leaving are, which the server lists as gone in a moment, when the draft
-   * is folded in. One heard from since is still there; deletions name no
-   * writer; and a join never lapses later than `FADE_MS` on. The wait only
-   * holds a stop back: the next look after it may stop. 0 for no wait.
+   * present (a further join's judged with its parent) that may have gone
+   * without leaving: not heard from within `RECENT_MS`, or not since the
+   * draft was out of step, as joins closed without leaving are, which the
+   * server lists as gone in a moment, when the draft is folded in. One heard
+   * from since and lately is still there; deletions name no writer. The
+   * wait only holds a stop back. 0 for no wait.
    */
   #fadingUntil(draft: SessionDraft, state: LiveState): number {
     const out = this.#heldOpen(draft);
-    let waiting = false;
+    const now = Date.now();
+    let until = 0;
     for (const [client, clock] of draft.state.vector) {
       if ((state.vector.get(client) ?? 0) >= clock) continue;
       const join = this.#joins.joinOf(client);
@@ -3099,10 +3113,11 @@ export class LiveParticipant {
       const main = this.#parents.get(key(join)) ?? key(join);
       if (main === key(this.#me)) return 0;
       if (this.#present.get(key(join)) === false || this.#present.get(main) === false) continue;
-      if ((this.#heardAt.get(main) ?? 0) > out) return 0;
-      waiting = true;
+      const heard = this.#heardAt.get(main) ?? 0;
+      if (heard > out && now - heard <= RECENT_MS) return 0;
+      until = Math.max(until, Math.max(out, heard) + FADE_MS);
     }
-    return waiting ? out + FADE_MS : 0;
+    return Math.min(until, out + FADE_CAP_MS);
   }
 
   // When the 30 s rule makes `draft` out of step: 30 s after this app had

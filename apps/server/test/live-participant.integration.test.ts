@@ -871,9 +871,10 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
    * A survivor and a restorer that types, saved; the restorer restores the
    * publication, and its window closes without leaving `closesAfter` ms after
    * the save lands, before its change goes out. The survivor hears that a
-   * join went 12 s after the server says so: its joins lapse as early as 15 s
+   * join went 15 s after the server says so: its joins lapse as early as 15 s
    * after it closed, their latest presence 15 s before that, so even then it
-   * hears so only once the restored draft is out of step by the 30 s rule. The
+   * hears so only once the restored draft is out of step by the 30 s rule,
+   * however late it opened the draft. The
    * survivor types a paragraph a second from 24 s to `typesUntil` s after
    * the save, across the moment the restored draft is out of step by the
    * 30 s rule and the one it hears the restorer's joins went; it stays live,
@@ -893,7 +894,7 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     if (!publishedHead) throw new Error('not published');
     const published = (await draftOf(owner.ctx, page)).payload.markdown;
 
-    // Once the restore has landed, hears that a join went 12 s after the
+    // Once the restore has landed, hears that a join went 15 s after the
     // server says so, as on a slow connection.
     let landed = 0;
     const survivor = await join(owner, page, (ports) => {
@@ -918,7 +919,7 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
                   continue;
                 }
                 // Every join it lists, as still present for now, so a join
-                // it lists first still counts; as it is, 12 s on.
+                // it lists first still counts; as it is, 15 s on.
                 out.enqueue(
                   new TextEncoder().encode(
                     `${line.replaceAll('"present":false', '"present":true')}\n`,
@@ -930,7 +931,7 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
                   } catch {
                     // The stream closed meanwhile.
                   }
-                }, 12_000);
+                }, 15_000);
               }
             },
           });
@@ -989,14 +990,14 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
   }
 
   // Its joins are listed as gone 20 to 35 s after the save, which the
-  // survivor hears at 32 to 47 s.
+  // survivor hears at 35 to 50 s.
   it('waits for the join to be listed as gone, and folds the draft in', async () => {
-    await typesAcross({ closesAfter: 5_000, typesUntil: 50 });
+    await typesAcross({ closesAfter: 5_000, typesUntil: 52 });
   }, 180_000);
 
   // Heard from up to 14 s after the save, and listed as gone 29 to 44 s
-  // after it, which the survivor hears at 41 to 56 s.
+  // after it, which the survivor hears at 44 to 59 s.
   it('waits for a join heard from just before it closed', async () => {
-    await typesAcross({ closesAfter: 14_000, typesUntil: 60 });
+    await typesAcross({ closesAfter: 14_000, typesUntil: 62 });
   }, 180_000);
 });
