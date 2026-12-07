@@ -1,1 +1,1 @@
-ALTER TABLE "agent_edits" ADD COLUMN "discarded" boolean DEFAULT false NOT NULL;
+ALTER TABLE "agent_edits" ADD COLUMN "discarded_at" timestamp with time zone;

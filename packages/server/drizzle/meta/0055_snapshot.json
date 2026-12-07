@@ -1,5 +1,5 @@
 {
-  "id": "55071f71-de9d-44bc-b2ca-e57fd06e8f72",
+  "id": "ada88fcc-0979-41de-bbd3-92e1e62dfac3",
   "prevId": "3d7fa656-49ea-4b1d-9201-2b93018fc1d1",
   "version": "7",
   "dialect": "postgresql",
@@ -5804,12 +5804,11 @@
           "notNull": true,
           "default": "now()"
         },
-        "discarded": {
-          "name": "discarded",
-          "type": "boolean",
+        "discarded_at": {
+          "name": "discarded_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         }
       },
       "indexes": {

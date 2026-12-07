@@ -614,10 +614,14 @@ describe('what people see of agents', () => {
     await pages.restorePublished(alice.ctx, lib.page, first);
     expect(await pending()).toEqual([false, false]);
 
-    // So does one a person published, through a restore while unpublished:
-    // its publication stays in history.
+    // So does one a person published, when they discard their own edit after.
     await pages.editDraft(agent.ctx, lib.page, { markdown: 'the agent, then Alice published' });
-    await pages.publishPage(alice.ctx, lib.page);
+    const { revisionId: third } = await pages.publishPage(alice.ctx, lib.page);
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s edit' });
+    await pages.restorePublished(alice.ctx, lib.page, third);
+    expect(await pending()).toEqual([false, false]);
+    // A publication after the restore isn't the one that held it: the
+    // restored older version republished is told of as nothing of the agent's.
     const { heads, permissionVersion } = await pages.loadPage(alice.ctx, lib.page.pageId);
     if (!heads.publishedHead) throw new Error('expected the page published');
     await pages.unpublishPage(alice.ctx, lib.page, {
@@ -626,7 +630,7 @@ describe('what people see of agents', () => {
     });
     await pages.restorePublished(alice.ctx, lib.page, first);
     await pages.publishPage(alice.ctx, lib.page);
-    expect(await pending()).toEqual([false, false]);
+    expect(await pending()).toEqual([false, null]);
   });
 
   it('never tells of another agent’s draft a restore discarded with it (#982)', async () => {
@@ -649,12 +653,12 @@ describe('what people see of agents', () => {
     // The other agent's draft, which a restore from History throws away.
     await pages.editDraft(thrown.ctx, lib.page, { markdown: 'thrown words' });
     await pages.restorePublished(alice.ctx, lib.page, first);
-    // Neither is the draft: the published one is told of as published.
+    // Neither is the draft, and with nothing published, neither is published.
     expect((await pages.loadPage(alice.ctx, lib.page.pageId)).agentEdit).toBeNull();
-    expect((await spaceOperations.loadTree(alice.ctx, lib.spaceId)).agentActivity).toMatchObject({
-      agentId: published.agentId,
-      draftOnly: false,
-    });
+    expect((await spaceOperations.loadTree(alice.ctx, lib.spaceId)).agentActivity).toBeNull();
+    // Nor once the restored version is published: it holds neither's words.
+    await pages.publishPage(alice.ctx, lib.page);
+    expect((await spaceOperations.loadTree(alice.ctx, lib.spaceId)).agentActivity).toBeNull();
   });
 });
 

@@ -298,11 +298,13 @@ export async function storeRevision(
   // A restore, as **Discard changes** makes, puts a published version in
   // place of the draft: no agent's draft of the page is in it any more
   // (#982). Recorded now, as retention may remove the restore's version
-  // later; `latestAgentEdit` still tells of one a publication came after.
+  // later, at the clock's time, which the page's locks put after every
+  // publication committed before it; `latestAgentEdit` tells of one a
+  // current publication made between the two as published.
   if (restoredFrom !== null) {
     await tx.execute(sql`
-      update ${agentEdits} set discarded = true
-      where page_id = ${record.pageId} and audience = 'draft' and not discarded`);
+      update ${agentEdits} set discarded_at = clock_timestamp()
+      where page_id = ${record.pageId} and audience = 'draft' and discarded_at is null`);
   }
   // An agent's latest edit of the page, kept when draft retention removes the version.
   await tx.execute(sql`
@@ -310,7 +312,7 @@ export async function storeRevision(
     select agent_id, ${record.pageId}, ${record.revisionId}, ${record.audience}
     from ${agentProfiles} where agent_id = ${record.authorId}
     on conflict (agent_id, page_id) do update set revision_id = excluded.revision_id,
-      audience = excluded.audience, created_at = excluded.created_at, discarded = false`);
+      audience = excluded.audience, created_at = excluded.created_at, discarded_at = null`);
   if (commit.envelopes.length > 0) {
     await tx.insert(keyEnvelopes).values(
       commit.envelopes.map((envelope) => ({
@@ -736,8 +738,9 @@ export async function pageInfo(
  * it is still only a draft: no publication of its page came after it. Read
  * from what was recorded as agents wrote (`agentEdits`), since draft
  * retention may have removed the version. A draft a restore discarded
- * since (#982) is left out, unless a publication came after it, even one
- * unpublished since; it is never a draft. Null when no agent wrote any.
+ * since (#982) is never a draft, and is left out unless the page's current
+ * publication came between it and the restore, which published it. Null
+ * when no agent wrote any.
  * Only for pages the caller can edit, since it tells of drafts.
  */
 export async function latestAgentEdit(db: Database, spaceId: string, pageIds: readonly string[]) {
@@ -751,7 +754,7 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
       personName: users.name,
       audience: agentEdits.audience,
       at: agentEdits.createdAt,
-      discarded: agentEdits.discarded,
+      discardedAt: agentEdits.discardedAt,
     })
     .from(agentEdits)
     .innerJoin(nodes, eq(nodes.id, agentEdits.pageId))
@@ -764,11 +767,13 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
         eq(nodes.spaceId, spaceId),
         sql`${agentEdits.pageId} = any(${sql.param([...pageIds])}::text[])`,
         or(
-          eq(agentEdits.discarded, false),
+          isNull(agentEdits.discardedAt),
           sql`exists (
-            select 1 from ${revisions}
-            where ${revisions.pageId} = ${agentEdits.pageId} and ${revisions.audience} = 'published'
-              and ${revisions.createdAt} >= ${agentEdits.createdAt})`,
+            select 1 from ${pageHeads}
+            join ${revisions} on ${revisions.id} = ${pageHeads.publishedHead}
+            where ${pageHeads.pageId} = ${agentEdits.pageId}
+              and ${revisions.createdAt} >= ${agentEdits.createdAt}
+              and ${revisions.createdAt} < ${agentEdits.discardedAt})`,
         ),
       ),
     )
@@ -780,11 +785,11 @@ export async function latestAgentEdit(db: Database, spaceId: string, pageIds: re
     .from(pageHeads)
     .innerJoin(revisions, eq(revisions.id, pageHeads.publishedHead))
     .where(eq(pageHeads.pageId, edit.pageId));
-  const { audience, at, discarded, ...rest } = edit;
+  const { audience, at, discardedAt, ...rest } = edit;
   return {
     ...rest,
     at: at.toISOString(),
-    draftOnly: audience === 'draft' && !discarded && !(published && published.at >= at),
+    draftOnly: audience === 'draft' && !discardedAt && !(published && published.at >= at),
   };
 }
 
