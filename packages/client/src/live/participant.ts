@@ -880,6 +880,11 @@ export class LiveParticipant {
   #connected = false;
   // Since when the stream has been open this time.
   #connectedAt = 0;
+  // In the order this app heard of them: when each draft was first named
+  // as head, and when each join was first listed as gone.
+  #heard = 0;
+  readonly #headHeard = new Map<RevisionId, number>();
+  readonly #goneHeard = new Map<string, number>();
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2468,6 +2473,7 @@ export class LiveParticipant {
     const ref = key({ senderId: join.senderId, joinId: join.joinId });
     this.#order.set(ref, join.order);
     this.#present.set(ref, join.present);
+    if (!join.present && !this.#goneHeard.has(ref)) this.#goneHeard.set(ref, ++this.#heard);
     // A join that went while publishing: its publish may have gone out.
     if (!join.present && this.#publishingJoins.delete(ref)) void this.#learnPublished();
     if (join.parent) {
@@ -2735,6 +2741,10 @@ export class LiveParticipant {
   }
 
   #setHead(head: RevisionId | null): void {
+    if (head && !this.#headHeard.has(head)) {
+      this.#headHeard.set(head, ++this.#heard);
+      for (const old of [...this.#headHeard.keys()].slice(0, -64)) this.#headHeard.delete(old);
+    }
     if (head === this.#head) {
       this.#staleSince = null;
       return;
@@ -3060,14 +3070,16 @@ export class LiveParticipant {
     // deletions could meet it and take more text. Only once the 30 s rule
     // has passed, when a present join would have sent it, is it a gone
     // join's: beside a gone join's items, or, claiming nothing else, when a
-    // join of its signer went, which then never sent it. Counting another
-    // app's fold, at once; a fold's own update can make exactly those
-    // deletions, so that is judged by the state before it (`#stateBefore`).
-    const late =
-      folded ||
-      (this.#connected &&
+    // join of its signer went since the draft it was saved on was head,
+    // which then never sent it. Counting another app's fold, at once, and a
+    // join of its signer gone at any time will do; a fold's own update can
+    // make exactly those deletions, so that is judged by the state before it
+    // (`#stateBefore`).
+    const late = folded
+      ? made.size > 0 || this.#signerWent(draft, { since: null })
+      : this.#connected &&
         Date.now() > this.#heldOpen(draft) &&
-        (made.size > 0 || this.#signerWent(draft)));
+        (made.size > 0 || this.#signerWent(draft));
     for (const client of deleted) {
       if (gone(client)) clients.add(client);
       else if (!late || !this.#joins.joinOf(client)) return null;
@@ -3080,15 +3092,27 @@ export class LiveParticipant {
     return [...clients];
   }
 
-  // Whether a join of `draft`'s signer has gone: one that saved it may have
-  // gone before sending what it claims.
-  #signerWent(draft: SessionDraft): boolean {
+  // Whether a join of `draft`'s signer has gone since the draft it was saved
+  // on was named head, as this app heard them: the join that saved it was
+  // there then, and may have gone before sending what it claims. One that
+  // went earlier, such as a tab closed before, can't have saved it. With
+  // `since: null`, gone at any time.
+  #signerWent(
+    draft: SessionDraft,
+    { since = this.#baseHeard(draft) }: { since?: number | null } = {},
+  ): boolean {
     const author = draft.opened?.authorId;
-    if (!author) return false;
-    for (const [join, present] of this.#present) {
-      if (!present && join.startsWith(`${author} `)) return true;
+    if (!author || since === undefined) return false;
+    for (const [join, heard] of this.#goneHeard) {
+      if (join.startsWith(`${author} `) && (since === null || heard > since)) return true;
     }
     return false;
+  }
+
+  // When the draft `draft` was saved on was first named head, if it was.
+  #baseHeard(draft: SessionDraft): number | undefined {
+    const base = draft.opened?.basedOn;
+    return base ? this.#headHeard.get(base) : undefined;
   }
 
   /**
@@ -3206,8 +3230,11 @@ export class LiveParticipant {
   #grant(grant: liveRoutes.Grant): void {
     const first = this.#placedAt.get(grant.subject);
     const subject = RevisionId.safeParse(grant.subject);
+    // Checked once, as it was placed: told again, as after reconnecting, it
+    // stands, though the state from before it may be gone by then.
     if (
       grant.position !== null &&
+      first?.position !== grant.position &&
       subject.success &&
       this.#ownSessionDraft(subject.data, grant.position)
     ) {

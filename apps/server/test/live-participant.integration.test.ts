@@ -518,7 +518,9 @@ describe('a restore whose change never reached the session (#986)', () => {
    * other as `by` says, points it at the second (or nobody does), and one
    * types, all saved.
    * Then the restoring window restores the publication and closes once the
-   * restore's save lands, before its change goes out.
+   * restore's save lands, before its change goes out; or, with `stays`, the
+   * save's answer is held up until `release`, its window still there, and a
+   * window of the same person closed before anyone typed.
    */
   async function restoredUnsent(
     otherPorts: (ports: ParticipantPorts) => void = () => {},
@@ -526,6 +528,7 @@ describe('a restore whose change never reached the session (#986)', () => {
       picks: 'restorer',
       types: 'restorer',
     },
+    { stays = false }: { stays?: boolean } = {},
   ) {
     const { owner, lib } = await sharedPage(t);
     const page = lib.beside;
@@ -557,9 +560,26 @@ describe('a restore whose change never reached the session (#986)', () => {
     if (!publishedHead) throw new Error('not published');
     const linked = async () => linkTableOf((await draftOf(owner.ctx, page)).payload).get(key);
 
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // With `stays`, the other window joins first, so it is the saver that would fold.
+    const other = stays ? await join(owner, page, otherPorts) : null;
     const restorer = await join(owner, page);
-    const other = await join(owner, page, otherPorts);
-    const window = { restorer, other };
+    const otherWindow = other ?? (await join(owner, page, otherPorts));
+    if (stays) {
+      // Gone before the draft the restore is saved on: it can't have saved the restore.
+      const present = async () =>
+        ((await liveOf(owner, page.pageId)).open?.joins ?? []).filter((one) => one.present).length;
+      const before = await join(owner, page);
+      // Live, so leaving tells the server at once.
+      await expect.poll(present, { timeout: 30_000 }).toBe(3);
+      await expect.poll(() => before.status().state.kind, { timeout: 30_000 }).toBe('live');
+      expect(await before.leave()).toBe(true);
+      // Listed as gone before anyone types, so every window hears that first:
+      // at once, or, if its leave was lost, once its join lapses 30 s on.
+      await expect.poll(present, { timeout: 45_000 }).toBe(2);
+    }
+    const window = { restorer, other: otherWindow };
     const picked = by.picks === 'nobody' ? first : second;
     if (by.picks !== 'nobody') {
       window[by.picks].change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
@@ -570,7 +590,7 @@ describe('a restore whose change never reached the session (#986)', () => {
     await expect
       .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
       .toBe('See [[Notes]].\nTyped.\n');
-    for (const one of [other, restorer]) {
+    for (const one of [otherWindow, restorer]) {
       await expect.poll(() => body(one), { timeout: 30_000 }).toBe('See [[Notes]].\nTyped.\n');
       if (by.picks === 'nobody') continue;
       await expect
@@ -579,14 +599,28 @@ describe('a restore whose change never reached the session (#986)', () => {
     }
     await expect.poll(() => restorer.status().saved, { timeout: 30_000 }).toBe(true);
 
-    const restored = await restorer.restoreThrough(async (input) => {
+    const restoring = restorer.restoreThrough(async (input) => {
       const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
-      restorer.close();
+      // Landed, its answer held up until `release`; or its window closes.
+      if (stays) await held;
+      else restorer.close();
       return written;
     });
-    expect(restored).toBe(true);
-    expect(await linked()).toBe(first);
-    return { owner, page, other, key, first, second, third, linked };
+    if (!stays) expect(await restoring).toBe(true);
+    await expect.poll(linked, { timeout: 30_000 }).toBe(first);
+    return {
+      owner,
+      page,
+      other: otherWindow,
+      restorer,
+      restoring,
+      release,
+      key,
+      first,
+      second,
+      third,
+      linked,
+    };
   }
 
   /** `other` folds the restored draft in, then makes a small edit, saved. */
@@ -691,4 +725,19 @@ describe('a restore whose change never reached the session (#986)', () => {
       expect(one.status().state).toEqual({ kind: 'live' });
     }
   }, 240_000);
+
+  it('waits for a restore that only deleted text while its writer is still there', async () => {
+    const s = await restoredUnsent(undefined, { picks: 'nobody', types: 'other' }, { stays: true });
+    // A wait: a fold that never comes has no signal. 40 s outlasts the 30 s
+    // after which a draft is out of step, and so a fold of it.
+    await new Promise((resolve) => setTimeout(resolve, 40_000));
+    expect(body(s.other)).toBe('See [[Notes]].\nTyped.\n');
+    expect(s.other.status().state).toEqual({ kind: 'live' });
+    s.release();
+    expect(await s.restoring).toBe(true);
+    await expect.poll(() => body(s.other), { timeout: 30_000 }).toBe('See [[Notes]].\n');
+    await expect.poll(() => s.other.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(s.other.status().state).toEqual({ kind: 'live' });
+    expect(s.restorer.status().state).toEqual({ kind: 'live' });
+  }, 180_000);
 });
