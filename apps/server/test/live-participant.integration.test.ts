@@ -1183,7 +1183,10 @@ describe('a save from outside on an older session draft, the stream breaking (#1
       });
       const savedAt = Date.now();
       await expect.poll(() => mine.status().state.kind, { timeout: 60_000 }).toBe('stopped');
-      expect(Date.now() - savedAt).toBeLessThan(40_000);
+      // Not at once, as the backlog may yet bring the last head's fold; but
+      // 30 s from the first look, which a new draft head may take 10 s to reach.
+      expect(Date.now() - savedAt).toBeGreaterThan(25_000);
+      expect(Date.now() - savedAt).toBeLessThan(50_000);
       expect(mine.status().state).toMatchObject({
         why: 'the server served an older version of this page',
       });

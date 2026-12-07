@@ -2479,11 +2479,14 @@ export class LiveParticipant {
     );
   }
 
-  // The backlog is in: what waited for it looks again now, a fold from outside too.
+  // The backlog is in: what waited for it looks again now, and so does a
+  // fold from outside that found its base older than the last head. Only
+  // that one: a placed fold's notice may be the next line.
   #backlogIn(): void {
     this.#compare();
     const head = this.#head;
-    if (head && this.#outsiders.has(head)) void this.#fromOutside(head);
+    const waited = head && this.#olderSince?.head === head && this.#outsiders.has(head);
+    if (waited && !this.#folded.has(head)) void this.#fromOutside(head);
   }
 
   // The stream open now, which going offline breaks at once.
