@@ -510,3 +510,92 @@ describe('a restore through the session', () => {
     expect(await linked()).toBe(first);
   });
 });
+
+describe('a restore whose change never reached the session (#986)', () => {
+  /**
+   * Two windows in a session on a page whose publication links `[[Notes]]`
+   * to the first of the pages titled Notes; one points it at the second,
+   * types, and saves, then restores the publication and closes once the
+   * restore's save lands, before its change goes out.
+   */
+  async function restoredUnsent() {
+    const { owner, lib } = await sharedPage(t);
+    const page = lib.beside;
+    const notes = async () => {
+      const ref = {
+        spaceId: lib.spaceId,
+        pageId: await pages.createPage(owner.ctx, {
+          spaceId: lib.spaceId,
+          parentId: lib.above,
+          title: 'Notes',
+        }),
+      };
+      await pages.publishPage(owner.ctx, ref);
+      return ref.pageId;
+    };
+    const first = await notes();
+    const second = await notes();
+    const third = await notes();
+    const key = linkKey({ target: 'Notes' });
+    const draft = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: draft.revisionId,
+      payload: { ...draft.payload, markdown: 'See [[Notes]].\n' },
+      linkChoices: new Map([[key, first]]),
+    });
+    await pages.publishPage(owner.ctx, page);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    const linked = async () => linkTableOf((await draftOf(owner.ctx, page)).payload).get(key);
+
+    const restorer = await join(owner, page);
+    const other = await join(owner, page);
+    restorer.change({ entries: [{ root: 'links', key, value: JSON.stringify(second) }] });
+    type(restorer, 'Typed.\n');
+    await expect.poll(linked, { timeout: 30_000 }).toBe(second);
+    await expect.poll(() => body(other), { timeout: 30_000 }).toBe('See [[Notes]].\nTyped.\n');
+    await expect
+      .poll(() => other.document.map('links').get(key), { timeout: 30_000 })
+      .toBe(JSON.stringify(second));
+    await expect.poll(() => restorer.status().saved, { timeout: 30_000 }).toBe(true);
+
+    const restored = await restorer.restoreThrough(async (input) => {
+      const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
+      restorer.close();
+      return written;
+    });
+    expect(restored).toBe(true);
+    expect(await linked()).toBe(first);
+    return { owner, page, other, key, first, second, third, linked };
+  }
+
+  /** `other` folds the restored draft in, then makes a small edit, saved. */
+  async function foldedAndEdited({
+    owner,
+    page,
+    other,
+  }: Awaited<ReturnType<typeof restoredUnsent>>) {
+    await expect.poll(() => body(other), { timeout: 60_000 }).toBe('See [[Notes]].\n');
+    type(other, 'More.\n');
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 60_000 })
+      .toBe('See [[Notes]].\nMore.\n');
+  }
+
+  it('takes the restore’s link choices in once another window folds the restored draft in', async () => {
+    const s = await restoredUnsent();
+    await foldedAndEdited(s);
+    expect(await s.linked()).toBe(s.first);
+    expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.first));
+  }, 150_000);
+
+  it('keeps a choice the session made after the restore’s base', async () => {
+    const s = await restoredUnsent();
+    // Before the restored draft is folded in, the other window points the link at a third page.
+    s.other.change({ entries: [{ root: 'links', key: s.key, value: JSON.stringify(s.third) }] });
+    await foldedAndEdited(s);
+    expect(await s.linked()).toBe(s.third);
+    expect(s.other.document.map('links').get(s.key)).toBe(JSON.stringify(s.third));
+  }, 150_000);
+});

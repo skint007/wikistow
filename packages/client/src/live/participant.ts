@@ -3402,6 +3402,8 @@ export class LiveParticipant {
     });
     const misplaced = copy.edit(() => {
       writeTarget(copy, folded.target);
+      // A gone join's draft of the session: the choices its change made, which never came (#986).
+      if (this.#goneJoins.has(head)) chooseAsGone(copy, base, draft.payload);
       if (folded.parts.length > 0) {
         copy.map('overlaps').set(head, JSON.stringify({ revision: head, parts: folded.parts }));
       }
@@ -4936,6 +4938,28 @@ function chooseAsIn(document: LiveDocument, table: ReadonlyMap<string, PageId>):
     const pageId = table.get(key);
     if (pageId === undefined) links.delete(key);
     else if (links.get(key) !== JSON.stringify(pageId)) links.set(key, JSON.stringify(pageId));
+  }
+}
+
+/**
+ * The link choices of a gone join's session draft, `theirs`, whose change
+ * never reached the session (#986), put into `document`, the fold's copy:
+ * where its table names another page for a key than `base`'s, the session
+ * draft it was saved over, and the session still holds the choice it held
+ * at `base`, unchanged since, the choice is the draft's. A choice made since
+ * `base` stands, and no key becomes a choice that wasn't one.
+ */
+function chooseAsGone(document: LiveDocument, base: SessionDraft, theirs: PagePayload): void {
+  const links = document.map('links');
+  const items = (links as unknown as { _map: Map<string, Y.Item> })._map;
+  const before = linkTableOf(base.payload);
+  for (const [key, pageId] of linkTableOf(theirs)) {
+    if (before.get(key) === pageId) continue;
+    const now = links.get(key);
+    if (now === undefined || now === JSON.stringify(pageId)) continue;
+    const item = items.get(key);
+    if (!item || (base.state.vector.get(item.id.client) ?? 0) <= item.id.clock) continue;
+    links.set(key, JSON.stringify(pageId));
   }
 }
 
