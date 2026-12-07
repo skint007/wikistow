@@ -19,10 +19,14 @@ ALTER TABLE "draft_agent_edits" ADD CONSTRAINT "draft_agent_edits_agent_id_agent
 ALTER TABLE "published_agent_edits" ADD CONSTRAINT "published_agent_edits_publication_id_revisions_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."revisions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "published_agent_edits" ADD CONSTRAINT "published_agent_edits_agent_id_agent_profiles_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent_profiles"("agent_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 -- Edits recorded before (#982), as they were told of until now: each
--- agent's latest edit of a page is in its draft, and in every version of it
--- published at or after the edit.
+-- agent's latest edit of a page is in its draft, unless it published a
+-- version with no draft behind it (sent from another page), and in every
+-- version of it published at or after the edit.
 INSERT INTO draft_agent_edits (page_id, agent_id, revision_id, created_at)
-SELECT page_id, agent_id, revision_id, created_at FROM agent_edits;--> statement-breakpoint
+SELECT e.page_id, e.agent_id, e.revision_id, e.created_at
+FROM agent_edits e LEFT JOIN revisions r ON r.id = e.revision_id
+-- A draft's version may be gone (retention); a published one never is.
+WHERE e.audience = 'draft' OR r.based_on IS NOT NULL;--> statement-breakpoint
 INSERT INTO published_agent_edits (publication_id, agent_id, revision_id, created_at)
 SELECT r.id, e.agent_id, e.revision_id, e.created_at
 FROM agent_edits e JOIN revisions r

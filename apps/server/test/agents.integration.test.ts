@@ -676,6 +676,16 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     expect(await told()).toEqual({ note: null, card: ['first agent', 'published'] });
   });
 
+  it('tells of no edit when an agent only publishes a person’s draft', async () => {
+    const { alice, lib, agents, told, unpublish } = await publishedPage(['agent']);
+    const [agent] = agents as [Agent];
+    await pages.editDraft(alice.ctx, lib.page, { markdown: 'Alice’s words' });
+    await pages.publishPage(agent.ctx, lib.page);
+    expect(await told()).toEqual({ note: null, card: null });
+    await unpublish();
+    expect(await told()).toEqual({ note: null, card: null });
+  });
+
   it('tells of edits from before migration 0055 as it did then', async () => {
     const { alice, lib, agents, first, told } = await publishedPage(['agent']);
     const [agent] = agents as [Agent];

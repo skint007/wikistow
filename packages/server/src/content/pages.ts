@@ -338,9 +338,10 @@ export async function storeRevision(
  * (#982), as `version` is stored: the server can't read them from the
  * encrypted text, and draft retention may remove the versions that
  * changed them. A restore makes the draft hold exactly what the restored
- * publication held, whoever restores. Otherwise an agent's version, a
- * draft or a publication, puts its edit in the draft, in place of its
- * earlier one. A publication then holds what the draft holds.
+ * publication held, whoever restores. Otherwise an agent's draft puts its
+ * edit in the draft, in place of its earlier one. A publication holds what
+ * the draft holds: publishing, an agent's or a person's, adds nothing, and
+ * a publication sent from another page has no draft behind it.
  */
 async function holdAgentEdits(
   tx: Database,
@@ -354,7 +355,7 @@ async function holdAgentEdits(
       insert into ${draftAgentEdits} (page_id, agent_id, revision_id, created_at)
       select ${pageId}, agent_id, revision_id, created_at
       from ${publishedAgentEdits} where publication_id = ${restoredFrom}`);
-  } else {
+  } else if (audience === 'draft') {
     // At the transaction's time, as the agent's activity (`agentEdits`) is.
     await tx.execute(sql`
       insert into ${draftAgentEdits} (page_id, agent_id, revision_id, created_at)
