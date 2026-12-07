@@ -10,9 +10,10 @@ type Edit = (body: Y.Text) => void;
 
 /**
  * The body after a copy of a document reading `text` makes `theirs`, while
- * the document makes `mine`, and what both took out twice is put back.
+ * the document makes `mine` and another window `others`, and what both
+ * took out twice is put back.
  */
-function placed(text: string, theirs: Edit, mine: Edit): string {
+function placed(text: string, theirs: Edit, mine: Edit, others?: Edit): string {
   const doc = new Y.Doc();
   doc.clientID = 1;
   doc.getText('body').insert(0, text);
@@ -33,13 +34,29 @@ function placed(text: string, theirs: Edit, mine: Edit): string {
     }
   });
   doc.transact(() => mine(doc.getText('body')), 'mine');
+  const byOthers: { client: number; clock: number; length: number }[] = [];
+  if (others) {
+    const window = new Y.Doc();
+    window.clientID = 3;
+    Y.applyUpdate(window, base);
+    const sent: Uint8Array[] = [];
+    window.on('update', (update: Uint8Array) => sent.push(update));
+    window.transact(() => others(window.getText('body')));
+    doc.on('afterTransaction', (transaction: Y.Transaction) => {
+      if (transaction.origin !== 'remote') return;
+      for (const [client, items] of transaction.deleteSet.clients) {
+        for (const { clock, len } of items) byOthers.push({ client, clock, length: len });
+      }
+    });
+    Y.applyUpdate(doc, Y.mergeUpdates(sent), 'remote');
+  }
   Y.applyUpdate(doc, update, 'copy');
   const byThem = byClient(
     [...decodeUpdate(update).deletes].flatMap(([client, ranges]) =>
       ranges.map((range) => ({ client, ...range })),
     ),
   );
-  const backs = takenTwice(base, byThem, byClient(deleted));
+  const backs = takenTwice(base, byThem, byClient(deleted), byClient(byOthers));
   doc.transact(() => putBack(doc, backs), 'put-back');
   return doc.getText('body').toJSON();
 }
@@ -94,5 +111,12 @@ describe('takenTwice', () => {
   it('puts back nothing where only one took text out', () => {
     expect(placed('xx', del(1), () => {})).toBe('x');
     expect(placed('xx', () => {}, del(0))).toBe('x');
+  });
+
+  it('puts back nothing in a run another window took a character from meanwhile', () => {
+    // It deleted the line: the x put back would join the next one.
+    expect(placed('Top\nxx\nBottom\n', del(5), del(4), del(4, 3))).toBe('Top\nBottom\n');
+    // A run it didn't touch is still put back.
+    expect(placed('xx yy', del(1), del(0), del(3))).toBe('x y');
   });
 });

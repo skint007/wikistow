@@ -994,9 +994,11 @@ export class LiveParticipant {
       }
       if (transaction.changed.size === 0 && transaction.deleteSet.clients.size === 0) return;
       const local = transaction.origin === LOCAL_ORIGIN;
-      if (local) {
+      if (local || origin === REMOTE_ORIGIN) {
         for (const [client, deleted] of transaction.deleteSet.clients) {
-          for (const { clock, len } of deleted) this.#takenOut.push({ client, clock, length: len });
+          for (const { clock, len } of deleted) {
+            this.#takenOut.push({ client, clock, length: len, mine: local });
+          }
         }
       }
       try {
@@ -1078,11 +1080,12 @@ export class LiveParticipant {
   }
 
   /**
-   * The person's deletions, in order, as each of their changes made them:
-   * a copy of the document marks where they stood as it was made, so once
-   * its change is in, those since are known (#1001).
+   * The deletions of the person's changes (`mine`) and of others' taken in,
+   * in order, as each change made them: a copy of the document marks where
+   * they stood as it was made, so once its change is in, those since are
+   * known (#1001).
    */
-  readonly #takenOut: { client: number; clock: number; length: number }[] = [];
+  readonly #takenOut: { client: number; clock: number; length: number; mine: boolean }[] = [];
 
   /** The document now, to make a copy of, and where the person's deletions stand. */
   #copyBase(): CopyBase {
@@ -1098,12 +1101,14 @@ export class LiveParticipant {
    * both took text out of one run of a character, different characters of
    * it, so more than either meant, what is too many goes back in as a
    * change of the person's own (`takenTwice`), sent after the copy's, as
-   * the main join sends nothing while it is placed (#1001).
+   * the main join sends nothing while it is placed (#1001); not in a run
+   * another window took text from meanwhile, as by deleting its line.
    */
   #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
     this.#heardBefore(by);
     this.document.apply(update, COPY_ORIGIN);
-    if (this.#takenOut.length === copied.made || this.#status.state.kind !== 'live') return;
+    const since = this.#takenOut.slice(copied.made);
+    if (!since.some((one) => one.mine) || this.#status.state.kind !== 'live') return;
     let backs: TakenTwice[];
     try {
       const theirs = byClient(
@@ -1111,7 +1116,12 @@ export class LiveParticipant {
           ranges.map((range) => ({ client, ...range })),
         ),
       );
-      backs = takenTwice(copied.base, theirs, byClient(this.#takenOut.slice(copied.made)));
+      backs = takenTwice(
+        copied.base,
+        theirs,
+        byClient(since.filter((one) => one.mine)),
+        byClient(since.filter((one) => !one.mine)),
+      );
     } catch {
       // This app's own copy and document always decode.
       return;
