@@ -42,13 +42,12 @@ function placed(text: string, theirs: Edit, mine: Edit, others?: Edit): string {
     const sent: Uint8Array[] = [];
     window.on('update', (update: Uint8Array) => sent.push(update));
     window.transact(() => others(window.getText('body')));
-    doc.on('afterTransaction', (transaction: Y.Transaction) => {
-      if (transaction.origin !== 'remote') return;
-      for (const [client, items] of transaction.deleteSet.clients) {
-        for (const { clock, len } of items) byOthers.push({ client, clock, length: len });
-      }
-    });
-    Y.applyUpdate(doc, Y.mergeUpdates(sent), 'remote');
+    // Every deletion its update names, as the participant records others'.
+    const update = Y.mergeUpdates(sent);
+    for (const [client, ranges] of decodeUpdate(update).deletes) {
+      for (const range of ranges) byOthers.push({ client, ...range });
+    }
+    Y.applyUpdate(doc, update, 'remote');
   }
   Y.applyUpdate(doc, update, 'copy');
   const byThem = byClient(
@@ -116,6 +115,9 @@ describe('takenTwice', () => {
   it('puts back nothing in a run another window took a character from meanwhile', () => {
     // It deleted the line: the x put back would join the next one.
     expect(placed('Top\nxx\nBottom\n', del(5), del(4), del(4, 3))).toBe('Top\nBottom\n');
+    // It replaced the x this one took out: deleted here already, it still counts.
+    const replace = (body: Y.Text) => (body.delete(0, 1), body.insert(0, 'y'));
+    expect(placed('xx', del(1), del(0), replace)).toBe('y');
     // A run it didn't touch is still put back.
     expect(placed('xx yy', del(1), del(0), del(3))).toBe('x y');
   });

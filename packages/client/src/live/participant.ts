@@ -994,10 +994,10 @@ export class LiveParticipant {
       }
       if (transaction.changed.size === 0 && transaction.deleteSet.clients.size === 0) return;
       const local = transaction.origin === LOCAL_ORIGIN;
-      if (local || origin === REMOTE_ORIGIN) {
+      if (local) {
         for (const [client, deleted] of transaction.deleteSet.clients) {
           for (const { clock, len } of deleted) {
-            this.#takenOut.push({ client, clock, length: len, mine: local });
+            this.#takenOut.push({ client, clock, length: len, mine: true });
           }
         }
       }
@@ -2798,6 +2798,18 @@ export class LiveParticipant {
         // A fold's update is wanted only until its grant line and notice: the latest few.
         for (const old of [...this.#furtherUpdates.keys()].slice(0, -64)) {
           this.#furtherUpdates.delete(old);
+        }
+      }
+      // Every deletion it names, those of text already taken out here included,
+      // which Yjs leaves out of the transaction's own (#1001).
+      if (key(opened) !== key(this.#me)) {
+        try {
+          const deletes = (held.decoded ?? decodeUpdate(opened.content)).deletes;
+          for (const [client, ranges] of deletes) {
+            for (const range of ranges) this.#takenOut.push({ client, ...range, mine: false });
+          }
+        } catch {
+          // One that doesn't decode is refused as it goes in.
         }
       }
       const misplaced = this.document.apply(opened.content, REMOTE_ORIGIN);
