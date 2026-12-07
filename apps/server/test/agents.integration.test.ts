@@ -732,6 +732,20 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     await t.db.execute(sql`update revisions set created_at =
       (select created_at from revisions where id = ${held}) - interval '1 millisecond'
       where id = ${waited}`);
+    // A discard saved after an agent's edit, with a clock that went back.
+    const clock = await publishedPage(['clock']);
+    const [timed] = clock.agents as [Agent];
+    const { revisionId: timedEdit } = await pages.editDraft(timed.ctx, clock.lib.page, {
+      markdown: 'timed words',
+    });
+    const { revisionId: discard } = await pages.restorePublished(
+      clock.alice.ctx,
+      clock.lib.page,
+      clock.first,
+    );
+    await t.db.execute(sql`update revisions set created_at =
+      (select created_at from revisions where id = ${timedEdit}) - interval '1 second'
+      where id = ${discard}`);
     // An agent's restore of a person's version, which it published.
     const back = await publishedPage(['restorer']);
     const [restorer] = back.agents as [Agent];
@@ -765,6 +779,8 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     expect(await back.told()).toEqual({ note: null, card: null });
 
     expect(await queued.told()).toEqual({ note: null, card: ['queued', 'published'] });
+
+    expect(await clock.told()).toEqual({ note: null, card: null });
 
     // The version published from the discard holds nothing of the agent's.
     expect(await thrown.told()).toEqual({ note: null, card: null });
