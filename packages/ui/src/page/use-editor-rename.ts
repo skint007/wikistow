@@ -98,8 +98,8 @@ export function useEditorRename({
     // Before the title changes: the draft all of what is shown is saved in.
     const saved = handle.saved();
     const why: DraftOnly | InEditor | null = draftOnly(now, linked) ?? inEditor(handle, now);
-    // Over the latest title, as the editor holds it. Titled so already, it isn't known to be published.
-    if (handle.title() === title) return titledSo(now);
+    // Over the latest title, as the editor holds it, which may hold changes the heads don't.
+    if (handle.title() === title) return titledSo(now, inEditor(handle, now) !== null);
     handle.revise(() => ({ title }));
     // Whatever stops it from here, the title is in the draft already.
     const unpublished = (error: unknown) =>

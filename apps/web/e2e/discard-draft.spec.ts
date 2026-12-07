@@ -71,8 +71,8 @@ test('discarding a draft’s changes puts the published text back', async ({ pag
     await expect(dialog).not.toContainText('changes nobody has published');
     await dialog.getByLabel('Title').fill('Seed swaps, kept');
     await dialog.getByRole('button', { name: 'Save' }).click();
-    // Into the draft only, as the dialog said: nothing more to tell.
-    await expect(dialog).toBeHidden();
+    // Into the draft only, as the dialog said: nothing more to tell, so no "Page renamed" note.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Published v1')).toBeVisible();
     await expect(dot).toHaveCount(1);
   });

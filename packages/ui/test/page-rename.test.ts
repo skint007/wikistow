@@ -10,6 +10,7 @@ import {
   renamePage,
   RENAME_TRIES,
   renamingInEditor,
+  titledSo,
   titleOf,
   type RenameHeads,
   type RenameOperations,
@@ -231,6 +232,9 @@ describe('renaming a page online', () => {
     const { page, operations } = fakePage({ title: 'Stews', heads: DISCARDED });
     expect(await renamePage(operations, 'Stews')).toEqual({ outcome: 'unchanged' });
     expect(page.saved).toEqual([]);
+    // In the draft view, a title typed since the discard, not saved yet, isn't the publication's.
+    expect(titledSo(DISCARDED, true)).toEqual({ outcome: 'in-draft', why: 'title-unpublished' });
+    expect(titledSo(PUBLISHED, true)).toEqual({ outcome: 'unchanged' });
   });
 
   it('says so where it did otherwise than the dialog said', () => {
@@ -238,9 +242,9 @@ describe('renaming a page online', () => {
     expect(renamedNote({ outcome: 'in-draft', why: 'draft-restored' }, null)).toMatch(
       /changed the page meanwhile/,
     );
-    expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-restored')).toMatch(
-      /changed the page meanwhile/,
-    );
+    // The draft had changes as the dialog said, whichever way it put them.
+    expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-restored')).toBeNull();
+    expect(renamedNote({ outcome: 'in-draft', why: 'draft-restored' }, 'draft-changes')).toBeNull();
     expect(renamedNote({ outcome: 'published' }, null)).toBeNull();
     expect(renamedNote({ outcome: 'published' }, 'draft-changes')).toMatch(/published the page/);
     expect(renamedNote({ outcome: 'in-draft', why: 'draft-changes' }, 'draft-changes')).toBeNull();

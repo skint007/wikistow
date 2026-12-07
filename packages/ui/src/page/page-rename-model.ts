@@ -139,10 +139,12 @@ export async function renamePage(operations: RenameOperations, title: string): P
  * A rename to the title the draft has already: unchanged, unless the draft
  * has changes, as a rename whose publish failed leaves it, when the title
  * isn't known to be published. A discard restores the publication's title
- * with the rest, so a draft it left needs nothing.
+ * with the rest, so a draft it left needs nothing, unless an editor holds
+ * changes since (`typedSince`: unsaved, waiting, or others'), which may be
+ * that title.
  */
-export const titledSo = (heads: RenameHeads): Renamed =>
-  showsDraftChanges(heads)
+export const titledSo = (heads: RenameHeads, typedSince = false): Renamed =>
+  (typedSince ? heads.draftChanges : showsDraftChanges(heads))
     ? { outcome: 'in-draft', why: 'title-unpublished' }
     : { outcome: 'unchanged' };
 
@@ -154,8 +156,12 @@ export function renamedNote(renamed: Renamed, said: DraftOnly | InEditor | null)
   if (renamed.outcome !== 'in-draft' && renamed.outcome !== 'waiting') return null;
   const { why } = renamed;
   if (why === null || why === said) return null;
-  const meanwhile = why === 'draft-changes' || why === 'draft-restored';
-  return say(`after.${meanwhile ? 'changed-meanwhile' : why}`);
+  // Either way the draft had changes as far as the server counts them: what the dialog said
+  // held, though a discard or a save meanwhile, or heads kept without the flag, changed why.
+  const changed = (reason: typeof why | null) =>
+    reason === 'draft-changes' || reason === 'draft-restored';
+  if (changed(why) && changed(said)) return null;
+  return say(`after.${changed(why) ? 'changed-meanwhile' : why}`);
 }
 
 /**
