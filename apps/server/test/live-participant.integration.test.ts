@@ -870,8 +870,10 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
   /**
    * A survivor and a restorer that types, saved; the restorer restores the
    * publication, and its window closes without leaving `closesAfter` ms after
-   * the save lands, before its change goes out. With `hearsLate`, the
-   * survivor hears that a join went 8 s after the server says so. The
+   * the save lands, before its change goes out. The survivor hears that a
+   * join went 12 s after the server says so: its joins lapse as early as 15 s
+   * after it closed, their latest presence 15 s before that, so even then it
+   * hears so only once the restored draft is out of step by the 30 s rule. The
    * survivor types a paragraph a second from 24 s to `typesUntil` s after
    * the save, across the moment the restored draft is out of step by the
    * 30 s rule and the one it hears the restorer's joins went; it stays live,
@@ -879,11 +881,9 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
    */
   async function typesAcross({
     closesAfter,
-    hearsLate,
     typesUntil,
   }: {
     closesAfter: number;
-    hearsLate: boolean;
     typesUntil: number;
   }) {
     const { owner, lib } = await sharedPage(t);
@@ -893,10 +893,8 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     if (!publishedHead) throw new Error('not published');
     const published = (await draftOf(owner.ctx, page)).payload.markdown;
 
-    // Once the restore has landed, hears that a join went 8 s after the
-    // server says so, as on a slow connection: a moment in which the restored
-    // draft is out of step by the 30 s rule while its writer's joins are
-    // still listed as present.
+    // Once the restore has landed, hears that a join went 12 s after the
+    // server says so, as on a slow connection.
     let landed = 0;
     const survivor = await join(owner, page, (ports) => {
       const send = ports.live?.fetch;
@@ -915,12 +913,12 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
               for (const line of parts) {
                 const bytes = new TextEncoder().encode(`${line}\n`);
                 const departs = line.startsWith('{"joins"') && line.includes('"present":false');
-                if (!hearsLate || !landed || !departs) {
+                if (!landed || !departs) {
                   out.enqueue(bytes);
                   continue;
                 }
                 // Every join it lists, as still present for now, so a join
-                // it lists first still counts; as it is, 8 s on.
+                // it lists first still counts; as it is, 12 s on.
                 out.enqueue(
                   new TextEncoder().encode(
                     `${line.replaceAll('"present":false', '"present":true')}\n`,
@@ -932,7 +930,7 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
                   } catch {
                     // The stream closed meanwhile.
                   }
-                }, 8_000);
+                }, 12_000);
               }
             },
           });
@@ -990,15 +988,15 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     expect(survivor.status().state).toEqual({ kind: 'live' });
   }
 
-  // Its joins are listed as gone 30 to 35 s after the save, which the
-  // survivor hears at 38 to 43 s, after the restored draft is out of step.
+  // Its joins are listed as gone 20 to 35 s after the save, which the
+  // survivor hears at 32 to 47 s.
   it('waits for the join to be listed as gone, and folds the draft in', async () => {
-    await typesAcross({ closesAfter: 5_000, hearsLate: true, typesUntil: 44 });
+    await typesAcross({ closesAfter: 5_000, typesUntil: 50 });
   }, 180_000);
 
-  // Heard from 13 s after the save, less than 20 s before the draft is out
-  // of step, and listed as gone about 44 s after it.
+  // Heard from up to 14 s after the save, and listed as gone 29 to 44 s
+  // after it, which the survivor hears at 41 to 56 s.
   it('waits for a join heard from just before it closed', async () => {
-    await typesAcross({ closesAfter: 14_000, hearsLate: false, typesUntil: 50 });
+    await typesAcross({ closesAfter: 14_000, typesUntil: 60 });
   }, 180_000);
 });
