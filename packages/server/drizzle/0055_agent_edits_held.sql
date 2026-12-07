@@ -19,10 +19,13 @@ ALTER TABLE "draft_agent_edits" ADD CONSTRAINT "draft_agent_edits_agent_id_agent
 ALTER TABLE "published_agent_edits" ADD CONSTRAINT "published_agent_edits_publication_id_revisions_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."revisions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "published_agent_edits" ADD CONSTRAINT "published_agent_edits_agent_id_agent_profiles_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent_profiles"("agent_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 -- Pages written before (#982): the same rules as `holdAgentEdits`, replayed
--- over each page's stored versions in the order they were written. A restore
--- and the draft a publication was made from are kept for this; an agent's
--- draft that retention removed is replayed from `agent_edits`, which keeps
--- its latest. Only pages an agent drafted can hold an edit.
+-- over each page's stored versions in the order they were written. Drafts
+-- were written in the order they started, as each is built on the one before
+-- under the page's lock; a publication right after the draft it was made
+-- from, before the next. A restore and the draft a publication was made from
+-- are kept for this; an agent's draft that retention removed is replayed
+-- from `agent_edits`, which keeps its latest. Only pages an agent drafted
+-- can hold an edit.
 DO $$
 DECLARE
   p record;
@@ -36,17 +39,19 @@ BEGIN
   LOOP
     FOR v IN
       SELECT * FROM (
-        SELECT r.id, r.audience, r.based_on, r.restored_from, r.created_at, a.agent_id
-        FROM revisions r LEFT JOIN agent_profiles a ON a.agent_id = r.author_identity_id
+        SELECT r.id, r.audience, r.based_on, r.restored_from, r.created_at, a.agent_id,
+          coalesce(d.created_at, r.created_at) AS drafted_at, coalesce(r.published_seq, 0) AS seq
+        FROM revisions r
+        LEFT JOIN agent_profiles a ON a.agent_id = r.author_identity_id
+        LEFT JOIN revisions d ON r.audience = 'published' AND d.id = r.based_on
         WHERE r.page_id = p.page_id
         UNION ALL
-        SELECT e.revision_id, 'draft', NULL, NULL, e.created_at, e.agent_id
+        SELECT e.revision_id, 'draft', NULL, NULL, e.created_at, e.agent_id, e.created_at, 0
         FROM agent_edits e
         WHERE e.page_id = p.page_id AND e.audience = 'draft'
           AND NOT EXISTS (SELECT 1 FROM revisions r WHERE r.id = e.revision_id)
       ) versions
-      -- A copy writes its draft and publication at once, the draft first.
-      ORDER BY created_at, audience = 'published', id
+      ORDER BY drafted_at, audience = 'published', seq, id
     LOOP
       IF v.audience = 'draft' AND v.restored_from IS NOT NULL THEN
         DELETE FROM draft_agent_edits WHERE page_id = p.page_id;

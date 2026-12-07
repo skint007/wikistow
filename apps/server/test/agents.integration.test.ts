@@ -718,6 +718,20 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     await pages.editDraft(thrower.ctx, thrown.lib.page, { markdown: 'thrown words' });
     await pages.restorePublished(thrown.alice.ctx, thrown.lib.page, thrown.first);
     const { revisionId: restored } = await pages.publishPage(thrown.alice.ctx, thrown.lib.page);
+    // A restore that started before a publication of the agent's edit, waiting
+    // on its writer, and saved after it.
+    const queued = await publishedPage(['queued']);
+    const [waiter] = queued.agents as [Agent];
+    await pages.editDraft(waiter.ctx, queued.lib.page, { markdown: 'queued words' });
+    const { revisionId: held } = await pages.publishPage(queued.alice.ctx, queued.lib.page);
+    const { revisionId: waited } = await pages.restorePublished(
+      queued.alice.ctx,
+      queued.lib.page,
+      queued.first,
+    );
+    await t.db.execute(sql`update revisions set created_at =
+      (select created_at from revisions where id = ${held}) - interval '1 millisecond'
+      where id = ${waited}`);
     // An agent's restore of a person's version, which it published.
     const back = await publishedPage(['restorer']);
     const [restorer] = back.agents as [Agent];
@@ -749,6 +763,8 @@ describe('which agent edits the draft and the publication hold (#982)', () => {
     expect(await only.told()).toEqual({ note: null, card: null });
     await back.unpublish();
     expect(await back.told()).toEqual({ note: null, card: null });
+
+    expect(await queued.told()).toEqual({ note: null, card: ['queued', 'published'] });
 
     // The version published from the discard holds nothing of the agent's.
     expect(await thrown.told()).toEqual({ note: null, card: null });
