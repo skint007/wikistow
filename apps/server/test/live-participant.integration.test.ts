@@ -867,7 +867,25 @@ describe('a window reconnecting across a restore whose writer went (#999)', () =
 });
 
 describe('a window typing as a closed join’s draft goes out of step (#1000)', () => {
-  it('waits for the join to be listed as gone, and folds the draft in', async () => {
+  /**
+   * A survivor and a restorer that types, saved; the restorer restores the
+   * publication, and its window closes without leaving `closesAfter` ms after
+   * the save lands, before its change goes out. With `hearsLate`, the
+   * survivor hears that a join went 8 s after the server says so. The
+   * survivor types a paragraph a second from 24 s to `typesUntil` s after
+   * the save, across the moment the restored draft is out of step by the
+   * 30 s rule and the one it hears the restorer's joins went; it stays live,
+   * and folds the restore in beside its typing.
+   */
+  async function typesAcross({
+    closesAfter,
+    hearsLate,
+    typesUntil,
+  }: {
+    closesAfter: number;
+    hearsLate: boolean;
+    typesUntil: number;
+  }) {
     const { owner, lib } = await sharedPage(t);
     const page = lib.beside;
     await pages.publishPage(owner.ctx, page);
@@ -897,7 +915,7 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
               for (const line of parts) {
                 const bytes = new TextEncoder().encode(`${line}\n`);
                 const departs = line.startsWith('{"joins"') && line.includes('"present":false');
-                if (!landed || !departs) {
+                if (!hearsLate || !landed || !departs) {
                   out.enqueue(bytes);
                   continue;
                 }
@@ -945,23 +963,18 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     // A wait: an app opens a new draft head at most every 10 s, which has no
     // signal; past that, the survivor opens the restored draft as it lands.
     await new Promise((resolve) => setTimeout(resolve, 11_000));
-    // It restores the publication, and its window closes 5 s after the save
-    // lands, before its change goes out: its joins are listed as gone 30 to
-    // 35 s after the save, which the survivor hears 8 s later.
     const restored = await restorer.restoreThrough(async (input) => {
       const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
       landed = Date.now();
-      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      await new Promise((resolve) => setTimeout(resolve, closesAfter));
       restorer.close();
       return written;
     });
     expect(restored).toBe(true);
-    // The survivor types a paragraph a second from 24 s to 44 s after the
-    // save: across the moment the draft is out of step and the one it hears
-    // the joins went. A wait: the second has no signal.
+    // A wait: the second has no signal.
     await new Promise((resolve) => setTimeout(resolve, landed + 24_000 - Date.now()));
     const typed: string[] = [];
-    for (let at = 24; at <= 44; at++) {
+    for (let at = 24; at <= typesUntil; at++) {
       const line = `\nLine ${at}.\n`;
       type(survivor, line);
       typed.push(line);
@@ -975,5 +988,17 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
       .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
       .toBe(expected);
     expect(survivor.status().state).toEqual({ kind: 'live' });
+  }
+
+  // Its joins are listed as gone 30 to 35 s after the save, which the
+  // survivor hears at 38 to 43 s, after the restored draft is out of step.
+  it('waits for the join to be listed as gone, and folds the draft in', async () => {
+    await typesAcross({ closesAfter: 5_000, hearsLate: true, typesUntil: 44 });
+  }, 180_000);
+
+  // Heard from 13 s after the save, less than 20 s before the draft is out
+  // of step, and listed as gone about 44 s after it.
+  it('waits for a join heard from just before it closed', async () => {
+    await typesAcross({ closesAfter: 14_000, hearsLate: false, typesUntil: 50 });
   }, 180_000);
 });
