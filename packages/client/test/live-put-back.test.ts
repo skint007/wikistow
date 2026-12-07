@@ -1,0 +1,98 @@
+// What goes back in once a copy's change is in a session's document, where
+// it and the person meanwhile each took a different character out of one
+// run of a character (#1001): said by Yjs items.
+import * as Y from 'yjs';
+import { describe, expect, it } from 'vite-plus/test';
+import { decodeUpdate } from '../src/live/decode.ts';
+import { byClient, putBack, takenTwice } from '../src/live/put-back.ts';
+
+type Edit = (body: Y.Text) => void;
+
+/**
+ * The body after a copy of a document reading `text` makes `theirs`, while
+ * the document makes `mine`, and what both took out twice is put back.
+ */
+function placed(text: string, theirs: Edit, mine: Edit): string {
+  const doc = new Y.Doc();
+  doc.clientID = 1;
+  doc.getText('body').insert(0, text);
+  const base = Y.encodeStateAsUpdate(doc);
+  const copy = new Y.Doc();
+  copy.clientID = 2;
+  Y.applyUpdate(copy, base);
+  const updates: Uint8Array[] = [];
+  copy.on('update', (update: Uint8Array) => updates.push(update));
+  copy.transact(() => theirs(copy.getText('body')));
+  const update = Y.mergeUpdates(updates);
+  // The person's deletions since the copy was made, as the participant records them.
+  const deleted: { client: number; clock: number; length: number }[] = [];
+  doc.on('afterTransaction', (transaction: Y.Transaction) => {
+    if (transaction.origin !== 'mine') return;
+    for (const [client, items] of transaction.deleteSet.clients) {
+      for (const { clock, len } of items) deleted.push({ client, clock, length: len });
+    }
+  });
+  doc.transact(() => mine(doc.getText('body')), 'mine');
+  Y.applyUpdate(doc, update, 'copy');
+  const byThem = byClient(
+    [...decodeUpdate(update).deletes].flatMap(([client, ranges]) =>
+      ranges.map((range) => ({ client, ...range })),
+    ),
+  );
+  const backs = takenTwice(base, byThem, byClient(deleted));
+  doc.transact(() => putBack(doc, backs), 'put-back');
+  return doc.getText('body').toJSON();
+}
+
+const del =
+  (at: number, length = 1) =>
+  (body: Y.Text) =>
+    body.delete(at, length);
+
+describe('takenTwice', () => {
+  it('puts back one of a run where each took out a different character', () => {
+    // Either alone leaves one x.
+    expect(placed('xx', del(1), del(0))).toBe('x');
+    expect(placed('a xx b', del(3), del(2))).toBe('a x b');
+  });
+
+  it('puts back nothing where both took out the same character', () => {
+    expect(placed('xx', del(1), del(1))).toBe('x');
+  });
+
+  it('leaves the run as short as the one that took out more made it', () => {
+    expect(placed('xxxx', del(0, 2), del(3))).toBe('xx');
+    expect(placed('xxxx', del(2, 2), del(0, 3))).toBe('x');
+    // One shared, one more each: three of four would be gone, two are.
+    expect(placed('xxxx', del(1, 2), del(2, 2))).toBe('xx');
+  });
+
+  it('counts each run on its own', () => {
+    expect(placed('xx yy', del(1), del(3))).toBe('x y');
+    expect(placed('xx-xx', (body) => (del(4)(body), del(1)(body)), del(0))).toBe('x-x');
+  });
+
+  it('never touches insertions, which Yjs keeps from both', () => {
+    expect(
+      placed(
+        'xx',
+        (body) => body.insert(2, 'x'),
+        (body) => body.insert(0, 'x'),
+      ),
+    ).toBe('xxxx');
+  });
+
+  it('counts code points, so an emoji repeated is a run', () => {
+    expect(placed('😀😀!', del(2, 2), del(0, 2))).toBe('😀!');
+  });
+
+  it('counts only characters the copy was made on', () => {
+    // The person typed an x and took it out again: the copy never held it.
+    expect(placed('xx', del(1), (body) => (body.insert(0, 'x'), body.delete(0, 1)))).toBe('x');
+  });
+
+  it('puts back nothing where only one took text out', () => {
+    expect(placed('xx', del(1), () => {})).toBe('x');
+    expect(placed('xx', () => {}, del(0))).toBe('x');
+  });
+});

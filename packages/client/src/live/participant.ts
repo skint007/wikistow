@@ -92,6 +92,7 @@ import {
   type OpenedLiveSession,
 } from './session.ts';
 import { openSnapshot } from './snapshot.ts';
+import { byClient, putBack, takenTwice, type TakenTwice } from './put-back.ts';
 import { changeText, changeTextByLines, textChanges } from './text-change.ts';
 
 /** A draft of the page, opened. */
@@ -273,6 +274,12 @@ export const LOCAL_ORIGIN = Symbol('live-local');
 export const REMOTE_ORIGIN = Symbol('live-remote');
 /** The origin of a change this app made in a copy and saved itself, as for a file it uploaded. */
 export const COPY_ORIGIN = Symbol('live-copy');
+/**
+ * The origin of text this app puts back once a copy's change is in, as a
+ * change of the person's own that an editor shows as it shows others',
+ * not having typed it (#1001).
+ */
+export const PUT_BACK_ORIGIN = Symbol('live-put-back');
 
 /**
  * A publish in a session that stopped before anything went out (section
@@ -360,6 +367,9 @@ type Outgoing = { message: LiveMessage; covers?: number };
 
 /** A change made in a copy of the document; `again` on a newer head. Whether it was made. */
 type Make = (document: LiveDocument, again: boolean) => boolean;
+
+/** A copy's base: the document's update it was made from, and where the person's deletions stood (`#takenOut`). */
+type CopyBase = { base: Uint8Array; made: number };
 
 /** The press of **Publish** in a session (`LiveParticipant.press`), for `publish`. */
 export type LivePress = { readonly __press: unique symbol };
@@ -967,16 +977,28 @@ export class LiveParticipant {
     this.#snapshotNotes = new Map(this.document.map('overlaps').entries());
     this.#snapshotDraft = later?.revisionId ?? record;
     this.document.doc.on('update', (update: Uint8Array, origin: unknown) => {
-      if (origin === LOCAL_ORIGIN) this.#own(update);
+      if (origin === LOCAL_ORIGIN || origin === PUT_BACK_ORIGIN) this.#own(update);
       // What Yjs placed of someone else's change, or of a copy's once saved: the acknowledged copy's.
       else if (origin === REMOTE_ORIGIN || origin === COPY_ORIGIN) this.#tookIn(update);
     });
     // Yjs doesn't catch what its listeners throw: nothing here may throw past it.
     this.document.doc.on('afterTransaction', (transaction: Y.Transaction) => {
       const { origin } = transaction;
-      if (origin !== LOCAL_ORIGIN && origin !== REMOTE_ORIGIN && origin !== COPY_ORIGIN) return;
+      if (
+        origin !== LOCAL_ORIGIN &&
+        origin !== REMOTE_ORIGIN &&
+        origin !== COPY_ORIGIN &&
+        origin !== PUT_BACK_ORIGIN
+      ) {
+        return;
+      }
       if (transaction.changed.size === 0 && transaction.deleteSet.clients.size === 0) return;
       const local = transaction.origin === LOCAL_ORIGIN;
+      if (local) {
+        for (const [client, deleted] of transaction.deleteSet.clients) {
+          for (const { clock, len } of deleted) this.#takenOut.push({ client, clock, length: len });
+        }
+      }
       try {
         this.#changed();
       } catch {
@@ -1043,6 +1065,61 @@ export class LiveParticipant {
   }
 
   readonly #beforeRemote = new Set<(senderId: IdentityId) => void>();
+
+  // Just before a change by `senderId` that isn't this app's typing goes in.
+  #heardBefore(senderId: IdentityId): void {
+    for (const listener of this.#beforeRemote) {
+      try {
+        listener(senderId);
+      } catch {
+        // A listener's own failure stays its own.
+      }
+    }
+  }
+
+  /**
+   * The person's deletions, in order, as each of their changes made them:
+   * a copy of the document marks where they stood as it was made, so once
+   * its change is in, those since are known (#1001).
+   */
+  readonly #takenOut: { client: number; clock: number; length: number }[] = [];
+
+  /** The document now, to make a copy of, and where the person's deletions stand. */
+  #copyBase(): CopyBase {
+    return { base: Y.encodeStateAsUpdate(this.document.doc), made: this.#takenOut.length };
+  }
+
+  /**
+   * Put the `update` of a copy made on `copied` into the document (section
+   * 5.10, **The document**), as a change by `by`. An edit an editor hasn't
+   * written yet goes in first, on the text it was made on, as before
+   * someone else's change. The person's edits since the copy was made,
+   * those written as it goes in included, are concurrent with it: where
+   * both took text out of one run of a character, different characters of
+   * it, so more than either meant, what is too many goes back in as a
+   * change of the person's own (`takenTwice`), sent after the copy's, as
+   * the main join sends nothing while it is placed (#1001).
+   */
+  #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
+    this.#heardBefore(by);
+    this.document.apply(update, COPY_ORIGIN);
+    if (this.#takenOut.length === copied.made || this.#status.state.kind !== 'live') return;
+    let backs: TakenTwice[];
+    try {
+      const theirs = byClient(
+        [...decodeUpdate(update).deletes].flatMap(([client, ranges]) =>
+          ranges.map((range) => ({ client, ...range })),
+        ),
+      );
+      backs = takenTwice(copied.base, theirs, byClient(this.#takenOut.slice(copied.made)));
+    } catch {
+      // This app's own copy and document always decode.
+      return;
+    }
+    if (backs.length === 0) return;
+    const misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
+    if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
+  }
 
   /** Hear every change to the document, `local` for this app's own. */
   onChange(listener: (local: boolean) => void): () => void {
@@ -1466,7 +1543,8 @@ export class LiveParticipant {
     const people = this.#with(head, ctx.identity.public.id);
     const seenSeq = this.#publishedSeq;
     const revisionId = newId(RevisionId);
-    const base = Y.encodeStateAsUpdate(this.document.doc);
+    const copied = this.#copyBase();
+    const { base } = copied;
     // Made afresh each time the write asks, as it may again with fresh keys.
     let made: {
       copy: LiveDocument;
@@ -1565,7 +1643,7 @@ export class LiveParticipant {
     }
     this.#placing = true;
     try {
-      this.document.apply(done.update, COPY_ORIGIN);
+      this.#placeCopy(done.update, copied, ctx.identity.public.id);
       const clock = Y.getState(done.copy.doc.store, clientId);
       await send(done.message);
       this.#drafts.set(result.revisionId, {
@@ -1734,7 +1812,8 @@ export class LiveParticipant {
       // Made afresh each try, under the same client: nothing of an earlier try went out.
       const build = () => {
         const copy = new LiveDocument(clientId);
-        if (copy.apply(Y.encodeStateAsUpdate(this.document.doc), 'copy').length > 0) return null;
+        const copied = this.#copyBase();
+        if (copy.apply(copied.base, 'copy').length > 0) return null;
         const updates: Uint8Array[] = [];
         copy.doc.on('update', (update: Uint8Array, origin: unknown) => {
           if (origin === LOCAL_ORIGIN) updates.push(update);
@@ -1745,6 +1824,7 @@ export class LiveParticipant {
         if (!placed || misplaced.length > 0 || updates.length === 0) return null;
         return {
           copy,
+          copied,
           update: Y.mergeUpdates(updates),
           payload: this.#payload(head.payload, copy),
         };
@@ -1756,7 +1836,7 @@ export class LiveParticipant {
         built = null;
       }
       if (!built) return giveUp();
-      const { copy, update, payload } = built;
+      const { copy, copied, update, payload } = built;
       // What the copy holds of the stored messages: everything up to here.
       const covers = this.#covers;
       let result: { revisionId: RevisionId; payload: PagePayload };
@@ -1808,7 +1888,7 @@ export class LiveParticipant {
       // Landed: the change goes into this app's document and out to everyone.
       this.#placing = true;
       try {
-        this.document.apply(update, COPY_ORIGIN);
+        this.#placeCopy(update, copied, ctx.identity.public.id);
         // Recorded with the change, before sending: a stop while the send is
         // held up settles on this draft, as the document holds it.
         this.#drafts.set(result.revisionId, {
@@ -2701,15 +2781,7 @@ export class LiveParticipant {
     }
     if (opened.kind === 'update') {
       // An edit the editor hasn't reported yet goes in first, on the text it was made on.
-      if (key(opened) !== key(this.#me)) {
-        for (const listener of this.#beforeRemote) {
-          try {
-            listener(opened.senderId);
-          } catch {
-            // A listener's own failure stays its own.
-          }
-        }
-      }
+      if (key(opened) !== key(this.#me)) this.#heardBefore(opened.senderId);
       // Known before it is placed, as a note it places counts by it.
       if (this.#further.has(key(opened)) && held.decoded) {
         this.#furtherUpdates.set(stored.position, { join: key(opened), decoded: held.decoded });
@@ -3608,7 +3680,8 @@ export class LiveParticipant {
       joinId: further,
     });
     const copy = new LiveDocument(clientId);
-    if (copy.apply(Y.encodeStateAsUpdate(this.document.doc), 'copy').length > 0) {
+    const copied = this.#copyBase();
+    if (copy.apply(copied.base, 'copy').length > 0) {
       return this.#armFold();
     }
     // A gone join's draft of the session: the choices its change made, which
@@ -3715,7 +3788,7 @@ export class LiveParticipant {
           carried: false,
         });
       }
-      this.document.apply(update, COPY_ORIGIN);
+      this.#placeCopy(update, copied, draft.authorId);
       await send(placing, { fold: head });
       const revisionId = saved?.revisionId ?? head;
       this.#drafts.set(revisionId, {

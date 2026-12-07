@@ -1,0 +1,114 @@
+// A change made in a copy of a session's document goes into it once its
+// save lands (protocol section 5.10, **The document**), concurrent with what
+// the person did meanwhile. Where both took text out of one run of a
+// character, as `xx`, each can take out a different one of its characters,
+// and Yjs takes out both: more than either meant (#1001). Said by Yjs items,
+// so text either put in, and changes to other text, never count.
+import * as Y from 'yjs';
+import { coverage, TEXT_ROOTS, type ClockRange, type TextRoot } from './decode.ts';
+
+/** Deleted items, by the client that made them: ranges of their clocks. */
+export type Deletions = ReadonlyMap<number, readonly ClockRange[]>;
+
+/** Characters to put back into `root`, where the item `at` was. */
+export type TakenTwice = { root: TextRoot; at: { client: number; clock: number }; text: string };
+
+/** Deletions by client, merged, so each lookup is a binary search. */
+export function byClient(
+  deleted: Iterable<{ client: number; clock: number; length: number }>,
+): Map<number, ClockRange[]> {
+  const lists = new Map<number, ClockRange[]>();
+  for (const { client, clock, length } of deleted) {
+    const list = lists.get(client) ?? [];
+    list.push({ clock, length });
+    lists.set(client, list);
+  }
+  return new Map([...lists].map(([client, ranges]) => [client, coverage(ranges)]));
+}
+
+// Whether the item at `clock` of `client` is among `deletions`, merged by `byClient`.
+function holds(deletions: Deletions, client: number, clock: number): boolean {
+  const ranges = deletions.get(client);
+  if (!ranges) return false;
+  let low = 0;
+  let high = ranges.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const range = ranges[mid] as ClockRange;
+    if (clock < range.clock) high = mid - 1;
+    else if (clock >= range.clock + range.length) low = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+/**
+ * What to put back after a copy of the document as `base` (an update
+ * holding it) took out `theirs` and the person took out `mine`, both of
+ * `base`'s characters: in each run of one character repeated, as `base`
+ * reads, where both took some out, as many as the smaller of the two took
+ * out, less those both took out, so the run ends as short as the one that
+ * took out more would have made it. Counted by code point. Nothing else:
+ * characters either put in, deletions of other text, and runs only one of
+ * them took from stay as Yjs merged them. `theirs` must be merged as
+ * `byClient` merges, and so must `mine`.
+ */
+export function takenTwice(base: Uint8Array, theirs: Deletions, mine: Deletions): TakenTwice[] {
+  if (theirs.size === 0 || mine.size === 0) return [];
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, base);
+  const backs: TakenTwice[] = [];
+  for (const root of TEXT_ROOTS) {
+    // The run being read: its character, how many of it each took out, and where the first went.
+    const run = { text: '', theirs: 0, mine: 0, both: 0, at: null as TakenTwice['at'] | null };
+    const end = () => {
+      const count = Math.min(run.theirs, run.mine) - run.both;
+      if (run.at && count > 0) backs.push({ root, at: run.at, text: run.text.repeat(count) });
+      Object.assign(run, { text: '', theirs: 0, mine: 0, both: 0, at: null });
+    };
+    for (let item = doc.getText(root)._start; item !== null; item = item.right) {
+      if (item.deleted || !item.countable) continue;
+      if (!(item.content instanceof Y.ContentString)) {
+        // An embed isn't a character: it ends a run.
+        end();
+        continue;
+      }
+      const text = item.content.str;
+      for (let i = 0; i < text.length;) {
+        const units = (text.codePointAt(i) ?? 0) > 0xffff ? 2 : 1;
+        const point = text.slice(i, i + units);
+        const at = { client: item.id.client, clock: item.id.clock + i };
+        i += units;
+        if (run.text !== point) {
+          end();
+          run.text = point;
+        }
+        const byTheirs = holds(theirs, at.client, at.clock);
+        const byMine = holds(mine, at.client, at.clock);
+        if (byTheirs) run.theirs++;
+        if (byMine) run.mine++;
+        if (byTheirs && byMine) run.both++;
+        if ((byTheirs || byMine) && !run.at) run.at = at;
+      }
+    }
+    end();
+  }
+  doc.destroy();
+  return backs;
+}
+
+/**
+ * Put `backs` into `doc`, each where its item was, which both changes
+ * have taken out of it by now. Call within a transaction.
+ */
+export function putBack(doc: Y.Doc, backs: readonly TakenTwice[]): void {
+  for (const { root, at, text } of backs) {
+    const type = doc.getText(root);
+    const place = Y.createAbsolutePositionFromRelativePosition(
+      Y.createRelativePositionFromJSON({ item: at, assoc: 0 }),
+      doc,
+    );
+    if (!place || place.type !== type) continue;
+    type.insert(place.index, text);
+  }
+}
