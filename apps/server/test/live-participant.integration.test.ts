@@ -868,24 +868,37 @@ describe('a window reconnecting across a restore whose writer went (#999)', () =
 
 describe('a window typing as a closed join’s draft goes out of step (#1000)', () => {
   /**
-   * A survivor and a restorer that types, saved; the restorer restores the
-   * publication, and its window closes without leaving `closesAfter` ms after
-   * the save lands, before its change goes out. The survivor hears that a
-   * join went 15 s after the server says so: its joins lapse as early as 15 s
-   * after it closed, their latest presence 15 s before that, so even then it
-   * hears so only once the restored draft is out of step by the 30 s rule,
-   * however late it opened the draft. The
-   * survivor types a paragraph a second from 24 s to `typesUntil` s after
-   * the save, across the moment the restored draft is out of step by the
-   * 30 s rule and the one it hears the restorer's joins went; it stays live,
-   * and folds the restore in beside its typing.
+   * A survivor and a restorer, one of which types (`typedBy`), saved; the
+   * restorer restores the publication, and its window closes without leaving
+   * `closesAfter` ms after the save lands, or once it has sent a presence
+   * that long after, before its change goes out. With
+   * `hearsLate`, the survivor hears that a join went 15 s after the server
+   * says so: its joins lapse as early as 15 s after it closed, their latest
+   * presence 15 s before that, so even then it hears so only once the
+   * restored draft is out of step by the 30 s rule, however late it opened
+   * the draft. The survivor types a paragraph a second from 24 s to
+   * `typesUntil` s after the save, across the moment the restored draft is
+   * out of step by the 30 s rule and the one it hears the restorer's joins
+   * went; it stays live, and folds the restore in beside its typing. With
+   * `reconnects`, its stream breaks that many seconds after the save, and
+   * opens again at once; or, with `untilGone`, it first hears nothing more on
+   * it until the server lists the restorer's joins as gone. It types nothing
+   * meanwhile.
    */
   async function typesAcross({
     closesAfter,
+    closesOnPresence = false,
     typesUntil,
+    typedBy = 'restorer',
+    hearsLate = true,
+    reconnects,
   }: {
     closesAfter: number;
+    closesOnPresence?: boolean;
     typesUntil: number;
+    typedBy?: 'restorer' | 'survivor';
+    hearsLate?: boolean;
+    reconnects?: { at: number; untilGone: boolean };
   }) {
     const { owner, lib } = await sharedPage(t);
     const page = lib.beside;
@@ -895,8 +908,10 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
     const published = (await draftOf(owner.ctx, page)).payload.markdown;
 
     // Once the restore has landed, hears that a join went 15 s after the
-    // server says so, as on a slow connection.
+    // server says so, as on a slow connection; and hears nothing while
+    // `stalled`, a stream that has stopped without breaking.
     let landed = 0;
+    let stalled = false;
     const survivor = await join(owner, page, (ports) => {
       const send = ports.live?.fetch;
       if (!send) throw new Error('no live fetch');
@@ -912,9 +927,10 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
               const parts = rest.split('\n');
               rest = parts.pop() ?? '';
               for (const line of parts) {
+                if (stalled) continue;
                 const bytes = new TextEncoder().encode(`${line}\n`);
                 const departs = line.startsWith('{"joins"') && line.includes('"present":false');
-                if (!landed || !departs) {
+                if (!hearsLate || !landed || !departs) {
                   out.enqueue(bytes);
                   continue;
                 }
@@ -942,7 +958,9 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
         },
       };
     });
-    // Closes without leaving: listed as gone only once its join lapses.
+    // Closes without leaving: listed as gone only once its join lapses,
+    // 30 s after its latest presence.
+    let presenceAt = 0;
     const restorer = await join(owner, page, (ports) => {
       const send = ports.live?.fetch;
       if (!send) throw new Error('no live fetch');
@@ -953,12 +971,32 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
             ? Promise.reject(new TypeError('closed'))
             : send(url, init),
       };
+      const api = ports.ctx.api;
+      const call = (async (route, ...args) => {
+        const answer = await api.call(route, ...args);
+        const [input] = args as unknown as [
+          { body?: { messages?: { message: { kind: string } }[] } }?,
+        ];
+        if (
+          (route as unknown) === liveRoutes.sendMessages &&
+          input?.body?.messages?.some(({ message }) => message.kind === 'presence')
+        ) {
+          presenceAt = Date.now();
+        }
+        return answer;
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
     });
-    type(restorer, 'Typed.\n');
+    type(typedBy === 'restorer' ? restorer : survivor, 'Typed.\n');
     for (const one of [survivor, restorer]) {
       await expect.poll(() => body(one), { timeout: 30_000 }).toBe(`${published}Typed.\n`);
     }
-    await expect.poll(() => restorer.status().saved, { timeout: 30_000 }).toBe(true);
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe(`${published}Typed.\n`);
+    for (const one of [survivor, restorer]) {
+      await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
+    }
     // A wait: an app opens a new draft head at most every 10 s, which has no
     // signal; past that, the survivor opens the restored draft as it lands.
     await new Promise((resolve) => setTimeout(resolve, 11_000));
@@ -966,18 +1004,42 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
       const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
       landed = Date.now();
       await new Promise((resolve) => setTimeout(resolve, closesAfter));
+      // A presence is due every 15 s.
+      if (closesOnPresence) {
+        await expect
+          .poll(() => presenceAt, { timeout: 20_000 })
+          .toBeGreaterThan(landed + closesAfter);
+      }
       restorer.close();
       return written;
     });
     expect(restored).toBe(true);
-    // A wait: the second has no signal.
-    await new Promise((resolve) => setTimeout(resolve, landed + 24_000 - Date.now()));
+    // Waits for the second to come: none of them has a signal.
+    const until = (at: number) =>
+      new Promise((resolve) => setTimeout(resolve, Math.max(0, landed + at * 1_000 - Date.now())));
     const typed: string[] = [];
     for (let at = 24; at <= typesUntil; at++) {
+      await until(at);
+      if (reconnects?.at === at) {
+        if (reconnects.untilGone) {
+          stalled = true;
+          // The survivor alone is listed as present.
+          await expect
+            .poll(
+              async () =>
+                ((await liveOf(owner, page.pageId)).open?.joins ?? []).filter((one) => one.present)
+                  .length,
+              { timeout: 30_000 },
+            )
+            .toBe(1);
+        }
+        survivor.offline();
+        stalled = false;
+        continue;
+      }
       const line = `\nLine ${at}.\n`;
       type(survivor, line);
       typed.push(line);
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
       expect(survivor.status().state).toEqual({ kind: 'live' });
     }
     // The restore is in, the survivor's typing beside it, all saved.
@@ -1000,4 +1062,35 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
   it('waits for a join heard from just before it closed', async () => {
     await typesAcross({ closesAfter: 14_000, typesUntil: 62 });
   }, 180_000);
+
+  // The restorer closes once it has sent a presence 10 to 25 s after the
+  // save, so its joins are listed as gone 40 to 57 s after it. The
+  // survivor's stream opens again 33 s after the save, the stop held back,
+  // while the restorer is still listed as present: the server sends that
+  // presence again, from before it closed, which isn't hearing from it.
+  it('waits on across a stream opened again, whose presences are from before', async () => {
+    await typesAcross({
+      closesAfter: 10_000,
+      closesOnPresence: true,
+      typesUntil: 60,
+      hearsLate: false,
+      reconnects: { at: 33, untilGone: false },
+    });
+  }, 180_000);
+
+  // The restore deletes the survivor's typing beside a change of its own.
+  // The restorer closes as above. The survivor hears nothing from 33 s after
+  // the save, the stop held back, until the restorer is listed as gone; its
+  // stream then opens again: those deletions count as the gone join's only
+  // 30 s into the new stream (#995), and the restored draft is folded in then.
+  it('folds in after a stream opened again a draft deleting the survivor’s typing', async () => {
+    await typesAcross({
+      closesAfter: 10_000,
+      closesOnPresence: true,
+      typesUntil: 100,
+      typedBy: 'survivor',
+      hearsLate: false,
+      reconnects: { at: 33, untilGone: true },
+    });
+  }, 240_000);
 });
