@@ -761,6 +761,8 @@ describe('a restore whose change never reached the session (#986)', () => {
     await expect.poll(markdown, { timeout: 30_000 }).toBe('See [[Notes]].\nMore.\n');
     await expect.poll(() => third.status().saved, { timeout: 30_000 }).toBe(true);
     const head = await draftOf(s.owner.ctx, s.page);
+    // A head to put typing back onto, not a rollback.
+    expect((await third.headDraft())?.revisionId).toBe(head.revisionId);
     await pages.saveDraft(s.owner.ctx, {
       page: s.page,
       basedOn: head.revisionId,

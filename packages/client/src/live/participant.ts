@@ -3280,12 +3280,17 @@ export class LiveParticipant {
   }
 
   #lastHeadBefore: SessionDraft | null = null;
+  // The latest session draft seen as head that didn't hold the last head's state.
+  #heldBack: SessionDraft | null = null;
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
+      if (this.#heldBack === draft) this.#heldBack = null;
+    } else {
+      this.#heldBack = draft;
     }
     for (
       let at = this.#basedOn.get(draft.revisionId) ?? null;
@@ -3518,6 +3523,8 @@ export class LiveParticipant {
     }
     // A newcomer that never saw an earlier fold doesn't fold it again.
     if (this.#lastHead && !holdsState(base.state, this.#lastHead.state)) {
+      // Unless the last head's own fold is being counted, which may lower its claim.
+      if (this.#countingNow(this.#lastHead.revisionId)) return this.#armFold();
       return this.#stop('the server served an older version of this page', head, false);
     }
     await this.flush();
@@ -3829,9 +3836,15 @@ export class LiveParticipant {
     this.#outsiders.delete(revision);
     this.#folded.add(revision);
     const counted = this.#drafts.get(revision);
-    // One it saw as head counts as the fold says: its claim was never the bar.
-    if (counted && this.#lastHead?.revisionId === revision) this.#lastHead = counted;
+    // One it saw as head counts as the fold says: its claim was never the
+    // bar, and a later head it held back against that claim is the last now.
+    const wasLast = counted !== undefined && this.#lastHead?.revisionId === revision;
+    if (wasLast) this.#lastHead = counted;
     if (counted && this.#head === revision) this.#sawHead(counted);
+    const later = this.#heldBack;
+    if (wasLast && later && later !== counted && !this.#ancestors.has(later.revisionId)) {
+      this.#sawHead(later);
+    }
     this.#compare();
     this.#scheduleSave();
     this.#update();
