@@ -256,7 +256,8 @@ export function liveTransport(
       await ctx.api.call(liveRoutes.end, { params });
     },
     async *stream({ after, joinId, kept }, signal) {
-      const query = new URLSearchParams({ after: String(after), joinId });
+      // `marks`: the stream says when what was stored before it is all sent (#999).
+      const query = new URLSearchParams({ after: String(after), joinId, marks: '1' });
       if (kept !== undefined) query.set('kept', String(kept));
       let response: Response;
       try {

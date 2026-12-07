@@ -730,3 +730,126 @@ describe('a restore whose change never reached the session (#986)', () => {
     expect(s.restorer.status().state).toEqual({ kind: 'live' });
   }, 180_000);
 });
+
+describe('a window reconnecting across a restore whose writer went (#999)', () => {
+  /**
+   * `ports`' stream, cut while `cut()` says so, and on opening again with
+   * its replay held back `holdMs`: the lines before its first stored
+   * message go at once, as the server sends the joins and head first.
+   */
+  function cutStream(ports: ParticipantPorts, cut: () => boolean, holdMs: number) {
+    const send = ports.live?.fetch;
+    if (!send) throw new Error('no live fetch');
+    let opened = 0;
+    ports.live = {
+      ...ports.live,
+      fetch: async (url, init) => {
+        const stream = String(url).includes('/stream?');
+        if (stream && cut()) throw new TypeError('offline');
+        const response = await send(url, init);
+        // The first stream is the join's own; the next opens again.
+        if (!stream || opened++ === 0 || !response.body) return response;
+        let held: Promise<void> | null = null;
+        let rest = '';
+        const lines = new TransformStream<Uint8Array, Uint8Array>({
+          async transform(chunk, out) {
+            rest += new TextDecoder().decode(chunk);
+            const parts = rest.split('\n');
+            rest = parts.pop() ?? '';
+            for (const line of parts) {
+              if (!held && line.startsWith('{"message"')) {
+                held = new Promise((resolve) => setTimeout(resolve, holdMs));
+              }
+              if (held) await held;
+              out.enqueue(new TextEncoder().encode(`${line}\n`));
+            }
+          },
+          flush(out) {
+            if (rest) out.enqueue(new TextEncoder().encode(rest));
+          },
+        });
+        return new Response(response.body.pipeThrough(lines), {
+          status: response.status,
+          headers: response.headers,
+        });
+      },
+    };
+  }
+
+  it('takes a gone writer’s restore from the replay, never folding it in', async () => {
+    const { owner, page } = await sharedPage(t);
+    await pages.publishPage(owner.ctx, page);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    const published = (await draftOf(owner.ctx, page)).payload.markdown;
+
+    let cut = false;
+    // Joined first, the saver, which would fold the restore in.
+    const folds: unknown[] = [];
+    const away = await join(owner, page, (ports) => {
+      cutStream(ports, () => cut, 12_000);
+      // Any fold grant it asks for.
+      const api = ports.ctx.api;
+      const call = ((route, ...args) => {
+        const [input] = args as unknown as [{ body?: { fold?: unknown } }?];
+        if ((route as unknown) === liveRoutes.sendMessages && input?.body?.fold) {
+          folds.push(input.body.fold);
+        }
+        return api.call(route, ...args);
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
+    });
+    const third = await join(owner, page);
+    const restorer = await join(owner, page, (ports) => {
+      // In process, a request body can't be `keepalive`, which leaving
+      // sends; without it, the leave reaches the server.
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) => send(url, init && { ...init, keepalive: false }),
+      };
+    });
+    // The restorer's own typing, which its restore takes out: all the
+    // restored draft claims is the restorer's, filed at once once it went.
+    type(restorer, 'Typed.\n');
+    for (const one of [away, third, restorer]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toBe(`${published}Typed.\n`);
+    }
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe(`${published}Typed.\n`);
+    await expect.poll(() => restorer.status().saved, { timeout: 30_000 }).toBe(true);
+
+    // The saver's stream breaks; the restore goes out, and its writer leaves.
+    cut = true;
+    away.offline();
+    const restored = await restorer.restoreThrough((input) =>
+      pages.restorePublished(owner.ctx, page, publishedHead, input),
+    );
+    expect(restored).toBe(true);
+    await expect.poll(() => body(third), { timeout: 30_000 }).toBe(published);
+    expect(await restorer.leave()).toBe(true);
+    // Listed as gone, the restorer's joins: the other two are all that are
+    // present, the saver's still (its stream broke only now).
+    const present = async () =>
+      ((await liveOf(owner, page.pageId)).open?.joins ?? []).filter((one) => one.present).length;
+    await expect.poll(present, { timeout: 20_000 }).toBe(2);
+
+    // Back: the restore comes in its replay, after the joins list its writer gone.
+    cut = false;
+    await expect.poll(() => body(away), { timeout: 30_000 }).toBe(published);
+    await expect.poll(() => away.status().saved, { timeout: 30_000 }).toBe(true);
+    for (const one of [away, third]) expect(one.status().state).toEqual({ kind: 'live' });
+    type(third, 'More.\n');
+    await expect
+      .poll(async () => (await draftOf(owner.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe(`${published}More.\n`);
+    for (const one of [away, third]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toBe(`${published}More.\n`);
+      expect(one.status().state).toEqual({ kind: 'live' });
+    }
+    // It took the restore from the replay: it never asked to fold anything in.
+    expect(folds).toEqual([]);
+  }, 150_000);
+});

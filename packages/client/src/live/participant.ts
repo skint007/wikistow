@@ -306,6 +306,8 @@ const MAX_WAIT_MS = 10_000;
 const TAKE_OVER_MS = 20_000;
 const CHECK_MS = 10_000;
 const HOLD_MS = 30_000;
+// How long a stream's backlog is given once the server has marked one's end.
+const MARKED_BACKLOG_MS = 120_000;
 const GRACE_MS = 25_000;
 const SNAPSHOT_BYTES = 256 * 1024;
 // A publish holds the saver's saves this long, at most once a minute for each person.
@@ -876,6 +878,12 @@ export class LiveParticipant {
   #connected = false;
   // Since when the stream has been open this time.
   #connectedAt = 0;
+  // Whether the stream open now has sent what was stored before it opened:
+  // its `caughtUp` line (#999), or, from a server that sends none, 30 s on;
+  // once one has come, 2 minutes on, should a server stop sending them.
+  #caughtUp = false;
+  #markerSeen = false;
+  #caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ports: ParticipantPorts, opening: Opening) {
     this.#ports = ports;
@@ -2352,6 +2360,7 @@ export class LiveParticipant {
       this.#foldTimer,
       this.#noticeTimer,
       this.#outOfStepTimer,
+      this.#caughtUpTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2381,6 +2390,7 @@ export class LiveParticipant {
         stopStream = () => stream.abort();
         this.#abort.signal.addEventListener('abort', stopStream, { once: true });
         const { signal } = stream;
+        this.#caughtUp = false;
         for await (const line of this.#transport.stream(
           { after: this.#position, joinId: this.#me.joinId, ...(kept !== undefined && { kept }) },
           signal,
@@ -2395,6 +2405,7 @@ export class LiveParticipant {
             // Back: what it typed meanwhile goes out from its join, as it was made.
             this.#connected = true;
             this.#connectedAt = Date.now();
+            this.#armCaughtUp();
             this.#schedule();
             this.#update();
           }
@@ -2412,6 +2423,7 @@ export class LiveParticipant {
         this.#abort.signal.removeEventListener('abort', stopStream);
       }
       if (this.#abort.signal.aborted || this.#status.state.kind !== 'live') return;
+      this.#caughtUp = false;
       if (this.#connected) {
         this.#connected = false;
         this.#update();
@@ -2425,6 +2437,24 @@ export class LiveParticipant {
       // break resumes within the join's 30 s (ADR 0015 decision 10).
       pause = Math.min(pause * 2, 2_000);
     }
+  }
+
+  // From a server that marks no backlog's end, the stream counts as caught
+  // up 30 s after it opened, as a change on its way would have come by then;
+  // from one that has marked one, a backlog is given 2 minutes.
+  #armCaughtUp(): void {
+    if (this.#caughtUpTimer) clearTimeout(this.#caughtUpTimer);
+    const at = this.#connectedAt;
+    this.#caughtUpTimer = setTimeout(
+      () => {
+        this.#caughtUpTimer = null;
+        if (this.#caughtUp || this.#connectedAt !== at || !this.#connected) return;
+        if (this.#abort.signal.aborted) return;
+        this.#caughtUp = true;
+        this.#compare();
+      },
+      this.#markerSeen ? MARKED_BACKLOG_MS : HOLD_MS,
+    );
   }
 
   // The stream open now, which going offline breaks at once.
@@ -2448,6 +2478,13 @@ export class LiveParticipant {
     else if ('ended' in line) {
       this.#setHead(line.draftHead);
       return this.#ended(line.ended);
+    } else if ('caughtUp' in line) {
+      // The backlog is in: a draft claiming what a gone join never sent may count as so now.
+      this.#markerSeen = true;
+      if (!this.#caughtUp) {
+        this.#caughtUp = true;
+        queueMicrotask(() => this.#compare());
+      }
     }
     this.#setHead(line.draftHead);
     this.#update();
@@ -2858,7 +2895,7 @@ export class LiveParticipant {
     if (!signer) {
       const since = (this.#unknownSigner ??= { head, at: Date.now() });
       if (since.head !== head) this.#unknownSigner = { head, at: Date.now() };
-      else if (Date.now() - since.at > HOLD_MS) {
+      else if (Date.now() - since.at > HOLD_MS && this.#caughtUp) {
         // Claiming typing of joins still here, this app just hasn't been sent it:
         // folding it would put that typing in twice. It can't catch up instead.
         const held = this.document.state().vector;
@@ -2932,7 +2969,10 @@ export class LiveParticipant {
       // Its fold is placed: it counts as the fold's notice says, so wait for that.
       const placed = this.#placedAt.get(head.revisionId);
       if (placed && !head.foldedBy && !holdsState(state, head.state)) {
-        if (Date.now() - placed.at > HOLD_MS) {
+        // Its update and notice may still be in the stream's backlog, or its
+        // notice being counted.
+        const waiting = !this.#caughtUp || this.#countingNow(head.revisionId);
+        if (Date.now() - placed.at > HOLD_MS && !waiting) {
           return this.#stop(
             'a change folded in from outside never said it was saved',
             null,
@@ -2974,7 +3014,8 @@ export class LiveParticipant {
       // stream open all that while, as for the gone joins' deletions above.
       // Not from that look: a join gone without leaving is listed as gone
       // only 30 s on too, and its draft is then folded in.
-      if (!goneOnly && this.#connected && Date.now() > this.#heldOpen(head)) {
+      // Nor while the stream's backlog may still hold what it lacks.
+      if (!goneOnly && this.#connected && this.#caughtUp && Date.now() > this.#heldOpen(head)) {
         this.#stop('the saved page claims changes that never came', null, false);
       }
       return;
@@ -3029,6 +3070,8 @@ export class LiveParticipant {
     /** Joins whose changes a fold put in count too, as for counting that fold. */
     { folded = false }: { folded?: boolean } = {},
   ): number[] | null {
+    // What a gone join sent may still be in the stream's backlog (#999).
+    if (!folded && !this.#caughtUp) return null;
     const made = new Set<number>();
     for (const [client, clock] of draft.state.vector) {
       if ((state.vector.get(client) ?? 0) < clock) made.add(client);
@@ -3277,6 +3320,8 @@ export class LiveParticipant {
     const placed = this.#placedAt.get(head);
     if (!grant || grant.position === null || !placed) return;
     if (Date.now() - placed.at < HOLD_MS || this.#drafts.get(head)?.foldedBy) return;
+    // Its update and notice may still be in the stream's backlog, or its notice being counted.
+    if (!this.#caughtUp || this.#countingNow(head)) return;
     // Nobody can save over it, and the server grants it no second fold: the
     // session ends, so the next starts from the head (section 5.10, **Saving**).
     this.#stop('a change folded in from outside never said it was saved', null, true, true);
@@ -3635,7 +3680,23 @@ export class LiveParticipant {
     if (!placed) return void this.#foldNotices.set(id, { revision, join, state });
     this.#foldNotices.delete(id);
     if (placed.join !== join || this.#drafts.get(revision)?.foldedBy) return;
-    void this.#countFold(revision, grant, placed.decoded, state);
+    const counting = { since: Date.now() };
+    this.#counting.set(revision, counting);
+    void this.#countFold(revision, grant, placed.decoded, state).finally(() => {
+      if (this.#counting.get(revision) === counting) this.#counting.delete(revision);
+      this.#compare();
+    });
+  }
+
+  // Folds whose Saved notice is being counted now, and since when: the
+  // latest count of each.
+  readonly #counting = new Map<RevisionId, { since: number }>();
+
+  // Whether a notice of `revision`'s fold is being counted, for at most 30 s:
+  // one whose drafts never open holds nothing back for good.
+  #countingNow(revision: RevisionId): boolean {
+    const counting = this.#counting.get(revision);
+    return counting !== undefined && Date.now() - counting.since < HOLD_MS;
   }
 
   async #countFold(
