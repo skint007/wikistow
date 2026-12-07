@@ -21,7 +21,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
-import { sharedPage } from './support/live.ts';
+import { atFurtherJoin, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -1145,6 +1145,54 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
       reconnects: { at: 33, untilGone: true },
     });
   }, 240_000);
+});
+
+describe('the person’s edit while a copy’s change goes in (#1001)', () => {
+  /** A window on a page whose body, saved, reads `xx`, and whose publication reads `x`. */
+  async function onRun() {
+    const { owner, page } = await sharedPage(t);
+    const draft = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: draft.revisionId,
+      payload: { ...draft.payload, markdown: 'x\n' },
+    });
+    await pages.publishPage(owner.ctx, page);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    // The copy's further join first sends after the copy is made.
+    const hook = atFurtherJoin(owner);
+    const mine = await join({ ...owner, ctx: hook.ctx }, page);
+    mine.edit((document) => changeText(document.text('body'), 'xx\n'));
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // The person deletes the first x as the copy is saved.
+    hook.arm(() => mine.edit((document) => document.text('body').delete(0, 1)));
+    const settles = async () => {
+      expect(hook.ran()).toBe(true);
+      expect(body(mine)).toBe('x\n');
+      await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+      expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
+      expect(mine.status().state).toEqual({ kind: 'live' });
+    };
+    return { owner, page, publishedHead, mine, settles };
+  }
+
+  it('keeps a restore and an edit meanwhile from deleting more than either meant', async () => {
+    const { owner, page, publishedHead, mine, settles } = await onRun();
+    // The restore deletes the second x.
+    const restored = await mine.restoreThrough((input) =>
+      pages.restorePublished(owner.ctx, page, publishedHead, input),
+    );
+    expect(restored).toBe(true);
+    await settles();
+  });
+
+  it('keeps a file’s change and an edit meanwhile from deleting more than either meant', async () => {
+    const { mine, settles } = await onRun();
+    // The copy's change deletes the second x.
+    expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe(true);
+    await settles();
+  });
 });
 
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {

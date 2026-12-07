@@ -20,7 +20,7 @@ import { pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
-import { sharedPage } from './support/live.ts';
+import { atFurtherJoin, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -626,3 +626,208 @@ describe('an approved chat edit', () => {
     await expect.poll(() => body(mine), { timeout: 30_000 }).toBe('One, edited.\n\nTwo.\n');
   });
 });
+
+describe('the person’s edit while a fold goes in (#1001)', () => {
+  /**
+   * Two windows on a page whose body, saved, reads `text`: `mine` folds,
+   * joined first, through `hook`, which runs what a test arms as its fold's
+   * further join first sends, after the fold's copy is made.
+   */
+  async function foldingOn(text: string) {
+    const { owner, editor, page } = await sharedPage(t);
+    const hook = atFurtherJoin(owner);
+    const mine = await join(owner, page, { ctx: hook.ctx });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    setBody(mine, text);
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(text);
+    // Saved: the draft from outside goes on from it, and is merged from it.
+    await expect
+      .poll(async () => (await draftOf(editor.ctx, page)).payload.markdown, { timeout: 30_000 })
+      .toBe(text);
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    // Both windows end on `wanted`, saved, live.
+    const settles = async (wanted: string) => {
+      await expect.poll(() => hook.ran(), { timeout: 30_000 }).toBe(true);
+      await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(wanted);
+      await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(wanted);
+      await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+      await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+      expect(body(mine)).toBe(wanted);
+      expect(body(theirs)).toBe(wanted);
+      expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(wanted);
+      for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
+    };
+    return { owner, editor, page, hook, mine, theirs, settles };
+  }
+
+  // Delete one character of `participant`'s body at `at`, as the person.
+  const deleteAt = (participant: LiveParticipant, at: number) =>
+    participant.edit((document) => document.text('body').delete(at, 1));
+
+  it('keeps an edit made as the fold is saved from deleting more than either meant', async () => {
+    const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    // Text the app puts in, and under what origin.
+    const putIn: unknown[] = [];
+    mine.document.text('body').observe((event, transaction) => {
+      if (event.delta.some((op) => typeof op.insert === 'string')) putIn.push(transaction.origin);
+    });
+    // The person deletes the first x as the fold goes out; the fold deletes the second.
+    hook.arm(() => deleteAt(mine, 'Inside.\n\n'.length));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    // Either alone leaves one x; so do both.
+    await settles('Inside.\n\nx\n');
+    // The x put back goes in as an editor takes others' changes, so the
+    // source editor shows it at once rather than holding the text apart.
+    expect(putIn).toHaveLength(1);
+    expect(putIn[0]).not.toBe(mine.localOrigin);
+  });
+
+  it('keeps both replacements where the fold and the person each replaced a character of a run', async () => {
+    const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    // The fold makes the second x a z; the person makes the first a y.
+    hook.arm(() =>
+      mine.edit((document) => {
+        const text = document.text('body');
+        text.delete('Inside.\n\n'.length, 1);
+        text.insert('Inside.\n\n'.length, 'y');
+      }),
+    );
+    await saveOutside(editor, page, () => 'Inside.\n\nxz\n');
+    await settles('Inside.\n\nyz\n');
+  });
+
+  it('keeps both insertions where the fold and the person put in the same character', async () => {
+    const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    // The fold appends an x; the person puts one in before the run.
+    hook.arm(() =>
+      mine.edit((document) => document.text('body').insert('Inside.\n\n'.length, 'x')),
+    );
+    await saveOutside(editor, page, () => 'Inside.\n\nxxx\n');
+    await settles('Inside.\n\nxxxx\n');
+  });
+
+  it('leaves another window’s deletion as Yjs merges it, while this one edits the title', async () => {
+    const { editor, page, hook, mine, theirs, settles } = await foldingOn('Inside.\n\nxxx\n');
+    // The fold puts a y in after the first x; the other window deletes that x.
+    hook.arm(() => {
+      deleteAt(theirs, 'Inside.\n\n'.length);
+      mine.change({ texts: { title: 'Renamed meanwhile' } });
+    });
+    await saveOutside(editor, page, () => 'Inside.\n\nxyxx\n');
+    await settles('Inside.\n\nyxx\n');
+    expect(mine.document.text('title').toJSON()).toBe('Renamed meanwhile');
+  });
+
+  it('writes an editor’s held typing just before the fold goes in, on the text it was made on', async () => {
+    const { editor, page, hook, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    // As the visual editor writes the edit it holds, just before a change goes in.
+    let held = false;
+    mine.onBeforeRemote(() => {
+      if (!held) return;
+      held = false;
+      deleteAt(mine, 'Inside.\n\n'.length);
+    });
+    // Each time it is told, whether the fold's change followed at once, and on what text.
+    let told: string | null = null;
+    let before: string | null = null;
+    mine.onBeforeRemote(() => {
+      told = body(mine);
+      queueMicrotask(() => (told = null));
+    });
+    mine.document.text('body').observe((_event, transaction) => {
+      if (told !== null && transaction.origin !== mine.localOrigin) before ??= told;
+    });
+    hook.arm(() => (held = true));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\nx\n');
+    // Told just before the fold's change went in, with the held edit written.
+    expect(before).toBe('Inside.\n\nx\n');
+  });
+
+  it('leaves a run another window took out meanwhile as Yjs merges it', async () => {
+    const { editor, page, hook, mine, theirs, settles } = await foldingOn('Top\nxx\nBottom\n');
+    // The other window deletes the line, and this one its first x, as the
+    // fold, deleting the second, goes out: put back, an x would join the next line.
+    hook.arm(async () => {
+      theirs.edit((document) => document.text('body').delete('Top\n'.length, 'xx\n'.length));
+      deleteAt(mine, 'Top\n'.length);
+      await expect.poll(() => body(mine), { timeout: 30_000 }).toBe('Top\nBottom\n');
+    });
+    await saveOutside(editor, page, () => 'Top\nx\nBottom\n');
+    await settles('Top\nBottom\n');
+  });
+
+  it('leaves a run as Yjs merges it where another window took out the character this one did', async () => {
+    const { editor, page, hook, mine, theirs, settles } = await foldingOn('Inside.\n\nxx\n');
+    // Both take the first x out at once, as the fold, deleting the second,
+    // goes out. This app takes the other window's deletion in after its own,
+    // so only the update names it: another window took from the run, which
+    // stays as Yjs merges it.
+    hook.arm(async () => {
+      const at = 'Inside.\n\n'.length;
+      // With a title in the same change, which says when it reached this app.
+      theirs.edit((document) => {
+        document.text('body').delete(at, 1);
+        changeText(document.text('title'), 'Both took one');
+      });
+      deleteAt(mine, at);
+      await expect
+        .poll(() => mine.document.text('title').toJSON(), { timeout: 30_000 })
+        .toBe('Both took one');
+    });
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\n\n');
+  });
+
+  it('counts typing an editor writes as it hears the fold go in, and keeps it', async () => {
+    const { editor, page, hook, mine, settles } = await foldingOn('old\n\nxx\n\nBody.\n');
+    // As the draft view reads the visual editor once it hears the fold's
+    // change: typing held on the text before it, carried onto the text after
+    // as the change moved it.
+    let held: { first: number; period: number } | null = null;
+    mine.document.text('body').observe((event, transaction) => {
+      if (!held || transaction.origin === mine.localOrigin) return;
+      const first = follow(held.first, event.delta);
+      const period = follow(held.period, event.delta);
+      held = first === null || period === null ? null : { first, period };
+    });
+    mine.onChange((local) => {
+      if (local || !held) return;
+      const { first, period } = held;
+      held = null;
+      mine.edit((document) => {
+        const text = document.text('body');
+        text.delete(period, 1);
+        text.insert(period, '!');
+        text.delete(first, 1);
+      });
+    });
+    hook.arm(() => {
+      const now = body(mine);
+      held = { first: now.indexOf('xx'), period: now.indexOf('.') };
+    });
+    // The fold changes the first line and deletes the second x.
+    await saveOutside(editor, page, () => 'new\n\nx\n\nBody.\n');
+    await settles('new\n\nx\n\nBody!\n');
+  });
+});
+
+/** Where the character at `at` went, by a Yjs text delta; null once deleted. */
+function follow(
+  at: number,
+  delta: readonly { insert?: unknown; delete?: number | undefined; retain?: number | undefined }[],
+): number | null {
+  let old = 0;
+  let moved = at;
+  for (const op of delta) {
+    if (old > at) break;
+    if (op.retain !== undefined) old += op.retain;
+    else if (op.delete !== undefined) {
+      if (at < old + op.delete) return null;
+      moved -= op.delete;
+      old += op.delete;
+    } else if (typeof op.insert === 'string') moved += op.insert.length;
+  }
+  return moved;
+}
