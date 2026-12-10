@@ -41,6 +41,14 @@ EMULATOR_PORT=5584
 adb=$ANDROID_HOME/platform-tools/adb
 cd "$(dirname "$0")/.."
 
+# adb for a question that should be answered at once, cut off after 15
+# seconds where the system has a command for that (macOS has none of its
+# own): a device that has frozen can hold a question open for good.
+limit=$(command -v timeout || command -v gtimeout || true)
+quick() {
+  ${limit:+"$limit" 15} "$adb" "$@"
+}
+
 emulator_pid=
 emulator_log=${TMPDIR:-/tmp}/wikistow-emulator.log
 # Only the emulator this script started, by its process: never one that was
@@ -68,7 +76,7 @@ if [ "${1:-}" = --emulator ]; then
   fi
   # Checked before starting, since adb would answer for whatever emulator is
   # on that port as readily as for the one about to start there.
-  if [ "$("$adb" -s "emulator-$EMULATOR_PORT" get-state 2>/dev/null)" = device ]; then
+  if [ "$(quick -s "emulator-$EMULATOR_PORT" get-state 2>/dev/null)" = device ]; then
     echo "An emulator is already running on port $EMULATOR_PORT. Stop it first." >&2
     exit 1
   fi
@@ -84,10 +92,15 @@ elif [ $# -gt 0 ]; then
 elif [ -z "${ANDROID_SERIAL:-}" ]; then
   # The one device attached, by name from here on: each adb call would
   # otherwise pick again, and could pick another one plugged in meanwhile.
-  serial=$("$adb" get-serialno 2>&1) || serial="none: $serial"
+  # adb's own start-up says things too, so it is started first and only what
+  # the question prints is read.
+  "$adb" start-server >/dev/null 2>&1 || true
+  serial=$(quick get-serialno 2>/dev/null) || serial=
   case "$serial" in
-  unknown | none:*)
-    echo "No one device to use ($serial). Attach one, set ANDROID_SERIAL, or use --emulator." >&2
+  '' | unknown)
+    echo "No one device to use:" >&2
+    "$adb" devices >&2 || true
+    echo "Attach one, set ANDROID_SERIAL to one of them, or use --emulator." >&2
     exit 1
     ;;
   esac
@@ -98,7 +111,7 @@ fi
 # that has gone, for as long as it takes; this one answers at once.
 present() {
   [ -z "$emulator_pid" ] || kill -0 "$emulator_pid" 2>/dev/null || return 1
-  [ "$("$adb" get-state 2>/dev/null)" = device ]
+  [ "$(quick get-state 2>/dev/null)" = device ]
 }
 
 # adb on the device, or the end of the script if the device has gone.
@@ -120,7 +133,7 @@ for _ in $(seq 1 "$((BOOT_WAIT / 2))"); do
     echo "The emulator stopped" >&2
     break
   fi
-  if [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+  if [ "$(quick shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
     booted=yes
     break
   fi
@@ -173,7 +186,9 @@ for _ in $(seq 1 "$((WAIT / 2))"); do
     gone=yes
     break
   fi
-  log=$(lines)
+  # Added to what earlier reads found: a busy device's log can let go of a
+  # line before the run ends.
+  log=$(printf '%s\n%s\n' "$log" "$(lines)" | awk 'NF && !seen[$0]++')
   if grep -qx "$TAG done" <<<"$log"; then
     finished=yes
     break
@@ -203,4 +218,21 @@ for needed in "native calls: " "passphrase key in " "vectors made " "shared libr
     exit 1
   }
 done
+# And the two that count have to count all of theirs, whether or not the line
+# for each one that failed is still there to read.
+all_of() {
+  local line
+  line=$(grep -m1 "^$TAG $1" <<<"$log" || true)
+  [[ $line =~ ([0-9]+)\ of\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]
+}
+for counted in "native calls: " "vectors [0-9]"; do
+  all_of "$counted" || {
+    echo "Not all passed: $(grep -m1 "^$TAG $counted" <<<"$log" || echo "no line for \"$counted\"")" >&2
+    exit 1
+  }
+done
+grep -q "^$TAG passphrase key in .*: as Node\$" <<<"$log" || {
+  echo "The passphrase key isn't Node's, or took too long" >&2
+  exit 1
+}
 echo "Every check passed"
