@@ -66,6 +66,12 @@ if [ "${1:-}" = --emulator ]; then
     (yes || true) | "$tools/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
     echo no | "$tools/avdmanager" create avd --force --name "$AVD" --package "$IMAGE" >/dev/null
   fi
+  # Checked before starting, since adb would answer for whatever emulator is
+  # on that port as readily as for the one about to start there.
+  if [ "$("$adb" -s "emulator-$EMULATOR_PORT" get-state 2>/dev/null)" = device ]; then
+    echo "An emulator is already running on port $EMULATOR_PORT. Stop it first." >&2
+    exit 1
+  fi
   echo "Starting an emulator ($IMAGE)"
   "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -port "$EMULATOR_PORT" -no-window -no-audio \
     -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$emulator_log" 2>&1 &
@@ -75,7 +81,35 @@ if [ "${1:-}" = --emulator ]; then
 elif [ $# -gt 0 ]; then
   echo "usage: $0 [--emulator]" >&2
   exit 2
+elif [ -z "${ANDROID_SERIAL:-}" ]; then
+  # The one device attached, by name from here on: each adb call would
+  # otherwise pick again, and could pick another one plugged in meanwhile.
+  serial=$("$adb" get-serialno 2>&1) || serial="none: $serial"
+  case "$serial" in
+  unknown | none:*)
+    echo "No one device to use ($serial). Attach one, set ANDROID_SERIAL, or use --emulator." >&2
+    exit 1
+    ;;
+  esac
+  export ANDROID_SERIAL=$serial
 fi
+
+# Whether the device is still there. adb's other commands wait for a device
+# that has gone, for as long as it takes; this one answers at once.
+present() {
+  [ -z "$emulator_pid" ] || kill -0 "$emulator_pid" 2>/dev/null || return 1
+  [ "$("$adb" get-state 2>/dev/null)" = device ]
+}
+
+# adb on the device, or the end of the script if the device has gone.
+device() {
+  if ! present; then
+    echo "The device went away" >&2
+    [ -z "$emulator_pid" ] || tail -40 "$emulator_log" >&2
+    exit 1
+  fi
+  "$adb" "$@"
+}
 
 # Waits for a device that has finished starting. An emulator that stops, or
 # never shows up, ends the wait with its own log, not after the job's limit.
@@ -99,7 +133,7 @@ if [ -z "$booted" ]; then
   exit 1
 fi
 
-abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
+abi=$(device shell getprop ro.product.cpu.abi | tr -d '\r')
 abis=$abi
 [ "$abi" = arm64-v8a ] || abis=$abi,arm64-v8a
 
@@ -107,20 +141,25 @@ echo "Building for $abis"
 [ -d android ] || npx expo prebuild --platform android --no-install
 (cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abis" --console=plain)
 
-"$adb" install -r android/app/build/outputs/apk/release/app-release.apk
-"$adb" logcat -c
-"$adb" shell am force-stop "$APP_ID"
-"$adb" shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+device install -r android/app/build/outputs/apk/release/app-release.apk
+device shell am force-stop "$APP_ID"
+device shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 
-# Whether the device is still there. adb's other commands wait for a device
-# that has gone, for as long as it takes; this one answers at once.
-present() {
-  [ -z "$emulator_pid" ] || kill -0 "$emulator_pid" 2>/dev/null || return 1
-  [ "$("$adb" get-state 2>/dev/null)" = device ]
+# The app's process, whose lines in the log are this run's. The device's log
+# is left as it is: on a developer's phone it holds other apps' lines too.
+app_pid=
+for _ in $(seq 1 15); do
+  app_pid=$(device shell pidof "$APP_ID" | tr -d '\r' || true)
+  [ -z "$app_pid" ] || break
+  sleep 1
+done
+[ -n "$app_pid" ] || {
+  echo "The app didn't start" >&2
+  exit 1
 }
 
 lines() {
-  "$adb" logcat -d -s ReactNativeJS:V | sed -n "s/^.*ReactNativeJS: \($TAG .*\)$/\1/p"
+  "$adb" logcat -d --pid="$app_pid" -s ReactNativeJS:V | sed -n "s/^.*ReactNativeJS: \($TAG .*\)$/\1/p"
 }
 
 echo "Running the checks"
