@@ -23,6 +23,14 @@ const coded = (code: string) => () => {
   throw Object.assign(new Error('refused'), { code });
 };
 
+// Throws an error that says more than its code, as the client's refusals do.
+const detailed = () => {
+  throw Object.assign(new Error('refused'), { code: 'stale', detail: { version: 2, by: 'bob' } });
+};
+
+// An array whose first slot was never filled, as a decoder that skipped an entry would leave it.
+const withHole = (): number[] => Object.assign(new Array<number>(2), { 1: 7 });
+
 // Each case, with whether it should hold.
 const cases: [string, boolean, (expect: Library) => void][] = [
   ['toBe, same', true, (e) => e('a').toBe('a')],
@@ -79,6 +87,43 @@ const cases: [string, boolean, (expect: Library) => void][] = [
     'toEqual, signed and unsigned bytes',
     false,
     (e) => e(new Int8Array([1])).toEqual(new Uint8Array([1])),
+  ],
+  ['toEqual, a slot never filled', false, (e) => e(withHole()).toEqual([5, 7])],
+  ['toEqual, a slot never filled is undefined', true, (e) => e(withHole()).toEqual([undefined, 7])],
+  [
+    'toEqual, a slot never filled inside a map',
+    false,
+    (e) => e(new Map([['a', withHole()]])).toEqual(new Map([['a', [5, 7]]])),
+  ],
+  [
+    'toMatchObject, a slot never filled',
+    false,
+    (e) => e({ a: withHole() }).toMatchObject({ a: [5, 7] }),
+  ],
+  [
+    'toMatchObject, undefined asked for and absent',
+    false,
+    (e) => e({ a: 1 }).toMatchObject({ b: undefined }),
+  ],
+  [
+    'toMatchObject, undefined asked for and there',
+    true,
+    (e) => e({ a: 1, b: undefined }).toMatchObject({ b: undefined }),
+  ],
+  [
+    'toThrow, a nested part exactly',
+    true,
+    (e) => e(detailed).toThrow(e.objectContaining({ detail: { version: 2, by: 'bob' } })),
+  ],
+  [
+    'toThrow, a nested part that holds more',
+    false,
+    (e) => e(detailed).toThrow(e.objectContaining({ detail: { version: 2 } })),
+  ],
+  [
+    'toThrow, a property the error lacks',
+    false,
+    (e) => e(coded('x')).toThrow(e.objectContaining({ detail: undefined })),
   ],
   ['toMatchObject, subset', true, (e) => e({ a: 1, b: 2 }).toMatchObject({ a: 1 })],
   [

@@ -55,12 +55,26 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
 };
 
 /**
- * `toEqual`'s equality: the same shape and values, where a property holding
- * `undefined` counts as absent. With `subset`, `actual` may hold more
- * properties than `expected` (`toMatchObject`, `objectContaining`).
+ * How two values are compared. `equal` is `toEqual`'s way: the same shape and
+ * values, where a property holding `undefined` counts as absent. `subset` is
+ * `toMatchObject`'s: at every depth `actual` may hold more properties than
+ * `expected`, but must have each one `expected` names, `undefined` or not.
  */
-function equals(actual: unknown, expected: unknown, subset: boolean): boolean {
-  if (isContaining(expected)) return equals(actual, expected[CONTAINING], true);
+type Mode = 'equal' | 'subset';
+
+/**
+ * `objectContaining`: `actual` has each property the sample names, and each
+ * equals the sample's as `toEqual` would have it. Only the top level may hold
+ * more.
+ */
+function contains(actual: unknown, sample: Record<string, unknown>): boolean {
+  if (typeof actual !== 'object' || actual === null) return false;
+  const held = actual as Record<string, unknown>;
+  return Object.keys(sample).every((key) => key in held && equals(held[key], sample[key], 'equal'));
+}
+
+function equals(actual: unknown, expected: unknown, mode: Mode): boolean {
+  if (isContaining(expected)) return contains(actual, expected[CONTAINING]);
   if (Object.is(actual, expected)) return true;
   if (typeof actual !== 'object' || typeof expected !== 'object') return false;
   if (actual === null || expected === null) return false;
@@ -73,10 +87,13 @@ function equals(actual: unknown, expected: unknown, subset: boolean): boolean {
   }
   if (Array.isArray(actual) || Array.isArray(expected)) {
     if (!Array.isArray(actual) || !Array.isArray(expected)) return false;
-    return (
-      actual.length === expected.length &&
-      actual.every((item, index) => equals(item, expected[index], subset))
-    );
+    if (actual.length !== expected.length) return false;
+    // By index, not `every`, which skips a slot never filled: that slot
+    // must not pass for whatever was expected in it.
+    for (let index = 0; index < expected.length; index++) {
+      if (!equals(actual[index], expected[index], mode)) return false;
+    }
+    return true;
   }
   // Maps and sets by their entries, with keys and members compared as a map
   // looks them up: the vectors key theirs by strings.
@@ -84,22 +101,23 @@ function equals(actual: unknown, expected: unknown, subset: boolean): boolean {
     if (!(actual instanceof Map) || !(expected instanceof Map)) return false;
     if (actual.size !== expected.size) return false;
     return [...expected].every(
-      ([key, value]) => actual.has(key) && equals(actual.get(key), value, subset),
+      ([key, value]) => actual.has(key) && equals(actual.get(key), value, mode),
     );
   }
   if (actual instanceof Set || expected instanceof Set) {
     if (!(actual instanceof Set) || !(expected instanceof Set)) return false;
     return actual.size === expected.size && [...expected].every((member) => actual.has(member));
   }
-  // An error, as `objectContaining` meets it in `toThrow`, is read by its properties.
-  const readable = (value: object) => isPlain(value) || value instanceof Error;
-  if (!readable(actual) || !readable(expected)) return false;
-  const left = actual as Record<string, unknown>;
-  const right = expected as Record<string, unknown>;
+  if (!isPlain(actual) || !isPlain(expected)) return false;
+  if (mode === 'subset') {
+    return Object.keys(expected).every(
+      (key) => key in actual && equals(actual[key], expected[key], mode),
+    );
+  }
   const defined = (value: Record<string, unknown>) =>
     Object.keys(value).filter((key) => value[key] !== undefined);
-  if (!subset && defined(left).length !== defined(right).length) return false;
-  return defined(right).every((key) => equals(left[key], right[key], subset));
+  if (defined(actual).length !== defined(expected).length) return false;
+  return defined(expected).every((key) => equals(actual[key], expected[key], mode));
 }
 
 const show = (value: unknown): string => {
@@ -141,11 +159,11 @@ class Expectation {
   }
 
   toEqual(expected: unknown): void {
-    this.#check(equals(this.#actual, expected, false), `to equal ${show(expected)}`);
+    this.#check(equals(this.#actual, expected, 'equal'), `to equal ${show(expected)}`);
   }
 
   toMatchObject(expected: unknown): void {
-    this.#check(equals(this.#actual, expected, true), `to match ${show(expected)}`);
+    this.#check(equals(this.#actual, expected, 'subset'), `to match ${show(expected)}`);
   }
 
   toBeNull(): void {
@@ -170,7 +188,7 @@ class Expectation {
       thrown = { error };
     }
     const matched =
-      thrown !== null && (expected === undefined || equals(thrown.error, expected, false));
+      thrown !== null && (expected === undefined || equals(thrown.error, expected, 'equal'));
     this.#check(matched, expected === undefined ? 'to throw' : `to throw ${show(expected)}`);
   }
 }

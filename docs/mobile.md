@@ -47,7 +47,7 @@ On iOS they show in the bundler's own output.
 1. **The engine.** Which of the built-ins the shared packages use are there.
 2. **Encryption.** libsodium loads, and derives a passphrase key that must match the one Node derives from the same input. It times that, and sealing and hashing a megabyte.
 3. **The protocol's vectors.** `packages/client/test/vectors.test.ts`, the same file Node and Chromium run, with nothing changed. The app answers its `vite-plus/test` import with `src/harness.ts`, which has the matchers that file uses. `test/harness.test.ts` runs each of them beside the real one, so a matcher too lax to catch a wrong byte fails there.
-4. **A round trip,** if a WikiStow server answers on `http://localhost:3000` with a `/__seed` address that gives a test person's email, password and passphrase: sign in, open the vault, list the spaces and a tree, read a page, and hear the tree change. With no such server it says so and goes on. An Android emulator reaches the computer's port with `adb reverse tcp:3000 tcp:3000`.
+4. **A round trip,** if a WikiStow server answers on `http://localhost:3000` with a `/__seed` address that gives a test person's email, password and passphrase: sign in, open the vault, list the spaces and a tree, read a page, hear that space's tree change, and give the stream up, which must end it at once. With no such server it says so and goes on. An Android emulator reaches the computer's port with `adb reverse tcp:3000 tcp:3000`.
 
 On 2026-12-09 all of it passed on an Android emulator (API 36.1) and an iPhone simulator (iOS 27.2), with all 42 vector tests (#1014).
 
@@ -63,5 +63,7 @@ React Native's engine, Hermes, is not a browser. What the checks found missing, 
 | `Intl.Segmenter` | `packages/client/src/merge/body.ts` | `@formatjs/intl-segmenter` (`src/polyfills.ts`) |
 | `isomorphic-webcrypto` | Yjs's lib0 asks for it under React Native | `src/webcrypto.ts` |
 | `Array.prototype.toSorted`, `Intl.PluralRules`, `Intl.ListFormat`, `Intl.RelativeTimeFormat`, `Intl.DisplayNames`, the RegExp `v` flag, `Symbol.dispose` | Some of the shared code, and i18next's plurals | Nothing yet. The vectors and the round trip don't reach them |
+
+One thing differs between the two systems. On iOS a streaming answer reaches the app only with its first bytes: the tree-change stream, whose headers arrive in milliseconds, is handed over after 15 seconds, with the first blank line the server sends to keep it open. On Android it is handed over at once. Whatever takes a stream's answer as the sign that the server is there (ADR 0009, decision 4) has to allow for that on iOS.
 
 In plain JavaScript the passphrase key (Argon2id at the vault's limits) takes about 37 seconds, against a tenth of a second in a browser, and sealing or hashing a megabyte takes about a second. So the app will carry its own binding to libsodium for those calls, with the vector tests as its check. Until it does, unlocking is that slow.

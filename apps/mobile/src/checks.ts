@@ -149,6 +149,12 @@ async function vectors(report: Report): Promise<void> {
     return;
   }
   const { value: outcomes, ms } = await timed(runTests);
+  // The tests register as their file loads, which happens once. A second run
+  // without a reload, as after a Fast Refresh, finds none: that is no pass.
+  if (outcomes.length === 0) {
+    report('vectors FAILED: no tests ran. Reload the app to load them again');
+    return;
+  }
   const failed = outcomes.filter((outcome) => outcome.failure !== null);
   for (const { name, failure } of failed) report(`vector FAILED ${name}: ${failure}`);
   // Not `toSorted`: Hermes doesn't have it.
