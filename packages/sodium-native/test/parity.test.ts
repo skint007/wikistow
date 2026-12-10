@@ -122,6 +122,22 @@ describe('a native method gone wrong is noticed', () => {
     expect(problemsWith('randombytes', same)).not.toEqual([]);
   });
 
+  it('randombytes writing only the first byte', () => {
+    const oneByte: Break = (_real, args) => {
+      const out = written(args);
+      if (out instanceof Uint8Array && out.length > 0) out[0] = 1 + Math.floor(Math.random() * 255);
+    };
+    expect(problemsWith('randombytes', oneByte)).not.toEqual([]);
+  });
+
+  it('boxSeal writing nothing for a message of 32 bytes, a content key', () => {
+    const skipping: Break = (real, args) => {
+      const message = args[1];
+      return message instanceof Uint8Array && message.length === 32 ? true : real(...args);
+    };
+    expect(problemsWith('boxSeal', skipping)).not.toEqual([]);
+  });
+
   it('generichashInit dropping the key', () => {
     const noKey: Break = (real, args) => real(new Uint8Array(0), args[1]);
     expect(problemsWith('generichashInit', noKey)).not.toEqual([]);

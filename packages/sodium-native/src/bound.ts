@@ -270,14 +270,17 @@ export function withNative(js: Sodium, native: Native): Sodium {
 
     // The state is a number here as it is in libsodium's wrapper: there an
     // address, here the native module's own count of hashes begun.
-    crypto_generichash_init(key: unknown, hashLength: unknown) {
+    crypto_generichash_init(key: unknown, hashLength: unknown, wanted?: unknown) {
+      // Never used, but checked, as libsodium's wrapper checks it.
+      checkFormat(wanted);
       const secret = bytesOrNone(key, 'key');
       const state = native.generichashInit(secret, count(hashLength, 'hash_length'));
       if (state === 0) refused('invalid usage');
       return state;
     },
 
-    crypto_generichash_update(state: unknown, chunk: unknown) {
+    crypto_generichash_update(state: unknown, chunk: unknown, wanted?: unknown) {
+      checkFormat(wanted);
       given(state, 'state_address');
       const input = bytes(chunk, 'message_chunk');
       if (typeof state !== 'number' || !native.generichashUpdate(state, input)) {
@@ -387,7 +390,8 @@ export function withNative(js: Sodium, native: Native): Sodium {
       return format(out, wanted);
     },
 
-    crypto_core_ed25519_is_valid_point(point: unknown) {
+    crypto_core_ed25519_is_valid_point(point: unknown, wanted?: unknown) {
+      checkFormat(wanted);
       return native.isValidPoint(sized(point, 'repr', js.crypto_core_ed25519_BYTES));
     },
 

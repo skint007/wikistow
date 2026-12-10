@@ -83,7 +83,7 @@ Everywhere else WikiStow runs, libsodium is WebAssembly. Hermes has none, and li
 
 **How it is built.** The module is C++ (`cpp/WikistowSodium.cpp`), one method for each libsodium call, and React Native's autolinking builds it into the app with libsodium itself: on Android through `android/CMakeLists.txt`, on iOS through `WikistowSodium.podspec`. Bytes cross as `Uint8Array`s that C++ reads and writes in place, so no key is copied on the way.
 
-**Where libsodium comes from.** `libsodium.json` names one release, with its SHA-256. The first build downloads it (`scripts/fetch-libsodium.mjs`) into `packages/sodium-native/libsodium`, which isn't kept in the repository, and refuses a download with any other hash. Nothing already compiled is taken from anyone. Both builds compile every C file with what libsodium's own `configure` would define, which `cpp/libsodium-config.h` holds in place of running it.
+**Where libsodium comes from.** `libsodium.json` names one release, with its SHA-256. The first build downloads it (`scripts/fetch-libsodium.mjs`) into a folder of `packages/sodium-native/libsodium` named for the release and its hash, which isn't kept in the repository, and refuses a download with any other hash. Nothing already compiled is taken from anyone. Both builds compile every C file with what libsodium's own `configure` would define, which `cpp/libsodium-config.h` holds in place of running it.
 
 **How it is checked.** `packages/sodium-native/test` runs the same cases in Node, with a stand-in for the native module, and breaks the stand-in one method at a time to show each break is noticed. That covers `bound.ts`. Another test there reads `packages/client/src` and fails if it calls a libsodium function that isn't in `BOUND`, since a call left in JavaScript gives the right bytes and only shows as slowness. The C++ and libsodium's build are covered only on a device, by check 2 above, so run the app on both systems after changing either.
 
@@ -92,4 +92,4 @@ Everywhere else WikiStow runs, libsodium is WebAssembly. Hermes has none, and li
 1. Download the release and its `.minisig` from `download.libsodium.org/libsodium/releases`, and verify it with [Minisign](https://jedisct1.github.io/minisign/) and the key in libsodium's [installation page](https://doc.libsodium.org/installation).
 2. Put its version, addresses and `sha256sum` in `libsodium.json`.
 3. Run `scripts/configure-defs.sh android` here and `scripts/configure-defs.sh ios` on a Mac, and bring `cpp/libsodium-config.h` in line with what they print.
-4. Run the app on both systems.
+4. Build and run the app on both systems. An Android build fetches the new release by itself. On iOS, run `pod install` in `apps/mobile/ios` first, or make the folder again with `npx expo prebuild --clean`: the Xcode project names the source's folder, and still names the old one until then.

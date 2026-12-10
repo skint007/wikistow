@@ -69,6 +69,8 @@ export function parityCases(js: Sodium): ParityCase[] {
     cases.push({ call, name: `${call} ${name}`, run });
   // For arguments of the wrong type, which the types would otherwise refuse.
   const any = (value: unknown) => value as never;
+  // For one argument more than a call is declared with.
+  const loosely = (call: unknown) => call as (...args: unknown[]) => unknown;
 
   const sizes = [0, 1, 64, 65, 1000, 4097];
   const key = pattern(32, 1);
@@ -339,9 +341,12 @@ export function parityCases(js: Sodium): ParityCase[] {
     const pair = s.crypto_box_keypair();
     return [pair.publicKey.length, pair.privateKey.length, pair.keyType, Object.keys(pair)];
   });
-  for (const size of sizes) {
+  // 32 bytes is a content key, which is what the client library seals.
+  for (const size of [32, ...sizes]) {
     add('crypto_box_seal', `${size} bytes`, (s) => {
-      return s.crypto_box_seal(pattern(size, 25), reader.publicKey).length;
+      const sealed = s.crypto_box_seal(pattern(size, 25), reader.publicKey);
+      // Opened by JavaScript either way, so what compares is the message.
+      return js.crypto_box_seal_open(sealed, reader.publicKey, reader.privateKey);
     });
   }
   add('crypto_box_seal', 'text, as hex', (s) => {
@@ -427,6 +432,29 @@ export function parityCases(js: Sodium): ParityCase[] {
   point('too short', pattern(31, 27));
   point('nothing', null);
 
+  // An output format on calls that give no bytes: checked by three of them
+  // all the same, and not by the fourth.
+  add('crypto_generichash_init', 'unknown format', (s) => {
+    return loosely(s.crypto_generichash_init)(null, 32, 'nope');
+  });
+  add('crypto_generichash_init', 'format not text', (s) => {
+    return loosely(s.crypto_generichash_init)(null, 32, 5);
+  });
+  add('crypto_generichash_update', 'unknown format', (s) => {
+    const state = s.crypto_generichash_init(null, 32);
+    try {
+      return loosely(s.crypto_generichash_update)(state, 'a piece', 'nope');
+    } finally {
+      s.crypto_generichash_final(state, 32);
+    }
+  });
+  add('crypto_core_ed25519_is_valid_point', 'unknown format', (s) => {
+    return loosely(s.crypto_core_ed25519_is_valid_point)(signer.publicKey, 'nope');
+  });
+  add('crypto_sign_verify_detached', 'unknown format', (s) => {
+    return loosely(s.crypto_sign_verify_detached)(signature, message, signer.publicKey, 'nope');
+  });
+
   // Key derivation.
   const derive = (name: string, run: (sodium: Sodium) => unknown) =>
     add('crypto_kdf_derive_from_key', name, run);
@@ -467,6 +495,17 @@ const same = (a: Uint8Array, b: Uint8Array) => hex(a) === hex(b);
 const allZero = (bytes: Uint8Array) => bytes.every((byte) => byte === 0);
 
 /**
+ * Whether bytes could have come from a random source: not the same as
+ * `other`, and with few zeros among them. Of 32 random bytes, more than 8
+ * zeros turn up less than once in 10^13 tries, so bytes that were mostly
+ * never written don't pass.
+ */
+function looksRandom(bytes: Uint8Array, other: Uint8Array): boolean {
+  const zeros = bytes.filter((byte) => byte === 0).length;
+  return zeros * 4 <= bytes.length && !same(bytes, other);
+}
+
+/**
  * What can't be compared call for call: that random bytes are random, that
  * keys made by one libsodium work in the other, and that each opens what the
  * other sealed.
@@ -479,11 +518,14 @@ function crossProblems(js: Sodium, bound: Sodium): string[] {
 
   const first = bound.randombytes_buf(32);
   const second = bound.randombytes_buf(32);
-  expect(!allZero(first) && !same(first, second), 'randombytes_buf gave zeros, or the same twice');
+  expect(
+    looksRandom(first, second) && looksRandom(second, first),
+    'randombytes_buf gave zeros, or the same twice',
+  );
   const keyOne = bound.crypto_aead_xchacha20poly1305_ietf_keygen();
   const keyTwo = bound.crypto_aead_xchacha20poly1305_ietf_keygen();
   expect(
-    !allZero(keyOne) && !same(keyOne, keyTwo),
+    looksRandom(keyOne, keyTwo) && looksRandom(keyTwo, keyOne),
     'crypto_aead_xchacha20poly1305_ietf_keygen gave zeros, or the same key twice',
   );
 

@@ -14,8 +14,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pinned = JSON.parse(readFileSync(join(root, 'libsodium.json'), 'utf8'));
 const name = `libsodium-${pinned.version}`;
 const home = join(root, 'libsodium');
-const source = join(home, name);
-// Written last, so a source folder without it is one that was never finished.
+// Named for the hash as well as the release, so a folder is only ever the
+// source its name says: a new pin gets a new folder, and nothing is replaced.
+const source = join(home, `${name}-${pinned.sha256.slice(0, 16)}`);
+// Inside the folder before it is moved into place.
 const stamp = join(source, '.sha256');
 
 const done = () => existsSync(stamp) && readFileSync(stamp, 'utf8').trim() === pinned.sha256;
@@ -41,8 +43,11 @@ async function download() {
 
 if (!done()) {
   const archive = await download();
-  // Unpacked under a name of this process's own and then moved into place, so
-  // two builds that start together can't leave half a folder behind.
+  // Unpacked under a name of this process's own, then moved into place in one
+  // step. Two builds that start together each unpack a copy, and the second
+  // to finish finds the folder there and throws its copy away: a folder in
+  // place is never changed or removed, so a build reading it is never
+  // disturbed.
   const work = join(home, `.unpack-${process.pid}`);
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
@@ -58,9 +63,11 @@ if (!done()) {
       join(unpacked, 'src', 'libsodium', 'include', 'sodium', 'version.h'),
     );
     writeFileSync(join(unpacked, '.sha256'), `${pinned.sha256}\n`);
-    if (!done()) {
-      rmSync(source, { recursive: true, force: true });
+    try {
       renameSync(unpacked, source);
+    } catch (error) {
+      // Refused because the folder is there: another build put it there.
+      if (!done()) throw error;
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

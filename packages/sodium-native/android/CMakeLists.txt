@@ -21,6 +21,12 @@ if(NOT LIBSODIUM_FETCHED EQUAL 0)
   message(FATAL_ERROR "libsodium's source could not be fetched (scripts/fetch-libsodium.mjs)")
 endif()
 set(LIBSODIUM_SRC ${LIBSODIUM_DIR}/src/libsodium)
+# The step above runs when CMake configures, which a later build skips unless
+# one of its inputs changed. These are inputs: a new pin has to be fetched and
+# compiled, not passed over for the source the last build used.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${PACKAGE_DIR}/libsodium.json
+  ${PACKAGE_DIR}/scripts/fetch-libsodium.mjs)
 
 # Every C file, as libsodium's own `build.zig` takes them: each picks at
 # compile time whether its code is for this processor. The assembly is for
