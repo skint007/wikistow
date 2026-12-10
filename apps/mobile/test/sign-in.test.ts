@@ -237,6 +237,25 @@ describe('signIn', () => {
       expect(using.seen.requests).toHaveLength(1);
     });
 
+    it('ends the session the server made, when given up just as the server answers', async () => {
+      const giving = new AbortController();
+      const using = tools();
+      const send = using.send;
+      using.send = async (input, init) => {
+        const answer = await send(input, init);
+        // The answer was already on its way when the person gave up.
+        if (new Request(input).url.endsWith('/api/desktop/sessions')) giving.abort();
+        return answer;
+      };
+      expect(await signIn(SERVER, using, giving.signal)).toEqual({
+        ok: false,
+        problem: { why: 'cancelled' },
+      });
+      const last = using.seen.requests.at(-1);
+      expect(last?.url).toBe(`${SERVER}/api/auth/sign-out`);
+      expect(last?.headers.get('cookie')).toBe(COOKIE);
+    });
+
     it('redeems nothing when the browser comes back just as it is given up', async () => {
       const giving = new AbortController();
       const using = tools();

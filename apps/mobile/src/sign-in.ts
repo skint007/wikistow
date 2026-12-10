@@ -16,6 +16,7 @@ import {
   handoffCode,
   redeem,
   SignInError,
+  signOutSession,
   type SignInFailure,
 } from '@wikistow/client/app-sign-in';
 import { desktopRoutes, serverOrigin } from '@wikistow/contracts';
@@ -173,6 +174,12 @@ export async function signIn(
   try {
     const cookie = await redeem(server, code, verifier, send);
     if (cookie === null) return { ok: false, problem: { why: 'expired' } };
+    if (signal?.aborted) {
+      // Given up just as the server answered: the session it made is ended,
+      // since nobody is going to use it.
+      void signOutSession(server, cookie, AbortSignal.timeout(waitMs), tools.send);
+      return cancelled;
+    }
     return { ok: true, session: { server, cookie } };
   } catch (error) {
     return signal?.aborted ? cancelled : { ok: false, problem: problemOf(error, server) };

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { colors, space } from '../theme';
 
 /** The app's name, as it is written everywhere. */
@@ -54,9 +54,21 @@ export function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-/** A screen's contents, in the middle of it. */
+/**
+ * A screen's contents, in the middle of it, and scrolled when they don't
+ * fit: with the phone's largest text a button could otherwise end up below
+ * the screen, out of reach.
+ */
 export function Centered({ children }: { children: ReactNode }) {
-  return <View style={styles.centered}>{children}</View>;
+  return (
+    <ScrollView
+      contentContainerStyle={styles.centered}
+      // A tap on a button goes to the button, not to closing the keyboard.
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -78,5 +90,5 @@ const styles = StyleSheet.create({
   mainLabel: { color: colors.onPrimary },
   quietLabel: { color: colors.foreground },
   problem: { color: colors.problem, fontSize: 15, lineHeight: 21 },
-  centered: { flex: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
+  centered: { flexGrow: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
 });
