@@ -204,6 +204,54 @@ describe('signIn', () => {
     expect(using.seen.requests).toHaveLength(1);
   });
 
+  describe('given up from the app', () => {
+    it('stops before the browser when given up while the address is checked', async () => {
+      const giving = new AbortController();
+      const using = tools();
+      const send = using.send;
+      using.send = async (input, init) => {
+        giving.abort();
+        // As `fetch` does for a request whose signal has aborted.
+        if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        return send(input, init);
+      };
+      expect(await signIn(SERVER, using, giving.signal)).toEqual({
+        ok: false,
+        problem: { why: 'cancelled' },
+      });
+      expect(using.seen.opened).toEqual([]);
+    });
+
+    it('stops waiting for a browser that stays open, and redeems nothing', async () => {
+      const giving = new AbortController();
+      const using = tools();
+      // Android's tab can't be closed by the app: it never comes back.
+      using.browse = () => {
+        setTimeout(() => giving.abort(), 0);
+        return new Promise(() => {});
+      };
+      expect(await signIn(SERVER, using, giving.signal)).toEqual({
+        ok: false,
+        problem: { why: 'cancelled' },
+      });
+      expect(using.seen.requests).toHaveLength(1);
+    });
+
+    it('redeems nothing when the browser comes back just as it is given up', async () => {
+      const giving = new AbortController();
+      const using = tools();
+      using.browse = async () => {
+        giving.abort();
+        return `${RETURN_LINK}?code=${CODE}`;
+      };
+      expect(await signIn(SERVER, using, giving.signal)).toEqual({
+        ok: false,
+        problem: { why: 'cancelled' },
+      });
+      expect(using.seen.requests).toHaveLength(1);
+    });
+  });
+
   it('says a code the server no longer knows has expired', async () => {
     const using = tools({ redeemed: new Response('{}', { status: 410 }) });
     expect(await signIn(SERVER, using)).toEqual({ ok: false, problem: { why: 'expired' } });

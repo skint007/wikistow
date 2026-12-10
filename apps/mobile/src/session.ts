@@ -42,6 +42,21 @@ export const keepSession = (secret: SecretText, session: Session): Promise<void>
   secret.write(JSON.stringify({ server: session.server, cookie: session.cookie }));
 
 /**
+ * Forgets `session`, if it is the one kept: a later sign-in's session is
+ * left alone. If the store won't remove it, it is written over with nothing,
+ * which reads back as no session.
+ */
+export async function forgetSession(secret: SecretText, session: Session): Promise<void> {
+  const kept = await keptSession(secret).catch(() => null);
+  if (kept && kept.cookie !== session.cookie) return;
+  try {
+    await secret.clear();
+  } catch {
+    await secret.write('').catch(() => {});
+  }
+}
+
+/**
  * `fetch` for the session's server, signed in as the session. It sends the
  * cookie itself and the server's own address as `Origin`: the server refuses
  * a cookie without one, and any origin but its own. The phone's own cookie
@@ -71,11 +86,20 @@ export type WhoAmI =
   /** The server didn't answer, or not as a WikiStow server does. The session may be fine. */
   | { state: 'unreachable' };
 
-export async function whoAmI(session: Session, send: typeof fetch = fetch): Promise<WhoAmI> {
+/** How long the app waits for the server before it calls it unreachable. */
+export const SERVER_WAIT_MS = 15_000;
+
+export async function whoAmI(
+  session: Session,
+  send: typeof fetch = fetch,
+  waitMs = SERVER_WAIT_MS,
+): Promise<WhoAmI> {
   const signedIn = sessionFetch(session, send);
   const api = createApiClient({
     baseUrl: session.server,
-    fetch: (url, init) => signedIn(url, init),
+    // A phone's connection can open and then say nothing: without a limit
+    // the app would wait on it for good.
+    fetch: (url, init) => signedIn(url, { ...init, signal: AbortSignal.timeout(waitMs) }),
   });
   try {
     const { account } = await api.call(accountRoutes.me);

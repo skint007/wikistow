@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { keepSession, keptSession, type SecretText, sessionFetch, whoAmI } from '../src/session.ts';
+import {
+  forgetSession,
+  keepSession,
+  keptSession,
+  type SecretText,
+  sessionFetch,
+  whoAmI,
+} from '../src/session.ts';
 
 const SESSION = { server: 'https://wiki.example.com', cookie: 'wikistow.session_token=abc.def' };
 
@@ -35,6 +42,33 @@ describe('the kept session', () => {
       JSON.stringify({ server: 'wiki.example.com', cookie: 'a=b' }),
     ];
     for (const text of kept) expect(await keptSession(secret(text))).toBeNull();
+  });
+});
+
+describe('forgetting the session', () => {
+  it('removes the one kept', async () => {
+    const store = secret();
+    await keepSession(store, SESSION);
+    await forgetSession(store, SESSION);
+    expect(await keptSession(store)).toBeNull();
+  });
+
+  it('leaves a later sign-in’s session alone', async () => {
+    const store = secret();
+    const later = { ...SESSION, cookie: 'wikistow.session_token=later.one' };
+    await keepSession(store, later);
+    await forgetSession(store, SESSION);
+    expect(await keptSession(store)).toEqual(later);
+  });
+
+  it('writes over a session the store won’t remove', async () => {
+    const store = secret();
+    await keepSession(store, SESSION);
+    store.clear = async () => {
+      throw new Error('the store refused');
+    };
+    await forgetSession(store, SESSION);
+    expect(await keptSession(store)).toBeNull();
   });
 });
 
@@ -93,6 +127,16 @@ describe('whoAmI', () => {
     const refused = () =>
       Response.json({ error: { code: 'unauthenticated', message: 'Sign in' } }, { status: 401 });
     expect(await whoAmI(SESSION, answering(refused))).toEqual({ state: 'signed-out' });
+  });
+
+  it('stops waiting for a server that opens a connection and says nothing', async () => {
+    const silent: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    expect(await whoAmI(SESSION, silent, 20)).toEqual({ state: 'unreachable' });
   });
 
   it('is still signed in when the server can’t be reached or answers oddly', async () => {

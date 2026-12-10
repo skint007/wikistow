@@ -1,12 +1,21 @@
-import * as Linking from 'expo-linking';
+import { handoffCode } from '@wikistow/client/app-sign-in';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { closeBrowser, phoneLanguage, send, sessionSecret, signInTools } from './src/device';
+import {
+  closeBrowser,
+  onLink,
+  onReturn,
+  openedBy,
+  phoneLanguage,
+  send,
+  sessionSecret,
+  signInTools,
+} from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
-import { keepSession, keptSession, type Session } from './src/session';
+import { forgetSession, keepSession, keptSession, type Session } from './src/session';
 import { ready } from './src/sodium';
 import { colors } from './src/theme';
 import { wordsFor } from './src/words';
@@ -17,8 +26,8 @@ const CHECKS_LINK = 'wikistow://checks';
 type Showing =
   | { screen: 'starting' }
   | { screen: 'checks' }
-  /** `signedOut` when the server ended the session the phone had kept. */
-  | { screen: 'sign-in'; signedOut: boolean }
+  /** `notice` says why the person is asked to sign in, when there is a reason. */
+  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired' }
   | { screen: 'account'; session: Session };
 
 export default function App() {
@@ -27,7 +36,7 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      const opened = await Linking.getInitialURL();
+      const opened = await openedBy();
       if (opened?.startsWith(CHECKS_LINK)) {
         setShowing({ screen: 'checks' });
         return;
@@ -35,10 +44,16 @@ export default function App() {
       // libsodium makes the sign-in's random bytes, so it is loaded first.
       await ready;
       const session = await keptSession(sessionSecret).catch(() => null);
-      setShowing(
-        session ? { screen: 'account', session } : { screen: 'sign-in', signedOut: false },
-      );
+      if (session) setShowing({ screen: 'account', session });
+      // Opened by a sign-in link, with no sign-in here to take it.
+      else if (opened && handoffCode(opened) !== null) {
+        setShowing({ screen: 'sign-in', notice: 'expired' });
+      } else setShowing({ screen: 'sign-in' });
     })();
+    // The checks' link, while the app is running.
+    return onLink((link) => {
+      if (link.startsWith(CHECKS_LINK)) setShowing({ screen: 'checks' });
+    });
   }, []);
 
   const keep = useCallback(async (session: Session) => {
@@ -46,9 +61,16 @@ export default function App() {
     setShowing({ screen: 'account', session });
   }, []);
 
-  const signedOut = useCallback((byServer: boolean) => {
-    void sessionSecret.clear().catch(() => {});
-    setShowing({ screen: 'sign-in', signedOut: byServer });
+  /** The account screen's session is over: forgets it, then asks to sign in. */
+  const signedOut = useCallback(async (session: Session, byServer: boolean) => {
+    // Forgotten before the screen changes, so the person isn't shown as
+    // signed out while the phone still has the session.
+    await forgetSession(sessionSecret, session);
+    setShowing((now) =>
+      now.screen === 'account' && now.session === session
+        ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
+        : now,
+    );
   }, []);
 
   return (
@@ -64,12 +86,21 @@ export default function App() {
           words={words}
           tools={signInTools}
           keep={keep}
-          giveUp={closeBrowser}
-          {...(showing.signedOut && { notice: { why: 'signedOut' } as const })}
+          closeBrowser={closeBrowser}
+          onLink={onLink}
+          {...(showing.notice && { notice: { why: showing.notice } })}
         />
       )}
       {showing.screen === 'account' && (
-        <AccountScreen words={words} session={showing.session} send={send} signedOut={signedOut} />
+        <AccountScreen
+          // A new session is a new screen: nothing of the last one's carries over.
+          key={showing.session.cookie}
+          words={words}
+          session={showing.session}
+          send={send}
+          signedOut={(byServer) => void signedOut(showing.session, byServer)}
+          onReturn={onReturn}
+        />
       )}
       <StatusBar style="dark" />
     </View>

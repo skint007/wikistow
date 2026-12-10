@@ -109,24 +109,46 @@ function problemOf(error: unknown, server: string): Problem {
   return reasons[error.code] ?? { why: 'failed' };
 }
 
+/** Resolves when `signal` aborts, and never otherwise. */
+const aborted = (signal: AbortSignal | undefined) =>
+  new Promise<null>((resolve) => {
+    if (signal?.aborted) resolve(null);
+    signal?.addEventListener('abort', () => resolve(null), { once: true });
+  });
+
 /**
  * Signs in to the server a person typed the address of. Answers the session,
  * which the caller keeps, or why there is none. A sign-in the person gives up
  * leaves nothing behind: the verifier never leaves this call.
+ *
+ * Aborting `signal` gives the sign-in up from the app's side, wherever it
+ * has got to: requests under way stop, and a browser still open is no longer
+ * waited for, so a link it sends later finds no verifier and signs nobody in.
  */
-export async function signIn(typed: string, tools: SignInTools): Promise<SignedIn> {
+export async function signIn(
+  typed: string,
+  tools: SignInTools,
+  signal?: AbortSignal,
+): Promise<SignedIn> {
+  const cancelled: SignedIn = { ok: false, problem: { why: 'cancelled' } };
+  const send: typeof fetch = (input, init) =>
+    tools.send(input, { ...init, signal: signal ?? null });
   const server = typedAddress(typed);
   if (!server) return { ok: false, problem: { why: 'address' } };
   try {
-    await checkServer(server, tools.send);
+    await checkServer(server, send);
   } catch (error) {
-    return { ok: false, problem: problemOf(error, server) };
+    return signal?.aborted ? cancelled : { ok: false, problem: problemOf(error, server) };
   }
+  if (signal?.aborted) return cancelled;
 
   const { verifier, challenge } = newVerifier(tools);
   let link: string | null;
   try {
-    link = await tools.browse(`${server}/desktop-sign-in?challenge=${challenge}`, RETURN_LINK);
+    link = await Promise.race([
+      tools.browse(`${server}/desktop-sign-in?challenge=${challenge}`, RETURN_LINK),
+      aborted(signal),
+    ]);
   } catch {
     return { ok: false, problem: { why: 'browser' } };
   }
@@ -134,13 +156,13 @@ export async function signIn(typed: string, tools: SignInTools): Promise<SignedI
   // shape is no answer to this sign-in, and one that is still needs the
   // verifier, which only this call has.
   const code = link === null ? null : handoffCode(link);
-  if (code === null) return { ok: false, problem: { why: 'cancelled' } };
+  if (code === null || signal?.aborted) return cancelled;
 
   try {
-    const cookie = await redeem(server, code, verifier, tools.send);
+    const cookie = await redeem(server, code, verifier, send);
     if (cookie === null) return { ok: false, problem: { why: 'expired' } };
     return { ok: true, session: { server, cookie } };
   } catch (error) {
-    return { ok: false, problem: problemOf(error, server) };
+    return signal?.aborted ? cancelled : { ok: false, problem: problemOf(error, server) };
   }
 }

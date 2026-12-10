@@ -1,7 +1,7 @@
 import { signOutSession } from '@wikistow/client/app-sign-in';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { type Session, whoAmI, type WhoAmI } from '../session';
+import { SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
@@ -15,33 +15,64 @@ export function AccountScreen({
   session,
   send,
   signedOut,
+  onReturn,
 }: {
   words: Words;
   session: Session;
   /** `fetch` with none of the phone's cookies. */
   send: typeof fetch;
-  /** Forgets the session. `byServer` when it was the server that ended it. */
+  /** Forgets this session. `byServer` when it was the server that ended it. */
   signedOut: (byServer: boolean) => void;
+  /** Calls its listener each time the person comes back to the app. Answers how to stop. */
+  onReturn: (listener: () => void) => () => void;
 }) {
   const [who, setWho] = useState<WhoAmI | null>(null);
   const [leaving, setLeaving] = useState(false);
+  // Set once this screen has said the session is over, or has gone: an
+  // answer that comes in after that is about a session no longer shown, and
+  // must not end whichever one is.
+  const over = useRef(false);
+  useEffect(
+    () => () => {
+      over.current = true;
+    },
+    [],
+  );
 
-  const ask = useCallback(async () => {
-    setWho(null);
-    const found = await whoAmI(session, send);
-    if (found.state === 'signed-out') signedOut(true);
-    else setWho(found);
-  }, [session, send, signedOut]);
+  const leave = useCallback(
+    (byServer: boolean) => {
+      if (over.current) return;
+      over.current = true;
+      signedOut(byServer);
+    },
+    [signedOut],
+  );
+
+  /** Asks the server who this is. `quietly` keeps what is shown until it answers. */
+  const ask = useCallback(
+    async (quietly: boolean) => {
+      if (!quietly) setWho(null);
+      const found = await whoAmI(session, send);
+      if (over.current) return;
+      if (found.state === 'signed-out') leave(true);
+      // A check made on coming back that didn't get through changes nothing shown.
+      else if (!(quietly && found.state === 'unreachable')) setWho(found);
+    },
+    [session, send, leave],
+  );
 
   useEffect(() => {
-    void ask();
-  }, [ask]);
+    void ask(false);
+    // The session may have been ended from another device since the app was
+    // last looked at.
+    return onReturn(() => void ask(true));
+  }, [ask, onReturn]);
 
   const signOut = async () => {
     setLeaving(true);
-    // Ended on the server too, if it answers. Forgotten here either way.
-    await signOutSession(session.server, session.cookie, undefined, send);
-    signedOut(false);
+    // Ended on the server too, if it answers in time. Forgotten here either way.
+    await signOutSession(session.server, session.cookie, AbortSignal.timeout(SERVER_WAIT_MS), send);
+    leave(false);
   };
 
   return (
@@ -66,7 +97,12 @@ export function AccountScreen({
         {who?.state === 'unreachable' && (
           <>
             <Problem>{filled(words.account.offline, { server: session.server })}</Problem>
-            <Button testID="retry" quiet label={words.account.retry} onPress={() => void ask()} />
+            <Button
+              testID="retry"
+              quiet
+              label={words.account.retry}
+              onPress={() => void ask(false)}
+            />
           </>
         )}
         <View style={styles.card}>

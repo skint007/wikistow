@@ -1,8 +1,10 @@
 // What the phone itself gives the app: its secure store, its browser, its
 // random bytes and its language. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
+import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
+import { AppState } from 'react-native';
 import type { SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, sodium } from './sodium';
@@ -42,10 +44,39 @@ export const signInTools: SignInTools = {
   },
 };
 
-/** Closes the sign-in browser, as when the person gives up from the app. */
+/**
+ * Closes the sign-in browser, if the phone lets an app do that: iOS does,
+ * Android doesn't. `signIn` stops waiting for it either way.
+ */
 export const closeBrowser = (): void => {
-  WebBrowser.dismissAuthSession();
+  try {
+    WebBrowser.dismissAuthSession();
+  } catch {
+    // Android: the tab stays until the person closes it.
+  }
 };
 
-/** The phone's language, as BCP 47, such as `de-AT`. */
+/** The link the app was opened by, if it was opened by one. */
+export const openedBy = (): Promise<string | null> => Linking.getInitialURL();
+
+/** Calls `listener` with each link that reaches the app while it runs. Answers how to stop. */
+export function onLink(listener: (link: string) => void): () => void {
+  const listening = Linking.addEventListener('url', ({ url }) => listener(url));
+  return () => listening.remove();
+}
+
+/** Calls `listener` each time the person comes back to the app. Answers how to stop. */
+export function onReturn(listener: () => void): () => void {
+  const listening = AppState.addEventListener('change', (state) => {
+    if (state === 'active') listener();
+  });
+  return () => listening.remove();
+}
+
+/**
+ * The phone's language, as BCP 47, such as `de-AT`. On iOS this is the
+ * person's first language among those the app says it has
+ * (`CFBundleLocalizations` in `app.config.js`), so a language missing from
+ * that list shows English however complete its catalog is.
+ */
 export const phoneLanguage = (): string => Intl.DateTimeFormat().resolvedOptions().locale;

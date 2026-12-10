@@ -5,6 +5,12 @@ const { version } = require('./package.json');
 // a published app change it.
 const APP_ID = 'dev.skint007.wikistow';
 
+// The languages WikiStow ships in, which are the ones the app has a catalog
+// for (src/locales). test/words.test.ts holds the catalogs to this list.
+const LANGUAGES = require('../../packages/ui/src/locales/languages.json')
+  .filter((language) => language.shipped)
+  .map((language) => language.code);
+
 module.exports = {
   expo: {
     name: 'WikiStow',
@@ -19,6 +25,12 @@ module.exports = {
     userInterfaceStyle: 'light',
     ios: {
       bundleIdentifier: APP_ID,
+      infoPlist: {
+        // The languages the app has (src/locales). iOS gives an app the
+        // person's language only if the app lists it here, and English
+        // otherwise, whatever the app's own catalogs hold.
+        CFBundleLocalizations: LANGUAGES,
+      },
       supportsTablet: true,
     },
     android: {

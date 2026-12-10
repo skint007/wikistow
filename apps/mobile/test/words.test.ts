@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import languages from '../../../packages/ui/src/locales/languages.json';
 import { catalogFor, filled, problemText, wordsFor } from '../src/words.ts';
 
 describe('catalogFor', () => {
@@ -19,6 +20,15 @@ describe('catalogFor', () => {
     ];
     for (const [language, catalog] of cases)
       expect([language, catalogFor(language)]).toEqual([language, catalog]);
+  });
+
+  // iOS is told the app has these (`app.config.js`), and gives it one of
+  // them as the phone's language. One without a catalog here would then show
+  // English to a person the app claims to speak to.
+  it('has a catalog for every language WikiStow ships in', () => {
+    const shipped = languages.filter((language) => language.shipped).map(({ code }) => code);
+    expect(shipped.length).toBeGreaterThan(5);
+    for (const code of shipped) expect([code, catalogFor(code)]).toEqual([code, code]);
   });
 
   it('gives English for a language the app doesn’t have', () => {

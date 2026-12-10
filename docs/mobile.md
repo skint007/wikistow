@@ -61,13 +61,15 @@ The phone app signs in as the [desktop app](desktop.md) does, through the system
 4. The person signs in there and approves. The page opens `wikistow://signed-in?code=…`, which brings the app back.
 5. The app trades the code and its verifier for a session of its own. A code is useless without the verifier, which never leaves the app, so a `wikistow://` link from anywhere else signs nobody in.
 
-The session is kept in the phone's secure store (the iOS Keychain, the Android Keystore, through `expo-secure-store`), not copied to another phone with a backup. The app then opens signed in. Each request sends the session cookie and the server's own address as its origin, and none of the phone's own cookies (`src/session.ts`). Signing out ends the session on the server and forgets it on the phone. If the server ends it first, the app says so and asks to sign in again. If the server can't be reached, the app stays signed in and says that instead.
+The session is kept in the phone's secure store (the iOS Keychain, the Android Keystore, through `expo-secure-store`), not copied to another phone with a backup. The app then opens signed in. Each request sends the session cookie and the server's own address as its origin, and none of the phone's own cookies (`src/session.ts`). Signing out ends the session on the server and forgets it on the phone. If the server ends it first, the app says so and asks to sign in again: it asks the server when it opens and each time the person comes back to it. If the server can't be reached, or says nothing for 15 seconds, the app stays signed in and says that instead.
+
+A sign-in can be given up from the app at any point. A `wikistow://signed-in` link that arrives with no sign-in waiting for it, as after the app was closed halfway, signs nobody in, and the app says to start again.
 
 The server doesn't know a phone from a computer yet: its sign-in page and Settings call the phone "the desktop app".
 
 The checking of an address, the reading of the link and the trading of the code are the desktop app's own code, shared from `packages/client/src/app-sign-in.ts`. `src/device.ts` is the only file that names the phone's browser and store, so the rest runs in Node's tests.
 
-The app's text is in `src/locales`, one file a language, in the phone's language ([translating](translating.md)).
+The app's text is in `src/locales`, one file a language, in the phone's language ([translating](translating.md)). iOS tells an app the phone's language only if the app lists that language (`CFBundleLocalizations`), so `app.config.js` lists every language WikiStow ships in.
 
 ## The checks
 

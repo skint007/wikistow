@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { handoffCode } from '@wikistow/client/app-sign-in';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
 import type { Session } from '../session';
 import { EXAMPLE_ADDRESS, signIn, type SignInTools } from '../sign-in';
@@ -17,7 +18,8 @@ export function SignInScreen({
   tools,
   notice,
   keep,
-  giveUp,
+  closeBrowser,
+  onLink,
 }: {
   words: Words;
   tools: SignInTools;
@@ -25,29 +27,54 @@ export function SignInScreen({
   notice?: Notice;
   /** Keeps a new session and moves on. Throws if the phone can't keep it. */
   keep: (session: Session) => Promise<void>;
-  /** Closes the browser from this side. */
-  giveUp: () => void;
+  /** Closes the sign-in browser, where the phone lets an app do that. */
+  closeBrowser: () => void;
+  /** Calls its listener with each link that reaches the app. Answers how to stop. */
+  onLink: (listener: (link: string) => void) => () => void;
 }) {
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState<Notice | undefined>(notice);
+  // The sign-in under way, to give it up by. Null when there is none.
+  const attempt = useRef<AbortController | null>(null);
+
+  // A sign-in link that arrives with no sign-in waiting for it: one this app
+  // started and then lost, as by being closed, or one somebody sent. It signs
+  // nobody in, and the person is told to start again. One that arrives during
+  // a sign-in is that sign-in's own business (`signIn`).
+  useEffect(
+    () =>
+      onLink((link) => {
+        if (attempt.current === null && handoffCode(link) !== null) setProblem({ why: 'expired' });
+      }),
+    [onLink],
+  );
 
   const start = async () => {
+    if (attempt.current) return;
+    const mine = new AbortController();
+    attempt.current = mine;
     setWaiting(true);
     setProblem(undefined);
-    const result = await signIn(address, tools);
-    if (!result.ok) {
-      setProblem(result.problem);
-      setWaiting(false);
-      return;
-    }
+    const result = await signIn(address, tools, mine.signal);
     try {
+      if (!result.ok) {
+        setProblem(result.problem);
+        return;
+      }
       // On to the next screen, which replaces this one.
       await keep(result.session);
     } catch {
       setProblem({ why: 'notKept' });
+    } finally {
+      attempt.current = null;
       setWaiting(false);
     }
+  };
+
+  const giveUp = () => {
+    attempt.current?.abort();
+    closeBrowser();
   };
 
   return (
