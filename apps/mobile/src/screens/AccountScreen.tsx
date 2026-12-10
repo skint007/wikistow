@@ -75,13 +75,13 @@ export function AccountScreen({
     return onReturn(() => void ask(true));
   }, [ask, onReturn]);
 
-  const signOut = async () => {
+  const signOut = () => {
     setLeaving(true);
-    // Ended on the server too, if it answers in time. Forgotten here either way.
-    await signOutSession(session.server, session.cookie, AbortSignal.timeout(SERVER_WAIT_MS), send);
-    // Even if this screen has gone meanwhile: the person asked to be signed
-    // out, and `signedOut` forgets this session and no other.
     over.current = true;
+    // The server is told, and given a while to hear it, but nothing waits
+    // for its answer: the person asked to be signed out of this phone, and
+    // closing the app meanwhile must not leave them signed in.
+    void signOutSession(session.server, session.cookie, AbortSignal.timeout(SERVER_WAIT_MS), send);
     signedOut(false);
   };
 
@@ -126,7 +126,7 @@ export function AccountScreen({
           quiet
           busy={leaving}
           label={leaving ? words.account.signingOut : words.account.signOut}
-          onPress={() => void signOut()}
+          onPress={signOut}
         />
       </Centered>
     </View>

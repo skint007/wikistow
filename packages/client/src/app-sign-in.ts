@@ -60,20 +60,35 @@ export function handoffCode(
 }
 
 /**
+ * An answer's JSON, or null if what came isn't JSON. An answer that stops
+ * coming partway, as on a connection that stalls, throws `otherwise`: that
+ * is the server not being reached, not a server saying the wrong thing.
+ */
+async function jsonOf(answer: Response, otherwise: SignInError): Promise<unknown> {
+  try {
+    return await answer.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw otherwise;
+  }
+}
+
+/**
  * Check `origin` really is a WikiStow server that calls itself by that name,
  * so a mistyped address or a redirect can't receive the session.
  */
 export async function checkServer(origin: string, send: typeof fetch = fetch): Promise<void> {
+  const unreachable = new SignInError(
+    `Couldn’t reach ${origin}. Check the address and your connection.`,
+    'unreachable',
+  );
   const answer = await send(`${origin}${systemRoutes.installation.path}`, {
     redirect: 'error',
   }).catch(() => {
-    throw new SignInError(
-      `Couldn’t reach ${origin}. Check the address and your connection.`,
-      'unreachable',
-    );
+    throw unreachable;
   });
   const facts = answer.ok
-    ? systemRoutes.installation.response.safeParse(await answer.json().catch(() => null))
+    ? systemRoutes.installation.response.safeParse(await jsonOf(answer, unreachable))
     : null;
   if (!facts?.success) throw new SignInError(`${origin} isn’t a WikiStow server.`, 'not-wikistow');
   if (!facts.data.origin) {
@@ -99,16 +114,20 @@ export async function redeem(
   send: typeof fetch = fetch,
 ): Promise<string | null> {
   const route = desktopRoutes.redeemHandoff;
+  const unreachable = new SignInError(
+    `Couldn’t reach ${origin} to finish signing in.`,
+    'redeem-unreachable',
+  );
   const answer = await send(`${origin}${route.path}`, {
     method: route.method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, verifier }),
     redirect: 'error',
   }).catch(() => {
-    throw new SignInError(`Couldn’t reach ${origin} to finish signing in.`, 'redeem-unreachable');
+    throw unreachable;
   });
   if (answer.status === 410) return null;
-  const body = route.response.safeParse(await answer.json().catch(() => null));
+  const body = route.response.safeParse(await jsonOf(answer, unreachable));
   if (!answer.ok || !body.success) {
     throw new SignInError('Signing in didn’t finish. Start again from this app.', 'redeem-failed');
   }

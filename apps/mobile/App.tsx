@@ -25,7 +25,8 @@ const CHECKS_LINK = 'wikistow://checks';
 
 type Showing =
   | { screen: 'starting' }
-  | { screen: 'checks' }
+  /** `run` counts the times the checks' link was opened: each runs them afresh. */
+  | { screen: 'checks'; run: number }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
   | { screen: 'sign-in'; notice?: 'signedOut' | 'expired' }
   | { screen: 'account'; session: Session };
@@ -38,7 +39,7 @@ export default function App() {
     void (async () => {
       const opened = await openedBy();
       if (opened?.startsWith(CHECKS_LINK)) {
-        setShowing({ screen: 'checks' });
+        setShowing({ screen: 'checks', run: 0 });
         return;
       }
       // libsodium makes the sign-in's random bytes, so it is loaded first.
@@ -52,7 +53,9 @@ export default function App() {
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
-      if (link.startsWith(CHECKS_LINK)) setShowing({ screen: 'checks' });
+      if (link.startsWith(CHECKS_LINK)) {
+        setShowing((now) => ({ screen: 'checks', run: now.screen === 'checks' ? now.run + 1 : 0 }));
+      }
     });
   }, []);
 
@@ -81,7 +84,7 @@ export default function App() {
           <ActivityIndicator color={colors.primary} />
         </View>
       )}
-      {showing.screen === 'checks' && <ChecksScreen />}
+      {showing.screen === 'checks' && <ChecksScreen key={showing.run} />}
       {showing.screen === 'sign-in' && (
         <SignInScreen
           words={words}

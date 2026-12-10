@@ -285,6 +285,22 @@ describe('signIn', () => {
     });
   });
 
+  it('calls an answer that stops partway unreachable, not the wrong kind of server', async () => {
+    /** 200, and then the connection stalls before the body has come. */
+    const cutOff = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError('the connection stalled'));
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    const unreachable = { ok: false, problem: { why: 'unreachable', server: SERVER } };
+    expect(await signIn(SERVER, tools({ installation: cutOff() }))).toEqual(unreachable);
+    expect(await signIn(SERVER, tools({ redeemed: cutOff() }))).toEqual(unreachable);
+  });
+
   it('says a code the server no longer knows has expired', async () => {
     const using = tools({ redeemed: new Response('{}', { status: 410 }) });
     expect(await signIn(SERVER, using)).toEqual({ ok: false, problem: { why: 'expired' } });
