@@ -115,7 +115,10 @@ export async function server(report: Report): Promise<void> {
       ]);
     const stop = new AbortController();
     const [open, opened] = settled();
+    // The first change heard, and the first heard after `second` is armed.
     const [change, changed] = settled();
+    const [another, changedAgain] = settled();
+    let second = false;
     let requests = 0;
     const watching = client.watchTreeChanges({
       baseUrl: ORIGIN,
@@ -127,7 +130,9 @@ export async function server(report: Report): Promise<void> {
       },
       signal: stop.signal,
       onChange: (spaceIds) => {
-        if (spaceIds.includes(kitchen.id)) changed();
+        if (!spaceIds.includes(kitchen.id)) return;
+        changed();
+        if (second) changedAgain();
       },
       onMissed: () => report('tree stream opened again'),
     });
@@ -150,6 +155,21 @@ export async function server(report: Report): Promise<void> {
             ? 'tree stream: FAILED, nothing heard in 10 s'
             : `tree stream: heard the space change after ${Date.now() - listening} ms`,
         );
+        if (heard !== 'late') {
+          // And a later line, on the same stream: the first is not the only
+          // one that gets through. A second for the first page's own events
+          // to pass, then the server is asked for another page.
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          second = true;
+          const again = Date.now();
+          report('listening for a second tree change');
+          const next = await within(10_000, another);
+          report(
+            next === 'late'
+              ? 'tree stream: FAILED, no second change heard in 10 s'
+              : `tree stream: heard a second change after ${Date.now() - again} ms`,
+          );
+        }
       }
     } finally {
       // A stream that had ended would be asked for again a second later.
@@ -168,7 +188,9 @@ export async function server(report: Report): Promise<void> {
       } else if (ended === 'late') {
         report('tree stream: FAILED, still open 1 s after it was given up');
       } else {
-        report(`tree stream ended ${Date.now() - gaveUp} ms after it was given up`);
+        // What is seen from here: the app stops reading. That the connection
+        // itself closes shows only on the server.
+        report(`tree stream: the app stopped reading ${Date.now() - gaveUp} ms after giving it up`);
       }
     }
     const again = await client.spaceOperations.loadTree(ctx, kitchen.id);

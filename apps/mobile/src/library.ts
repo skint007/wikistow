@@ -21,12 +21,20 @@ See [[Budget]], $x^2$ and ==the marked part==.
 <b>raw</b>
 `;
 
-// One table, changed in a different row on each side: the merge takes both
-// and lines the columns up again, by characters as a person counts them. So
-// the emoji is one wide here, and an engine that counted it as two would
-// write the columns wider.
-const TABLE = (peas: string, beans: string) =>
-  `| Plant  | Bed |\n| ------ | --- |\n| Peas 🫛 | ${peas}   |\n| Beans  | ${beans}   |\n`;
+// One table, changed on both sides: yours changes a number in the emoji's
+// row, as written in the narrow table, and theirs renames a plant to a longer
+// name and widens every row to fit. The merge takes both, so it has to pad
+// your row out to the new width, counting characters as a person does. The
+// emoji is one, though it is two in the string's own count, and an engine
+// that counted it as two would write that row one space short.
+export const MERGE = {
+  base: '| Plant  | Bed |\n| ------ | --- |\n| Peas 🫛 | 2   |\n| Beans  | 1   |\n',
+  yours: '| Plant  | Bed |\n| ------ | --- |\n| Peas 🫛 | 3   |\n| Beans  | 1   |\n',
+  theirs:
+    '| Plant        | Bed |\n| ------------ | --- |\n| Peas 🫛       | 2   |\n| Runner beans | 1   |\n',
+  merged:
+    '| Plant        | Bed |\n| ------------ | --- |\n| Peas 🫛       | 3   |\n| Runner beans | 1   |\n',
+};
 
 type Tagged = { type: string; tagName?: string; children?: readonly Tagged[] };
 
@@ -62,9 +70,9 @@ export function libraryProblems(): string[] {
   // `code` is the math, which the reader's HTML holds as its TeX.
   missing('HTML', ['h1', 'a', 'code', 'mark', 'table', 'td', 'li', 'b'], new Set(tagsOf(html)));
 
-  const merge = pageMerge.mergeBlocks(TABLE('2', '1'), TABLE('3', '1'), TABLE('2', '4'));
+  const merge = pageMerge.mergeBlocks(MERGE.base, MERGE.yours, MERGE.theirs);
   const { body, unfit } = pageMerge.writeBody(merge, new Map());
-  if (body !== TABLE('3', '4')) problems.push(`the merge wrote ${JSON.stringify(body)}`);
+  if (body !== MERGE.merged) problems.push(`the merge wrote ${JSON.stringify(body)}`);
   if (unfit.length > 0) problems.push(`the merge left ${unfit.length} segments unfit`);
 
   return problems;
