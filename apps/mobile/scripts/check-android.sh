@@ -41,6 +41,10 @@ trap stop_emulator EXIT
 
 if [ "${1:-}" = --emulator ]; then
   tools=$ANDROID_HOME/cmdline-tools/latest/bin
+  # Where emulators are kept. Said out loud, since on GitHub's runner the
+  # tool that makes one and the emulator itself each default to another folder.
+  export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
+  mkdir -p "$ANDROID_AVD_HOME"
   avds=$("$ANDROID_HOME/emulator/emulator" -list-avds 2>/dev/null || true)
   if ! grep -qx "$AVD" <<<"$avds"; then
     echo "Installing the emulator's image"
