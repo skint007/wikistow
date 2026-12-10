@@ -2,6 +2,7 @@ import sodium from 'libsodium-wrappers-sumo';
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import {
   base64url,
+  endUnused,
   isReturnLink,
   newVerifier,
   RETURN_LINK,
@@ -290,6 +291,80 @@ describe('signIn', () => {
       });
     });
 
+    it('opens the browser for the next sign-in only once that session is ended', async () => {
+      // The server refuses a sign-in approved before a session of the
+      // account ended, so the ending comes before the next approval can.
+      const giving = new AbortController();
+      const using = tools();
+      const send = using.send;
+      const order: string[] = [];
+      let answerNow = () => {};
+      let held = false;
+      using.send = async (input, init) => {
+        const path = new URL(new Request(input).url).pathname;
+        if (path === '/api/desktop/sessions' && !held) {
+          held = true;
+          await new Promise<void>((resolve) => {
+            answerNow = resolve;
+            giving.abort();
+          });
+        }
+        const answer = await send(input, init);
+        order.push(path);
+        return answer;
+      };
+      const browse = using.browse.bind(using);
+      using.browse = (url, back) => {
+        order.push('browser');
+        return browse(url, back);
+      };
+      await signIn(SERVER, using, giving.signal);
+      const again = signIn(SERVER, using);
+      // The second sign-in checks the address, and waits there.
+      await vi.waitFor(() =>
+        expect(order).toEqual(['/api/installation', 'browser', '/api/installation']),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(order).toHaveLength(3);
+      answerNow();
+      expect(await again).toEqual({ ok: true, session: { server: SERVER, cookie: COOKIE } });
+      expect(order.slice(3)).toEqual([
+        '/api/desktop/sessions',
+        '/api/auth/sign-out',
+        'browser',
+        '/api/desktop/sessions',
+      ]);
+    });
+
+    it('can be given up while it waits for that session to be ended', async () => {
+      const first = new AbortController();
+      const second = new AbortController();
+      const using = tools();
+      const send = using.send;
+      let answerNow = () => {};
+      let held = false;
+      using.send = async (input, init) => {
+        if (new Request(input).url.endsWith('/api/desktop/sessions') && !held) {
+          held = true;
+          await new Promise<void>((resolve) => {
+            answerNow = resolve;
+            first.abort();
+          });
+        }
+        return send(input, init);
+      };
+      await signIn(SERVER, using, first.signal);
+      const again = signIn(SERVER, using, second.signal);
+      await vi.waitFor(() => expect(using.seen.requests).toHaveLength(2));
+      second.abort();
+      expect(await again).toEqual({ ok: false, problem: { why: 'cancelled' } });
+      expect(using.seen.opened).toHaveLength(1);
+      answerNow();
+      await vi.waitFor(() =>
+        expect(using.seen.requests.at(-1)?.url).toBe(`${SERVER}/api/auth/sign-out`),
+      );
+    });
+
     it('redeems nothing when the browser comes back just as it is given up', async () => {
       const giving = new AbortController();
       const using = tools();
@@ -389,4 +464,23 @@ describe('a link addressed as the return of a sign-in', () => {
       expect(isReturnLink(link)).toBe(false);
     },
   );
+});
+
+describe('endUnused', () => {
+  it('ends the session on its server, and nothing when there is none', async () => {
+    const using = tools();
+    endUnused(Promise.resolve(null), using.send);
+    endUnused(Promise.resolve({ server: SERVER, cookie: COOKIE }), using.send);
+    await vi.waitFor(() => expect(using.seen.requests).toHaveLength(1));
+    const [request] = using.seen.requests;
+    expect(request?.url).toBe(`${SERVER}/api/auth/sign-out`);
+    expect(request?.headers.get('cookie')).toBe(COOKIE);
+    expect(request?.headers.get('origin')).toBe(SERVER);
+  });
+
+  it('holds nothing up when the session never comes', async () => {
+    const using = tools();
+    endUnused(Promise.reject(new Error('lost')), using.send);
+    expect(await signIn(SERVER, using)).toMatchObject({ ok: true });
+  });
 });

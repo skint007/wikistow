@@ -123,6 +123,30 @@ function problemOf(error: unknown, server: string): Problem {
   return reasons[error.code] ?? { why: 'failed' };
 }
 
+/** The ending of sessions nobody will use (`endUnused`), settled when none is under way. */
+let ending: Promise<void> = Promise.resolve();
+
+/**
+ * Ends, on the server, a session this app was given and won't use: one made
+ * for a sign-in the person gave up, or one the phone couldn't keep. The next
+ * sign-in waits for it before it opens the browser (`signIn`). `session` may
+ * be still on its way, and null if there turns out to be none.
+ */
+export function endUnused(
+  session: Promise<Session | null>,
+  send: typeof fetch,
+  waitMs = SERVER_WAIT_MS,
+): void {
+  const mine = session.then(
+    (unused) =>
+      unused
+        ? signOutSession(unused.server, unused.cookie, AbortSignal.timeout(waitMs), send)
+        : undefined,
+    () => {},
+  );
+  ending = Promise.all([ending, mine]).then(() => {});
+}
+
 /** Resolves when `signal` aborts, and never otherwise. */
 const aborted = (signal: AbortSignal | undefined) =>
   new Promise<null>((resolve) => {
@@ -168,6 +192,10 @@ export async function signIn(
   } catch (error) {
     return signal?.aborted ? cancelled : { ok: false, problem: problemOf(error, server) };
   }
+  // The server refuses a sign-in approved before one of the account's
+  // sessions ended. So a session still being ended, for a sign-in given up
+  // a moment ago, is ended before the person can approve this one.
+  await Promise.race([ending, aborted(signal)]);
   if (signal?.aborted) return cancelled;
 
   const { verifier, challenge } = newVerifier(tools);
@@ -199,12 +227,10 @@ export async function signIn(
     aborted(signal),
   ]);
   if (traded === null || signal?.aborted) {
-    void trading.then(
-      (cookie) => {
-        if (cookie === null) return;
-        return signOutSession(server, cookie, AbortSignal.timeout(waitMs), tools.send);
-      },
-      () => {},
+    endUnused(
+      trading.then((cookie) => (cookie === null ? null : { server, cookie })),
+      tools.send,
+      waitMs,
     );
     return cancelled;
   }

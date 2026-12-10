@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
 import type { Session } from '../session';
-import { EXAMPLE_ADDRESS, isReturnLink, signIn, type SignInTools } from '../sign-in';
+import { endUnused, EXAMPLE_ADDRESS, isReturnLink, signIn, type SignInTools } from '../sign-in';
 import { colors, space } from '../theme';
 import { problemText, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
@@ -68,6 +68,8 @@ export function SignInScreen({
       // On to the next screen, which replaces this one.
       await keep(result.session);
     } catch {
+      // The phone wouldn't keep the session, so nobody will use it.
+      if (result.ok) endUnused(Promise.resolve(result.session), tools.send);
       setProblem({ why: 'notKept' });
     } finally {
       attempt.current = null;

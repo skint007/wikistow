@@ -1,4 +1,3 @@
-import { handoffCode } from '@wikistow/client/app-sign-in';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
@@ -16,6 +15,7 @@ import { AccountScreen } from './src/screens/AccountScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { forgetSession, keepSession, keptSession, type Session } from './src/session';
+import { isReturnLink } from './src/sign-in';
 import { ready } from './src/sodium';
 import { colors } from './src/theme';
 import { wordsFor } from './src/words';
@@ -47,7 +47,7 @@ export default function App() {
       const session = await keptSession(sessionSecret).catch(() => null);
       if (session) setShowing({ screen: 'account', session });
       // Opened by a sign-in link, with no sign-in here to take it.
-      else if (opened && handoffCode(opened) !== null) {
+      else if (opened && isReturnLink(opened)) {
         setShowing({ screen: 'sign-in', notice: 'expired' });
       } else setShowing({ screen: 'sign-in' });
     })();
