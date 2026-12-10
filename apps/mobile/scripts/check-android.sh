@@ -157,7 +157,16 @@ abis=$abi
 
 echo "Building for $abis"
 [ -d android ] || npx expo prebuild --platform android --no-install
-(cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abis" --console=plain)
+# Once more if it fails: the build fetches its plugins and libraries from
+# Gradle's and Google's servers, and a moment's trouble there shouldn't fail
+# the check. A build that is really broken fails both times.
+build() {
+  (cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abis" --console=plain)
+}
+build || {
+  echo "The build failed. Trying it once more." >&2
+  build
+}
 
 device install -r android/app/build/outputs/apk/release/app-release.apk
 device shell am force-stop "$APP_ID"
@@ -218,7 +227,7 @@ if grep -q FAILED <<<"$log"; then
   exit 1
 fi
 # Each of these has to have run, not only not failed.
-for needed in "native calls: " "passphrase key in " "vectors made " "shared library: "; do
+for needed in "native calls: " "passphrase key in " "hashed 1 MiB in " "vectors made " "shared library: "; do
   grep -q "^$TAG $needed" <<<"$log" || {
     echo "No line for \"$needed\"" >&2
     exit 1
@@ -239,6 +248,10 @@ for counted in "native calls: " "vectors [0-9]"; do
 done
 grep -q "^$TAG passphrase key in .*: as Node\$" <<<"$log" || {
   echo "The passphrase key isn't Node's, or took too long" >&2
+  exit 1
+}
+grep -q "^$TAG hashed 1 MiB in .*: seal and hash as JavaScript\$" <<<"$log" || {
+  echo "The megabyte's seal and hash aren't JavaScript's" >&2
   exit 1
 }
 echo "Every check passed"
