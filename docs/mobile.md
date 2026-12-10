@@ -63,7 +63,7 @@ The phone app signs in as the [desktop app](desktop.md) does, through the system
 
 The session is kept in the phone's secure store (the iOS Keychain, the Android Keystore, through `expo-secure-store`), not copied to another phone with a backup. The app then opens signed in. Each request sends the session cookie and the server's own address as its origin, and none of the phone's own cookies (`src/session.ts`). Signing out forgets the session on the phone at once and tells the server to end it. If the server ends it first, the app says so and asks to sign in again: it asks the server when it opens and each time the person comes back to it. If the server can't be reached, or says nothing for 15 seconds, the app stays signed in and says that instead. Only the server's own answer that it knows no such session signs the app out: a 401 from a proxy in front of it doesn't.
 
-A sign-in can be given up from the app at any point. A `wikistow://signed-in` link that arrives with no sign-in waiting for it, as after the app was closed halfway, signs nobody in, and the app says to start again.
+A sign-in can be given up from the app at any point. Given up after the code has gone to the server, the app still waits out of sight for the answer, and ends the session it brings. A `wikistow://signed-in` link that arrives with no sign-in waiting for it, as after the app was closed halfway, signs nobody in, and the app says to start again.
 
 The server doesn't know a phone from a computer yet: its sign-in page and Settings call the phone "the desktop app".
 

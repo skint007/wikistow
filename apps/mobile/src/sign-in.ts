@@ -87,6 +87,19 @@ export function base64url(bytes: Uint8Array): string {
   return text;
 }
 
+/**
+ * Whether `link` is addressed as a sign-in's return is, whatever it carries.
+ * `handoffCode` reads the code out of one that is whole.
+ */
+export function isReturnLink(link: string): boolean {
+  try {
+    const url = new URL(link);
+    return `${url.protocol}//${url.host}` === RETURN_LINK;
+  } catch {
+    return false;
+  }
+}
+
 /** A fresh verifier, and the challenge the browser page sends for it. */
 export function newVerifier(tools: Pick<SignInTools, 'randomBytes' | 'sha256'>): {
   verifier: string;
@@ -126,8 +139,10 @@ const aborted = (signal: AbortSignal | undefined) =>
  * since a person signing in takes as long as they take.
  *
  * Aborting `signal` gives the sign-in up from the app's side, wherever it
- * has got to: requests under way stop, and a browser still open is no longer
- * waited for, so a link it sends later finds no verifier and signs nobody in.
+ * has got to: the check of the address stops, and a browser still open is no
+ * longer waited for, so a link it sends later finds no verifier and signs
+ * nobody in. A code already sent to the server is left to be answered, and
+ * the session the answer brings is ended.
  */
 export async function signIn(
   typed: string,
@@ -136,16 +151,16 @@ export async function signIn(
   waitMs = SERVER_WAIT_MS,
 ): Promise<SignedIn> {
   const cancelled: SignedIn = { ok: false, problem: { why: 'cancelled' } };
-  // Each request ends when the sign-in is given up, and after `waitMs` in
-  // any case: a connection that opens and says nothing would otherwise hold
-  // the sign-in until the person gave up on it.
-  const send: typeof fetch = (input, init) => {
-    const limit = AbortSignal.timeout(waitMs);
-    return tools.send(input, {
+  // Each request ends after `waitMs`: a connection that opens and says
+  // nothing would otherwise hold the sign-in until the person gave up on it.
+  const limited: typeof fetch = (input, init) =>
+    tools.send(input, { ...init, signal: AbortSignal.timeout(waitMs) });
+  // And when the sign-in is given up, for a request that changes nothing.
+  const send: typeof fetch = (input, init) =>
+    tools.send(input, {
       ...init,
-      signal: signal ? AbortSignal.any([signal, limit]) : limit,
+      signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(waitMs)]),
     });
-  };
   const server = typedAddress(typed);
   if (!server) return { ok: false, problem: { why: 'address' } };
   try {
@@ -171,17 +186,29 @@ export async function signIn(
   const code = link === null ? null : handoffCode(link);
   if (code === null || signal?.aborted) return cancelled;
 
-  try {
-    const cookie = await redeem(server, code, verifier, send);
-    if (cookie === null) return { ok: false, problem: { why: 'expired' } };
-    if (signal?.aborted) {
-      // Given up just as the server answered: the session it made is ended,
-      // since nobody is going to use it.
-      void signOutSession(server, cookie, AbortSignal.timeout(waitMs), tools.send);
-      return cancelled;
-    }
-    return { ok: true, session: { server, cookie } };
-  } catch (error) {
-    return signal?.aborted ? cancelled : { ok: false, problem: problemOf(error, server) };
+  // Once the code has gone, the server may make the session whether or not
+  // the app hears of it. So giving up doesn't stop this request: the app
+  // stops waiting for it, and ends the session its answer brings, since
+  // nobody is going to use it.
+  const trading = redeem(server, code, verifier, limited);
+  const traded = await Promise.race([
+    trading.then(
+      (cookie) => ({ cookie }),
+      (error: unknown) => ({ error }),
+    ),
+    aborted(signal),
+  ]);
+  if (traded === null || signal?.aborted) {
+    void trading.then(
+      (cookie) => {
+        if (cookie === null) return;
+        return signOutSession(server, cookie, AbortSignal.timeout(waitMs), tools.send);
+      },
+      () => {},
+    );
+    return cancelled;
   }
+  if ('error' in traded) return { ok: false, problem: problemOf(traded.error, server) };
+  if (traded.cookie === null) return { ok: false, problem: { why: 'expired' } };
+  return { ok: true, session: { server, cookie: traded.cookie } };
 }

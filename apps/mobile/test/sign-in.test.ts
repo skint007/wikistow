@@ -1,7 +1,8 @@
 import sodium from 'libsodium-wrappers-sumo';
-import { beforeAll, describe, expect, it } from 'vite-plus/test';
+import { beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import {
   base64url,
+  isReturnLink,
   newVerifier,
   RETURN_LINK,
   signIn,
@@ -251,9 +252,42 @@ describe('signIn', () => {
         ok: false,
         problem: { why: 'cancelled' },
       });
-      const last = using.seen.requests.at(-1);
-      expect(last?.url).toBe(`${SERVER}/api/auth/sign-out`);
-      expect(last?.headers.get('cookie')).toBe(COOKIE);
+      await vi.waitFor(() => {
+        const last = using.seen.requests.at(-1);
+        expect(last?.url).toBe(`${SERVER}/api/auth/sign-out`);
+        expect(last?.headers.get('cookie')).toBe(COOKIE);
+      });
+    });
+
+    it('lets a code already sent be answered, and ends the session that comes', async () => {
+      const giving = new AbortController();
+      const using = tools();
+      const send = using.send;
+      let answerNow = () => {};
+      let stopped = false;
+      using.send = async (input, init) => {
+        if (!new Request(input).url.endsWith('/api/desktop/sessions')) return send(input, init);
+        // The server has the code and is slow to answer: the person gives up.
+        init?.signal?.addEventListener('abort', () => (stopped = true));
+        await new Promise<void>((resolve) => {
+          answerNow = resolve;
+          giving.abort();
+        });
+        return send(input, init);
+      };
+      expect(await signIn(SERVER, using, giving.signal)).toEqual({
+        ok: false,
+        problem: { why: 'cancelled' },
+      });
+      // Told at once, with the server yet to answer.
+      expect(using.seen.requests).toHaveLength(1);
+      expect(stopped).toBe(false);
+      answerNow();
+      await vi.waitFor(() => {
+        const last = using.seen.requests.at(-1);
+        expect(last?.url).toBe(`${SERVER}/api/auth/sign-out`);
+        expect(last?.headers.get('cookie')).toBe(COOKIE);
+      });
     });
 
     it('redeems nothing when the browser comes back just as it is given up', async () => {
@@ -337,4 +371,22 @@ describe('signIn', () => {
       });
     }
   });
+});
+
+describe('a link addressed as the return of a sign-in', () => {
+  it.each([
+    `${RETURN_LINK}?code=${CODE}`,
+    `${RETURN_LINK}?code=short`,
+    RETURN_LINK,
+    `${RETURN_LINK}/?code=${CODE}&more=1`,
+  ])('is %s', (link) => {
+    expect(isReturnLink(link)).toBe(true);
+  });
+
+  it.each(['wikistow://checks', `wikistow://signed-in-elsewhere?code=${CODE}`, 'https://x', ''])(
+    'is not %s',
+    (link) => {
+      expect(isReturnLink(link)).toBe(false);
+    },
+  );
 });

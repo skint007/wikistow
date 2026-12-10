@@ -50,6 +50,8 @@ describe('the words', () => {
   it('fill in what a problem names', () => {
     const words = wordsFor('en');
     expect(filled('{{a}} and {{b}}, {{a}}', { a: '1', b: '2' })).toBe('1 and 2, 1');
+    // As the translation check reads a placeholder a translator spaced out.
+    expect(filled('{{ a }} and {{b }}', { a: '1', b: '2' })).toBe('1 and 2');
     expect(problemText(words, { why: 'address' })).toBe(
       'Enter the server’s address, such as https://wiki.example.com.',
     );

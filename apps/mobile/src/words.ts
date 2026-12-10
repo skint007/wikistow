@@ -64,9 +64,12 @@ export function wordsFor(language: string): Words {
   };
 }
 
-/** `text` with each `{{name}}` replaced by its value. */
+/**
+ * `text` with each `{{name}}` replaced by its value. Spaces inside the
+ * braces are allowed, as the translation check allows them.
+ */
 export function filled(text: string, values: Record<string, string>): string {
-  return text.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => values[name] ?? whole);
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) => values[name] ?? whole);
 }
 
 /** Why the app isn't signed in, said in `words`. `signedOut` is the server having ended the session. */

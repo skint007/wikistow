@@ -1,8 +1,7 @@
-import { handoffCode } from '@wikistow/client/app-sign-in';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
 import type { Session } from '../session';
-import { EXAMPLE_ADDRESS, signIn, type SignInTools } from '../sign-in';
+import { EXAMPLE_ADDRESS, isReturnLink, signIn, type SignInTools } from '../sign-in';
 import { colors, space } from '../theme';
 import { problemText, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
@@ -41,13 +40,13 @@ export function SignInScreen({
   const attempt = useRef<AbortController | null>(null);
 
   // A sign-in link that arrives with no sign-in waiting for it: one this app
-  // started and then lost, as by being closed, or one somebody sent. It signs
-  // nobody in, and the person is told to start again. One that arrives during
+  // started and then lost, as by being closed, or one somebody sent, whole
+  // or cut short. It signs nobody in, and the person is told to start again. One that arrives during
   // a sign-in is that sign-in's own business (`signIn`).
   useEffect(
     () =>
       onLink((link) => {
-        if (attempt.current === null && handoffCode(link) !== null) setProblem({ why: 'expired' });
+        if (attempt.current === null && isReturnLink(link)) setProblem({ why: 'expired' });
       }),
     [onLink],
   );
