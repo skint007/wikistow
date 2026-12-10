@@ -1,0 +1,32 @@
+{
+  "signIn": {
+    "title": "Wo ist dein Wiki?",
+    "hint": "Gib die Adresse deines WikiStow-Servers ein.",
+    "address": "Serveradresse",
+    "continue": "Im Browser fortfahren",
+    "after": "Dort meldest du dich mit deinem Passwort oder einem Passkey an und kommst dann hierher zurück.",
+    "inBrowser": "Schließe die Anmeldung in deinem Browser ab.",
+    "cancel": "Abbrechen"
+  },
+  "problem": {
+    "address": "Gib die Adresse des Servers ein, zum Beispiel {{example}}.",
+    "unreachable": "{{server}} ist nicht erreichbar. Prüfe die Adresse und deine Verbindung.",
+    "notWikistow": "{{server}} ist kein WikiStow-Server.",
+    "outdated": "Dieser Server muss aktualisiert werden, bevor sich diese App dort anmelden kann.",
+    "otherAddress": "Dieser Server nennt sich selbst {{address}}. Verwende diese Adresse.",
+    "browser": "Dein Browser ließ sich nicht öffnen.",
+    "cancelled": "Die Anmeldung wurde abgebrochen.",
+    "expired": "Diese Anmeldung ist abgelaufen. Fang noch einmal an.",
+    "failed": "Die Anmeldung wurde nicht abgeschlossen. Fang noch einmal an.",
+    "notKept": "Dieses Telefon konnte die Anmeldung nicht speichern. Fang noch einmal an.",
+    "signedOut": "Du wurdest abgemeldet. Melde dich wieder an."
+  },
+  "account": {
+    "loading": "Dein Konto wird geöffnet…",
+    "server": "Server",
+    "offline": "{{server}} ist nicht erreichbar. Du bist weiterhin angemeldet.",
+    "retry": "Noch einmal versuchen",
+    "signOut": "Abmelden",
+    "signingOut": "Wird abgemeldet…"
+  }
+}

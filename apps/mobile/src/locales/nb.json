@@ -1,0 +1,32 @@
+{
+  "signIn": {
+    "title": "Hvor er wikien din?",
+    "hint": "Skriv inn adressen til WikiStow-serveren din.",
+    "address": "Serveradresse",
+    "continue": "Fortsett i nettleseren",
+    "after": "Der logger du på, med passordet ditt eller en tilgangsnøkkel, og kommer tilbake hit.",
+    "inBrowser": "Fullfør påloggingen i nettleseren.",
+    "cancel": "Avbryt"
+  },
+  "problem": {
+    "address": "Skriv inn adressen til serveren, for eksempel {{example}}.",
+    "unreachable": "Fikk ikke kontakt med {{server}}. Sjekk adressen og tilkoblingen din.",
+    "notWikistow": "{{server}} er ikke en WikiStow-server.",
+    "outdated": "Den serveren må oppdateres før denne appen kan logge på den.",
+    "otherAddress": "Den serveren kaller seg selv {{address}}. Bruk den adressen.",
+    "browser": "Kunne ikke åpne nettleseren din.",
+    "cancelled": "Påloggingen ble avbrutt.",
+    "expired": "Den påloggingen er utløpt. Start på nytt.",
+    "failed": "Påloggingen ble ikke fullført. Start på nytt.",
+    "notKept": "Denne telefonen kunne ikke lagre påloggingen. Start på nytt.",
+    "signedOut": "Du ble logget av. Logg på igjen."
+  },
+  "account": {
+    "loading": "Åpner kontoen din…",
+    "server": "Server",
+    "offline": "Fikk ikke kontakt med {{server}}. Du er fortsatt logget på.",
+    "retry": "Prøv igjen",
+    "signOut": "Logg av",
+    "signingOut": "Logger av…"
+  }
+}

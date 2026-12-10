@@ -1,0 +1,83 @@
+// The phone app's own text, in the phone's language where the app has it and
+// in English where it doesn't. One catalog a language, as the desktop app's
+// menus have (docs/translating.md). `scripts/locales.ts check` holds each to
+// English's keys and placeholders.
+import de from './locales/de.json';
+import en from './locales/en.json';
+import es from './locales/es.json';
+import fr from './locales/fr.json';
+import it from './locales/it.json';
+import ja from './locales/ja.json';
+import ko from './locales/ko.json';
+import nb from './locales/nb.json';
+import ptBR from './locales/pt-BR.json';
+import ru from './locales/ru.json';
+import zhHans from './locales/zh-Hans.json';
+
+export type Words = typeof en;
+
+type Partial2<T> = { [K in keyof T]?: { [L in keyof T[K]]?: string } };
+
+const CATALOGS: Record<string, Partial2<Words>> = {
+  en,
+  es,
+  fr,
+  de,
+  'pt-BR': ptBR,
+  it,
+  'zh-Hans': zhHans,
+  ja,
+  ko,
+  ru,
+  nb,
+};
+
+/**
+ * The catalog for a language as a phone names it, such as `de-AT`,
+ * `pt-PT` or `zh-Hans-CN`: its own, or the one for its language, or English.
+ */
+export function catalogFor(language: string): string {
+  if (language in CATALOGS) return language;
+  const [base = '', ...rest] = language.split('-');
+  // Chinese is written two ways. The app has the simplified one, which a
+  // phone set to a region that writes the traditional one shouldn't get.
+  if (base === 'zh') {
+    const traditional = rest.some((part) => ['Hant', 'TW', 'HK', 'MO'].includes(part));
+    return traditional ? 'en' : 'zh-Hans';
+  }
+  // Norwegian as phones name it.
+  if (base === 'no') return 'nb';
+  if (base in CATALOGS) return base;
+  const regional = Object.keys(CATALOGS).find((code) => code.startsWith(`${base}-`));
+  return regional ?? 'en';
+}
+
+/** The app's text in `language`, with English for anything it lacks. */
+export function wordsFor(language: string): Words {
+  const catalog = CATALOGS[catalogFor(language)] ?? {};
+  return {
+    signIn: { ...en.signIn, ...catalog.signIn },
+    problem: { ...en.problem, ...catalog.problem },
+    account: { ...en.account, ...catalog.account },
+  };
+}
+
+/** `text` with each `{{name}}` replaced by its value. */
+export function filled(text: string, values: Record<string, string>): string {
+  return text.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => values[name] ?? whole);
+}
+
+/** Why the app isn't signed in, said in `words`. `signedOut` is the server having ended the session. */
+export function problemText(
+  words: Words,
+  problem: import('./sign-in').Problem | { why: 'notKept' | 'signedOut' },
+): string {
+  const text = words.problem[problem.why];
+  if (problem.why === 'address') return filled(text, { example: EXAMPLE });
+  if ('server' in problem) return filled(text, { server: problem.server });
+  if ('address' in problem) return filled(text, { address: problem.address });
+  return text;
+}
+
+// The same in every language: an address, not a sentence.
+const EXAMPLE = 'https://wiki.example.com';

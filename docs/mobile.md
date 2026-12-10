@@ -1,10 +1,11 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released, and what is in `apps/mobile` today is not an app yet: it is a set of checks that the shared client library runs on a phone. This page says how to run them, and what they found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server and stops there: the vault, the pages and search come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
 - [Run it](#run-it)
+- [Signing in](#signing-in)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
 - [libsodium](#libsodium)
@@ -35,7 +36,14 @@ The first build takes a few minutes. After it, `pnpm start` starts the bundler a
 
 `scripts/check-android.sh` does the whole run by itself, and is what CI runs: it builds the app as it ships, with its JavaScript inside, opens it on the device `adb` sees, and fails unless every check passes. With `--emulator` it starts an emulator of its own first.
 
-The app writes each result on the screen and to the device's log, on lines that start `WS1014`:
+The app opens on its sign-in screen. Opened by the link `wikistow://checks`, it runs its checks:
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d wikistow://checks dev.skint007.wikistow
+xcrun simctl openurl booted wikistow://checks
+```
+
+It writes each result on the screen and to the device's log, on lines that start `WS1014`:
 
 ```sh
 adb logcat -s ReactNativeJS:V | grep WS1014
@@ -43,15 +51,34 @@ adb logcat -s ReactNativeJS:V | grep WS1014
 
 On iOS they show in the bundler's own output.
 
+## Signing in
+
+The phone app signs in as the [desktop app](desktop.md) does, through the system browser (`src/sign-in.ts`):
+
+1. The person types the server's address. A bare name is taken as `https://`. Plain `http://` is taken only for the phone itself (`localhost`), as everywhere else.
+2. The app checks that a WikiStow server answers there and calls itself by that address.
+3. It makes a random verifier, and opens the browser at the server's sign-in page with the verifier's hash. On iOS that is the system's sign-in sheet, on Android a tab of the person's browser. Both share the browser's cookies and passkeys, which is why sign-in goes through it: an app can use passkeys itself only for domains fixed when it was built.
+4. The person signs in there and approves. The page opens `wikistow://signed-in?code=…`, which brings the app back.
+5. The app trades the code and its verifier for a session of its own. A code is useless without the verifier, which never leaves the app, so a `wikistow://` link from anywhere else signs nobody in.
+
+The session is kept in the phone's secure store (the iOS Keychain, the Android Keystore, through `expo-secure-store`), not copied to another phone with a backup. The app then opens signed in. Each request sends the session cookie and the server's own address as its origin, and none of the phone's own cookies (`src/session.ts`). Signing out ends the session on the server and forgets it on the phone. If the server ends it first, the app says so and asks to sign in again. If the server can't be reached, the app stays signed in and says that instead.
+
+The server doesn't know a phone from a computer yet: its sign-in page and Settings call the phone "the desktop app".
+
+The checking of an address, the reading of the link and the trading of the code are the desktop app's own code, shared from `packages/client/src/app-sign-in.ts`. `src/device.ts` is the only file that names the phone's browser and store, so the rest runs in Node's tests.
+
+The app's text is in `src/locales`, one file a language, in the phone's language ([translating](translating.md)).
+
 ## The checks
 
-`src/checks.ts` runs them in order when the app opens.
+`src/checks.ts` runs them in order when the app is opened by `wikistow://checks`.
 
 1. **The engine.** Which of the built-ins the shared packages use are there.
 2. **Encryption.** libsodium loads, and the app's native calls are in place of its JavaScript ones ([libsodium](#libsodium)). Each native call is given the same input as the JavaScript one, in every case of `packages/sodium-native/src/parity.ts`, and must give the same bytes or the same refusal. Then the passphrase key must match the one Node derives from the same input, in under a second, and a megabyte sealed and hashed natively must match JavaScript's.
 3. **The protocol's vectors.** `packages/client/test/vectors.test.ts`, the same file Node and Chromium run, with nothing changed. The check counts the native calls the tests make, and fails if there are none. The app answers its `vite-plus/test` import with `src/harness.ts`, which has the matchers that file uses. `test/harness.test.ts` runs each of them beside the real one, so a matcher too lax to catch a wrong byte fails there.
 4. **The rest of the shared library.** The vectors never call the Markdown reader, the reader's HTML or the three-way merge, so `src/library.ts` runs each on a small page: a table, a wikilink, math, a highlight, tasks and raw HTML must all come out, and a merge of a table with an emoji in it must line its columns up counting the emoji as one character. `test/library.test.ts` holds Node to the same.
-5. **A round trip,** if a WikiStow server answers on `http://localhost:3000` with a `/__seed` address that gives a test person's email, password and passphrase: sign in, open the vault, list the spaces and a tree, read a page, hear that space's tree change twice, and give the stream up while it is open, after which the app must stop reading within a second. The test person needs a space named Kitchen with a page in it, and the server must add a page to that space a few seconds after each line in the log that starts `WS1014 listening`. With no answer at all from that address it says so and goes on; a server that answers without a seed is a failure. The app's `fetch` is Expo's own (`expo/fetch`), not React Native's, and the check says so. An Android emulator reaches the computer's port with `adb reverse tcp:3000 tcp:3000`.
+5. **Signing in's parts.** Reading a typed address and a returned link, and making the verifier, each lean on the engine (`URL`, the hash). `src/sign-in-checks.ts` holds the phone to the answers `test/sign-in-checks.test.ts` holds Node to.
+6. **A round trip,** if a WikiStow server answers on `http://localhost:3000` with a `/__seed` address that gives a test person's email, password and passphrase: sign in, open the vault, list the spaces and a tree, read a page, hear that space's tree change twice, and give the stream up while it is open, after which the app must stop reading within a second. The test person needs a space named Kitchen with a page in it, and the server must add a page to that space a few seconds after each line in the log that starts `WS1014 listening`. With no answer at all from that address it says so and goes on; a server that answers without a seed is a failure. The app's `fetch` is Expo's own (`expo/fetch`), not React Native's, and the check says so. An Android emulator reaches the computer's port with `adb reverse tcp:3000 tcp:3000`.
 
 On 2026-12-10 all of it passed on an Android emulator (API 36.1) and an iPhone simulator (iOS 27.2), with all 42 vector tests and the native libsodium (#1014, #1017).
 

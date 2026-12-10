@@ -170,7 +170,8 @@ build || {
 
 device install -r android/app/build/outputs/apk/release/app-release.apk
 device shell am force-stop "$APP_ID"
-device shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+# By the link that opens the checks in place of the sign-in screen (App.tsx).
+device shell am start -W -a android.intent.action.VIEW -d wikistow://checks "$APP_ID" >/dev/null
 
 # The app's process, whose lines in the log are this run's. The device's log
 # is left as it is: on a developer's phone it holds other apps' lines too.
@@ -227,7 +228,8 @@ if grep -q FAILED <<<"$log"; then
   exit 1
 fi
 # Each of these has to have run, not only not failed.
-for needed in "native calls: " "passphrase key in " "hashed 1 MiB in " "vectors made " "shared library: "; do
+for needed in "native calls: " "passphrase key in " "hashed 1 MiB in " "vectors made " \
+  "shared library: " "sign-in: "; do
   grep -q "^$TAG $needed" <<<"$log" || {
     echo "No line for \"$needed\"" >&2
     exit 1

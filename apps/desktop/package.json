@@ -16,6 +16,7 @@
     "@peculiar/x509": "1.14.3",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.0.0",
+    "@wikistow/client": "workspace:*",
     "@wikistow/contracts": "workspace:*",
     "@wikistow/plugin-sdk": "workspace:*",
     "electron": "44.12.1",

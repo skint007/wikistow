@@ -35,6 +35,7 @@ Each language's text is a set of JSON files, its catalogs:
 | The app (web and desktop) | `packages/ui/src/locales/<code>/<namespace>.json`, one namespace per area of the app, such as `settings` |
 | The agent setup guide's steps | `packages/ui/src/agents/guide/<code>/<system>.md`, Markdown, one file each for `linux`, `macos` and `windows`. Commands and code stay as English has them. A language without them shows English |
 | The desktop app's own text: its menus, and the clip refusals the web clipper shows | `apps/desktop/src/locales/<code>.json` |
+| The phone app's text | `apps/mobile/src/locales/<code>.json` |
 | The web clipper | `apps/clipper/src/_locales/<code>/messages.json`, the browser's own format, in folders named as Chrome names the languages (`pt_BR`, `zh_CN`). It follows the browser's language |
 | The list of languages | `packages/ui/src/locales/languages.json` |
 
@@ -186,6 +187,8 @@ function UseHere({ theme }: { theme: string }) {
 
 The desktop app's main process has little text of its own: its menus, and the refusals it sends the web clipper. That text is in `apps/desktop/src/locales/`, read with `wordsFor` (`apps/desktop/src/words.ts`).
 
+The [phone app](mobile.md) keeps its text the same way, in `apps/mobile/src/locales/`, read with `wordsFor` (`apps/mobile/src/words.ts`). It shows the phone's own language, since the account's choice isn't known before signing in.
+
 ## Plurals and markup
 
 Counts use plural keys: English has `_one` and `_other`, and each language has the forms its grammar needs (Russian `_one`, `_few`, `_many` and `_other`; Japanese, Chinese and Korean `_other` alone). Pass `count`:
@@ -208,7 +211,7 @@ Write dates with `day`, `dayTime` and `time` from `packages/ui/src/lib/format.ts
 
 1. Add its BCP 47 code to `LANGUAGES` in `packages/contracts/src/routes/accounts.ts`.
 2. Add it to `packages/ui/src/locales/languages.json`, with its own name, `"machine"` as it is, and `"shipped": false`.
-3. Add its catalogs: a folder in `packages/ui/src/locales/`, and a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`. The web clipper's, a folder in `apps/clipper/src/_locales/` under Chrome's name for the language (`clipperFolder` in `scripts/locales.ts`), comes with the language, whole, its `language` message the language's code: the browser shows it as soon as the extension has it. The agent setup guide's steps, a folder in `packages/ui/src/agents/guide/`, can come later: until then the guide shows English.
+3. Add its catalogs: a folder in `packages/ui/src/locales/`, a file in `apps/desktop/src/locales/` listed in `CATALOGS` in `apps/desktop/src/words.ts`, and one in `apps/mobile/src/locales/` listed in `CATALOGS` in `apps/mobile/src/words.ts`. The web clipper's, a folder in `apps/clipper/src/_locales/` under Chrome's name for the language (`clipperFolder` in `scripts/locales.ts`), comes with the language, whole, its `language` message the language's code: the browser shows it as soon as the extension has it. The agent setup guide's steps, a folder in `packages/ui/src/agents/guide/`, can come later: until then the guide shows English.
 4. If devices name it by other tags, add them to `ALIASES` in `packages/ui/src/i18n/languages.ts`.
 5. Add a column to the [glossary](#glossary) and a row to the address table under [Style](#style).
 6. Once `node scripts/locales.ts check --complete` passes and screens look right in it, set `"shipped": true`.

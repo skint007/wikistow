@@ -1,0 +1,146 @@
+// Signing the phone app in through the system browser, as the desktop app
+// does (`desktopRoutes`). The person types the server's address; the app
+// checks it is a WikiStow server, makes a verifier only it holds, and opens
+// the browser at the server's sign-in page with the verifier's hash. The
+// person signs in there and approves, and the browser hands a one-time code
+// back through a `wikistow://` link. The app trades the code and the
+// verifier for a session of its own.
+//
+// The browser is what keeps passkeys working for any server's address: an
+// app can use passkeys itself only for domains fixed when it was built.
+//
+// Nothing here names the phone. `device.ts` supplies the browser, the random
+// bytes and the hash, and tests supply their own.
+import {
+  checkServer,
+  handoffCode,
+  redeem,
+  SignInError,
+  type SignInFailure,
+} from '@wikistow/client/app-sign-in';
+import { desktopRoutes, serverOrigin } from '@wikistow/contracts';
+import type { Session } from './session';
+
+/** An address shown where one is asked for. */
+export const EXAMPLE_ADDRESS = 'https://wiki.example.com';
+
+/** The link the browser comes back by. `app.config.js` claims its scheme. */
+export const RETURN_LINK = desktopRoutes.DESKTOP_LINKS.stable;
+
+/** Why the app isn't signed in, for `words.ts` to say. */
+export type Problem =
+  /** What was typed isn't an address the app signs in to. */
+  | { why: 'address' }
+  | { why: 'unreachable'; server: string }
+  | { why: 'notWikistow'; server: string }
+  | { why: 'outdated' }
+  | { why: 'otherAddress'; address: string }
+  /** The browser wouldn't open. */
+  | { why: 'browser' }
+  /** The person closed the browser, or it came back with anything but the app's own link. */
+  | { why: 'cancelled' }
+  /** The server no longer knows the code: it waited too long, or was for another app. */
+  | { why: 'expired' }
+  | { why: 'failed' };
+
+export type SignedIn = { ok: true; session: Session } | { ok: false; problem: Problem };
+
+export interface SignInTools {
+  /** `fetch`, with no session and none of the phone's cookies. */
+  send: typeof fetch;
+  /** Random bytes from the system. */
+  randomBytes(length: number): Uint8Array;
+  sha256(bytes: Uint8Array): Uint8Array;
+  /**
+   * Opens `url` in the system browser and waits for it to come back by a
+   * link that starts with `returnLink`. Answers that link, or null if the
+   * person closed the browser. Throws if the browser can't be opened.
+   */
+  browse(url: string, returnLink: string): Promise<string | null>;
+}
+
+/**
+ * The server's address from what a person typed. A bare name is taken as
+ * `https://`, since nobody types that on a phone. Null for what the app
+ * won't sign in to: see `serverOrigin`.
+ */
+export function typedAddress(typed: string): string | null {
+  const text = typed.trim();
+  if (text === '') return null;
+  return serverOrigin(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+}
+
+const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** Base64url without padding, as the sign-in routes take 32 bytes. */
+export function base64url(bytes: Uint8Array): string {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 3) {
+    const [a = 0, b = 0, c = 0] = bytes.subarray(at, at + 3);
+    const group = (a << 16) | (b << 8) | c;
+    const left = bytes.length - at;
+    text += BASE64URL.charAt(group >> 18) + BASE64URL.charAt((group >> 12) & 63);
+    if (left > 1) text += BASE64URL.charAt((group >> 6) & 63);
+    if (left > 2) text += BASE64URL.charAt(group & 63);
+  }
+  return text;
+}
+
+/** A fresh verifier, and the challenge the browser page sends for it. */
+export function newVerifier(tools: Pick<SignInTools, 'randomBytes' | 'sha256'>): {
+  verifier: string;
+  challenge: string;
+} {
+  const verifier = base64url(tools.randomBytes(32));
+  // The hash of the verifier's text, as the server hashes it to compare.
+  return { verifier, challenge: base64url(tools.sha256(new TextEncoder().encode(verifier))) };
+}
+
+/** A shared sign-in step's failure, as this app says it. */
+function problemOf(error: unknown, server: string): Problem {
+  if (!(error instanceof SignInError)) return { why: 'failed' };
+  const reasons: Partial<Record<SignInFailure, Problem>> = {
+    unreachable: { why: 'unreachable', server },
+    'redeem-unreachable': { why: 'unreachable', server },
+    'not-wikistow': { why: 'notWikistow', server },
+    outdated: { why: 'outdated' },
+    ...(error.address && { 'other-address': { why: 'otherAddress', address: error.address } }),
+  };
+  return reasons[error.code] ?? { why: 'failed' };
+}
+
+/**
+ * Signs in to the server a person typed the address of. Answers the session,
+ * which the caller keeps, or why there is none. A sign-in the person gives up
+ * leaves nothing behind: the verifier never leaves this call.
+ */
+export async function signIn(typed: string, tools: SignInTools): Promise<SignedIn> {
+  const server = typedAddress(typed);
+  if (!server) return { ok: false, problem: { why: 'address' } };
+  try {
+    await checkServer(server, tools.send);
+  } catch (error) {
+    return { ok: false, problem: problemOf(error, server) };
+  }
+
+  const { verifier, challenge } = newVerifier(tools);
+  let link: string | null;
+  try {
+    link = await tools.browse(`${server}/desktop-sign-in?challenge=${challenge}`, RETURN_LINK);
+  } catch {
+    return { ok: false, problem: { why: 'browser' } };
+  }
+  // Any app can open a `wikistow://` link. One that isn't a sign-in's own
+  // shape is no answer to this sign-in, and one that is still needs the
+  // verifier, which only this call has.
+  const code = link === null ? null : handoffCode(link);
+  if (code === null) return { ok: false, problem: { why: 'cancelled' } };
+
+  try {
+    const cookie = await redeem(server, code, verifier, tools.send);
+    if (cookie === null) return { ok: false, problem: { why: 'expired' } };
+    return { ok: true, session: { server, cookie } };
+  } catch (error) {
+    return { ok: false, problem: problemOf(error, server) };
+  }
+}

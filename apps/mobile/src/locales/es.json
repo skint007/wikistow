@@ -1,0 +1,32 @@
+{
+  "signIn": {
+    "title": "¿Dónde está tu wiki?",
+    "hint": "Escribe la dirección de tu servidor de WikiStow.",
+    "address": "Dirección del servidor",
+    "continue": "Continuar en el navegador",
+    "after": "Allí inicias sesión, con tu contraseña o una llave de acceso, y vuelves aquí.",
+    "inBrowser": "Termina de iniciar sesión en tu navegador.",
+    "cancel": "Cancelar"
+  },
+  "problem": {
+    "address": "Escribe la dirección del servidor, por ejemplo {{example}}.",
+    "unreachable": "No se pudo conectar con {{server}}. Revisa la dirección y tu conexión.",
+    "notWikistow": "{{server}} no es un servidor de WikiStow.",
+    "outdated": "Ese servidor necesita actualizarse antes de que esta app pueda iniciar sesión en él.",
+    "otherAddress": "Ese servidor se llama a sí mismo {{address}}. Usa esa dirección.",
+    "browser": "No se pudo abrir tu navegador.",
+    "cancelled": "Se canceló el inicio de sesión.",
+    "expired": "Ese inicio de sesión ha caducado. Empieza de nuevo.",
+    "failed": "El inicio de sesión no terminó. Empieza de nuevo.",
+    "notKept": "Este teléfono no pudo guardar el inicio de sesión. Empieza de nuevo.",
+    "signedOut": "Se cerró tu sesión. Vuelve a iniciar sesión."
+  },
+  "account": {
+    "loading": "Abriendo tu cuenta…",
+    "server": "Servidor",
+    "offline": "No se pudo conectar con {{server}}. Tu sesión sigue iniciada.",
+    "retry": "Intentar de nuevo",
+    "signOut": "Cerrar sesión",
+    "signingOut": "Cerrando sesión…"
+  }
+}

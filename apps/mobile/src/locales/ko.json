@@ -1,0 +1,32 @@
+{
+  "signIn": {
+    "title": "위키가 어디에 있나요?",
+    "hint": "WikiStow 서버의 주소를 입력하세요.",
+    "address": "서버 주소",
+    "continue": "브라우저에서 계속",
+    "after": "그곳에서 비밀번호나 패스키로 로그인하면 여기로 돌아옵니다.",
+    "inBrowser": "브라우저에서 로그인을 마치세요.",
+    "cancel": "취소"
+  },
+  "problem": {
+    "address": "서버 주소를 입력하세요. 예: {{example}}",
+    "unreachable": "{{server}}에 연결할 수 없습니다. 주소와 연결을 확인하세요.",
+    "notWikistow": "{{server}}은(는) WikiStow 서버가 아닙니다.",
+    "outdated": "이 앱으로 로그인하려면 그 서버를 업데이트해야 합니다.",
+    "otherAddress": "그 서버는 자신의 주소를 {{address}}(이)라고 합니다. 그 주소를 사용하세요.",
+    "browser": "브라우저를 열 수 없습니다.",
+    "cancelled": "로그인이 취소되었습니다.",
+    "expired": "그 로그인은 만료되었습니다. 다시 시작하세요.",
+    "failed": "로그인이 끝나지 않았습니다. 다시 시작하세요.",
+    "notKept": "이 휴대전화에 로그인을 저장할 수 없습니다. 다시 시작하세요.",
+    "signedOut": "로그아웃되었습니다. 다시 로그인하세요."
+  },
+  "account": {
+    "loading": "계정을 여는 중…",
+    "server": "서버",
+    "offline": "{{server}}에 연결할 수 없습니다. 로그인은 유지됩니다.",
+    "retry": "다시 시도",
+    "signOut": "로그아웃",
+    "signingOut": "로그아웃하는 중…"
+  }
+}

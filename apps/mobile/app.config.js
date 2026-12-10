@@ -9,6 +9,10 @@ module.exports = {
   expo: {
     name: 'WikiStow',
     slug: 'wikistow',
+    // The browser hands a sign-in back by a `wikistow://` link (src/sign-in.ts),
+    // and `wikistow://checks` opens the checks (docs/mobile.md).
+    scheme: 'wikistow',
+    plugins: ['expo-web-browser', 'expo-secure-store'],
     version,
     orientation: 'portrait',
     icon: './assets/icon.png',
