@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "customConditions": ["react-native"],
+    "resolveJsonModule": true
+  },
+  "include": ["App.tsx", "index.ts", "src", "test"]
+}

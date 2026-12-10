@@ -1,0 +1,27 @@
+{
+  "name": "@wikistow/mobile",
+  "version": "0.40.0",
+  "private": true,
+  "license": "MIT",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios"
+  },
+  "dependencies": {
+    "@formatjs/intl-segmenter": "^12.3.5",
+    "@wikistow/client": "workspace:*",
+    "@wikistow/contracts": "workspace:*",
+    "babel-preset-expo": "~58.0.29",
+    "expo": "~58.1.2",
+    "expo-crypto": "~58.0.9",
+    "expo-status-bar": "~58.0.6",
+    "libsodium-wrappers-sumo": "^0.8.4",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0"
+  }
+}

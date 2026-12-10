@@ -165,6 +165,7 @@ node apps/desktop/scripts/asar.ts
 | [Product specification](wikistow.md) | Full product behavior and design notes |
 | [Plugin SDK](packages/plugin-sdk/README.md) | Building WikiStow plugins |
 | [Web clipper](apps/clipper/README.md) | Building and testing the browser extension |
+| [Phone app](docs/mobile.md) | The Android and iOS app being built: running its checks, what a phone lacks |
 | [Restore verification](deploy/test-instance/README.md) | Testing restores against a test instance |
 
 *Note: issue numbers in early design notes refer to development before the public repository was created.*
