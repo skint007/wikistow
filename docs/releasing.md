@@ -18,6 +18,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `test-integration` | Integration tests against Postgres 17, including backup and restore drill |
 | `test-browser` | Protocol vectors and editor surfaces in Chromium |
 | `clip-host` | Web clipper [helper](#the-clippers-helper) vetted and tested against a fake app on Linux, Windows, and macOS |
+| `mobile-android` | The [phone app](mobile.md) built for Android as it ships and run on an emulator, where every [check](mobile.md#the-checks) it makes must pass. The only job that compiles the app's C++ |
 | `build` | Server, CLI, web, and desktop bundles; `app.asar`; clipper helper for every OS; [browser extension](#the-browser-extension). Committed route tree must not change |
 | `clipper` | Mozilla `web-ext lint` on Firefox build, source-zip reproducibility check, and Chromium tests against a fake native host |
 | `smoke` | Server and CLI bundles run outside the workspace, matching container execution |

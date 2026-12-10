@@ -33,6 +33,8 @@ pnpm ios
 
 The first build takes a few minutes. After it, `pnpm start` starts the bundler alone, and the installed app loads from it. The bundler reads `metro.config.js` and `babel.config.js` only when it starts.
 
+`scripts/check-android.sh` does the whole run by itself, and is what CI runs: it builds the app as it ships, with its JavaScript inside, opens it on the device `adb` sees, and fails unless every check passes. With `--emulator` it starts an emulator of its own first.
+
 The app writes each result on the screen and to the device's log, on lines that start `WS1014`:
 
 ```sh
@@ -85,7 +87,7 @@ Everywhere else WikiStow runs, libsodium is WebAssembly. Hermes has none, and li
 
 **Where libsodium comes from.** `libsodium.json` names one release, with its SHA-256. The first build downloads it (`scripts/fetch-libsodium.mjs`) into a folder of `packages/sodium-native/libsodium` named for the release and its hash, which isn't kept in the repository, and refuses a download with any other hash. Nothing already compiled is taken from anyone. Both builds compile every C file with what libsodium's own `configure` would define, which `cpp/libsodium-config.h` holds in place of running it.
 
-**How it is checked.** `packages/sodium-native/test` runs the same cases in Node, with a stand-in for the native module, and breaks the stand-in one method at a time to show each break is noticed. That covers `bound.ts`. Another test there reads `packages/client/src` and fails if it calls a libsodium function that isn't in `BOUND`, since a call left in JavaScript gives the right bytes and only shows as slowness. The C++ and libsodium's build are covered only on a device, by check 2 above, so run the app on both systems after changing either.
+**How it is checked.** `packages/sodium-native/test` runs the same cases in Node, with a stand-in for the native module, and breaks the stand-in one method at a time to show each break is noticed. That covers `bound.ts`. Another test there reads `packages/client/src` and fails if it calls a libsodium function that isn't in `BOUND`, since a call left in JavaScript gives the right bytes and only shows as slowness. The C++ and libsodium's build are covered only on a device, by check 2 above. CI runs that on an Android emulator for every pull request (`mobile-android`). It doesn't build for iOS, so run the app on the simulator after changing either.
 
 **To move to a new libsodium release:**
 
