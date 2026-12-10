@@ -1,3 +1,5 @@
+import { BOUND, nativeVersion } from '@wikistow/sodium-native';
+import { sodiumProblems } from '@wikistow/sodium-native/parity';
 import { runTests } from './harness';
 import { server } from './server';
 
@@ -100,13 +102,19 @@ function builtins(report: Report): void {
 // What Node gives for the same input (WebAssembly libsodium, 92 ms there).
 const PASSPHRASE_KEY = 'cb8f6c09154874ecb2e0375086d3b05bc3d7c160f7b5c6a06bb9bb468beaca06';
 
+// A person waits for the passphrase key each time they unlock. In
+// JavaScript it took over half a minute, which is what the native calls are for.
+const PASSPHRASE_KEY_MS = 1000;
+
+type Sodium = typeof import('./sodium').sodium;
+
 /**
- * Loads libsodium and times what a person waits for: the passphrase key
- * (Argon2id at the vault's limits), sealing a megabyte and hashing one. The
- * key is checked against Node's for the same input, and the hash is printed
- * to compare by eye.
+ * Loads libsodium, holds its native calls against its JavaScript ones, and
+ * times what a person waits for: the passphrase key (Argon2id at the vault's
+ * limits), sealing a megabyte and hashing one. The key is checked against
+ * Node's for the same input, and the hash against JavaScript's here.
  */
-async function encryption(report: Report): Promise<boolean> {
+async function encryption(report: Report): Promise<Sodium | null> {
   try {
     // Timed from before the import, which is when libsodium starts loading.
     const loaded = await timed(async () => {
@@ -114,8 +122,22 @@ async function encryption(report: Report): Promise<boolean> {
       await module.ready;
       return module;
     });
-    const { sodium } = loaded.value;
-    report(`libsodium ready in ${loaded.ms} ms`);
+    const { js, sodium } = loaded.value;
+    report(`libsodium ready in ${loaded.ms} ms, native ${nativeVersion()}`);
+
+    // Not in place is a failure of its own: every comparison below would
+    // then hold JavaScript against itself, and pass.
+    const absent = BOUND.filter((name) => sodium[name] === js[name]);
+    if (absent.length > 0) {
+      report(`native calls FAILED: still JavaScript for ${absent.join(', ')}`);
+      return null;
+    }
+    const held = await timed(() => sodiumProblems(js, sodium));
+    for (const problem of held.value.problems) report(`native call FAILED ${problem}`);
+    report(
+      `native calls: ${held.value.compared - held.value.problems.length} of ` +
+        `${held.value.compared} cases as JavaScript, for ${BOUND.length} calls, in ${held.ms} ms`,
+    );
 
     const salt = new Uint8Array(sodium.crypto_pwhash_SALTBYTES).fill(7);
     const key = await timed(() =>
@@ -129,7 +151,8 @@ async function encryption(report: Report): Promise<boolean> {
       ),
     );
     const right = sodium.to_hex(key.value) === PASSPHRASE_KEY;
-    report(`passphrase key in ${key.ms} ms: ${right ? 'as Node' : 'FAILED, differs'}`);
+    const slow = key.ms >= PASSPHRASE_KEY_MS ? ', FAILED: a second or more' : '';
+    report(`passphrase key in ${key.ms} ms: ${right ? 'as Node' : 'FAILED, differs'}${slow}`);
 
     const megabyte = new Uint8Array(1024 * 1024).fill(42);
     const nonce = new Uint8Array(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES).fill(1);
@@ -138,23 +161,61 @@ async function encryption(report: Report): Promise<boolean> {
     );
     report(`sealed 1 MiB in ${sealed.ms} ms`);
     const hashed = await timed(() => sodium.crypto_generichash(16, sealed.value, null));
-    report(`hashed 1 MiB in ${hashed.ms} ms: ${sodium.to_hex(hashed.value)}`);
-    return true;
+    // The one megabyte JavaScript is asked to seal and hash, about two
+    // seconds of it, to hold the native calls to at a size the cases above
+    // don't reach. One comparison covers both: the hash of a different seal
+    // would differ too.
+    const expected = js.crypto_generichash(
+      16,
+      js.crypto_aead_xchacha20poly1305_ietf_encrypt(megabyte, null, null, nonce, key.value),
+      null,
+    );
+    const matches =
+      sodium.to_hex(hashed.value) === js.to_hex(expected) ? 'as JavaScript' : 'FAILED, differs';
+    report(`hashed 1 MiB in ${hashed.ms} ms: seal and hash ${matches}`);
+    return sodium;
   } catch (error) {
     report(`encryption FAILED: ${said(error)}`);
-    return false;
+    return null;
   }
 }
 
+/**
+ * Counts the calls that reach the native libsodium from here on. Gives back
+ * a function that stops counting and says how many there were.
+ */
+function countNativeCalls(sodium: Sodium): () => number {
+  let calls = 0;
+  const real = { ...sodium };
+  const counted = Object.fromEntries(
+    BOUND.map((name) => [
+      name,
+      (...args: never[]) => {
+        calls += 1;
+        return (real[name] as (...given: never[]) => unknown)(...args);
+      },
+    ]),
+  );
+  Object.assign(sodium, counted);
+  return () => {
+    Object.assign(sodium, real);
+    return calls;
+  };
+}
+
 /** The client's own vector tests (`packages/client/test/vectors.test.ts`), run here. */
-async function vectors(report: Report): Promise<void> {
+async function vectors(report: Report, sodium: Sodium): Promise<void> {
+  // From before the tests load: the client library calls libsodium as it loads.
+  const nativeCalls = countNativeCalls(sodium);
   try {
     await import('../../../packages/client/test/vectors.test.ts');
   } catch (error) {
+    nativeCalls();
     report(`vectors FAILED to load: ${said(error)}`);
     return;
   }
   const { value: outcomes, ms } = await timed(runTests);
+  const calls = nativeCalls();
   // The tests register as their file loads, which happens once. A second run
   // without a reload, as after a Fast Refresh, finds none: that is no pass.
   if (outcomes.length === 0) {
@@ -167,6 +228,13 @@ async function vectors(report: Report): Promise<void> {
   const slowest = [...outcomes].sort((a, b) => b.ms - a.ms).slice(0, 3);
   for (const { name, ms: took } of slowest) report(`slowest ${took} ms: ${name}`);
   report(`vectors ${outcomes.length - failed.length} of ${outcomes.length} passed in ${ms} ms`);
+  // The tests have to have gone through the native libsodium to say anything
+  // about it. They would pass as well on JavaScript alone.
+  report(
+    calls > 0
+      ? `vectors made ${calls} native calls`
+      : 'vectors FAILED: they made no native call, so they ran on JavaScript alone',
+  );
 }
 
 /** The Markdown reader, the reader's HTML and the merge, which the vectors never call. */
@@ -184,8 +252,9 @@ async function library(report: Report): Promise<void> {
 export async function runChecks(report: Report): Promise<void> {
   engine(report);
   // The client library calls libsodium as it loads, so libsodium comes first.
-  if (await encryption(report)) {
-    await vectors(report);
+  const sodium = await encryption(report);
+  if (sodium) {
+    await vectors(report, sodium);
     await library(report);
     await server(report);
   }

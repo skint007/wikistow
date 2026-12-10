@@ -1,0 +1,2 @@
+# libsodium's source, which scripts/fetch-libsodium.mjs downloads for a build.
+/libsodium/

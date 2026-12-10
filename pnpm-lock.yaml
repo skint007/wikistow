@@ -134,6 +134,9 @@ importers:
       '@wikistow/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@wikistow/sodium-native':
+        specifier: workspace:*
+        version: link:../../packages/sodium-native
       babel-preset-expo:
         specifier: ~58.0.29
         version: 58.0.29(@babel/core@7.29.7)(@babel/runtime@7.29.16)(expo@58.1.2)(react-refresh@0.14.2)
@@ -559,6 +562,16 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/sodium-native:
+    dependencies:
+      libsodium-wrappers-sumo:
+        specifier: ^0.8.4
+        version: 0.8.4
+    devDependencies:
+      react-native:
+        specifier: 0.88.2
+        version: 0.88.2(@babel/core@7.29.7)(@types/react@19.3.0)(react@19.3.0)
 
   packages/ui:
     dependencies:
