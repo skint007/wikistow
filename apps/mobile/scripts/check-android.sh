@@ -69,7 +69,7 @@ if [ "${1:-}" = --emulator ]; then
   mkdir -p "$ANDROID_AVD_HOME"
   avds=$("$ANDROID_HOME/emulator/emulator" -list-avds 2>/dev/null || true)
   if ! grep -qx "$AVD" <<<"$avds"; then
-    echo "Installing the emulator's image"
+    echo "Installing the emulator's image ($IMAGE)"
     # `yes` ends by a broken pipe, which is no failure here.
     (yes || true) | "$tools/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
     echo no | "$tools/avdmanager" create avd --force --name "$AVD" --package "$IMAGE" >/dev/null
@@ -80,7 +80,9 @@ if [ "${1:-}" = --emulator ]; then
     echo "An emulator is already running on port $EMULATOR_PORT. Stop it first." >&2
     exit 1
   fi
-  echo "Starting an emulator ($IMAGE)"
+  # Not naming the image: an emulator made by an earlier run keeps the image
+  # it was made with.
+  echo "Starting the emulator $AVD"
   "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -port "$EMULATOR_PORT" -no-window -no-audio \
     -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$emulator_log" 2>&1 &
   emulator_pid=$!
@@ -128,7 +130,10 @@ device() {
 # never shows up, ends the wait with its own log, not after the job's limit.
 echo "Waiting for a device"
 booted=
-for _ in $(seq 1 "$((BOOT_WAIT / 2))"); do
+# By the clock, not by turns of the loop: a question to a device that has
+# stopped answering takes time of its own.
+until=$((SECONDS + BOOT_WAIT))
+while [ "$SECONDS" -lt "$until" ]; do
   if [ -n "$emulator_pid" ] && ! kill -0 "$emulator_pid" 2>/dev/null; then
     echo "The emulator stopped" >&2
     break
@@ -181,7 +186,8 @@ echo "Running the checks"
 log=
 finished=
 gone=
-for _ in $(seq 1 "$((WAIT / 2))"); do
+until=$((SECONDS + WAIT))
+while [ "$SECONDS" -lt "$until" ]; do
   if ! present; then
     gone=yes
     break
