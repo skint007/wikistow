@@ -13,6 +13,7 @@
     "@formatjs/intl-segmenter": "^12.3.5",
     "@wikistow/client": "workspace:*",
     "@wikistow/contracts": "workspace:*",
+    "@wikistow/sodium-native": "workspace:*",
     "babel-preset-expo": "~58.0.29",
     "expo": "~58.1.2",
     "expo-crypto": "~58.0.9",

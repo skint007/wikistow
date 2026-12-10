@@ -1,0 +1,29 @@
+{
+  "name": "@wikistow/sodium-native",
+  "version": "0.40.0",
+  "private": true,
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./parity": "./src/parity.ts"
+  },
+  "dependencies": {
+    "libsodium-wrappers-sumo": "^0.8.4"
+  },
+  "devDependencies": {
+    "react-native": "0.88.2"
+  },
+  "peerDependencies": {
+    "react-native": "*"
+  },
+  "codegenConfig": {
+    "name": "WikistowSodiumSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "ios": {
+      "modulesProvider": {
+        "WikistowSodium": "WikistowSodiumProvider"
+      }
+    }
+  }
+}

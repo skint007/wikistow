@@ -7,6 +7,7 @@ The app for Android and iOS is being built (#1013). It isn't released, and what 
 - [Run it](#run-it)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
+- [libsodium](#libsodium)
 
 ## What it is
 
@@ -19,7 +20,7 @@ The `android` and `ios` folders are generated from `app.config.js` and aren't ke
 - **Android:** the Android SDK with the platform, build tools, NDK and an emulator image that the build asks for, and a current Java. Android Studio brings its own (`jbr`), which works, and installs the SDK when it first opens. Set `ANDROID_HOME` to the SDK and `JAVA_HOME` to that Java.
 - **iOS:** a Mac with Xcode, an iOS simulator and CocoaPods. If `xcode-select -p` names the Command Line Tools, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 
-Neither needs a store account.
+Neither needs a store account. Both need Node on the `PATH` of whatever starts the build, and the first build downloads libsodium's source, 2 MB ([libsodium](#libsodium)).
 
 ## Run it
 
@@ -45,12 +46,12 @@ On iOS they show in the bundler's own output.
 `src/checks.ts` runs them in order when the app opens.
 
 1. **The engine.** Which of the built-ins the shared packages use are there.
-2. **Encryption.** libsodium loads, and derives a passphrase key that must match the one Node derives from the same input. It times that, and sealing and hashing a megabyte.
-3. **The protocol's vectors.** `packages/client/test/vectors.test.ts`, the same file Node and Chromium run, with nothing changed. The app answers its `vite-plus/test` import with `src/harness.ts`, which has the matchers that file uses. `test/harness.test.ts` runs each of them beside the real one, so a matcher too lax to catch a wrong byte fails there.
+2. **Encryption.** libsodium loads, and the app's native calls are in place of its JavaScript ones ([libsodium](#libsodium)). Each native call is given the same input as the JavaScript one, in every case of `packages/sodium-native/src/parity.ts`, and must give the same bytes or the same refusal. Then the passphrase key must match the one Node derives from the same input, in under a second, and a megabyte sealed and hashed natively must match JavaScript's.
+3. **The protocol's vectors.** `packages/client/test/vectors.test.ts`, the same file Node and Chromium run, with nothing changed. The check counts the native calls the tests make, and fails if there are none. The app answers its `vite-plus/test` import with `src/harness.ts`, which has the matchers that file uses. `test/harness.test.ts` runs each of them beside the real one, so a matcher too lax to catch a wrong byte fails there.
 4. **The rest of the shared library.** The vectors never call the Markdown reader, the reader's HTML or the three-way merge, so `src/library.ts` runs each on a small page: a table, a wikilink, math, a highlight, tasks and raw HTML must all come out, and a merge of a table with an emoji in it must line its columns up counting the emoji as one character. `test/library.test.ts` holds Node to the same.
 5. **A round trip,** if a WikiStow server answers on `http://localhost:3000` with a `/__seed` address that gives a test person's email, password and passphrase: sign in, open the vault, list the spaces and a tree, read a page, hear that space's tree change twice, and give the stream up while it is open, after which the app must stop reading within a second. The test person needs a space named Kitchen with a page in it, and the server must add a page to that space a few seconds after each line in the log that starts `WS1014 listening`. With no answer at all from that address it says so and goes on; a server that answers without a seed is a failure. The app's `fetch` is Expo's own (`expo/fetch`), not React Native's, and the check says so. An Android emulator reaches the computer's port with `adb reverse tcp:3000 tcp:3000`.
 
-On 2026-12-09 all of it passed on an Android emulator (API 36.1) and an iPhone simulator (iOS 27.2), with all 42 vector tests (#1014).
+On 2026-12-10 all of it passed on an Android emulator (API 36.1) and an iPhone simulator (iOS 27.2), with all 42 vector tests and the native libsodium (#1014, #1017).
 
 ## What a phone lacks
 
@@ -58,7 +59,7 @@ React Native's engine, Hermes, is not a browser. What the checks found missing, 
 
 | Missing | Needed by | In the app |
 | --- | --- | --- |
-| WebAssembly | libsodium | libsodium's plain-JavaScript copy, from its CommonJS build (`metro.config.js`, `babel.config.js`). The bytes are the same. It is far slower: see below |
+| WebAssembly | libsodium | libsodium compiled into the app, for the calls the client library makes ([libsodium](#libsodium)). For the rest, libsodium's plain-JavaScript copy, from its CommonJS build (`metro.config.js`, `babel.config.js`) |
 | Top-level `await` | `packages/client/src/sodium.ts` | The bundler swaps that file for `src/sodium.ts`, and the app waits for libsodium before it loads the client |
 | `crypto.getRandomValues` | libsodium, Yjs | `expo-crypto` (`src/polyfills.ts`) |
 | `Intl.Segmenter` | `packages/client/src/merge/body.ts` | `@formatjs/intl-segmenter` (`src/polyfills.ts`) |
@@ -67,4 +68,28 @@ React Native's engine, Hermes, is not a browser. What the checks found missing, 
 
 One thing differs between the two systems. On iOS a streaming answer reaches the app only with its first bytes: the tree-change stream, whose headers arrive in milliseconds, is handed over after 15 seconds, with the first blank line the server sends to keep it open. On Android it is handed over at once. Whatever takes a stream's answer as the sign that the server is there (ADR 0009, decision 4) has to allow for that on iOS.
 
-In plain JavaScript the passphrase key (Argon2id at the vault's limits) takes about 37 seconds, against a tenth of a second in a browser, and sealing or hashing a megabyte takes about a second. So the app will carry its own binding to libsodium for those calls, with the vector tests as its check. Until it does, unlocking is that slow.
+## libsodium
+
+Everywhere else WikiStow runs, libsodium is WebAssembly. Hermes has none, and libsodium's plain-JavaScript copy is too slow to unlock with. So `packages/sodium-native` compiles libsodium's C source into the app, and the calls the client library makes go there. Debug builds, on the emulator and the simulator:
+
+| | JavaScript | Native, Android | Native, iOS |
+| --- | --- | --- | --- |
+| Passphrase key (Argon2id at the vault's limits) | 37 to 42 s | 75 ms | 68 ms |
+| Seal 1 MiB | 0.7 s | 1 ms | 1 ms |
+| Hash 1 MiB | 1.2 s | 1 ms | 1 ms |
+| The 42 vector tests | 5 to 6 s | 0.13 s | 0.12 s |
+
+**What is native.** The 21 calls listed as `BOUND` in `packages/sodium-native/src/bound.ts`: every `crypto_` call `packages/client/src` makes, and `randombytes_buf`. `bound.ts` gives each the arguments, result and refusals of `libsodium-wrappers-sumo`, so the client library doesn't know which it is calling. The conversions (`to_base64`, `from_hex`), `memzero`, the constants and what only tests call stay with the JavaScript copy. `apps/mobile/src/sodium.ts` puts the two together.
+
+**How it is built.** The module is C++ (`cpp/WikistowSodium.cpp`), one method for each libsodium call, and React Native's autolinking builds it into the app with libsodium itself: on Android through `android/CMakeLists.txt`, on iOS through `WikistowSodium.podspec`. Bytes cross as `Uint8Array`s that C++ reads and writes in place, so no key is copied on the way.
+
+**Where libsodium comes from.** `libsodium.json` names one release, with its SHA-256. The first build downloads it (`scripts/fetch-libsodium.mjs`) into `packages/sodium-native/libsodium`, which isn't kept in the repository, and refuses a download with any other hash. Nothing already compiled is taken from anyone. Both builds compile every C file with what libsodium's own `configure` would define, which `cpp/libsodium-config.h` holds in place of running it.
+
+**How it is checked.** `packages/sodium-native/test` runs the same cases in Node, with a stand-in for the native module, and breaks the stand-in one method at a time to show each break is noticed. That covers `bound.ts`. Another test there reads `packages/client/src` and fails if it calls a libsodium function that isn't in `BOUND`, since a call left in JavaScript gives the right bytes and only shows as slowness. The C++ and libsodium's build are covered only on a device, by check 2 above, so run the app on both systems after changing either.
+
+**To move to a new libsodium release:**
+
+1. Download the release and its `.minisig` from `download.libsodium.org/libsodium/releases`, and verify it with [Minisign](https://jedisct1.github.io/minisign/) and the key in libsodium's [installation page](https://doc.libsodium.org/installation).
+2. Put its version, addresses and `sha256sum` in `libsodium.json`.
+3. Run `scripts/configure-defs.sh android` here and `scripts/configure-defs.sh ios` on a Mac, and bring `cpp/libsodium-config.h` in line with what they print.
+4. Run the app on both systems.
