@@ -249,6 +249,22 @@ async function library(report: Report): Promise<void> {
   }
 }
 
+/** The parts of signing in that lean on the engine: addresses, links and the verifier. */
+async function signInParts(report: Report, sodium: Sodium): Promise<void> {
+  try {
+    const { signInProblems } = await import('./sign-in-checks');
+    const { js } = await import('./sodium');
+    const problems = signInProblems({
+      randomBytes: (length) => sodium.randombytes_buf(length),
+      sha256: (bytes) => js.crypto_hash_sha256(bytes),
+    });
+    for (const problem of problems) report(`sign-in FAILED: ${problem}`);
+    if (problems.length === 0) report('sign-in: addresses, links and the verifier read as in Node');
+  } catch (error) {
+    report(`sign-in FAILED: ${said(error)}`);
+  }
+}
+
 export async function runChecks(report: Report): Promise<void> {
   engine(report);
   // The client library calls libsodium as it loads, so libsodium comes first.
@@ -256,6 +272,7 @@ export async function runChecks(report: Report): Promise<void> {
   if (sodium) {
     await vectors(report, sodium);
     await library(report);
+    await signInParts(report, sodium);
     await server(report);
   }
   report('done');

@@ -5,7 +5,8 @@
 //   node scripts/locales.ts missing nb         lists the English keys nb has no text for
 //
 // The app's catalogs are packages/ui/src/locales/<language>/<namespace>.json,
-// the desktop menus' apps/desktop/src/locales/<language>.json, and the web
+// the desktop menus' apps/desktop/src/locales/<language>.json, the phone
+// app's apps/mobile/src/locales/<language>.json, and the web
 // clipper's apps/clipper/src/_locales/<language>/messages.json, the
 // browser's own format, under Chrome's names for the languages (pt_BR,
 // zh_CN). English is the source. Every other language's text must:
@@ -30,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const UI = 'packages/ui/src/locales';
 const DESKTOP = 'apps/desktop/src/locales';
+const MOBILE = 'apps/mobile/src/locales';
 const CLIPPER = 'apps/clipper/src/_locales';
 
 export type Catalog = { [key: string]: string | Catalog };
@@ -313,15 +315,21 @@ async function* catalogs(languages: readonly Language[]): AsyncGenerator<{
           : new Map<string, string>(),
       };
     }
-    const desktop = `${DESKTOP}/${language.code}.json`;
-    yield {
-      language,
-      name: `desktop ${language.code}`,
-      english: flatten(await readJson(`${DESKTOP}/en.json`)),
-      translated: (await exists(desktop))
-        ? flatten(await readJson(desktop))
-        : new Map<string, string>(),
-    };
+    // One file a language: the desktop app's menus, and the phone app.
+    for (const [app, folder] of [
+      ['desktop', DESKTOP],
+      ['phone', MOBILE],
+    ] as const) {
+      const path = `${folder}/${language.code}.json`;
+      yield {
+        language,
+        name: `${app} ${language.code}`,
+        english: flatten(await readJson(`${folder}/en.json`)),
+        translated: (await exists(path))
+          ? flatten(await readJson(path))
+          : new Map<string, string>(),
+      };
+    }
     const english = await readMessages(`${CLIPPER}/en/messages.json`);
     const clipper = `${CLIPPER}/${clipperFolder(language.code)}/messages.json`;
     const messages = (await exists(clipper)) ? await readMessages(clipper) : {};
@@ -356,15 +364,18 @@ async function strays(languages: readonly Language[]): Promise<string[]> {
   for (const folder of folders.filter((entry) => codes.has(entry.name)))
     for (const name of await readdir(join(root, UI, folder.name)))
       if (!namespaces.has(name)) ui.push(`${UI}/${folder.name}/${name}`);
-  const desktop = (await readdir(join(root, DESKTOP)))
-    .filter((name) => name.endsWith('.json') && !codes.has(name.slice(0, -'.json'.length)))
-    .map((name) => `${DESKTOP}/${name}`);
+  const oneFile: string[] = [];
+  for (const folder of [DESKTOP, MOBILE]) {
+    for (const name of await readdir(join(root, folder)))
+      if (name.endsWith('.json') && !codes.has(name.slice(0, -'.json'.length)))
+        oneFile.push(`${folder}/${name}`);
+  }
   // The clipper's folders are Chrome's names for the languages.
   const clipperFolders = new Set(languages.map((each) => clipperFolder(each.code)));
   const clipper = (await readdir(join(root, CLIPPER), { withFileTypes: true }))
     .filter((entry) => !entry.isDirectory() || !clipperFolders.has(entry.name))
     .map((entry) => `${CLIPPER}/${entry.name}`);
-  return [...ui, ...desktop, ...clipper];
+  return [...ui, ...oneFile, ...clipper];
 }
 
 /**

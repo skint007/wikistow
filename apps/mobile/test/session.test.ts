@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  forgetSession,
+  keepSession,
+  keptSession,
+  type SecretText,
+  sessionFetch,
+  whoAmI,
+} from '../src/session.ts';
+
+const SESSION = { server: 'https://wiki.example.com', cookie: 'wikistow.session_token=abc.def' };
+
+/** A secret store holding `text`. */
+function secret(text: string | null = null): SecretText & { text: string | null } {
+  const held = {
+    text,
+    read: async () => held.text,
+    write: async (next: string) => void (held.text = next),
+    clear: async () => void (held.text = null),
+  };
+  return held;
+}
+
+describe('the kept session', () => {
+  it('comes back as it was kept', async () => {
+    const store = secret();
+    expect(await keptSession(store)).toBeNull();
+    await keepSession(store, SESSION);
+    expect(await keptSession(store)).toEqual(SESSION);
+  });
+
+  it('keeps nothing when the store takes the session and then fails', async () => {
+    const store = secret();
+    const write = store.write.bind(store);
+    // As a phone with no room left: the value is held, but not for good.
+    store.write = async (text) => {
+      await write(text);
+      throw new Error('not written');
+    };
+    await expect(keepSession(store, SESSION)).rejects.toThrow('not written');
+    store.write = write;
+    expect(await keptSession(store)).toBeNull();
+  });
+
+  it('is nothing when what was kept isn’t a session', async () => {
+    const kept = [
+      'not json',
+      '"text"',
+      '{}',
+      JSON.stringify({ server: SESSION.server }),
+      JSON.stringify({ server: SESSION.server, cookie: '' }),
+      // Addresses the app would not sign in to, which must not be sent the cookie.
+      JSON.stringify({ server: 'http://wiki.example.com', cookie: 'a=b' }),
+      JSON.stringify({ server: 'https://wiki.example.com/path', cookie: 'a=b' }),
+      JSON.stringify({ server: 'wiki.example.com', cookie: 'a=b' }),
+    ];
+    for (const text of kept) expect(await keptSession(secret(text))).toBeNull();
+  });
+});
+
+describe('forgetting the session', () => {
+  it('removes the one kept', async () => {
+    const store = secret();
+    await keepSession(store, SESSION);
+    await forgetSession(store, SESSION);
+    expect(await keptSession(store)).toBeNull();
+  });
+
+  it('leaves a later sign-in’s session alone', async () => {
+    const store = secret();
+    const later = { ...SESSION, cookie: 'wikistow.session_token=later.one' };
+    await keepSession(store, later);
+    await forgetSession(store, SESSION);
+    expect(await keptSession(store)).toEqual(later);
+  });
+
+  it('writes over a session the store won’t remove', async () => {
+    const store = secret();
+    await keepSession(store, SESSION);
+    store.clear = async () => {
+      throw new Error('the store refused');
+    };
+    await forgetSession(store, SESSION);
+    expect(await keptSession(store)).toBeNull();
+  });
+});
+
+describe('sessionFetch', () => {
+  it('sends the session and the server’s own origin, and none of the phone’s cookies', async () => {
+    const sent: { request: Request; init: RequestInit | undefined }[] = [];
+    const send: typeof fetch = async (input, init) => {
+      sent.push({ request: new Request(input, init), init });
+      return new Response('{}');
+    };
+    await sessionFetch(SESSION, send)(`${SESSION.server}/api/me`, {
+      headers: { accept: 'application/json', origin: 'https://elsewhere.example', cookie: 'x=y' },
+    });
+    const [{ request, init } = { request: undefined, init: undefined }] = sent;
+    expect(request?.headers.get('cookie')).toBe(SESSION.cookie);
+    expect(request?.headers.get('origin')).toBe(SESSION.server);
+    expect(request?.headers.get('accept')).toBe('application/json');
+    expect(init?.credentials).toBe('omit');
+    expect(init?.redirect).toBe('error');
+  });
+});
+
+describe('whoAmI', () => {
+  const me = {
+    account: {
+      id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f',
+      email: 'ada@example.com',
+      name: 'Ada',
+      role: 'user',
+      theme: 'system',
+      language: 'system',
+      languageChosenAt: null,
+      avatar: null,
+    },
+    session: { createdAt: '2026-12-10T08:00:00.000Z' },
+    identity: null,
+  };
+  const answering =
+    (answer: () => Response): typeof fetch =>
+    async () =>
+      answer();
+
+  it('names the account the session is', async () => {
+    expect(
+      await whoAmI(
+        SESSION,
+        answering(() => Response.json(me)),
+      ),
+    ).toEqual({
+      state: 'signed-in',
+      account: { name: 'Ada', email: 'ada@example.com' },
+    });
+  });
+
+  it('is signed out when the server no longer knows the session', async () => {
+    const refused = () =>
+      Response.json({ error: { code: 'unauthenticated', message: 'Sign in' } }, { status: 401 });
+    expect(await whoAmI(SESSION, answering(refused))).toEqual({ state: 'signed-out' });
+  });
+
+  it('keeps the session when something in front of the server answers 401', async () => {
+    const proxy = () =>
+      new Response('<html>Authorization required</html>', {
+        status: 401,
+        headers: { 'www-authenticate': 'Basic realm="maintenance"' },
+      });
+    expect(await whoAmI(SESSION, answering(proxy))).toEqual({ state: 'unreachable' });
+  });
+
+  it('stops waiting for a server that opens a connection and says nothing', async () => {
+    const silent: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    expect(await whoAmI(SESSION, silent, 20)).toEqual({ state: 'unreachable' });
+  });
+
+  it('is still signed in when the server can’t be reached or answers oddly', async () => {
+    const down: typeof fetch = async () => {
+      throw new TypeError('Network request failed');
+    };
+    expect(await whoAmI(SESSION, down)).toEqual({ state: 'unreachable' });
+    for (const answer of [
+      () => new Response('<html>Bad gateway</html>', { status: 502 }),
+      () => new Response('<html>Sign in to the hotel Wi-Fi</html>', { status: 200 }),
+    ]) {
+      expect(await whoAmI(SESSION, answering(answer))).toEqual({ state: 'unreachable' });
+    }
+  });
+});

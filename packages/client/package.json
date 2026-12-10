@@ -15,6 +15,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/api/client.ts",
+    "./app-sign-in": "./src/app-sign-in.ts",
     "./links": "./src/links.ts",
     "./live": "./src/live/index.ts",
     "./markdown": "./src/markdown/index.ts",

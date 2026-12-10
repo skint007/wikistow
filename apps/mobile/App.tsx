@@ -1,37 +1,117 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
-import { runChecks } from './src/checks';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import {
+  closeBrowser,
+  onLink,
+  onReturn,
+  openedBy,
+  phoneLanguage,
+  send,
+  sessionSecret,
+  signInTools,
+} from './src/device';
+import { AccountScreen } from './src/screens/AccountScreen';
+import { ChecksScreen } from './src/screens/ChecksScreen';
+import { SignInScreen } from './src/screens/SignInScreen';
+import { forgetSession, keepSession, keptSession, type Session } from './src/session';
+import { isReturnLink } from './src/sign-in';
+import { ready } from './src/sodium';
+import { colors } from './src/theme';
+import { wordsFor } from './src/words';
 
-/** What the log's lines start with, so a script can pick them out. */
-const TAG = 'WS1014';
+/** The link that opens the checks in place of the app (docs/mobile.md). */
+const CHECKS_LINK = 'wikistow://checks';
+
+type Showing =
+  | { screen: 'starting' }
+  /** `run` counts the times the checks' link was opened: each runs them afresh. */
+  | { screen: 'checks'; run: number }
+  /** `notice` says why the person is asked to sign in, when there is a reason. */
+  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired' }
+  | { screen: 'account'; session: Session };
 
 export default function App() {
-  const [lines, setLines] = useState<string[]>([]);
+  const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
+  const words = useMemo(() => wordsFor(phoneLanguage()), []);
 
   useEffect(() => {
-    void runChecks((line) => {
-      // The device's log is how a script reads what the checks found.
-      // oxlint-disable-next-line no-console
-      console.log(`${TAG} ${line}`);
-      setLines((before) => [...before, line]);
+    void (async () => {
+      const opened = await openedBy();
+      if (opened?.startsWith(CHECKS_LINK)) {
+        setShowing({ screen: 'checks', run: 0 });
+        return;
+      }
+      // libsodium makes the sign-in's random bytes, so it is loaded first.
+      await ready;
+      const session = await keptSession(sessionSecret).catch(() => null);
+      if (session) setShowing({ screen: 'account', session });
+      // Opened by a sign-in link, with no sign-in here to take it.
+      else if (opened && isReturnLink(opened)) {
+        setShowing({ screen: 'sign-in', notice: 'expired' });
+      } else setShowing({ screen: 'sign-in' });
+    })();
+    // The checks' link, while the app is running.
+    return onLink((link) => {
+      if (link.startsWith(CHECKS_LINK)) {
+        setShowing((now) => ({ screen: 'checks', run: now.screen === 'checks' ? now.run + 1 : 0 }));
+      }
     });
   }, []);
 
+  const keep = useCallback(async (session: Session) => {
+    await keepSession(sessionSecret, session);
+    // From the sign-in screen only: the checks may have been opened meanwhile.
+    setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
+  }, []);
+
+  /** The account screen's session is over: forgets it, then asks to sign in. */
+  const signedOut = useCallback(async (session: Session, byServer: boolean) => {
+    // Forgotten before the screen changes, so the person isn't shown as
+    // signed out while the phone still has the session.
+    await forgetSession(sessionSecret, session);
+    setShowing((now) =>
+      now.screen === 'account' && now.session === session
+        ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
+        : now,
+    );
+  }, []);
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {lines.map((line, index) => (
-        <Text key={index} style={line.includes('FAILED') ? styles.failed : styles.line}>
-          {line}
-        </Text>
-      ))}
-      <StatusBar style="auto" />
-    </ScrollView>
+    <View style={styles.app}>
+      {showing.screen === 'starting' && (
+        <View style={styles.starting}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      )}
+      {showing.screen === 'checks' && <ChecksScreen key={showing.run} />}
+      {showing.screen === 'sign-in' && (
+        <SignInScreen
+          words={words}
+          tools={signInTools}
+          keep={keep}
+          closeBrowser={closeBrowser}
+          onLink={onLink}
+          {...(showing.notice && { notice: { why: showing.notice } })}
+        />
+      )}
+      {showing.screen === 'account' && (
+        <AccountScreen
+          // A new session is a new screen: nothing of the last one's carries over.
+          key={showing.session.cookie}
+          words={words}
+          session={showing.session}
+          send={send}
+          signedOut={(byServer) => void signedOut(showing.session, byServer)}
+          onReturn={onReturn}
+        />
+      )}
+      <StatusBar style="dark" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingTop: 64 },
-  line: { fontSize: 13, marginBottom: 4 },
-  failed: { fontSize: 13, marginBottom: 4, color: '#c92a2a' },
+  app: { flex: 1, backgroundColor: colors.background },
+  starting: { flex: 1, justifyContent: 'center' },
 });

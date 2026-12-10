@@ -1,0 +1,32 @@
+{
+  "signIn": {
+    "title": "Where is your wiki?",
+    "hint": "Enter the address of your WikiStow server.",
+    "address": "Server address",
+    "continue": "Continue in browser",
+    "after": "You sign in there, with your password or a passkey, and come back here.",
+    "inBrowser": "Finish signing in in your browser.",
+    "cancel": "Cancel"
+  },
+  "problem": {
+    "address": "Enter the server’s address, such as {{example}}.",
+    "unreachable": "Couldn’t reach {{server}}. Check the address and your connection.",
+    "notWikistow": "{{server}} isn’t a WikiStow server.",
+    "outdated": "That server needs updating before this app can sign in to it.",
+    "otherAddress": "That server calls itself {{address}}. Use that address.",
+    "browser": "Couldn’t open your browser.",
+    "cancelled": "Signing in was cancelled.",
+    "expired": "That sign-in has expired. Start again.",
+    "failed": "Signing in didn’t finish. Start again.",
+    "notKept": "This phone couldn’t keep the sign-in. Start again.",
+    "signedOut": "You were signed out. Sign in again."
+  },
+  "account": {
+    "loading": "Opening your account…",
+    "server": "Server",
+    "offline": "Couldn’t reach {{server}}. You are still signed in.",
+    "retry": "Try again",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…"
+  }
+}

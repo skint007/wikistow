@@ -1,0 +1,32 @@
+{
+  "signIn": {
+    "title": "你的 wiki 在哪里？",
+    "hint": "请输入你的 WikiStow 服务器地址。",
+    "address": "服务器地址",
+    "continue": "在浏览器中继续",
+    "after": "你在那里用密码或通行密钥登录，然后回到这里。",
+    "inBrowser": "请在浏览器中完成登录。",
+    "cancel": "取消"
+  },
+  "problem": {
+    "address": "请输入服务器地址，例如 {{example}}。",
+    "unreachable": "无法连接 {{server}}。请检查地址和网络连接。",
+    "notWikistow": "{{server}} 不是 WikiStow 服务器。",
+    "outdated": "该服务器需要更新后，此应用才能登录。",
+    "otherAddress": "该服务器自称地址为 {{address}}。请使用该地址。",
+    "browser": "无法打开你的浏览器。",
+    "cancelled": "登录已取消。",
+    "expired": "该登录已过期。请重新开始。",
+    "failed": "登录未完成。请重新开始。",
+    "notKept": "此手机无法保存登录状态。请重新开始。",
+    "signedOut": "你已退出登录。请重新登录。"
+  },
+  "account": {
+    "loading": "正在打开你的账户…",
+    "server": "服务器",
+    "offline": "无法连接 {{server}}。你仍处于登录状态。",
+    "retry": "重试",
+    "signOut": "退出登录",
+    "signingOut": "正在退出登录…"
+  }
+}
