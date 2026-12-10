@@ -94,7 +94,8 @@ export async function server(report: Report): Promise<void> {
       head,
     );
     if (revision.opened.kind !== 'current') throw new Error('The page is in a newer format');
-    report(`page Markdown: ${JSON.stringify(revision.opened.payload.markdown)}`);
+    // As plain text, its own lines and all: what the page's source is.
+    report(`page Markdown:\n${revision.opened.payload.markdown}`);
 
     // The stream, over the app's `fetch`, which since Expo 56 is Expo's own
     // (`expo/fetch`): React Native's is not what the app uses. The server
@@ -108,11 +109,17 @@ export async function server(report: Report): Promise<void> {
     report(
       `the app's fetch is ${which}, and its body is ${probe.body ? 'a stream' : 'not a stream'}`,
     );
-    const within = <T>(ms: number, promise: Promise<T>): Promise<T | 'late'> =>
-      Promise.race([
-        promise,
-        new Promise<'late'>((resolve) => setTimeout(() => resolve('late'), ms)),
-      ]);
+    const within = async <T>(ms: number, promise: Promise<T>): Promise<T | 'late'> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'late'>((resolve) => {
+        timer = setTimeout(() => resolve('late'), ms);
+      });
+      try {
+        return await Promise.race([promise, late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     const stop = new AbortController();
     const [open, opened] = settled();
     // The first change heard, and the first heard after `second` is armed.

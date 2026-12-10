@@ -108,8 +108,14 @@ const PASSPHRASE_KEY = 'cb8f6c09154874ecb2e0375086d3b05bc3d7c160f7b5c6a06bb9bb46
  */
 async function encryption(report: Report): Promise<boolean> {
   try {
-    const { sodium, ready } = await import('./sodium');
-    report(`libsodium ready in ${(await timed(() => ready)).ms} ms`);
+    // Timed from before the import, which is when libsodium starts loading.
+    const loaded = await timed(async () => {
+      const module = await import('./sodium');
+      await module.ready;
+      return module;
+    });
+    const { sodium } = loaded.value;
+    report(`libsodium ready in ${loaded.ms} ms`);
 
     const salt = new Uint8Array(sodium.crypto_pwhash_SALTBYTES).fill(7);
     const key = await timed(() =>
