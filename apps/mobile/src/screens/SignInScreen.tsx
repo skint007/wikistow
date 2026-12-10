@@ -34,6 +34,8 @@ export function SignInScreen({
 }) {
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
+  // The moment between the server's answer and the phone having kept it.
+  const [keeping, setKeeping] = useState(false);
   const [problem, setProblem] = useState<Notice | undefined>(notice);
   // The sign-in under way, to give it up by. Null when there is none.
   const attempt = useRef<AbortController | null>(null);
@@ -62,6 +64,8 @@ export function SignInScreen({
         setProblem(result.problem);
         return;
       }
+      // Signed in: past giving up.
+      setKeeping(true);
       // On to the next screen, which replaces this one.
       await keep(result.session);
     } catch {
@@ -69,6 +73,7 @@ export function SignInScreen({
     } finally {
       attempt.current = null;
       setWaiting(false);
+      setKeeping(false);
     }
   };
 
@@ -112,7 +117,9 @@ export function SignInScreen({
         {waiting ? (
           <>
             <Text style={styles.hint}>{words.signIn.inBrowser}</Text>
-            <Button testID="cancel" quiet label={words.signIn.cancel} onPress={giveUp} />
+            {!keeping && (
+              <Button testID="cancel" quiet label={words.signIn.cancel} onPress={giveUp} />
+            )}
           </>
         ) : (
           <Text style={styles.hint}>{words.signIn.after}</Text>

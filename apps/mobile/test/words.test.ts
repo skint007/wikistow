@@ -14,6 +14,8 @@ describe('catalogFor', () => {
       ['zh-Hans', 'zh-Hans'],
       ['zh-Hans-CN', 'zh-Hans'],
       ['zh-CN', 'zh-Hans'],
+      ['zh-Hans-HK', 'zh-Hans'],
+      ['zh-Hans-TW', 'zh-Hans'],
       ['zh', 'zh-Hans'],
       ['nb-NO', 'nb'],
       ['no-NO', 'nb'],

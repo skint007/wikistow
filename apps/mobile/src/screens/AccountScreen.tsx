@@ -48,12 +48,18 @@ export function AccountScreen({
     [signedOut],
   );
 
+  // Counts the questions put to the server, so that only the newest one's
+  // answer is shown: an older one can come in later, as when it timed out.
+  const asked = useRef(0);
+
   /** Asks the server who this is. `quietly` keeps what is shown until it answers. */
   const ask = useCallback(
     async (quietly: boolean) => {
+      asked.current += 1;
+      const mine = asked.current;
       if (!quietly) setWho(null);
       const found = await whoAmI(session, send);
-      if (over.current) return;
+      if (over.current || mine !== asked.current) return;
       if (found.state === 'signed-out') leave(true);
       // A check made on coming back that didn't get through changes nothing shown.
       else if (!(quietly && found.state === 'unreachable')) setWho(found);
@@ -72,7 +78,10 @@ export function AccountScreen({
     setLeaving(true);
     // Ended on the server too, if it answers in time. Forgotten here either way.
     await signOutSession(session.server, session.cookie, AbortSignal.timeout(SERVER_WAIT_MS), send);
-    leave(false);
+    // Even if this screen has gone meanwhile: the person asked to be signed
+    // out, and `signedOut` forgets this session and no other.
+    over.current = true;
+    signedOut(false);
   };
 
   return (

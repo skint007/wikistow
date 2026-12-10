@@ -39,9 +39,11 @@ const CATALOGS: Record<string, Partial2<Words>> = {
 export function catalogFor(language: string): string {
   if (language in CATALOGS) return language;
   const [base = '', ...rest] = language.split('-');
-  // Chinese is written two ways. The app has the simplified one, which a
-  // phone set to a region that writes the traditional one shouldn't get.
+  // Chinese is written two ways, and the app has the simplified one. The
+  // script decides when the phone names it; otherwise the region does, and
+  // one that writes the traditional way shouldn't get the simplified.
   if (base === 'zh') {
+    if (rest.includes('Hans')) return 'zh-Hans';
     const traditional = rest.some((part) => ['Hant', 'TW', 'HK', 'MO'].includes(part));
     return traditional ? 'en' : 'zh-Hans';
   }

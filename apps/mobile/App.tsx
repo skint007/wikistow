@@ -58,7 +58,8 @@ export default function App() {
 
   const keep = useCallback(async (session: Session) => {
     await keepSession(sessionSecret, session);
-    setShowing({ screen: 'account', session });
+    // From the sign-in screen only: the checks may have been opened meanwhile.
+    setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
   }, []);
 
   /** The account screen's session is over: forgets it, then asks to sign in. */

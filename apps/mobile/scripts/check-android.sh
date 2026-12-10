@@ -157,6 +157,13 @@ abis=$abi
 
 echo "Building for $abis"
 [ -d android ] || npx expo prebuild --platform android --no-install
+# The folder is used as it is once it exists (docs/mobile.md), and one made
+# before the app claimed its links can't be opened by the checks' link.
+grep -q 'android:scheme="wikistow"' android/app/src/main/AndroidManifest.xml || {
+  echo "android/ was made before the app's config last changed. Make it again:" >&2
+  echo "  npx expo prebuild --platform android --clean" >&2
+  exit 1
+}
 # Once more if it fails: the build fetches its plugins and libraries from
 # Gradle's and Google's servers, and a moment's trouble there shouldn't fail
 # the check. A build that is really broken fails both times.
