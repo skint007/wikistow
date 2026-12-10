@@ -206,6 +206,52 @@ describe('signIn', () => {
     expect(using.seen.requests).toHaveLength(1);
   });
 
+  describe('after a sign-in that got no code', () => {
+    const OTHER = 'https://other.example.com';
+    const challengeIn = (opened: string | undefined) =>
+      new URL(opened ?? '').searchParams.get('challenge');
+    const verifierIn = async (request: Request | undefined) => {
+      if (!request) throw new Error('no request');
+      return ((await request.clone().json()) as { verifier: string }).verifier;
+    };
+
+    it('carries its verifier on, so its page can still sign the app in', async () => {
+      // Start from a sign-in that used its verifier up.
+      await signIn(SERVER, tools());
+      const gaveUp = tools({ link: null });
+      expect(await signIn(SERVER, gaveUp)).toMatchObject({ ok: false });
+      const next = tools();
+      expect(await signIn(SERVER, next)).toMatchObject({ ok: true });
+      const first = challengeIn(gaveUp.seen.opened[0]);
+      expect(challengeIn(next.seen.opened[0])).toBe(first);
+      expect(challengeOf(await verifierIn(next.seen.requests.at(-1)))).toBe(first);
+    });
+
+    it('makes a new verifier once a code has gone with the last one', async () => {
+      const one = tools();
+      const two = tools({ redeemed: new Response(null, { status: 410 }) });
+      const three = tools();
+      await signIn(SERVER, one);
+      await signIn(SERVER, two);
+      await signIn(SERVER, three);
+      const challenges = [one, two, three].map((used) => challengeIn(used.seen.opened[0]));
+      expect(new Set(challenges).size).toBe(3);
+    });
+
+    it('makes a new verifier for another server', async () => {
+      await signIn(SERVER, tools());
+      const gaveUp = tools({ link: null });
+      await signIn(SERVER, gaveUp);
+      const other = tools({ installation: { origin: OTHER } });
+      expect(await signIn(OTHER, other)).toMatchObject({ ok: true });
+      expect(challengeIn(other.seen.opened[0])).not.toBe(challengeIn(gaveUp.seen.opened[0]));
+      // And the first server's is gone with it.
+      const back = tools();
+      await signIn(SERVER, back);
+      expect(challengeIn(back.seen.opened[0])).not.toBe(challengeIn(gaveUp.seen.opened[0]));
+    });
+  });
+
   describe('given up from the app', () => {
     it('stops before the browser when given up while the address is checked', async () => {
       const giving = new AbortController();

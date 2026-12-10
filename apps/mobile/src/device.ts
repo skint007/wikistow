@@ -4,7 +4,7 @@
 import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, sodium } from './sodium';
@@ -16,10 +16,30 @@ const KEPT_ON_THIS_PHONE = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 } as const;
 
+/**
+ * Fails if what the secure store holds hasn't reached the phone's storage.
+ *
+ * Android's store keeps its values in one file and writes the whole file on
+ * each change. `expo-secure-store` 58 doesn't look at whether a value's write
+ * got there, so a full phone would keep a value only until the app closed.
+ * It does look when it removes one. So a marker is set and removed: removing
+ * it writes the file again, with the value just written in it, and says how
+ * that went. The Keychain on iOS says so itself.
+ */
+async function written(key: string): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  const marker = `${key}.written`;
+  await SecureStore.setItemAsync(marker, '1', KEPT_ON_THIS_PHONE);
+  await SecureStore.deleteItemAsync(marker, KEPT_ON_THIS_PHONE);
+}
+
 function secretText(key: string): SecretText {
   return {
     read: () => SecureStore.getItemAsync(key, KEPT_ON_THIS_PHONE),
-    write: (text) => SecureStore.setItemAsync(key, text, KEPT_ON_THIS_PHONE),
+    write: async (text) => {
+      await SecureStore.setItemAsync(key, text, KEPT_ON_THIS_PHONE);
+      await written(key);
+    },
     clear: () => SecureStore.deleteItemAsync(key, KEPT_ON_THIS_PHONE),
   };
 }

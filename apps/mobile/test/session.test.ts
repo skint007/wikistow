@@ -29,6 +29,19 @@ describe('the kept session', () => {
     expect(await keptSession(store)).toEqual(SESSION);
   });
 
+  it('keeps nothing when the store takes the session and then fails', async () => {
+    const store = secret();
+    const write = store.write.bind(store);
+    // As a phone with no room left: the value is held, but not for good.
+    store.write = async (text) => {
+      await write(text);
+      throw new Error('not written');
+    };
+    await expect(keepSession(store, SESSION)).rejects.toThrow('not written');
+    store.write = write;
+    expect(await keptSession(store)).toBeNull();
+  });
+
   it('is nothing when what was kept isn’t a session', async () => {
     const kept = [
       'not json',

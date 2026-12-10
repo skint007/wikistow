@@ -147,6 +147,17 @@ export function endUnused(
   ending = Promise.all([ending, mine]).then(() => {});
 }
 
+/**
+ * The verifier of a sign-in whose code hasn't come yet, and the server it is
+ * for. A sign-in given up in the app can leave its page open: Android's tab
+ * can't be closed by the app, and a person can move the page to their
+ * browser. The next sign-in to that server carries the same verifier on, so
+ * approving on either page signs the app in, where a fresh verifier would
+ * make the earlier page's code fail the newer sign-in. It is dropped the
+ * moment a code is sent with it, and it never outlives the app's process.
+ */
+let waiting: { server: string; verifier: string; challenge: string } | null = null;
+
 /** Resolves when `signal` aborts, and never otherwise. */
 const aborted = (signal: AbortSignal | undefined) =>
   new Promise<null>((resolve) => {
@@ -156,17 +167,18 @@ const aborted = (signal: AbortSignal | undefined) =>
 
 /**
  * Signs in to the server a person typed the address of. Answers the session,
- * which the caller keeps, or why there is none. A sign-in the person gives up
- * leaves nothing behind: the verifier never leaves this call.
+ * which the caller keeps, or why there is none. The verifier stays in this
+ * module until a code is sent with it (`waiting`).
  *
  * Each request to the server is given `waitMs`; the browser has no limit,
  * since a person signing in takes as long as they take.
  *
  * Aborting `signal` gives the sign-in up from the app's side, wherever it
  * has got to: the check of the address stops, and a browser still open is no
- * longer waited for, so a link it sends later finds no verifier and signs
- * nobody in. A code already sent to the server is left to be answered, and
- * the session the answer brings is ended.
+ * longer waited for, so a link it sends later is redeemed by nothing and
+ * signs nobody in, unless the person starts signing in to that server again.
+ * A code already sent to the server is left to be answered, and the session
+ * the answer brings is ended.
  */
 export async function signIn(
   typed: string,
@@ -198,7 +210,8 @@ export async function signIn(
   await Promise.race([ending, aborted(signal)]);
   if (signal?.aborted) return cancelled;
 
-  const { verifier, challenge } = newVerifier(tools);
+  if (waiting?.server !== server) waiting = { server, ...newVerifier(tools) };
+  const { verifier, challenge } = waiting;
   let link: string | null;
   try {
     link = await Promise.race([
@@ -213,6 +226,8 @@ export async function signIn(
   // verifier, which only this call has.
   const code = link === null ? null : handoffCode(link);
   if (code === null || signal?.aborted) return cancelled;
+  // A verifier goes to the server once.
+  if (waiting?.verifier === verifier) waiting = null;
 
   // Once the code has gone, the server may make the session whether or not
   // the app hears of it. So giving up doesn't stop this request: the app

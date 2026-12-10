@@ -38,8 +38,19 @@ export async function keptSession(secret: SecretText): Promise<Session | null> {
   return kept.data;
 }
 
-export const keepSession = (secret: SecretText, session: Session): Promise<void> =>
-  secret.write(JSON.stringify({ server: session.server, cookie: session.cookie }));
+/**
+ * Keeps `session`, or fails with nothing kept: a store that took the session
+ * and then couldn't hold on to it is cleared, so the app doesn't open later
+ * on a session it had said it couldn't keep.
+ */
+export async function keepSession(secret: SecretText, session: Session): Promise<void> {
+  try {
+    await secret.write(JSON.stringify({ server: session.server, cookie: session.cookie }));
+  } catch (error) {
+    await forgetSession(secret, session);
+    throw error;
+  }
+}
 
 /**
  * Forgets `session`, if it is the one kept: a later sign-in's session is
