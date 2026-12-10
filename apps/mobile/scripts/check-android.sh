@@ -20,6 +20,8 @@ APP_ID=dev.skint007.wikistow
 TAG=WS1014
 # How long the checks may take once the app is open.
 WAIT=${WIKISTOW_CHECK_SECONDS:-240}
+# How long a device may take to finish starting.
+BOOT_WAIT=${WIKISTOW_BOOT_SECONDS:-600}
 # The emulator --emulator makes: a small image without Google's apps.
 IMAGE=${WIKISTOW_SYSTEM_IMAGE:-system-images;android-34;aosp_atd;x86_64}
 AVD=wikistow-check
@@ -29,6 +31,7 @@ adb=$ANDROID_HOME/platform-tools/adb
 cd "$(dirname "$0")/.."
 
 emulator_pid=
+emulator_log=${TMPDIR:-/tmp}/wikistow-emulator.log
 stop_emulator() {
   if [ -n "$emulator_pid" ]; then
     "$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
@@ -40,29 +43,41 @@ if [ "${1:-}" = --emulator ]; then
   tools=$ANDROID_HOME/cmdline-tools/latest/bin
   avds=$("$ANDROID_HOME/emulator/emulator" -list-avds 2>/dev/null || true)
   if ! grep -qx "$AVD" <<<"$avds"; then
+    echo "Installing the emulator's image"
     # `yes` ends by a broken pipe, which is no failure here.
     (yes || true) | "$tools/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
     echo no | "$tools/avdmanager" create avd --force --name "$AVD" --package "$IMAGE" >/dev/null
   fi
+  echo "Starting an emulator ($IMAGE)"
   "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim \
-    -no-snapshot -gpu swiftshader_indirect >"${TMPDIR:-/tmp}/wikistow-emulator.log" 2>&1 &
+    -no-snapshot -gpu swiftshader_indirect >"$emulator_log" 2>&1 &
   emulator_pid=$!
 elif [ $# -gt 0 ]; then
   echo "usage: $0 [--emulator]" >&2
   exit 2
 fi
 
+# Waits for a device that has finished starting. An emulator that stops, or
+# never shows up, ends the wait with its own log, not after the job's limit.
 echo "Waiting for a device"
-"$adb" wait-for-device
 booted=
-for _ in $(seq 1 150); do
+for _ in $(seq 1 "$((BOOT_WAIT / 2))"); do
+  if [ -n "$emulator_pid" ] && ! kill -0 "$emulator_pid" 2>/dev/null; then
+    echo "The emulator stopped" >&2
+    break
+  fi
   if [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
     booted=yes
     break
   fi
   sleep 2
 done
-[ -n "$booted" ] || { echo "The device didn't finish starting" >&2; exit 1; }
+if [ -z "$booted" ]; then
+  echo "No device finished starting in $BOOT_WAIT seconds" >&2
+  "$adb" devices >&2 || true
+  [ -z "$emulator_pid" ] || tail -40 "$emulator_log" >&2
+  exit 1
+fi
 
 abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
 abis=$abi
