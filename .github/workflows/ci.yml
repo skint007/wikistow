@@ -204,6 +204,35 @@ jobs:
       - run: go vet ./...
       - run: go test -count=1 -timeout 3m $([ "$RUNNER_OS" = Linux ] && echo -race) ./...
 
+  # The phone app (docs/mobile.md), built for Android as it ships and run on
+  # an emulator, where it must pass every check it makes. Nothing else here
+  # compiles its C++ (packages/sodium-native) or runs it: the unit tests
+  # stand in for the native module. Not in the Node image, as the runner has
+  # the Android SDK and the emulator needs its KVM.
+  mobile-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # Only the phone app's dependencies.
+      - run: |
+          npm install -g "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile --filter "@wikistow/mobile..."
+      # The emulator runs on the runner's KVM, which its user can't open
+      # until this rule says so.
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # ANDROID_HOME is the runner's own. Its default Java is older than the
+      # Android build takes.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" apps/mobile/scripts/check-android.sh --emulator
+
   # The browser extension (apps/clipper): Mozilla's linter on its Firefox
   # build, as Mozilla Add-ons runs it, the source zip rebuilt, and its tests
   # in Chromium against a fake native host. The desktop tests clip with it into the real app.
@@ -746,6 +775,7 @@ jobs:
         test-integration,
         test-browser,
         clip-host,
+        mobile-android,
         build,
         clipper,
         smoke,
