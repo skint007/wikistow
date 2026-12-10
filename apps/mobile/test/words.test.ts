@@ -19,6 +19,7 @@ describe('catalogFor', () => {
       ['zh', 'zh-Hans'],
       ['nb-NO', 'nb'],
       ['no-NO', 'nb'],
+      ['nn-NO', 'nb'],
     ];
     for (const [language, catalog] of cases)
       expect([language, catalogFor(language)]).toEqual([language, catalog]);

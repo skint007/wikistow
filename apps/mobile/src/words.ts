@@ -47,8 +47,8 @@ export function catalogFor(language: string): string {
     const traditional = rest.some((part) => ['Hant', 'TW', 'HK', 'MO'].includes(part));
     return traditional ? 'en' : 'zh-Hans';
   }
-  // Norwegian as phones name it.
-  if (base === 'no') return 'nb';
+  // Norwegian as phones name it, and Nynorsk, whose readers read Bokmål.
+  if (base === 'no' || base === 'nn') return 'nb';
   if (base in CATALOGS) return base;
   const regional = Object.keys(CATALOGS).find((code) => code.startsWith(`${base}-`));
   return regional ?? 'en';

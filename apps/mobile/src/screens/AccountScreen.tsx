@@ -61,8 +61,9 @@ export function AccountScreen({
       const found = await whoAmI(session, send);
       if (over.current || mine !== asked.current) return;
       if (found.state === 'signed-out') leave(true);
-      // A check made on coming back that didn't get through changes nothing shown.
-      else if (!(quietly && found.state === 'unreachable')) setWho(found);
+      // A check made on coming back that didn't get through leaves what is
+      // shown, if anything is: with nothing shown yet, it is the answer.
+      else setWho((shown) => (quietly && found.state === 'unreachable' && shown ? shown : found));
     },
     [session, send, leave],
   );

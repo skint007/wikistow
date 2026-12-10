@@ -19,7 +19,7 @@ import {
   type SignInFailure,
 } from '@wikistow/client/app-sign-in';
 import { desktopRoutes, serverOrigin } from '@wikistow/contracts';
-import type { Session } from './session';
+import { SERVER_WAIT_MS, type Session } from './session';
 
 /** An address shown where one is asked for. */
 export const EXAMPLE_ADDRESS = 'https://wiki.example.com';
@@ -121,6 +121,9 @@ const aborted = (signal: AbortSignal | undefined) =>
  * which the caller keeps, or why there is none. A sign-in the person gives up
  * leaves nothing behind: the verifier never leaves this call.
  *
+ * Each request to the server is given `waitMs`; the browser has no limit,
+ * since a person signing in takes as long as they take.
+ *
  * Aborting `signal` gives the sign-in up from the app's side, wherever it
  * has got to: requests under way stop, and a browser still open is no longer
  * waited for, so a link it sends later finds no verifier and signs nobody in.
@@ -129,10 +132,19 @@ export async function signIn(
   typed: string,
   tools: SignInTools,
   signal?: AbortSignal,
+  waitMs = SERVER_WAIT_MS,
 ): Promise<SignedIn> {
   const cancelled: SignedIn = { ok: false, problem: { why: 'cancelled' } };
-  const send: typeof fetch = (input, init) =>
-    tools.send(input, { ...init, signal: signal ?? null });
+  // Each request ends when the sign-in is given up, and after `waitMs` in
+  // any case: a connection that opens and says nothing would otherwise hold
+  // the sign-in until the person gave up on it.
+  const send: typeof fetch = (input, init) => {
+    const limit = AbortSignal.timeout(waitMs);
+    return tools.send(input, {
+      ...init,
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
+    });
+  };
   const server = typedAddress(typed);
   if (!server) return { ok: false, problem: { why: 'address' } };
   try {

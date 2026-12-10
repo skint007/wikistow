@@ -129,6 +129,15 @@ describe('whoAmI', () => {
     expect(await whoAmI(SESSION, answering(refused))).toEqual({ state: 'signed-out' });
   });
 
+  it('keeps the session when something in front of the server answers 401', async () => {
+    const proxy = () =>
+      new Response('<html>Authorization required</html>', {
+        status: 401,
+        headers: { 'www-authenticate': 'Basic realm="maintenance"' },
+      });
+    expect(await whoAmI(SESSION, answering(proxy))).toEqual({ state: 'unreachable' });
+  });
+
   it('stops waiting for a server that opens a connection and says nothing', async () => {
     const silent: typeof fetch = (_input, init) =>
       new Promise((_resolve, reject) => {

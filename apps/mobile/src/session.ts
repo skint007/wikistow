@@ -105,7 +105,11 @@ export async function whoAmI(
     const { account } = await api.call(accountRoutes.me);
     return { state: 'signed-in', account: { name: account.name, email: account.email } };
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) return { state: 'signed-out' };
+    // The server's own word that it knows no such session. A 401 from
+    // anything in front of it, such as a proxy asking for a password during
+    // maintenance, says nothing about the session.
+    if (error instanceof ApiError && error.code === 'unauthenticated')
+      return { state: 'signed-out' };
     return { state: 'unreachable' };
   }
 }

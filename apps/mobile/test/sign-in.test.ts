@@ -252,6 +252,39 @@ describe('signIn', () => {
     });
   });
 
+  describe('against a server that takes the connection and says nothing', () => {
+    /** Never answers, and ends as `fetch` does when its signal aborts. */
+    const silent: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+
+    it('stops checking the address after the wait', async () => {
+      const using = tools();
+      using.send = silent;
+      expect(await signIn(SERVER, using, undefined, 20)).toEqual({
+        ok: false,
+        problem: { why: 'unreachable', server: SERVER },
+      });
+      expect(using.seen.opened).toEqual([]);
+    });
+
+    it('stops trading the code after the wait', async () => {
+      const using = tools();
+      const send = using.send;
+      using.send = (input, init) =>
+        new Request(input).url.endsWith('/api/installation')
+          ? send(input, init)
+          : silent(input, init);
+      expect(await signIn(SERVER, using, undefined, 20)).toEqual({
+        ok: false,
+        problem: { why: 'unreachable', server: SERVER },
+      });
+    });
+  });
+
   it('says a code the server no longer knows has expired', async () => {
     const using = tools({ redeemed: new Response('{}', { status: 410 }) });
     expect(await signIn(SERVER, using)).toEqual({ ok: false, problem: { why: 'expired' } });
