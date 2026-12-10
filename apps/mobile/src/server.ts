@@ -141,10 +141,13 @@ export async function server(report: Report): Promise<void> {
         report(`tree stream answered after ${Date.now() - began} ms`);
         const listening = Date.now();
         report('listening for tree changes');
-        const heard = await within(20_000, change);
+        // Ten seconds, less than the 15 between the server's blank lines:
+        // a change that came only with the next blank line, as a stream
+        // held back until more bytes arrive would bring it, is too late.
+        const heard = await within(10_000, change);
         report(
           heard === 'late'
-            ? 'tree stream: FAILED, nothing heard in 20 s'
+            ? 'tree stream: FAILED, nothing heard in 10 s'
             : `tree stream: heard the space change after ${Date.now() - listening} ms`,
         );
       }

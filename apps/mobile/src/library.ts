@@ -59,7 +59,8 @@ export function libraryProblems(): string[] {
     properties: { href: '#' },
     children: [{ type: 'text', value: link.value }],
   }));
-  missing('HTML', ['h1', 'a', 'mark', 'table', 'td', 'li', 'b'], new Set(tagsOf(html)));
+  // `code` is the math, which the reader's HTML holds as its TeX.
+  missing('HTML', ['h1', 'a', 'code', 'mark', 'table', 'td', 'li', 'b'], new Set(tagsOf(html)));
 
   const merge = pageMerge.mergeBlocks(TABLE('2', '1'), TABLE('3', '1'), TABLE('2', '4'));
   const { body, unfit } = pageMerge.writeBody(merge, new Map());

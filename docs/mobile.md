@@ -12,7 +12,7 @@ The app for Android and iOS is being built (#1013). It isn't released, and what 
 
 A React Native app, made with [Expo](https://docs.expo.dev), that uses `packages/client` and `packages/contracts` as the browser app does. Its ID in both stores is `dev.skint007.wikistow` (`app.config.js`), which can never change once the app is published. Its version is the release's, as every package's is ([releasing](releasing.md)).
 
-The `android` and `ios` folders are generated from `app.config.js` and aren't kept in the repository. Change the config, not those folders.
+The `android` and `ios` folders are generated from `app.config.js` and aren't kept in the repository. Change the config, not those folders. Once they exist, a build uses them as they are, so after the config or the version changes, make them again with `npx expo prebuild --clean`.
 
 ## What you need
 
