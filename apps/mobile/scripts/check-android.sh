@@ -6,6 +6,9 @@
 #   scripts/check-android.sh              # on the device or emulator adb sees
 #   scripts/check-android.sh --emulator   # starts an emulator of its own first
 #
+# With more than one device attached, ANDROID_SERIAL says which, as for adb.
+# --emulator needs none: it uses the one it starts, and stops only that one.
+#
 # It is a release build: the JavaScript is inside the app, compiled for
 # Hermes, so no bundler has to be running and a file Hermes can't compile
 # fails the build. It is built for the device's processor, and for arm64
@@ -22,9 +25,17 @@ TAG=WS1014
 WAIT=${WIKISTOW_CHECK_SECONDS:-240}
 # How long a device may take to finish starting.
 BOOT_WAIT=${WIKISTOW_BOOT_SECONDS:-600}
-# The emulator --emulator makes: a small image without Google's apps.
-IMAGE=${WIKISTOW_SYSTEM_IMAGE:-system-images;android-34;aosp_atd;x86_64}
+# The emulator --emulator makes: a small image without Google's apps, for
+# this computer's processor.
+case "$(uname -m)" in
+arm64 | aarch64) image_abi=arm64-v8a ;;
+*) image_abi=x86_64 ;;
+esac
+IMAGE=${WIKISTOW_SYSTEM_IMAGE:-system-images;android-34;aosp_atd;$image_abi}
 AVD=wikistow-check
+# The port that emulator listens on, which is also its name to adb. Its own,
+# so the script never mistakes another emulator for the one it started.
+EMULATOR_PORT=5584
 
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 adb=$ANDROID_HOME/platform-tools/adb
@@ -32,9 +43,12 @@ cd "$(dirname "$0")/.."
 
 emulator_pid=
 emulator_log=${TMPDIR:-/tmp}/wikistow-emulator.log
+# Only the emulator this script started, by its process: never one that was
+# already running.
 stop_emulator() {
   if [ -n "$emulator_pid" ]; then
-    "$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+    kill "$emulator_pid" 2>/dev/null || true
+    wait "$emulator_pid" 2>/dev/null || true
   fi
 }
 trap stop_emulator EXIT
@@ -53,9 +67,11 @@ if [ "${1:-}" = --emulator ]; then
     echo no | "$tools/avdmanager" create avd --force --name "$AVD" --package "$IMAGE" >/dev/null
   fi
   echo "Starting an emulator ($IMAGE)"
-  "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim \
-    -no-snapshot -gpu swiftshader_indirect >"$emulator_log" 2>&1 &
+  "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -port "$EMULATOR_PORT" -no-window -no-audio \
+    -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$emulator_log" 2>&1 &
   emulator_pid=$!
+  # Every adb call below goes to that emulator, whatever else is attached.
+  export ANDROID_SERIAL=emulator-$EMULATOR_PORT
 elif [ $# -gt 0 ]; then
   echo "usage: $0 [--emulator]" >&2
   exit 2
@@ -96,6 +112,13 @@ echo "Building for $abis"
 "$adb" shell am force-stop "$APP_ID"
 "$adb" shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 
+# Whether the device is still there. adb's other commands wait for a device
+# that has gone, for as long as it takes; this one answers at once.
+present() {
+  [ -z "$emulator_pid" ] || kill -0 "$emulator_pid" 2>/dev/null || return 1
+  [ "$("$adb" get-state 2>/dev/null)" = device ]
+}
+
 lines() {
   "$adb" logcat -d -s ReactNativeJS:V | sed -n "s/^.*ReactNativeJS: \($TAG .*\)$/\1/p"
 }
@@ -105,7 +128,12 @@ echo "Running the checks"
 # would end the pipe early, which `pipefail` counts as a failure.
 log=
 finished=
+gone=
 for _ in $(seq 1 "$((WAIT / 2))"); do
+  if ! present; then
+    gone=yes
+    break
+  fi
   log=$(lines)
   if grep -qx "$TAG done" <<<"$log"; then
     finished=yes
@@ -115,9 +143,14 @@ for _ in $(seq 1 "$((WAIT / 2))"); do
 done
 
 echo "$log"
+if [ -n "$gone" ]; then
+  echo "The device went away while the checks ran" >&2
+  [ -z "$emulator_pid" ] || tail -40 "$emulator_log" >&2
+  exit 1
+fi
 if [ -z "$finished" ]; then
   echo "The checks didn't finish in $WAIT seconds. The end of the device's log:" >&2
-  "$adb" logcat -d -t 60 >&2
+  ! present || "$adb" logcat -d -t 60 >&2
   exit 1
 fi
 if grep -q FAILED <<<"$log"; then
