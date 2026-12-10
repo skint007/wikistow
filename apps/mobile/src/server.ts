@@ -35,11 +35,21 @@ const send = (url: string, init?: RequestInit): Promise<Response> => {
 };
 
 export async function server(report: Report): Promise<void> {
-  let seed: { email: string; password: string; passphrase: string };
+  // No answer at all means no test server, and the round trip is skipped. A
+  // server that answers, but not with a seed, is a failure.
+  let asked: Response;
   try {
-    seed = (await (await fetch(`${ORIGIN}/__seed`)).json()) as typeof seed;
+    asked = await fetch(`${ORIGIN}/__seed`);
   } catch (error) {
     report(`server not running, skipped: ${said(error)}`);
+    return;
+  }
+  let seed: { email: string; password: string; passphrase: string };
+  try {
+    if (!asked.ok) throw new Error(`/__seed answered ${asked.status}`);
+    seed = (await asked.json()) as typeof seed;
+  } catch (error) {
+    report(`server FAILED: ${said(error)}`);
     return;
   }
   try {
@@ -77,82 +87,87 @@ export async function server(report: Report): Promise<void> {
     const { heads } = await client.pageOperations.loadPage(ctx, page.id);
     const head = heads.draftHead ?? heads.publishedHead;
     if (!head) throw new Error('The seeded page has no version');
-    const opened = await client.pageOperations.openRevisionOf(
+    const revision = await client.pageOperations.openRevisionOf(
       ctx,
       { spaceId: kitchen.id, pageId: page.id },
       heads.draftHead ? 'draft' : 'published',
       head,
     );
-    if (opened.opened.kind !== 'current') throw new Error('The page is in a newer format');
-    report(`page Markdown: ${JSON.stringify(opened.opened.payload.markdown)}`);
+    if (revision.opened.kind !== 'current') throw new Error('The page is in a newer format');
+    report(`page Markdown: ${JSON.stringify(revision.opened.payload.markdown)}`);
 
-    // The stream, over the engine's own `fetch` and then Expo's. The server
-    // makes a page in the space each time the log says "listening", which is
-    // said only once the stream has answered. Then the stream is given up,
-    // and must end without waiting for its next line.
+    // The stream, over the app's `fetch`, which since Expo 56 is Expo's own
+    // (`expo/fetch`): React Native's is not what the app uses. The server
+    // makes a page in the space once the log says "listening", which is said
+    // only when the stream has answered. Then the stream is given up, while
+    // it is still open, and must end without waiting for its next line.
     const probe = await send(`${ORIGIN}/api/installation`);
-    report(`fetch body is ${probe.body ? 'a stream' : 'not a stream'}`);
+    const { fetch: expoFetch } = await import('expo/fetch');
+    const which =
+      (globalThis.fetch as unknown) === expoFetch ? "Expo's" : "not Expo's own function";
+    report(
+      `the app's fetch is ${which}, and its body is ${probe.body ? 'a stream' : 'not a stream'}`,
+    );
     const within = <T>(ms: number, promise: Promise<T>): Promise<T | 'late'> =>
       Promise.race([
         promise,
         new Promise<'late'>((resolve) => setTimeout(() => resolve('late'), ms)),
       ]);
-    const listen = async (label: string, sender: typeof send) => {
-      const stop = new AbortController();
-      const [open, opened] = settled();
-      const [change, changed] = settled();
-      const watching = client.watchTreeChanges({
-        baseUrl: ORIGIN,
-        fetch: async (url, init) => {
-          const response = await sender(url, init);
-          if (response.ok) opened();
-          return response;
-        },
-        signal: stop.signal,
-        onChange: (spaceIds) => {
-          if (spaceIds.includes(kitchen.id)) changed();
-        },
-        onMissed: () => report(`tree stream (${label}) opened again`),
-      });
-      try {
-        // On iOS the answer reaches the app only with the stream's first
-        // bytes, which may be the blank line the server sends every 15 s.
-        const asked = Date.now();
-        if ((await within(25_000, open)) === 'late') {
-          report(`tree stream (${label}): FAILED, no answer in 25 s`);
-          return;
-        }
-        report(`tree stream (${label}) answered after ${Date.now() - asked} ms`);
-        const began = Date.now();
-        report(`listening for tree changes (${label})`);
+    const stop = new AbortController();
+    const [open, opened] = settled();
+    const [change, changed] = settled();
+    let requests = 0;
+    const watching = client.watchTreeChanges({
+      baseUrl: ORIGIN,
+      fetch: async (url, init) => {
+        requests += 1;
+        const response = await send(url, init);
+        if (response.ok) opened();
+        return response;
+      },
+      signal: stop.signal,
+      onChange: (spaceIds) => {
+        if (spaceIds.includes(kitchen.id)) changed();
+      },
+      onMissed: () => report('tree stream opened again'),
+    });
+    try {
+      // On iOS the answer reaches the app only with the stream's first
+      // bytes, which may be the blank line the server sends every 15 s.
+      const began = Date.now();
+      if ((await within(25_000, open)) === 'late') {
+        report('tree stream: FAILED, no answer in 25 s');
+      } else {
+        report(`tree stream answered after ${Date.now() - began} ms`);
+        const listening = Date.now();
+        report('listening for tree changes');
         const heard = await within(20_000, change);
         report(
           heard === 'late'
-            ? `tree stream (${label}): FAILED, nothing heard in 20 s`
-            : `tree stream (${label}): heard the space change after ${Date.now() - began} ms`,
-        );
-      } finally {
-        const gaveUp = Date.now();
-        stop.abort();
-        const ended = await within(5_000, watching);
-        report(
-          ended === 'late'
-            ? `tree stream (${label}): FAILED, still open 5 s after it was given up`
-            : `tree stream (${label}) ended ${Date.now() - gaveUp} ms after it was given up`,
+            ? 'tree stream: FAILED, nothing heard in 20 s'
+            : `tree stream: heard the space change after ${Date.now() - listening} ms`,
         );
       }
-    };
-    await listen('engine fetch', send);
-    const { fetch: expoFetch } = await import('expo/fetch');
-    await listen('expo/fetch', (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set('origin', ORIGIN);
-      return expoFetch(url, {
-        ...(init as object),
-        headers,
-        credentials: 'include',
-      }) as unknown as Promise<Response>;
-    });
+    } finally {
+      // A stream that had ended would be asked for again a second later.
+      // Two seconds on with one request made, it is still the open one.
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const stillOpen = requests === 1;
+      const gaveUp = Date.now();
+      stop.abort();
+      // Within a second: a stream that ignored this would end only at the
+      // server's next line, up to 15 s away.
+      const ended = await within(1_000, watching);
+      if (!stillOpen) {
+        report(
+          `tree stream: FAILED, it was asked for ${requests} times, so it had not stayed open`,
+        );
+      } else if (ended === 'late') {
+        report('tree stream: FAILED, still open 1 s after it was given up');
+      } else {
+        report(`tree stream ended ${Date.now() - gaveUp} ms after it was given up`);
+      }
+    }
     const again = await client.spaceOperations.loadTree(ctx, kitchen.id);
     report(`pages now: ${again.pages.map((each) => each.title ?? '?').join(', ')}`);
     if (again.pages.length <= tree.pages.length) {

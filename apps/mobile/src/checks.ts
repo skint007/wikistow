@@ -163,11 +163,24 @@ async function vectors(report: Report): Promise<void> {
   report(`vectors ${outcomes.length - failed.length} of ${outcomes.length} passed in ${ms} ms`);
 }
 
+/** The Markdown reader, the reader's HTML and the merge, which the vectors never call. */
+async function library(report: Report): Promise<void> {
+  try {
+    const { libraryProblems } = await import('./library');
+    const problems = libraryProblems();
+    for (const problem of problems) report(`shared library FAILED: ${problem}`);
+    if (problems.length === 0) report('shared library: Markdown, its HTML and a merge ran');
+  } catch (error) {
+    report(`shared library FAILED: ${said(error)}`);
+  }
+}
+
 export async function runChecks(report: Report): Promise<void> {
   engine(report);
   // The client library calls libsodium as it loads, so libsodium comes first.
   if (await encryption(report)) {
     await vectors(report);
+    await library(report);
     await server(report);
   }
   report('done');
