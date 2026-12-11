@@ -155,6 +155,51 @@ describe('opening the vault', () => {
     }
   });
 
+  it('never takes a session that fails to start for a wrong passphrase', async () => {
+    // As a contacts record that doesn't open: the passphrase was right.
+    const refused = Object.assign(new Error('contacts record'), { code: 'decrypt-failed' });
+    const { lib } = library(async () => {
+      throw refused;
+    });
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib });
+    expect(result).toEqual({ ok: false, problem: 'failed' });
+  });
+
+  it('gives up on a server that stops halfway through its answer', async () => {
+    const stalled = server(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"wrapper":'));
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    // As a real `fetch`: giving up errors the body being read.
+    const send: typeof fetch = async (input, init) => {
+      const answer = await stalled.send(input, init);
+      const reader = answer.body!.getReader();
+      const body = new ReadableStream({
+        async pull(controller) {
+          const read = reader.read();
+          const stop = new Promise<never>((_, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
+          );
+          const { done, value } = await Promise.race([read, stop]);
+          if (done) controller.close();
+          else controller.enqueue(value);
+        },
+      });
+      return new Response(body, { headers: answer.headers });
+    };
+    const { lib, opened } = library();
+    const result = await open(SESSION, passphrase(), { send, library: lib, waitMs: 50 });
+    expect(result).toEqual({ ok: false, problem: 'unreachable' });
+    expect(opened).toHaveLength(0);
+  });
+
   it('zeroes the keys when the session doesn’t start', async () => {
     const { lib, opened } = library(async () => {
       throw new Error('contacts record refused');
@@ -232,13 +277,18 @@ describe('the remembered key', () => {
   it('writes the marker only once the key is kept', async () => {
     const kept = stores();
     const write = kept.key.write.bind(kept.key);
-    let markerWhenKeyWritten: string | null | undefined;
+    // The key's write waits, as the phone's does while it asks for a finger.
+    let finish: () => void = () => {};
+    const asked = new Promise<void>((done) => (finish = done));
     kept.key.write = async (text) => {
-      markerWhenKeyWritten = kept.marker.text;
+      await asked;
       await write(text);
     };
-    await remember(kept.stores, SESSION, await unlocked());
-    expect(markerWhenKeyWritten).toBeNull();
+    const remembering = remember(kept.stores, SESSION, await unlocked());
+    await new Promise((done) => setTimeout(done, 20));
+    expect(kept.marker.text).toBeNull();
+    finish();
+    await remembering;
     expect(kept.marker.text).not.toBeNull();
   });
 
@@ -363,6 +413,38 @@ describe('opening with the remembered key', () => {
       expect(again.marker.text).toBeNull();
       expect(again.key.text).toBeNull();
     }
+  });
+
+  it('keeps it when the session fails to start after the key opened the vault', async () => {
+    const kept = await remembered();
+    const refused = Object.assign(new Error('contacts record'), { code: 'decrypt-failed' });
+    const { lib } = library(async () => {
+      throw refused;
+    });
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: server().send,
+      library: lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'failed' });
+    expect(kept.marker.text).not.toBeNull();
+    expect(kept.key.text).not.toBeNull();
+  });
+
+  it('forgets it when the version moved between the check and the key, whatever the format', async () => {
+    const kept = await remembered();
+    // The first ask, before the finger, sees the old version; the second a newer vault.
+    let asked = 0;
+    const moved = server(() =>
+      ++asked === 1
+        ? Response.json({ wrapper, version: 3 })
+        : Response.json({ wrapper: { ...wrapper, format: 9 }, version: 4 }),
+    );
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: moved.send,
+      library: library().lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'forgotten' });
+    expect(kept.marker.text).toBeNull();
   });
 
   it('forgets it when the version moved, even with a newer format to update for', async () => {

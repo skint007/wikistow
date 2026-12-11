@@ -79,26 +79,27 @@ export type Marker = z.infer<typeof Marker>;
 const Kept = Marker.extend({ key: z.string().min(1) });
 
 /**
- * An API client for `session` whose requests give up when the server says
- * nothing for `waitMs`, while `limited()` says so. Only the wait for the
- * answer is limited, not its body: the session's later reads, such as the
- * tree's stream, stay open as long as they need (`open` turns it off once
- * the vault is open).
+ * How long unlocking waits for the server, all its requests together, their
+ * answers' bodies included: a server that stops halfway through one would
+ * otherwise leave the unlock waiting for good.
  */
-function apiFor(session: Session, send: typeof fetch, limited: () => boolean, waitMs: number) {
+export const UNLOCK_WAIT_MS = 2 * SERVER_WAIT_MS;
+
+/**
+ * An API client for `session` whose requests, and the reading of their
+ * answers, end with `deadline()` while it gives a signal. The session's
+ * later reads, such as the tree's stream, stay open as long as they need:
+ * `open` stops giving one once the vault is open.
+ */
+function apiFor(session: Session, send: typeof fetch, deadline: () => AbortSignal | null) {
   const signedIn = sessionFetch(session, send);
   return createApiClient({
     baseUrl: session.server,
-    fetch: async (url, init) => {
-      if (!limited()) return signedIn(url, init);
-      const giveUp = new AbortController();
-      const timer = setTimeout(() => giveUp.abort(), waitMs);
-      const signal = init?.signal ? AbortSignal.any([init.signal, giveUp.signal]) : giveUp.signal;
-      try {
-        return await signedIn(url, { ...init, signal });
-      } finally {
-        clearTimeout(timer);
-      }
+    fetch: (url, init) => {
+      const limit = deadline();
+      if (!limit) return signedIn(url, init);
+      const signal = init?.signal ? AbortSignal.any([init.signal, limit]) : limit;
+      return signedIn(url, { ...init, signal });
     },
   });
 }
@@ -123,20 +124,21 @@ export async function servedVault(
   {
     send,
     library,
-    waitMs = SERVER_WAIT_MS,
+    waitMs = UNLOCK_WAIT_MS,
   }: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
 ): Promise<
   | { ok: true; wrapper: ServedVaultWrapper; version: number }
   /** `version` when the server served a vault this version can't open. */
   | { ok: false; problem: UnlockProblem; version?: number }
 > {
+  const giveUp = AbortSignal.timeout(waitMs);
   try {
-    const served = await apiFor(session, send, () => true, waitMs).call(vaultRoutes.getVault);
+    const served = await apiFor(session, send, () => giveUp).call(vaultRoutes.getVault);
     if (!library.unlocks(served.wrapper))
       return { ok: false, problem: 'newerFormat', version: served.version };
     return { ok: true, ...served };
   } catch (error) {
-    return { ok: false, problem: problemOf(error) };
+    return { ok: false, problem: giveUp.aborted ? 'unreachable' : problemOf(error) };
   }
 }
 
@@ -169,24 +171,38 @@ export async function open(
     send,
     library,
     version,
-    waitMs = SERVER_WAIT_MS,
+    waitMs = UNLOCK_WAIT_MS,
   }: { send: typeof fetch; library: VaultLibrary; version?: number; waitMs?: number },
 ): Promise<UnlockResult | { ok: false; problem: 'changed' }> {
+  const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
-  const api = apiFor(session, send, () => limited, waitMs);
+  const api = apiFor(session, send, () => (limited ? giveUp : null));
   let vault: UnlockedVault | null = null;
   try {
     const served = await api.call(vaultRoutes.getVault);
-    if (!library.unlocks(served.wrapper)) return { ok: false, problem: 'newerFormat' };
+    // The version before the format: a remembered key for a vault that
+    // moved is no use, whatever format it moved to.
     if (version !== undefined && served.version !== version)
       return { ok: false, problem: 'changed' };
-    vault = await library.crypto.unlock({ wrapper: served.wrapper, secret });
+    if (!library.unlocks(served.wrapper)) return { ok: false, problem: 'newerFormat' };
+    try {
+      vault = await library.crypto.unlock({ wrapper: served.wrapper, secret });
+    } catch (error) {
+      return { ok: false, problem: problemOf(error) };
+    }
+    // Past the secret: whatever fails from here says nothing about it, so
+    // it is never taken for a wrong passphrase or a key to forget.
     const ctx = await library.openSession(api, vault);
     limited = false;
     return { ok: true, unlocked: { vault, ctx, version: served.version } };
   } catch (error) {
     if (vault) zeroVault(vault);
-    return { ok: false, problem: problemOf(error) };
+    if (giveUp.aborted) return { ok: false, problem: 'unreachable' };
+    const problem = problemOf(error);
+    return {
+      ok: false,
+      problem: problem === 'wrongPassphrase' || problem === 'newerFormat' ? 'failed' : problem,
+    };
   }
 }
 

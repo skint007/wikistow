@@ -109,6 +109,10 @@ export function VaultPanel({
     }
     if (unlocked.current) lock(unlocked.current, lib);
     unlocked.current = opened;
+    // However it opened: a passphrase typed before the face or finger
+    // opened it would otherwise wait in the field for whoever holds the
+    // phone after Lock.
+    setPassphrase('');
     return true;
   }, []);
 
@@ -205,7 +209,6 @@ export function VaultPanel({
       return;
     }
     if (!took(mine, result.unlocked, lib)) return;
-    setPassphrase('');
     let kept = false;
     let notice: Notice | undefined;
     // With no face or finger to ask for now, what is kept stays as it is.
@@ -258,8 +261,13 @@ export function VaultPanel({
     const mine = ++step.current;
     if (unlocked.current && library.current) lock(unlocked.current, library.current);
     unlocked.current = null;
-    const marker = check ? await rememberedFor(tools.stores, session, accountId) : null;
+    setPassphrase('');
+    // Asked again: a face or finger set up, or a lockout ended, since the
+    // panel last asked. Only asked, not used: nobody is prompted here.
+    const found = await tools.check();
+    const marker = found ? await rememberedFor(tools.stores, session, accountId) : null;
     if (gone.current || mine !== step.current) return;
+    setCheck(found);
     setState({ kind: 'locked', remembered: marker, busy: false });
   };
 
@@ -286,6 +294,9 @@ export function VaultPanel({
       }
     }
     if (gone.current || mine !== step.current) return;
+    // The locked screen's switch says the same after Lock, so the next
+    // passphrase doesn't quietly undo what was chosen here.
+    setRememberNext(kept);
     setState({ kind: 'open', remembered: kept, busy: false, ...(notice && { notice }) });
   };
 
