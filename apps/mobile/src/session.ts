@@ -85,6 +85,7 @@ export function sessionFetch(session: Session, send: typeof fetch = fetch): type
 
 /** Whose account a session is. */
 export interface Account {
+  id: string;
   name: string;
   email: string;
 }
@@ -114,7 +115,10 @@ export async function whoAmI(
   });
   try {
     const { account } = await api.call(accountRoutes.me);
-    return { state: 'signed-in', account: { name: account.name, email: account.email } };
+    return {
+      state: 'signed-in',
+      account: { id: account.id, name: account.name, email: account.email },
+    };
   } catch (error) {
     // The server's own word that it knows no such session. A 401 from
     // anything in front of it, such as a proxy asking for a password during

@@ -132,7 +132,11 @@ describe('whoAmI', () => {
       ),
     ).toEqual({
       state: 'signed-in',
-      account: { name: 'Ada', email: 'ada@example.com' },
+      account: {
+        id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f',
+        name: 'Ada',
+        email: 'ada@example.com',
+      },
     });
   });
 

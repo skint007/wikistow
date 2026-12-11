@@ -28,5 +28,34 @@
     "retry": "Riprova",
     "signOut": "Esci",
     "signingOut": "Uscita in corso…"
+  },
+  "unlock": {
+    "checking": "Apertura della cassaforte…",
+    "title": "Sblocca la tua cassaforte",
+    "hint": "Le tue pagine sono cifrate con chiavi che solo la tua passphrase apre.",
+    "passphrase": "Passphrase della cassaforte",
+    "unlock": "Sblocca",
+    "unlocking": "Sblocco…",
+    "remember": "Sblocca con {{check}} la prossima volta",
+    "withCheck": "Sblocca con {{check}}",
+    "prompt": "Sblocca la tua cassaforte WikiStow",
+    "recover": "Hai dimenticato la passphrase? Usa la chiave di recupero nel browser.",
+    "open": "La tua cassaforte è aperta.",
+    "lock": "Blocca la cassaforte",
+    "notKept": "Questo telefono non è riuscito a conservare la chiave protetta da {{check}}. La prossima volta inserisci la passphrase.",
+    "forgotten": "Questa volta inserisci la passphrase. È cambiata, oppure sono cambiati i volti o le impronte di questo telefono, da quando questo telefono ha memorizzato la cassaforte.",
+    "wrongPassphrase": "Quella passphrase non ha sbloccato la cassaforte.",
+    "noVault": "La tua cassaforte non è ancora configurata. Configurala nel browser, poi torna qui.",
+    "newerFormat": "La tua cassaforte è più recente di questa app. Aggiorna l’app per sbloccarla.",
+    "unreachable": "Impossibile raggiungere {{server}} per aprire la cassaforte.",
+    "failed": "La cassaforte non si è aperta. Riprova.",
+    "openBrowser": "Apri nel browser",
+    "retry": "Riprova"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "il tuo volto",
+    "fingerprint": "la tua impronta"
   }
 }

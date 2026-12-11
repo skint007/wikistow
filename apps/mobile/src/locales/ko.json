@@ -28,5 +28,34 @@
     "retry": "다시 시도",
     "signOut": "로그아웃",
     "signingOut": "로그아웃하는 중…"
+  },
+  "unlock": {
+    "checking": "보관함을 여는 중…",
+    "title": "보관함 잠금 해제",
+    "hint": "페이지는 내 암호 문구로만 열리는 키로 암호화되어 있습니다.",
+    "passphrase": "보관함 암호 문구",
+    "unlock": "잠금 해제",
+    "unlocking": "잠금 해제하는 중…",
+    "remember": "다음부터 {{check}}(으)로 잠금 해제",
+    "withCheck": "{{check}}(으)로 잠금 해제",
+    "prompt": "WikiStow 보관함 잠금 해제",
+    "recover": "암호 문구를 잊으셨나요? 브라우저에서 복구 키를 사용하세요.",
+    "open": "보관함이 열려 있습니다.",
+    "lock": "보관함 잠그기",
+    "notKept": "이 휴대폰이 {{check}}(으)로 보호되는 키를 보관하지 못했습니다. 다음에는 암호 문구를 입력하세요.",
+    "forgotten": "이번에는 암호 문구를 입력하세요. 이 휴대폰이 보관함을 기억한 뒤로 암호 문구나 이 휴대폰의 얼굴 또는 지문 등록이 바뀌었습니다.",
+    "wrongPassphrase": "그 암호 문구로는 보관함이 잠금 해제되지 않았습니다.",
+    "noVault": "보관함이 아직 설정되지 않았습니다. 브라우저에서 설정한 뒤 돌아오세요.",
+    "newerFormat": "보관함이 이 앱보다 새로운 형식입니다. 잠금 해제하려면 앱을 업데이트하세요.",
+    "unreachable": "보관함을 열기 위해 {{server}}에 연결할 수 없었습니다.",
+    "failed": "보관함이 열리지 않았습니다. 다시 시도하세요.",
+    "openBrowser": "브라우저에서 열기",
+    "retry": "다시 시도"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "얼굴 인식",
+    "fingerprint": "지문"
   }
 }

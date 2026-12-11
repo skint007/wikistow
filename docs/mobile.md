@@ -1,11 +1,12 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server and stops there: the vault, the pages and search come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server and unlocks the vault, and stops there: the pages and search come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
 - [Run it](#run-it)
 - [Signing in](#signing-in)
+- [Unlocking](#unlocking)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
 - [libsodium](#libsodium)
@@ -72,6 +73,31 @@ The server doesn't know a phone from a computer yet: its sign-in page and Settin
 The checking of an address, the reading of the link and the trading of the code are the desktop app's own code, shared from `packages/client/src/app-sign-in.ts`. `src/device.ts` is the only file that names the phone's browser and store, so the rest runs in Node's tests.
 
 The app's text is in `src/locales`, one file a language, in the phone's language ([translating](translating.md)). iOS tells an app the phone's language only if the app lists that language (`CFBundleLocalizations`), so `app.config.js` lists every language WikiStow ships in.
+
+## Unlocking
+
+Signed in, the app asks for the vault passphrase, opens the vault the server serves and starts the client library's session on it, as the browser does (`src/unlock.ts`, beside `packages/ui/src/vault/open.ts`). Nothing is kept on the phone for offline use yet, so unlocking needs the server, and the keys are taken on its word, as in a browser that keeps nothing. What the phone keeps offline, and the anchor against keys rolled back (protocol section 4.6), come with the Pages tab.
+
+**Face ID or a fingerprint.** Where the phone has one set up, the unlock screen offers to unlock with it next time, on unless turned off. The vault key is then kept in the secure store behind the phone's own check (`expo-secure-store`'s `requireAuthentication`): the iOS Keychain for the faces or fingers set up now, or an Android Keystore key that the system drops when one is added. Android takes only a strong (Class 3) check for that, which a camera's face unlock isn't, so there the app offers it only for a fingerprint or a 3D face scan. On Android, keeping the key asks for the finger too.
+
+Beside the key, and outside the check, the app keeps which server, account and vault version it is for (`wikistow.vault.remembered`), so it can tell whether there is a key without asking for a face or finger. When the app opens, or after Lock, it asks the server for the vault version first. If the version moved since the key was kept, the passphrase changed somewhere else, and the key is forgotten before anyone is asked. Otherwise the phone asks for the face or finger and the vault opens with no passphrase.
+
+| What happens | What the app does |
+| --- | --- |
+| The person cancels the check, or it fails | Keeps the key, and offers the check again beside the passphrase |
+| A face or finger was added, so the system dropped the key | Forgets the rest, and asks for the passphrase this time |
+| The vault version moved, or the key doesn't open the vault | The same |
+| The server can't be reached | Keeps the key, and says so |
+| The switch under the open vault is turned off | Forgets the key |
+| Signing out, on the phone or by the server | Forgets the key with the session |
+
+Lock closes the session and zeroes the keys. So does leaving the signed-in screen.
+
+An account with no vault yet is told to set it up in the browser, with a button that opens the server's setup page. The recovery key is used there too: the app's link opens the server's recovery page. A vault in a format this version doesn't open asks for an update.
+
+iOS asks once before an app first uses Face ID, with the line in `app.config.js`, in English whatever the phone's language: the app has no translated `InfoPlist` strings yet.
+
+On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pin 1234`, then Settings' fingerprint setup (`adb shell am start -a android.settings.FINGERPRINT_ENROLL`), touching the sensor with `adb emu finger touch 1` and lifting with `adb emu finger remove 1`. Another finger number enrolls another finger.
 
 ## The checks
 

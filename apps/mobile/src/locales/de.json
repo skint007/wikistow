@@ -28,5 +28,34 @@
     "retry": "Noch einmal versuchen",
     "signOut": "Abmelden",
     "signingOut": "Wird abgemeldet…"
+  },
+  "unlock": {
+    "checking": "Dein Tresor wird geöffnet…",
+    "title": "Tresor entsperren",
+    "hint": "Deine Seiten sind mit Schlüsseln verschlüsselt, die nur deine Passphrase öffnet.",
+    "passphrase": "Passphrase des Tresors",
+    "unlock": "Entsperren",
+    "unlocking": "Wird entsperrt…",
+    "remember": "Nächstes Mal mit {{check}} entsperren",
+    "withCheck": "Mit {{check}} entsperren",
+    "prompt": "Entsperre deinen WikiStow-Tresor",
+    "recover": "Passphrase vergessen? Verwende deinen Wiederherstellungsschlüssel im Browser.",
+    "open": "Dein Tresor ist offen.",
+    "lock": "Tresor sperren",
+    "notKept": "Dieses Telefon konnte den Schlüssel hinter {{check}} nicht speichern. Gib nächstes Mal deine Passphrase ein.",
+    "forgotten": "Gib diesmal deine Passphrase ein. Sie hat sich geändert, oder die Gesichter oder Fingerabdrücke auf diesem Telefon, seit sich dieses Telefon deinen Tresor gemerkt hat.",
+    "wrongPassphrase": "Diese Passphrase hat deinen Tresor nicht entsperrt.",
+    "noVault": "Dein Tresor ist noch nicht eingerichtet. Richte ihn in deinem Browser ein und komm dann zurück.",
+    "newerFormat": "Dein Tresor ist neuer als diese App. Aktualisiere die App, um ihn zu entsperren.",
+    "unreachable": "{{server}} ist nicht erreichbar, um deinen Tresor zu öffnen.",
+    "failed": "Dein Tresor wurde nicht geöffnet. Versuch es noch einmal.",
+    "openBrowser": "Im Browser öffnen",
+    "retry": "Noch einmal versuchen"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "deinem Gesicht",
+    "fingerprint": "deinem Fingerabdruck"
   }
 }

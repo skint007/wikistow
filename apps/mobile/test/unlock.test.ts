@@ -1,0 +1,359 @@
+import {
+  createVault,
+  generateIdentity,
+  inlineVaultCrypto,
+  unlocks,
+  type ClientContext,
+  type UnlockedVault,
+} from '@wikistow/client';
+import type { ApiClient } from '@wikistow/client/api';
+import { AccountId, IdentityId, vaultRoutes } from '@wikistow/contracts';
+import { describe, expect, it } from 'vite-plus/test';
+import type { SecretText } from '../src/session.ts';
+import {
+  forget,
+  open,
+  openRemembered,
+  remember,
+  rememberedFor,
+  servedVault,
+  type GuardedText,
+  type KeyStores,
+  type Marker,
+  type VaultLibrary,
+} from '../src/unlock.ts';
+
+// Argon2id at libsodium's least cost, as `@wikistow/client/testing` has it
+// (which brings Node's types, which this package's code goes without).
+const FAST_KDF = { opsLimit: 1, memLimit: 8192 };
+
+const SESSION = { server: 'https://wiki.example.com', cookie: 'wikistow.session_token=abc.def' };
+const ACCOUNT = AccountId.parse('5b1d6f1e-8c1f-4a39-9a1e-2f6a5c3d7e01');
+const PASSPHRASE = 'correct horse battery staple';
+const identity = generateIdentity({ kind: 'human', id: IdentityId.parse('person') });
+const { wrapper } = createVault({
+  accountId: ACCOUNT,
+  identity,
+  passphrase: PASSPHRASE,
+  kdf: FAST_KDF,
+});
+
+/** A server that serves `wrapper` at `version`, or answers as `answer` says. */
+function server(
+  answer: () => Response | Promise<Response> = () => Response.json({ wrapper, version: 3 }),
+) {
+  const asked: Request[] = [];
+  const send: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    asked.push(request);
+    if (new URL(request.url).pathname !== vaultRoutes.getVault.path) return Response.json({});
+    // As a real `fetch`: giving up rejects, however long the answer takes.
+    return new Promise<Response>((resolve, reject) => {
+      request.signal.addEventListener('abort', () => reject(request.signal.reason));
+      Promise.resolve(answer()).then(resolve, reject);
+    });
+  };
+  return { send, asked };
+}
+
+const refusal = (status: number, code: string) =>
+  Response.json({ error: { code, message: code } }, { status });
+
+/** The client library with the session's start stood in for: it's the server's business. */
+function library(
+  start: (api: ApiClient, vault: UnlockedVault) => Promise<unknown> = async () => ({}),
+) {
+  const opened: UnlockedVault[] = [];
+  const closed: unknown[] = [];
+  const lib: VaultLibrary = {
+    crypto: inlineVaultCrypto,
+    unlocks,
+    async openSession(api, vault) {
+      opened.push(vault);
+      return (await start(api, vault)) as ClientContext;
+    },
+    closeSession: (ctx) => void closed.push(ctx),
+  };
+  return { lib, opened, closed };
+}
+
+/** A store for one text, which can be made to fail. */
+function store(text: string | null = null) {
+  const held = {
+    text,
+    reads: 0,
+    failRead: null as Error | null,
+    failWrite: null as Error | null,
+    async read() {
+      held.reads += 1;
+      if (held.failRead) throw held.failRead;
+      return held.text;
+    },
+    async write(next: string) {
+      if (held.failWrite) throw held.failWrite;
+      held.text = next;
+    },
+    async clear() {
+      held.text = null;
+    },
+  };
+  return held satisfies SecretText & GuardedText;
+}
+
+function stores() {
+  const marker = store();
+  const key = store();
+  return { marker, key, stores: { marker, key } satisfies KeyStores };
+}
+
+const passphrase = (text = PASSPHRASE) => ({ kind: 'passphrase', passphrase: text }) as const;
+
+describe('opening the vault', () => {
+  it('opens with the passphrase, at the version the server serves', async () => {
+    const { lib, opened } = library();
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib });
+    expect(result.ok && result.unlocked.version).toBe(3);
+    expect(result.ok && result.unlocked.vault.identity.public).toEqual(identity.public);
+    expect(opened).toHaveLength(1);
+  });
+
+  it('asks the session’s server, as the session', async () => {
+    const { send, asked } = server();
+    await open(SESSION, passphrase(), { send, library: library().lib });
+    expect(asked[0]?.url).toBe(`${SESSION.server}/api/vault`);
+    expect(asked[0]?.headers.get('cookie')).toBe(SESSION.cookie);
+    expect(asked[0]?.headers.get('origin')).toBe(SESSION.server);
+  });
+
+  it('says so when the passphrase is wrong, and starts no session', async () => {
+    const { lib, opened } = library();
+    const result = await open(SESSION, passphrase('not it at all'), {
+      send: server().send,
+      library: lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'wrongPassphrase' });
+    expect(opened).toHaveLength(0);
+  });
+
+  it('tells each refusal apart', async () => {
+    const cases: [() => Response | Promise<Response>, string][] = [
+      [() => refusal(404, 'vault-missing'), 'noVault'],
+      [() => refusal(401, 'unauthenticated'), 'signedOut'],
+      [() => Response.json({ wrapper: { ...wrapper, format: 9 }, version: 3 }), 'newerFormat'],
+      [() => Promise.reject(new TypeError('Network request failed')), 'unreachable'],
+      [() => new Response('<html>Bad gateway</html>', { status: 502 }), 'unreachable'],
+      // A proxy's own 401 is no word on the session.
+      [() => new Response('<html>Authorization required</html>', { status: 401 }), 'failed'],
+    ];
+    for (const [answer, problem] of cases) {
+      const { lib, opened } = library();
+      const result = await open(SESSION, passphrase(), { send: server(answer).send, library: lib });
+      expect(result, problem).toEqual({ ok: false, problem });
+      expect(opened).toHaveLength(0);
+    }
+  });
+
+  it('zeroes the keys when the session doesn’t start', async () => {
+    const { lib, opened } = library(async () => {
+      throw new Error('contacts record refused');
+    });
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib });
+    expect(result).toEqual({ ok: false, problem: 'failed' });
+    const [vault] = opened;
+    expect(vault?.vaultKey.every((byte) => byte === 0)).toBe(true);
+    expect(vault?.identity.boxSecretKey.every((byte) => byte === 0)).toBe(true);
+    expect(vault?.identity.signSecretKey.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it('gives up on a server that says nothing, but not on the open session’s later reads', async () => {
+    const silent = server(() => new Promise<Response>(() => {}));
+    const stopped = await servedVault(SESSION, {
+      send: silent.send,
+      library: library().lib,
+      waitMs: 50,
+    });
+    expect(stopped).toEqual({ ok: false, problem: 'unreachable' });
+
+    // Slow only after the vault opened: the session's own reads wait.
+    let slow = false;
+    let sessionApi: ApiClient | null = null;
+    const { lib } = library(async (api) => {
+      sessionApi = api;
+      return {};
+    });
+    const { send } = server(async () => {
+      if (slow) await new Promise((done) => setTimeout(done, 150));
+      return Response.json({ wrapper, version: 3 });
+    });
+    const result = await open(SESSION, passphrase(), { send, library: lib, waitMs: 50 });
+    expect(result.ok).toBe(true);
+    slow = true;
+    await expect(sessionApi!.call(vaultRoutes.getVault)).resolves.toMatchObject({ version: 3 });
+  });
+});
+
+/** An open vault, to remember. */
+async function unlocked() {
+  const result = await open(SESSION, passphrase(), { send: server().send, library: library().lib });
+  if (!result.ok) throw new Error(result.problem);
+  return result.unlocked;
+}
+
+describe('the remembered key', () => {
+  it('is kept behind the check, and the marker says for which server, account and version', async () => {
+    const kept = stores();
+    await remember(kept.stores, SESSION, await unlocked());
+    const marker = await rememberedFor(kept.stores, SESSION, ACCOUNT);
+    expect(marker).toEqual({ server: SESSION.server, accountId: ACCOUNT, version: 3 });
+    // The marker holds no key.
+    expect(kept.marker.text).not.toContain('key');
+    expect(JSON.parse(kept.key.text!)).toMatchObject({ ...marker, key: expect.any(String) });
+  });
+
+  it('is nobody’s on another server or account', async () => {
+    const kept = stores();
+    await remember(kept.stores, SESSION, await unlocked());
+    expect(
+      await rememberedFor(
+        kept.stores,
+        { ...SESSION, server: 'https://other.example.com' },
+        ACCOUNT,
+      ),
+    ).toBeNull();
+    expect(await rememberedFor(kept.stores, SESSION, 'another-account')).toBeNull();
+    for (const text of ['not json', '{}', '""']) {
+      kept.marker.text = text;
+      expect(await rememberedFor(kept.stores, SESSION, ACCOUNT)).toBeNull();
+    }
+  });
+
+  it('leaves nothing behind when it can’t be kept', async () => {
+    for (const fails of ['key', 'marker'] as const) {
+      const kept = stores();
+      kept[fails].failWrite = new Error('no room');
+      await expect(remember(kept.stores, SESSION, await unlocked())).rejects.toThrow('no room');
+      expect(kept.marker.text).toBeNull();
+      expect(kept.key.text).toBeNull();
+    }
+  });
+
+  it('is forgotten whole', async () => {
+    const kept = stores();
+    await remember(kept.stores, SESSION, await unlocked());
+    await forget(kept.stores);
+    expect(kept.marker.text).toBeNull();
+    expect(kept.key.text).toBeNull();
+  });
+});
+
+describe('opening with the remembered key', () => {
+  async function remembered() {
+    const kept = stores();
+    await remember(kept.stores, SESSION, await unlocked());
+    const marker = (await rememberedFor(kept.stores, SESSION, ACCOUNT)) as Marker;
+    return { ...kept, found: marker };
+  }
+
+  it('opens the vault with no passphrase', async () => {
+    const kept = await remembered();
+    const { lib, opened } = library();
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: server().send,
+      library: lib,
+    });
+    expect(result.ok && result.unlocked.vault.identity.public).toEqual(identity.public);
+    expect(opened).toHaveLength(1);
+    expect(kept.key.reads).toBe(1);
+  });
+
+  it('forgets it, before asking for a face or finger, once the passphrase changed elsewhere', async () => {
+    const kept = await remembered();
+    const moved = server(() => Response.json({ wrapper, version: 4 }));
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: moved.send,
+      library: library().lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'forgotten' });
+    expect(kept.key.reads).toBe(0);
+    expect(kept.marker.text).toBeNull();
+    expect(kept.key.text).toBeNull();
+  });
+
+  it('keeps it when the person cancels the check', async () => {
+    const kept = await remembered();
+    kept.key.failRead = new Error('User canceled the authentication');
+    const { lib, opened } = library();
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: server().send,
+      library: lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'notChecked' });
+    expect(opened).toHaveLength(0);
+    expect(kept.marker.text).not.toBeNull();
+    expect(kept.key.text).not.toBeNull();
+  });
+
+  it('forgets it when the system dropped the key, as after a finger was added', async () => {
+    const kept = await remembered();
+    kept.key.text = null;
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: server().send,
+      library: library().lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'forgotten' });
+    expect(kept.marker.text).toBeNull();
+  });
+
+  it('forgets a key that doesn’t open the vault, or is for something else', async () => {
+    const wrong = await remembered();
+    const kept = JSON.parse(wrong.key.text!);
+    const changes = [
+      { ...kept, key: btoa('x'.repeat(32)) },
+      { ...kept, accountId: 'another-account' },
+      { ...kept, server: 'https://other.example.com' },
+      { ...kept, version: 2 },
+      { nothing: 'here' },
+    ];
+    for (const change of changes) {
+      const again = await remembered();
+      again.key.text = JSON.stringify(change);
+      const { lib, opened } = library();
+      const result = await openRemembered(SESSION, again.found, again.stores, {
+        send: server().send,
+        library: lib,
+      });
+      expect(result, JSON.stringify(change)).toEqual({ ok: false, problem: 'forgotten' });
+      expect(opened).toHaveLength(0);
+      expect(again.marker.text).toBeNull();
+      expect(again.key.text).toBeNull();
+    }
+  });
+
+  it('keeps it when the server can’t be reached or serves a newer format', async () => {
+    const answers = [
+      () => Promise.reject(new TypeError('Network request failed')),
+      () => Response.json({ wrapper: { ...wrapper, format: 9 }, version: 3 }),
+    ];
+    for (const answer of answers) {
+      const kept = await remembered();
+      const result = await openRemembered(SESSION, kept.found, kept.stores, {
+        send: server(answer).send,
+        library: library().lib,
+      });
+      expect(result.ok).toBe(false);
+      expect(kept.key.reads).toBe(0);
+      expect(kept.marker.text).not.toBeNull();
+      expect(kept.key.text).not.toBeNull();
+    }
+  });
+
+  it('forgets it when the account has no vault any more', async () => {
+    const kept = await remembered();
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: server(() => refusal(404, 'vault-missing')).send,
+      library: library().lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'noVault' });
+    expect(kept.marker.text).toBeNull();
+  });
+});

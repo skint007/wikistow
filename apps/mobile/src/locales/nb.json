@@ -28,5 +28,34 @@
     "retry": "Prøv igjen",
     "signOut": "Logg av",
     "signingOut": "Logger av…"
+  },
+  "unlock": {
+    "checking": "Åpner hvelvet ditt…",
+    "title": "Lås opp hvelvet ditt",
+    "hint": "Sidene dine er kryptert med nøkler som bare passordfrasen din åpner.",
+    "passphrase": "Passordfrase for hvelvet",
+    "unlock": "Lås opp",
+    "unlocking": "Låser opp…",
+    "remember": "Lås opp med {{check}} neste gang",
+    "withCheck": "Lås opp med {{check}}",
+    "prompt": "Lås opp WikiStow-hvelvet ditt",
+    "recover": "Glemt passordfrasen? Bruk gjenopprettingsnøkkelen i nettleseren.",
+    "open": "Hvelvet ditt er åpent.",
+    "lock": "Lås hvelvet",
+    "notKept": "Denne telefonen klarte ikke å ta vare på nøkkelen bak {{check}}. Skriv inn passordfrasen neste gang.",
+    "forgotten": "Skriv inn passordfrasen denne gangen. Den er endret, eller ansiktene eller fingeravtrykkene på denne telefonen er det, siden telefonen husket hvelvet ditt.",
+    "wrongPassphrase": "Den passordfrasen låste ikke opp hvelvet ditt.",
+    "noVault": "Hvelvet ditt er ikke satt opp ennå. Sett det opp i nettleseren, og kom så tilbake.",
+    "newerFormat": "Hvelvet ditt er nyere enn denne appen. Oppdater appen for å låse det opp.",
+    "unreachable": "Fikk ikke kontakt med {{server}} for å åpne hvelvet ditt.",
+    "failed": "Hvelvet ble ikke åpnet. Prøv igjen.",
+    "openBrowser": "Åpne i nettleseren",
+    "retry": "Prøv igjen"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "ansiktet ditt",
+    "fingerprint": "fingeravtrykket ditt"
   }
 }
