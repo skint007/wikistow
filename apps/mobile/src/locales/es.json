@@ -43,6 +43,7 @@
     "open": "Tu bóveda está abierta.",
     "lock": "Bloquear bóveda",
     "notKept": "Este teléfono no pudo guardar la clave protegida con {{check}}. Escribe tu frase de contraseña la próxima vez.",
+    "notForgotten": "Este teléfono no pudo olvidar la clave protegida con {{check}}. Inténtalo de nuevo.",
     "forgotten": "Escribe tu frase de contraseña esta vez. Cambió, o cambiaron las caras o huellas de este teléfono, desde que este teléfono recordó tu bóveda.",
     "wrongPassphrase": "Esa frase de contraseña no desbloqueó tu bóveda.",
     "noVault": "Tu bóveda aún no está configurada. Configúrala en tu navegador y vuelve.",

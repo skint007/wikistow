@@ -84,6 +84,7 @@ function store(text: string | null = null) {
     reads: 0,
     failRead: null as Error | null,
     failWrite: null as Error | null,
+    failClear: null as Error | null,
     async read() {
       held.reads += 1;
       if (held.failRead) throw held.failRead;
@@ -94,6 +95,7 @@ function store(text: string | null = null) {
       held.text = next;
     },
     async clear() {
+      if (held.failClear) throw held.failClear;
       held.text = null;
     },
   };
@@ -227,6 +229,19 @@ describe('the remembered key', () => {
     }
   });
 
+  it('writes the marker only once the key is kept', async () => {
+    const kept = stores();
+    const write = kept.key.write.bind(kept.key);
+    let markerWhenKeyWritten: string | null | undefined;
+    kept.key.write = async (text) => {
+      markerWhenKeyWritten = kept.marker.text;
+      await write(text);
+    };
+    await remember(kept.stores, SESSION, await unlocked());
+    expect(markerWhenKeyWritten).toBeNull();
+    expect(kept.marker.text).not.toBeNull();
+  });
+
   it('leaves nothing behind when it can’t be kept', async () => {
     for (const fails of ['key', 'marker'] as const) {
       const kept = stores();
@@ -242,6 +257,25 @@ describe('the remembered key', () => {
     await remember(kept.stores, SESSION, await unlocked());
     await forget(kept.stores);
     expect(kept.marker.text).toBeNull();
+    expect(kept.key.text).toBeNull();
+  });
+
+  it('is forgotten by writing over the marker when the store won’t remove it', async () => {
+    const kept = stores();
+    await remember(kept.stores, SESSION, await unlocked());
+    kept.marker.failClear = new Error('not removed');
+    await forget(kept.stores);
+    expect(await rememberedFor(kept.stores, SESSION, ACCOUNT)).toBeNull();
+    expect(kept.key.text).toBeNull();
+  });
+
+  it('says so when the marker can be neither removed nor written over', async () => {
+    const kept = stores();
+    await remember(kept.stores, SESSION, await unlocked());
+    kept.marker.failClear = new Error('not removed');
+    kept.marker.failWrite = new Error('no room');
+    await expect(forget(kept.stores)).rejects.toThrow('not removed');
+    // The key goes anyway, as far as the store lets it.
     expect(kept.key.text).toBeNull();
   });
 });
@@ -309,6 +343,8 @@ describe('opening with the remembered key', () => {
     const kept = JSON.parse(wrong.key.text!);
     const changes = [
       { ...kept, key: btoa('x'.repeat(32)) },
+      { ...kept, key: '%' },
+      { ...kept, key: btoa('short') },
       { ...kept, accountId: 'another-account' },
       { ...kept, server: 'https://other.example.com' },
       { ...kept, version: 2 },
@@ -327,6 +363,18 @@ describe('opening with the remembered key', () => {
       expect(again.marker.text).toBeNull();
       expect(again.key.text).toBeNull();
     }
+  });
+
+  it('forgets it when the version moved, even with a newer format to update for', async () => {
+    const kept = await remembered();
+    const result = await openRemembered(SESSION, kept.found, kept.stores, {
+      send: server(() => Response.json({ wrapper: { ...wrapper, format: 9 }, version: 4 })).send,
+      library: library().lib,
+    });
+    expect(result).toEqual({ ok: false, problem: 'newerFormat' });
+    expect(kept.key.reads).toBe(0);
+    expect(kept.marker.text).toBeNull();
+    expect(kept.key.text).toBeNull();
   });
 
   it('keeps it when the server can’t be reached or serves a newer format', async () => {

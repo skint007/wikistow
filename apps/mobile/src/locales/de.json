@@ -43,6 +43,7 @@
     "open": "Dein Tresor ist offen.",
     "lock": "Tresor sperren",
     "notKept": "Dieses Telefon konnte den Schlüssel hinter {{check}} nicht speichern. Gib nächstes Mal deine Passphrase ein.",
+    "notForgotten": "Dieses Telefon konnte den Schlüssel hinter {{check}} nicht vergessen. Versuch es noch einmal.",
     "forgotten": "Gib diesmal deine Passphrase ein. Sie hat sich geändert, oder die Gesichter oder Fingerabdrücke auf diesem Telefon, seit sich dieses Telefon deinen Tresor gemerkt hat.",
     "wrongPassphrase": "Diese Passphrase hat deinen Tresor nicht entsperrt.",
     "noVault": "Dein Tresor ist noch nicht eingerichtet. Richte ihn in deinem Browser ein und komm dann zurück.",

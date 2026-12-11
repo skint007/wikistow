@@ -43,6 +43,7 @@
     "open": "Hvelvet ditt er åpent.",
     "lock": "Lås hvelvet",
     "notKept": "Denne telefonen klarte ikke å ta vare på nøkkelen bak {{check}}. Skriv inn passordfrasen neste gang.",
+    "notForgotten": "Denne telefonen klarte ikke å glemme nøkkelen bak {{check}}. Prøv igjen.",
     "forgotten": "Skriv inn passordfrasen denne gangen. Den er endret, eller ansiktene eller fingeravtrykkene på denne telefonen er det, siden telefonen husket hvelvet ditt.",
     "wrongPassphrase": "Den passordfrasen låste ikke opp hvelvet ditt.",
     "noVault": "Hvelvet ditt er ikke satt opp ennå. Sett det opp i nettleseren, og kom så tilbake.",

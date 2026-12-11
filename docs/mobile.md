@@ -80,15 +80,16 @@ Signed in, the app asks for the vault passphrase, opens the vault the server ser
 
 **Face ID or a fingerprint.** Where the phone has one set up, the unlock screen offers to unlock with it next time, on unless turned off. The vault key is then kept in the secure store behind the phone's own check (`expo-secure-store`'s `requireAuthentication`): the iOS Keychain for the faces or fingers set up now, or an Android Keystore key that the system drops when one is added. Android takes only a strong (Class 3) check for that, which a camera's face unlock isn't, so there the app offers it only for a fingerprint or a 3D face scan. On Android, keeping the key asks for the finger too.
 
-Beside the key, and outside the check, the app keeps which server, account and vault version it is for (`wikistow.vault.remembered`), so it can tell whether there is a key without asking for a face or finger. When the app opens, or after Lock, it asks the server for the vault version first. If the version moved since the key was kept, the passphrase changed somewhere else, and the key is forgotten before anyone is asked. Otherwise the phone asks for the face or finger and the vault opens with no passphrase.
+Beside the key, and outside the check, the app keeps which server, account and vault version it is for (`wikistow.vault.remembered`), so it can tell whether there is a key without asking for a face or finger. When the app opens, it asks the server for the vault version first; after Lock, it does when the person taps "Unlock with …". If the version moved since the key was kept, the passphrase changed somewhere else, and the key is forgotten before anyone is asked. Otherwise the phone asks for the face or finger and the vault opens with no passphrase.
 
 | What happens | What the app does |
 | --- | --- |
-| The person cancels the check, or it fails | Keeps the key, and offers the check again beside the passphrase |
+| The person cancels the check, or it fails | Keeps the key, and offers the check again beside the passphrase. Unlocking with the passphrase then keeps the key as it is, rather than writing it again, which on Android would ask for the finger once more |
+| The phone has no check to offer for now, as while it is locked out after failed tries | Keeps the key, and asks for the passphrase |
 | A face or finger was added, so the system dropped the key | Forgets the rest, and asks for the passphrase this time |
 | The vault version moved, or the key doesn't open the vault | The same |
 | The server can't be reached | Keeps the key, and says so |
-| The switch under the open vault is turned off | Forgets the key |
+| The switch is turned off, under the open vault or on the locked screen | Forgets the key. If the phone's storage won't let it, the switch stays on and the app says so |
 | Signing out, on the phone or by the server | Forgets the key with the session |
 
 Lock closes the session and zeroes the keys. So does leaving the signed-in screen.

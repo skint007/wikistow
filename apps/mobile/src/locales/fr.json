@@ -43,6 +43,7 @@
     "open": "Votre coffre est ouvert.",
     "lock": "Verrouiller le coffre",
     "notKept": "Ce téléphone n’a pas pu garder la clé protégée par {{check}}. Saisissez votre phrase secrète la prochaine fois.",
+    "notForgotten": "Ce téléphone n’a pas pu oublier la clé protégée par {{check}}. Réessayez.",
     "forgotten": "Saisissez votre phrase secrète cette fois-ci. Elle a changé, ou les visages ou empreintes de ce téléphone ont changé, depuis que ce téléphone a mémorisé votre coffre.",
     "wrongPassphrase": "Cette phrase secrète n’a pas déverrouillé votre coffre.",
     "noVault": "Votre coffre n’est pas encore configuré. Configurez-le dans votre navigateur, puis revenez.",

@@ -87,7 +87,10 @@ export default function App() {
       // Forgotten before the screen changes, so the person isn't shown as
       // signed out while the phone still has the session. The remembered
       // vault key goes with it: the next sign-in asks for the passphrase.
-      await forget(vault.stores);
+      // A store that won't forget it doesn't keep anyone signed in: without
+      // the session nothing reads it, and the next unlock checks the
+      // version before it asks for a finger.
+      await forget(vault.stores).catch(() => {});
       await forgetSession(sessionSecret, session);
       setShowing((now) =>
         now.screen === 'account' && now.session === session

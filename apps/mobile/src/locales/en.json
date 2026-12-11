@@ -43,6 +43,7 @@
     "open": "Your vault is open.",
     "lock": "Lock vault",
     "notKept": "This phone couldn’t keep the key behind {{check}}. Enter your passphrase next time.",
+    "notForgotten": "This phone couldn’t forget the key behind {{check}}. Try again.",
     "forgotten": "Enter your passphrase this time. It changed, or the faces or fingerprints on this phone did, since this phone remembered your vault.",
     "wrongPassphrase": "That passphrase didn’t unlock your vault.",
     "noVault": "Your vault isn’t set up yet. Set it up in your browser, then come back.",

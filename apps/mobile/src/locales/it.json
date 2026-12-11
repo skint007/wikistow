@@ -43,6 +43,7 @@
     "open": "La tua cassaforte è aperta.",
     "lock": "Blocca la cassaforte",
     "notKept": "Questo telefono non è riuscito a conservare la chiave protetta da {{check}}. La prossima volta inserisci la passphrase.",
+    "notForgotten": "Questo telefono non è riuscito a dimenticare la chiave protetta da {{check}}. Riprova.",
     "forgotten": "Questa volta inserisci la passphrase. È cambiata, oppure sono cambiati i volti o le impronte di questo telefono, da quando questo telefono ha memorizzato la cassaforte.",
     "wrongPassphrase": "Quella passphrase non ha sbloccato la cassaforte.",
     "noVault": "La tua cassaforte non è ancora configurata. Configurala nel browser, poi torna qui.",

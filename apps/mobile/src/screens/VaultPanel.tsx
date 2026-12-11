@@ -42,7 +42,13 @@ export interface VaultTools {
 }
 
 /** Something said above the passphrase, or under an open vault. */
-type Notice = 'wrongPassphrase' | 'forgotten' | 'notKept' | 'unreachable' | 'failed';
+type Notice =
+  | 'wrongPassphrase'
+  | 'forgotten'
+  | 'notKept'
+  | 'notForgotten'
+  | 'unreachable'
+  | 'failed';
 
 type State =
   | { kind: 'checking' }
@@ -165,8 +171,9 @@ export function VaultPanel({
     const marker = await rememberedFor(tools.stores, session, accountId);
     if (gone.current || mine !== step.current) return;
     setCheck(found);
-    // No face or finger set up any more: the system made the key unreadable.
-    if (marker && !found) await forget(tools.stores);
+    // With no face or finger to ask for now, the key stays: the check may
+    // be locked out for a while. Reading it once there is one says whether
+    // the system dropped it.
     if (marker && found) return withRemembered(marker);
     const served = await servedVault(session, { send: tools.send, library: lib });
     if (gone.current || mine !== step.current) return;
@@ -201,16 +208,50 @@ export function VaultPanel({
     setPassphrase('');
     let kept = false;
     let notice: Notice | undefined;
-    if (rememberNext && check) {
-      try {
-        await remember(tools.stores, session, result.unlocked);
+    // With no face or finger to ask for now, what is kept stays as it is.
+    if (check) {
+      const already = await rememberedFor(tools.stores, session, accountId);
+      if (rememberNext && already?.version === result.unlocked.version) {
+        // Kept already, as after a cancelled check: writing it again would
+        // ask for the finger on Android, and cancelling would lose it.
         kept = true;
-      } catch {
-        notice = 'notKept';
+      } else if (rememberNext) {
+        try {
+          await remember(tools.stores, session, result.unlocked);
+          kept = true;
+        } catch {
+          notice = 'notKept';
+        }
+      } else {
+        await forget(tools.stores).catch(() => {
+          notice = 'notForgotten';
+        });
       }
-    } else await forget(tools.stores);
+    }
     if (gone.current || mine !== step.current) return;
     setState({ kind: 'open', remembered: kept, busy: false, ...(notice && { notice }) });
+  };
+
+  /**
+   * The switch on the locked screen. Turned off with a key kept, it forgets
+   * the key at once: nobody turns it off to be asked for a finger next time.
+   */
+  const setRememberNextNow = async (on: boolean) => {
+    if (state.kind !== 'locked' || state.busy) return;
+    setRememberNext(on);
+    if (on || !state.remembered) return;
+    const mine = ++step.current;
+    setState({ kind: 'locked', remembered: state.remembered, busy: true });
+    try {
+      await forget(tools.stores);
+    } catch {
+      if (gone.current || mine !== step.current) return;
+      setRememberNext(true);
+      setState({ ...state, busy: false, notice: 'notForgotten' });
+      return;
+    }
+    if (gone.current || mine !== step.current) return;
+    setState({ kind: 'locked', remembered: null, busy: false });
   };
 
   const lockNow = async () => {
@@ -236,7 +277,14 @@ export function VaultPanel({
       } catch {
         notice = 'notKept';
       }
-    } else await forget(tools.stores);
+    } else {
+      try {
+        await forget(tools.stores);
+      } catch {
+        kept = true;
+        notice = 'notForgotten';
+      }
+    }
     if (gone.current || mine !== step.current) return;
     setState({ kind: 'open', remembered: kept, busy: false, ...(notice && { notice }) });
   };
@@ -245,7 +293,8 @@ export function VaultPanel({
   const noticeText = (notice: Notice): string => {
     if (notice === 'unreachable')
       return filled(words.unlock.unreachable, { server: session.server });
-    if (notice === 'notKept') return filled(words.unlock.notKept, { check: checkName });
+    if (notice === 'notKept' || notice === 'notForgotten')
+      return filled(words.unlock[notice], { check: checkName });
     return words.unlock[notice];
   };
   const inBrowser = (path: string) =>
@@ -349,7 +398,7 @@ export function VaultPanel({
           label={filled(words.unlock.remember, { check: checkName })}
           value={rememberNext}
           disabled={state.busy}
-          onChange={setRememberNext}
+          onChange={(on) => void setRememberNextNow(on)}
         />
       )}
       <Button

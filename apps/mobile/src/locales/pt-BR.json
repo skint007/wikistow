@@ -43,6 +43,7 @@
     "open": "Seu cofre está aberto.",
     "lock": "Trancar cofre",
     "notKept": "Este telefone não conseguiu guardar a chave protegida por {{check}}. Digite sua frase secreta da próxima vez.",
+    "notForgotten": "Este telefone não conseguiu esquecer a chave protegida por {{check}}. Tente de novo.",
     "forgotten": "Digite sua frase secreta desta vez. Ela mudou, ou os rostos ou digitais deste telefone mudaram, desde que este telefone lembrou seu cofre.",
     "wrongPassphrase": "Essa frase secreta não desbloqueou seu cofre.",
     "noVault": "Seu cofre ainda não foi configurado. Configure-o no navegador e volte.",

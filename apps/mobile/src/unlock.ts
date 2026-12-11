@@ -126,11 +126,14 @@ export async function servedVault(
     waitMs = SERVER_WAIT_MS,
   }: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
 ): Promise<
-  { ok: true; wrapper: ServedVaultWrapper; version: number } | { ok: false; problem: UnlockProblem }
+  | { ok: true; wrapper: ServedVaultWrapper; version: number }
+  /** `version` when the server served a vault this version can't open. */
+  | { ok: false; problem: UnlockProblem; version?: number }
 > {
   try {
     const served = await apiFor(session, send, () => true, waitMs).call(vaultRoutes.getVault);
-    if (!library.unlocks(served.wrapper)) return { ok: false, problem: 'newerFormat' };
+    if (!library.unlocks(served.wrapper))
+      return { ok: false, problem: 'newerFormat', version: served.version };
     return { ok: true, ...served };
   } catch (error) {
     return { ok: false, problem: problemOf(error) };
@@ -193,8 +196,14 @@ const toBase64 = (bytes: Uint8Array): string => {
   return btoa(text);
 };
 
-const fromBase64 = (text: string): Uint8Array => {
-  const raw = atob(text);
+/** The bytes of `text`, or null if it isn't Base64. */
+const fromBase64 = (text: string): Uint8Array | null => {
+  let raw: string;
+  try {
+    raw = atob(text);
+  } catch {
+    return null;
+  }
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
   return bytes;
@@ -240,16 +249,33 @@ export async function remember(
     await stores.key.write(JSON.stringify({ ...marker, key: toBase64(unlocked.vault.vaultKey) }));
     await stores.marker.write(JSON.stringify(marker));
   } catch (error) {
-    await forget(stores);
+    await forget(stores).catch(() => {});
     throw error;
   }
 }
 
-/** Forget the remembered key: the marker first, so the app never asks for a key that is gone. */
+/**
+ * Forget the remembered key: the marker first, so the app never asks for a
+ * key that is gone. A marker the store won't remove is written over with
+ * nothing, which reads back as none. Fails if neither took, as on a phone
+ * whose storage can't be written: the key would come back after a restart.
+ * The guarded key is removed either way, as far as the store lets it.
+ */
 export async function forget(stores: KeyStores): Promise<void> {
-  await stores.marker.clear().catch(() => stores.marker.write('').catch(() => {}));
+  let failure: unknown = null;
+  try {
+    await stores.marker.clear();
+  } catch (error) {
+    await stores.marker.write('').catch(() => {
+      failure = error;
+    });
+  }
   await stores.key.clear().catch(() => {});
+  if (failure) throw failure;
 }
+
+/** Forgets, where nothing better can be done if it fails: the next open forgets again. */
+const forgetNow = (stores: KeyStores) => forget(stores).catch(() => {});
 
 /** What opening with the remembered key came to. */
 export type RememberedResult =
@@ -279,12 +305,14 @@ export async function openRemembered(
   const served = await servedVault(session, tools);
   if (!served.ok) {
     // A vault this version can't open says nothing of the key, nor does a
-    // server that didn't answer: the key stays.
-    if (served.problem === 'noVault') await forget(stores);
-    return served;
+    // server that didn't answer: the key stays. Unless the version moved
+    // too: then the passphrase changed, whatever the format.
+    const moved = served.version !== undefined && served.version !== marker.version;
+    if (served.problem === 'noVault' || moved) await forgetNow(stores);
+    return { ok: false, problem: served.problem };
   }
   if (served.version !== marker.version) {
-    await forget(stores);
+    await forgetNow(stores);
     return { ok: false, problem: 'forgotten' };
   }
   let text: string | null;
@@ -300,10 +328,15 @@ export async function openRemembered(
     kept.data.accountId !== marker.accountId ||
     kept.data.version !== marker.version
   ) {
-    await forget(stores);
+    await forgetNow(stores);
     return { ok: false, problem: 'forgotten' };
   }
   const vaultKey = fromBase64(kept.data.key);
+  // Not Base64: no key at all. One of the wrong length doesn't open the vault.
+  if (vaultKey === null) {
+    await forgetNow(stores);
+    return { ok: false, problem: 'forgotten' };
+  }
   try {
     const opened = await open(
       session,
@@ -313,7 +346,7 @@ export async function openRemembered(
     if (opened.ok) return opened;
     // Moved meanwhile, or a key that doesn't open the vault any more.
     if (opened.problem === 'changed' || opened.problem === 'wrongPassphrase') {
-      await forget(stores);
+      await forgetNow(stores);
       return { ok: false, problem: 'forgotten' };
     }
     return opened;
