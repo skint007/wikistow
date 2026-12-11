@@ -330,6 +330,21 @@ export function unlockVault({
             ad: recoveryAd(accountId),
           });
 
+  // A keyring that doesn't open or read leaves nobody holding the vault
+  // key to zero it, so it is zeroed here.
+  try {
+    return openKeyring(wrapper, accountId, vaultKey);
+  } catch (error) {
+    vaultKey.fill(0);
+    throw error;
+  }
+}
+
+function openKeyring(
+  wrapper: VaultWrapper,
+  accountId: VaultWrapper['accountId'],
+  vaultKey: Uint8Array,
+): UnlockedVault {
   if (wrapper.format === 2) {
     const keyring = parseJson(
       KeyringV2,

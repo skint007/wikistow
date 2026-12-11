@@ -11,6 +11,10 @@ const LANGUAGES = require('../../packages/ui/src/locales/languages.json')
   .filter((language) => language.shipped)
   .map((language) => language.code);
 
+// iOS shows it in English whatever the phone's language: the app has no
+// translated InfoPlist strings yet.
+const FACE_ID = 'WikiStow uses Face ID to unlock your vault.';
+
 module.exports = {
   expo: {
     name: 'WikiStow',
@@ -18,7 +22,13 @@ module.exports = {
     // The browser hands a sign-in back by a `wikistow://` link (src/sign-in.ts),
     // and `wikistow://checks` opens the checks (docs/mobile.md).
     scheme: 'wikistow',
-    plugins: ['expo-web-browser', 'expo-secure-store'],
+    plugins: [
+      'expo-web-browser',
+      // iOS asks the person before an app first uses Face ID, with this line.
+      // The vault key is kept behind it (src/unlock.ts).
+      ['expo-secure-store', { faceIDPermission: FACE_ID }],
+      ['expo-local-authentication', { faceIDPermission: FACE_ID }],
+    ],
     version,
     orientation: 'portrait',
     icon: './assets/icon.png',

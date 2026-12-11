@@ -28,5 +28,35 @@
     "retry": "Tentar de novo",
     "signOut": "Sair",
     "signingOut": "Saindo…"
+  },
+  "unlock": {
+    "checking": "Abrindo seu cofre…",
+    "title": "Desbloqueie seu cofre",
+    "hint": "Suas páginas são criptografadas com chaves que só sua frase secreta abre.",
+    "passphrase": "Frase secreta do cofre",
+    "unlock": "Desbloquear",
+    "unlocking": "Desbloqueando…",
+    "remember": "Desbloquear com {{check}} da próxima vez",
+    "withCheck": "Desbloquear com {{check}}",
+    "prompt": "Desbloqueie seu cofre do WikiStow",
+    "recover": "Esqueceu sua frase secreta? Use sua chave de recuperação no navegador.",
+    "open": "Seu cofre está aberto.",
+    "lock": "Trancar cofre",
+    "notKept": "Este telefone não conseguiu guardar a chave protegida por {{check}}. Digite sua frase secreta da próxima vez.",
+    "notForgotten": "Este telefone não conseguiu esquecer a chave protegida por {{check}}. Tente de novo.",
+    "forgotten": "Digite sua frase secreta desta vez. Ela mudou, ou os rostos ou digitais deste telefone mudaram, desde que este telefone lembrou seu cofre.",
+    "wrongPassphrase": "Essa frase secreta não desbloqueou seu cofre.",
+    "noVault": "Seu cofre ainda não foi configurado. Configure-o no navegador e volte.",
+    "newerFormat": "Seu cofre é mais novo que este app. Atualize o app para desbloqueá-lo.",
+    "unreachable": "Não foi possível acessar {{server}} para abrir seu cofre.",
+    "failed": "Seu cofre não abriu. Tente de novo.",
+    "openBrowser": "Abrir no navegador",
+    "retry": "Tentar de novo"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "seu rosto",
+    "fingerprint": "sua impressão digital"
   }
 }

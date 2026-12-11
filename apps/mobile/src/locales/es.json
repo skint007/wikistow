@@ -28,5 +28,35 @@
     "retry": "Intentar de nuevo",
     "signOut": "Cerrar sesión",
     "signingOut": "Cerrando sesión…"
+  },
+  "unlock": {
+    "checking": "Abriendo tu bóveda…",
+    "title": "Desbloquea tu bóveda",
+    "hint": "Tus páginas están cifradas con claves que solo abre tu frase de contraseña.",
+    "passphrase": "Frase de contraseña de la bóveda",
+    "unlock": "Desbloquear",
+    "unlocking": "Desbloqueando…",
+    "remember": "Desbloquear con {{check}} la próxima vez",
+    "withCheck": "Desbloquear con {{check}}",
+    "prompt": "Desbloquea tu bóveda de WikiStow",
+    "recover": "¿Olvidaste tu frase de contraseña? Usa tu clave de recuperación en tu navegador.",
+    "open": "Tu bóveda está abierta.",
+    "lock": "Bloquear bóveda",
+    "notKept": "Este teléfono no pudo guardar la clave protegida con {{check}}. Escribe tu frase de contraseña la próxima vez.",
+    "notForgotten": "Este teléfono no pudo olvidar la clave protegida con {{check}}. Inténtalo de nuevo.",
+    "forgotten": "Escribe tu frase de contraseña esta vez. Cambió, o cambiaron las caras o huellas de este teléfono, desde que este teléfono recordó tu bóveda.",
+    "wrongPassphrase": "Esa frase de contraseña no desbloqueó tu bóveda.",
+    "noVault": "Tu bóveda aún no está configurada. Configúrala en tu navegador y vuelve.",
+    "newerFormat": "Tu bóveda es más reciente que esta app. Actualiza la app para desbloquearla.",
+    "unreachable": "No se pudo conectar con {{server}} para abrir tu bóveda.",
+    "failed": "Tu bóveda no se abrió. Inténtalo de nuevo.",
+    "openBrowser": "Abrir en el navegador",
+    "retry": "Reintentar"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "tu cara",
+    "fingerprint": "tu huella"
   }
 }

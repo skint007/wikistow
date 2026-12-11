@@ -3,20 +3,26 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
   closeBrowser,
+  keyStores,
   onLink,
   onReturn,
   openedBy,
+  openInBrowser,
+  phoneCheck,
   phoneLanguage,
   send,
   sessionSecret,
   signInTools,
+  vaultLibrary,
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { forgetSession, keepSession, keptSession, type Session } from './src/session';
 import { isReturnLink } from './src/sign-in';
+import { type VaultTools } from './src/screens/VaultPanel';
 import { ready } from './src/sodium';
+import { forget } from './src/unlock';
 import { colors } from './src/theme';
 import { wordsFor } from './src/words';
 
@@ -34,6 +40,16 @@ type Showing =
 export default function App() {
   const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
   const words = useMemo(() => wordsFor(phoneLanguage()), []);
+  const vault = useMemo<VaultTools>(
+    () => ({
+      send,
+      library: vaultLibrary,
+      stores: keyStores(words.unlock.prompt),
+      check: phoneCheck,
+      openInBrowser,
+    }),
+    [words],
+  );
 
   useEffect(() => {
     void (async () => {
@@ -66,16 +82,24 @@ export default function App() {
   }, []);
 
   /** The account screen's session is over: forgets it, then asks to sign in. */
-  const signedOut = useCallback(async (session: Session, byServer: boolean) => {
-    // Forgotten before the screen changes, so the person isn't shown as
-    // signed out while the phone still has the session.
-    await forgetSession(sessionSecret, session);
-    setShowing((now) =>
-      now.screen === 'account' && now.session === session
-        ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
-        : now,
-    );
-  }, []);
+  const signedOut = useCallback(
+    async (session: Session, byServer: boolean) => {
+      // Forgotten before the screen changes, so the person isn't shown as
+      // signed out while the phone still has the session. The remembered
+      // vault key goes with it: the next sign-in asks for the passphrase.
+      // A store that won't forget it doesn't keep anyone signed in: without
+      // the session nothing reads it, and the next unlock checks the
+      // version before it asks for a finger.
+      await forget(vault.stores).catch(() => {});
+      await forgetSession(sessionSecret, session);
+      setShowing((now) =>
+        now.screen === 'account' && now.session === session
+          ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
+          : now,
+      );
+    },
+    [vault],
+  );
 
   return (
     <View style={styles.app}>
@@ -104,6 +128,7 @@ export default function App() {
           send={send}
           signedOut={(byServer) => void signedOut(showing.session, byServer)}
           onReturn={onReturn}
+          vault={vault}
         />
       )}
       <StatusBar style="dark" />

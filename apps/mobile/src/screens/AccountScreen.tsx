@@ -1,14 +1,22 @@
 import { signOutSession } from '@wikistow/client/app-sign-in';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
+import { VaultPanel, type VaultTools } from './VaultPanel';
 
 /**
- * Signed in: whose account this is, on which server, and a way out. The
- * vault, the pages and search come in the steps after this one (#1013).
+ * Signed in: whose account this is, on which server, its vault, and a way
+ * out. The pages and search come in the steps after this one (#1013).
  */
 export function AccountScreen({
   words,
@@ -16,6 +24,7 @@ export function AccountScreen({
   send,
   signedOut,
   onReturn,
+  vault,
 }: {
   words: Words;
   session: Session;
@@ -25,6 +34,7 @@ export function AccountScreen({
   signedOut: (byServer: boolean) => void;
   /** Calls its listener each time the person comes back to the app. Answers how to stop. */
   onReturn: (listener: () => void) => () => void;
+  vault: VaultTools;
 }) {
   const [who, setWho] = useState<WhoAmI | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -86,7 +96,10 @@ export function AccountScreen({
   };
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <Centered>
         <Wordmark />
         {who === null && (
@@ -103,6 +116,17 @@ export function AccountScreen({
               {who.account.email}
             </Text>
           </View>
+        )}
+        {who?.state === 'signed-in' && (
+          <VaultPanel
+            // Another account is another vault: nothing of this one's carries over.
+            key={who.account.id}
+            words={words}
+            session={session}
+            accountId={who.account.id}
+            tools={vault}
+            signedOut={() => leave(true)}
+          />
         )}
         {who?.state === 'unreachable' && (
           <>
@@ -129,7 +153,7 @@ export function AccountScreen({
           onPress={signOut}
         />
       </Centered>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

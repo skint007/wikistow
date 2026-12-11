@@ -28,5 +28,35 @@
     "retry": "Réessayer",
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…"
+  },
+  "unlock": {
+    "checking": "Ouverture de votre coffre…",
+    "title": "Déverrouiller votre coffre",
+    "hint": "Vos pages sont chiffrées avec des clés que seule votre phrase secrète ouvre.",
+    "passphrase": "Phrase secrète du coffre",
+    "unlock": "Déverrouiller",
+    "unlocking": "Déverrouillage…",
+    "remember": "Déverrouiller avec {{check}} la prochaine fois",
+    "withCheck": "Déverrouiller avec {{check}}",
+    "prompt": "Déverrouillez votre coffre WikiStow",
+    "recover": "Phrase secrète oubliée ? Utilisez votre clé de récupération dans votre navigateur.",
+    "open": "Votre coffre est ouvert.",
+    "lock": "Verrouiller le coffre",
+    "notKept": "Ce téléphone n’a pas pu garder la clé protégée par {{check}}. Saisissez votre phrase secrète la prochaine fois.",
+    "notForgotten": "Ce téléphone n’a pas pu oublier la clé protégée par {{check}}. Réessayez.",
+    "forgotten": "Saisissez votre phrase secrète cette fois-ci. Elle a changé, ou les visages ou empreintes de ce téléphone ont changé, depuis que ce téléphone a mémorisé votre coffre.",
+    "wrongPassphrase": "Cette phrase secrète n’a pas déverrouillé votre coffre.",
+    "noVault": "Votre coffre n’est pas encore configuré. Configurez-le dans votre navigateur, puis revenez.",
+    "newerFormat": "Votre coffre est plus récent que cette app. Mettez l’app à jour pour le déverrouiller.",
+    "unreachable": "Impossible de joindre {{server}} pour ouvrir votre coffre.",
+    "failed": "Votre coffre ne s’est pas ouvert. Réessayez.",
+    "openBrowser": "Ouvrir dans le navigateur",
+    "retry": "Réessayer"
+  },
+  "biometrics": {
+    "faceId": "Face ID",
+    "touchId": "Touch ID",
+    "face": "votre visage",
+    "fingerprint": "votre empreinte"
   }
 }

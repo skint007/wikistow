@@ -1,13 +1,16 @@
-// What the phone itself gives the app: its secure store, its browser, its
-// random bytes and its language. Everything else in `src` takes these as
+// What the phone itself gives the app: its secure store, its face or finger
+// check, its browser, its random bytes, its language, and the client
+// library once libsodium is ready. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
 import * as Linking from 'expo-linking';
+import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 import type { SecretText } from './session';
 import type { SignInTools } from './sign-in';
-import { js, sodium } from './sodium';
+import { js, ready, sodium } from './sodium';
+import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
 // The Keychain on iOS, and a key in the Android Keystore that encrypts the
 // value on Android. Not copied to another phone with a backup: a session is
@@ -46,6 +49,76 @@ function secretText(key: string): SecretText {
 
 /** Where the session is kept (`session.ts`). */
 export const sessionSecret = secretText('wikistow.session');
+
+/**
+ * The phone's check that guards a remembered vault key (`unlock.ts`), as
+ * the words name it: Face ID or Touch ID on iOS, a fingerprint or a face on
+ * Android. Null when it has none set up that the secure store takes: on
+ * Android that is a strong one (Class 3), which a camera's face unlock
+ * isn't.
+ */
+export type Check = 'faceId' | 'touchId' | 'face' | 'fingerprint';
+
+export async function phoneCheck(): Promise<Check | null> {
+  try {
+    const level = await LocalAuthentication.getEnrolledLevelAsync();
+    if (level !== LocalAuthentication.SecurityLevel.BIOMETRIC_STRONG) return null;
+    const kinds = await LocalAuthentication.supportedAuthenticationTypesAsync();
+    const finger = kinds.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
+    const face = kinds.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
+    if (Platform.OS === 'ios') return face ? 'faceId' : finger ? 'touchId' : null;
+    // An Android phone with both may have only one of them strong: the
+    // fingerprint, nearly always.
+    return finger ? 'fingerprint' : face ? 'face' : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The vault key's own place in the store, behind the phone's check
+ * (`requireAuthentication`): the iOS Keychain with the current faces or
+ * fingers only, and an Android Keystore key the system drops when one is
+ * added. It has a service of its own, as the store needs for a key made
+ * with that check. `prompt` is what the system's sheet says.
+ */
+function guardedText(key: string, prompt: string): GuardedText {
+  const options = {
+    keychainService: 'wikistow.vault',
+    requireAuthentication: true,
+    authenticationPrompt: prompt,
+    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  } as const;
+  return {
+    read: () => SecureStore.getItemAsync(key, options),
+    write: async (text) => {
+      await SecureStore.setItemAsync(key, text, options);
+      await written(key);
+    },
+    clear: () => SecureStore.deleteItemAsync(key, options),
+  };
+}
+
+/** Where a remembered vault key is kept (`unlock.ts`). */
+export const keyStores = (prompt: string): KeyStores => ({
+  marker: secretText('wikistow.vault.remembered'),
+  key: guardedText('wikistow.vault.key', prompt),
+});
+
+/** The client library's vault calls, once libsodium is ready. */
+export async function vaultLibrary(): Promise<VaultLibrary> {
+  await ready;
+  const client = await import('@wikistow/client');
+  return {
+    crypto: client.inlineVaultCrypto,
+    openSession: (api, vault) => client.openSession(api, vault),
+    closeSession: client.closeSession,
+    unlocks: client.unlocks,
+  };
+}
+
+/** Opens `url` in the person's own browser. */
+export const openInBrowser = (url: string): Promise<void> => Linking.openURL(url).then(() => {});
 
 /** `fetch` that sends none of the phone's cookies. Call after `sodium.ts`'s `ready`. */
 export const send: typeof fetch = (input, init) => fetch(input, { ...init, credentials: 'omit' });

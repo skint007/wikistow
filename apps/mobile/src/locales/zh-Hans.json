@@ -28,5 +28,35 @@
     "retry": "重试",
     "signOut": "退出登录",
     "signingOut": "正在退出登录…"
+  },
+  "unlock": {
+    "checking": "正在打开你的保险库…",
+    "title": "解锁你的保险库",
+    "hint": "你的页面用只有你的密码短语才能打开的密钥加密。",
+    "passphrase": "保险库密码短语",
+    "unlock": "解锁",
+    "unlocking": "正在解锁…",
+    "remember": "下次使用{{check}}解锁",
+    "withCheck": "使用{{check}}解锁",
+    "prompt": "解锁你的 WikiStow 保险库",
+    "recover": "忘记了密码短语？请在浏览器中使用你的恢复密钥。",
+    "open": "你的保险库已打开。",
+    "lock": "锁定保险库",
+    "notKept": "这台手机无法保存受{{check}}保护的密钥。下次请输入你的密码短语。",
+    "notForgotten": "这台手机无法忘记受{{check}}保护的密钥。请重试。",
+    "forgotten": "这次请输入你的密码短语。自这台手机记住你的保险库以来，密码短语或这台手机上的面容或指纹已更改。",
+    "wrongPassphrase": "该密码短语未能解锁你的保险库。",
+    "noVault": "你的保险库尚未设置。请在浏览器中设置后再回来。",
+    "newerFormat": "你的保险库比此应用更新。请更新应用后再解锁。",
+    "unreachable": "无法连接 {{server}} 来打开你的保险库。",
+    "failed": "保险库未能打开。请重试。",
+    "openBrowser": "在浏览器中打开",
+    "retry": "重试"
+  },
+  "biometrics": {
+    "faceId": "面容 ID",
+    "touchId": "触控 ID",
+    "face": "面容",
+    "fingerprint": "指纹"
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   AccountId,
   aeadEncrypt,
@@ -46,6 +46,38 @@ describe('vault unlocking', () => {
       expect(unlocked.identity.public).toEqual(owner.identity.public);
       expect(unlocked.identity.boxSecretKey).toEqual(owner.identity.boxSecretKey);
       expect(unlocked.identity.signSecretKey).toEqual(owner.identity.signSecretKey);
+    }
+  });
+
+  it('zeroes the vault key it opened when the keyring after it doesn’t open', () => {
+    const vaultKey = unlockVault({
+      wrapper: wrapper(),
+      secret: { kind: 'passphrase', passphrase: MARKERS.ownerPassphrase },
+    }).vaultKey;
+    const intact = wrapper() as VaultWrapper & { keyring: { ciphertext: string } };
+    const flipped = intact.keyring.ciphertext.startsWith('A') ? 'B' : 'A';
+    const damaged = {
+      ...intact,
+      keyring: { ...intact.keyring, ciphertext: flipped + intact.keyring.ciphertext.slice(1) },
+    };
+    // The key is the function's own copy, which nothing outside can reach:
+    // watch every 32-byte array zeroed while it runs.
+    const fill = vi.spyOn(Uint8Array.prototype, 'fill');
+    try {
+      for (const secret of [
+        { kind: 'passphrase', passphrase: MARKERS.ownerPassphrase } as const,
+        { kind: 'vault-key', vaultKey } as const,
+      ]) {
+        fill.mockClear();
+        expect(() => unlockVault({ wrapper: damaged, secret })).toThrow();
+        const zeroed = fill.mock.contexts.filter(
+          (array, i) => (array as Uint8Array).length === 32 && fill.mock.calls[i]?.[0] === 0,
+        );
+        expect(zeroed, secret.kind).toHaveLength(1);
+        expect((zeroed[0] as Uint8Array).every((byte) => byte === 0)).toBe(true);
+      }
+    } finally {
+      fill.mockRestore();
     }
   });
 
