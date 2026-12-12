@@ -107,12 +107,17 @@ function useFollowing(
       },
       signal: stop.signal,
       onChange: (spaceIds) => {
-        for (const spaceId of spaceIds) again(['tree', spaceId]);
+        for (const spaceId of spaceIds) {
+          again(['tree', spaceId]);
+          // Its open pages too: a save, or access taken away.
+          again(['page', spaceId]);
+        }
         lists();
         keeper.changed(ctx, spaceIds);
       },
       onMissed: () => {
         again(['tree']);
+        again(['page']);
         lists();
         keeper.changed(ctx);
       },

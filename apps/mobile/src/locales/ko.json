@@ -103,6 +103,7 @@
     "imageNotLoaded": "이미지를 불러오지 못했습니다",
     "properties": "속성",
     "newerFormat": "이 페이지는 더 새로운 버전의 WikiStow로 저장되었습니다. 여기서 읽으려면 앱을 업데이트하거나 브라우저에서 여세요.",
-    "notPublished": "이 페이지는 아직 게시된 내용이 없습니다."
+    "notPublished": "이 페이지는 아직 게시된 내용이 없습니다.",
+    "attachments": "첨부 파일"
   }
 }

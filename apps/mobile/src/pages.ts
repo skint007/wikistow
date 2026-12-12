@@ -41,6 +41,8 @@ export interface PagesLibrary {
   /** A version, from what's kept first, else the server (`openRevisionOf`). */
   openRevisionOf: typeof pageOperations.openRevisionOf;
   readAttachment: typeof pageOperations.readAttachment;
+  /** A page's published versions, newest first: an editor reads an unpublished copy's last. */
+  loadHistory: typeof pageOperations.loadHistory;
 }
 
 /**

@@ -103,6 +103,7 @@
     "imageNotLoaded": "画像を読み込めませんでした",
     "properties": "プロパティ",
     "newerFormat": "このページは新しいバージョンの WikiStow で保存されました。ここで読むにはアプリを更新するか、ブラウザで開いてください。",
-    "notPublished": "このページはまだ何も公開されていません。"
+    "notPublished": "このページはまだ何も公開されていません。",
+    "attachments": "添付ファイル"
   }
 }

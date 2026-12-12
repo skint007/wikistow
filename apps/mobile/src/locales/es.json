@@ -103,6 +103,7 @@
     "imageNotLoaded": "Imagen no cargada",
     "properties": "Propiedades",
     "newerFormat": "Esta página se guardó con una versión más reciente de WikiStow. Actualiza la app para leerla aquí, o ábrela en tu navegador.",
-    "notPublished": "Aún no hay nada publicado de esta página."
+    "notPublished": "Aún no hay nada publicado de esta página.",
+    "attachments": "Adjuntos"
   }
 }

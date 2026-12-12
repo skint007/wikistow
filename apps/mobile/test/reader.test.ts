@@ -1,5 +1,10 @@
-import { propertyData, splitFrontmatter } from '@wikistow/client';
-import { foldTitle } from '@wikistow/client/links';
+import {
+  linkablePages,
+  linkTableOf,
+  propertyData,
+  resolveLinked,
+  splitFrontmatter,
+} from '@wikistow/client';
 import {
   attachmentOf,
   attachmentsShown,
@@ -13,6 +18,8 @@ import { renderMath } from '@wikistow/client/reader/math';
 import { toHtml } from 'hast-util-to-html';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  linkedPages,
+  outsideLink,
   pageDocument,
   pageLink,
   readPage,
@@ -31,34 +38,64 @@ const lib: ReaderLibrary = {
   attachmentOf,
   attachmentsShown,
   headingId,
-  foldTitle,
+  resolveLinked,
+  linkablePages,
+  linkTableOf,
   toHtml,
 };
 
+const SERVER = 'https://wiki.example.com';
 const PHOTO = { id: 'att-photo', name: 'bed.png', mediaType: 'image/png' };
 const NOTES = { id: 'att-notes', name: 'notes.pdf', mediaType: 'application/pdf' };
+const MAP = { id: 'att-map', name: 'map.pdf', mediaType: 'application/pdf' };
 
-const input = (over: Partial<DocumentInput> = {}): DocumentInput => ({
+/** A space with a folder Trips, a page Plan at the top and another inside it, and Seed list. */
+const TREE = {
+  folders: [
+    {
+      id: 'folder-trips',
+      parentId: null,
+      metadata: { opened: { kind: 'current', metadata: { name: 'Trips' } } },
+    },
+  ],
+  pages: [
+    { id: 'page-plan', title: 'Plan', parentId: null },
+    { id: 'page-trip-plan', title: 'Plan', parentId: 'folder-trips' },
+    { id: 'page-seeds', title: 'Seed list', parentId: null },
+  ],
+} as unknown as Parameters<ReaderLibrary['linkablePages']>[0];
+
+const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES, MAP], lib);
+
+const input = (
+  page: ReturnType<typeof read>,
+  over: Partial<DocumentInput> = {},
+  extensions: Record<string, unknown> = {},
+): DocumentInput => ({
   spaceId: 'space-1',
+  server: SERVER,
   title: 'Garden plan',
   emoji: '🌱',
-  pageOf: (key) => (key === foldTitle('Seed list') ? 'page-seeds' : null),
+  linked: linkedPages(page, { tree: TREE, selfId: 'page-self', extensions }, lib),
   images: new Map([[PHOTO.id, 'data:image/png;base64,AAAA']]),
   attachments: [PHOTO, NOTES],
-  words: { imageNotLoaded: 'Image not loaded', properties: 'Properties' },
+  words: {
+    imageNotLoaded: 'Image not loaded',
+    properties: 'Properties',
+    attachments: 'Attachments',
+  },
   ...over,
 });
 
-const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES], lib);
+const render = (markdown: string, over: Partial<DocumentInput> = {}) => {
+  const page = read(markdown);
+  return pageDocument(page, input(page, over), lib);
+};
 
 describe('the reader', () => {
   it('renders a page’s text, code, math and tables as the reader does', () => {
-    const html = pageDocument(
-      read(
-        '# Beds\n\nSome **bold** text.\n\n```js\nconst x = 1;\n```\n\n$x^2$\n\n| a | b |\n| - | - |\n| 1 | 2 |\n',
-      ),
-      input(),
-      lib,
+    const { html } = render(
+      '# Beds\n\nSome **bold** text.\n\n```js\nconst x = 1;\n```\n\n$x^2$\n\n| a | b |\n| - | - |\n| 1 | 2 |\n',
     );
     expect(html).toContain('<strong>bold</strong>');
     expect(html).toContain('<pre');
@@ -67,34 +104,59 @@ describe('the reader', () => {
     expect(html).toContain('<h1 class="title"><span class="emoji">🌱</span> Garden plan</h1>');
   });
 
-  it('makes a wikilink to a page in the space a link the app opens, and one to no page its text', () => {
-    const html = pageDocument(read('See [[Seed list#Peas]] and [[Nowhere]].'), input(), lib);
+  it('resolves wikilinks as the web does: by folder, and by the page’s link table first', () => {
+    const { html } = render('See [[Seed list#Peas]], [[Trips/Plan]] and [[Nowhere]].');
     expect(html).toContain(`href="wikistow-page:space-1/page-seeds#${headingId('Peas')}"`);
+    expect(html).toContain('href="wikistow-page:space-1/page-trip-plan"');
     expect(html).toContain('<span class="unresolved">Nowhere</span>');
+    // Two pages titled Plan: the link table says which this one meant.
+    const page = read('See [[Plan]].');
+    const table = {
+      'wikistow.links': { format: 1, links: [{ key: 'plan', pageId: 'page-trip-plan' }] },
+    };
+    const { html: tabled } = pageDocument(page, input(page, {}, table), lib);
+    expect(tabled).toContain('href="wikistow-page:space-1/page-trip-plan"');
   });
 
-  it('makes a link to a page’s address the app’s link, and leaves others to the browser', () => {
-    const html = pageDocument(
-      read('[here](https://wiki.example.com/s/space-2/p/page-9) and [there](https://example.com/)'),
-      input(),
-      lib,
+  it('opens page addresses on the signed-in server in the app, heading kept, and all else outside', () => {
+    const { html, outside } = render(
+      '[here](https://wiki.example.com/s/space-2/p/page-9#heading-peas) [there](https://example.com/) [elsewhere](https://other.example.com/s/a/p/b) [help](/help)',
     );
-    expect(html).toContain('href="wikistow-page:space-2/page-9"');
-    expect(html).toContain('href="https://example.com/"');
-    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('href="wikistow-page:space-2/page-9#heading-peas"');
+    expect(outside).toEqual([
+      'https://example.com/',
+      'https://other.example.com/s/a/p/b',
+      'https://wiki.example.com/help',
+    ]);
+    // No network address in the document: a WebView that loads one on its own fetches nothing.
+    expect(html).toContain('href="wikistow-out:0"');
+    expect(html).not.toContain('href="https://');
+    expect(outsideLink('wikistow-out:1', outside)).toBe('https://other.example.com/s/a/p/b');
+    expect(outsideLink('wikistow-out:9', outside)).toBeNull();
+    expect(outsideLink('https://example.com/', outside)).toBeNull();
   });
 
   it('shows the images fetched, names the rest, and never loads one from elsewhere', () => {
     const page = read(
-      `![bed](attachment:${PHOTO.id}) ![far](https://example.com/x.png) [notes](attachment:${NOTES.id})`,
+      `![bed](attachment:${PHOTO.id}) ![far](https://example.com/x.png) [the notes](attachment:${NOTES.id})`,
     );
     expect(page.images).toEqual([PHOTO.id]);
-    const html = pageDocument(page, input(), lib);
+    const { html } = pageDocument(page, input(page), lib);
     expect(html).toContain('src="data:image/png;base64,AAAA"');
     expect(html).not.toContain('https://example.com/x.png');
-    expect(html).toContain('<span class="file">notes</span>');
-    const unfetched = pageDocument(page, input({ images: new Map() }), lib);
-    expect(unfetched).toContain('Image not loaded: bed');
+    expect(html).toContain('<span class="file">the notes (notes.pdf)</span>');
+    const unfetched = pageDocument(page, input(page, { images: new Map() }), lib);
+    expect(unfetched.html).toContain('Image not loaded: bed');
+  });
+
+  it('lists the attachments the body neither shows nor links to', () => {
+    const { html } = render(`![bed](attachment:${PHOTO.id})`, {
+      attachments: [PHOTO, NOTES, MAP],
+    });
+    expect(html).toContain('<h2>Attachments</h2>');
+    expect(html).toContain('<li class="file">notes.pdf</li>');
+    expect(html).toContain('<li class="file">map.pdf</li>');
+    expect(html).not.toContain('<li class="file">bed.png</li>');
   });
 
   it('shows the properties its frontmatter holds above the body, and not as text in it', () => {
@@ -103,31 +165,27 @@ describe('the reader', () => {
       { key: 'status', value: 'draft' },
       { key: 'tags', value: 'a, b' },
     ]);
-    const html = pageDocument(page, input(), lib);
+    const { html } = pageDocument(page, input(page), lib);
     expect(html).toContain('<dt>status</dt><dd>draft</dd>');
     expect(html).not.toContain('<hr');
   });
 
   it('keeps raw HTML in the page from running, and lets the document load nothing else', () => {
-    const html = pageDocument(
-      read(
-        '<script>alert(1)</script><img src="https://evil.example/x" onerror="alert(2)"> <b>ok</b>',
-      ),
-      input(),
-      lib,
+    const { html } = render(
+      '<script>alert(1)</script><img src="https://evil.example/x" onerror="alert(2)"> <b>ok</b> <form action="https://evil.example"><button>go</button></form>\n\n[x](javascript:alert(3))',
     );
     expect(html).not.toContain('<script>alert');
     expect(html).not.toContain('onerror');
     expect(html).not.toContain('evil.example');
+    expect(html).not.toContain('href="javascript:');
     expect(html).toContain("default-src 'none'; img-src data:");
   });
 
   it('escapes the title, emoji and properties it writes itself', () => {
-    const html = pageDocument(
-      read('---\n"<b>": "</dd><script>"\n---\n'),
-      input({ title: '<i>x</i>', emoji: '"><' }),
-      lib,
-    );
+    const { html } = render('---\n"<b>": "</dd><script>"\n---\n', {
+      title: '<i>x</i>',
+      emoji: '"><',
+    });
     expect(html).toContain('&lt;i&gt;x&lt;/i&gt;');
     expect(html).not.toContain('<script>');
     expect(html).toContain('&quot;&gt;&lt;');

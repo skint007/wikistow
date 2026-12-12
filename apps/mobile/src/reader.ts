@@ -17,7 +17,10 @@ export interface ReaderLibrary {
   attachmentOf: typeof import('@wikistow/client/reader').attachmentOf;
   attachmentsShown: typeof import('@wikistow/client/reader').attachmentsShown;
   headingId: typeof import('@wikistow/client/reader').headingId;
-  foldTitle: typeof import('@wikistow/client/links').foldTitle;
+  /** How the web resolves a page's wikilinks: its link table first, then titles and folders. */
+  resolveLinked: typeof import('@wikistow/client').resolveLinked;
+  linkablePages: typeof import('@wikistow/client').linkablePages;
+  linkTableOf: typeof import('@wikistow/client').linkTableOf;
   toHtml: typeof import('hast-util-to-html').toHtml;
 }
 
@@ -26,6 +29,7 @@ type HastRoot = ReturnType<ReaderLibrary['bodyHtml']>;
 type Element = Parameters<ReaderLibrary['attachmentOf']>[0];
 type ElementContent = Element['children'][number];
 type WikilinkNode = Parameters<Parameters<ReaderLibrary['bodyHtml']>[1]>[0];
+type Tree = Parameters<ReaderLibrary['linkablePages']>[0];
 
 /** An attachment as the page lists it. */
 export type Listed = { id: string; name: string; mediaType: string };
@@ -36,8 +40,16 @@ export type Listed = { id: string; name: string; mediaType: string };
  */
 export const PAGE_SCHEME = 'wikistow-page:';
 
+/**
+ * The scheme a link that opens in the browser goes out as: `wikistow-out:<n>`,
+ * the n-th of the document's `outside` addresses. Never a network address,
+ * so a WebView that loads it on its own, as Android's does when the app is
+ * slow to answer, fetches nothing.
+ */
+export const OUT_SCHEME = 'wikistow-out:';
+
 /** Image types a WebView shows from a `data:` address. */
-const SHOWN_IMAGES = new Set([
+export const SHOWN_IMAGES = new Set([
   'image/png',
   'image/jpeg',
   'image/gif',
@@ -54,12 +66,11 @@ export type ReadPage = {
   /** The attachments it shows as images the phone can draw, by ID, each once. */
   images: string[];
   /**
-   * Its wikilinks to other pages, each as the title it names, folded
-   * (`foldTitle`), and the heading: the body links to the n-th as
-   * `#<mark>-<n>`, a mark chosen for this read alone, which sanitizing
-   * keeps and nothing written in the page can make.
+   * Its wikilinks to other pages, with the heading each names: the body
+   * links to the n-th as `#<mark>-<n>`, a mark chosen for this read alone,
+   * which sanitizing keeps and nothing written in the page can make.
    */
-  wikilinks: { key: string; hash: string }[];
+  wikilinks: { link: WikilinkNode; hash: string }[];
   mark: string;
 };
 
@@ -105,7 +116,7 @@ export function readPage(
     if (link.embed) return lib.embedHtml(link, attachments);
     const hash = link.heading ? `#${lib.headingId(link.heading)}` : '';
     if (link.target === '') return element('a', { href: hash || '#' }, [text(link.value)]);
-    wikilinks.push({ key: lib.foldTitle(link.target), hash });
+    wikilinks.push({ link, hash });
     return element('a', { href: `#${mark}-${wikilinks.length - 1}` }, [text(link.value)]);
   };
   const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(lib.readBody(body))), wikilink);
@@ -116,21 +127,34 @@ export function readPage(
   return { tree, properties, images, wikilinks, mark };
 }
 
-/** A link to a page's address in a WikiStow app, on any host, as the public pages read one. */
-const PAGE_PATH = /^\/s\/([A-Za-z0-9_-]{1,64})\/p\/([A-Za-z0-9_-]{1,64})(?=$|\/)/;
-
-/** The space and page an address names, if it is a page's address in the app. */
-function pageOfAddress(href: string): { spaceId: string; pageId: string } | undefined {
-  let url: URL;
-  try {
-    url = new URL(href, 'https://wikistow.invalid/');
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-  const found = PAGE_PATH.exec(url.pathname);
-  return found?.[1] && found[2] ? { spaceId: found[1], pageId: found[2] } : undefined;
+/**
+ * The page each of `read`'s wikilinks opens, in order, or null: resolved as
+ * the web resolves them (`resolveLinked`), the page's own link table first,
+ * then by title and folders among the space's pages, as the tree lists them.
+ */
+export function linkedPages(
+  read: ReadPage,
+  {
+    tree,
+    selfId,
+    extensions,
+  }: { tree: Tree | null; selfId: string; extensions: Record<string, unknown> },
+  lib: ReaderLibrary,
+): (string | null)[] {
+  if (!tree) return read.wikilinks.map(() => null);
+  const found = lib.resolveLinked(
+    read.wikilinks.map((each) => each.link),
+    {
+      pages: lib.linkablePages(tree),
+      selfId,
+      table: lib.linkTableOf({ extensions: extensions as never }),
+    },
+  );
+  return found.map((each) => (each.status === 'resolved' ? (each.targets[0] ?? null) : null));
 }
+
+/** A link to a page's address in the app, by its path. */
+const PAGE_PATH = /^\/s\/([A-Za-z0-9_-]{1,64})\/p\/([A-Za-z0-9_-]{1,64})(?=$|\/)/;
 
 /** A page link's address in the document (`PAGE_SCHEME`). */
 export const pageHref = (spaceId: string, pageId: string, hash = '') =>
@@ -148,23 +172,33 @@ export function pageLink(
   return { spaceId: found[1], pageId: found[2], heading: found[3] ?? null };
 }
 
+/** The address a `wikistow-out:` link in the document stands for, if it stands for one. */
+export function outsideLink(url: string, outside: readonly string[]): string | null {
+  if (!url.startsWith(OUT_SCHEME)) return null;
+  const at = url.slice(OUT_SCHEME.length);
+  return /^\d+$/.test(at) ? (outside[Number(at)] ?? null) : null;
+}
+
 /** What the document is drawn with. */
 export type DocumentInput = {
-  /** The page's space, which its wikilinks name pages in. */
+  /** The page's space and its own ID. */
   spaceId: string;
+  /** The signed-in server, which addresses are read against: only its pages open in the app. */
+  server: string;
   title: string;
   /** The page's own emoji, shown before its title. */
   emoji: string | null;
-  /** The page a title names, folded (`foldTitle`), in the page's space; null for none. */
-  pageOf: (key: string) => string | null;
+  /** The page each wikilink opens, in order (`linkedPages`). */
+  linked: readonly (string | null)[];
   /** Each image fetched, by attachment ID, as a `data:` address. */
   images: ReadonlyMap<string, string>;
   attachments: readonly Listed[];
   /** The words it says, in the language shown. */
-  words: { imageNotLoaded: string; properties: string };
-  /** The document's direction, for a page written right to left. */
-  dir?: 'ltr' | 'rtl';
+  words: { imageNotLoaded: string; properties: string; attachments: string };
 };
+
+/** The document, and the addresses its `wikistow-out:` links stand for. */
+export type PageDocument = { html: string; outside: string[] };
 
 const escape = (value: string) =>
   value.replace(
@@ -174,20 +208,32 @@ const escape = (value: string) =>
   );
 
 /**
- * The page as a whole document for the WebView: its title, its properties
- * and its body, with links to other pages as `wikistow-page:` (`pageHref`)
- * (unresolved ones as their text), images as the `data:` addresses
- * fetched (others as their name), other attachments as their name, and
- * every other link left for the screen to open in the browser. Its
- * policy lets it load nothing but its own style and those images.
+ * The page as a whole document for the WebView: its title, its properties,
+ * its body, and the attachments the body doesn't show or link to. Links to
+ * other pages go out as `wikistow-page:` (`pageHref`), unresolved ones as
+ * their text; addresses on another server, and every other web or mail
+ * link, as `wikistow-out:` (`outsideLink`); images as the `data:`
+ * addresses fetched, others as their name. Its policy lets it load
+ * nothing but its own style and those images.
  */
-export function pageDocument(read: ReadPage, input: DocumentInput, lib: ReaderLibrary): string {
+export function pageDocument(
+  read: ReadPage,
+  input: DocumentInput,
+  lib: ReaderLibrary,
+): PageDocument {
   const listed = new Map(input.attachments.map((a) => [a.id, a]));
+  const outside: string[] = [];
+  const out = (href: string) => {
+    outside.push(href);
+    return `${OUT_SCHEME}${outside.length - 1}`;
+  };
+  const named = new Set<string>();
 
   const image = (node: Element): ElementContent => {
     const alt = typeof node.properties['alt'] === 'string' ? node.properties['alt'] : '';
     const id = lib.attachmentOf(node);
     const file = id === null ? undefined : listed.get(id);
+    if (id !== null) named.add(id);
     const shown = id === null ? undefined : input.images.get(id);
     if (!file || !shown) {
       // Nothing is fetched from anywhere else, as in the app.
@@ -209,35 +255,49 @@ export function pageDocument(read: ReadPage, input: DocumentInput, lib: ReaderLi
     const children = walk(node.children, true);
     if (typeof href !== 'string' || inLink) return children;
     const marked = href.startsWith(`#${read.mark}-`)
-      ? read.wikilinks[Number(href.slice(read.mark.length + 2))]
-      : undefined;
-    if (marked) {
-      const pageId = input.pageOf(marked.key);
+      ? Number(href.slice(read.mark.length + 2))
+      : Number.NaN;
+    const wikilink = read.wikilinks[marked];
+    if (wikilink) {
+      const pageId = input.linked[marked];
       return pageId
         ? element(
             'a',
-            { href: pageHref(input.spaceId, pageId, marked.hash), className: ['page'] },
+            { href: pageHref(input.spaceId, pageId, wikilink.hash), className: ['page'] },
             children,
           )
         : element('span', { className: ['unresolved'] }, children);
     }
     const attachment = lib.attachmentOf(node);
     if (attachment !== null) {
-      return element('span', { className: ['file'] }, children);
+      named.add(attachment);
+      // The file's own name too, where the link says something else.
+      const file = listed.get(attachment);
+      const said = children.map((child) => (child.type === 'text' ? child.value : '')).join('');
+      return element('span', { className: ['file'] }, [
+        ...children,
+        ...(file && said !== file.name ? [text(` (${file.name})`)] : []),
+      ]);
     }
-    const page = pageOfAddress(href);
-    if (page)
+    if (href.startsWith('#')) return { ...node, children };
+    // Read against the signed-in server, as the web app reads it there.
+    let url: URL;
+    try {
+      url = new URL(href, `${input.server}/`);
+    } catch {
+      return children;
+    }
+    const server = new URL(input.server);
+    const page = url.origin === server.origin ? PAGE_PATH.exec(url.pathname) : null;
+    if (page?.[1] && page[2]) {
       return element(
         'a',
-        { href: pageHref(page.spaceId, page.pageId), className: ['page'] },
+        { href: pageHref(page[1], page[2], url.hash), className: ['page'] },
         children,
       );
-    if (href.startsWith('#')) return { ...node, children };
-    return {
-      ...node,
-      properties: { ...node.properties, rel: ['noopener', 'noreferrer'] },
-      children,
-    };
+    }
+    if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return children;
+    return element('a', { href: out(url.href) }, children);
   };
 
   const walk = (nodes: readonly ElementContent[], inLink: boolean): ElementContent[] =>
@@ -260,8 +320,19 @@ export function pageDocument(read: ReadPage, input: DocumentInput, lib: ReaderLi
       : `<dl class="properties" aria-label="${escape(input.words.properties)}">${read.properties
           .map((p) => `<dt>${escape(p.key)}</dt><dd>${escape(p.value)}</dd>`)
           .join('')}</dl>`;
+  // The page's other files, which its body neither shows nor links to.
+  const others = input.attachments.filter((a) => !named.has(a.id));
+  const files =
+    others.length === 0
+      ? ''
+      : `<section class="attachments"><h2>${escape(input.words.attachments)}</h2><ul>${others
+          .map((a) => `<li class="file">${escape(a.name)}</li>`)
+          .join('')}</ul></section>`;
   const heading = `<h1 class="title">${input.emoji ? `<span class="emoji">${escape(input.emoji)}</span> ` : ''}${escape(input.title)}</h1>`;
-  return `<!doctype html><html dir="${input.dir ?? 'auto'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article></body></html>`;
+  return {
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article>${files}</body></html>`,
+    outside,
+  };
 }
 
 // The reader's look, as the web's page: the app's colours (`src/theme.ts`,
@@ -276,7 +347,6 @@ h1, h2, h3, h4 { line-height: 1.3; margin: 1.4em 0 0.5em; }
 h2 { font-size: 22px; } h3 { font-size: 19px; } h4 { font-size: 17px; }
 p, ul, ol, blockquote, pre, table, dl { margin: 0 0 1em; }
 a { color: #c8461a; text-decoration: underline; text-underline-offset: 2px; }
-a.page { text-decoration-style: solid; }
 .unresolved { color: #71695f; text-decoration: underline dotted; }
 img { max-width: 100%; height: auto; border-radius: 8px; }
 .not-loaded, .file { color: #71695f; font-style: italic; }
@@ -293,6 +363,7 @@ ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
 .markdown-alert { border-left: 3px solid #c8461a; padding: 4px 12px; margin: 0 0 1em; background: #fff7ed; border-radius: 4px; }
 dl.properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; padding: 12px; background: #fff; border: 1px solid #d9d1c4; border-radius: 12px; font-size: 15px; }
 dl.properties dt { color: #71695f; font-weight: 600; } dl.properties dd { margin: 0; }
+section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
 math { font-size: 1.05em; }
 .hljs-keyword, .hljs-built_in { color: #9a3412; } .hljs-string { color: #3f6212; }
 .hljs-comment { color: #71695f; font-style: italic; } .hljs-number, .hljs-literal { color: #1d4ed8; }

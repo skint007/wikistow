@@ -47,7 +47,15 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
-import { pageDocument, pageLink, readPage, type Listed, type ReadPage } from '../reader';
+import {
+  linkedPages,
+  outsideLink,
+  pageDocument,
+  pageLink,
+  readPage,
+  type Listed,
+  type ReadPage,
+} from '../reader';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -181,12 +189,15 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
 
 /**
  * What a query shows: what it loaded, unless a read of what's kept found
- * nothing (`NotKept`). Then what it loaded before came from the server,
- * and isn't kept: it would show offline what the phone doesn't have.
+ * nothing (`NotKept`), as what it loaded before came from the server and
+ * would show offline what the phone doesn't have; or unless the server
+ * said it is gone or closed to this person, as after a share ended.
  */
 function shownData<T>(query: UseQueryResult<T>): T | undefined {
   const notKept = query.error instanceof Error && query.error.name === 'NotKept';
-  return notKept ? undefined : query.data;
+  // Gone, or closed to this person: what was loaded before isn't theirs to read now.
+  const refused = query.error instanceof ApiError && [403, 404, 410].includes(query.error.status);
+  return notKept || refused ? undefined : query.data;
 }
 
 /** What went wrong, with Try again. */
@@ -483,14 +494,17 @@ type Opened =
       read: ReadPage;
       images: Map<string, string>;
       attachments: Listed[];
+      /** The version's extensions, whose link table resolves its wikilinks. */
+      extensions: Record<string, unknown>;
     }
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty' }
   /** Saved by a newer version of WikiStow. */
   | { kind: 'newer' };
 
-/** The largest image shown in the page, by its size: a phone's memory is the WebView's too. */
+/** The largest image shown, and all a page's images together: a phone's memory is the WebView's too. */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
+const IMAGES_LIMIT = 24 * 1024 * 1024;
 
 const base64 = (bytes: Uint8Array): string => {
   let text = '';
@@ -502,30 +516,39 @@ const base64 = (bytes: Uint8Array): string => {
 
 /**
  * Open the page as the web does: its info (`loadPage`), then its shown
- * version, the draft for someone who has one, else the publication,
- * from what's kept first (`openRevisionOf`). Offline, both from what's
- * kept. Its images are read too, kept ones from the phone.
+ * version, the draft for someone who has one, else the publication, or for
+ * an editor of a copy unpublished here its last publication (as the web's
+ * `isUnpublishedCopy`); each from what's kept first (`openRevisionOf`).
+ * Offline, both from what's kept. Its images are read too, kept ones from
+ * the phone, and offline only those: one not kept shows as not loaded at
+ * once, rather than after a request that can't be answered.
  */
 async function openPage(tools: PagesTools, pageId: PageId): Promise<Opened> {
   const { ctx, library } = tools;
+  const online = live(tools);
   const info = await orKept(
-    live(tools),
+    online,
     () => library.loadPage(ctx, pageId),
     () => library.keptPageInfo(ctx, pageId),
     library,
     lostSince(tools.connection),
   );
-  const draft = info.heads.draftHead;
-  const audience = draft ? 'draft' : 'published';
-  const revisionId = draft ?? info.heads.publishedHead;
-  if (!revisionId) return { kind: 'empty' };
   const ref = { spaceId: info.spaceId, pageId };
+  const { heads } = info;
+  const draft = heads.draftHead;
+  let audience: 'draft' | 'published' = draft ? 'draft' : 'published';
+  let revisionId = draft ?? heads.publishedHead;
+  if (!revisionId && online && info.role !== 'reader' && heads.publishedCount > 0) {
+    revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
+    audience = 'published';
+  }
+  if (!revisionId) return { kind: 'empty' };
   let revision;
   try {
     revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
   } catch (error) {
     // Offline, a version the phone didn't keep is not kept, rather than unreachable.
-    if (!live(tools) && noWord(error)) throw new library.NotKept();
+    if (!online && noWord(error)) throw new library.NotKept();
     throw error;
   }
   if (revision.opened.kind !== 'current') return { kind: 'newer' };
@@ -537,17 +560,30 @@ async function openPage(tools: PagesTools, pageId: PageId): Promise<Opened> {
   }));
   const read = readPage(payload.markdown, attachments, library.reader);
   const images = new Map<string, string>();
+  let spent = 0;
   for (const id of read.images) {
     const attachment = payload.attachments.find((each) => each.id === id);
-    if (!attachment || attachment.size > IMAGE_LIMIT) continue;
+    if (!attachment || attachment.size > IMAGE_LIMIT || spent + attachment.size > IMAGES_LIMIT)
+      continue;
+    if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) continue;
     try {
       const bytes = await library.readAttachment(ctx, ref, audience, attachment);
+      if (bytes.length > IMAGE_LIMIT || spent + bytes.length > IMAGES_LIMIT) continue;
+      spent += bytes.length;
       images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
     } catch {
       // Shown as not loaded, as the web shows an image it can't open.
     }
   }
-  return { kind: 'page', spaceId: info.spaceId, title: payload.title, read, images, attachments };
+  return {
+    kind: 'page',
+    spaceId: info.spaceId,
+    title: payload.title,
+    read,
+    images,
+    attachments,
+    extensions: payload.extensions,
+  };
 }
 
 /**
@@ -559,41 +595,53 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji } = route.params;
-  const query = useQuery({ queryKey: ['page', pageId], queryFn: () => openPage(tools, pageId) });
+  // Under its space, so the space's changes load it again (`useFollowing`).
+  const query = useQuery({
+    queryKey: ['page', spaceId, pageId],
+    queryFn: () => openPage(tools, pageId),
+  });
   const opened = query.data;
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
-  // The space's pages by title, for its wikilinks: the tree the Pages tab loads.
+  // The space's pages, for its wikilinks: the tree the Pages tab loads.
   const tree = useQuery(treeOptions(tools, pageSpace));
-  const titles = useMemo(() => {
-    const found = new Map<string, string>();
-    for (const page of tree.data?.pages ?? []) {
-      if (page.title) found.set(library.reader.foldTitle(page.title), page.id);
-    }
-    return found;
-  }, [tree.data, library]);
+  const linked = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? linkedPages(
+            opened.read,
+            { tree: tree.data ?? null, selfId: pageId, extensions: opened.extensions },
+            library.reader,
+          )
+        : [],
+    [opened, tree.data, pageId, library],
+  );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
-  const shownEmoji = emoji ?? tree.data?.pages.find((page) => page.id === pageId)?.emoji ?? null;
-  const html = useMemo(
+  // As the tree lists it now; the row's, until it has.
+  const listed = tree.data?.pages.find((page) => page.id === pageId);
+  const shownEmoji = listed ? listed.emoji : emoji;
+  const document = useMemo(
     () =>
       opened?.kind === 'page'
         ? pageDocument(
             opened.read,
             {
               spaceId: opened.spaceId,
+              server,
               title: shown(shownTitle),
               emoji: shownEmoji ? shown(shownEmoji) : null,
-              pageOf: (key) => titles.get(key) ?? null,
+              linked,
               images: opened.images,
               attachments: opened.attachments,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
+                attachments: words.pages.attachments,
               },
             },
             library.reader,
           )
         : null,
-    [opened, shownTitle, shownEmoji, titles, words, library],
+    [opened, server, shownTitle, shownEmoji, linked, words, library],
   );
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
@@ -634,7 +682,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       });
       return false;
     }
-    if (/^(https?|mailto):/i.test(url)) void openInBrowser(url).catch(() => {});
+    const away = document ? outsideLink(url, document.outside) : null;
+    if (away) void openInBrowser(away).catch(() => {});
     return false;
   };
 
@@ -643,11 +692,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       {(page) => (
         <View style={styles.grow}>
           <OfflineNote />
-          {page.kind === 'page' && html !== null ? (
+          {page.kind === 'page' && document !== null ? (
             <WebView
               testID="page-body"
               style={styles.reader}
-              source={{ html }}
+              source={{ html: document.html }}
               // Every address goes through `follow`: the WebView opens one
               // outside this list itself, before asking.
               originWhitelist={['*']}
