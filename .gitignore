@@ -28,3 +28,6 @@ apps/desktop/out/
 /aur/*/*.pkg.tar.*
 /aur/*/*.tar.gz
 /aur/*/.SRCINFO
+
+# The phone editor page, built by apps/mobile-editor.
+apps/mobile/assets/editor/

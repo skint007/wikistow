@@ -48,6 +48,7 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
+import { EditScreen } from './EditScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import {
   linkedPages,
@@ -96,6 +97,7 @@ export type PagesParams = {
   Places: undefined;
   Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
   Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
+  Edit: { spaceId: SpaceId; pageId: PageId; markdown: string };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -128,6 +130,7 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
           component={PageScreen}
           options={({ route }) => ({ title: route.params.title })}
         />
+        <Stack.Screen name="Edit" component={EditScreen} />
       </Stack.Navigator>
     </Tools>
   );
@@ -517,6 +520,8 @@ type Opened =
       audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
+      /** The version's Markdown, which editing starts from. */
+      markdown: string;
     }
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -815,6 +820,7 @@ async function openPage(
     attachments,
     audience,
     extensions: payload.extensions,
+    markdown: payload.markdown,
   };
 }
 
@@ -943,6 +949,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       // Not the name of a draft, or a page, the server took away.
       title: gone || refusedHere ? '' : shown(shownTitle),
       headerRight: () => (
+        <View style={{ flexDirection: 'row', gap: 20 }}>
+          {opened?.kind === 'page' && (
+            <Pressable
+              testID="page-edit"
+              accessibilityRole="button"
+              accessibilityLabel="Edit"
+              onPress={() =>
+                navigation.push('Edit', { spaceId: pageSpace, pageId, markdown: opened.markdown })
+              }
+              hitSlop={12}
+            >
+              <Ionicons name="create-outline" size={22} color={colors.primary} />
+            </Pressable>
+          )}
         <Pressable
           testID="page-in-browser"
           accessibilityRole="button"
@@ -952,9 +972,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         >
           <Ionicons name="open-outline" size={22} color={colors.primary} />
         </Pressable>
+        </View>
       ),
     });
-  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser]);
+  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser, opened, pageSpace, pageId]);
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);

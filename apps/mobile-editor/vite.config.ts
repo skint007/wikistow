@@ -1,0 +1,151 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import type { OutputAsset, OutputChunk } from 'rolldown';
+
+const ui = (path: string) => fileURLToPath(new URL(`../../packages/ui/${path}`, import.meta.url));
+
+// As the web app's build: the Markdown parser's entity decoder, in the build
+// for plain JavaScript, which the Markdown worker can load.
+const entities = createRequire(ui('package.json')).resolve('decode-named-character-reference');
+
+/**
+ * The UI's workers. The Markdown worker is inlined, started from a `blob:`:
+ * the editor is one page the phone loads from its own files, with no
+ * address a worker could be fetched from. Any other is the app's (the
+ * vault's, search by meaning's, the workshop's), whose code the editor's
+ * modules reach but never run: starting one throws.
+ */
+const WORKER = /new Worker\(\s*new URL\(\s*'\.\/([\w.-]+)',\s*import\.meta\.url\s*\)(?:,\s*\{[^}]*\})?\s*\)/g;
+const workers = {
+  name: 'wikistow-editor-workers',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!id.startsWith(ui('src')) || id.includes('?') || !code.includes('new Worker(')) return null;
+    let inlined = false;
+    const out = code.replace(WORKER, (_all, file: string) => {
+      if (file !== 'markdown.worker.ts') {
+        // The vault's, search by meaning's, the workshop's: the app's, not the editor's.
+        return `(() => { throw new Error('No ${file} in the phone editor'); })()`;
+      }
+      inlined = true;
+      return 'new InlinedMarkdownWorker()';
+    });
+    if (out === code) throw new Error(`${id} starts a worker the editor build doesn't know`);
+    return inlined
+      ? `import InlinedMarkdownWorker from './markdown.worker.ts?worker&inline';\n${out}`
+      : out;
+  },
+};
+
+/**
+ * The client library's libsodium, which the editor never calls: encrypting
+ * and saving are the app's (`apps/mobile`). Modules it reaches import it;
+ * here it is a stand-in that refuses any call, and libsodium stays out of
+ * the page.
+ */
+const clientSodium = fileURLToPath(new URL('../../packages/client/src/sodium.ts', import.meta.url));
+const noSodium = {
+  name: 'wikistow-editor-no-sodium',
+  enforce: 'pre' as const,
+  load(id: string) {
+    if (id !== clientSodium) return null;
+    // Read at load, as constants are (`sodium.base64_variants`): a stand-in
+    // too. Only a call refuses.
+    return `const none = (path) => new Proxy(function () {}, {
+  get: (_target, name) => (typeof name === 'symbol' ? undefined : none(path + '.' + name)),
+  apply: () => {
+    throw new Error('No libsodium in the phone editor: ' + path);
+  },
+});
+export const sodium = none('sodium');`;
+  },
+};
+
+/**
+ * The vault, which is the app's: the editor never opens one. What the
+ * editor keeps on the device (`shell/device-store.ts`, as whether a page's
+ * Properties is open) is kept per server and account, which it reads from
+ * the vault; here `useVault` gives a stand-in session with only those.
+ * Anything that would reach the server through it finds no way to.
+ */
+const vaultStore = ui('src/vault/store.ts');
+const USE_VAULT =
+  'export function useVault(): VaultState {\n  return useSyncExternalStore(vaultStore.subscribe, vaultStore.get);\n}';
+const editorVault = {
+  name: 'wikistow-editor-vault',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (id !== vaultStore) return null;
+    if (!code.includes(USE_VAULT)) throw new Error('vault/store.ts no longer has useVault as expected');
+    return code.replace(
+      USE_VAULT,
+      `const EDITOR_VAULT = {
+  status: 'unlocked',
+  ctx: { installationId: 'phone-editor' },
+  vault: { accountId: 'phone-editor' },
+} as unknown as VaultState;
+export function useVault(): VaultState {
+  return EDITOR_VAULT;
+}`,
+    );
+  },
+};
+
+/**
+ * One file: the page with its script and styles in it, which the phone
+ * loads as text. Refuses a build that would need any other file.
+ */
+const oneFile = {
+  name: 'wikistow-one-file',
+  enforce: 'post' as const,
+  generateBundle(_options: unknown, bundle: Record<string, OutputAsset | OutputChunk>) {
+    const page = bundle['index.html'];
+    if (!page || page.type !== 'asset') throw new Error('No index.html in the build');
+    let html = String(page.source);
+    for (const [name, file] of Object.entries(bundle)) {
+      if (name === 'index.html') continue;
+      if (file.type === 'chunk') {
+        const tag = new RegExp(`<script type="module" crossorigin src="[^"]*${escape(name)}"></script>`);
+        if (!tag.test(html)) throw new Error(`${name} isn't the page's own script`);
+        // Never `</script` inside the script itself. The build leaves its
+        // preload placeholder where a lazy module was, though in one chunk
+        // there is nothing else to preload.
+        const code = file.code
+          .replaceAll('__VITE_PRELOAD__', 'void 0')
+          .replaceAll('</script', '<\\/script');
+        html = html.replace(tag, () => `<script type="module">${code}</script>`);
+      } else if (name.endsWith('.css')) {
+        const tag = new RegExp(`<link rel="stylesheet" crossorigin href="[^"]*${escape(name)}">`);
+        if (!tag.test(html)) throw new Error(`${name} isn't the page's own stylesheet`);
+        const css = String(file.source).replaceAll('</style', '<\\/style');
+        html = html.replace(tag, () => `<style>${css}</style>`);
+      } else if (!name.endsWith('.map')) {
+        throw new Error(`The editor would need ${name} beside it`);
+      }
+      delete bundle[name];
+    }
+    page.source = html;
+  },
+};
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export default {
+  plugins: [react(), tailwindcss(), noSodium, editorVault, workers, oneFile],
+  define: {
+    // No diagram frame on the phone yet: a diagram shows as its source.
+    __DIAGRAM_HOST__: JSON.stringify('about:blank'),
+  },
+  resolve: { alias: { '@': ui('src'), 'decode-named-character-reference': entities } },
+  build: {
+    outDir: '../mobile/assets/editor',
+    emptyOutDir: true,
+    // Everything in the page: fonts and images as `data:`, one script.
+    assetsInlineLimit: () => true,
+    cssCodeSplit: false,
+    rollupOptions: { output: { codeSplitting: false } },
+  },
+  worker: { format: 'es' as const },
+};
