@@ -59,21 +59,26 @@ export function followKeyboard() {
   tapsOpenMenus();
 }
 
-/** Where the caret is, or the selection's end, on screen; null if nowhere. */
+/** Where the selection's moving end is on screen (its focus), or null if nowhere. */
 function caretRect(): DOMRect | null {
   const selection = window.getSelection();
-  if (!selection?.rangeCount) return null;
-  const range = selection.getRangeAt(0).cloneRange();
-  range.collapse(false);
+  const node = selection?.focusNode;
+  if (!selection || !node) return null;
+  const range = document.createRange();
+  try {
+    range.setStart(node, selection.focusOffset);
+  } catch {
+    return null;
+  }
+  range.collapse(true);
   const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
   if (rect.height > 0) return rect;
   // An empty line has no box: its element's stands in.
-  const node = selection.focusNode;
-  const element = node instanceof Element ? node : node?.parentElement;
+  const element = node instanceof Element ? node : node.parentElement;
   return element ? element.getBoundingClientRect() : null;
 }
 
-/** The element that scrolls `from` up or down, nearest first, then the page. */
+/** The elements that scroll `from` up or down, nearest first, then the page. */
 function scrollers(from: Node | null): Element[] {
   const found: Element[] = [];
   for (let at = from instanceof Element ? from : from?.parentElement; at; at = at.parentElement) {
@@ -82,25 +87,39 @@ function scrollers(from: Node | null): Element[] {
       found.push(at);
     }
   }
-  found.push(document.scrollingElement ?? document.documentElement);
+  const page = document.scrollingElement ?? document.documentElement;
+  if (!found.includes(page)) found.push(page);
   return found;
 }
 
 /**
- * The line typed on in view: above the toolbar on the keyboard, and below
- * the top. The editor's own scroller moves first, then the page, as far
- * as each can.
+ * The line typed on in view: inside every scroller holding it, as much of
+ * it as shows, and on the page between the top and the toolbar on the
+ * keyboard. Each scroller, nearest first, brings it into its own visible
+ * part, which the page then brings above the toolbar; done again, as the
+ * page moving moves the scrollers in it.
  */
 function keepCaretShown() {
   const bar = document.querySelector(BAR)?.getBoundingClientRect();
-  const bottom = (bar ? bar.top : window.innerHeight) - MARGIN;
-  for (const scroller of scrollers(window.getSelection()?.focusNode ?? null)) {
-    const caret = caretRect();
-    if (!caret) return;
-    const by =
-      caret.bottom > bottom ? caret.bottom - bottom : caret.top < MARGIN ? caret.top - MARGIN : 0;
-    if (by === 0) return;
-    scroller.scrollTop += by;
+  const floor = (bar ? bar.top : window.innerHeight) - MARGIN;
+  const page = document.scrollingElement ?? document.documentElement;
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const scroller of scrollers(window.getSelection()?.focusNode ?? null)) {
+      const caret = caretRect();
+      if (!caret) return;
+      const box = scroller.getBoundingClientRect();
+      const top = scroller === page ? MARGIN : Math.max(box.top, 0) + MARGIN;
+      const bottom = scroller === page ? floor : Math.min(box.bottom, floor) - MARGIN;
+      if (bottom <= top) continue;
+      const by =
+        caret.bottom > bottom ? caret.bottom - bottom : caret.top < top ? caret.top - top : 0;
+      if (by === 0) continue;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += by;
+      moved ||= scroller.scrollTop !== before;
+    }
+    if (!moved) return;
   }
 }
 
@@ -112,11 +131,16 @@ function keepCaretShown() {
  */
 function tapsOpenMenus() {
   let held: { trigger: Element; x: number; y: number } | null = null;
+  let tapped: Element | null = null;
   let replaying = false;
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (event.pointerType !== 'touch' || replaying) return;
+      if (replaying) return;
+      // Any new touch starts afresh: a tap held from before is gone.
+      held = null;
+      tapped = null;
+      if (event.pointerType !== 'touch') return;
       const trigger =
         event.target instanceof Element
           ? event.target.closest(`${BAR} [aria-haspopup='menu']`)
@@ -140,7 +164,6 @@ function tapsOpenMenus() {
   document.addEventListener('pointercancel', () => (held = null), true);
   // Lifted where it touched: a tap, given as a press once the tap is
   // over (its click, the last of it), so nothing after closes the menu.
-  let tapped: Element | null = null;
   document.addEventListener(
     'pointerup',
     (event) => {
@@ -155,7 +178,8 @@ function tapsOpenMenus() {
     (event) => {
       const trigger = tapped;
       tapped = null;
-      if (!trigger) return;
+      // The click of that tap, on that button: anything else is its own.
+      if (!trigger || !(event.target instanceof Node && trigger.contains(event.target))) return;
       event.stopPropagation();
       event.preventDefault();
       replaying = true;
