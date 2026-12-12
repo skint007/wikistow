@@ -58,6 +58,8 @@ export const SHOWN_IMAGES = new Set([
   'image/webp',
   'image/avif',
   'image/bmp',
+  // As an image only: in an `<img>`, an SVG's scripts never run, as on the web.
+  'image/svg+xml',
 ]);
 
 /** A page's body read once, before what it shows is fetched. */
@@ -302,6 +304,11 @@ export function pageDocument(
   const link = (node: Element, inLink: boolean): ElementContent | ElementContent[] => {
     const href = node.properties['href'];
     const children = walk(node.children, true);
+    // An anchor a link in the page goes to (`<a id>`): its place kept.
+    const id = node.properties['id'];
+    if (typeof href !== 'string' && typeof id === 'string') {
+      return element('span', { id }, children);
+    }
     if (typeof href !== 'string' || inLink) return children;
     const marked = href.startsWith(`#${read.mark}-`)
       ? Number(href.slice(read.mark.length + 2))

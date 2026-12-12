@@ -302,4 +302,12 @@ describe('the reader', () => {
       null,
     ]);
   });
+
+  it('shows an SVG attachment as an image, and keeps an anchor a link goes to', () => {
+    const SVG = { id: 'att-svg', name: 'plan.svg', mediaType: 'image/svg+xml' };
+    const page = readPage(`![plan](attachment:${SVG.id})`, [SVG], lib);
+    expect(page.images).toEqual(new Map([[SVG.id, 1]]));
+    const { html } = render('<a id="reference"></a>Notes\n\n[jump](#reference)');
+    expect(html).toMatch(/<span id="[^"]*reference"><\/span>/);
+  });
 });
