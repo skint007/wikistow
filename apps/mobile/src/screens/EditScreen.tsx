@@ -48,8 +48,15 @@ const EDITOR = require('../../assets/editor/index.html') as number;
  */
 const EDITOR_BASE = 'https://editor.wikistow.invalid/';
 
-/** The largest file added from the phone, as a public link's (`MAX_FILE_BYTES`). */
-const FILE_LIMIT = 25 * 1024 * 1024;
+/**
+ * The largest file added from the phone: a public link's (`MAX_FILE_BYTES`)
+ * less what sealing it adds, as the editor page also refuses it.
+ */
+const FILE_LIMIT = 25 * 1024 * 1024 - 40;
+
+/** How many bytes `data`, base64, holds. */
+const base64Bytes = (data: string) =>
+  Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
 
 /** The bytes of `data`, base64. */
 const fromBase64 = (data: string): Uint8Array => {
@@ -151,7 +158,8 @@ type Message =
   | { type: 'changed'; markdown: string }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
-  | { type: 'upload'; id: number; name: string; mediaType: string; data: string };
+  | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
+  | { type: 'fileRefused'; name: string };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -185,6 +193,10 @@ function messageOf(data: string): Message | null {
         ? { type: 'upload', id, name, mediaType, data }
         : null;
     }
+    case 'fileRefused':
+      return typeof message['name'] === 'string'
+        ? { type: 'fileRefused', name: message['name'] }
+        : null;
     default:
       return null;
   }
@@ -229,6 +241,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const session = useRef<EditSession | null>(null);
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
+  // Files being added, which leaving waits for.
+  const uploads = useRef(new Set<Promise<void>>());
   // The images given, as the reader gives a page's (`readImages`): a few
   // read at a time, and all of them together within its limit.
   const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
@@ -421,6 +435,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const settle = useCallback(async (): Promise<boolean> => {
     const editing = session.current;
     if (!editing) return true;
+    // Files being added first: their links then go in before the text is read.
+    await Promise.allSettled([...uploads.current]);
     // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
     post({ type: 'hold', on: true });
     const text = await readText();
@@ -502,14 +518,20 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const editing = session.current;
     if (prepared?.kind !== 'draft' || !editing) return null;
     try {
-      // Refused before it is decoded: base64 is a third longer than the bytes.
-      if ((file.data.length * 3) / 4 > FILE_LIMIT) throw new Error('Too large');
+      // None while saving has stopped (someone else's save, a refusal), past
+      // a version's count, or too large: refused before it is decoded.
+      const stopped =
+        editing.status === 'conflict' || stoppedByRefusal.current || !editing.canAttach();
+      if (stopped || base64Bytes(file.data) > FILE_LIMIT) throw new Error('Not taken');
       const { library, ctx } = current.current;
       const ref = await library.uploadAttachment(ctx, prepared.ref, {
         name: file.name,
         mediaType: file.mediaType,
         bytes: fromBase64(file.data),
       });
+      // Listed only if the draft can still be saved with it; else it is let
+      // go, and the server sweeps a file no version lists.
+      if (!editing.canAttach(ref)) throw new Error('Not taken');
       files.current = [...files.current, ref];
       editing.attach(ref);
       return ref;
@@ -583,7 +605,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // As last said, saved or not: drawn afresh, it carries on.
           markdown:
             session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
-          attachments: prepared.attachments,
+          attachments: files.current,
           pages: prepared.pages,
           table: prepared.table,
           language: catalogFor(phoneLanguage()),
@@ -598,7 +620,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         if (asking === renderer.current) post({ type: 'attachment', id: message.id, url });
       });
     } else if (message.type === 'upload') {
-      void add(message).then((ref) => post({ type: 'uploaded', id: message.id, ref }));
+      // Answered to the renderer that asked: one drawn afresh since asks again.
+      const asking = renderer.current;
+      const adding = add(message).then((ref) => {
+        if (asking === renderer.current) post({ type: 'uploaded', id: message.id, ref });
+      });
+      // Leaving, Lock and Sign out wait for it, and the link the editor puts in.
+      uploads.current.add(adding);
+      void adding.finally(() => uploads.current.delete(adding));
+    } else if (message.type === 'fileRefused') {
+      Alert.alert(words.edit.fileNotAdded);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);

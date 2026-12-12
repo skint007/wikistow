@@ -62,8 +62,13 @@ function Editor({ opening }: { opening: Opening }) {
       setFiles((now) => [...now, ...added]);
       const links = added.map(attachmentLink).join('\n\n');
       if (!place(links)) {
+        // At the end instead, said as an edit: `replace` doesn't say it.
         const handle = surface.current;
-        if (handle) handle.replace(`${handle.read().trimEnd()}\n\n${links}\n`);
+        if (handle) {
+          const markdown = `${handle.read().trimEnd()}\n\n${links}\n`;
+          handle.replace(markdown);
+          send({ type: 'changed', markdown });
+        }
       }
     })();
   // Read afresh: the visual editor says an edit only once it is checked,

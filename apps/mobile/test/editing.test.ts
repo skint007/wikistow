@@ -1,8 +1,10 @@
 import {
   Autosave,
+  checkPayloadSize,
   newPayload,
   PageTooLarge,
   revisePayload,
+  withoutLinkTable,
   type SaveStatus,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
@@ -13,6 +15,9 @@ let made = 0;
 const library = {
   Autosave,
   revisePayload,
+  checkPayloadSize,
+  withoutLinkTable,
+  maxAttachments: 2,
   newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
 };
 const REGION = { kind: 'owner' } as const;
@@ -169,6 +174,19 @@ describe('editing a page on the phone', () => {
     editing.edit('# Beds\n\n![dot](attachment:file-1)');
     await editing.flush();
     expect(sent[1]!.payload.attachments).toEqual([file]);
+  });
+
+  it('takes no more files than a version may list', async () => {
+    const { save } = server();
+    const { editing } = session(save);
+    const file = (id: string) => ({ id, name: `${id}.png`, mediaType: 'image/png' }) as never;
+    expect(editing.canAttach(file('a'))).toBe(true);
+    editing.attach(file('a'));
+    expect(editing.canAttach()).toBe(true);
+    editing.attach(file('b'));
+    // Two is this test's most.
+    expect(editing.canAttach()).toBe(false);
+    expect(editing.canAttach(file('c'))).toBe(false);
   });
 
   it('sends nothing once closed', async () => {
