@@ -138,7 +138,9 @@ On Android, the WebView's iOS-only props (`allowsLinkPreview`, `dataDetectorType
 
 **Adding files.** The editor's **Upload a file** opens the phone's own file picker, and an image pasted is taken as it is. The editor page sends each file to the app, which seals and uploads it for the draft (`pageOperations.uploadAttachment`) and lists it in the next save (`EditSession.attach`); its link goes where the editor puts it, or at the end of the page. A file is taken only while saving goes on, under a version's 200 files, and only if the draft can still be saved with it; one larger than 25 MB, less what sealing adds, isn't read at all. Leaving waits for files being added, and the status says Saving until their links are in. Lock and Sign out don't wait, as an upload may take minutes: files still being added count as not saved, and the person is asked whether to go on without them. A file that can't be added says so.
 
-**Not yet on the phone.** Making a page from a link to one that doesn't exist, choosing among pages of one name, and saving offline into the queue: they are the web's for now.
+**Links.** After `[[`, the editor offers the pages a link here may name, as the web works them out for the draft's title (`draftLinkTargets`), and **Create page** for a title no page has. The app makes that page next to this one (`pageOperations.createPage`), under IDs it keeps until the page is made, so one whose answer was lost is refused as made rather than made twice; it then loads the space's tree again, and the link just written means the new page, as on the web. A page that can't be made says so. A link several pages have the title of shows the web's mark, which opens its chooser in the editor; the page picked there, or in the list after `[[`, is sent with every save (`linkChoices`) until a saved link table holds it, as the web's session sends it, and saved with the text unchanged too.
+
+**Not yet on the phone.** Saving offline into the queue: it is the web's for now.
 
 ## Offline
 

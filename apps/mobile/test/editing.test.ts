@@ -1,6 +1,7 @@
 import {
   Autosave,
   checkPayloadSize,
+  linkTableOf,
   newPayload,
   PageTooLarge,
   revisePayload,
@@ -19,6 +20,7 @@ const library = {
   checkPayloadSize,
   withoutLinkTable,
   maxAttachments: 2,
+  linkTableOf,
   newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
 };
 const REGION = { kind: 'owner' } as const;
@@ -35,7 +37,20 @@ function server(answer: (call: number) => Error | null = () => null) {
     sent.push(input);
     const refusal = answer(sent.length);
     if (refusal) throw refusal;
-    const { revisionId, payload } = input;
+    const { revisionId, linkChoices } = input;
+    // The links picked go in its table, as `writeLinks` puts those the text uses.
+    const payload = linkChoices
+      ? {
+          ...input.payload,
+          extensions: {
+            ...input.payload.extensions,
+            'wikistow.links': {
+              format: 1,
+              links: [...linkChoices].map(([key, pageId]) => ({ key, pageId })),
+            },
+          },
+        }
+      : input.payload;
     landed.set(revisionId, { revisionId, region: REGION, payload });
     return {
       revisionId,
@@ -224,6 +239,123 @@ describe('editing a page on the phone', () => {
     editing.edit(text);
     expect(editing.canAttach(file('b'))).toBe(true);
     editing.close();
+  });
+
+  it('sends a link picked with the next save, the text unchanged, until a saved table holds it', async () => {
+    const { sent, save } = server();
+    const { editing } = session(save);
+    const peas = 'page-peas' as never;
+    editing.chooseLink('peas', peas);
+    expect(editing.links(new Set([peas])).get('peas')).toBe(peas);
+    await editing.flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.linkChoices?.get('peas')).toBe(peas);
+    // The saved table holds it: the next save doesn't send it, and nothing more is saved for it.
+    editing.edit('# Beds\n\n[[Peas]]');
+    await editing.flush();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.linkChoices).toBeUndefined();
+    expect(editing.links(new Set([peas])).get('peas')).toBe(peas);
+    editing.edit('# Beds\n\n[[Peas]]');
+    await editing.flush();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('sends a pick again on retry after a save refused it, the text unchanged', async () => {
+    const { sent, save } = server((call) =>
+      call === 1 ? new ApiError(429, 'rate-limited', 'Slow down') : null,
+    );
+    const { editing } = session(save);
+    const peas = 'page-peas' as never;
+    editing.chooseLink('peas', peas);
+    await editing.flush();
+    expect(editing.done).toBe(false);
+    await editing.retry();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.linkChoices?.get('peas')).toBe(peas);
+    expect(editing.done).toBe(true);
+  });
+
+  it('counts a pick unsaved while a save carried the links as they were', async () => {
+    const sent: Parameters<SaveDraft>[0][] = [];
+    const save: SaveDraft = async (input) => {
+      sent.push(input);
+      const { revisionId, payload } = input;
+      // The tree couldn't be loaded: the table carried, the pick not in it.
+      return {
+        revisionId,
+        repaired: false,
+        region: REGION,
+        payload,
+        inUse: payload,
+        renamed: [],
+        linksKept: sent.length === 1,
+      };
+    };
+    const { editing } = session(save);
+    editing.chooseLink('peas', 'page-peas' as never);
+    await editing.flush();
+    expect(sent).toHaveLength(1);
+    expect(editing.done).toBe(false);
+    await editing.retry();
+    expect(sent).toHaveLength(2);
+    expect(editing.done).toBe(true);
+  });
+
+  it('saves a pick once when the save that took it lost its answer', async () => {
+    const { sent, save: landing } = server();
+    let calls = 0;
+    const save: SaveDraft = async (input) => {
+      calls += 1;
+      // Landed, then the answer was lost; sent again, it was made already.
+      if (calls === 1) {
+        await landing(input);
+        throw new ApiError(0, 'network', 'No answer');
+      }
+      if (calls === 2) throw new ApiError(409, 'duplicate', 'Made already');
+      return landing(input);
+    };
+    const { editing } = session(save);
+    editing.chooseLink('peas', 'page-peas' as never);
+    await editing.flush();
+    await editing.retry();
+    expect(calls).toBe(2);
+    expect(sent).toHaveLength(1);
+    expect(editing.done).toBe(true);
+  });
+
+  it('sends a pick again when the save found made carried the old entry', async () => {
+    const { sent, save: landing } = server();
+    let calls = 0;
+    const save: SaveDraft = async (input) => {
+      calls += 1;
+      // Landed with the table carried as it was, the pick not in it; its answer lost.
+      if (calls === 1) {
+        landed.set(input.revisionId, {
+          revisionId: input.revisionId,
+          region: REGION,
+          payload: input.payload,
+        });
+        throw new ApiError(0, 'network', 'No answer');
+      }
+      if (calls === 2) throw new ApiError(409, 'duplicate', 'Made already');
+      return landing(input);
+    };
+    const opened = base('draft-0', '# Beds\n\n[[Peas]]');
+    opened.payload = {
+      ...opened.payload,
+      extensions: {
+        'wikistow.links': { format: 1, links: [{ key: 'peas', pageId: 'page-old' }] },
+      },
+    };
+    const editing = new EditSession(library, opened, save, reopen, () => {});
+    editing.chooseLink('peas', 'page-new' as never);
+    await editing.flush();
+    await editing.retry();
+    // Its table held the old page: the pick went again, and that save took it.
+    expect(calls).toBe(3);
+    expect(sent[0]?.linkChoices?.get('peas')).toBe('page-new');
+    expect(editing.done).toBe(true);
   });
 
   it('sends nothing once closed', async () => {

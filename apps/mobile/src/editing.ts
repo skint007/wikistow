@@ -3,6 +3,7 @@ import type {
   Autosave,
   OpenedPayload,
   Pace,
+  PageId,
   PagePayload,
   PayloadChanges,
   Region,
@@ -25,6 +26,8 @@ export interface EditLibrary {
   withoutLinkTable(payload: PagePayload): PagePayload;
   /** The most files a version may list (`MAX_ATTACHMENTS`). */
   maxAttachments: number;
+  /** A payload's link table, key → page (`linkTableOf`). */
+  linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
 }
 
 /** The draft an edit builds on: the version saved last, in its region, with its payload. */
@@ -36,6 +39,8 @@ export type SaveDraft = (input: {
   basedOnRegion: Region;
   payload: PagePayload;
   revisionId: RevisionId;
+  /** The pages picked for links, by key (`chooseLink`), until a saved table holds them. */
+  linkChoices?: ReadonlyMap<string, PageId>;
 }) => Promise<Written>;
 
 /** A save sent and not yet answered. */
@@ -77,6 +82,17 @@ export class EditSession {
   #placed = new Set<string>();
   /** The text as the editor last said it, which an added file is saved with. */
   #latest: string | null = null;
+  /**
+   * The pages picked for links, by key, sent with every save until a saved
+   * table holds them, as the web's. Each pick counts (`#pickCount`) until a
+   * save that worked its links out lands with it (`#picksSaved`): till
+   * then the next save goes even with the text unchanged.
+   */
+  #picks = new Map<string, PageId>();
+  #pickCount = 0;
+  #picksSaved = 0;
+  /** The pick count the save in `#attempt` went with, saved once it lands. */
+  #attemptPicks = 0;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -103,13 +119,17 @@ export class EditSession {
     );
   }
 
-  async #send(attempt: Attempt): Promise<void> {
+  /** True if it landed with its links worked out, false if they were carried as they were (`linksKept`). */
+  async #send(attempt: Attempt): Promise<boolean> {
     this.#attempt = attempt;
     let base: EditBase;
+    let worked = true;
     try {
       const written = await this.#save(attempt);
+      worked = !written.linksKept;
       // The next builds on this one, with the link table entries its links use.
       base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
+      this.#retire(attempt.linkChoices, written.inUse);
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         // Refused, or never sent: nothing of it can land, so it isn't sent again.
@@ -119,35 +139,79 @@ export class EditSession {
       // Sent before, and landed then: it is the draft now, as the server
       // keeps it, link table and region included.
       base = await this.#reopen(attempt.revisionId);
+      this.#retire(attempt.linkChoices, base.payload);
+      // Its links worked out, as far as its table shows: no pick it went
+      // with lost to an entry carried from before.
+      const table = this.#library.linkTableOf(base.payload);
+      worked = [...(attempt.linkChoices ?? [])].every(
+        ([key, pageId]) => !table.has(key) || table.get(key) === pageId,
+      );
     }
     this.#attempt = null;
     this.#base = base;
+    return worked;
   }
 
   async #write(markdown: string): Promise<void> {
     if (this.#closed) return;
-    if (this.#attempt) await this.#send(this.#attempt);
+    if (this.#attempt) {
+      const picks = this.#attemptPicks;
+      if (await this.#send(this.#attempt)) this.#picksSaved = Math.max(this.#picksSaved, picks);
+    }
     // Closed while that was sent: nothing newer goes.
     if (this.#closed) return;
     const base = this.#base;
     const listed = new Set(base.payload.attachments.map((ref) => ref.id));
     const added = this.#added.filter((ref) => !listed.has(ref.id));
-    if (base.payload.markdown === markdown && added.length === 0) return;
+    const picks = this.#pickCount;
+    const picked = picks !== this.#picksSaved;
+    if (base.payload.markdown === markdown && added.length === 0 && !picked) return;
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: base.payload },
       added.length > 0
         ? { markdown, attachments: [...base.payload.attachments, ...added] }
         : { markdown },
     );
-    await this.#send({
+    this.#attemptPicks = picks;
+    const worked = await this.#send({
       basedOn: base.revisionId,
       basedOnRegion: base.region,
       payload,
       revisionId: this.#library.newRevisionId(),
+      ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
     });
+    // Picks are saved once a save took them into its links; carried, they go again.
+    if (worked) this.#picksSaved = Math.max(this.#picksSaved, picks);
   }
 
-  /** The text as the editor holds it now: saved once typing pauses. */
+  /** Picks a save sent that its table now holds, unless picked again since: the table carries them. */
+  #retire(sent: ReadonlyMap<string, PageId> | undefined, saved: Pick<PagePayload, 'extensions'>) {
+    if (!sent) return;
+    const table = this.#library.linkTableOf(saved);
+    for (const [key, pageId] of sent) {
+      if (this.#picks.get(key) === pageId && table.get(key) === pageId) this.#picks.delete(key);
+    }
+  }
+
+  /**
+   * Links written `key` mean this page from the next save on, as the web's
+   * `chooseLink`: the caller checks a link here may name it.
+   */
+  chooseLink(key: string, pageId: PageId) {
+    if (this.#closed) return;
+    this.#picks.set(key, pageId);
+    this.#pickCount += 1;
+    this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
+  /**
+   * The link table the next save starts from, with the picks it will send
+   * that a link here may still name (`allowed`), as the web's shows it.
+   */
+  links(allowed: ReadonlySet<PageId> | null): Map<string, PageId> {
+    const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
+    return new Map([...this.#library.linkTableOf(this.#base.payload), ...holding]);
+  }
   /** The files the next save lists: the draft's, and those added since. */
   #files(): AttachmentRef[] {
     const listed = new Set(this.#base.payload.attachments.map((ref) => ref.id));
@@ -209,6 +273,9 @@ export class EditSession {
     if (this.#autosave.unsaved() === null && this.#attempt) {
       // Only the lost save is left: sent again as its own edit.
       this.#autosave.schedule(this.#attempt.payload.markdown);
+    } else if (this.#autosave.unsaved() === null && this.#pickCount !== this.#picksSaved) {
+      // Only a pick is left, with the text as it was.
+      this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
     }
     return this.#autosave.flush();
   }
@@ -217,6 +284,11 @@ export class EditSession {
   close() {
     this.#closed = true;
     this.#autosave.discard();
+  }
+
+  /** Whether it was closed: nothing more is saved, or said. */
+  get closed(): boolean {
+    return this.#closed;
   }
 
   get status(): SaveStatus {
@@ -230,7 +302,11 @@ export class EditSession {
 
   /** Whether everything the editor said is saved. */
   get done(): boolean {
-    return this.unsaved() === null && this.#autosave.status === 'saved';
+    return (
+      this.unsaved() === null &&
+      this.#autosave.status === 'saved' &&
+      this.#pickCount === this.#picksSaved
+    );
   }
 
   /** The text of the version the next save builds on. */

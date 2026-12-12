@@ -126,6 +126,7 @@
     "lockUnsaved": "Suas últimas alterações nesta página não estão salvas. Bloquear mesmo assim e perdê-las?",
     "copyText": "Copiar texto",
     "notSaved": "Não foi possível salvar o rascunho",
-    "fileNotAdded": "Não foi possível adicionar o arquivo agora. Tente de novo."
+    "fileNotAdded": "Não foi possível adicionar o arquivo agora. Tente de novo.",
+    "pageNotMade": "“{{title}}” não foi criada. Tente de novo."
   }
 }

@@ -15,12 +15,14 @@ import {
 } from '@tanstack/react-router';
 import '@wikistow/ui/styles.css';
 import './keyboard.css';
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { imageUrl, listen, send, upload, type Opening } from './bridge';
 import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
+import { LinkChooser } from '@/page/editor/link-chooser';
+import { candidatesFor } from '@/page/editor/link-model';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -28,24 +30,60 @@ function attachmentLink(ref: AttachmentRef) {
   return `${ref.mediaType.startsWith('image/') ? '!' : ''}[${text}](${ATTACHMENT_SCHEME}${ref.id})`;
 }
 
-function Editor({ opening }: { opening: Opening }) {
+/** What links may name, and the table the next save starts from (`Opening`). */
+type Linking = Pick<Opening, 'pages' | 'targets' | 'table' | 'canCreate'>;
+
+function Editor({
+  opening,
+  onLinks,
+}: {
+  opening: Opening;
+  /** Shows a change to what links may name before the app says it, as a pick. */
+  onLinks: (change: (now: Linking) => Linking) => void;
+}) {
+  // As opened, then as the app says after a page is made, a link picked or a save.
+  const linking = opening;
+  const [choosing, setChoosing] = useState<{ key: string; target: string } | null>(null);
+  // Not while held: the chooser is outside what holding makes inert, and a
+  // pick then would come after the text leaving saves was read.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type === 'hold' && message.on) setChoosing(null);
+      }),
+    [],
+  );
+  const targets = useMemo(
+    () => (linking.targets ? new Set(linking.targets) : null),
+    [linking.targets],
+  );
+  const table = useMemo(() => new Map(linking.table), [linking.table]);
+  // Said to the app, which saves it with the next draft; shown here at once.
+  const pick = useCallback(
+    (key: string, pageId: string) => {
+      if (!targets?.has(pageId)) return;
+      send({ type: 'pick', key, pageId });
+      onLinks((now) => ({
+        ...now,
+        table: [...now.table.filter(([each]) => each !== key), [key, pageId]],
+      }));
+    },
+    [targets, onLinks],
+  );
   const links = useMemo<LinkAssist>(
     () => ({
-      pages: opening.pages,
-      targets: () =>
-        opening.pages
-          ? new Set(opening.pages.flatMap((page) => (page.title === null ? [] : [page.title])))
-          : null,
+      pages: linking.pages,
+      targets: () => targets,
       selfId: opening.page.pageId,
-      table: new Map(opening.table),
+      table,
       headings: async () => [],
       ownHeadings: async () => [],
-      // Making a page, and choosing among pages of one name, are the web's for now.
-      create: null,
-      pick: () => {},
-      choose: () => {},
+      // Made by the app, which then says what links may name.
+      create: opening.canCreate ? (title) => send({ type: 'create', title }) : null,
+      pick,
+      choose: setChoosing,
     }),
-    [opening],
+    [opening, linking.pages, targets, table, pick],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // The page's files, with those added here since it opened.
@@ -111,24 +149,61 @@ function Editor({ opening }: { opening: Opening }) {
     [opening],
   );
   return (
-    <PageEditor
-      ref={surface}
-      initial={opening.markdown}
-      onChange={(markdown) => send({ type: 'changed', markdown })}
-      page={opening.page as Parameters<typeof PageEditor>[0]['page']}
-      status={null}
-      links={links}
-      attachments={attachments}
-      onFiles={addFiles}
-    />
+    <>
+      <PageEditor
+        ref={surface}
+        initial={opening.markdown}
+        onChange={(markdown) => send({ type: 'changed', markdown })}
+        page={opening.page as Parameters<typeof PageEditor>[0]['page']}
+        status={null}
+        links={links}
+        attachments={attachments}
+        onFiles={addFiles}
+      />
+      {/* Which page an ambiguous link means, as the web's editor asks. */}
+      <LinkChooser
+        link={choosing}
+        candidates={
+          choosing
+            ? candidatesFor(choosing.target, {
+                pages: linking.pages ?? [],
+                selfId: opening.page.pageId,
+              })
+            : []
+        }
+        chosen={choosing ? (table.get(choosing.key) ?? null) : null}
+        allowed={targets}
+        onPick={(pageId) => {
+          if (choosing) pick(choosing.key, pageId);
+          setChoosing(null);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setChoosing(null);
+        }}
+      />
+    </>
   );
 }
 
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
+  // What the app said of links before the editor opened, as it does when a
+  // page made meanwhile lands while the words load: taken in when it opens.
+  const early = useRef<Linking | null>(null);
+  const onLinks = useCallback(
+    (change: (now: Linking) => Linking) =>
+      setOpening((now) => (now ? { ...now, ...change(now) } : now)),
+    [],
+  );
   useEffect(
     () =>
       listen((message) => {
+        if (message.type === 'links') {
+          const { pages, targets, table, canCreate } = message;
+          early.current = { pages, targets, table, canCreate };
+          onLinks(() => ({ pages, targets, table, canCreate }));
+          return;
+        }
         if (message.type === 'hold') {
           // Nothing typed meanwhile, which saving what was said would leave out.
           const page = document.getElementById('root');
@@ -138,13 +213,13 @@ function Root() {
         if (message.type !== 'open') return;
         // In the app's language, once its words have loaded.
         void showLanguage(message.opening.language as ShownLanguage).finally(() =>
-          setOpening(message.opening),
+          setOpening({ ...message.opening, ...early.current }),
         );
       }),
-    [],
+    [onLinks],
   );
   useEffect(() => send({ type: 'ready' }), []);
-  return opening ? <Editor key={opening.page.pageId} opening={opening} /> : null;
+  return opening ? <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} /> : null;
 }
 
 // A link in the draft, or one the editor draws (a tag's search, a page in a
