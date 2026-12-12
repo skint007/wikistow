@@ -98,8 +98,11 @@
     "loading": "Caricamento…",
     "unreachable": "Impossibile raggiungere {{server}}.",
     "failed": "Impossibile aprirlo.",
-    "pageSoon": "Le pagine si apriranno nell’app con il prossimo aggiornamento. Per ora, apri questa nel browser.",
     "offline": "Offline. Mostra ciò che questo telefono ha conservato, aggiornato al {{when}}.",
-    "offlineNoTime": "Offline. Mostra ciò che questo telefono ha conservato."
+    "offlineNoTime": "Offline. Mostra ciò che questo telefono ha conservato.",
+    "imageNotLoaded": "Immagine non caricata",
+    "properties": "Proprietà",
+    "newerFormat": "Questa pagina è stata salvata da una versione più recente di WikiStow. Aggiorna l’app per leggerla qui, o aprila nel browser.",
+    "notPublished": "Di questa pagina non è ancora stato pubblicato nulla."
   }
 }

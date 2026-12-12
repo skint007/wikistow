@@ -13,6 +13,7 @@ import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
+import type { ReaderLibrary } from './reader';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
 // The Keychain on iOS, and a key in the Android Keystore that encrypts the
@@ -162,6 +163,36 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       });
     },
     watchTreeChanges: client.watchTreeChanges,
+    reader: await readerLibrary(),
+    loadPage: client.pageOperations.loadPage,
+    keptPageInfo: keptOperations.keptPageInfo,
+    openRevisionOf: client.pageOperations.openRevisionOf,
+    readAttachment: client.pageOperations.readAttachment,
+  };
+}
+
+/** The reader's rules (`reader.ts`), from the client library, once libsodium is ready. */
+async function readerLibrary(): Promise<ReaderLibrary> {
+  const [client, reader, math, links, html] = await Promise.all([
+    import('@wikistow/client'),
+    import('@wikistow/client/reader'),
+    import('@wikistow/client/reader/math'),
+    import('@wikistow/client/links'),
+    import('hast-util-to-html'),
+  ]);
+  return {
+    splitFrontmatter: client.splitFrontmatter,
+    propertyData: client.propertyData,
+    readBody: reader.readBody,
+    highlightCode: reader.highlightCode,
+    renderMath: math.renderMath,
+    bodyHtml: reader.bodyHtml,
+    embedHtml: reader.embedHtml,
+    attachmentOf: reader.attachmentOf,
+    attachmentsShown: reader.attachmentsShown,
+    headingId: reader.headingId,
+    foldTitle: links.foldTitle,
+    toHtml: html.toHtml,
   };
 }
 

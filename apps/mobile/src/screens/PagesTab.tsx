@@ -17,6 +17,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   RefreshControl,
   type RefreshControlProps,
@@ -29,6 +30,7 @@ import type { Connection } from '../connection';
 import {
   isolated,
   keptAsOf,
+  shown,
   nodeRows,
   orKept,
   pageAddress,
@@ -43,6 +45,9 @@ import {
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
+import { WebView, type WebViewProps } from 'react-native-webview';
+import { noWord } from '../connection';
+import { pageDocument, pageLink, readPage, type Listed, type ReadPage } from '../reader';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -393,24 +398,28 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
   );
 }
 
+/**
+ * A space's tree: one load a space, which its folders' screens and its
+ * pages' share. Offline, the space's kept pages only.
+ */
+const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+  queryKey: ['tree', spaceId],
+  queryFn: () =>
+    orKept(
+      live(tools),
+      () => tools.library.loadTree(tools.ctx, spaceId),
+      () => tools.library.keptTree(tools.ctx, spaceId),
+      tools.library,
+      lostSince(tools.connection),
+    ),
+});
+
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
   const tools = useTools();
-  const { ctx, library, words } = tools;
+  const { library, words } = tools;
   const { spaceId, folderId } = route.params;
   const [asking, ask] = useAskingFirst(tools.connection);
-  // One load a space, which its folders' screens share. Offline, the
-  // space's kept pages only.
-  const query = useQuery({
-    queryKey: ['tree', spaceId],
-    queryFn: () =>
-      orKept(
-        live(tools),
-        () => library.loadTree(ctx, spaceId),
-        () => library.keptTree(ctx, spaceId),
-        library,
-        lostSince(tools.connection),
-      ),
-  });
+  const query = useQuery(treeOptions(tools, spaceId));
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
     [query.data, folderId, library, words],
@@ -465,23 +474,210 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
 }
 
-/** A page, until the phone has a reader of its own (step 5): its name, and the browser. */
-function PageScreen({ route }: NativeStackScreenProps<PagesParams, 'Page'>) {
-  const { words, server, openInBrowser } = useTools();
+/** What opening a page came to: the page read, or why there is nothing to read. */
+type Opened =
+  | {
+      kind: 'page';
+      spaceId: SpaceId;
+      title: string;
+      read: ReadPage;
+      images: Map<string, string>;
+      attachments: Listed[];
+    }
+  /** Nothing published yet, for someone who reads only the publication. */
+  | { kind: 'empty' }
+  /** Saved by a newer version of WikiStow. */
+  | { kind: 'newer' };
+
+/** The largest image shown in the page, by its size: a phone's memory is the WebView's too. */
+const IMAGE_LIMIT = 8 * 1024 * 1024;
+
+const base64 = (bytes: Uint8Array): string => {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+};
+
+/**
+ * Open the page as the web does: its info (`loadPage`), then its shown
+ * version, the draft for someone who has one, else the publication,
+ * from what's kept first (`openRevisionOf`). Offline, both from what's
+ * kept. Its images are read too, kept ones from the phone.
+ */
+async function openPage(tools: PagesTools, pageId: PageId): Promise<Opened> {
+  const { ctx, library } = tools;
+  const info = await orKept(
+    live(tools),
+    () => library.loadPage(ctx, pageId),
+    () => library.keptPageInfo(ctx, pageId),
+    library,
+    lostSince(tools.connection),
+  );
+  const draft = info.heads.draftHead;
+  const audience = draft ? 'draft' : 'published';
+  const revisionId = draft ?? info.heads.publishedHead;
+  if (!revisionId) return { kind: 'empty' };
+  const ref = { spaceId: info.spaceId, pageId };
+  let revision;
+  try {
+    revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
+  } catch (error) {
+    // Offline, a version the phone didn't keep is not kept, rather than unreachable.
+    if (!live(tools) && noWord(error)) throw new library.NotKept();
+    throw error;
+  }
+  if (revision.opened.kind !== 'current') return { kind: 'newer' };
+  const { payload } = revision.opened;
+  const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
+    id,
+    name,
+    mediaType,
+  }));
+  const read = readPage(payload.markdown, attachments, library.reader);
+  const images = new Map<string, string>();
+  for (const id of read.images) {
+    const attachment = payload.attachments.find((each) => each.id === id);
+    if (!attachment || attachment.size > IMAGE_LIMIT) continue;
+    try {
+      const bytes = await library.readAttachment(ctx, ref, audience, attachment);
+      images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
+    } catch {
+      // Shown as not loaded, as the web shows an image it can't open.
+    }
+  }
+  return { kind: 'page', spaceId: info.spaceId, title: payload.title, read, images, attachments };
+}
+
+/**
+ * A page, as the reader shows it (`reader.ts`), in a WebView with no script.
+ * A link to another page opens it here; any other link opens in the
+ * browser, and the WebView loads nothing else.
+ */
+function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
+  const tools = useTools();
+  const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji } = route.params;
+  const query = useQuery({ queryKey: ['page', pageId], queryFn: () => openPage(tools, pageId) });
+  const opened = query.data;
+  const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
+  // The space's pages by title, for its wikilinks: the tree the Pages tab loads.
+  const tree = useQuery(treeOptions(tools, pageSpace));
+  const titles = useMemo(() => {
+    const found = new Map<string, string>();
+    for (const page of tree.data?.pages ?? []) {
+      if (page.title) found.set(library.reader.foldTitle(page.title), page.id);
+    }
+    return found;
+  }, [tree.data, library]);
+  const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  const shownEmoji = emoji ?? tree.data?.pages.find((page) => page.id === pageId)?.emoji ?? null;
+  const html = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? pageDocument(
+            opened.read,
+            {
+              spaceId: opened.spaceId,
+              title: shown(shownTitle),
+              emoji: shownEmoji ? shown(shownEmoji) : null,
+              pageOf: (key) => titles.get(key) ?? null,
+              images: opened.images,
+              attachments: opened.attachments,
+              words: {
+                imageNotLoaded: words.pages.imageNotLoaded,
+                properties: words.pages.properties,
+              },
+            },
+            library.reader,
+          )
+        : null,
+    [opened, shownTitle, shownEmoji, titles, words, library],
+  );
+  const inBrowser = useCallback(
+    () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
+    [openInBrowser, server, pageSpace, pageId],
+  );
+  useEffect(() => {
+    navigation.setOptions({
+      title: shown(shownTitle),
+      headerRight: () => (
+        <Pressable
+          testID="page-in-browser"
+          accessibilityRole="button"
+          accessibilityLabel={words.unlock.openBrowser}
+          onPress={inBrowser}
+          hitSlop={12}
+        >
+          <Ionicons name="open-outline" size={22} color={colors.primary} />
+        </Pressable>
+      ),
+    });
+  }, [navigation, shownTitle, words, inBrowser]);
+
+  /** Where a tap in the page goes: only the page itself loads in the WebView. */
+  const follow = (
+    request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
+  ): boolean => {
+    const { url } = request;
+    if (url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:')) {
+      return true;
+    }
+    const link = pageLink(url);
+    if (link) {
+      navigation.push('Page', {
+        spaceId: link.spaceId as SpaceId,
+        pageId: link.pageId as PageId,
+        title: '',
+        emoji: null,
+      });
+      return false;
+    }
+    if (/^(https?|mailto):/i.test(url)) void openInBrowser(url).catch(() => {});
+    return false;
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
-      <OfflineNote />
-      <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
-        {emoji ? `${emoji} ${title}` : title}
-      </Text>
-      <Text style={styles.hint}>{words.pages.pageSoon}</Text>
-      <Button
-        testID="page-in-browser"
-        label={words.unlock.openBrowser}
-        onPress={() => void openInBrowser(pageAddress(server, spaceId, pageId)).catch(() => {})}
-      />
-    </ScrollView>
+    <Loaded query={query}>
+      {(page) => (
+        <View style={styles.grow}>
+          <OfflineNote />
+          {page.kind === 'page' && html !== null ? (
+            <WebView
+              testID="page-body"
+              style={styles.reader}
+              source={{ html }}
+              // Every address goes through `follow`: the WebView opens one
+              // outside this list itself, before asking.
+              originWhitelist={['*']}
+              javaScriptEnabled={false}
+              onShouldStartLoadWithRequest={follow}
+              setSupportMultipleWindows={false}
+              // iOS's own: Android's renderer refuses props it doesn't have.
+              {...(Platform.OS === 'ios' && {
+                allowsLinkPreview: false,
+                dataDetectorTypes: 'none' as const,
+              })}
+            />
+          ) : (
+            <ScrollView contentContainerStyle={styles.page}>
+              <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+                {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+              </Text>
+              <Text style={styles.hint}>
+                {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
+              </Text>
+              <Button
+                testID="page-open-browser"
+                label={words.unlock.openBrowser}
+                onPress={inBrowser}
+              />
+            </ScrollView>
+          )}
+        </View>
+      )}
+    </Loaded>
   );
 }
 
@@ -632,6 +828,7 @@ const styles = StyleSheet.create({
   detail: { fontSize: 13, color: colors.muted },
   empty: { fontSize: 15, color: colors.muted, textAlign: 'center', padding: space.large },
   page: { padding: space.edge, gap: space.medium },
+  reader: { flex: 1, backgroundColor: colors.background },
   pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
 });

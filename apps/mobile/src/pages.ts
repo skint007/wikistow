@@ -4,10 +4,12 @@
 import type {
   ClientContext,
   keptOperations,
+  pageOperations,
   sharingOperations,
   spaceOperations,
   watchTreeChanges,
 } from '@wikistow/client';
+import type { ReaderLibrary } from './reader';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -31,6 +33,14 @@ export interface PagesLibrary {
   /** Keep every page of `spaces`, or of every space, current (`keptOperations.keep`). */
   keep(ctx: ClientContext, spaces: 'all' | readonly SpaceId[]): Promise<void>;
   watchTreeChanges: typeof watchTreeChanges;
+  /** What a page's screen reads it with (`reader.ts`). */
+  reader: ReaderLibrary;
+  loadPage: typeof pageOperations.loadPage;
+  /** A page's info as worked out from what's kept; throws `NotKept` with none. */
+  keptPageInfo: typeof keptOperations.keptPageInfo;
+  /** A version, from what's kept first, else the server (`openRevisionOf`). */
+  openRevisionOf: typeof pageOperations.openRevisionOf;
+  readAttachment: typeof pageOperations.readAttachment;
 }
 
 /**

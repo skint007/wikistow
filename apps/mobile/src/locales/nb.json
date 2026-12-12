@@ -98,8 +98,11 @@
     "loading": "Laster inn…",
     "unreachable": "Fikk ikke kontakt med {{server}}.",
     "failed": "Dette kunne ikke åpnes.",
-    "pageSoon": "Sider åpnes i appen i neste oppdatering. Åpne denne i nettleseren inntil videre.",
     "offline": "Uten nett. Viser det denne telefonen har lagret, per {{when}}.",
-    "offlineNoTime": "Uten nett. Viser det denne telefonen har lagret."
+    "offlineNoTime": "Uten nett. Viser det denne telefonen har lagret.",
+    "imageNotLoaded": "Bildet ble ikke lastet inn",
+    "properties": "Egenskaper",
+    "newerFormat": "Denne siden ble lagret av en nyere versjon av WikiStow. Oppdater appen for å lese den her, eller åpne den i nettleseren.",
+    "notPublished": "Ingenting av denne siden er publisert ennå."
   }
 }

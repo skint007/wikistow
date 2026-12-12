@@ -98,8 +98,11 @@
     "loading": "Cargando…",
     "unreachable": "No se pudo conectar con {{server}}.",
     "failed": "No se pudo abrir.",
-    "pageSoon": "Las páginas se abrirán en la app en la próxima actualización. Por ahora, abre esta en tu navegador.",
     "offline": "Sin conexión. Se muestra lo que guardó este teléfono, a fecha de {{when}}.",
-    "offlineNoTime": "Sin conexión. Se muestra lo que guardó este teléfono."
+    "offlineNoTime": "Sin conexión. Se muestra lo que guardó este teléfono.",
+    "imageNotLoaded": "Imagen no cargada",
+    "properties": "Propiedades",
+    "newerFormat": "Esta página se guardó con una versión más reciente de WikiStow. Actualiza la app para leerla aquí, o ábrela en tu navegador.",
+    "notPublished": "Aún no hay nada publicado de esta página."
   }
 }

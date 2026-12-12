@@ -98,8 +98,11 @@
     "loading": "正在加载…",
     "unreachable": "无法连接 {{server}}。",
     "failed": "无法打开。",
-    "pageSoon": "下次更新后即可在应用中打开页面。目前请在浏览器中打开此页面。",
     "offline": "离线。显示的是这部手机保存的内容，截至 {{when}}。",
-    "offlineNoTime": "离线。显示的是这部手机保存的内容。"
+    "offlineNoTime": "离线。显示的是这部手机保存的内容。",
+    "imageNotLoaded": "图片未加载",
+    "properties": "属性",
+    "newerFormat": "此页面由较新版本的 WikiStow 保存。请更新应用以在此阅读，或在浏览器中打开。",
+    "notPublished": "此页面尚未发布任何内容。"
   }
 }
