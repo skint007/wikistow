@@ -1,0 +1,25 @@
+/*
+ * The visual editor's format toolbar, on the keyboard while typing: fixed
+ * to the bottom of what shows, above the keyboard (the Edit screen
+ * shrinks the page to that; `--keyboard` where it isn't), in one row that
+ * scrolls sideways. The editor's own scrolling part, after it, leaves
+ * room for it, so the line typed on isn't under it.
+ */
+html.typing [role='toolbar'][aria-controls='page-visual'] {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--keyboard, 0px);
+  z-index: 40;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  border-bottom: none;
+  padding-bottom: 12px;
+}
+
+html.typing [role='toolbar'][aria-controls='page-visual'] + * {
+  margin-bottom: 60px;
+  scroll-padding-bottom: 60px;
+}
