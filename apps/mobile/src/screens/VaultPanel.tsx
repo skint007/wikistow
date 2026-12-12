@@ -24,6 +24,7 @@ import { colors, space } from '../theme';
 import {
   checkKept,
   forget,
+  keptKeysNews,
   keyChanges,
   lock,
   open,
@@ -178,7 +179,16 @@ export function VaultPanel({
   /** What the unlock keeps, as the panel's steps take it. */
   // Known offline, the unlock opens from what's kept without waiting on the server.
   const keeping = () =>
-    keptNow.current ? { kept: keptNow.current(), offline: !connection.get().online } : {};
+    keptNow.current
+      ? {
+          kept: keptNow.current(),
+          offline: !connection.get().online,
+          acknowledged: acknowledged.current,
+        }
+      : {};
+  // Whether the person said they replaced their keys ("I did this"), so
+  // keys newer than the anchor open.
+  const acknowledged = useRef(false);
 
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);
@@ -225,6 +235,8 @@ export function VaultPanel({
   const failed = useCallback(
     (problem: UnlockProblem, remembered: Marker | null, keptAt?: string) => {
       if (problem === 'signedOut') signedOutNow.current();
+      // Newer keys the person hasn't said were theirs: they are asked.
+      else if (problem === 'keysReplaced') setState({ kind: 'replaced', remembered });
       else if (problem === 'noVault' || problem === 'newerFormat')
         setState({ kind: 'stopped', problem });
       else
@@ -284,10 +296,12 @@ export function VaultPanel({
     // Online, the directory first, before a face, finger or passphrase is
     // asked for: keys replaced elsewhere ask who did it, and keys put in
     // their place are said, as the web does.
-    const news =
-      served.ok && !served.keptAt
-        ? await checkKept(session, { send, library: lib, ...keeping() })
-        : null;
+    // Offline, what the phone noted of them, with no wait.
+    const news = !served.ok
+      ? null
+      : served.keptAt
+        ? await keptKeysNews({ library: lib, ...keeping() })
+        : await checkKept(session, { send, library: lib, ...keeping() });
     if (gone.current || mine !== step.current) return;
     if (news === 'replaced') return setState({ kind: 'replaced', remembered: marker });
     const warning = news === 'substituted' ? 'keysRollback' : null;
@@ -408,8 +422,10 @@ export function VaultPanel({
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
       setState({ kind: 'checking' });
-      if (forgetting) await forget(tools.stores).catch(() => {});
       const news = await first?.().catch(() => null);
+      // Keys replaced elsewhere keep the remembered key, as the web does,
+      // until the person says whether it was them.
+      if (forgetting && news !== 'replaced') await forget(tools.stores).catch(() => {});
       // Asked again: a face or finger set up, or a lockout ended, since the
       // panel last asked. Only asked, not used: nobody is prompted here.
       const found = await tools.check();
@@ -544,9 +560,12 @@ export function VaultPanel({
   if (state.kind === 'checking') return checking();
 
   if (state.kind === 'replaced' || state.kind === 'notThem') {
-    const { remembered } = state;
-    // Unlocking goes on: with the new passphrase, which the remembered key isn't for.
-    const didIt = () => setState({ kind: 'locked', remembered, busy: false, notice: 'didIt' });
+    // Unlocking goes on, with the new passphrase: the remembered key is for
+    // the old keys, and isn't offered.
+    const didIt = () => {
+      acknowledged.current = true;
+      setState({ kind: 'locked', remembered: null, busy: false, notice: 'didIt' });
+    };
     if (state.kind === 'replaced')
       return frame.locked(
         <View style={styles.card}>
@@ -559,7 +578,7 @@ export function VaultPanel({
             testID="keys-didnt"
             quiet
             label={words.unlock.didntDoIt}
-            onPress={() => setState({ kind: 'notThem', remembered })}
+            onPress={() => setState({ kind: 'notThem', remembered: state.remembered })}
           />
           <Text style={styles.hint}>{words.unlock.didItNote}</Text>
         </View>,

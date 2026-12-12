@@ -21,7 +21,7 @@ const utf8 = new TextDecoder();
 export interface Link {
   now(): number;
   lost(since: number): void;
-  heard(): void;
+  heard(since: number): void;
 }
 
 /** A request's deadline and how it ends, shared by its headers and its body. */
@@ -121,7 +121,7 @@ class Waiting {
   /** A part of the answer came: the server is there. */
   heard() {
     if (this.#deaf) return;
-    this.#link?.heard();
+    this.#link?.heard(this.#since);
     if (this.#link) this.#since = this.#link.now();
   }
 

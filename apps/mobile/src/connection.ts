@@ -47,9 +47,9 @@ export class Connection {
   #timer: ReturnType<typeof setInterval> | null = null;
   #checking: Promise<void> | null = null;
   #stopped = false;
-  // How many times the app came back online: a request from before the
-  // last time says nothing of the server now.
-  #returns = 0;
+  // How many times the app went offline or came back online: a request
+  // from before the last time says nothing of the server now.
+  #turns = 0;
 
   /** Starts online unless told it opened offline. */
   constructor({ online = true }: { online?: boolean } = {}) {
@@ -68,17 +68,24 @@ export class Connection {
     for (const listener of this.#listeners) listener();
   }
 
-  /** The server answered: online. */
-  heard(): void {
+  /**
+   * The server answered: online. `since`, `now()` as the request that
+   * heard it began: one from before the app went offline brings it back no
+   * more than one from before it came back takes it offline, so a part of
+   * an outage can't toss it to and fro. The account check, which asks
+   * afresh, gives none.
+   */
+  heard(since?: number): void {
+    if (since !== undefined && since !== this.#turns) return;
     this.#heardAt = new Date();
     if (this.#state.online) return;
-    this.#returns += 1;
+    this.#turns += 1;
     this.#stopProbing();
     this.#set({ online: true });
   }
 
-  /** How many times the app came back online so far, for `lost`. */
-  now = (): number => this.#returns;
+  /** How many times the app went offline or came back so far, for `heard` and `lost`. */
+  now = (): number => this.#turns;
 
   /**
    * A request got no answer: offline until one does, asking every
@@ -86,8 +93,9 @@ export class Connection {
    * server: one from before the app last came back online says nothing.
    */
   lost(since?: number): void {
-    if (since !== undefined && since !== this.#returns) return;
+    if (since !== undefined && since !== this.#turns) return;
     if (!this.#state.online || this.#stopped) return;
+    this.#turns += 1;
     this.#set({ online: false, heardAt: this.#heardAt });
     this.#startProbing();
   }
@@ -142,7 +150,7 @@ export class Connection {
     return async (input, init) => {
       // As the app stood when it was sent: a request from before it came
       // back online says nothing of the server now.
-      const since = this.#returns;
+      const since = this.#turns;
       let answer: Response;
       try {
         answer = await send(input, init);

@@ -153,4 +153,17 @@ describe('the connection', () => {
     expect(connection.get().online).toBe(false);
     connection.stop();
   });
+
+  it('isn’t brought back online by a request from before it went offline', () => {
+    const connection = new Connection();
+    const shared = connection.now();
+    // Spaces fails with a 5xx, then Shared, sent with it, answers.
+    connection.lost(connection.now());
+    connection.heard(shared);
+    expect(connection.get().online).toBe(false);
+    // The account check, asking afresh, does.
+    connection.heard();
+    expect(connection.get().online).toBe(true);
+    connection.stop();
+  });
 });

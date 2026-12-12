@@ -18,6 +18,7 @@ import type { SecretText } from '../src/session.ts';
 import {
   checkKept,
   forget,
+  keptKeysNews,
   keyChanges,
   lock,
   open,
@@ -758,6 +759,20 @@ describe('opening with what the phone kept', () => {
     expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
   });
 
+  it('says offline what it noted of replaced keys, with no word from the directory', async () => {
+    const newer = {
+      ...generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public,
+      keyVersion: 2,
+    };
+    const { lib, kept } = keeping({
+      keysCheck: async () => ({ kind: 'replaced', current: newer, own: false }),
+    });
+    expect(await keptKeysNews({ library: lib, kept })).toBeNull();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    await checkKept(SESSION, { send: server().send, library: lib, kept });
+    expect(await keptKeysNews({ library: lib, kept })).toBe('replaced');
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });
@@ -813,10 +828,16 @@ describe('opening with what the phone kept', () => {
       // Keys that follow from the anchor, as a keyring holding it retired does.
       const { lib, kept } = keeping({ keysCheck: async () => check, judge: () => 'ok' });
       await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+      const newer = () =>
+        server(() => Response.json({ wrapper: rotated.wrapper, version: 5 })).send;
+      // Not until the person says the keys were theirs.
+      const unasked = await open(SESSION, passphrase(), { send: newer(), library: lib, kept });
+      expect(unasked).toEqual({ ok: false, problem: problem ?? 'keysReplaced' });
       const result = await open(SESSION, passphrase(), {
-        send: server(() => Response.json({ wrapper: rotated.wrapper, version: 5 })).send,
+        send: newer(),
         library: lib,
         kept,
+        acknowledged: true,
       });
       if (problem) expect(result).toEqual({ ok: false, problem });
       else expect(result.ok && result.unlocked.vault.identity.public).toEqual(at);

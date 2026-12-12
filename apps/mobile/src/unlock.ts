@@ -348,6 +348,7 @@ async function judged(
   keeping: Keeping,
   vault: UnlockedVault,
   online: boolean,
+  acknowledged: boolean,
 ): Promise<'ok' | 'replaced-elsewhere' | 'rollback'> {
   const { lib } = keeping;
   const unlock = lib.keptUnlock(keeping.content);
@@ -378,7 +379,9 @@ async function judged(
   if (judgement !== 'ok' || !kept || !mine || !online || at.keyVersion <= kept.anchor.keyVersion) {
     return judgement;
   }
-  return reached && lib.sameKeys(reached, at) ? 'ok' : 'rollback';
+  if (!reached || !lib.sameKeys(reached, at)) return 'rollback';
+  // Keys the person hasn't said were theirs: asked first, as at the start.
+  return acknowledged ? 'ok' : 'replaced-elsewhere';
 }
 
 type Followed =
@@ -471,6 +474,27 @@ export async function checkKept(
 }
 
 /**
+ * What the phone noted of its keys, with no word from the directory, as
+ * offline: replaced, where a successor is noted beside the anchor, so the
+ * person is asked again; else null.
+ */
+export async function keptKeysNews({
+  library,
+  kept,
+}: {
+  library: VaultLibrary;
+  kept?: KeptForUnlock;
+}): Promise<KeysNews> {
+  const keeping = keepingWith(library, kept);
+  if (!keeping) return null;
+  const anchor = await keeping.lib
+    .keptUnlock(keeping.content)
+    .anchor()
+    .catch(() => null);
+  return anchor?.successor ? 'replaced' : null;
+}
+
+/**
  * What the directory says of the keys the phone last unlocked with: the
  * same; replaced, by a chain from them, so the new passphrase is needed;
  * substituted, without one, which may be an attack; or null for nothing
@@ -500,6 +524,7 @@ export async function open(
     version,
     kept,
     offline,
+    acknowledged = false,
     link,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
@@ -510,6 +535,13 @@ export async function open(
     kept?: KeptForUnlock;
     /** The app knows the server isn't answering: what's kept opens at once. */
     offline?: boolean;
+    /**
+     * The person said they replaced their keys themselves ("I did this"):
+     * keys newer than the anchor open. Otherwise they are refused as
+     * `keysReplaced`, so the person is asked first, however the phone
+     * learnt of them (section 4.6).
+     */
+    acknowledged?: boolean;
     /** Told whether the open session's requests are answered (`answerWithin`). */
     link?: Link;
     waitMs?: number;
@@ -561,7 +593,7 @@ export async function open(
     // Past the secret: whatever fails from here says nothing about it, so
     // it is never taken for a wrong passphrase or a key to forget.
     if (keeping) {
-      const judgement = await judged(api, keeping, vault, online);
+      const judgement = await judged(api, keeping, vault, online, acknowledged);
       if (judgement !== 'ok') {
         zeroVault(vault);
         return {
@@ -779,6 +811,7 @@ export async function openRemembered(
     library: VaultLibrary;
     kept?: KeptForUnlock;
     offline?: boolean;
+    acknowledged?: boolean;
     link?: Link;
     waitMs?: number;
   },
