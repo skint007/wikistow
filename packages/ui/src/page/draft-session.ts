@@ -36,8 +36,8 @@ import type {
 } from '@wikistow/client/live';
 import { pageMerge } from '@wikistow/client';
 import { ATTACHMENT_SCHEME } from './attachments';
-import { Autosave, type SaveStatus } from './autosave';
-import type { Pace } from '../lib/paced';
+import { Autosave, type SaveStatus } from '@wikistow/client';
+import type { Pace } from '@wikistow/client';
 import { lineBreakOf, type EditorSurfaceHandle, type MarkdownParts } from './editor/surface';
 import { joinPage } from './properties';
 import { uploadMessage } from './messages';

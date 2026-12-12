@@ -1,6 +1,6 @@
-import { PageTooLarge } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
-import { paced, type Pace, type Paced } from '../lib/paced';
+import { ApiError } from './api/client.ts';
+import { PageTooLarge } from './payload.ts';
+import { paced, type Pace, type Paced } from './paced.ts';
 
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'conflict' | 'too-large' | 'error';
 

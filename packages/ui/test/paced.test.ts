@@ -1,6 +1,6 @@
 // When paced work runs (`paced`), on a clock moved by hand.
 import { describe, expect, it } from 'vite-plus/test';
-import { paced } from '../src/lib/paced.ts';
+import { paced } from '@wikistow/client';
 import { manualClock } from './manual-clock.ts';
 
 /** Paced work whose runs record when they start, and finish once `finish()` is called. */

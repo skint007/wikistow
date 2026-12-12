@@ -1,6 +1,6 @@
 import { PageTooLarge } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import { Autosave, type SaveStatus } from '../src/page/autosave.ts';
+import { Autosave, type SaveStatus } from '@wikistow/client';
 import { manualClock } from './manual-clock.ts';
 
 // Each runs on a clock moved by hand: `pass` runs the timers due, and the

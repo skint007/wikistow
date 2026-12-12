@@ -14,7 +14,7 @@ import {
 } from '@wikistow/client';
 import { KEEP_AT_MOST_MS, KEEP_MS } from '../data/index-tracker';
 import { formatLocale, i18n } from '../i18n';
-import { paced, systemClock, type Clock, type Paced } from '../lib/paced';
+import { paced, systemClock, type Clock, type Paced } from '@wikistow/client';
 import { cutFrom } from './cut-from';
 import { ModelUnavailable, RETRY_MS } from './embedder';
 

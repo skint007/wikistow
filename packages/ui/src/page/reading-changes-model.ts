@@ -18,7 +18,7 @@ import {
 import { ApiError } from '@wikistow/client/api';
 import { errorMessage } from '../errors';
 import { i18n } from '../i18n';
-import { paced, type Pace, type Paced } from '../lib/paced';
+import { paced, type Pace, type Paced } from '@wikistow/client';
 import { availability, type Waiting } from '../shell/availability';
 import type { PageHeads, View, Viewer } from './view-model';
 

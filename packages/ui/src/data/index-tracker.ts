@@ -1,5 +1,5 @@
 import type { searchOperations, SpaceId } from '@wikistow/client';
-import { paced, systemClock, type Clock } from '../lib/paced';
+import { paced, systemClock, type Clock } from '@wikistow/client';
 
 // What changed since the search index was last updated, for its next
 // update, and when this device keeps it. Nothing here knows React Query:
