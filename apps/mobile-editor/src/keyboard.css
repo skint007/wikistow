@@ -21,6 +21,10 @@ html.typing [role='toolbar'][aria-controls='page-visual'] {
 }
 
 html.typing [role='toolbar'][aria-controls='page-visual'] + * {
-  padding-bottom: 60px;
   scroll-padding-bottom: 60px;
+}
+
+/* On the text itself: the wrappers around it keep their height. */
+html.typing #page-visual {
+  padding-bottom: 60px;
 }

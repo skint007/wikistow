@@ -152,9 +152,16 @@ function keepCaretShown() {
       const room = Math.max(0, Math.min(MARGIN, (end - shown.top - caret.height) / 2));
       const top = shown.top + room;
       const bottom = end - room;
-      if (bottom - top < caret.height) continue;
+      if (bottom <= top) continue;
+      // A line taller than the room, as a heading in a short pane: its top shows.
       const by =
-        caret.bottom > bottom ? caret.bottom - bottom : caret.top < top ? caret.top - top : 0;
+        caret.height > bottom - top
+          ? caret.top - top
+          : caret.bottom > bottom
+            ? caret.bottom - bottom
+            : caret.top < top
+              ? caret.top - top
+              : 0;
       if (by === 0) continue;
       const before = scroller.scrollTop;
       scroller.scrollTop += by;
