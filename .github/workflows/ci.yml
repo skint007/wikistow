@@ -219,10 +219,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      # Only the phone app's dependencies.
+      # Only the phone app's dependencies, and its editor page's.
       - run: |
           npm install -g "$(node -p "require('./package.json').packageManager")"
-          pnpm install --frozen-lockfile --filter "@wikistow/mobile..."
+          pnpm install --frozen-lockfile --filter "@wikistow/mobile..." --filter "@wikistow/mobile-editor..."
       # The emulator runs on the runner's KVM, which its user can't open
       # until this rule says so.
       - run: |

@@ -1,6 +1,6 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, reads a page, and keeps them on the phone so they show offline: editing a page and search come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, reads and edits a page, and keeps them on the phone so they show offline: search comes next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
@@ -9,6 +9,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Unlocking](#unlocking)
 - [The Pages tab](#the-pages-tab)
 - [Reading a page](#reading-a-page)
+- [Editing a page](#editing-a-page)
 - [Offline](#offline)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
@@ -36,7 +37,7 @@ pnpm android   # builds, installs and opens the app, and starts the bundler
 pnpm ios
 ```
 
-The first build takes a few minutes. After it, `pnpm start` starts the bundler alone, and the installed app loads from it. The bundler reads `metro.config.js` and `babel.config.js` only when it starts.
+The first build takes a few minutes. After it, `pnpm start` starts the bundler alone, and the installed app loads from it. Each of the three builds the editor page first (`pnpm editor`, [Editing a page](#editing-a-page)), which the app bundles. The bundler reads `metro.config.js` and `babel.config.js` only when it starts.
 
 `scripts/check-android.sh` does the whole run by itself, and is what CI runs: it builds the app as it ships, with its JavaScript inside, opens it on the device `adb` sees, and fails unless every check passes. With `--emulator` it starts an emulator of its own first.
 
@@ -124,6 +125,16 @@ The document goes to a WebView with JavaScript off and a policy that loads nothi
 What the web's reader draws only with its own code, Mermaid diagrams, query tables and plugin blocks, shows as its source until the editors bring the web code to the phone. **Open in browser**, at the top, opens the page in the web app. Callouts carry their labels, in the web's words. Offline, a page the server since gave this person only to read shows its publication, not a kept draft; a refusal, or a change to reader, is written into what's kept as soon as the server answers, not in the keeper's turn, which a lock could close first (the refused page goes from its space; a reader's page keeps only the publication the server names now), so a later session offline doesn't show what the server took away, and the keeper keeps the space afresh after. Every later write of that space in the session holds to the answer (`src/access.ts`): the keeper's trees are marked with when they were asked for, so a run already under way, from a tree asked for before the answer, writes neither the page nor a withdrawn publication back, and a reader's page stays at the publication the server named. A write under way when the answer comes is put right once it lands. A tree asked for after the answer is the server's word on it, and ends the hold, and offline the page then opens as that tree keeps it, as does the server opening the page to an editor again. An answer to a load given up, or older than one already taken, changes nothing. A draft, or a refused page, shown before goes from the screen at once, the copy the app has in memory included, until one asked for since has opened, and the header drops its name, while what the server allows opens; if that fails, the failure shows, with **Try again**. A page saved by a newer version of WikiStow says to update; one with nothing published, for someone who reads only the publication, says so.
 
 On Android, the WebView's iOS-only props (`allowsLinkPreview`, `dataDetectorTypes`) abort the app: its renderer asserts on props it doesn't have. They go to iOS only.
+
+## Editing a page
+
+**Edit**, at the top of a page that this person can edit, opens its draft in the web app's own editors: the source editor (CodeMirror), the visual editor (Milkdown), both side by side, and Properties, as the browser shows them. They run in a WebView with script on, from one page built by `apps/mobile-editor` into `apps/mobile/assets/editor/index.html`, which isn't kept in the repository and which the app carries inside it.
+
+**The editor page.** `apps/mobile-editor` mounts `PageEditor` from `packages/ui` on its own, with no app around it. Its build (`vite.config.ts`) makes one file of it: its script and styles inside, the Markdown worker inlined and started from a `blob:`. The vault's, search by meaning's and the workshop's workers, libsodium and the vault, which the editor's modules reach but never run, are stand-ins that refuse to start. Its Content-Security-Policy lets it load nothing: no network, no other page. It says it is at `https://editor.wikistow.invalid/`, an address no request reaches, because a page at an opaque address can't start its worker. The app and the page talk by messages (`src/bridge.ts`): the app opens the page on the draft's Markdown, its attachments, the space's pages and the link table, and in the phone's language; the page sends the text back on each edit, and asks for each image, which the app reads and sends as a `data:` address, at most 8 MB.
+
+**Saving.** The app saves as the web does, with the client library's `Autosave` (`src/editing.ts`): a second after typing stops and at least every ten seconds while it goes on, one save at a time, each a new draft on top of the last (`pageOperations.saveDraft`). It saves outside any live session (ADR 0015, decision 8): someone else's save meanwhile is a conflict (`stale-head`), which stops saving, keeps the text, and offers **Open in browser**, where the web's Merge chooses what to keep. The draft opened is read from the server, not from what's kept, so edits build on the newest. Editing needs the server: **Edit** shows only online. A save that fails, as when the connection drops, says **Not saved** with **Try again**, and is tried again once the phone is back online. Leaving saves what is waiting, and asks before dropping text that still can't be saved. The page shows what was saved once it is back.
+
+**Not yet on the phone.** Adding images and files, making a page from a link to one that doesn't exist, choosing among pages of one name, a toolbar on the keyboard, and saving offline into the queue: they are the web's for now.
 
 ## Offline
 

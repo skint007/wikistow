@@ -5,9 +5,10 @@
   "license": "MIT",
   "main": "index.ts",
   "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "ios": "expo run:ios"
+    "editor": "pnpm --filter @wikistow/mobile-editor build",
+    "start": "pnpm editor && expo start",
+    "android": "pnpm editor && expo run:android",
+    "ios": "pnpm editor && expo run:ios"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",

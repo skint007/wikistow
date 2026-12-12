@@ -1,4 +1,5 @@
-import { showLanguage, type ShownLanguage } from '@/i18n/i18n';
+import { showLanguage } from '@/i18n/i18n';
+import type { ShownLanguage } from '@/i18n/languages';
 import { PageEditor } from '@/page/editor/page-editor';
 import type { AttachmentAssist, LinkAssist } from '@/page/editor/surface';
 import '@wikistow/ui/styles.css';
@@ -10,7 +11,10 @@ function Editor({ opening }: { opening: Opening }) {
   const links = useMemo<LinkAssist>(
     () => ({
       pages: opening.pages,
-      targets: () => (opening.pages ? new Set(opening.pages.map((page) => page.title)) : null),
+      targets: () =>
+        opening.pages
+          ? new Set(opening.pages.flatMap((page) => (page.title === null ? [] : [page.title])))
+          : null,
       selfId: opening.page.pageId,
       table: new Map(opening.table),
       headings: async () => [],

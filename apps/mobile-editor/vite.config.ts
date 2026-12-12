@@ -2,7 +2,12 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { OutputAsset, OutputChunk } from 'rolldown';
+
+/** What the one-file step reads of the build's output. */
+type Bundle = Record<
+  string,
+  { type: 'asset'; source: string | Uint8Array } | { type: 'chunk'; code: string }
+>;
 
 const ui = (path: string) => fileURLToPath(new URL(`../../packages/ui/${path}`, import.meta.url));
 
@@ -17,7 +22,8 @@ const entities = createRequire(ui('package.json')).resolve('decode-named-charact
  * vault's, search by meaning's, the workshop's), whose code the editor's
  * modules reach but never run: starting one throws.
  */
-const WORKER = /new Worker\(\s*new URL\(\s*'\.\/([\w.-]+)',\s*import\.meta\.url\s*\)(?:,\s*\{[^}]*\})?\s*\)/g;
+const WORKER =
+  /new Worker\(\s*new URL\(\s*'\.\/([\w.-]+)',\s*import\.meta\.url\s*\)(?:,\s*\{[^}]*\})?\s*\)/g;
 const workers = {
   name: 'wikistow-editor-workers',
   enforce: 'pre' as const,
@@ -78,7 +84,8 @@ const editorVault = {
   enforce: 'pre' as const,
   transform(code: string, id: string) {
     if (id !== vaultStore) return null;
-    if (!code.includes(USE_VAULT)) throw new Error('vault/store.ts no longer has useVault as expected');
+    if (!code.includes(USE_VAULT))
+      throw new Error('vault/store.ts no longer has useVault as expected');
     return code.replace(
       USE_VAULT,
       `const EDITOR_VAULT = {
@@ -100,14 +107,16 @@ export function useVault(): VaultState {
 const oneFile = {
   name: 'wikistow-one-file',
   enforce: 'post' as const,
-  generateBundle(_options: unknown, bundle: Record<string, OutputAsset | OutputChunk>) {
+  generateBundle(_options: unknown, bundle: Bundle) {
     const page = bundle['index.html'];
     if (!page || page.type !== 'asset') throw new Error('No index.html in the build');
     let html = String(page.source);
     for (const [name, file] of Object.entries(bundle)) {
       if (name === 'index.html') continue;
       if (file.type === 'chunk') {
-        const tag = new RegExp(`<script type="module" crossorigin src="[^"]*${escape(name)}"></script>`);
+        const tag = new RegExp(
+          `<script type="module" crossorigin src="[^"]*${escape(name)}"></script>`,
+        );
         if (!tag.test(html)) throw new Error(`${name} isn't the page's own script`);
         // Never `</script` inside the script itself. The build leaves its
         // preload placeholder where a lazy module was, though in one chunk
