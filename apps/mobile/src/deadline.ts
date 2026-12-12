@@ -21,7 +21,8 @@ const utf8 = new TextDecoder();
 export interface Link {
   now(): number;
   lost(since: number): void;
-  heard(since: number): void;
+  /** True if taken: false for a request from before the last turn, which stays that old. */
+  heard(since: number): boolean;
 }
 
 /** A request's deadline and how it ends, shared by its headers and its body. */
@@ -121,8 +122,7 @@ class Waiting {
   /** A part of the answer came: the server is there. */
   heard() {
     if (this.#deaf) return;
-    this.#link?.heard(this.#since);
-    if (this.#link) this.#since = this.#link.now();
+    if (this.#link?.heard(this.#since)) this.#since = this.#link.now();
   }
 
   /** Waits `ms` again, for the headers or the body's next part. */

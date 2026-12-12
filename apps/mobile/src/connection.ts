@@ -75,13 +75,14 @@ export class Connection {
    * an outage can't toss it to and fro. The account check, which asks
    * afresh, gives none.
    */
-  heard(since?: number): void {
-    if (since !== undefined && since !== this.#turns) return;
+  heard(since?: number): boolean {
+    if (since !== undefined && since !== this.#turns) return false;
     this.#heardAt = new Date();
-    if (this.#state.online) return;
+    if (this.#state.online) return true;
     this.#turns += 1;
     this.#stopProbing();
     this.#set({ online: true });
+    return true;
   }
 
   /** How many times the app went offline or came back so far, for `heard` and `lost`. */

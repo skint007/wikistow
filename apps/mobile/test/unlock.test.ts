@@ -773,6 +773,32 @@ describe('opening with what the phone kept', () => {
     expect(await keptKeysNews({ library: lib, kept })).toBe('replaced');
   });
 
+  it('opens only the replacement the person approved, not a later one', async () => {
+    const person = () => generateIdentity({ kind: 'human', id: IdentityId.parse('person') });
+    const second = person();
+    const third = person();
+    const v2 = { ...second.public, keyVersion: 2 };
+    const v3 = { ...third.public, keyVersion: 3 };
+    const vault3 = createVault({
+      accountId: ACCOUNT,
+      identity: { ...third, public: v3 },
+      passphrase: PASSPHRASE,
+      kdf: FAST_KDF,
+    });
+    const { lib, kept } = keeping({
+      keysCheck: async () => ({ kind: 'replaced', current: v3, own: false }),
+      judge: () => 'ok',
+    });
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const result = await open(SESSION, passphrase(), {
+      send: server(() => Response.json({ wrapper: vault3.wrapper, version: 6 })).send,
+      library: lib,
+      kept,
+      approved: v2,
+    });
+    expect(result).toEqual({ ok: false, problem: 'keysReplaced' });
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });
@@ -837,7 +863,7 @@ describe('opening with what the phone kept', () => {
         send: newer(),
         library: lib,
         kept,
-        acknowledged: true,
+        approved: at,
       });
       if (problem) expect(result).toEqual({ ok: false, problem });
       else expect(result.ok && result.unlocked.vault.identity.public).toEqual(at);

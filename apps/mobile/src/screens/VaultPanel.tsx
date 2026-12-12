@@ -1,4 +1,4 @@
-import type { ClientContext } from '@wikistow/client';
+import type { ClientContext, PublicIdentity } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
   useCallback,
@@ -25,6 +25,7 @@ import {
   checkKept,
   forget,
   keptKeysNews,
+  notedSuccessor,
   keyChanges,
   lock,
   open,
@@ -183,12 +184,12 @@ export function VaultPanel({
       ? {
           kept: keptNow.current(),
           offline: !connection.get().online,
-          acknowledged: acknowledged.current,
+          approved: approved.current,
         }
       : {};
-  // Whether the person said they replaced their keys ("I did this"), so
-  // keys newer than the anchor open.
-  const acknowledged = useRef(false);
+  // The keys the person said they replaced theirs with ("I did this"): only
+  // these newer keys open, and only for the next unlock.
+  const approved = useRef<PublicIdentity | null>(null);
 
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);
@@ -217,6 +218,8 @@ export function VaultPanel({
     }
     if (unlocked.current) lock(unlocked.current, lib);
     unlocked.current = opened;
+    // An approval of replaced keys is for one unlock.
+    approved.current = null;
     // However it opened: a passphrase typed before the face or finger
     // opened it would otherwise wait in the field for whoever holds the
     // phone after Lock.
@@ -422,10 +425,14 @@ export function VaultPanel({
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
       setState({ kind: 'checking' });
+      // Counted before the wait: a key kept or forgotten meanwhile, as by a
+      // later sign-in, isn't this panel's to forget.
+      const since = keyChanges(tools.stores);
       const news = await first?.().catch(() => null);
       // Keys replaced elsewhere keep the remembered key, as the web does,
       // until the person says whether it was them.
-      if (forgetting && news !== 'replaced') await forget(tools.stores).catch(() => {});
+      const still = !gone.current && mine === step.current && keyChanges(tools.stores) === since;
+      if (forgetting && news !== 'replaced' && still) await forget(tools.stores).catch(() => {});
       // Asked again: a face or finger set up, or a lockout ended, since the
       // panel last asked. Only asked, not used: nobody is prompted here.
       const found = await tools.check();
@@ -562,10 +569,12 @@ export function VaultPanel({
   if (state.kind === 'replaced' || state.kind === 'notThem') {
     // Unlocking goes on, with the new passphrase: the remembered key is for
     // the old keys, and isn't offered.
-    const didIt = () => {
-      acknowledged.current = true;
-      setState({ kind: 'locked', remembered: null, busy: false, notice: 'didIt' });
-    };
+    const didIt = () =>
+      void (async () => {
+        const lib = (library.current ??= await tools.library());
+        approved.current = await notedSuccessor({ library: lib, ...keeping() });
+        setState({ kind: 'locked', remembered: null, busy: false, notice: 'didIt' });
+      })();
     if (state.kind === 'replaced')
       return frame.locked(
         <View style={styles.card}>

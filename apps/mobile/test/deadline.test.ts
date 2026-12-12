@@ -5,13 +5,16 @@ import { answerWithin, type Link } from '../src/deadline.ts';
 const losing = (lost: () => void): Link => ({
   now: () => 0,
   lost: () => lost(),
-  heard: () => {},
+  heard: () => true,
 });
 /** A link that counts the parts of answers heard. */
 const hearing = (heard: () => void): Link => ({
   now: () => 0,
   lost: () => {},
-  heard: () => heard(),
+  heard: () => {
+    heard();
+    return true;
+  },
 });
 
 const WAIT = 100;
