@@ -495,6 +495,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 type Opened =
   | {
       kind: 'page';
+      /** When it was asked for (`tick`): shown only if after what the server took away since. */
+      asked: number;
       spaceId: SpaceId;
       title: string;
       read: ReadPage;
@@ -529,15 +531,23 @@ const deniedIn = (ctx: ClientContext) => {
  * now), or that it refused: a draft, or a page, opened before isn't drawn
  * while what the server allows opens.
  */
-const withdrawals = new WeakMap<ClientContext, Set<string>>();
+const withdrawals = new WeakMap<ClientContext, Map<string, { at: number; refused: boolean }>>();
 let withdrawn = 0;
 const withdrawnListeners = new Set<() => void>();
-function withdraw(ctx: ClientContext, pageId: string, reader: boolean, refused = false) {
+/** A draft, or with `refused` the page, the server took away at `at`; or for an editor, nothing. */
+function withdraw(
+  ctx: ClientContext,
+  pageId: string,
+  reader: boolean,
+  { refused = false, at = tick() }: { refused?: boolean; at?: number } = {},
+) {
   let pages = withdrawals.get(ctx);
-  if (!pages) withdrawals.set(ctx, (pages = new Set()));
+  if (!pages) withdrawals.set(ctx, (pages = new Map()));
+  const before = pages.get(pageId);
   // A refusal is news whatever was withdrawn before: the page itself goes.
-  if (!refused && reader === pages.has(pageId)) return;
-  if (reader) pages.add(pageId);
+  if (reader && !refused && before && !before.refused) return;
+  if (!reader && !before) return;
+  if (reader) pages.set(pageId, { at, refused });
   else pages.delete(pageId);
   withdrawn += 1;
   for (const listener of withdrawnListeners) listener();
@@ -638,7 +648,7 @@ async function openPage(
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
-      withdraw(ctx, pageId, true, true);
+      withdraw(ctx, pageId, true, { refused: true, at });
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
       await keepAccess(ctx, spaceId, pageId, { refused: true }, at).catch(() => {});
@@ -666,7 +676,7 @@ async function openPage(
       keptRole = null;
     }
     // A draft shown before goes at once, while the publication opens.
-    withdraw(ctx, pageId, info.role === 'reader');
+    withdraw(ctx, pageId, info.role === 'reader', { at });
     const held = accessOfPage(ctx, pageId);
     let changed = keptRole !== null && keptRole !== info.role;
     if (info.role === 'reader') {
@@ -739,6 +749,7 @@ async function openPage(
   }
   return {
     kind: 'page',
+    asked,
     spaceId: info.spaceId,
     title: payload.title,
     read,
@@ -766,16 +777,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, () => withdrawn);
   // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
-  const withdrawnHere =
-    (withdrawals.get(tools.ctx)?.has(pageId) ?? false) &&
-    (!tools.ctx.keptContent || accessOfPage(tools.ctx, pageId)?.refused === false);
-  // Refused, unless the keeper since kept the page from a tree the server listed after.
-  const refusedHere =
-    deniedIn(tools.ctx).has(pageId) &&
-    (!tools.ctx.keptContent || accessOfPage(tools.ctx, pageId)?.refused === true);
+  // What the server took away since the page shown was asked for isn't
+  // drawn, the cached copy included, until a newer one has opened.
+  const taken = withdrawals.get(tools.ctx)?.get(pageId);
   const gone =
     query.data?.kind === 'page' &&
-    (refusedHere || (withdrawnHere && query.data.audience === 'draft'));
+    taken !== undefined &&
+    taken.at > query.data.asked &&
+    (taken.refused || query.data.audience === 'draft');
+  const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   const opened = gone ? undefined : query.data;
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // The space's pages, for its wikilinks: the tree the Pages tab loads.
