@@ -68,6 +68,7 @@ export function AccountScreen({
     (byServer: boolean) => {
       if (over.current) return;
       over.current = true;
+      setLeaving(true);
       signedOut(byServer);
     },
     [signedOut],
@@ -169,7 +170,9 @@ export function AccountScreen({
     </KeyboardAvoidingView>
   );
 
-  if (who?.state !== 'signed-in') return lockedScreen(null);
+  // Leaving, the vault goes at once, locked with the tabs and all they
+  // loaded, while the phone forgets the session.
+  if (leaving || who?.state !== 'signed-in') return lockedScreen(null);
   return (
     <VaultPanel
       // Another account is another vault: nothing of this one's carries over.

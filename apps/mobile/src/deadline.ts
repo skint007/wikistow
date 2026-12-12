@@ -14,10 +14,7 @@ const utf8 = new TextDecoder();
 /** A request's deadline and how it ends, shared by its headers and its body. */
 class Waiting {
   readonly stop = new AbortController();
-  /** Rejects once the request is given up, whatever the phone's `fetch` does about it. */
-  readonly given: Promise<never>;
-  #fail!: (reason: unknown) => void;
-  #over = false;
+  #over: { reason: unknown } | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly ms: number;
   /** The signals that give the request up from outside, each with the listener it has. */
@@ -25,10 +22,6 @@ class Waiting {
 
   constructor(ms: number, outside: readonly AbortSignal[]) {
     this.ms = ms;
-    this.given = new Promise<never>((_, reject) => {
-      this.#fail = reject;
-    });
-    this.given.catch(() => {});
     this.#outside = outside.map((signal) => {
       const forward = () => this.giveUp(signal.reason);
       signal.addEventListener('abort', forward);
@@ -36,13 +29,38 @@ class Waiting {
     });
   }
 
-  /** Gives the request up with `reason`, the caller's own reason kept as it is. */
+  /**
+   * Gives the request up with `reason`, the caller's own reason kept as it
+   * is, and closes its connection.
+   */
   giveUp(reason: unknown) {
     if (this.#over) return;
-    this.#over = true;
-    this.#fail(reason);
+    this.#over = { reason };
     this.stop.abort(reason);
     this.end();
+  }
+
+  /**
+   * `work`'s result, unless the request is given up before it comes or by
+   * the time it has: then the reason. So an answer the phone holds already
+   * is never read after Lock, whatever its `fetch` does with the abort. The
+   * listener goes with each piece of work, so a long stream piles none up.
+   */
+  until<T>(work: Promise<T>): Promise<T> {
+    if (this.#over) return Promise.reject(this.#over.reason);
+    return new Promise<T>((resolve, reject) => {
+      const stopped = () => reject(this.#over?.reason);
+      this.stop.signal.addEventListener('abort', stopped);
+      const settle = (done: () => void) => {
+        this.stop.signal.removeEventListener('abort', stopped);
+        if (this.#over) reject(this.#over.reason);
+        else done();
+      };
+      work.then(
+        (value) => settle(() => resolve(value)),
+        (error: unknown) => settle(() => reject(error)),
+      );
+    });
   }
 
   /** Waits `ms` again, for the headers or the body's next part. */
@@ -81,10 +99,7 @@ export function answerWithin(send: typeof fetch, ms: number, ended?: AbortSignal
     let response: Response;
     try {
       waiting.wait();
-      response = await Promise.race([
-        send(input, { ...init, signal: waiting.stop.signal }),
-        waiting.given,
-      ]);
+      response = await waiting.until(send(input, { ...init, signal: waiting.stop.signal }));
       waiting.pause();
     } catch (error) {
       waiting.end();
@@ -112,7 +127,7 @@ function answer(response: Response, source: ReadableStream<Uint8Array>, waiting:
     reader ??= source.getReader();
     waiting.wait();
     try {
-      const part = await Promise.race([reader.read(), waiting.given]);
+      const part = await waiting.until(reader.read());
       waiting.pause();
       if (part.done) waiting.end();
       return part;
@@ -122,9 +137,11 @@ function answer(response: Response, source: ReadableStream<Uint8Array>, waiting:
       throw error;
     }
   };
+  // A reader that stops early closes the connection too: Expo's iOS `fetch`
+  // goes on downloading a body whose stream is cancelled, out of Lock's reach.
   const cancel = async (reason?: unknown) => {
-    waiting.end();
-    await (reader ?? source).cancel(reason);
+    waiting.giveUp(reason ?? new DOMException('The answer was not wanted', 'AbortError'));
+    await (reader ?? source).cancel(reason).catch(() => {});
   };
   const whole = async (): Promise<Uint8Array<ArrayBuffer>> => {
     if (used) throw new TypeError('The answer’s body was read already');

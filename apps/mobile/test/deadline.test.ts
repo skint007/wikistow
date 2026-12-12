@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import { answerWithin } from '../src/deadline.ts';
 
 const WAIT = 100;
+// The fake server's answers are real ones, whatever a test puts in `Response`'s place.
+const RealResponse = globalThis.Response;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -27,7 +29,7 @@ function server({
           reject(signal.reason);
         });
     });
-    if (status === 204) return new Response(null, { status });
+    if (status === 204) return new RealResponse(null, { status });
     const body = new ReadableStream<Uint8Array>({
       async start(controller) {
         for (const part of parts) {
@@ -40,7 +42,7 @@ function server({
         controller.close();
       },
     });
-    return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+    return new RealResponse(body, { status, headers: { 'content-type': 'application/json' } });
   };
   return { send, sent };
 }
@@ -138,8 +140,24 @@ describe('answerWithin', () => {
         { after: 5, bytes: bytes.slice(cut + 4) },
       ],
     });
-    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
-    expect(await answer.json()).toEqual({ name: 'Café 日本' });
+    // React Native's own `Response` reads a body of bytes as Latin-1: the
+    // answer must never be one made anew with it.
+    const real = globalThis.Response;
+    class Latin1 extends real {
+      override async text() {
+        return String.fromCharCode(...new Uint8Array(await this.arrayBuffer()));
+      }
+      override async json() {
+        return JSON.parse(await this.text()) as unknown;
+      }
+    }
+    globalThis.Response = Latin1;
+    try {
+      const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+      expect(await answer.json()).toEqual({ name: 'Café 日本' });
+    } finally {
+      globalThis.Response = real;
+    }
   });
 
   it('keeps the body a stream, each part read with its own wait', async () => {
@@ -206,5 +224,31 @@ describe('answerWithin', () => {
     }
     await asking('https://wiki.example.com/api/x', { signal: mine.signal }).then((a) => a.text());
     expect(listening).toBe(0);
+  });
+
+  it('reads nothing more once the session ends, though the phone holds the answer already', async () => {
+    const { send } = server({ deaf: true, parts: [{ after: 0, text: '{"held":true}' }] });
+    const ended = new AbortController();
+    const answer = await answerWithin(send, WAIT, ended.signal)('https://wiki.example.com/api/x');
+    await sleep(10);
+    ended.abort(new Error('locked'));
+    await expect(answer.text()).rejects.toThrow('locked');
+    await expect(
+      answerWithin(send, WAIT, ended.signal)('https://wiki.example.com/api/x'),
+    ).rejects.toThrow('locked');
+  });
+
+  it('closes the connection when a reader stops early', async () => {
+    const { send, sent } = server({
+      parts: [
+        { after: 5, text: 'one' },
+        { after: 5, text: 'two' },
+      ],
+    });
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+    const reader = answer.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(sent[0]?.signal?.aborted).toBe(true);
   });
 });
