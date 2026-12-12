@@ -83,25 +83,42 @@ const answered = new WeakMap<Kept, Map<PageId, Access>>();
 /**
  * What the server answered of the session's pages, applied to every write
  * of what's kept from now on, until a tree asked for after it is written.
+ * Called before the keeper's first run too, so a write it has under way is
+ * known when an answer comes (`keepAccess`).
  */
-function accessOf(kept: Kept): Map<PageId, Access> {
+export function accessOf(kept: Kept): Map<PageId, Access> {
   let found = answered.get(kept);
   if (found) return found;
   const access = new Map<PageId, Access>();
   answered.set(kept, access);
   const write = kept.keepSpace.bind(kept);
-  kept.keepSpace = async (spaceId, space) => {
+  const under = new Map<SpaceId, Set<Promise<unknown>>>();
+  writing.set(kept, under);
+  kept.keepSpace = (spaceId, space) => {
     const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
     const shown = allowed(spaceId, space, access);
-    await write(spaceId, shown.space);
-    for (const pageId of shown.superseded) {
-      // Unless answered again meanwhile.
-      const held = access.get(pageId);
-      if (held && held.spaceId === spaceId && held.at < listedAt) access.delete(pageId);
-    }
+    const done = write(spaceId, shown.space).then(() => {
+      for (const pageId of shown.superseded) {
+        // Unless answered again meanwhile.
+        const held = access.get(pageId);
+        if (held && held.spaceId === spaceId && held.at < listedAt) access.delete(pageId);
+      }
+    });
+    let these = under.get(spaceId);
+    if (!these) under.set(spaceId, (these = new Set()));
+    these.add(done);
+    const gone = () => {
+      these.delete(done);
+      if (these.size === 0 && under.get(spaceId) === these) under.delete(spaceId);
+    };
+    done.then(gone, gone);
+    return done;
   };
   return access;
 }
+
+/** For each session's kept content, the writes of each space under way. */
+const writing = new WeakMap<Kept, Map<SpaceId, Set<Promise<unknown>>>>();
 
 /**
  * Hold what the server answered of a page against every write of what's
@@ -129,6 +146,10 @@ export async function keepAccess(
   // An answer from before the one held changes nothing.
   if (before && before.at > at) return;
   access.set(pageId, { ...change, spaceId, at });
+  // A write under way took what's kept before the answer: what it commits
+  // is put right after it.
+  await Promise.allSettled([...(writing.get(kept)?.get(spaceId) ?? [])]);
+  if (kept.closed) return;
   const space = kept.space(spaceId);
   const listed = space?.tree.pages.find((page) => page.id === pageId);
   if (!space || !listed) return;

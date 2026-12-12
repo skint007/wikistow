@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { ClientContext } from '@wikistow/client';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { accessOfPage, accessRestored, keepAccess, listedNow, tick } from '../src/access.ts';
+import {
+  accessOf,
+  accessOfPage,
+  accessRestored,
+  keepAccess,
+  listedNow,
+  tick,
+} from '../src/access.ts';
 
 type Kept = NonNullable<ClientContext['keptContent']>;
 type KeptSpace = Parameters<Kept['keepSpace']>[1];
@@ -122,6 +129,42 @@ describe('access the server took away', () => {
     const first = await listedAfter();
     await keepAccess(ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
     await kept.keepSpace(SPACE, first);
+    expect(spaces.get(SPACE)!.tree.pages.find((page) => page.id === SHARED)).toMatchObject({
+      draftHead: null,
+      publishedHead: 'pub-1',
+    });
+    expect(
+      spaces
+        .get(SPACE)!
+        .pages.get(SHARED)!
+        .versions.map((each) => each.id),
+    ).toEqual(['pub-1']);
+  });
+
+  it('puts right a first keeping already being written when the answer came', async () => {
+    const empty = { ...listed(), tree: { pages: [] }, pages: new Map() } as unknown as KeptSpace;
+    const { kept, ctx, spaces } = keptWith(empty);
+    // The write takes a moment, as a file write does.
+    const plain = kept.keepSpace.bind(kept);
+    let finish = () => {};
+    let slow = true;
+    kept.keepSpace = (id, written) =>
+      slow
+        ? new Promise<void>((resolve) => {
+            slow = false;
+            finish = () => void plain(id, written).then(resolve);
+          })
+        : plain(id, written);
+    // Guarded before the keeper's run, as the phone's keeper source does.
+    accessOf(kept);
+    const writing = kept.keepSpace(SPACE, await listedAfter());
+    const answer = keepAccess(ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
+    // The answer is held while the write is still under way.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(spaces.get(SPACE)!.tree.pages).toEqual([]);
+    finish();
+    await writing;
+    await answer;
     expect(spaces.get(SPACE)!.tree.pages.find((page) => page.id === SHARED)).toMatchObject({
       draftHead: null,
       publishedHead: 'pub-1',

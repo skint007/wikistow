@@ -568,14 +568,6 @@ function newestAnswer(
   return true;
 }
 
-/** For each session, the role the server last gave this person on each page opened. */
-const roles = new WeakMap<ClientContext, Map<string, string>>();
-const confirmedRoles = (ctx: ClientContext) => {
-  let found = roles.get(ctx);
-  if (!found) roles.set(ctx, (found = new Map()));
-  return found;
-};
-
 /** The largest image shown, and all a page's images together: a phone's memory is the WebView's too. */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
 const IMAGES_LIMIT = 24 * 1024 * 1024;
@@ -609,6 +601,9 @@ async function openPage(
   let info;
   // Whether the server gave the page's info, rather than what's kept stood in.
   let served = false;
+  // What the server answered, if it refused: not a refusal noted before,
+  // which what's kept stands in with.
+  let answeredWith: unknown = null;
   // When it was asked for, and when the server answered (`tick`).
   const asked = tick();
   let at = asked;
@@ -616,9 +611,14 @@ async function openPage(
     info = await orKept(
       online,
       async () => {
-        const answer = await library.loadPage(ctx, pageId);
-        served = true;
-        return answer;
+        try {
+          const answer = await library.loadPage(ctx, pageId);
+          served = true;
+          return answer;
+        } catch (error) {
+          answeredWith = error;
+          throw error;
+        }
       },
       () => {
         // Refused by the server since it was kept, and not listed by it
@@ -634,7 +634,7 @@ async function openPage(
   } catch (error) {
     at = tick();
     const refused = error instanceof ApiError && [403, 404, 410].includes(error.status);
-    if (online && refused && newestAnswer(ctx, pageId, asked, signal)) {
+    if (online && refused && error === answeredWith && newestAnswer(ctx, pageId, asked, signal)) {
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
@@ -653,9 +653,6 @@ async function openPage(
     }
     throw error;
   }
-  // The role the server last gave this person here: offline, a reader since
-  // reads the publication, whatever the kept tree says of a draft.
-  const roles = confirmedRoles(ctx);
   // An answer given up, or older than one already taken, changes nothing:
   // it may be from before a share changed.
   if (served && newestAnswer(ctx, pageId, asked, signal)) {
@@ -668,7 +665,6 @@ async function openPage(
     } catch {
       keptRole = null;
     }
-    roles.set(pageId, info.role);
     // A draft shown before goes at once, while the publication opens.
     withdraw(ctx, pageId, info.role === 'reader');
     const held = accessOfPage(ctx, pageId);
@@ -689,7 +685,10 @@ async function openPage(
     }
     if (changed) tools.keepSpace(info.spaceId);
   }
-  const demoted = !served && roles.get(pageId) === 'reader' && info.role !== 'reader';
+  // Offline, a page the server last gave this person to read, and nothing
+  // the keeper listed since says otherwise (`access.ts`), reads the
+  // publication, whatever the kept tree says of a draft.
+  const demoted = !served && accessOfPage(ctx, pageId)?.refused === false && info.role !== 'reader';
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
   const draft = demoted ? null : heads.draftHead;
@@ -766,7 +765,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, () => withdrawn);
-  const withdrawnHere = withdrawals.get(tools.ctx)?.has(pageId) ?? false;
+  // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
+  const withdrawnHere =
+    (withdrawals.get(tools.ctx)?.has(pageId) ?? false) &&
+    (!tools.ctx.keptContent || accessOfPage(tools.ctx, pageId)?.refused === false);
   // Refused, unless the keeper since kept the page from a tree the server listed after.
   const refusedHere =
     deniedIn(tools.ctx).has(pageId) &&

@@ -8,7 +8,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
-import { listedNow } from './access';
+import { accessOf, listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
@@ -143,6 +143,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
   // The trees the keeper lists, marked with when, so an answer of the
   // server's since holds against one listed before it (`access.ts`).
   const listedSource = (ctx: Parameters<typeof keptOperations.serverSource>[0]) => {
+    if (ctx.keptContent) accessOf(ctx.keptContent);
     const source = keptOperations.serverSource(ctx);
     return {
       ...source,
