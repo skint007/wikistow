@@ -375,6 +375,19 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         // taken away while the rest loads still closes it; anything else is
         // the load's own to follow (a move, a reader's access).
         openedAt.current = draft.kind === 'draft' ? draft.asked : tick();
+        // A change of this phone's landed while the server's draft was read:
+        // that draft may be older than what landed, so it is read again,
+        // rather than build on a version without its text.
+        if (
+          draft.kind === 'draft' &&
+          !draft.waiting &&
+          heardEarly.current.some((event) => event.kind === 'landed' && event.pageId === pageId)
+        ) {
+          heardEarly.current = [];
+          loads.current += 1;
+          setTimeout(open, 0);
+          return;
+        }
         if (draft.kind === 'draft') {
           files.current = draft.attachments;
           linking.current = {
@@ -397,10 +410,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             current.current.library.editing,
             draft.base,
             // As a live session's saves do, no link is renamed: the editor
-            // holds the text as typed, and the next save builds on it. The
-            // writer picks each version's ID: one whose answer was lost goes
-            // into the queue under it, sent again from there.
-            ({ revisionId: _id, ...input }) =>
+            // holds the text as typed, and the next save builds on it. Each
+            // version goes under the session's ID: one whose answer was lost
+            // goes into the queue under it, or, answered unreadably, is sent
+            // again under it, so it reads as its own (`duplicate`).
+            (input) =>
               writer.save({
                 renames: false,
                 ...input,
@@ -506,6 +520,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (free && dropped) navigation.goBack();
   }, [free, dropped, navigation]);
+  // Dropping it from here (`dropped`), which the queue then says too.
+  const dropping = useRef(false);
+  // Opened again on the draft as it is now (`reopenFresh`).
+  const [reopening, setReopening] = useState(false);
+  useEffect(() => {
+    if (free && reopening) navigation.replace('Edit', { spaceId, pageId });
+  }, [free, reopening, navigation, spaceId, pageId]);
   useEffect(() => {
     if (!withdrawn) return;
     let live = true;
@@ -770,9 +791,20 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       lookAtQueue();
     } else if (event.kind === 'saved') {
       if (event.entry.id === pageId) setFailure(event.entry.failure);
+    } else if (event.kind === 'discarded' && event.pageId === pageId) {
+      // Dropped elsewhere (under You): what this editor holds went with it.
+      // It opens again on the draft as the server has it, saving nothing.
+      if (!dropping.current) reopenFresh();
     } else {
       lookAtQueue();
     }
+  };
+  // Opened again from the start, on the draft as it is now, this editor's
+  // session closed first so nothing it holds is saved or asked about.
+  const reopenFresh = () => {
+    session.current?.close();
+    setFree(true);
+    setReopening(true);
   };
   useEffect(() => {
     const queue = current.current.ctx.keptContent?.queue;
@@ -1067,12 +1099,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             // Nothing more saved into it, and a save under way done first,
             // so none makes the change again after it is dropped.
             const editing = session.current;
+            dropping.current = true;
             editing?.close();
             await editing?.flush().catch(() => {});
             try {
               await queue?.discard({ kind: 'page', id });
             } catch {
+              // Kept, and this editor's session closed: opened again on it.
               Alert.alert(words.edit.notSaved);
+              reopenFresh();
               return;
             }
             // Not asked about on the way out: dropped as the person chose.

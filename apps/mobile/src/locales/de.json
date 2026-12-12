@@ -7,7 +7,8 @@
     "after": "Dort meldest du dich mit deinem Passwort oder einem Passkey an und kommst dann hierher zurück.",
     "inBrowser": "Schließe die Anmeldung in deinem Browser ab.",
     "cancel": "Abbrechen",
-    "keptFor": "Dieses Telefon speichert die Seiten von {{name}} für die Offline-Nutzung. Die Anmeldung bei einem anderen Konto löscht sie."
+    "keptFor": "Dieses Telefon speichert die Seiten von {{name}} für die Offline-Nutzung. Die Anmeldung bei einem anderen Konto löscht sie.",
+    "notSentFor": "Auf diesem Gerät gibt es Änderungen, die {{name}} offline gemacht hat und die noch nicht gespeichert sind. Wenn du dich mit einem anderen Konto anmeldest, werden sie gelöscht."
   },
   "problem": {
     "address": "Gib die Adresse des Servers ein, zum Beispiel {{example}}.",

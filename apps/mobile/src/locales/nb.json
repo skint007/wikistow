@@ -7,7 +7,8 @@
     "after": "Der logger du på, med passordet ditt eller en tilgangsnøkkel, og kommer tilbake hit.",
     "inBrowser": "Fullfør påloggingen i nettleseren.",
     "cancel": "Avbryt",
-    "keptFor": "Denne telefonen lagrer sidene til {{name}} for bruk uten nett. Å logge på en annen konto sletter dem."
+    "keptFor": "Denne telefonen lagrer sidene til {{name}} for bruk uten nett. Å logge på en annen konto sletter dem.",
+    "notSentFor": "Denne enheten har endringer {{name}} gjorde frakoblet som ikke er lagret ennå. Hvis du logger på med en annen konto, slettes de."
   },
   "problem": {
     "address": "Skriv inn adressen til serveren, for eksempel {{example}}.",

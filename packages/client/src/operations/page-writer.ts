@@ -40,11 +40,14 @@ type File = { name: string; mediaType: string; bytes: Uint8Array };
 
 /**
  * A draft save as the draft view asks for it; the writer picks its revision
- * ID. `live`, for text made from a live session's document, is kept beside
- * it if it goes into the queue (ADR 0015 decision 10).
+ * ID, unless the caller gives one (`revisionId`), as a caller that sends a
+ * save again under its ID after an answer it couldn't read does. `live`,
+ * for text made from a live session's document, is kept beside it if it
+ * goes into the queue (ADR 0015 decision 10).
  */
 export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revisionId'> & {
   live?: KeptLive | null;
+  revisionId?: RevisionId;
 };
 
 /** The server operations the writer writes through, as `serverWrites` gives them for a session. */
@@ -356,9 +359,9 @@ export function createPageWriter({
             onTop = null;
             return asTyped(input);
           }
-          const revisionId = newId(RevisionId);
+          const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
-          const { live: _live, ...save } = input;
+          const { live: _live, revisionId: _given, ...save } = input;
           try {
             // Files added while the page's changes went into the queue are
             // there only: they go up first, and are let go of once saved.

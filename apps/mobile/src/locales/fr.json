@@ -7,7 +7,8 @@
     "after": "Vous vous y connectez, avec votre mot de passe ou une clé d’accès, puis vous revenez ici.",
     "inBrowser": "Terminez la connexion dans votre navigateur.",
     "cancel": "Annuler",
-    "keptFor": "Ce téléphone conserve les pages de {{name}} pour une utilisation hors ligne. Se connecter à un autre compte les supprime."
+    "keptFor": "Ce téléphone conserve les pages de {{name}} pour une utilisation hors ligne. Se connecter à un autre compte les supprime.",
+    "notSentFor": "Cet appareil contient des modifications faites hors ligne par {{name}} qui n’ont pas encore été enregistrées. Se connecter avec un autre compte les supprime."
   },
   "problem": {
     "address": "Saisissez l’adresse du serveur, par exemple {{example}}.",

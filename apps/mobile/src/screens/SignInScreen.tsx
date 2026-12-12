@@ -21,6 +21,7 @@ export function SignInScreen({
   closeBrowser,
   onLink,
   keptFor,
+  notSent = false,
 }: {
   words: Words;
   tools: SignInTools;
@@ -37,6 +38,8 @@ export function SignInScreen({
    * another account deletes them (ADR 0009, decision 10), so it says so first.
    */
   keptFor?: string;
+  /** Whether changes made offline wait among them, not yet sent, which go too. */
+  notSent?: boolean;
 }) {
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
@@ -137,6 +140,11 @@ export function SignInScreen({
             {filled(words.signIn.keptFor, { name: isolated(shown(keptFor)) })}
           </Text>
         )}
+        {keptFor && notSent && (
+          <Text testID="not-sent-for" style={[styles.hint, styles.problem]}>
+            {filled(words.signIn.notSentFor, { name: isolated(shown(keptFor)) })}
+          </Text>
+        )}
       </Centered>
     </KeyboardAvoidingView>
   );
@@ -146,6 +154,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   title: { fontSize: 20, fontWeight: '800', color: colors.foreground, textAlign: 'center' },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted, textAlign: 'center' },
+  problem: { color: colors.problem },
   field: {
     minHeight: 48,
     borderRadius: 12,

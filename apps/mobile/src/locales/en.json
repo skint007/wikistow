@@ -7,7 +7,8 @@
     "after": "You sign in there, with your password or a passkey, and come back here.",
     "inBrowser": "Finish signing in in your browser.",
     "cancel": "Cancel",
-    "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them."
+    "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them.",
+    "notSentFor": "This phone has changes {{name}} made offline that haven’t been saved yet. Signing in to another account deletes them."
   },
   "problem": {
     "address": "Enter the server’s address, such as {{example}}.",

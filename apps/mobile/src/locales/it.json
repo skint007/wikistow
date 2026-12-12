@@ -7,7 +7,8 @@
     "after": "Lì accedi, con la tua password o una passkey, e poi torni qui.",
     "inBrowser": "Completa l’accesso nel tuo browser.",
     "cancel": "Annulla",
-    "keptFor": "Questo telefono conserva le pagine di {{name}} per l’uso offline. Accedere a un altro account le elimina."
+    "keptFor": "Questo telefono conserva le pagine di {{name}} per l’uso offline. Accedere a un altro account le elimina.",
+    "notSentFor": "Su questo dispositivo ci sono modifiche fatte offline da {{name}} non ancora salvate. Se accedi con un altro account, verranno eliminate."
   },
   "problem": {
     "address": "Inserisci l’indirizzo del server, ad esempio {{example}}.",

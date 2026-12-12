@@ -721,6 +721,33 @@ export function checkOpenPage(tools: PagesTools, spaceId: SpaceId, pageId: PageI
   if (live(tools)) void pageInfo(tools, spaceId, pageId).catch(() => {});
 }
 
+/**
+ * `extensions` with the pages picked for links (`picks`, by key) in its
+ * link table, over its own entries, as the save that sends them writes
+ * them (`linkChoices`).
+ */
+function withPicks(
+  extensions: Record<string, unknown>,
+  picks: Record<string, string>,
+): Record<string, unknown> {
+  const keys = Object.keys(picks);
+  if (keys.length === 0) return extensions;
+  const table = extensions[LINKS] as { format?: unknown; links?: { key: string }[] } | undefined;
+  // A table in a format this app doesn't know is left as it is.
+  if (table !== undefined && table.format !== 1) return extensions;
+  const kept = Array.isArray(table?.links)
+    ? table.links.filter((link) => !keys.includes(link.key))
+    : [];
+  return {
+    ...extensions,
+    [LINKS]: {
+      format: 1,
+      links: [...kept, ...keys.map((key) => ({ key, pageId: picks[key] }))],
+    },
+  };
+}
+const LINKS = 'wikistow.links';
+
 async function openPage(
   tools: PagesTools,
   spaceId: SpaceId,
@@ -782,12 +809,21 @@ async function openPage(
     mediaType,
   }));
   const read = readPage(payload.markdown, attachments, library.reader);
-  // Offline, only those kept: one not kept shows as not loaded at once.
+  // A waiting change's own files wait in the queue with it, read from there.
+  const queued = new Set<string>();
+  if (waiting && !online) {
+    for (const attachment of payload.attachments) {
+      if (ctx.keptContent?.hasBlob(attachment.blobHash)) continue;
+      const blob = await ctx.keptContent?.queue.blob(attachment.blobHash).catch(() => null);
+      if (blob) queued.add(attachment.blobHash);
+    }
+  }
+  // Offline, only those kept or queued: one not kept shows as not loaded at once.
   const wanted = [...read.images].flatMap(([id, uses]) => {
     const attachment = payload.attachments.find((each) => each.id === id);
     if (!attachment) return [];
-    // A waiting change's own files are in the queue, read from there.
-    if (!online && !waiting && !ctx.keptContent?.hasBlob(attachment.blobHash)) return [];
+    const here = ctx.keptContent?.hasBlob(attachment.blobHash) || queued.has(attachment.blobHash);
+    if (!online && !here) return [];
     return [{ id, uses, size: attachment.size, attachment }];
   });
   const loaded = await readImages(
@@ -809,7 +845,8 @@ async function openPage(
     images,
     attachments,
     audience,
-    extensions: payload.extensions,
+    // A waiting change's links mean the pages picked for them, as its editor shows them.
+    extensions: waiting ? withPicks(payload.extensions, waiting.picks) : payload.extensions,
     editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
     onDevice: waiting !== null,
   };

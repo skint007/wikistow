@@ -7,7 +7,8 @@
     "after": "Allí inicias sesión, con tu contraseña o una llave de acceso, y vuelves aquí.",
     "inBrowser": "Termina de iniciar sesión en tu navegador.",
     "cancel": "Cancelar",
-    "keptFor": "Este teléfono guarda las páginas de {{name}} para usarlas sin conexión. Iniciar sesión en otra cuenta las elimina."
+    "keptFor": "Este teléfono guarda las páginas de {{name}} para usarlas sin conexión. Iniciar sesión en otra cuenta las elimina.",
+    "notSentFor": "Este dispositivo tiene cambios que {{name}} hizo sin conexión y que aún no se han guardado. Si se inicia sesión con otra cuenta, se borrarán."
   },
   "problem": {
     "address": "Escribe la dirección del servidor, por ejemplo {{example}}.",
