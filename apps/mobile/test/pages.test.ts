@@ -12,6 +12,7 @@ import {
   type PagesLibrary,
   type Tree,
   orKept,
+  readImages,
 } from '../src/pages.ts';
 
 const UNNAMED = { space: 'Space', folder: 'Unreadable folder', page: 'Untitled' };
@@ -323,5 +324,77 @@ describe('reading what the phone kept', () => {
     await expect(orKept(true, refused, () => 'kept', lib)).rejects.toMatchObject({
       code: 'forbidden',
     });
+  });
+});
+
+describe('a page’s images', () => {
+  const image = (id: string, size: number, uses = 1) => ({ id, uses, size, attachment: id });
+  const bytesOf = (size: number) => new Uint8Array(size);
+
+  it('reads a few at a time, within the limits, in the page’s order', async () => {
+    let running = 0;
+    let most = 0;
+    const read = async (id: string) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      if (id === 'broken') throw new Error('no');
+      return bytesOf(id === 'liar' ? 9 : Number(id.slice(1)));
+    };
+    const wanted = [
+      image('a4', 4),
+      image('broken', 1),
+      image('a3', 3, 2),
+      image('big', 11),
+      image('liar', 1),
+      image('a2', 2),
+      image('a1', 1),
+      image('a5', 5),
+    ];
+    const got = await readImages(wanted, read, { each: 10, all: 16, atOnce: 2 });
+    expect(most).toBe(2);
+    // 4 + 3×2 + 2 + 1 listed; 'big' is too large, 'a5' over the whole; 'liar' read larger than it said.
+    expect([...got.keys()]).toEqual(['a4', 'a3', 'a2', 'a1']);
+  });
+
+  it('gives a failed read’s share to the images after it', async () => {
+    const read = async (id: string) => {
+      if (id === 'first') throw new Error('no');
+      return bytesOf(8);
+    };
+    const wanted = ['first', 'second', 'third', 'fourth'].map((id) => image(id, 8));
+    const got = await readImages(wanted, read, { each: 8, all: 24 });
+    expect([...got.keys()]).toEqual(['second', 'third', 'fourth']);
+  });
+
+  it('reads no more than a few at once, whatever they come to', async () => {
+    let reading = 0;
+    let most = 0;
+    // Each lists one byte, and reads as nine: none is shown.
+    const read = async () => {
+      reading += 1;
+      most = Math.max(most, reading);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      reading -= 1;
+      return bytesOf(9);
+    };
+    const wanted = Array.from({ length: 12 }, (_, at) => image(`i${at}`, 1));
+    const got = await readImages(wanted, read, { each: 10, all: 10, atOnce: 3 });
+    expect([...got.keys()]).toEqual([]);
+    expect(most).toBe(3);
+  });
+
+  it('asks for no more once the page is left', async () => {
+    const asked: string[] = [];
+    const leaving = new AbortController();
+    const read = async (id: string) => {
+      asked.push(id);
+      leaving.abort();
+      return bytesOf(1);
+    };
+    const wanted = ['a', 'b', 'c', 'd'].map((id) => image(id, 1));
+    await readImages(wanted, read, { each: 10, all: 10, atOnce: 1, signal: leaving.signal });
+    expect(asked).toEqual(['a']);
   });
 });

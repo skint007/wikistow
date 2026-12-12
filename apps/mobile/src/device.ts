@@ -8,11 +8,13 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
+import { accessOf, listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
+import type { ReaderLibrary } from './reader';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
 // The Keychain on iOS, and a key in the Android Keystore that encrypts the
@@ -138,6 +140,16 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
   const { keptOperations } = client;
+  // The trees the keeper lists, marked with when, so an answer of the
+  // server's since holds against one listed before it (`access.ts`).
+  const listedSource = (ctx: Parameters<typeof keptOperations.serverSource>[0]) => {
+    if (ctx.keptContent) accessOf(ctx.keptContent);
+    const source = keptOperations.serverSource(ctx);
+    return {
+      ...source,
+      tree: (spaceId: Parameters<typeof source.tree>[0]) => listedNow(() => source.tree(spaceId)),
+    };
+  };
   return {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
@@ -147,7 +159,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
     keep: async (ctx, spaces) => {
-      await keptOperations.keep(ctx, { scope: 'every', spaces });
+      await keptOperations.keep(ctx, { scope: 'every', spaces, source: listedSource(ctx) });
       const kept = ctx.keptContent;
       if (spaces === 'all' || !kept || kept.closed) return;
       // A space shared, unshared or renamed names only itself in the tree's
@@ -156,12 +168,54 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       const listed = await keptOperations.serverSource(ctx).spaces();
       const before = new Set(kept.spaceIds());
       const same = listed.ids.length === before.size && listed.ids.every((id) => before.has(id));
-      if (!same) return keptOperations.keep(ctx, { scope: 'every', spaces: 'all' });
+      if (!same) {
+        return keptOperations.keep(ctx, {
+          scope: 'every',
+          spaces: 'all',
+          source: listedSource(ctx),
+        });
+      }
       await kept.store.exclusive(async () => {
         if (!kept.closed) await kept.keepList(listed.list);
       });
     },
     watchTreeChanges: client.watchTreeChanges,
+    reader: await readerLibrary(),
+    loadPage: client.pageOperations.loadPage,
+    keptPageInfo: keptOperations.keptPageInfo,
+    openRevisionOf: client.pageOperations.openRevisionOf,
+    readAttachment: client.pageOperations.readAttachment,
+    loadHistory: client.pageOperations.loadHistory,
+    movedTo: client.movedOperations.movedTo,
+  };
+}
+
+/** The reader's rules (`reader.ts`), from the client library, once libsodium is ready. */
+async function readerLibrary(): Promise<ReaderLibrary> {
+  const [client, reader, math, markdown, html] = await Promise.all([
+    import('@wikistow/client'),
+    import('@wikistow/client/reader'),
+    import('@wikistow/client/reader/math'),
+    import('@wikistow/client/markdown'),
+    import('hast-util-to-html'),
+  ]);
+  return {
+    splitFrontmatter: client.splitFrontmatter,
+    propertyData: client.propertyData,
+    readBody: reader.readBody,
+    highlightCode: reader.highlightCode,
+    renderMath: math.renderMath,
+    bodyHtml: reader.bodyHtml,
+    embedHtml: reader.embedHtml,
+    attachmentOf: reader.attachmentOf,
+    attachmentsShown: reader.attachmentsShown,
+    headingId: reader.headingId,
+    resolveLinked: client.resolveLinked,
+    linkablePages: client.linkablePages,
+    linkTableOf: client.linkTableOf,
+    linkKey: client.linkKey,
+    withHeading: markdown.withHeading,
+    toHtml: html.toHtml,
   };
 }
 

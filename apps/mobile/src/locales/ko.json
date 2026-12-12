@@ -98,8 +98,17 @@
     "loading": "불러오는 중…",
     "unreachable": "{{server}}에 연결할 수 없습니다.",
     "failed": "열 수 없습니다.",
-    "pageSoon": "다음 업데이트부터 앱에서 페이지를 열 수 있습니다. 지금은 브라우저에서 여세요.",
     "offline": "오프라인. 이 휴대폰에 보관된 내용({{when}} 기준)을 보여 줍니다.",
-    "offlineNoTime": "오프라인. 이 휴대폰에 보관된 내용을 보여 줍니다."
+    "offlineNoTime": "오프라인. 이 휴대폰에 보관된 내용을 보여 줍니다.",
+    "imageNotLoaded": "이미지를 불러오지 못했습니다",
+    "properties": "속성",
+    "newerFormat": "이 페이지는 더 새로운 버전의 WikiStow로 저장되었습니다. 여기서 읽으려면 앱을 업데이트하거나 브라우저에서 여세요.",
+    "notPublished": "이 페이지는 아직 게시된 내용이 없습니다.",
+    "attachments": "첨부 파일",
+    "alertNote": "참고",
+    "alertTip": "팁",
+    "alertImportant": "중요",
+    "alertWarning": "경고",
+    "alertCaution": "주의"
   }
 }

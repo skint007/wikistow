@@ -17,6 +17,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   RefreshControl,
   type RefreshControlProps,
@@ -29,6 +30,7 @@ import type { Connection } from '../connection';
 import {
   isolated,
   keptAsOf,
+  shown,
   nodeRows,
   orKept,
   pageAddress,
@@ -39,10 +41,24 @@ import {
   type PagesLibrary,
   type PlaceRow,
   type Unnamed,
+  readImages,
 } from '../pages';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
+import { WebView, type WebViewProps } from 'react-native-webview';
+import { noWord } from '../connection';
+import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
+import {
+  linkedPages,
+  outsideLink,
+  ownLink,
+  pageDocument,
+  pageLink,
+  readPage,
+  type Listed,
+  type ReadPage,
+} from '../reader';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -55,6 +71,8 @@ export type PagesTools = {
   signedOut: () => void;
   /** Whether the server answers: offline, the tab shows what the phone kept. */
   connection: Connection;
+  /** Keep what the phone keeps of a space current now (`keeper`), as after access changed. */
+  keepSpace: (spaceId: SpaceId) => void;
   /**
    * False while a session opened offline waits for the server
    * (`confirmSession`): until then the tab reads what the phone kept, as
@@ -176,12 +194,24 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
 
 /**
  * What a query shows: what it loaded, unless a read of what's kept found
- * nothing (`NotKept`). Then what it loaded before came from the server,
- * and isn't kept: it would show offline what the phone doesn't have.
+ * nothing (`NotKept`), as what it loaded before came from the server and
+ * would show offline what the phone doesn't have; or unless the server
+ * said it is gone or closed to this person, as after a share ended.
  */
+/**
+ * The server's own refusal: gone, or closed to this person. Not a page a
+ * proxy between answered with, which WikiStow's error body doesn't come in.
+ */
+const refusal = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  [403, 404, 410].includes(error.status) &&
+  error.code !== 'unreadable-response';
+
 function shownData<T>(query: UseQueryResult<T>): T | undefined {
   const notKept = query.error instanceof Error && query.error.name === 'NotKept';
-  return notKept ? undefined : query.data;
+  // Gone, or closed to this person: what was loaded before isn't theirs to read now.
+  const refused = refusal(query.error);
+  return notKept || refused ? undefined : query.data;
 }
 
 /** What went wrong, with Try again. */
@@ -260,14 +290,17 @@ function Loading() {
 function Loaded<T>({
   query,
   children,
+  hidden = false,
 }: {
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
+  /** What it loaded is no longer to be shown, as a draft the server took away. */
+  hidden?: boolean;
 }) {
   const failure = useSignedOutBy(query);
   const { connection } = useTools();
   const retry = () => void askingFirst(connection, () => void query.refetch());
-  const data = shownData(query);
+  const data = hidden ? undefined : shownData(query);
   if (failure !== 'signedOut' && data !== undefined) {
     return (
       <View style={styles.grow}>
@@ -393,24 +426,28 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
   );
 }
 
+/**
+ * A space's tree: one load a space, which its folders' screens and its
+ * pages' share. Offline, the space's kept pages only.
+ */
+const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+  queryKey: ['tree', spaceId],
+  queryFn: () =>
+    orKept(
+      live(tools),
+      () => tools.library.loadTree(tools.ctx, spaceId),
+      () => tools.library.keptTree(tools.ctx, spaceId),
+      tools.library,
+      lostSince(tools.connection),
+    ),
+});
+
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
   const tools = useTools();
-  const { ctx, library, words } = tools;
+  const { library, words } = tools;
   const { spaceId, folderId } = route.params;
   const [asking, ask] = useAskingFirst(tools.connection);
-  // One load a space, which its folders' screens share. Offline, the
-  // space's kept pages only.
-  const query = useQuery({
-    queryKey: ['tree', spaceId],
-    queryFn: () =>
-      orKept(
-        live(tools),
-        () => library.loadTree(ctx, spaceId),
-        () => library.keptTree(ctx, spaceId),
-        library,
-        lostSince(tools.connection),
-      ),
-  });
+  const query = useQuery(treeOptions(tools, spaceId));
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
     [query.data, folderId, library, words],
@@ -465,23 +502,536 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
 }
 
-/** A page, until the phone has a reader of its own (step 5): its name, and the browser. */
-function PageScreen({ route }: NativeStackScreenProps<PagesParams, 'Page'>) {
-  const { words, server, openInBrowser } = useTools();
+/** What opening a page came to: the page read, or why there is nothing to read. */
+type Opened =
+  | {
+      kind: 'page';
+      /** When it was asked for (`tick`): shown only if after what the server took away since. */
+      asked: number;
+      spaceId: SpaceId;
+      title: string;
+      read: ReadPage;
+      images: Map<string, string>;
+      attachments: Listed[];
+      /** Which version it is: the draft, or the publication. */
+      audience: 'draft' | 'published';
+      /** The version's extensions, whose link table resolves its wikilinks. */
+      extensions: Record<string, unknown>;
+    }
+  /** Nothing published yet, for someone who reads only the publication. */
+  | { kind: 'empty'; asked: number }
+  /** Saved by a newer version of WikiStow. */
+  | { kind: 'newer'; asked: number }
+  /** Moved to another space, where this person can open it. */
+  | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
+
+/**
+ * For each session, the pages the server refused since they were kept, as
+ * after a share ended, with the refusal: offline, what's kept of them isn't
+ * shown, until the server opens them again.
+ */
+const denials = new WeakMap<ClientContext, Map<string, ApiError>>();
+const deniedIn = (ctx: ClientContext) => {
+  let found = denials.get(ctx);
+  if (!found) denials.set(ctx, (found = new Map()));
+  return found;
+};
+
+/**
+ * For each session, the pages whose draft the server took away (a reader
+ * now), or that it refused: a draft, or a page, opened before isn't drawn
+ * while what the server allows opens.
+ */
+const withdrawals = new WeakMap<ClientContext, Map<string, { at: number; refused: boolean }>>();
+let withdrawn = 0;
+const withdrawnListeners = new Set<() => void>();
+/** A draft, or with `refused` the page, the server took away at `at`; or for an editor, nothing. */
+function withdraw(
+  ctx: ClientContext,
+  pageId: string,
+  reader: boolean,
+  { refused = false, at = tick() }: { refused?: boolean; at?: number } = {},
+) {
+  let pages = withdrawals.get(ctx);
+  if (!pages) withdrawals.set(ctx, (pages = new Map()));
+  const before = pages.get(pageId);
+  // Each answer noted at its time, a second downgrade's too: what was
+  // asked for before it isn't drawn.
+  if (!reader && !before) return;
+  if (reader) pages.set(pageId, { at, refused });
+  else pages.delete(pageId);
+  withdrawn += 1;
+  for (const listener of withdrawnListeners) listener();
+}
+const onWithdrawn = (listener: () => void) => {
+  withdrawnListeners.add(listener);
+  return () => withdrawnListeners.delete(listener);
+};
+
+/** For each session, when the newest answer taken of each page was asked for. */
+const newestAsked = new WeakMap<ClientContext, Map<string, number>>();
+/**
+ * Whether the server's answer to a request made at `asked` is the newest
+ * asked for, and not given up: a load cancelled, or overtaken by a later
+ * one, mustn't undo what that one found.
+ */
+function newestAnswer(
+  ctx: ClientContext,
+  pageId: string,
+  asked: number,
+  signal: AbortSignal | undefined,
+): boolean {
+  if (signal?.aborted) return false;
+  let found = newestAsked.get(ctx);
+  if (!found) newestAsked.set(ctx, (found = new Map()));
+  if ((found.get(pageId) ?? 0) > asked) return false;
+  found.set(pageId, asked);
+  return true;
+}
+
+/** The largest image shown, and all a page's images together: a phone's memory is the WebView's too. */
+const IMAGE_LIMIT = 8 * 1024 * 1024;
+const IMAGES_LIMIT = 24 * 1024 * 1024;
+
+const base64 = (bytes: Uint8Array): string => {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+};
+
+/**
+ * Open the page as the web does: its info (`loadPage`), then its shown
+ * version, the draft for someone who has one, else the publication, or for
+ * an editor of a copy unpublished here its last publication (as the web's
+ * `isUnpublishedCopy`); each from what's kept first (`openRevisionOf`).
+ * Offline, both from what's kept. Its images are read too, kept ones from
+ * the phone, and offline only those: one not kept shows as not loaded at
+ * once, rather than after a request that can't be answered.
+ */
+/**
+ * The page's info, from the server, or offline from what's kept; and what
+ * the server answered of access to it, followed at once (`withdraw`,
+ * `keepAccess`): a refusal, a downgrade to reader, access given back. Or
+ * where the page moved, for someone who can open it there.
+ */
+async function pageInfo(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  pageId: PageId,
+  signal?: AbortSignal,
+): Promise<
+  | { kind: 'info'; info: ReturnType<PagesLibrary['keptPageInfo']>; served: boolean; asked: number }
+  | { kind: 'moved'; spaceId: SpaceId; pageId: PageId }
+> {
+  const { ctx, library } = tools;
+  const online = live(tools);
+  const denied = deniedIn(ctx);
+  let info;
+  // Whether the server gave the page's info, rather than what's kept stood in.
+  let served = false;
+  // What the server answered, if it refused: not a refusal noted before,
+  // which what's kept stands in with.
+  let answeredWith: unknown = null;
+  // When it was asked for, and when the server answered (`tick`).
+  const asked = tick();
+  let at = asked;
+  try {
+    info = await orKept(
+      online,
+      async () => {
+        try {
+          const answer = await library.loadPage(ctx, pageId);
+          served = true;
+          return answer;
+        } catch (error) {
+          answeredWith = error;
+          throw error;
+        }
+      },
+      () => {
+        // Refused by the server since it was kept, and not listed by it
+        // since: not shown from what's kept either.
+        const refusal = denied.get(pageId);
+        if (refusal && accessOfPage(ctx, pageId)?.refused) throw refusal;
+        return library.keptPageInfo(ctx, pageId);
+      },
+      library,
+      lostSince(tools.connection),
+    );
+    at = tick();
+  } catch (error) {
+    at = tick();
+    if (!online || !refusal(error) || error !== answeredWith) throw error;
+    // Taken only as the newest answer; where the page went is asked either
+    // way, so a load whose refusal a newer one took still follows a move.
+    if (newestAnswer(ctx, pageId, asked, signal)) {
+      // Noted first, and off the screen at once: the old copy isn't shown,
+      // from what's kept either, wherever the page went.
+      denied.set(pageId, error);
+      withdraw(ctx, pageId, true, { refused: true, at });
+      // What's kept follows at once, for a later session offline too, then
+      // the space kept afresh.
+      // In the space it's kept in, which a link may not name, as one from
+      // before the page moved.
+      // Or, kept no more after a refusal before, where that one held it.
+      let keptIn = accessOfPage(ctx, pageId)?.spaceId ?? spaceId;
+      try {
+        keptIn = library.keptPageInfo(ctx, pageId).spaceId;
+      } catch {
+        // Not kept: as held.
+      }
+      await keepAccess(ctx, keptIn, pageId, { refused: true }, at).catch(() => {});
+      tools.keepSpace(keptIn);
+      if (keptIn !== spaceId) tools.keepSpace(spaceId);
+    }
+    // Moved to another space, where this person can open it: there instead.
+    const place =
+      error.status === 404
+        ? await library.movedTo(ctx, { spaceId, nodeId: pageId }).catch(() => null)
+        : null;
+    if (place?.kind === 'page')
+      return { kind: 'moved', spaceId: place.spaceId, pageId: place.nodeId };
+    throw error;
+  }
+  // An answer given up, or older than one already taken, changes nothing:
+  // it may be from before a share changed.
+  if (served && newestAnswer(ctx, pageId, asked, signal)) {
+    denied.delete(pageId);
+    // Another role than what's kept says, as a share changed: what's kept
+    // follows at once, so a later session offline doesn't show what was.
+    let keptRole: string | null = null;
+    try {
+      keptRole = library.keptPageInfo(ctx, pageId).role;
+    } catch {
+      keptRole = null;
+    }
+    // A draft shown before goes at once, while the publication opens.
+    withdraw(ctx, pageId, info.role === 'reader', { at });
+    const held = accessOfPage(ctx, pageId);
+    let changed = keptRole !== null && keptRole !== info.role;
+    if (info.role === 'reader') {
+      // Held for every reader, a page the keeper is keeping for the first
+      // time too; written only where what's kept shows otherwise.
+      if (held?.refused || (held && held.spaceId !== info.spaceId)) changed = true;
+      await keepAccess(
+        ctx,
+        info.spaceId,
+        pageId,
+        { refused: false, publishedHead: info.heads.publishedHead },
+        at,
+      ).catch(() => {});
+    } else if (accessRestored(ctx, pageId, at)) {
+      changed = true;
+    }
+    if (changed) tools.keepSpace(info.spaceId);
+  }
+  return { kind: 'info', info, served, asked };
+}
+
+/**
+ * Ask the server at once about a page being loaded, as when its space
+ * changed: access taken away is followed without waiting on the load's
+ * images, whose result, asked for before, isn't shown after it.
+ */
+export function checkOpenPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): void {
+  if (live(tools)) void pageInfo(tools, spaceId, pageId).catch(() => {});
+}
+
+async function openPage(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  pageId: PageId,
+  signal?: AbortSignal,
+): Promise<Opened> {
+  const { ctx, library } = tools;
+  const online = live(tools);
+  const found = await pageInfo(tools, spaceId, pageId, signal);
+  if (found.kind === 'moved') return found;
+  const { info, served, asked } = found;
+  // In another space than the link named, as one from before the page
+  // moved: opened there, before its version loads, so the screen follows
+  // that space's changes.
+  if (info.spaceId !== spaceId) return { kind: 'moved', spaceId: info.spaceId, pageId };
+  // Offline, a page the server last gave this person to read, and nothing
+  // the keeper listed since says otherwise (`access.ts`), reads the
+  // publication the server named, whatever the kept tree says: not a
+  // draft, nor a publication withdrawn since.
+  const holding = served ? undefined : accessOfPage(ctx, pageId);
+  const reading = holding && !holding.refused ? holding : null;
+  const ref = { spaceId: info.spaceId, pageId };
+  const { heads } = info;
+  const draft = reading ? null : heads.draftHead;
+  let audience: 'draft' | 'published' = draft ? 'draft' : 'published';
+  let revisionId =
+    draft ??
+    (reading ? (reading.publishedHead as typeof heads.publishedHead) : heads.publishedHead);
+  if (!revisionId && online && info.role !== 'reader' && heads.publishedCount > 0) {
+    revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
+    audience = 'published';
+  }
+  if (!revisionId) return { kind: 'empty', asked };
+  let revision;
+  try {
+    revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
+  } catch (error) {
+    // Offline, a version the phone didn't keep is not kept, rather than unreachable.
+    if (!online && noWord(error)) throw new library.NotKept();
+    throw error;
+  }
+  if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
+  const { payload } = revision.opened;
+  const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
+    id,
+    name,
+    mediaType,
+  }));
+  const read = readPage(payload.markdown, attachments, library.reader);
+  // Offline, only those kept: one not kept shows as not loaded at once.
+  const wanted = [...read.images].flatMap(([id, uses]) => {
+    const attachment = payload.attachments.find((each) => each.id === id);
+    if (!attachment) return [];
+    if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) return [];
+    return [{ id, uses, size: attachment.size, attachment }];
+  });
+  const loaded = await readImages(
+    wanted,
+    (attachment) => library.readAttachment(ctx, ref, audience, attachment),
+    { each: IMAGE_LIMIT, all: IMAGES_LIMIT, signal },
+  );
+  const images = new Map<string, string>();
+  for (const { id, attachment } of wanted) {
+    const bytes = loaded.get(id);
+    if (bytes) images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
+  }
+  return {
+    kind: 'page',
+    asked,
+    spaceId: info.spaceId,
+    title: payload.title,
+    read,
+    images,
+    attachments,
+    audience,
+    extensions: payload.extensions,
+  };
+}
+
+/**
+ * A page, as the reader shows it (`reader.ts`), in a WebView with no script.
+ * A link to another page opens it here; any other link opens in the
+ * browser, and the WebView loads nothing else.
+ */
+function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
+  const tools = useTools();
+  const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji } = route.params;
+  // Under its space, so the space's changes load it again (`useFollowing`).
+  const query = useQuery({
+    queryKey: ['page', spaceId, pageId],
+    queryFn: ({ signal }) => openPage(tools, spaceId, pageId, signal),
+  });
+  // A draft the server took away isn't drawn while the publication opens.
+  useSyncExternalStore(onWithdrawn, () => withdrawn);
+  // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
+  // What the server took away since the page shown was asked for isn't
+  // drawn, the cached copy included, until a newer one has opened.
+  const taken = withdrawals.get(tools.ctx)?.get(pageId);
+  const data = query.data;
+  const gone =
+    data !== undefined &&
+    data.kind !== 'moved' &&
+    taken !== undefined &&
+    taken.at > data.asked &&
+    (taken.refused || (data.kind === 'page' && data.audience === 'draft'));
+  const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
+  const opened = gone ? undefined : query.data;
+  const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
+  // The space's pages, for its wikilinks: the tree the Pages tab loads.
+  const tree = useQuery(treeOptions(tools, pageSpace));
+  const resolved = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? linkedPages(
+            opened.read,
+            { tree: tree.data ?? null, selfId: pageId, extensions: opened.extensions },
+            library.reader,
+          )
+        : [],
+    [opened, tree.data, pageId, library],
+  );
+  // Entries of the page's link table the tree doesn't list: a link only to
+  // a page a move took where this person can open it, as the web links one.
+  const absent = useMemo(
+    () => [...new Set(resolved.flatMap((each) => (each?.absent ? [each.pageId] : [])))],
+    [resolved],
+  );
+  const moves = useQuery({
+    queryKey: ['moves', pageSpace, ...absent],
+    enabled: absent.length > 0 && live(tools),
+    queryFn: async () => {
+      const found = new Map<string, { spaceId: string; pageId: string }>();
+      for (const nodeId of absent) {
+        const place = await library
+          .movedTo(tools.ctx, { spaceId: pageSpace, nodeId })
+          .catch(() => null);
+        if (place?.kind === 'page')
+          found.set(nodeId, { spaceId: place.spaceId, pageId: place.nodeId });
+      }
+      return found;
+    },
+  });
+  const linked = useMemo(
+    () =>
+      resolved.map((each) => {
+        if (!each?.absent) return each;
+        const place = moves.data?.get(each.pageId);
+        return place ? { pageId: place.pageId, spaceId: place.spaceId, title: null } : each;
+      }),
+    [resolved, moves.data],
+  );
+  const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  // As the tree lists it now; the row's, until it has.
+  const listed = tree.data?.pages.find((page) => page.id === pageId);
+  const shownEmoji = listed ? listed.emoji : emoji;
+  const document = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? pageDocument(
+            opened.read,
+            {
+              spaceId: opened.spaceId,
+              pageId,
+              server,
+              title: shown(shownTitle),
+              emoji: shownEmoji ? shown(shownEmoji) : null,
+              linked,
+              images: opened.images,
+              attachments: opened.attachments,
+              words: {
+                imageNotLoaded: words.pages.imageNotLoaded,
+                properties: words.pages.properties,
+                attachments: words.pages.attachments,
+                alerts: {
+                  note: words.pages.alertNote,
+                  tip: words.pages.alertTip,
+                  important: words.pages.alertImportant,
+                  warning: words.pages.alertWarning,
+                  caution: words.pages.alertCaution,
+                },
+              },
+            },
+            library.reader,
+          )
+        : null,
+    [opened, server, shownTitle, shownEmoji, linked, words, library],
+  );
+  // Moved meanwhile, or in another space than the link named: the page
+  // where it is takes this one's place.
+  useEffect(() => {
+    if (opened?.kind === 'moved') {
+      navigation.replace('Page', { spaceId: opened.spaceId, pageId: opened.pageId, title, emoji });
+    }
+  }, [opened, navigation, title, emoji]);
+  const inBrowser = useCallback(
+    () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
+    [openInBrowser, server, pageSpace, pageId],
+  );
+  useEffect(() => {
+    navigation.setOptions({
+      // Not the name of a draft, or a page, the server took away.
+      title: gone || refusedHere ? '' : shown(shownTitle),
+      headerRight: () => (
+        <Pressable
+          testID="page-in-browser"
+          accessibilityRole="button"
+          accessibilityLabel={words.unlock.openBrowser}
+          onPress={inBrowser}
+          hitSlop={12}
+        >
+          <Ionicons name="open-outline" size={22} color={colors.primary} />
+        </Pressable>
+      ),
+    });
+  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser]);
+
+  // Drawn afresh after a link loaded itself (`onError`).
+  const [drawn, setDrawn] = useState(0);
+  /** Where a tap in the page goes: only the page itself loads in the WebView. */
+  const follow = (
+    request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
+  ): boolean => {
+    const { url } = request;
+    if (url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:')) {
+      return true;
+    }
+    const link = pageLink(url);
+    if (link) {
+      navigation.push('Page', {
+        spaceId: link.spaceId as SpaceId,
+        pageId: link.pageId as PageId,
+        title: '',
+        emoji: null,
+      });
+      return false;
+    }
+    const away = document ? outsideLink(url, document.outside) : null;
+    if (away) void openInBrowser(away).catch(() => {});
+    return false;
+  };
+
+  // While what the server allows opens; then its failure, if it fails, with
+  // Try again. Moved, while the page where it is takes this one's place.
+  if ((gone && query.isFetching) || query.data?.kind === 'moved') return <Loading />;
   return (
-    <ScrollView contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
-      <OfflineNote />
-      <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
-        {emoji ? `${emoji} ${title}` : title}
-      </Text>
-      <Text style={styles.hint}>{words.pages.pageSoon}</Text>
-      <Button
-        testID="page-in-browser"
-        label={words.unlock.openBrowser}
-        onPress={() => void openInBrowser(pageAddress(server, spaceId, pageId)).catch(() => {})}
-      />
-    </ScrollView>
+    <Loaded query={query} hidden={gone}>
+      {(page) => (
+        <View style={styles.grow}>
+          <OfflineNote />
+          {page.kind === 'page' && document !== null ? (
+            <WebView
+              key={drawn}
+              testID="page-body"
+              style={styles.reader}
+              source={{ html: document.html }}
+              // Every address goes through `follow`: the WebView opens one
+              // outside this list itself, before asking.
+              originWhitelist={['*']}
+              javaScriptEnabled={false}
+              onShouldStartLoadWithRequest={follow}
+              // Android lets a link load itself when the app is slow to say
+              // where it goes (250 ms): it fails, for want of a scheme the
+              // WebView knows, and the page is drawn again, `follow` still
+              // opening what it named.
+              onError={({ nativeEvent }) => {
+                if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+              }}
+              setSupportMultipleWindows={false}
+              // iOS's own: Android's renderer refuses props it doesn't have.
+              {...(Platform.OS === 'ios' && {
+                allowsLinkPreview: false,
+                dataDetectorTypes: 'none' as const,
+              })}
+            />
+          ) : (
+            <ScrollView contentContainerStyle={styles.page}>
+              <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+                {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+              </Text>
+              <Text style={styles.hint}>
+                {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
+              </Text>
+              <Button
+                testID="page-open-browser"
+                label={words.unlock.openBrowser}
+                onPress={inBrowser}
+              />
+            </ScrollView>
+          )}
+        </View>
+      )}
+    </Loaded>
   );
 }
 
@@ -632,6 +1182,7 @@ const styles = StyleSheet.create({
   detail: { fontSize: 13, color: colors.muted },
   empty: { fontSize: 15, color: colors.muted, textAlign: 'center', padding: space.large },
   page: { padding: space.edge, gap: space.medium },
+  reader: { flex: 1, backgroundColor: colors.background },
   pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
 });

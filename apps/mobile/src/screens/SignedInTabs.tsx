@@ -14,7 +14,8 @@ import {
 import { AppState, ScrollView, StyleSheet } from 'react-native';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
-import { PagesTab, type PagesTools } from './PagesTab';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { checkOpenPage, PagesTab, type PagesTools } from './PagesTab';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -43,10 +44,14 @@ const onAppState = (listener: () => void) => {
  */
 function useFollowing(
   queries: QueryClient,
-  { ctx, library, server, connection }: PagesTools,
+  tools: PagesTools,
   { fetch, confirmed, recheck }: Following,
   keeper: Keeper,
 ) {
+  const { ctx, library, server, connection } = tools;
+  // The tools as now, without hearing the stream afresh each time they're made.
+  const current = useRef(tools);
+  current.current = tools;
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const active = useSyncExternalStore(onAppState, () => AppState.currentState === 'active');
   // What's shown reads the server only once the session is confirmed too.
@@ -92,6 +97,13 @@ function useFollowing(
         else void queries.invalidateQueries({ queryKey: query.queryKey, exact: true });
       }
     };
+    // Pages still loading, their images say: asked about at once.
+    const checkLoading = (queryKey: string[]) => {
+      for (const query of cache.findAll({ queryKey })) {
+        const [, spaceId, pageId] = query.queryKey as [string, SpaceId, PageId];
+        if (query.state.fetchStatus === 'fetching') checkOpenPage(current.current, spaceId, pageId);
+      }
+    };
     const lists = () => {
       again(['spaces']);
       again(['shared']);
@@ -107,12 +119,23 @@ function useFollowing(
       },
       signal: stop.signal,
       onChange: (spaceIds) => {
-        for (const spaceId of spaceIds) again(['tree', spaceId]);
+        for (const spaceId of spaceIds) {
+          again(['tree', spaceId]);
+          // Its open pages too: a save, or access taken away.
+          // Those already loading asked at once, before the others load again.
+          checkLoading(['page', spaceId]);
+          again(['page', spaceId]);
+        }
+        // Where moved pages are now, wherever they went.
+        again(['moves']);
         lists();
         keeper.changed(ctx, spaceIds);
       },
       onMissed: () => {
         again(['tree']);
+        checkLoading(['page']);
+        again(['page']);
+        again(['moves']);
         lists();
         keeper.changed(ctx);
       },
@@ -147,11 +170,11 @@ const THEME: Theme = {
  * in its place, and the cache of what was loaded is emptied.
  */
 export function SignedInTabs({
-  pages,
+  pages: given,
   following,
   you,
 }: {
-  pages: PagesTools;
+  pages: Omit<PagesTools, 'keepSpace'>;
   following: Following;
   you: ReactNode;
 }) {
@@ -179,13 +202,18 @@ export function SignedInTabs({
   const keeper = useMemo(
     () =>
       makeKeeper(
-        (ctx, spaces) => pages.library.keep(ctx, spaces),
+        (ctx, spaces) => given.library.keep(ctx, spaces),
         () => {
-          if (pages.connection.get().online) return;
+          if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
         },
       ),
-    [pages.library, pages.connection, queries],
+    [given.library, given.connection, queries],
+  );
+  // The tab keeps a space at once when access to it changed under it.
+  const pages = useMemo<PagesTools>(
+    () => ({ ...given, keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]) }),
+    [given, keeper],
   );
   useFollowing(queries, pages, following, keeper);
   const { words } = pages;

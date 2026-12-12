@@ -98,8 +98,17 @@
     "loading": "Loading…",
     "unreachable": "Couldn’t reach {{server}}.",
     "failed": "This couldn’t be opened.",
-    "pageSoon": "Pages open in the app in the next update. For now, open this one in your browser.",
     "offline": "Offline. Showing what this phone kept, as of {{when}}.",
-    "offlineNoTime": "Offline. Showing what this phone kept."
+    "offlineNoTime": "Offline. Showing what this phone kept.",
+    "imageNotLoaded": "Image not loaded",
+    "properties": "Properties",
+    "newerFormat": "This page was saved by a newer version of WikiStow. Update the app to read it here, or open it in your browser.",
+    "notPublished": "Nothing of this page is published yet.",
+    "attachments": "Attachments",
+    "alertNote": "Note",
+    "alertTip": "Tip",
+    "alertImportant": "Important",
+    "alertWarning": "Warning",
+    "alertCaution": "Caution"
   }
 }

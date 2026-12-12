@@ -4,10 +4,13 @@
 import type {
   ClientContext,
   keptOperations,
+  movedOperations,
+  pageOperations,
   sharingOperations,
   spaceOperations,
   watchTreeChanges,
 } from '@wikistow/client';
+import type { ReaderLibrary } from './reader';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -31,6 +34,18 @@ export interface PagesLibrary {
   /** Keep every page of `spaces`, or of every space, current (`keptOperations.keep`). */
   keep(ctx: ClientContext, spaces: 'all' | readonly SpaceId[]): Promise<void>;
   watchTreeChanges: typeof watchTreeChanges;
+  /** What a page's screen reads it with (`reader.ts`). */
+  reader: ReaderLibrary;
+  loadPage: typeof pageOperations.loadPage;
+  /** A page's info as worked out from what's kept; throws `NotKept` with none. */
+  keptPageInfo: typeof keptOperations.keptPageInfo;
+  /** A version, from what's kept first, else the server (`openRevisionOf`). */
+  openRevisionOf: typeof pageOperations.openRevisionOf;
+  readAttachment: typeof pageOperations.readAttachment;
+  /** A page's published versions, newest first: an editor reads an unpublished copy's last. */
+  loadHistory: typeof pageOperations.loadHistory;
+  /** Where a move took a page, if this person can open it there. */
+  movedTo: typeof movedOperations.movedTo;
 }
 
 /**
@@ -270,3 +285,66 @@ export function placeName(tree: Tree, folderId: FolderId | null, unnamed: Unname
 /** The page's address in the web app, to open it in the browser until the phone reads it. */
 export const pageAddress = (server: string, spaceId: string, pageId: string) =>
   `${server}/s/${encodeURIComponent(spaceId)}/p/${encodeURIComponent(pageId)}`;
+
+/** An image a page shows: its attachment's size, and how many times the page uses it. */
+export type WantedImage<A> = { id: string; uses: number; size: number; attachment: A };
+
+/**
+ * Read a page's images, in the page's order, `atOnce` at a time: those
+ * whose bytes fit `each` and, each use counted, `all` together. An image
+ * is asked for once what the page lists of it fits beside those taken and
+ * those being read; one that fails, or reads larger than it lists, isn't
+ * shown, and gives its share back to those after it. Stops asking once `signal` aborts, as when
+ * the page is left.
+ */
+export async function readImages<A>(
+  wanted: readonly WantedImage<A>[],
+  read: (attachment: A) => Promise<Uint8Array>,
+  {
+    each,
+    all,
+    atOnce = 4,
+    signal,
+  }: { each: number; all: number; atOnce?: number; signal?: AbortSignal | undefined },
+): Promise<Map<string, Uint8Array>> {
+  const images = new Map<string, Uint8Array>();
+  let spent = 0;
+  let reserved = 0;
+  const reading: { image: WantedImage<A>; cost: number; bytes: Promise<Uint8Array | null> }[] = [];
+  let next = 0;
+  const ask = () => {
+    while (reading.length < atOnce && next < wanted.length && !signal?.aborted) {
+      const image = wanted[next]!;
+      const cost = image.size * image.uses;
+      // Never to fit, whatever the reads under way come to: passed over.
+      if (image.size > each || spent + cost > all) {
+        next += 1;
+        continue;
+      }
+      // To fit only if one under way fails: asked for once they're done.
+      if (spent + reserved + cost > all) return;
+      next += 1;
+      reserved += cost;
+      // One that fails isn't shown, as the web shows an image it can't open.
+      // Larger than the page lists is let go of as it comes, so what's
+      // held stays within what was set aside for it.
+      const bytes = read(image.attachment).then(
+        (got) => (got.length <= image.size ? got : null),
+        () => null,
+      );
+      reading.push({ image, cost, bytes });
+    }
+  };
+  ask();
+  while (reading.length > 0 && !signal?.aborted) {
+    const { image, cost, bytes } = reading.shift()!;
+    const got = await bytes;
+    reserved -= cost;
+    if (got && got.length <= each && spent + got.length * image.uses <= all) {
+      spent += got.length * image.uses;
+      images.set(image.id, got);
+    }
+    ask();
+  }
+  return images;
+}

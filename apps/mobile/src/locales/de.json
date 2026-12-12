@@ -98,8 +98,17 @@
     "loading": "Wird geladen…",
     "unreachable": "{{server}} ist nicht erreichbar.",
     "failed": "Das ließ sich nicht öffnen.",
-    "pageSoon": "Seiten öffnen sich mit dem nächsten Update in der App. Öffne diese bis dahin in deinem Browser.",
     "offline": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat, Stand {{when}}.",
-    "offlineNoTime": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat."
+    "offlineNoTime": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat.",
+    "imageNotLoaded": "Bild nicht geladen",
+    "properties": "Eigenschaften",
+    "newerFormat": "Diese Seite wurde mit einer neueren Version von WikiStow gespeichert. Aktualisiere die App, um sie hier zu lesen, oder öffne sie im Browser.",
+    "notPublished": "Von dieser Seite ist noch nichts veröffentlicht.",
+    "attachments": "Anhänge",
+    "alertNote": "Hinweis",
+    "alertTip": "Tipp",
+    "alertImportant": "Wichtig",
+    "alertWarning": "Warnung",
+    "alertCaution": "Vorsicht"
   }
 }

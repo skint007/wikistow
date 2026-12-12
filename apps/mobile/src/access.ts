@@ -1,0 +1,182 @@
+import type { ClientContext } from '@wikistow/client';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+
+type Kept = NonNullable<ClientContext['keptContent']>;
+type KeptSpace = Parameters<Kept['keepSpace']>[1];
+
+/**
+ * What the server answered of a page since it was kept: refused, or opened
+ * to a reader only, who reads the publication it named then and no draft;
+ * with when (`at`, on `tick`'s clock).
+ */
+export type Access = { spaceId: SpaceId; at: number } & (
+  | { refused: true }
+  | { refused: false; publishedHead: string | null }
+);
+
+/** One clock for the server's answers and the trees the keeper asks for. */
+let clock = 0;
+export const tick = () => ++clock;
+
+/** For each tree the keeper listed, when it was asked for. */
+const asked = new WeakMap<object, number>();
+
+/**
+ * A tree, as the keeper lists it, marked with when it was asked for: one
+ * asked for after an answer is the server's word on it (`allowed`).
+ */
+export async function listedNow<T extends object>(
+  list: () => Promise<T | null>,
+): Promise<T | null> {
+  const at = tick();
+  const tree = await list();
+  if (tree) asked.set(tree, at);
+  return tree;
+}
+
+/**
+ * `space` as the answers in `access` allow, and the answers a tree asked
+ * for after them shows the server's word on, to let go of. An answer holds
+ * against a tree from before it, as a keeper run already under way writes,
+ * and against what's kept: a refused page goes from the tree and its pages,
+ * a reader's page keeps no draft, and only the publication the server named.
+ */
+export function allowed(
+  spaceId: SpaceId,
+  space: KeptSpace,
+  access: ReadonlyMap<PageId, Access>,
+): { space: KeptSpace; superseded: PageId[] } {
+  const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
+  const superseded: PageId[] = [];
+  const holding = new Map<PageId, Access>();
+  for (const [pageId, each] of access) {
+    if (each.spaceId !== spaceId) continue;
+    if (each.at < listedAt) superseded.push(pageId);
+    else holding.set(pageId, each);
+  }
+  if (holding.size === 0) return { space, superseded };
+  const pages = new Map(space.pages);
+  const tree = {
+    ...space.tree,
+    pages: space.tree.pages.flatMap((page) => {
+      const held = holding.get(page.id);
+      if (!held) return [page];
+      if (held.refused) {
+        pages.delete(page.id);
+        return [];
+      }
+      const publishedHead = held.publishedHead as typeof page.publishedHead;
+      const kept = pages.get(page.id);
+      if (kept) {
+        const versions = kept.versions.filter((version) => version.id === publishedHead);
+        pages.set(page.id, { ...kept, versions });
+      }
+      return [{ ...page, draftHead: null, draftChanges: false, publishedHead }];
+    }),
+  };
+  return { space: { ...space, tree, pages }, superseded };
+}
+
+/** For each session's kept content, what the server answered of its pages. */
+const answered = new WeakMap<Kept, Map<PageId, Access>>();
+
+/**
+ * What the server answered of the session's pages, applied to every write
+ * of what's kept from now on, until a tree asked for after it is written.
+ * Called before the keeper's first run too, so a write it has under way is
+ * known when an answer comes (`keepAccess`).
+ */
+export function accessOf(kept: Kept): Map<PageId, Access> {
+  let found = answered.get(kept);
+  if (found) return found;
+  const access = new Map<PageId, Access>();
+  answered.set(kept, access);
+  const write = kept.keepSpace.bind(kept);
+  const under = new Map<SpaceId, Set<Promise<unknown>>>();
+  writing.set(kept, under);
+  kept.keepSpace = (spaceId, space) => {
+    const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
+    const shown = allowed(spaceId, space, access);
+    const done = write(spaceId, shown.space).then(() => {
+      for (const pageId of shown.superseded) {
+        // Unless answered again meanwhile.
+        const held = access.get(pageId);
+        if (held && held.spaceId === spaceId && held.at < listedAt) access.delete(pageId);
+      }
+    });
+    let these = under.get(spaceId);
+    if (!these) under.set(spaceId, (these = new Set()));
+    these.add(done);
+    const gone = () => {
+      these.delete(done);
+      if (these.size === 0 && under.get(spaceId) === these) under.delete(spaceId);
+    };
+    done.then(gone, gone);
+    return done;
+  };
+  return access;
+}
+
+/** For each session's kept content, the writes of each space under way. */
+const writing = new WeakMap<Kept, Map<SpaceId, Set<Promise<unknown>>>>();
+
+/**
+ * Hold what the server answered of a page against every write of what's
+ * kept (`accessOf`), and write it at once if what's kept shows otherwise,
+ * as soon as the server answered, not in the keeper's turn: a lock
+ * meanwhile would close what's kept before the write. A refused page goes
+ * from its space; a reader's page keeps only the publication the server
+ * names now. So a later session, opened offline before the keeper runs,
+ * doesn't show what the server took away, and a keeper run already under
+ * way doesn't write it back. Held until the keeper writes the space from a
+ * tree asked for after, or the server opens the page to an editor again
+ * (`accessRestored`). `at` is when the server answered.
+ */
+export async function keepAccess(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  pageId: PageId,
+  change: { refused: true } | { refused: false; publishedHead: string | null },
+  at: number = tick(),
+): Promise<void> {
+  const kept = ctx.keptContent;
+  if (!kept || kept.closed) return;
+  const access = accessOf(kept);
+  const before = access.get(pageId);
+  // An answer from before the one held changes nothing.
+  if (before && before.at > at) return;
+  access.set(pageId, { ...change, spaceId, at });
+  // A write under way took what's kept before the answer: what it commits
+  // is put right after it.
+  await Promise.allSettled([...(writing.get(kept)?.get(spaceId) ?? [])]);
+  if (kept.closed) return;
+  const space = kept.space(spaceId);
+  const listed = space?.tree.pages.find((page) => page.id === pageId);
+  if (!space || !listed) return;
+  const versions = space.pages.get(pageId)?.versions ?? [];
+  const differs = change.refused
+    ? true
+    : listed.draftHead !== null ||
+      listed.draftChanges ||
+      listed.publishedHead !== change.publishedHead ||
+      versions.some((version) => version.id !== change.publishedHead);
+  if (differs) await kept.keepSpace(spaceId, space);
+}
+
+/** What the server answered of the page, held against what's kept. */
+export function accessOfPage(ctx: ClientContext, pageId: PageId): Access | undefined {
+  const kept = ctx.keptContent;
+  return kept ? answered.get(kept)?.get(pageId) : undefined;
+}
+
+/**
+ * The server opened the page again, as an editor's, at `at`: later writes
+ * keep what it lists. False if nothing newer was held of it.
+ */
+export function accessRestored(ctx: ClientContext, pageId: PageId, at: number = tick()): boolean {
+  const kept = ctx.keptContent;
+  const access = kept ? answered.get(kept) : undefined;
+  const held = access?.get(pageId);
+  if (!access || !held || held.at > at) return false;
+  return access.delete(pageId);
+}
