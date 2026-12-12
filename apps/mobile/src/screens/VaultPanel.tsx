@@ -13,6 +13,7 @@ import type { Session } from '../session';
 import { colors, space } from '../theme';
 import {
   forget,
+  keyChanges,
   lock,
   open,
   openRemembered,
@@ -207,6 +208,9 @@ export function VaultPanel({
     if (state.kind !== 'locked' || state.busy) return;
     const remembered = state.remembered;
     const mine = ++step.current;
+    // A key kept or forgotten from here on, as by signing out, means this
+    // unlock keeps none.
+    const since = keyChanges(tools.stores);
     setState({ kind: 'locked', remembered, busy: true });
     const lib = (library.current ??= await tools.library());
     const result = await open(
@@ -226,13 +230,15 @@ export function VaultPanel({
     // With no face or finger to ask for now, what is kept stays as it is.
     if (check) {
       const already = await rememberedFor(tools.stores, session, accountId);
+      // Gone meanwhile, as by signing out: the stores are no longer this panel's.
+      if (gone.current || mine !== step.current) return;
       if (rememberNext && already?.version === result.unlocked.version) {
         // Kept already, as after a cancelled check: writing it again would
         // ask for the finger on Android, and cancelling would lose it.
         kept = true;
       } else if (rememberNext) {
         try {
-          await remember(tools.stores, session, result.unlocked);
+          await remember(tools.stores, session, result.unlocked, since);
           kept = true;
         } catch {
           notice = 'notKept';
@@ -289,12 +295,13 @@ export function VaultPanel({
   const setRemembered = async (on: boolean) => {
     if (state.kind !== 'open' || state.busy || !unlocked.current) return;
     const mine = ++step.current;
+    const since = keyChanges(tools.stores);
     setState({ kind: 'open', remembered: state.remembered, busy: true });
     let kept = false;
     let notice: Notice | undefined;
     if (on) {
       try {
-        await remember(tools.stores, session, unlocked.current);
+        await remember(tools.stores, session, unlocked.current, since);
         kept = true;
       } catch {
         notice = 'notKept';

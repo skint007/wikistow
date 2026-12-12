@@ -289,4 +289,15 @@ describe('answerWithin', () => {
     expect((await reader.read()).done).toBe(true);
     expect(sent[0]?.signal?.aborted).toBe(false);
   });
+
+  it('gives up a request whose sending ends the session as it starts', async () => {
+    const ended = new AbortController();
+    const send: typeof fetch = () => {
+      ended.abort(new Error('locked'));
+      return new Promise<Response>(() => {});
+    };
+    await expect(
+      answerWithin(send, 10 * WAIT, ended.signal)('https://wiki.example.com/api/x'),
+    ).rejects.toThrow('locked');
+  });
 });

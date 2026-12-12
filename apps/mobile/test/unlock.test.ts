@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import type { SecretText } from '../src/session.ts';
 import {
   forget,
+  keyChanges,
   lock,
   open,
   openRemembered,
@@ -22,6 +23,7 @@ import {
   type KeyStores,
   type Marker,
   type VaultLibrary,
+  Overtaken,
 } from '../src/unlock.ts';
 
 // Argon2id at libsodium's least cost, as `@wikistow/client/testing` has it
@@ -286,7 +288,7 @@ async function unlocked() {
 }
 
 describe('the remembered key', () => {
-  it('is forgotten after a write still waiting for the finger, not before it', async () => {
+  it('isn’t kept by a write still waiting for the finger when it is forgotten meanwhile', async () => {
     const { marker, key, stores: kept } = stores();
     // The fingerprint prompt, open until the person touches the sensor.
     let touch!: () => void;
@@ -298,14 +300,45 @@ describe('the remembered key', () => {
     };
     const opened = await unlocked();
     const keeping = remember(kept, SESSION, opened);
-    // Signed out meanwhile, as when the server ends the session.
-    const forgetting = forget(kept);
-    await new Promise((done) => setTimeout(done, 10));
+    // Signed out meanwhile, as when the server ends the session: that
+    // doesn't wait for the prompt.
+    await forget(kept);
     touch();
-    await keeping;
-    await forgetting;
+    await expect(keeping).rejects.toBeInstanceOf(Overtaken);
     expect(key.text).toBeNull();
     expect(marker.text).toBeNull();
+  });
+
+  it('isn’t kept by an unlock begun before a key was forgotten', async () => {
+    const { marker, key, stores: kept } = stores();
+    const since = keyChanges(kept);
+    await forget(kept);
+    await expect(remember(kept, SESSION, await unlocked(), since)).rejects.toBeInstanceOf(
+      Overtaken,
+    );
+    expect(key.text).toBeNull();
+    expect(marker.text).toBeNull();
+  });
+
+  it('is left be by an older attempt that ends after another key was kept', async () => {
+    const { marker, key, stores: kept } = stores();
+    const first = await unlocked();
+    await remember(kept, SESSION, first);
+    const found = await rememberedFor(kept, SESSION, first.vault.accountId);
+    // The old attempt's question to the server, answered late with no vault.
+    let answer!: (response: Response) => void;
+    const late = new Promise<Response>((done) => (answer = done));
+    const attempt = openRemembered(SESSION, found!, kept, {
+      send: server(() => late).send,
+      library: library().lib,
+    });
+    // Signed out and in again meanwhile, and a key kept for that session.
+    await forget(kept);
+    await remember(kept, SESSION, await unlocked());
+    answer(refusal(404, 'vault-missing'));
+    await expect(attempt).resolves.toEqual({ ok: false, problem: 'noVault' });
+    expect(key.text).not.toBeNull();
+    expect(marker.text).not.toBeNull();
   });
 
   it('is kept behind the check, and the marker says for which server, account and version', async () => {

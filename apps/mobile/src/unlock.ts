@@ -275,39 +275,60 @@ export async function rememberedFor(
     : null;
 }
 
-// The stores' writes and clears, one after another for each set of stores:
-// a sign-out's forgetting, sent while a write still waits for the finger,
-// runs once that write is done, so nothing is kept after it.
-const turns = new WeakMap<KeyStores, Promise<unknown>>();
+// How many times each set of stores had a key kept or forgotten. Forgetting
+// counts at once, before its clearing starts, so a write still waiting for
+// the finger (it can, for as long as the prompt stays open) can tell it was
+// overtaken, and work begun before either can tell what it saw is gone.
+const changes = new WeakMap<KeyStores, number>();
 
-function inTurn<T>(stores: KeyStores, work: () => Promise<T>): Promise<T> {
-  const done = (turns.get(stores) ?? Promise.resolve()).then(work);
-  turns.set(
-    stores,
-    done.catch(() => {}),
-  );
-  return done;
+/** The count of keys kept and forgotten in `stores`, to pass back as `since`. */
+export const keyChanges = (stores: KeyStores): number => changes.get(stores) ?? 0;
+
+const changed = (stores: KeyStores) => changes.set(stores, keyChanges(stores) + 1);
+
+/** A key that was forgotten, or kept for someone else, while this one was being kept. */
+export class Overtaken extends Error {
+  constructor() {
+    super('The remembered key changed while this one was being kept');
+    this.name = 'Overtaken';
+  }
 }
 
 /**
  * Keep the open vault's key behind the face or finger check, with what it
  * is for. The marker goes last, so a failure leaves nothing that says a key
- * is there; anything half written is cleared, and the failure stands. Takes
- * its turn with `forget`.
+ * is there; anything half written is cleared, and the failure stands.
+ * `since` is `keyChanges` when the work that asks for it began, as an
+ * unlock: if a key was forgotten or kept since, as by signing out while the
+ * finger was asked for, this one isn't kept (`Overtaken`).
  */
-export const remember = (stores: KeyStores, session: Session, unlocked: Unlocked) =>
-  inTurn(stores, () => keep(stores, session, unlocked));
-
-async function keep(stores: KeyStores, session: Session, unlocked: Unlocked): Promise<void> {
+export async function remember(
+  stores: KeyStores,
+  session: Session,
+  unlocked: Unlocked,
+  since = keyChanges(stores),
+): Promise<void> {
   const marker: Marker = {
     server: session.server,
     accountId: unlocked.vault.accountId,
     version: unlocked.version,
   };
+  const stands = () => {
+    if (keyChanges(stores) !== since) throw new Overtaken();
+  };
   try {
+    stands();
     await stores.key.write(JSON.stringify({ ...marker, key: toBase64(unlocked.vault.vaultKey) }));
+    stands();
     await stores.marker.write(JSON.stringify(marker));
+    // Forgotten while the marker was written: the forgetting's clearing may
+    // have gone first, so this clears again.
+    stands();
+    changed(stores);
   } catch (error) {
+    // Overtaken by another kept key, this one's write may have replaced it:
+    // what's there is cleared either way, and that one asks the passphrase
+    // next time. Overtaken by a forgetting, there is nothing to keep.
     await drop(stores).catch(() => {});
     throw error;
   }
@@ -318,10 +339,13 @@ async function keep(stores: KeyStores, session: Session, unlocked: Unlocked): Pr
  * key that is gone. A marker the store won't remove is written over with
  * nothing, which reads back as none. Fails if neither took, as on a phone
  * whose storage can't be written: the key would come back after a restart.
- * The guarded key is removed either way, as far as the store lets it.
- * Takes its turn with `remember`, so it runs after a write still waiting.
+ * The guarded key is removed either way, as far as the store lets it. Counts
+ * at once, so a write still waiting for the finger keeps nothing after it.
  */
-export const forget = (stores: KeyStores): Promise<void> => inTurn(stores, () => drop(stores));
+export function forget(stores: KeyStores): Promise<void> {
+  changed(stores);
+  return drop(stores);
+}
 
 async function drop(stores: KeyStores): Promise<void> {
   let failure: unknown = null;
@@ -336,8 +360,13 @@ async function drop(stores: KeyStores): Promise<void> {
   if (failure) throw failure;
 }
 
-/** Forgets, where nothing better can be done if it fails: the next open forgets again. */
-const forgetNow = (stores: KeyStores) => forget(stores).catch(() => {});
+/**
+ * Forgets the key that was there `since`, where nothing better can be done
+ * if it fails: the next open forgets again. A key kept or forgotten since
+ * isn't the one this is about, and stays.
+ */
+const forgetSince = (stores: KeyStores, since: number) =>
+  keyChanges(stores) === since ? forget(stores).catch(() => {}) : Promise.resolve();
 
 /** What opening with the remembered key came to. */
 export type RememberedResult =
@@ -362,6 +391,10 @@ export async function openRemembered(
   stores: KeyStores,
   tools: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
 ): Promise<RememberedResult> {
+  // What is learnt of the key is about the one there now: one kept or
+  // forgotten meanwhile, as after signing out and in as someone else, is left be.
+  const since = keyChanges(stores);
+  const forgetNow = () => forgetSince(stores, since);
   // The version first, which needs no face or finger: nobody is asked for
   // one only to be asked for the passphrase after.
   const served = await servedVault(session, tools);
@@ -370,11 +403,11 @@ export async function openRemembered(
     // server that didn't answer: the key stays. Unless the version moved
     // too: then the passphrase changed, whatever the format.
     const moved = served.version !== undefined && served.version !== marker.version;
-    if (served.problem === 'noVault' || moved) await forgetNow(stores);
+    if (served.problem === 'noVault' || moved) await forgetNow();
     return { ok: false, problem: served.problem };
   }
   if (served.version !== marker.version) {
-    await forgetNow(stores);
+    await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
   let text: string | null;
@@ -383,6 +416,8 @@ export async function openRemembered(
   } catch {
     return { ok: false, problem: 'notChecked' };
   }
+  // Forgotten or replaced while the finger was asked for: not this one to use.
+  if (keyChanges(stores) !== since) return { ok: false, problem: 'notChecked' };
   const kept = text === null ? null : Kept.safeParse(safeJson(text));
   if (
     !kept?.success ||
@@ -390,13 +425,13 @@ export async function openRemembered(
     kept.data.accountId !== marker.accountId ||
     kept.data.version !== marker.version
   ) {
-    await forgetNow(stores);
+    await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
   const vaultKey = fromBase64(kept.data.key);
   // Not Base64: no key at all. One of the wrong length doesn't open the vault.
   if (vaultKey === null) {
-    await forgetNow(stores);
+    await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
   try {
@@ -408,7 +443,7 @@ export async function openRemembered(
     if (opened.ok) return opened;
     // Moved meanwhile, or a key that doesn't open the vault any more.
     if (opened.problem === 'changed' || opened.problem === 'wrongPassphrase') {
-      await forgetNow(stores);
+      await forgetNow();
       return { ok: false, problem: 'forgotten' };
     }
     return opened;

@@ -50,8 +50,8 @@ class Waiting {
    */
   until<T>(work: () => Promise<T>): Promise<T> {
     if (this.#over) return Promise.reject(this.#over.reason);
-    const running = work();
     return new Promise<T>((resolve, reject) => {
+      // Listening first: `work` may give the request up as it starts.
       const stopped = () => reject(this.#over?.reason);
       this.stop.signal.addEventListener('abort', stopped);
       const settle = (done: () => void) => {
@@ -59,6 +59,13 @@ class Waiting {
         if (this.#over) reject(this.#over.reason);
         else done();
       };
+      let running: Promise<T>;
+      try {
+        running = work();
+      } catch (error) {
+        settle(() => reject(error));
+        return;
+      }
       running.then(
         (value) => settle(() => resolve(value)),
         (error: unknown) => settle(() => reject(error)),

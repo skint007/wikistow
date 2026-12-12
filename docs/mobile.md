@@ -91,7 +91,7 @@ Beside the key, and outside the check, the app keeps which server, account and v
 | The vault version moved, or the key doesn't open the vault | The same |
 | The server can't be reached | Keeps the key, and says so |
 | The switch is turned off, under the open vault or on the locked screen | Forgets the key. If the phone's storage won't let it, the switch stays on and the app says so |
-| Signing out, on the phone or by the server | Forgets the key with the session, after any write of it still waiting for the face or finger, so it isn't kept again after |
+| Signing out, on the phone or by the server | Forgets the key with the session, at once. A write of the key still waiting for the face or finger then keeps nothing, and neither does an unlock begun before; an older unlock that ends later leaves a key kept since alone (`keyChanges`, `src/unlock.ts`) |
 
 Lock closes the session and zeroes the keys, and the locked screen takes the tabs' place, with everything they loaded. So does leaving the signed-in screen.
 
