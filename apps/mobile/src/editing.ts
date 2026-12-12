@@ -344,6 +344,11 @@ export class EditSession {
     return this.#onDevice;
   }
 
+  /** Whether the page has a change waiting on this phone, as the queue says now. */
+  set onDevice(waiting: boolean) {
+    this.#onDevice = waiting;
+  }
+
   /** Whether it was closed: nothing more is saved, or said. */
   get closed(): boolean {
     return this.#closed;

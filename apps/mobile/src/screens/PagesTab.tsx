@@ -736,8 +736,8 @@ function withPicks(
   if (keys.length === 0) return extensions;
   // A table this app can't read (another format, or malformed) is left as
   // it is; an empty one of its own takes the picks.
-  const raw = extensions[LINKS] as { format?: unknown; links?: unknown } | undefined;
-  const readable = raw === undefined || (raw.format === 1 && Array.isArray(raw.links));
+  const raw = extensions[LINKS] as { format?: unknown; links?: unknown } | null | undefined;
+  const readable = raw === undefined || (raw?.format === 1 && Array.isArray(raw.links));
   if (!readable || (table.size === 0 && Array.isArray(raw?.links) && raw.links.length > 0)) {
     return extensions;
   }

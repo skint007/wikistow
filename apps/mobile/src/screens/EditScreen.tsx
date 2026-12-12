@@ -783,6 +783,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         const editing = session.current;
         if (!editing || editing.closed) return;
         setFailure(entry?.failure ?? null);
+        // The session too, which the status follows after each save.
+        editing.onDevice = entry !== null;
         setOnDevice(entry !== null);
       })
       .catch(() => {});
