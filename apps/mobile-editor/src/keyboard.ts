@@ -73,9 +73,46 @@ function caretRect(): DOMRect | null {
   range.collapse(true);
   const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
   if (rect.height > 0) return rect;
-  // An empty line has no box: its element's stands in.
+  // No box where it is, as just after a line break: the text beside it.
+  const beside = besideRect(node, selection.focusOffset);
+  if (beside) return beside;
+  // An empty line: its element's box stands in.
   const element = node instanceof Element ? node : node.parentElement;
   return element ? element.getBoundingClientRect() : null;
+}
+
+/** The box of the character at `offset` in `node`, or of the one before; null if none has one. */
+function besideRect(node: Node, offset: number): DOMRect | null {
+  const text =
+    node.nodeType === Node.TEXT_NODE
+      ? { node, at: offset }
+      : (() => {
+          const child = node.childNodes[offset] ?? node.childNodes[offset - 1];
+          if (!child) return null;
+          if (child.nodeType === Node.TEXT_NODE) {
+            return {
+              node: child,
+              at: child === node.childNodes[offset] ? 0 : child.textContent!.length,
+            };
+          }
+          const first = child instanceof Element ? child.getClientRects()[0] : undefined;
+          return first && first.height > 0 ? { rect: first } : null;
+        })();
+  if (!text) return null;
+  if ('rect' in text) return text.rect;
+  const length = text.node.textContent?.length ?? 0;
+  for (const [start, end] of [
+    [text.at, text.at + 1],
+    [text.at - 1, text.at],
+  ] as const) {
+    if (start < 0 || end > length) continue;
+    const range = document.createRange();
+    range.setStart(text.node, start);
+    range.setEnd(text.node, end);
+    const box = range.getClientRects()[0];
+    if (box && box.height > 0) return box;
+  }
+  return null;
 }
 
 /** The elements that scroll `from` up or down, nearest first, then the page. */
@@ -109,9 +146,13 @@ function keepCaretShown() {
       const caret = caretRect();
       if (!caret) return;
       const box = scroller.getBoundingClientRect();
-      const top = scroller === page ? MARGIN : Math.max(box.top, 0) + MARGIN;
-      const bottom = scroller === page ? floor : Math.min(box.bottom, floor) - MARGIN;
-      if (bottom <= top) continue;
+      const shown = { top: scroller === page ? 0 : Math.max(box.top, 0) };
+      const end = scroller === page ? floor + MARGIN : Math.min(box.bottom, floor + MARGIN);
+      // Less room around the line where there is little: never more than it leaves.
+      const room = Math.max(0, Math.min(MARGIN, (end - shown.top - caret.height) / 2));
+      const top = shown.top + room;
+      const bottom = end - room;
+      if (bottom - top < caret.height) continue;
       const by =
         caret.bottom > bottom ? caret.bottom - bottom : caret.top < top ? caret.top - top : 0;
       if (by === 0) continue;
