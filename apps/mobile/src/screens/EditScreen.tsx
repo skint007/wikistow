@@ -452,39 +452,48 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
    * Save what the editor holds now. False if it didn't say, once open:
    * what it holds may not be saved, whatever the session says.
    */
-  const settle = useCallback(async (): Promise<boolean> => {
-    const editing = session.current;
-    if (!editing) return true;
-    // Files being added first: their links then go in before the text is read.
-    let stalled = false;
-    for (;;) {
-      if (uploads.current.size > 0) {
-        await Promise.allSettled([...uploads.current]);
-        continue;
+  const settle = useCallback(
+    async (hurry = false): Promise<boolean> => {
+      const editing = session.current;
+      if (!editing) return true;
+      // Files being added first: their links then go in before the text is read.
+      // Lock and Sign out (`hurry`) don't wait for them, which may take minutes:
+      // files still being added count as unsaved, and the person is asked.
+      let stalled = false;
+      for (;;) {
+        if (hurry && (uploads.current.size > 0 || adding.current.count > 0)) {
+          stalled = true;
+          break;
+        }
+        if (uploads.current.size > 0) {
+          await Promise.allSettled([...uploads.current]);
+          continue;
+        }
+        const now = adding.current;
+        if (now.count === 0) break;
+        // An editor that stopped short never says it's done: what it holds
+        // then may lack links, and isn't counted as said.
+        const left = now.moved + ADDING_WAIT - Date.now();
+        if (left <= 0) {
+          stalled = true;
+          break;
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await new Promise<void>((resolve) => {
+          now.waiting.push(resolve);
+          timer = setTimeout(resolve, left);
+        });
+        clearTimeout(timer);
       }
-      const now = adding.current;
-      if (now.count === 0) break;
-      // An editor that stopped short never says it's done: what it holds
-      // then may lack links, and isn't counted as said.
-      const left = now.moved + ADDING_WAIT - Date.now();
-      if (left <= 0) {
-        stalled = true;
-        break;
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await new Promise<void>((resolve) => {
-        now.waiting.push(resolve);
-        timer = setTimeout(resolve, left);
-      });
-      clearTimeout(timer);
-    }
-    // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
-    post({ type: 'hold', on: true });
-    const text = await readText();
-    if (text !== null) editing.edit(text);
-    await editing.flush();
-    return !stalled && (text !== null || !readied.current);
-  }, [readText, post]);
+      // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
+      post({ type: 'hold', on: true });
+      const text = await readText();
+      if (text !== null) editing.edit(text);
+      await editing.flush();
+      return !stalled && (text !== null || !readied.current);
+    },
+    [readText, post],
+  );
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
 
   // Whether the editor said its text when last asked.
@@ -494,7 +503,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     () =>
       editorOpened({
         settle: async () => {
-          answered.current = await settle();
+          answered.current = await settle(true);
         },
         unsaved: () => !answered.current || !(session.current?.done ?? true),
         close: () => session.current?.close(),

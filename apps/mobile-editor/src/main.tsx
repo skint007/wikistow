@@ -1,7 +1,12 @@
 import { showLanguage } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import { PageEditor } from '@/page/editor/page-editor';
-import type { AttachmentAssist, EditorSurfaceHandle, LinkAssist } from '@/page/editor/surface';
+import {
+  lineBreakOf,
+  type AttachmentAssist,
+  type EditorSurfaceHandle,
+  type LinkAssist,
+} from '@/page/editor/surface';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -80,7 +85,11 @@ function Editor({ opening }: { opening: Opening }) {
       // At the end instead, said as an edit: `replace` doesn't say it.
       const handle = surface.current;
       if (handle) {
-        const markdown = `${handle.read().trimEnd()}\n\n${links.join('\n\n')}\n`;
+        // In the page's own line breaks, as the web's `#append`.
+        const text = handle.read();
+        const markdown = [text.trimEnd(), ...links]
+          .filter(Boolean)
+          .join(lineBreakOf(text).repeat(2));
         handle.replace(markdown);
         send({ type: 'changed', markdown });
       }
