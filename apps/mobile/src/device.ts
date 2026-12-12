@@ -183,27 +183,36 @@ function phoneFolder(directory: Directory): PlainFolder {
     },
     write: async (name, bytes) => {
       directory.create({ intermediates: true, idempotent: true });
-      const next = file(`${name}.next`);
-      if (next.exists) next.delete();
-      next.create();
-      await next.write(bytes);
       const kept = file(name);
+      const next = file(`${name}.next`);
+      // Cut short between removing the file and moving its copy in: the
+      // copy is the last whole one, and takes its place before anything else.
+      if (!kept.exists && next.exists) await next.move(kept);
+      const fresh = file(`${name}.next`);
+      if (fresh.exists) fresh.delete();
+      fresh.create();
+      await fresh.write(bytes);
       if (kept.exists) kept.delete();
-      await next.move(kept);
+      await fresh.move(file(name));
     },
     remove: async (name) => {
       for (const kept of [file(name), file(`${name}.next`)]) {
         if (kept.exists) kept.delete();
       }
     },
-    list: async () =>
-      directory.exists
-        ? directory
-            .list()
-            .flatMap((entry) =>
-              entry instanceof File ? [{ name: entry.name, size: entry.size }] : [],
-            )
-        : [],
+    // A copy whose file is gone is listed as the file it stands for.
+    list: async () => {
+      if (!directory.exists) return [];
+      const found = new Map<string, number>();
+      const copies = new Map<string, number>();
+      for (const entry of directory.list()) {
+        if (!(entry instanceof File)) continue;
+        if (entry.name.endsWith('.next')) copies.set(entry.name.slice(0, -5), entry.size);
+        else found.set(entry.name, entry.size);
+      }
+      for (const [name, size] of copies) if (!found.has(name)) found.set(name, size);
+      return [...found].map(([name, size]) => ({ name, size }));
+    },
   };
 }
 
@@ -215,13 +224,23 @@ function phoneFolder(directory: Directory): PlainFolder {
  */
 function phoneFolders(): PhoneFolders {
   const root = new Directory(Paths.document, 'kept');
+  // Says a delete was begun, beside the folder rather than in it, until it is done.
+  const deleting = new File(Paths.document, 'kept-deleting');
+  const finish = async () => {
+    if (root.exists) root.delete();
+    if (deleting.exists) deleting.delete();
+  };
   return {
     items: phoneFolder(new Directory(root, 'items')),
     queue: phoneFolder(new Directory(root, 'queue')),
     unlock: phoneFolder(new Directory(root, 'unlock')),
     meta: phoneFolder(new Directory(root, 'meta')),
     clear: async () => {
-      if (root.exists) root.delete();
+      if (!deleting.exists) deleting.create();
+      await finish();
+    },
+    finishClearing: async () => {
+      if (deleting.exists) await finish();
     },
   };
 }

@@ -28,8 +28,13 @@ export interface PhoneFolders {
   unlock: PlainFolder;
   /** Whose it is, and the trust marks. */
   meta: PlainFolder;
-  /** Delete every folder, with all they hold. */
+  /**
+   * Delete every folder, with all they hold. Noted first, so one cut short,
+   * or that failed, is finished by `finishClearing`.
+   */
   clear(): Promise<void>;
+  /** Finish a delete that was cut short or failed, if one was. */
+  finishClearing(): Promise<void>;
 }
 
 /**
@@ -148,6 +153,12 @@ export function phoneKept(folders: PhoneFolders) {
       await folders.clear();
     });
 
+  /** No write a session begun before now lands from here on, and none under way is still landing. */
+  const endSessions = async () => {
+    signOuts += 1;
+    await Promise.allSettled([...writing]);
+  };
+
   /**
    * `folder`, whose writes and removals fail once a sign-out came after
    * `since`: a session's writes, as an unlock still under way, keep
@@ -220,6 +231,8 @@ export function phoneKept(folders: PhoneFolders) {
      */
     keptFor: (account: KeptAccount, server: string, since: number): Promise<boolean> =>
       stillThen(since, async () => {
+        // A sign-out's delete that didn't finish goes first.
+        await folders.finishClearing();
         const kept = await whose();
         if (kept && (kept.id !== account.id || kept.server !== server)) await clear();
         if (kept?.id !== account.id || kept.name !== account.name || kept.server !== server) {
@@ -259,15 +272,28 @@ export function phoneKept(folders: PhoneFolders) {
      * further than signing in. The rest stays, sealed, for the same
      * account's next sign-in (decision 10).
      */
-    forgetMe: (): Promise<void> => accountTurn(() => folders.unlock.remove(ME)).catch(() => {}),
+    forgetMe: (): Promise<void> => {
+      // The session the server ended keeps nothing more either.
+      const ended = endSessions();
+      return accountTurn(async () => {
+        await ended;
+        await folders.unlock.remove(ME);
+      }).catch(() => {});
+    },
     /**
      * Signing out: delete everything kept, once the keeper has stopped.
      * Counts at once, so work begun before keeps nothing after.
      */
     forgetAll: (): Promise<void> => {
-      signOuts += 1;
-      return accountTurn(clear).catch(() => {});
+      const ended = endSessions();
+      return accountTurn(async () => {
+        await ended;
+        await clear();
+      }).catch(() => {});
     },
+    /** At start: finish a sign-out's delete that an app closed, or a failure, cut short. */
+    finishClearing: (): Promise<void> =>
+      accountTurn(() => folders.finishClearing()).catch(() => {}),
   };
 }
 
@@ -297,10 +323,8 @@ export function memoryFolders() {
     unlock: memoryFolder(),
     meta: memoryFolder(),
   };
-  return {
-    ...parts,
-    clear: async () => {
-      for (const part of Object.values(parts)) part.files.clear();
-    },
+  const clear = async () => {
+    for (const part of Object.values(parts)) part.files.clear();
   };
+  return { ...parts, clear, finishClearing: async () => {} };
 }

@@ -96,6 +96,8 @@ export default function App() {
       await ready;
       // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
       const show = (next: Showing) => setShowing((now) => (now.screen === 'starting' ? next : now));
+      // A sign-out's delete of what was kept that didn't finish, first.
+      await kept.finishClearing();
       const session = await startingSession(sessionSecret, note, sha256, leaving);
       if (session) return show({ screen: 'account', session });
       const keptFor = (await kept.whose())?.name;

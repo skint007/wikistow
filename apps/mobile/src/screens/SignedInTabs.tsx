@@ -44,6 +44,14 @@ function useFollowing(
     before.current = live;
     void queries.invalidateQueries();
   }, [live, queries]);
+  // Back in front, online: changes while away went unheard, so what's
+  // shown loads again, as the web's queries do when a tab is back in view.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    const back = active && !wasActive.current;
+    wasActive.current = active;
+    if (back && live) void queries.invalidateQueries();
+  }, [active, live, queries]);
   useEffect(() => {
     if (!live || !active) return;
     keeper.changed(ctx);

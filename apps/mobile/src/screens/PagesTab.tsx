@@ -176,12 +176,15 @@ function OfflineNote() {
       <Text style={styles.offlineText}>
         {asOf ? filled(words.pages.offline, { when: whenOf(asOf) }) : words.pages.offlineNoTime}
       </Text>
-      <Button
-        testID="offline-retry"
-        quiet
-        label={words.account.retry}
-        onPress={() => void connection.check()}
-      />
+      {/* Online and waiting to be confirmed, there is nothing to ask again. */}
+      {!state.online && (
+        <Button
+          testID="offline-retry"
+          quiet
+          label={words.account.retry}
+          onPress={() => void connection.check()}
+        />
+      )}
     </View>
   );
 }

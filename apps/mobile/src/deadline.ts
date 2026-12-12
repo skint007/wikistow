@@ -77,6 +77,14 @@ class Waiting {
     });
   }
 
+  /**
+   * A part of the body failed before the request was given up: the
+   * connection dropped. Not one the caller gave up, or Lock did.
+   */
+  dropped() {
+    if (!this.#over) this.#silent?.();
+  }
+
   /** Waits `ms` again, for the headers or the body's next part. */
   wait() {
     clearTimeout(this.#timer);
@@ -163,6 +171,7 @@ function answer(response: Response, source: ReadableStream<Uint8Array>, waiting:
       }
       return part;
     } catch (error) {
+      waiting.dropped();
       waiting.end();
       void from.cancel(error).catch(() => {});
       throw error;

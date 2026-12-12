@@ -323,10 +323,13 @@ async function judged(
       // go on what was noted before.
       if (at.keyVersion > kept.anchor.keyVersion) throw error;
     }
+    // Keys the directory shows weren't the anchor's, or replaced without a
+    // chain from it: perhaps an attack, whatever the vault opened to.
+    if (check?.kind === 'substituted') return 'rollback';
     if (check?.kind === 'replaced') {
       const now = await unlock.anchor();
       if (now && lib.sameKeys(now.anchor, kept.anchor)) {
-        kept = { ...now, successor: check.current };
+        kept = { ...now, successor: later(now.successor, check.current) };
         await unlock.keepAnchor(kept).catch(() => {});
       }
     }
@@ -337,6 +340,13 @@ async function judged(
   }
   return check?.kind === 'replaced' && lib.sameKeys(check.current, at) ? 'ok' : 'rollback';
 }
+
+/**
+ * The successor to note: never back from one noted before, as a directory
+ * that now shows an older chain would have it.
+ */
+const later = (noted: PublicIdentity | null, shown: PublicIdentity): PublicIdentity =>
+  noted && noted.keyVersion >= shown.keyVersion ? noted : shown;
 
 /**
  * Move the anchor to the keys the phone unlocked with. A successor the
@@ -383,7 +393,7 @@ export async function checkKept(
     // Noted only over the anchor it checked.
     const now = await unlock.anchor();
     if (check.kind === 'replaced' && now && lib.sameKeys(now.anchor, before.anchor)) {
-      await unlock.keepAnchor({ ...now, successor: check.current });
+      await unlock.keepAnchor({ ...now, successor: later(now.successor, check.current) });
     }
   } catch {
     // Without a clear answer, what the phone noted before stands.

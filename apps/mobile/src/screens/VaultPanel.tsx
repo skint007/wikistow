@@ -1,4 +1,5 @@
 import type { ClientContext } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import {
   useCallback,
   useEffect,
@@ -426,7 +427,9 @@ export function VaultPanel({
       })
       .catch((error: unknown) => {
         if (!current()) return;
-        if (error instanceof lib.CryptoError) void lockNow({ notice: 'failed' });
+        // The server's word that the session is over, as anywhere in the app.
+        if (error instanceof ApiError && error.code === 'unauthenticated') signedOutNow.current();
+        else if (error instanceof lib.CryptoError) void lockNow({ notice: 'failed' });
         else if (!over) retry = setTimeout(() => setConfirmations((count) => count + 1), PROBE_MS);
       })
       .finally(() => {

@@ -134,4 +134,14 @@ describe('what the phone keeps', () => {
     expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
     expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
   });
+
+  it('keeps nothing a session writes after the server ended it, and keeps the pages', async () => {
+    const kept = phoneKept(memoryFolders());
+    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    const { content } = kept.forSession();
+    await content.items.write('page', bytes('sealed'));
+    await kept.forgetMe();
+    await expect(content.unlock.write('vault', bytes('wrapper'))).rejects.toThrow();
+    expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
+  });
 });

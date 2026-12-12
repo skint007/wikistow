@@ -114,6 +114,22 @@ describe('answerWithin', () => {
     expect(silent).toBe(2);
   });
 
+  it('says a body whose connection drops at once was lost too', async () => {
+    let silent = 0;
+    const send: typeof fetch = async () =>
+      new RealResponse(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"a":'));
+            setTimeout(() => controller.error(new TypeError('Network connection lost')), 5);
+          },
+        }),
+      );
+    const answer = await answerWithin(send, WAIT, undefined, () => (silent += 1))('https://w/x');
+    await expect(answer.json()).rejects.toThrow('Network connection lost');
+    expect(silent).toBe(1);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(

@@ -775,6 +775,34 @@ describe('opening with what the phone kept', () => {
     expect(offline).toEqual({ ok: false, problem: 'keysReplaced' });
   });
 
+  it('refuses the keys it last unlocked with when the directory shows others in their place', async () => {
+    let substituted = false;
+    const { lib, kept } = keeping({
+      keysCheck: async () => (substituted ? { kind: 'substituted' } : { kind: 'same' }),
+    });
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    substituted = true;
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+  });
+
+  it('never notes an older successor over a newer one', async () => {
+    const person = () => generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public;
+    const third = { ...person(), keyVersion: 3 };
+    const second = { ...person(), keyVersion: 2 };
+    let shown: typeof third | null = null;
+    const { lib, kept } = keeping({
+      keysCheck: async () =>
+        shown ? { kind: 'replaced', current: shown, own: false } : { kind: 'same' },
+    });
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    shown = third;
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    shown = second;
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect((await keptUnlock(kept.content).anchor())?.successor).toEqual(third);
+  });
+
   it('opens with the remembered key offline, at the version kept', async () => {
     const { lib, kept, started } = keeping();
     const first = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
