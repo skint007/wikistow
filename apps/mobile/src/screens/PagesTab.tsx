@@ -50,6 +50,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
+import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
   outsideLink,
@@ -544,37 +545,6 @@ const deniedIn = (ctx: ClientContext) => {
   return found;
 };
 
-/**
- * For each session, the pages whose draft the server took away (a reader
- * now), or that it refused: a draft, or a page, opened before isn't drawn
- * while what the server allows opens.
- */
-const withdrawals = new WeakMap<ClientContext, Map<string, { at: number; refused: boolean }>>();
-let withdrawn = 0;
-const withdrawnListeners = new Set<() => void>();
-/** A draft, or with `refused` the page, the server took away at `at`; or for an editor, nothing. */
-function withdraw(
-  ctx: ClientContext,
-  pageId: string,
-  reader: boolean,
-  { refused = false, at = tick() }: { refused?: boolean; at?: number } = {},
-) {
-  let pages = withdrawals.get(ctx);
-  if (!pages) withdrawals.set(ctx, (pages = new Map()));
-  const before = pages.get(pageId);
-  // Each answer noted at its time, a second downgrade's too: what was
-  // asked for before it isn't drawn.
-  if (!reader && !before) return;
-  if (reader) pages.set(pageId, { at, refused });
-  else pages.delete(pageId);
-  withdrawn += 1;
-  for (const listener of withdrawnListeners) listener();
-}
-const onWithdrawn = (listener: () => void) => {
-  withdrawnListeners.add(listener);
-  return () => withdrawnListeners.delete(listener);
-};
-
 /** For each session, when the newest answer taken of each page was asked for. */
 const newestAsked = new WeakMap<ClientContext, Map<string, number>>();
 /**
@@ -822,7 +792,7 @@ async function openPage(
     attachments,
     audience,
     extensions: payload.extensions,
-    editable: served && info.role !== 'reader',
+    editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
   };
 }
 
@@ -841,11 +811,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     queryFn: ({ signal }) => openPage(tools, spaceId, pageId, signal),
   });
   // A draft the server took away isn't drawn while the publication opens.
-  useSyncExternalStore(onWithdrawn, () => withdrawn);
+  useSyncExternalStore(onWithdrawn, withdrawnCount);
   // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
   // What the server took away since the page shown was asked for isn't
   // drawn, the cached copy included, until a newer one has opened.
-  const taken = withdrawals.get(tools.ctx)?.get(pageId);
+  const taken = takenAway(tools.ctx, pageId);
   const data = query.data;
   const gone =
     data !== undefined &&

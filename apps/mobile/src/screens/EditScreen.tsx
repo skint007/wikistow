@@ -1,16 +1,37 @@
+import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AttachmentRef, LinkablePage, RevisionId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { tick } from '../access';
 import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { pageAddress } from '../pages';
 import { colors, space } from '../theme';
+import { editorOpened } from '../unsaved';
+import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor } from '../words';
 import { Button, Problem } from './parts';
 import type { PagesParams, PagesTools } from './PagesTab';
@@ -27,6 +48,9 @@ const EDITOR_BASE = 'https://editor.wikistow.invalid/';
 
 /** The largest image the editor is given, as the reader's (`PagesTab.tsx`). */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
+
+/** How long the editor may take to say its text before leaving goes on without it. */
+const READ_MS = 2_000;
 
 let editorHtml: Promise<string> | null = null;
 function loadEditor(): Promise<string> {
@@ -52,8 +76,10 @@ type Prepared =
       pages: LinkablePage[] | null;
       table: [string, string][];
     }
-  /** Saved by a newer version of WikiStow, or not this person's to edit. */
-  | { kind: 'newer' | 'readOnly' };
+  /** Saved by a newer version of WikiStow. */
+  | { kind: 'newer' }
+  /** Not this person's to edit now, as the server says. */
+  | { kind: 'readOnly' };
 
 async function prepare(tools: PagesTools, pageId: PageId): Promise<Prepared> {
   const { ctx, library } = tools;
@@ -89,7 +115,42 @@ const base64 = (bytes: Uint8Array): string => {
 type Message =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
-  | { type: 'attachment'; id: string };
+  | { type: 'attachment'; id: string }
+  | { type: 'text'; id: number; markdown: string };
+
+/** What the editor page said, if it is one of its messages. */
+function messageOf(data: string): Message | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const message = value as Record<string, unknown>;
+  switch (message['type']) {
+    case 'ready':
+      return { type: 'ready' };
+    case 'changed':
+      return typeof message['markdown'] === 'string'
+        ? { type: 'changed', markdown: message['markdown'] }
+        : null;
+    case 'attachment':
+      return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
+    case 'text':
+      return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
+        ? { type: 'text', id: message['id'], markdown: message['markdown'] }
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** A refusal of the server's own: the page gone, or not this person's to edit. */
+const refused = (error: unknown) =>
+  error instanceof ApiError &&
+  [403, 404, 410].includes(error.status) &&
+  error.code !== 'unreadable-response';
 
 type Props = NativeStackScreenProps<PagesParams, 'Edit'> & { tools: PagesTools };
 
@@ -97,69 +158,151 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & { tools: PagesTools }
  * A page's draft in the web app's editor (`apps/mobile-editor`), in a
  * WebView with script: the source and visual editors, and Properties.
  * Saved as drafts as the web saves them (`EditSession`), online only.
+ * Opened once: the tools made afresh, as when the connection comes back,
+ * keep the draft and what saving it has done.
  */
 export function EditScreen({ route, navigation, tools }: Props) {
   const { pageId } = route.params;
-  const { words, library, ctx, server, openInBrowser, connection } = tools;
+  const { words } = tools;
+  const current = useRef(tools);
+  current.current = tools;
   const queries = useQueryClient();
   const [html, setHtml] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [failed, setFailed] = useState(false);
   const [status, setStatus] = useState<EditSession['status']>('saved');
+  // The server took the draft away: the editor goes, nothing asked.
+  const [lost, setLost] = useState(false);
   const session = useRef<EditSession | null>(null);
   const view = useRef<ComponentRef<typeof WebView>>(null);
+  // When the draft was asked for (`tick`), against what the server takes away since.
+  const openedAt = useRef(0);
+  const loads = useRef(0);
+  const readied = useRef(false);
+  const loaded = useRef(false);
 
   const open = useCallback(() => {
+    if (session.current) return;
+    const mine = (loads.current += 1);
     setFailed(false);
-    void Promise.all([loadEditor(), prepare(tools, pageId)]).then(
+    openedAt.current = tick();
+    void Promise.all([loadEditor(), prepare(current.current, pageId)]).then(
       ([page, draft]) => {
+        if (mine !== loads.current) return;
         if (draft.kind === 'draft') {
           session.current = new EditSession(
-            library.editing,
+            current.current.library.editing,
             draft.base,
-            (input) => library.saveDraft(ctx, { page: draft.ref, ...input }),
-            setStatus,
+            // As a live session's saves do, no link is renamed: the editor
+            // holds the text as typed, and the next save builds on it.
+            (input) =>
+              current.current.library.saveDraft(current.current.ctx, {
+                page: draft.ref,
+                renames: false,
+                ...input,
+              }),
+            (now, error) => {
+              setStatus(now);
+              if (now === 'error' && refused(error)) setLost(true);
+            },
           );
         }
         setHtml(page);
         setPrepared(draft);
+        if (draft.kind === 'readOnly') setLost(true);
       },
-      () => setFailed(true),
+      () => {
+        if (mine === loads.current) setFailed(true);
+      },
     );
-  }, [tools, pageId, library, ctx]);
-  useEffect(open, [open]);
+  }, [pageId]);
+  useEffect(() => {
+    open();
+    return () => {
+      loads.current += 1;
+      session.current?.close();
+    };
+  }, [open]);
+
+  // Taken away since it opened, as a share ended or made this person a reader.
+  useSyncExternalStore(onWithdrawn, withdrawnCount);
+  const taken = takenAway(tools.ctx, pageId);
+  const withdrawn = lost || (taken !== undefined && taken.at > openedAt.current);
+  useEffect(() => {
+    if (!withdrawn) return;
+    session.current?.close();
+    navigation.goBack();
+  }, [withdrawn, navigation]);
 
   // Back online, what failed is saved again.
   useEffect(
     () =>
-      connection.subscribe(() => {
-        if (connection.get().online && session.current?.status === 'error') {
+      tools.connection.subscribe(() => {
+        if (tools.connection.get().online && session.current?.status === 'error') {
           void session.current.retry();
         }
       }),
-    [connection],
+    [tools.connection],
   );
 
-  // Leaving saves what's waiting; what still isn't saved is asked about.
+  const post = useCallback((message: unknown) => {
+    const text = JSON.stringify(JSON.stringify(message));
+    view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
+  }, []);
+
+  // The editor's text as it is now: the visual editor says an edit only once checked.
+  const reads = useRef(new Map<number, (markdown: string | null) => void>());
+  const readText = useCallback(
+    () =>
+      new Promise<string | null>((resolve) => {
+        if (!readied.current) return resolve(null);
+        const id = reads.current.size + Date.now();
+        reads.current.set(id, resolve);
+        post({ type: 'read', id });
+        setTimeout(() => {
+          if (reads.current.delete(id)) resolve(null);
+        }, READ_MS);
+      }),
+    [post],
+  );
+  const settle = useCallback(async () => {
+    const editing = session.current;
+    if (!editing) return;
+    const text = await readText();
+    if (text !== null) editing.edit(text);
+    await editing.flush();
+  }, [readText]);
+
+  // Lock and sign-out ask it first.
   useEffect(
     () =>
-      navigation.addListener('beforeRemove', (event) => {
-        const editing = session.current;
-        const done = () =>
-          editing === null || (editing.unsaved() === null && editing.status === 'saved');
-        if (done()) return;
-        event.preventDefault();
-        void editing?.flush().then(() => {
-          const leave = () => navigation.dispatch(event.data.action);
-          if (done()) return leave();
-          Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
-            { text: words.edit.cancel, style: 'cancel' },
-            { text: words.edit.discard, style: 'destructive', onPress: leave },
-          ]);
-        });
+      editorOpened({
+        settle,
+        unsaved: () => !(session.current?.done ?? true),
+        close: () => session.current?.close(),
       }),
-    [navigation, words],
+    [settle],
   );
+
+  // Leaving saves what the editor holds; what still isn't saved is asked about.
+  const guarding = prepared?.kind === 'draft' && !withdrawn;
+  usePreventRemove(guarding, ({ data }) => {
+    void settle().then(() => {
+      const leave = () => navigation.dispatch(data.action);
+      if (session.current?.done ?? true) return leave();
+      Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
+        { text: words.edit.cancel, style: 'cancel' },
+        {
+          text: words.edit.discard,
+          style: 'destructive',
+          onPress: () => {
+            session.current?.close();
+            leave();
+          },
+        },
+      ]);
+    });
+  });
   // What was saved shows on the page once it is back.
   useEffect(
     () => () => {
@@ -172,16 +315,12 @@ export function EditScreen({ route, navigation, tools }: Props) {
     navigation.setOptions({ title: words.edit.edit });
   }, [navigation, words]);
 
-  const post = (message: unknown) => {
-    const text = JSON.stringify(JSON.stringify(message));
-    view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
-  };
-
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const attachment = prepared.attachments.find((each) => each.id === id);
     if (!attachment || attachment.size > IMAGE_LIMIT) return null;
     try {
+      const { library, ctx } = current.current;
       const bytes = await library.readAttachment(ctx, prepared.ref, 'draft', attachment);
       if (bytes.length > IMAGE_LIMIT) return null;
       return `data:${attachment.mediaType};base64,${base64(bytes)}`;
@@ -191,14 +330,18 @@ export function EditScreen({ route, navigation, tools }: Props) {
   };
 
   const take = (event: WebViewMessageEvent) => {
-    if (prepared?.kind !== 'draft') return;
-    const message = JSON.parse(event.nativeEvent.data) as Message;
+    if (prepared?.kind !== 'draft' || withdrawn) return;
+    const message = messageOf(event.nativeEvent.data);
+    if (!message) return;
     if (message.type === 'ready') {
+      // Once for the page loaded: the draft goes to it alone.
+      if (readied.current) return;
+      readied.current = true;
       post({
         type: 'open',
         opening: {
           page: prepared.ref,
-          markdown: prepared.base.payload.markdown,
+          markdown: session.current?.saved ?? prepared.base.payload.markdown,
           attachments: prepared.attachments,
           pages: prepared.pages,
           table: prepared.table,
@@ -209,11 +352,21 @@ export function EditScreen({ route, navigation, tools }: Props) {
       session.current?.edit(message.markdown);
     } else if (message.type === 'attachment') {
       void image(message.id).then((url) => post({ type: 'attachment', id: message.id, url }));
+    } else {
+      const resolve = reads.current.get(message.id);
+      if (reads.current.delete(message.id)) resolve?.(message.markdown);
     }
   };
 
   const inBrowser = () =>
-    void openInBrowser(pageAddress(server, route.params.spaceId, pageId)).catch(() => {});
+    void current.current
+      .openInBrowser(pageAddress(current.current.server, route.params.spaceId, pageId))
+      .catch(() => {});
+  // The text not saved, to keep elsewhere before choosing in the browser.
+  const copyText = () => {
+    const text = session.current?.unsaved();
+    if (text) void Share.share({ message: text }).catch(() => {});
+  };
 
   if (failed) {
     return (
@@ -223,14 +376,14 @@ export function EditScreen({ route, navigation, tools }: Props) {
       </ScrollView>
     );
   }
-  if (!html || !prepared) {
+  if (!html || !prepared || prepared.kind === 'readOnly' || withdrawn) {
     return (
       <View style={styles.middle}>
         <ActivityIndicator color={colors.primary} />
       </View>
     );
   }
-  if (prepared.kind !== 'draft') {
+  if (prepared.kind === 'newer') {
     return (
       <ScrollView contentContainerStyle={styles.middle}>
         <Text style={styles.hint}>{words.pages.newerFormat}</Text>
@@ -253,7 +406,10 @@ export function EditScreen({ route, navigation, tools }: Props) {
           <Button label={words.unlock.retry} quiet onPress={() => void session.current?.retry()} />
         )}
         {status === 'conflict' && (
-          <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
+          <>
+            <Button label={words.edit.copyText} quiet onPress={copyText} />
+            <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
+          </>
         )}
       </View>
       <WebView
@@ -261,12 +417,24 @@ export function EditScreen({ route, navigation, tools }: Props) {
         testID="page-editor"
         style={styles.grow}
         source={{ html, baseUrl: EDITOR_BASE }}
-        originWhitelist={[EDITOR_BASE.slice(0, -1)]}
+        // Every address reaches `onShouldStartLoadWithRequest`: the
+        // WebView opens one outside this list itself, before asking.
+        originWhitelist={['*']}
+        // The editor's own page, and nothing after it: a link in the
+        // draft, followed, goes nowhere.
         onShouldStartLoadWithRequest={({ url }) =>
-          url.startsWith(EDITOR_BASE) || url === 'about:blank'
+          !loaded.current && (url === EDITOR_BASE || url === 'about:blank')
         }
+        onLoadEnd={() => {
+          loaded.current = true;
+        }}
         onMessage={take}
         setSupportMultipleWindows={false}
+        // iOS's own: Android's renderer refuses props it doesn't have.
+        {...(Platform.OS === 'ios' && {
+          allowsLinkPreview: false,
+          dataDetectorTypes: 'none' as const,
+        })}
       />
     </View>
   );
@@ -284,12 +452,13 @@ const styles = StyleSheet.create({
   hint: { color: colors.muted, fontSize: 15, textAlign: 'center' },
   status: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.small,
     paddingHorizontal: space.medium,
     paddingVertical: 6,
   },
   stopped: { backgroundColor: colors.card },
-  statusText: { flex: 1, color: colors.muted, fontSize: 13 },
+  statusText: { flex: 1, minWidth: 160, color: colors.muted, fontSize: 13 },
   stoppedText: { color: colors.foreground },
 });

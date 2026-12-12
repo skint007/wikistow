@@ -122,6 +122,8 @@
     "conflictMine": "Someone else saved this draft while you were editing. Your changes are not saved yet.",
     "leaveUnsaved": "Your latest changes to this page are not saved. Leave anyway and lose them?",
     "discard": "Discard",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "lockUnsaved": "Your latest changes to this page are not saved. Lock anyway and lose them?",
+    "copyText": "Copy text"
   }
 }

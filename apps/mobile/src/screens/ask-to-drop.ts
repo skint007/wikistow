@@ -1,0 +1,16 @@
+import { Alert } from 'react-native';
+import type { Words } from '../words';
+
+/** Ask whether to go on and lose edits that couldn't be saved: true to go on. */
+export const askToDrop = (words: Words, question: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    Alert.alert(
+      words.edit.error,
+      question,
+      [
+        { text: words.edit.cancel, style: 'cancel', onPress: () => resolve(false) },
+        { text: words.edit.discard, style: 'destructive', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });

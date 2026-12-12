@@ -3,7 +3,12 @@ import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import { EditSession, type EditBase, type SaveDraft } from '../src/editing.ts';
 
-const library = { Autosave, revisePayload };
+let made = 0;
+const library = {
+  Autosave,
+  revisePayload,
+  newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
+};
 const REGION = { kind: 'owner' } as const;
 const base = (revisionId: string, markdown: string): EditBase => ({
   revisionId: revisionId as EditBase['revisionId'],
@@ -18,8 +23,7 @@ function server(answer: (call: number) => Error | null = () => null) {
     sent.push(input);
     const refusal = answer(sent.length);
     if (refusal) throw refusal;
-    const revisionId = `draft-${sent.length}` as EditBase['revisionId'];
-    const payload = input.payload;
+    const { revisionId, payload } = input;
     return {
       revisionId,
       repaired: false,
@@ -49,14 +53,14 @@ describe('editing a page on the phone', () => {
     await editing.flush();
     editing.edit('# Beds\n\nPeas and beans');
     await editing.flush();
-    expect(sent.map((input) => input.basedOn)).toEqual(['draft-0', 'draft-1']);
+    expect(sent.map((input) => input.basedOn)).toEqual(['draft-0', sent[0]!.revisionId]);
     expect(sent.map((input) => input.payload.markdown)).toEqual([
       '# Beds\n\nPeas',
       '# Beds\n\nPeas and beans',
     ]);
     expect(sent[1]!.payload.title).toBe('Beds');
     expect(editing.status).toBe('saved');
-    expect(editing.base).toBe('draft-2');
+    expect(editing.base).toBe(sent[1]!.revisionId);
     expect(editing.unsaved()).toBeNull();
   });
 
@@ -73,6 +77,39 @@ describe('editing a page on the phone', () => {
     await editing.flush();
     expect(sent).toHaveLength(1);
     expect(editing.unsaved()).toBe('# Mine, more');
+  });
+
+  it('takes a save whose answer was lost as saved, once it is sent again', async () => {
+    // The first save landed, but its answer never came; sent again, it is a duplicate.
+    const { sent, save } = server((call) =>
+      call === 1
+        ? new ApiError(0, 'network', 'No answer')
+        : call === 2
+          ? new ApiError(409, 'duplicate', 'That version exists')
+          : null,
+    );
+    const { editing } = session(save);
+    editing.edit('# Landed');
+    await editing.flush();
+    expect(editing.status).toBe('error');
+    expect(editing.unsaved()).toBe('# Landed');
+    await editing.retry();
+    expect(editing.status).toBe('saved');
+    expect(sent[1]!.revisionId).toBe(sent[0]!.revisionId);
+    expect(editing.base).toBe(sent[0]!.revisionId);
+    // The next edit builds on it, not on the base before.
+    editing.edit('# Landed, and more');
+    await editing.flush();
+    expect(sent[2]!.basedOn).toBe(sent[0]!.revisionId);
+  });
+
+  it('sends nothing once closed', async () => {
+    const { sent, save } = server();
+    const { editing } = session(save);
+    editing.edit('# Gone');
+    editing.close();
+    await editing.flush();
+    expect(sent).toHaveLength(0);
   });
 
   it('tries again after a failure, on the same base', async () => {

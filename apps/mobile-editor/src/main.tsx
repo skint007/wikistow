@@ -1,9 +1,9 @@
 import { showLanguage } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import { PageEditor } from '@/page/editor/page-editor';
-import type { AttachmentAssist, LinkAssist } from '@/page/editor/surface';
+import type { AttachmentAssist, EditorSurfaceHandle, LinkAssist } from '@/page/editor/surface';
 import '@wikistow/ui/styles.css';
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { imageUrl, listen, send, type Opening } from './bridge';
 
@@ -30,8 +30,20 @@ function Editor({ opening }: { opening: Opening }) {
     () => ({ list: opening.attachments, url: (ref) => imageUrl(ref.id) }),
     [opening],
   );
+  const surface = useRef<EditorSurfaceHandle | null>(null);
+  // Read afresh: the visual editor says an edit only once it is checked.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'read') return;
+        const markdown = surface.current?.read() ?? opening.markdown;
+        send({ type: 'text', id: message.id, markdown });
+      }),
+    [opening],
+  );
   return (
     <PageEditor
+      ref={surface}
       initial={opening.markdown}
       onChange={(markdown) => send({ type: 'changed', markdown })}
       page={opening.page as Parameters<typeof PageEditor>[0]['page']}

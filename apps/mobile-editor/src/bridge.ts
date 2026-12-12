@@ -17,13 +17,17 @@ export type Opening = {
 export type ToEditor =
   | { type: 'open'; opening: Opening }
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
-  | { type: 'attachment'; id: string; url: string | null };
+  | { type: 'attachment'; id: string; url: string | null }
+  /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
+  | { type: 'read'; id: number };
 
 /** To the app. */
 export type FromEditor =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
-  | { type: 'attachment'; id: string };
+  | { type: 'attachment'; id: string }
+  /** The text as it is now, for the app's `read`. */
+  | { type: 'text'; id: number; markdown: string };
 
 declare global {
   interface Window {

@@ -14,6 +14,8 @@ import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
+import { askToDrop } from './ask-to-drop';
+import { settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
 import { VaultPanel, type VaultTools } from './VaultPanel';
@@ -206,7 +208,11 @@ export function AccountScreen({
       quiet
       busy={leaving}
       label={leaving ? words.account.signingOut : words.account.signOut}
-      onPress={signOut}
+      onPress={() =>
+        void settleEdits(() => askToDrop(words, words.edit.leaveUnsaved)).then((go) => {
+          if (go) signOut();
+        })
+      }
     />
   );
   /** The screen before the vault is open, with `vaultCard` in it once there is an account. */

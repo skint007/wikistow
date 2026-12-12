@@ -122,6 +122,8 @@
     "conflictMine": "Otra persona guardó este borrador mientras lo editabas. Tus cambios aún no están guardados.",
     "leaveUnsaved": "Tus últimos cambios en esta página no están guardados. ¿Salir de todos modos y perderlos?",
     "discard": "Descartar",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "lockUnsaved": "Tus últimos cambios en esta página no están guardados. ¿Bloquear de todos modos y perderlos?",
+    "copyText": "Copiar texto"
   }
 }

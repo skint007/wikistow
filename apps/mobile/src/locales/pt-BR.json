@@ -122,6 +122,8 @@
     "conflictMine": "Outra pessoa salvou este rascunho enquanto você editava. Suas alterações ainda não estão salvas.",
     "leaveUnsaved": "Suas últimas alterações nesta página não estão salvas. Sair mesmo assim e perdê-las?",
     "discard": "Descartar",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "lockUnsaved": "Suas últimas alterações nesta página não estão salvas. Bloquear mesmo assim e perdê-las?",
+    "copyText": "Copiar texto"
   }
 }

@@ -122,6 +122,8 @@
     "conflictMine": "Qualcun altro ha salvato questa bozza mentre la modificavi. Le tue modifiche non sono ancora salvate.",
     "leaveUnsaved": "Le tue ultime modifiche a questa pagina non sono salvate. Uscire comunque e perderle?",
     "discard": "Scarta",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "lockUnsaved": "Le tue ultime modifiche a questa pagina non sono salvate. Bloccare comunque e perderle?",
+    "copyText": "Copia testo"
   }
 }

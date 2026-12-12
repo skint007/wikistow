@@ -122,6 +122,8 @@
     "conflictMine": "Noen andre lagret dette utkastet mens du redigerte. Endringene dine er ikke lagret ennå.",
     "leaveUnsaved": "De siste endringene dine på denne siden er ikke lagret. Vil du gå likevel og miste dem?",
     "discard": "Forkast",
-    "cancel": "Avbryt"
+    "cancel": "Avbryt",
+    "lockUnsaved": "De siste endringene dine på denne siden er ikke lagret. Vil du låse likevel og miste dem?",
+    "copyText": "Kopier teksten"
   }
 }

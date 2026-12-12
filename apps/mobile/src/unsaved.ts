@@ -1,0 +1,34 @@
+/** The editor open now (`EditScreen`), as lock and sign-out see it. */
+export type OpenEditor = {
+  /** Save what's waiting, as far as it can be; resolves either way. */
+  settle(): Promise<void>;
+  /** Whether it still holds text that isn't saved. */
+  unsaved(): boolean;
+  /** Drop what isn't saved and stop saving, as it is about to go. */
+  close(): void;
+};
+
+let open: OpenEditor | null = null;
+
+/** The editor opened: lock and sign-out ask it first. Returns its closing. */
+export function editorOpened(editor: OpenEditor): () => void {
+  open = editor;
+  return () => {
+    if (open === editor) open = null;
+  };
+}
+
+/**
+ * Before lock or sign-out, which take the editor away with the vault: what
+ * it holds is saved if it can be, and if some still isn't, `ask` says
+ * whether to go on and lose it. True to go on.
+ */
+export async function settleEdits(ask: () => Promise<boolean>): Promise<boolean> {
+  const editor = open;
+  if (!editor) return true;
+  await editor.settle();
+  if (!editor.unsaved()) return true;
+  const drop = await ask();
+  if (drop) editor.close();
+  return drop;
+}

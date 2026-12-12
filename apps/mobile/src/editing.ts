@@ -9,6 +9,7 @@ import type {
   SaveStatus,
 } from '@wikistow/client';
 import type { pageOperations } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 
 type Written = Awaited<ReturnType<typeof pageOperations.saveDraft>>;
 
@@ -16,17 +17,23 @@ type Written = Awaited<ReturnType<typeof pageOperations.saveDraft>>;
 export interface EditLibrary {
   Autosave: typeof Autosave;
   revisePayload(previous: OpenedPayload, changes: PayloadChanges): PagePayload;
+  /** A new version's ID, made here so a save whose answer was lost can be sent again under it. */
+  newRevisionId(): RevisionId;
 }
 
 /** The draft an edit builds on: the version saved last, in its region, with its payload. */
 export type EditBase = { revisionId: RevisionId; region: Region; payload: PagePayload };
 
-/** Save a new draft on top of `basedOn` (`pageOperations.saveDraft`, for this page). */
+/** Save a new draft on top of `basedOn` under `revisionId` (`pageOperations.saveDraft`, for this page). */
 export type SaveDraft = (input: {
   basedOn: RevisionId;
   basedOnRegion: Region;
   payload: PagePayload;
+  revisionId: RevisionId;
 }) => Promise<Written>;
+
+/** A save sent and not yet answered. */
+type Attempt = Parameters<SaveDraft>[0];
 
 /**
  * A page's text being edited on the phone, saved as drafts as the web
@@ -34,10 +41,15 @@ export type SaveDraft = (input: {
  * ten seconds while it goes on, one save at a time, each on top of the
  * last. Not in a live session (ADR 0015 decision 8): someone else's save
  * meanwhile is a conflict (`stale-head`), which stops saving, keeping the
- * text; so does any other failure, as offline, until `retry`.
+ * text; so does any other failure, as offline, until `retry`. A save whose
+ * answer was lost is sent again under its own ID before anything newer, so
+ * one that landed reads as saved (`duplicate`), not as someone else's.
  */
 export class EditSession {
   #base: EditBase;
+  /** A save sent whose answer never came, sent again first. */
+  #attempt: Attempt | null = null;
+  #closed = false;
   readonly #save: SaveDraft;
   readonly #library: EditLibrary;
   readonly #autosave: Autosave<string>;
@@ -54,29 +66,57 @@ export class EditSession {
     this.#save = save;
     this.#autosave = new library.Autosave<string>(
       (markdown) => this.#write(markdown),
-      onStatus,
+      (status, error) => {
+        if (!this.#closed) onStatus(status, error);
+      },
       ...(pace ? [pace] : []),
     );
   }
 
+  async #send(attempt: Attempt): Promise<void> {
+    this.#attempt = attempt;
+    let base: EditBase;
+    try {
+      const written = await this.#save(attempt);
+      // The next builds on this one, with the link table entries its links use.
+      base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
+    } catch (error) {
+      // Sent before, and landed then: it is the draft now.
+      if (!(error instanceof ApiError && error.code === 'duplicate')) {
+        // Someone else's save first: nothing of this one can land.
+        if (error instanceof ApiError && error.code === 'stale-head') this.#attempt = null;
+        throw error;
+      }
+      base = {
+        revisionId: attempt.revisionId,
+        region: attempt.basedOnRegion,
+        payload: attempt.payload,
+      };
+    }
+    this.#attempt = null;
+    this.#base = base;
+  }
+
   async #write(markdown: string): Promise<void> {
+    if (this.#closed) return;
+    if (this.#attempt) await this.#send(this.#attempt);
     const base = this.#base;
+    if (base.payload.markdown === markdown) return;
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: base.payload },
       { markdown },
     );
-    const written = await this.#save({
+    await this.#send({
       basedOn: base.revisionId,
       basedOnRegion: base.region,
       payload,
+      revisionId: this.#library.newRevisionId(),
     });
-    // The next builds on this one, with the link table entries its links use.
-    this.#base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
   }
 
   /** The text as the editor holds it now: saved once typing pauses. */
   edit(markdown: string) {
-    this.#autosave.schedule(markdown);
+    if (!this.#closed) this.#autosave.schedule(markdown);
   }
 
   /** Save what's waiting now; resolves once it is saved, or saving failed. */
@@ -84,20 +124,40 @@ export class EditSession {
     return this.#autosave.flush();
   }
 
-  /** After a failure, as offline: save what's waiting again. */
+  /** After a failure, as offline: send again what didn't land, then what's waiting. */
   retry(): Promise<void> {
-    if (this.#autosave.status === 'conflict') return Promise.resolve();
+    if (this.#closed || this.#autosave.status === 'conflict') return Promise.resolve();
     this.#autosave.resume();
+    if (this.#autosave.unsaved() === null && this.#attempt) {
+      // Only the lost save is left: sent again as its own edit.
+      this.#autosave.schedule(this.#attempt.payload.markdown);
+    }
     return this.#autosave.flush();
+  }
+
+  /** Nothing more is saved, as when the editor is gone: what's waiting is dropped. */
+  close() {
+    this.#closed = true;
+    this.#autosave.discard();
   }
 
   get status(): SaveStatus {
     return this.#autosave.status;
   }
 
-  /** The text not yet saved, if any. */
+  /** The text not yet saved, as the editor last said it, if any. */
   unsaved(): string | null {
-    return this.#autosave.unsaved();
+    return this.#autosave.unsaved() ?? this.#attempt?.payload.markdown ?? null;
+  }
+
+  /** Whether everything the editor said is saved. */
+  get done(): boolean {
+    return this.unsaved() === null && this.#autosave.status === 'saved';
+  }
+
+  /** The text of the version the next save builds on. */
+  get saved(): string {
+    return this.#base.payload.markdown;
   }
 
   /** The version the next save builds on. */
