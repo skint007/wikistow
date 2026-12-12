@@ -35,7 +35,8 @@ export async function settleEdits(ask: () => Promise<boolean>): Promise<boolean>
   const editor = open;
   if (!editor) return true;
   await editor.settle();
-  if (editor.expired()) return false;
+  // Ended meanwhile, or its text already being kept: the server's sign-out decides.
+  if (editor.expired() || rescues.has(editor)) return false;
   if (!editor.unsaved()) return true;
   const drop = await ask();
   if (drop) editor.close();
@@ -82,10 +83,21 @@ export function dismissRescued() {
  * anything else that takes the editor away unsaved: what it holds that
  * isn't saved is read from it and kept (`rescue`), and it closes.
  */
-export async function rescueEdits(): Promise<void> {
+export function rescueEdits(): Promise<void> {
   const editor = open;
-  if (!editor) return;
-  const text = await editor.capture();
-  editor.close();
-  if (text !== null) rescue(text);
+  if (!editor) return Promise.resolve();
+  // Once for each editor, however many ask: its text is kept once.
+  let rescuing = rescues.get(editor);
+  if (!rescuing) {
+    rescuing = (async () => {
+      const text = await editor.capture();
+      editor.close();
+      if (text !== null) rescue(text);
+    })();
+    rescues.set(editor, rescuing);
+  }
+  return rescuing;
 }
+
+/** The editors whose text is being kept, or was (`rescueEdits`). */
+const rescues = new WeakMap<OpenEditor, Promise<void>>();

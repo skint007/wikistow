@@ -69,6 +69,18 @@ describe('text kept when it can’t be saved', () => {
     closing();
   });
 
+  it('keeps an editor’s text once, however many ask, and lock then leaves the choice to it', async () => {
+    const { calls, closing } = editor({ text: '# Once', unsaved: true });
+    await Promise.all([rescueEdits(), rescueEdits()]);
+    expect(calls.filter((call) => call === 'capture')).toHaveLength(1);
+    expect(rescuedTexts()).toEqual(['# Once']);
+    let asked = false;
+    expect(await settleEdits(async () => (asked = true))).toBe(false);
+    expect(asked).toBe(false);
+    dismissRescued();
+    closing();
+  });
+
   it('keeps nothing when the editor held nothing unsaved, or none is open', async () => {
     const { closing } = editor({ text: null });
     await rescueEdits();

@@ -30,7 +30,7 @@ import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { pageAddress } from '../pages';
 import { colors, space } from '../theme';
-import { editorOpened, rescue } from '../unsaved';
+import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor } from '../words';
 import { Button, Problem } from './parts';
@@ -324,25 +324,18 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (!withdrawn) return;
     let live = true;
-    const editing = session.current;
-    // Before closing, which drops what waits to be saved.
-    const held = editing?.unsaved() ?? null;
-    editing?.close();
     images.current.closed = true;
     for (const wake of images.current.waiting.splice(0)) wake();
-    void readText().then((read) => {
+    // Its text read and kept, once, however else it is taken away
+    // (`rescueEdits`); then the editor goes.
+    void rescueEdits().then(() => {
       if (!live) return;
       setReleased(true);
-      const text = read ?? held;
-      // Kept to copy over whatever shows next (`RecoveryScreen`); the editor goes at once.
-      if (text !== null && text !== editing?.saved) rescue(text);
       setFree(true);
     });
     return () => {
       live = false;
     };
-    // Read when taken away; the text it holds then is what counts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [withdrawn]);
 
   // Back online, what failed is saved again.
@@ -498,7 +491,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // The session ended: signed out, as a save's would.
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         expiredNow.current = true;
-        setExpired(true);
+        // Through the account's own guard: so even after this screen is gone.
+        current.current.signedOut();
       }
       return null;
     } finally {

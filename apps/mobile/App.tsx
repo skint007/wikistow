@@ -27,6 +27,7 @@ import { SignInScreen } from './src/screens/SignInScreen';
 import { signOutSession } from '@wikistow/client/app-sign-in';
 import {
   endSession,
+  noteSigningOut,
   finishLeftOver,
   keepSession,
   type Leaving,
@@ -180,6 +181,7 @@ export default function App() {
           session={showing.session}
           send={send}
           signedOut={(byServer) => void signedOut(showing.session, byServer)}
+          noteSignedOut={() => void noteSigningOut(note, showing.session, sha256, true)}
           onReturn={onReturn}
           vault={vault}
           pagesLibrary={pagesLibrary}

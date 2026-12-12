@@ -44,6 +44,7 @@ export function AccountScreen({
   session,
   send,
   signedOut,
+  noteSignedOut,
   onReturn,
   vault,
   pagesLibrary,
@@ -55,6 +56,11 @@ export function AccountScreen({
   send: typeof fetch;
   /** Forgets this session. `byServer` when it was the server that ended it. */
   signedOut: (byServer: boolean) => void;
+  /**
+   * Notes at once that the server ended this session, before anything
+   * waits, so a sign-out cut short is finished at the next start.
+   */
+  noteSignedOut: () => void;
   /** Calls its listener each time the person comes back to the app. Answers how to stop. */
   onReturn: (listener: () => void) => () => void;
   vault: VaultTools;
@@ -106,8 +112,10 @@ export function AccountScreen({
   const serverLeave = useCallback(() => {
     if (over.current || rescuing.current) return;
     rescuing.current = true;
+    // Noted first: the editor's read can wait, as for timers paused in the background.
+    noteSignedOut();
     void rescueEdits().finally(() => leave(true));
-  }, [leave]);
+  }, [leave, noteSignedOut]);
 
   // Counts the questions put to the server, so that only the newest one's
   // answer is shown: an older one can come in later, as when it timed out.
