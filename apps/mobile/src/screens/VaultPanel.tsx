@@ -275,13 +275,22 @@ export function VaultPanel({
     if (marker && found) return withRemembered(marker);
     const served = await servedVault(session, { send, library: lib, ...keeping() });
     if (gone.current || mine !== step.current) return;
+    // Online, the directory first: keys replaced elsewhere, or put in their
+    // place, are said before a passphrase is asked for, as the web says them.
+    const news =
+      served.ok && !served.keptAt
+        ? await checkKept(session, { send, library: lib, ...keeping() })
+        : null;
+    if (gone.current || mine !== step.current) return;
+    const warning =
+      news === 'replaced' ? 'keysReplaced' : news === 'substituted' ? 'keysRollback' : null;
     if (served.ok)
       setState({
         kind: 'locked',
         remembered: null,
         busy: false,
         // With no answer, the passphrase opens the wrapper the phone kept.
-        ...(served.keptAt && { notice: 'offline' as const }),
+        ...(warning ? { notice: warning } : served.keptAt ? { notice: 'offline' as const } : {}),
       });
     else if (served.problem === 'unreachable' || served.problem === 'failed')
       setState({ kind: 'stopped', problem: served.problem });
@@ -380,7 +389,7 @@ export function VaultPanel({
       notice?: Notice;
       forgetting?: boolean;
       /** Done before the passphrase is asked for, while the panel says it is checking. */
-      first?: () => Promise<void>;
+      first?: () => Promise<unknown>;
     } = {}) => {
       const mine = ++step.current;
       if (unlocked.current && library.current) lock(unlocked.current, library.current);

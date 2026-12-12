@@ -154,6 +154,10 @@ describe('whoAmI', () => {
     expect(await whoAmI(SESSION, answering(own))).toEqual({ state: 'unreachable', answered: true });
     const proxy = () => new Response('<html>Bad gateway</html>', { status: 502 });
     expect(await whoAmI(SESSION, answering(proxy))).toEqual({ state: 'unreachable' });
+    // WikiStow failing is as good as no answer.
+    const failing = () =>
+      Response.json({ error: { code: 'internal', message: 'Oops' } }, { status: 500 });
+    expect(await whoAmI(SESSION, answering(failing))).toEqual({ state: 'unreachable' });
   });
 
   it('is signed out when the server no longer knows the session', async () => {

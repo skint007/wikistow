@@ -355,7 +355,7 @@ export type WhoAmI =
   /**
    * The server didn't answer, or not as a WikiStow server does. The session
    * may be fine. `answered` when WikiStow itself answered, with a refusal of
-   * its own other than the session's: the server is there.
+   * its own other than the session's and short of a 5xx: the server is there.
    */
   | { state: 'unreachable'; answered?: boolean };
 
@@ -389,8 +389,13 @@ export async function whoAmI(
     if (error instanceof ApiError && error.code === 'unauthenticated')
       return { state: 'signed-out' };
     // WikiStow's own refusal (its JSON error, not a proxy's page) is an answer.
+    // Not a 5xx, though: the server failing is as good as no answer, and the
+    // app goes on with what's kept until it answers again.
     const answered =
-      error instanceof ApiError && error.code !== 'network' && error.code !== 'unreadable-response';
+      error instanceof ApiError &&
+      error.status < 500 &&
+      error.code !== 'network' &&
+      error.code !== 'unreadable-response';
     return { state: 'unreachable', ...(answered && { answered }) };
   }
 }

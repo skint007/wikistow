@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { memoryFolders, phoneKept } from '../src/kept.ts';
 import type { SecretText } from '../src/session.ts';
 import {
+  checkKept,
   forget,
   keyChanges,
   lock,
@@ -725,6 +726,28 @@ describe('opening with what the phone kept', () => {
     expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
     expect(started.offline).toEqual([3]);
     expect(quiet.asked).toHaveLength(0);
+  });
+
+  it('says before unlocking that the keys were replaced elsewhere, or put in their place', async () => {
+    const newer = {
+      ...generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public,
+      keyVersion: 2,
+    };
+    let answer: 'same' | 'replaced' | 'substituted' = 'same';
+    const { lib, kept } = keeping({
+      keysCheck: async () =>
+        answer === 'replaced' ? { kind: 'replaced', current: newer, own: false } : { kind: answer },
+    });
+    const tools = { send: server().send, library: lib, kept };
+    expect(await checkKept(SESSION, tools)).toBeNull();
+    await open(SESSION, passphrase(), tools);
+    expect(await checkKept(SESSION, tools)).toBe('same');
+    answer = 'substituted';
+    expect(await checkKept(SESSION, tools)).toBe('substituted');
+    answer = 'replaced';
+    expect(await checkKept(SESSION, tools)).toBe('replaced');
+    // Noted: with no answer later, it still says so.
+    expect(await checkKept(SESSION, { ...tools, send: silent().send })).toBe('replaced');
   });
 
   it('can’t be reached with nothing kept', async () => {

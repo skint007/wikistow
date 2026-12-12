@@ -442,28 +442,40 @@ async function keepAnchor(keeping: Keeping, identity: PublicIdentity): Promise<v
 export async function checkKept(
   session: Session,
   { send, library, kept }: { send: typeof fetch; library: VaultLibrary; kept?: KeptForUnlock },
-): Promise<void> {
+): Promise<KeysNews> {
   const keeping = keepingWith(library, kept);
-  if (!keeping) return;
+  if (!keeping) return null;
   const { lib } = keeping;
   const unlock = lib.keptUnlock(keeping.content);
+  let before: Awaited<ReturnType<typeof unlock.anchor>> = null;
   try {
-    const before = await unlock.anchor();
-    if (!before) return;
+    before = await unlock.anchor();
+    if (!before) return null;
     // Only this account's person: identity IDs stay through rotations.
     const me = await unlock.me();
-    if (me?.identity && me.identity.id !== before.anchor.id) return;
+    if (me?.identity && me.identity.id !== before.anchor.id) return null;
     const giveUp = AbortSignal.timeout(UNLOCK_WAIT_MS);
-    await follow(
+    const followed = await follow(
       apiFor(session, send, () => giveUp),
       lib,
       unlock,
       before,
     );
+    if (followed === 'substituted') return 'substituted';
+    return followed?.kept.successor ? 'replaced' : 'same';
   } catch {
     // Without a clear answer, what the phone noted before stands.
+    return before?.successor ? 'replaced' : null;
   }
 }
+
+/**
+ * What the directory says of the keys the phone last unlocked with: the
+ * same; replaced, by a chain from them, so the new passphrase is needed;
+ * substituted, without one, which may be an attack; or null for nothing
+ * to say, as with nothing kept or no answer.
+ */
+export type KeysNews = 'same' | 'replaced' | 'substituted' | null;
 
 /**
  * Open the vault `session`'s server serves with `secret`, and start the
