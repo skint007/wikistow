@@ -21,11 +21,13 @@ import {
   vaultLibrary,
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { signOutSession } from '@wikistow/client/app-sign-in';
 import {
   endSession,
+  noteSigningOut,
   finishLeftOver,
   keepSession,
   type Leaving,
@@ -179,12 +181,15 @@ export default function App() {
           session={showing.session}
           send={send}
           signedOut={(byServer) => void signedOut(showing.session, byServer)}
+          noteSignedOut={() => void noteSigningOut(note, showing.session, sha256, true)}
           onReturn={onReturn}
           vault={vault}
           pagesLibrary={pagesLibrary}
           kept={kept}
         />
       )}
+      {/* Over everything: what couldn't be saved, until copied or discarded. */}
+      <RecoveryScreen words={words} />
       <StatusBar style="dark" />
     </SafeAreaProvider>
   );

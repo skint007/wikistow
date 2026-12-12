@@ -124,6 +124,7 @@
     "discard": "Descartar",
     "cancel": "Cancelar",
     "lockUnsaved": "Tus últimos cambios en esta página no están guardados. ¿Bloquear de todos modos y perderlos?",
-    "copyText": "Copiar texto"
+    "copyText": "Copiar texto",
+    "notSaved": "No se pudo guardar el borrador"
   }
 }

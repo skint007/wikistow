@@ -124,6 +124,7 @@
     "discard": "Discard",
     "cancel": "Cancel",
     "lockUnsaved": "Your latest changes to this page are not saved. Lock anyway and lose them?",
-    "copyText": "Copy text"
+    "copyText": "Copy text",
+    "notSaved": "The draft could not be saved"
   }
 }

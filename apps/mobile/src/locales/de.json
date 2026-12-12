@@ -124,6 +124,7 @@
     "discard": "Verwerfen",
     "cancel": "Abbrechen",
     "lockUnsaved": "Deine letzten Änderungen an dieser Seite sind nicht gespeichert. Trotzdem sperren und sie verlieren?",
-    "copyText": "Text kopieren"
+    "copyText": "Text kopieren",
+    "notSaved": "Der Entwurf konnte nicht gespeichert werden"
   }
 }

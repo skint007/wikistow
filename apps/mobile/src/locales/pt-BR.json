@@ -124,6 +124,7 @@
     "discard": "Descartar",
     "cancel": "Cancelar",
     "lockUnsaved": "Suas últimas alterações nesta página não estão salvas. Bloquear mesmo assim e perdê-las?",
-    "copyText": "Copiar texto"
+    "copyText": "Copiar texto",
+    "notSaved": "Não foi possível salvar o rascunho"
   }
 }

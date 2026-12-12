@@ -124,6 +124,7 @@
     "discard": "Scarta",
     "cancel": "Annulla",
     "lockUnsaved": "Le tue ultime modifiche a questa pagina non sono salvate. Bloccare comunque e perderle?",
-    "copyText": "Copia testo"
+    "copyText": "Copia testo",
+    "notSaved": "Non è stato possibile salvare la bozza"
   }
 }
