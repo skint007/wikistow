@@ -840,6 +840,22 @@ describe('opening with what the phone kept', () => {
     expect(quiet.asked).toHaveLength(1);
   });
 
+  it('keeps the last good wrapper when the directory shows the keys put in place of its own', async () => {
+    let substituted = false;
+    const { lib, kept } = keeping({
+      keysCheck: async () => (substituted ? { kind: 'substituted' } : { kind: 'same' }),
+    });
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    substituted = true;
+    const result = await open(SESSION, passphrase(), {
+      send: server(() => Response.json({ wrapper, version: 7 })).send,
+      library: lib,
+      kept,
+    });
+    expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(3);
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });

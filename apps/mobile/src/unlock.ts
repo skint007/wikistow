@@ -332,16 +332,6 @@ export function lock(unlocked: Unlocked, library: VaultLibrary): void {
   zeroVault(unlocked.vault);
 }
 
-// Whether two wrappers seal the same keyring: a passphrase change leaves it as it was.
-function sameKeyring(a: { format: number }, b: { format: number }): boolean {
-  const keyring = (w: { format: number }) =>
-    'keyring' in w && typeof w.keyring === 'object' && w.keyring !== null
-      ? (w.keyring as { nonce?: unknown; ciphertext?: unknown })
-      : null;
-  const [x, y] = [keyring(a), keyring(b)];
-  return x !== null && y !== null && x.nonce === y.nonce && x.ciphertext === y.ciphertext;
-}
-
 /**
  * Whether the phone may open a vault that unlocked to `vault` (section 4.6,
  * **When someone else rotated**), as the browser judges it (`judgeOpened`,
@@ -590,6 +580,8 @@ export async function open(
     held: () => !!started?.unconfirmed,
   });
   const keeping = keepingWith(library, kept, offline);
+  // As the connection stood when the unlock began.
+  const period = link?.now();
   let vault: UnlockedVault | null = null;
   try {
     const served = await wrapperFor(api, keeping, giveUp, link);
@@ -599,18 +591,9 @@ export async function open(
     if (version !== undefined && served.version !== version)
       return { ok: false, problem: 'changed' };
     if (!library.unlocks(served.wrapper)) return { ok: false, problem: 'newerFormat' };
-    // A wrapper of the same keyring, as after a passphrase change elsewhere,
-    // is kept at once; a new keyring only once it opened to keys the phone
-    // takes (section 4.6).
-    if (keeping && online) {
-      const before = await keeping.lib
-        .keptUnlock(keeping.content)
-        .vault()
-        .catch(() => null);
-      if (!before || sameKeyring(before.wrapper, served.wrapper)) {
-        await keeping.lib.keepWrapper(keeping.content, served);
-      }
-    }
+    // The wrapper served is kept only once it opened to keys the phone
+    // takes (below): one the directory then shows substituted mustn't
+    // stand in for the last one that was good (section 4.6).
     try {
       vault = await library.crypto.unlock({ wrapper: served.wrapper, secret });
     } catch (error) {
@@ -653,6 +636,9 @@ export async function open(
           : null;
       if (!offline) throw error;
       ctx = offline;
+      // No answer for the session, though it may have sent headers and
+      // stalled: the app is offline until the server answers again.
+      if (period !== undefined) link?.lost(period);
     }
     // The server answered the session but not the wrapper: what that skipped is checked later.
     if (!online && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };

@@ -89,7 +89,7 @@ Beside the key, and outside the check, the app keeps which server, account and v
 | The person cancels the check, or it fails | Keeps the key, and offers the check again beside the passphrase. Unlocking with the passphrase then keeps the key as it is, rather than writing it again, which on Android would ask for the finger once more |
 | The phone has no check to offer for now, as while it is locked out after failed tries | Keeps the key, and asks for the passphrase |
 | A face or finger was added, so the system dropped the key | Forgets the rest, and asks for the passphrase this time |
-| The vault version moved, or the key doesn't open the vault | The same. A moved version first notes what the directory says of the anchor's keys (`checkKept`), so older keys don't open after a rotation elsewhere |
+| The vault version moved, or the key doesn't open the vault | The same. A moved version first asks the directory about the anchor's keys (`checkKept`): replaced or put in their place, the key stays, and the person is asked who replaced them, or warned |
 | The server can't be reached | Keeps the key. With a wrapper kept, checks the version against that one and opens offline; with none, says the server can't be reached |
 | The switch is turned off, under the open vault or on the locked screen | Forgets the key. If the phone's storage won't let it, the switch stays on and the app says so |
 | Signing out, on the phone or by the server | Forgets the key with the session, at once, and what's kept ([Offline](#offline)). A write of the key still waiting for the face or finger then keeps nothing, and neither does an unlock begun before; an older unlock that ends later leaves a key kept since alone (`keyChanges`, `src/unlock.ts`) |
