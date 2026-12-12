@@ -3,6 +3,23 @@
 // `packages/ui/src/data/answer-deadline.ts`). A large answer on a slow link
 // takes as long as it needs; one that stalls is given up.
 
+/**
+ * The slowest a request's body is taken to be sent, in bytes a second: the
+ * headers' wait gets the time a body this slow takes besides, so a file
+ * uploading over a weak signal isn't given up while it still goes, and one
+ * that stalls still is.
+ */
+export const SLOWEST_SEND = 32 * 1024;
+
+/** The bytes in a request's body, as far as it says. */
+function sizeOf(body: BodyInit | null | undefined): number {
+  if (!body) return 0;
+  if (typeof body === 'string') return body.length;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return body.byteLength;
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return body.size;
+  return 0;
+}
+
 // Statuses whose answer has no body.
 const NO_BODY = new Set([101, 204, 205, 304]);
 
@@ -125,14 +142,14 @@ class Waiting {
     if (this.#link?.heard(this.#since)) this.#since = this.#link.now();
   }
 
-  /** Waits `ms` again, for the headers or the body's next part. */
-  wait() {
+  /** Waits `ms` again, and `more` besides, for the headers or the body's next part. */
+  wait(more = 0) {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       const first = !this.#over;
       this.giveUp(noAnswer());
       if (first) this.#link?.lost(this.#since);
-    }, this.ms);
+    }, this.ms + more);
   }
 
   /** Nothing is waited for now: the part came. */
@@ -174,7 +191,8 @@ export function answerWithin(
     const waiting = new Waiting(ms, outside, link);
     let response: Response;
     try {
-      waiting.wait();
+      // What the request sends counts against the wait for the headers.
+      waiting.wait(Math.ceil((sizeOf(init?.body) / SLOWEST_SEND) * 1000));
       response = await waiting.until(() => send(input, { ...init, signal: waiting.stop.signal }));
       waiting.pause();
     } catch (error) {

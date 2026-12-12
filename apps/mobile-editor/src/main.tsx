@@ -58,6 +58,10 @@ function Editor({ opening }: { opening: Opening }) {
       try {
         await addAll(chosen, place);
       } finally {
+        // Said before the bracket closes: the visual editor says its edits
+        // a moment later, and the app counts the files added once it closes.
+        const handle = surface.current;
+        if (handle) send({ type: 'changed', markdown: handle.read() });
         send({ type: 'adding', on: false });
       }
     })();

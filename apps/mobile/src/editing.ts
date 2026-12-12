@@ -73,6 +73,8 @@ export class EditSession {
   #closed = false;
   /** Files added since the last save, which the next lists. */
   #added: AttachmentRef[] = [];
+  // Those whose link the text has had: no room is kept for them after.
+  #placed = new Set<string>();
   /** The text as the editor last said it, which an added file is saved with. */
   #latest: string | null = null;
   readonly #save: SaveDraft;
@@ -162,7 +164,7 @@ export class EditSession {
     // doesn't have yet, as the editor puts them in (`attachmentLink`), at the most.
     const text = this.#latest ?? this.#base.payload.markdown;
     const links = [...this.#added, ref]
-      .filter((file) => !text.includes(`(attachment:${file.id})`))
+      .filter((file) => !this.#placed.has(file.id) && !text.includes(`(attachment:${file.id})`))
       .map((file) => `\n\n![${file.name.replace(/[[\]\\]/g, '\\$&')}](attachment:${file.id})\n`);
     const markdown = text + links.join('');
     const payload = this.#library.revisePayload(
@@ -189,6 +191,9 @@ export class EditSession {
 
   edit(markdown: string) {
     this.#latest = markdown;
+    for (const file of this.#added) {
+      if (markdown.includes(`(attachment:${file.id})`)) this.#placed.add(file.id);
+    }
     if (!this.#closed) this.#autosave.schedule(markdown);
   }
 

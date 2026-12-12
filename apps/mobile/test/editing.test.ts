@@ -213,6 +213,19 @@ describe('editing a page on the phone', () => {
     editing.close();
   });
 
+  it('keeps no room for a link the text had and lost', () => {
+    const { save } = server();
+    const { editing } = session(save);
+    const text = 'x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES - 30);
+    const file = (id: string) => ({ id, name: `${id}.png`, mediaType: 'image/png' }) as never;
+    editing.attach(file('a'));
+    editing.edit(`${text}(attachment:a)`);
+    // The link taken out again: its room is free for the next file.
+    editing.edit(text);
+    expect(editing.canAttach(file('b'))).toBe(true);
+    editing.close();
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);
