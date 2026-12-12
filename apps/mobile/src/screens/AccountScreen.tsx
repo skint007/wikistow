@@ -227,8 +227,17 @@ export function AccountScreen({
       busy={leaving}
       label={leaving ? words.account.signingOut : words.account.signOut}
       onPress={() =>
-        void settleEdits(() => askToDrop(words, words.edit.leaveUnsaved)).then((go) => {
-          if (go) signOut();
+        void settleEdits(() => askToDrop(words, words.edit.leaveUnsaved)).then(async (go) => {
+          if (!go) return;
+          // Changes waiting on this phone go with what's kept: asked first, as the web asks.
+          const waiting = await kept.changesNotSent();
+          if (
+            waiting > 0 &&
+            !(await askToDrop(words, words.account.notSentWarning, words.account.signOut))
+          ) {
+            return;
+          }
+          signOut();
         })
       }
     />

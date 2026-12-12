@@ -2,7 +2,13 @@ import { usePreventRemove } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AttachmentRef, LinkablePage, RevisionId } from '@wikistow/client';
+import type {
+  AttachmentRef,
+  DraftWriter,
+  LinkablePage,
+  queueOperations,
+  RevisionId,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import { Asset } from 'expo-asset';
@@ -34,7 +40,7 @@ import { isolated, pageAddress, type Tree } from '../pages';
 import { colors, space } from '../theme';
 import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
-import { catalogFor, filled } from '../words';
+import { catalogFor, filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
@@ -93,6 +99,16 @@ function loadEditor(): Promise<string> {
 }
 
 /** What the editor opens on: the draft, from the server, and what its wikilinks may name. */
+type QueueFailure = queueOperations.QueueFailure;
+
+/** Why the change waiting on this phone stopped, in the person's words. */
+const failureText = (words: Words, failure: QueueFailure | null): string =>
+  failure?.kind === 'conflict'
+    ? words.edit.changedWhileAway
+    : failure?.kind === 'gone'
+      ? words.edit.goneWhileAway
+      : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
+
 type Prepared =
   | {
       kind: 'draft';
@@ -107,6 +123,16 @@ type Prepared =
       tree: Tree | null;
       /** The draft's title, which what a link may name depends on. */
       title: string;
+      /**
+       * The page's change waiting on this phone, which it opens on: its
+       * version, as the queue counts saves into it, the pages picked for its
+       * links, and why it stopped, if it did. Null if none waits.
+       */
+      waiting: {
+        version: number;
+        picks: [string, string][];
+        failure: QueueFailure | null;
+      } | null;
     }
   /** Saved by a newer version of WikiStow. */
   | { kind: 'newer' }
@@ -130,10 +156,20 @@ async function prepare(
   const draftHead = info.heads.draftHead as RevisionId | null;
   if (!served || info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
   const ref = { spaceId: info.spaceId, pageId };
-  // From the server, not what's kept: the draft edits build on is the newest.
-  const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
-  if (revision.opened.kind !== 'current') return { kind: 'newer' };
-  const { payload } = revision.opened;
+  // A change waiting on this phone is what the draft is here: edits go on
+  // in it, as the web's draft view opens one, until it is sent.
+  const entry = await ctx.keptContent?.queue.entryNow(pageId);
+  const waiting = entry?.basedOn ? entry : null;
+  let base: EditBase;
+  if (waiting?.basedOn) {
+    base = { revisionId: waiting.basedOn, region: waiting.region, payload: waiting.payload };
+  } else {
+    // From the server, not what's kept: the draft edits build on is the newest.
+    const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
+    if (revision.opened.kind !== 'current') return { kind: 'newer' };
+    base = { revisionId: draftHead, region: revision.region, payload: revision.opened.payload };
+  }
+  const { payload } = base;
   const tree = await library.loadTree(ctx, info.spaceId).catch((error: unknown) => {
     // The session ended stands; anything else only leaves links unhelped.
     if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
@@ -145,12 +181,17 @@ async function prepare(
     kind: 'draft',
     asked,
     ref,
-    base: { revisionId: draftHead, region: revision.region, payload },
+    base,
     attachments: payload.attachments,
     pages: tree ? reader.linkablePages(tree) : null,
     table: [...table],
     tree,
     title: payload.title,
+    waiting: waiting && {
+      version: waiting.version,
+      picks: Object.entries(waiting.picks),
+      failure: waiting.failure,
+    },
   };
 }
 
@@ -267,6 +308,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [failed, setFailed] = useState(false);
   const [status, setStatus] = useState<EditSession['status']>('saved');
+  // Whether what's saved waits on this phone to be sent, and why the change
+  // waiting stopped, if it did (someone else saved first, the page gone, or
+  // refused): the person chooses what becomes of it.
+  const [onDevice, setOnDevice] = useState(false);
+  const [failure, setFailure] = useState<QueueFailure | null>(null);
+  // The page's draft writer (`createPageWriter`), which files go through too.
+  const drafts = useRef<DraftWriter | null>(null);
   // The server took the draft away: the editor goes, nothing asked.
   const [lost, setLost] = useState(false);
   // A save refused: saving has stopped, the text is kept.
@@ -341,14 +389,24 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               ? current.current.library.draftLinkTargets(draft.tree, { id: pageId }, draft.title)
               : null,
           };
+          // Saves go as the web's do (`createPageWriter`): to the server, or
+          // into this phone's queue offline, with no answer, or while the
+          // page has a change waiting, which this opened on.
+          const { library: lib, ctx: opened, connection } = current.current;
+          const writer = lib
+            .pageWriter(opened, () => connection.get().online)
+            .draft(draft.ref, { seen: draft.waiting?.version ?? null });
+          drafts.current = writer;
+          setFailure(draft.waiting?.failure ?? null);
           session.current = new EditSession(
             current.current.library.editing,
             draft.base,
             // As a live session's saves do, no link is renamed: the editor
-            // holds the text as typed, and the next save builds on it.
-            (input) =>
-              current.current.library.saveDraft(current.current.ctx, {
-                page: draft.ref,
+            // holds the text as typed, and the next save builds on it. The
+            // writer picks each version's ID: one whose answer was lost goes
+            // into the queue under it, sent again from there.
+            ({ revisionId: _id, ...input }) =>
+              writer.save({
                 renames: false,
                 ...input,
                 // The tree the editor offered links from, as the web's saves
@@ -369,6 +427,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             },
             (now, error) => {
               setStatus(now);
+              setOnDevice(session.current?.onDevice ?? false);
               // The session ended by the server: signed out, as anywhere.
               if (error instanceof ApiError && error.code === 'unauthenticated') {
                 expiredNow.current = true;
@@ -383,6 +442,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               }
             },
           );
+          if (draft.waiting) {
+            session.current.keepPicks(
+              new Map(draft.waiting.picks.map(([key, id]) => [key, id as PageId])),
+            );
+            setOnDevice(true);
+          }
         }
         setHtml(page);
         setPrepared(draft);
@@ -630,8 +695,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const stopped = () => editing.status === 'conflict' || stoppedByRefusal.current;
       if (stopped() || !editing.canAttach() || base64Bytes(file.data) > FILE_LIMIT)
         throw new Error('Not taken');
-      const { library, ctx } = current.current;
-      const ref = await library.uploadAttachment(ctx, prepared.ref, {
+      const writer = drafts.current;
+      if (!writer) throw new Error('Not taken');
+      // As the draft saves: to the server, or kept in this phone's queue
+      // until its change is sent.
+      const ref = await writer.attach({
         name: file.name,
         mediaType: file.mediaType,
         bytes: fromBase64(file.data),
@@ -673,6 +741,36 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     lastLinks.current = text;
     post({ type: 'links', ...now });
   };
+  // This page's change waiting on this phone, as the queue sends it: what
+  // landed is what the next save goes on top of, and one that stopped
+  // asks the person (`failure`).
+  useEffect(() => {
+    if (prepared?.kind !== 'draft') return;
+    const queue = current.current.ctx.keptContent?.queue;
+    if (!queue) return;
+    const { pageId: id, spaceId: space } = prepared.ref;
+    const look = () =>
+      void queue
+        .entryNow(id)
+        .then((entry) => {
+          const editing = session.current;
+          if (!editing || editing.closed) return;
+          setFailure(entry?.failure ?? null);
+          setOnDevice(entry !== null);
+        })
+        .catch(() => {});
+    return queue.subscribe((event) => {
+      if (event.kind === 'landed' && event.pageId === id) {
+        session.current?.landed(event.revisionId);
+        look();
+      } else if (event.kind === 'saved') {
+        if (event.entry.id === id) setFailure(event.entry.failure);
+      } else if (event.kind === 'discarded' ? event.pageId === id : event.spaceId === space) {
+        look();
+      }
+    });
+  }, [prepared]);
+
   // After each save: its table keeps only the entries its links use.
   useEffect(() => {
     if (status === 'saved' && readied.current) sendLinks();
@@ -935,6 +1033,35 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     void current.current
       .openInBrowser(pageAddress(current.current.server, route.params.spaceId, pageId))
       .catch(() => {});
+  // The change waiting on this phone stopped: tried again (refused for
+  // another reason), or dropped, with what this editor holds, after asking.
+  const retryWaiting = () => {
+    if (prepared?.kind !== 'draft') return;
+    const queue = current.current.ctx.keptContent?.queue;
+    void queue?.retry({ kind: 'page', id: prepared.ref.pageId }).catch(() => {});
+  };
+  const discardWaiting = () => {
+    if (prepared?.kind !== 'draft') return;
+    const queue = current.current.ctx.keptContent?.queue;
+    const { pageId: id } = prepared.ref;
+    Alert.alert(words.edit.discard, failureText(words, failure), [
+      { text: words.edit.cancel, style: 'cancel' },
+      {
+        text: words.edit.discard,
+        style: 'destructive',
+        onPress: () => {
+          // Nothing more saved into it, nor asked about on the way out.
+          session.current?.close();
+          setFree(true);
+          void queue
+            ?.discard({ kind: 'page', id })
+            .catch(() => {})
+            .finally(() => navigation.goBack());
+        },
+      },
+    ]);
+  };
+
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
     void readText().then((read) => {
@@ -979,7 +1106,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         ? words.edit.tooLarge
         : addingFiles && status !== 'error'
           ? words.edit.saving
-          : words.edit[status];
+          : status === 'saved' && onDevice
+            ? words.edit.onDevice
+            : words.edit[status];
   return (
     // Above the keyboard: the editor's page shrinks to what shows, so its
     // format toolbar, fixed to the bottom while typing, rides the keyboard.
@@ -1000,6 +1129,18 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           </>
         )}
       </View>
+      {failure && (
+        // The change kept on this phone couldn't be sent: this phone alone
+        // holds it, so the choice is made here, as the web's offline note offers.
+        <View style={[styles.status, styles.stopped]} testID="edit-not-sent">
+          <Text style={[styles.statusText, styles.stoppedText]}>{failureText(words, failure)}</Text>
+          {failure.kind === 'refused' && (
+            <Button label={words.edit.tryAgain} quiet onPress={retryWaiting} />
+          )}
+          <Button label={words.edit.copyText} quiet onPress={copyText} />
+          <Button label={words.edit.discard} quiet onPress={discardWaiting} />
+        </View>
+      )}
       <WebView
         key={drawn}
         ref={view}

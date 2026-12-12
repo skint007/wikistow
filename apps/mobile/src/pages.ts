@@ -6,6 +6,8 @@ import type {
   keptOperations,
   movedOperations,
   pageOperations,
+  PageWriter,
+  queueOperations,
   sharingOperations,
   spaceOperations,
   watchTreeChanges,
@@ -53,6 +55,14 @@ export interface PagesLibrary {
   uploadAttachment: typeof pageOperations.uploadAttachment;
   /** What editing saves with, as the web does (`editing.ts`). */
   editing: EditLibrary;
+  /**
+   * How drafts and their files are written, as the web writes them: to the
+   * server, or into this phone's queue offline, with no answer, or while
+   * the page has a change waiting there (`createPageWriter`).
+   */
+  pageWriter(ctx: ClientContext, isOnline: () => boolean): PageWriter;
+  /** A change's text as the person copies it: its title, then its Markdown. */
+  changeText: typeof queueOperations.changeText;
   /** A page made for a link to one that doesn't exist, as the web's editor makes one. */
   createPage: typeof pageOperations.createPage;
   /** A new page's ID, made here so a page whose answer was lost can be sent again under it. */

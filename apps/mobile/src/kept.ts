@@ -138,6 +138,9 @@ export type KeptAccount = { id: string; name: string };
  * answer is about the account signed out of. Pass `signOuts()` from before
  * the read as `since`.
  */
+/** The prefix of a queued change's name, beside its files' (`queuedChanges`). */
+const QUEUED_ENTRY = 'e';
+
 export function phoneKept(
   folders: PhoneFolders,
   /** A tag for a session that holds no secret, as a hash of it (`sessionTag`). */
@@ -335,6 +338,20 @@ export function phoneKept(
         () => true,
         () => false,
       );
+    },
+    /**
+     * How many changes made on this phone wait to be sent (the queue's
+     * entries, named so they can be counted while the vault is locked, as
+     * `queuedChanges` counts them): signing out deletes them, so it warns.
+     * Zero if they can't be counted.
+     */
+    changesNotSent: async (): Promise<number> => {
+      try {
+        const listed = await forSession().content.queue.list();
+        return listed.filter((item) => item.name.startsWith(QUEUED_ENTRY)).length;
+      } catch {
+        return 0;
+      }
     },
     /**
      * Signing out: delete everything kept, once the keeper has stopped.

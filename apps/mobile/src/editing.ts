@@ -30,13 +30,17 @@ export interface EditLibrary {
   linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
 }
 
-/** The draft an edit builds on: the version saved last, in its region, with its payload. */
-export type EditBase = { revisionId: RevisionId; region: Region; payload: PagePayload };
+/**
+ * The draft an edit builds on: the version saved last, in its region (null
+ * where it is to be opened afresh, as after a change sent from this phone's
+ * queue landed), with its payload.
+ */
+export type EditBase = { revisionId: RevisionId; region: Region | null; payload: PagePayload };
 
 /** Save a new draft on top of `basedOn` under `revisionId` (`pageOperations.saveDraft`, for this page). */
 export type SaveDraft = (input: {
   basedOn: RevisionId;
-  basedOnRegion: Region;
+  basedOnRegion?: Region;
   payload: PagePayload;
   revisionId: RevisionId;
   /** The pages picked for links, by key (`chooseLink`), until a saved table holds them. */
@@ -91,6 +95,8 @@ export class EditSession {
   #picks = new Map<string, PageId>();
   #pickCount = 0;
   #picksSaved = 0;
+  /** Whether the last save went into this phone's queue, to be sent once online. */
+  #onDevice = false;
   /** The pick count the save in `#attempt` went with, saved once it lands. */
   #attemptPicks = 0;
   readonly #save: SaveDraft;
@@ -126,7 +132,10 @@ export class EditSession {
     let worked = true;
     try {
       const written = await this.#save(attempt);
-      worked = !written.linksKept;
+      // Into this phone's queue, which comes back on its base, as typed: its
+      // picks go with it, worked out once it is sent.
+      this.#onDevice = written.revisionId === attempt.basedOn;
+      worked = this.#onDevice || !written.linksKept;
       // The next builds on this one, with the link table entries its links use.
       base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
       this.#retire(attempt.linkChoices, written.inUse);
@@ -175,7 +184,7 @@ export class EditSession {
     this.#attemptPicks = picks;
     const worked = await this.#send({
       basedOn: base.revisionId,
-      basedOnRegion: base.region,
+      ...(base.region ? { basedOnRegion: base.region } : {}),
       payload,
       revisionId: this.#library.newRevisionId(),
       ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
@@ -284,6 +293,30 @@ export class EditSession {
   close() {
     this.#closed = true;
     this.#autosave.discard();
+  }
+
+  /**
+   * Picks a draft kept on this phone holds already, as it opened: sent with
+   * the next saves, as saved, until a saved table holds them.
+   */
+  keepPicks(picks: ReadonlyMap<string, PageId>) {
+    for (const [key, pageId] of picks) this.#picks.set(key, pageId);
+  }
+
+  /**
+   * `revisionId`, this draft's change sent from this phone's queue, landed:
+   * the next save goes on top of it, its region opened afresh, as the web's
+   * session takes it.
+   */
+  landed(revisionId: RevisionId) {
+    if (this.#closed || this.#base.revisionId === revisionId) return;
+    this.#base = { revisionId, region: null, payload: this.#base.payload };
+    this.#onDevice = false;
+  }
+
+  /** Whether the last save went into this phone's queue, not yet sent. */
+  get onDevice(): boolean {
+    return this.#onDevice;
   }
 
   /** Whether it was closed: nothing more is saved, or said. */

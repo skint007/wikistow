@@ -28,6 +28,7 @@
     "offline": "Impossibile raggiungere {{server}}. Hai ancora effettuato l’accesso.",
     "retry": "Riprova",
     "signOut": "Esci",
+    "notSentWarning": "Le modifiche fatte offline non sono ancora state salvate. Uscire le elimina.",
     "signingOut": "Uscita in corso…",
     "offlineKept": "Impossibile raggiungere {{server}}. Puoi sbloccare con ciò che questo telefono ha conservato.",
     "notReady": "Questo telefono non è riuscito a preparare la memoria per il tuo account. Libera un po’ di spazio, poi riprova.",
@@ -127,6 +128,11 @@
     "copyText": "Copia testo",
     "notSaved": "Non è stato possibile salvare la bozza",
     "fileNotAdded": "Non è stato possibile aggiungere il file in questo momento. Riprova.",
-    "pageNotMade": "«{{title}}» non è stata creata. Riprova."
+    "pageNotMade": "«{{title}}» non è stata creata. Riprova.",
+    "onDevice": "Salvato su questo dispositivo",
+    "changedWhileAway": "Qualcun altro ha salvato questa pagina prima che le tue modifiche su questo dispositivo venissero inviate.",
+    "goneWhileAway": "Questa pagina è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
+    "notSent": "Impossibile salvare.",
+    "tryAgain": "Riprova"
   }
 }

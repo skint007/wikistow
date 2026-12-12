@@ -28,6 +28,7 @@
     "offline": "{{server}} ist nicht erreichbar. Du bist weiterhin angemeldet.",
     "retry": "Noch einmal versuchen",
     "signOut": "Abmelden",
+    "notSentWarning": "Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie.",
     "signingOut": "Wird abgemeldet…",
     "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat.",
     "notReady": "Dieses Telefon konnte seinen Speicher nicht für dein Konto vorbereiten. Gib etwas Speicherplatz frei und versuche es dann erneut.",
@@ -127,6 +128,11 @@
     "copyText": "Text kopieren",
     "notSaved": "Der Entwurf konnte nicht gespeichert werden",
     "fileNotAdded": "Die Datei konnte gerade nicht hinzugefügt werden. Versuche es erneut.",
-    "pageNotMade": "„{{title}}“ wurde nicht erstellt. Versuche es erneut."
+    "pageNotMade": "„{{title}}“ wurde nicht erstellt. Versuche es erneut.",
+    "onDevice": "Auf diesem Gerät gespeichert",
+    "changedWhileAway": "Jemand anderes hat diese Seite gespeichert, bevor deine Änderungen auf diesem Gerät gesendet wurden.",
+    "goneWhileAway": "Diese Seite wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
+    "notSent": "Konnte nicht gespeichert werden.",
+    "tryAgain": "Noch einmal versuchen"
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { queueOperations } from '@wikistow/client';
 import { memoryFolders, phoneKept, type MeAnswer } from '../src/kept.ts';
 
 const SERVER = 'https://wiki.example.com';
@@ -118,6 +119,18 @@ describe('what the phone keeps', () => {
     await expect(content.unlock.write('anchor', bytes('keys'))).rejects.toThrow();
     await expect(marks.write(bytes('marks'))).rejects.toThrow();
     expect(await kept.forSession().marks.read()).toBeNull();
+  });
+
+  it('counts the changes waiting to be sent, as the client counts them', async () => {
+    const kept = phoneKept(memoryFolders(), tag);
+    const { content } = kept.forSession();
+    expect(await kept.changesNotSent()).toBe(0);
+    // Two changes, and a file one of them names.
+    await content.queue.write('eAAAA', bytes('change'));
+    await content.queue.write('eBBBB', bytes('change'));
+    await content.queue.write('bCCCC', bytes('file'));
+    expect(await kept.changesNotSent()).toBe(2);
+    expect(await queueOperations.queuedChanges(content)).toBe(2);
   });
 
   it('takes only names that stay inside their folder, and lists no file half written', async () => {

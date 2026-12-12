@@ -28,6 +28,7 @@
     "offline": "No se pudo conectar con {{server}}. Tu sesión sigue iniciada.",
     "retry": "Intentar de nuevo",
     "signOut": "Cerrar sesión",
+    "notSentWarning": "Los cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
     "signingOut": "Cerrando sesión…",
     "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono.",
     "notReady": "Este teléfono no pudo preparar su almacenamiento para tu cuenta. Libera algo de espacio y vuelve a intentarlo.",
@@ -127,6 +128,11 @@
     "copyText": "Copiar texto",
     "notSaved": "No se pudo guardar el borrador",
     "fileNotAdded": "No se pudo añadir el archivo ahora mismo. Inténtalo de nuevo.",
-    "pageNotMade": "«{{title}}» no se creó. Inténtalo de nuevo."
+    "pageNotMade": "«{{title}}» no se creó. Inténtalo de nuevo.",
+    "onDevice": "Guardado en este dispositivo",
+    "changedWhileAway": "Otra persona guardó esta página antes de que se enviaran tus cambios de este dispositivo.",
+    "goneWhileAway": "Esta página se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
+    "notSent": "No se pudo guardar.",
+    "tryAgain": "Reintentar"
   }
 }

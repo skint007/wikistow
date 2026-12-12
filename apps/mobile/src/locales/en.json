@@ -28,6 +28,7 @@
     "offline": "Couldn’t reach {{server}}. You are still signed in.",
     "retry": "Try again",
     "signOut": "Sign out",
+    "notSentWarning": "Changes you made offline haven’t been saved yet. Signing out deletes them.",
     "signingOut": "Signing out…",
     "offlineKept": "Couldn’t reach {{server}}. You can unlock with what this phone kept.",
     "notReady": "This phone couldn’t get its storage ready for your account. Free some space on it, then try again.",
@@ -127,6 +128,11 @@
     "copyText": "Copy text",
     "notSaved": "The draft could not be saved",
     "fileNotAdded": "The file couldn’t be added just now. Try again.",
-    "pageNotMade": "“{{title}}” was not created. Try again."
+    "pageNotMade": "“{{title}}” was not created. Try again.",
+    "onDevice": "Saved on this device",
+    "changedWhileAway": "Someone else saved this page before your changes on this device were sent.",
+    "goneWhileAway": "This page was deleted, or you lost access to it, while you were offline.",
+    "notSent": "Couldn’t be saved.",
+    "tryAgain": "Try again"
   }
 }

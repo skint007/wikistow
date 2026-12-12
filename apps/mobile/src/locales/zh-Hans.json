@@ -28,6 +28,7 @@
     "offline": "无法连接 {{server}}。你仍处于登录状态。",
     "retry": "重试",
     "signOut": "退出登录",
+    "notSentWarning": "你离线时做的更改还没有保存。退出登录会删除它们。",
     "signingOut": "正在退出登录…",
     "offlineKept": "无法连接 {{server}}。你可以用这部手机保存的内容解锁。",
     "notReady": "这部手机无法为你的账户准备好存储空间。请释放一些空间后重试。",
@@ -127,6 +128,11 @@
     "copyText": "复制文本",
     "notSaved": "草稿无法保存",
     "fileNotAdded": "暂时无法添加文件。请重试。",
-    "pageNotMade": "未能创建“{{title}}”。请重试。"
+    "pageNotMade": "未能创建“{{title}}”。请重试。",
+    "onDevice": "已保存在此设备上",
+    "changedWhileAway": "在此设备上的更改发送之前，其他人已保存了此页面。",
+    "goneWhileAway": "你离线期间，此页面被删除了，或者你失去了访问权限。",
+    "notSent": "无法保存。",
+    "tryAgain": "重试"
   }
 }

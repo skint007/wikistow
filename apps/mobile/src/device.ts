@@ -200,6 +200,13 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       linkTableOf: client.linkTableOf,
     },
     createPage: client.pageOperations.createPage,
+    pageWriter: (ctx, isOnline) =>
+      client.createPageWriter({
+        queue: ctx.keptContent?.queue ?? null,
+        server: client.serverWrites(ctx),
+        isOnline,
+      }),
+    changeText: client.queueOperations.changeText,
     newPageId: () => client.newId(PageId),
     draftLinkTargets: client.draftLinkTargets,
     resolveWikilinks: client.resolveWikilinks,

@@ -28,6 +28,7 @@
     "offline": "Impossible de joindre {{server}}. Vous êtes toujours connecté.",
     "retry": "Réessayer",
     "signOut": "Se déconnecter",
+    "notSentWarning": "Des modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
     "signingOut": "Déconnexion…",
     "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé.",
     "notReady": "Ce téléphone n’a pas pu préparer son stockage pour votre compte. Libérez de l’espace, puis réessayez.",
@@ -127,6 +128,11 @@
     "copyText": "Copier le texte",
     "notSaved": "Le brouillon n’a pas pu être enregistré",
     "fileNotAdded": "Le fichier n’a pas pu être ajouté pour l’instant. Réessayez.",
-    "pageNotMade": "« {{title}} » n’a pas été créée. Réessayez."
+    "pageNotMade": "« {{title}} » n’a pas été créée. Réessayez.",
+    "onDevice": "Enregistré sur cet appareil",
+    "changedWhileAway": "Quelqu’un d’autre a enregistré cette page avant l’envoi de vos modifications depuis cet appareil.",
+    "goneWhileAway": "Cette page a été supprimée, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
+    "notSent": "N’a pas pu être enregistré.",
+    "tryAgain": "Réessayer"
   }
 }
