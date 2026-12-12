@@ -156,6 +156,21 @@ describe('editing a page on the phone', () => {
     expect(editing.status).toBe('saved');
   });
 
+  it('lists a file added in the next save, even with the text unchanged', async () => {
+    const { sent, save } = server();
+    const { editing } = session(save);
+    const file = { id: 'file-1', name: 'dot.png', mediaType: 'image/png' } as never;
+    editing.attach(file);
+    await editing.flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.payload.markdown).toBe('# Beds');
+    expect(sent[0]!.payload.attachments).toEqual([file]);
+    // The next save builds on it: listed once, not again.
+    editing.edit('# Beds\n\n![dot](attachment:file-1)');
+    await editing.flush();
+    expect(sent[1]!.payload.attachments).toEqual([file]);
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

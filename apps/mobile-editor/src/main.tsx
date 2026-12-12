@@ -12,8 +12,16 @@ import '@wikistow/ui/styles.css';
 import './keyboard.css';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { imageUrl, listen, send, type Opening } from './bridge';
+import { imageUrl, listen, send, upload, type Opening } from './bridge';
+import { ATTACHMENT_SCHEME } from '@/page/attachments';
+import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
+
+/** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
+function attachmentLink(ref: AttachmentRef) {
+  const text = ref.name.replace(/[[\]\\]/g, '\\$&');
+  return `${ref.mediaType.startsWith('image/') ? '!' : ''}[${text}](${ATTACHMENT_SCHEME}${ref.id})`;
+}
 
 function Editor({ opening }: { opening: Opening }) {
   const links = useMemo<LinkAssist>(
@@ -34,11 +42,30 @@ function Editor({ opening }: { opening: Opening }) {
     }),
     [opening],
   );
-  const attachments = useMemo<AttachmentAssist>(
-    () => ({ list: opening.attachments, url: (ref) => imageUrl(ref.id) }),
-    [opening],
-  );
   const surface = useRef<EditorSurfaceHandle | null>(null);
+  // The page's files, with those added here since it opened.
+  const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
+  const attachments = useMemo<AttachmentAssist>(
+    () => ({ list: files, url: (ref) => imageUrl(ref.id) }),
+    [files],
+  );
+  // Files the person chose or pasted: added through the app, then linked
+  // where the editor says, or at the end of the page where it can't.
+  const addFiles = (chosen: File[], place: (markdown: string) => boolean) =>
+    void (async () => {
+      const added: AttachmentRef[] = [];
+      for (const file of chosen) {
+        const ref = await upload(file);
+        if (ref) added.push(ref);
+      }
+      if (added.length === 0) return;
+      setFiles((now) => [...now, ...added]);
+      const links = added.map(attachmentLink).join('\n\n');
+      if (!place(links)) {
+        const handle = surface.current;
+        if (handle) handle.replace(`${handle.read().trimEnd()}\n\n${links}\n`);
+      }
+    })();
   // Read afresh: the visual editor says an edit only once it is checked,
   // and a property's field once it loses focus, so it does first.
   useEffect(
@@ -63,8 +90,7 @@ function Editor({ opening }: { opening: Opening }) {
       status={null}
       links={links}
       attachments={attachments}
-      // Adding files is the web's for now.
-      onFiles={() => {}}
+      onFiles={addFiles}
     />
   );
 }

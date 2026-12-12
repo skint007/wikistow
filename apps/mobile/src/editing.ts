@@ -1,4 +1,5 @@
 import type {
+  AttachmentRef,
   Autosave,
   OpenedPayload,
   Pace,
@@ -65,6 +66,10 @@ export class EditSession {
   /** A save sent whose answer never came, sent again first. */
   #attempt: Attempt | null = null;
   #closed = false;
+  /** Files added since the last save, which the next lists. */
+  #added: AttachmentRef[] = [];
+  /** The text as the editor last said it, which an added file is saved with. */
+  #latest: string | null = null;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -118,10 +123,14 @@ export class EditSession {
     // Closed while that was sent: nothing newer goes.
     if (this.#closed) return;
     const base = this.#base;
-    if (base.payload.markdown === markdown) return;
+    const listed = new Set(base.payload.attachments.map((ref) => ref.id));
+    const added = this.#added.filter((ref) => !listed.has(ref.id));
+    if (base.payload.markdown === markdown && added.length === 0) return;
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: base.payload },
-      { markdown },
+      added.length > 0
+        ? { markdown, attachments: [...base.payload.attachments, ...added] }
+        : { markdown },
     );
     await this.#send({
       basedOn: base.revisionId,
@@ -132,7 +141,18 @@ export class EditSession {
   }
 
   /** The text as the editor holds it now: saved once typing pauses. */
+  /**
+   * A file uploaded for the page (`uploadAttachment`): listed in the next
+   * save, with the text as it is then, as the web's session adds one.
+   */
+  attach(ref: AttachmentRef) {
+    if (this.#closed) return;
+    this.#added = [...this.#added, ref];
+    this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
   edit(markdown: string) {
+    this.#latest = markdown;
     if (!this.#closed) this.#autosave.schedule(markdown);
   }
 

@@ -48,6 +48,17 @@ const EDITOR = require('../../assets/editor/index.html') as number;
  */
 const EDITOR_BASE = 'https://editor.wikistow.invalid/';
 
+/** The largest file added from the phone, as a public link's (`MAX_FILE_BYTES`). */
+const FILE_LIMIT = 25 * 1024 * 1024;
+
+/** The bytes of `data`, base64. */
+const fromBase64 = (data: string): Uint8Array => {
+  const text = atob(data);
+  const bytes = new Uint8Array(text.length);
+  for (let at = 0; at < text.length; at += 1) bytes[at] = text.charCodeAt(at);
+  return bytes;
+};
+
 /** The largest image the editor is given, as the reader's (`PagesTab.tsx`). */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
 /** All the images it is given together, and how many are read at once, as the reader's. */
@@ -139,7 +150,8 @@ type Message =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
   | { type: 'attachment'; id: string }
-  | { type: 'text'; id: number; markdown: string };
+  | { type: 'text'; id: number; markdown: string }
+  | { type: 'upload'; id: number; name: string; mediaType: string; data: string };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -164,6 +176,15 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
         ? { type: 'text', id: message['id'], markdown: message['markdown'] }
         : null;
+    case 'upload': {
+      const { id, name, mediaType, data } = message;
+      return typeof id === 'number' &&
+        typeof name === 'string' &&
+        typeof mediaType === 'string' &&
+        typeof data === 'string'
+        ? { type: 'upload', id, name, mediaType, data }
+        : null;
+    }
     default:
       return null;
   }
@@ -206,6 +227,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const stoppedByRefusal = useRef(false);
   stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
+  // The draft's files, with those added here since it opened.
+  const files = useRef<AttachmentRef[]>([]);
   // The images given, as the reader gives a page's (`readImages`): a few
   // read at a time, and all of them together within its limit.
   const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
@@ -231,6 +254,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         // the load's own to follow (a move, a reader's access).
         openedAt.current = draft.kind === 'draft' ? draft.asked : tick();
         if (draft.kind === 'draft') {
+          files.current = draft.attachments;
           session.current = new EditSession(
             current.current.library.editing,
             draft.base,
@@ -468,9 +492,40 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     navigation.setOptions({ title: words.edit.edit });
   }, [navigation, words]);
 
+  // A file the person chose in the editor: sealed and uploaded for the
+  // draft, then listed in its next save (`EditSession.attach`).
+  const add = async (file: {
+    name: string;
+    mediaType: string;
+    data: string;
+  }): Promise<AttachmentRef | null> => {
+    const editing = session.current;
+    if (prepared?.kind !== 'draft' || !editing) return null;
+    try {
+      // Refused before it is decoded: base64 is a third longer than the bytes.
+      if ((file.data.length * 3) / 4 > FILE_LIMIT) throw new Error('Too large');
+      const { library, ctx } = current.current;
+      const ref = await library.uploadAttachment(ctx, prepared.ref, {
+        name: file.name,
+        mediaType: file.mediaType,
+        bytes: fromBase64(file.data),
+      });
+      files.current = [...files.current, ref];
+      editing.attach(ref);
+      return ref;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        current.current.signedOut();
+      } else {
+        Alert.alert(words.edit.fileNotAdded);
+      }
+      return null;
+    }
+  };
+
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
-    const attachment = prepared.attachments.find((each) => each.id === id);
+    const attachment = files.current.find((each) => each.id === id);
     const given = images.current;
     if (!attachment || attachment.size > IMAGE_LIMIT) return null;
     while (given.reading >= IMAGES_AT_ONCE && !given.closed) {
@@ -542,6 +597,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       void image(message.id).then((url) => {
         if (asking === renderer.current) post({ type: 'attachment', id: message.id, url });
       });
+    } else if (message.type === 'upload') {
+      void add(message).then((ref) => post({ type: 'uploaded', id: message.id, ref }));
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
