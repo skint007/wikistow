@@ -1,0 +1,271 @@
+// What the phone keeps for offline use (ADR 0009, decision 2), in its own
+// files, as the desktop app keeps them in its folders: the client library's
+// `KeptStore` (sealed pages, trees and the space list, the queue, and what
+// unlocking offline reads, unsealed), the trust marks with the contacts
+// record (`KeptFile`), and whose it all is. Nothing here names the phone:
+// `device.ts` supplies the folders, and tests supply folders in memory.
+import type { KeptFile, KeptItem, KeptStore } from '@wikistow/client';
+import { accountRoutes } from '@wikistow/contracts';
+import { z } from 'zod';
+
+/**
+ * One of the app's own folders, of small files each written whole: a write
+ * cut short leaves the file as it was, or gone, never half written. Made
+ * when first written to.
+ */
+export interface PlainFolder {
+  read(name: string): Promise<Uint8Array | null>;
+  write(name: string, bytes: Uint8Array): Promise<void>;
+  remove(name: string): Promise<void>;
+  /** The files in it, by name, with their sizes. */
+  list(): Promise<KeptItem[]>;
+}
+
+/** Where the phone keeps it all: a folder for each part, and how to delete the lot. */
+export interface PhoneFolders {
+  items: PlainFolder;
+  queue: PlainFolder;
+  unlock: PlainFolder;
+  /** Whose it is, and the trust marks. */
+  meta: PlainFolder;
+  /** Delete every folder, with all they hold. */
+  clear(): Promise<void>;
+}
+
+/**
+ * The names a kept item can have: base64url tags, as the desktop app takes
+ * them (`KEPT_ITEM_NAME`), so a name never reaches outside its folder, and a
+ * file half written beside one (`<name>.next`) is never listed.
+ */
+const NAME = /^[\w-]{1,64}$/;
+
+function named(name: string): string {
+  if (!NAME.test(name)) throw new Error('Not a kept item’s name');
+  return name;
+}
+
+// Each is `async`, so a name refused rejects as any failure to read or write does.
+function items(folder: PlainFolder): KeptStore['items'] {
+  return {
+    read: async (name) => folder.read(named(name)),
+    write: async (name, sealed) => folder.write(named(name), sealed),
+    remove: async (names) => {
+      for (const name of names) await folder.remove(named(name));
+    },
+    list: async () => (await folder.list()).filter((item) => NAME.test(item.name)),
+  };
+}
+
+/** One piece of work at a time, in order. */
+function inTurn() {
+  let queue: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const done = queue.then(work);
+    queue = done.catch(() => {});
+    return done;
+  };
+}
+
+/** `work`, unless it is running already: then false, at once. */
+function onlyOnce() {
+  let running = false;
+  return async (work: () => Promise<void>): Promise<boolean> => {
+    if (running) return false;
+    running = true;
+    try {
+      await work();
+      return true;
+    } finally {
+      running = false;
+    }
+  };
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+async function readJson<T>(folder: PlainFolder, name: string, schema: z.ZodType<T>) {
+  const bytes = await folder.read(name).catch(() => null);
+  if (!bytes) return null;
+  try {
+    const parsed = schema.safeParse(JSON.parse(decoder.decode(bytes)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+const writeJson = (folder: PlainFolder, name: string, value: unknown) =>
+  folder.write(name, encoder.encode(JSON.stringify(value)));
+
+/** Whose what's kept is: the account, and the server it is on. */
+const Whose = z.strictObject({
+  id: z.string().min(1).max(100),
+  name: z.string().max(200),
+  server: z.string().min(1),
+});
+export type Whose = z.infer<typeof Whose>;
+
+const ACCOUNT = 'account';
+const TRUST_MARKS = 'trust-marks';
+// What `keptUnlock` keeps the last `/api/me` answer as, among what unlocking reads.
+const ME = 'me';
+
+/** The signed-in account, as `GET /api/me` answers. */
+export type MeAnswer = z.infer<typeof accountRoutes.me.response>;
+
+/** The account a session is for, as the phone notes whose what it keeps is. */
+export type KeptAccount = { id: string; name: string };
+
+/**
+ * The phone's store, and what keeps it to one account: before a session for
+ * an account opens, what was kept for another is deleted (ADR 0009,
+ * decision 10); signing out deletes it all.
+ *
+ * A sign-out counts at once (`signOuts`), and work that read the server
+ * before it, as asking who the session is, keeps nothing after it: that
+ * answer is about the account signed out of. Pass `signOuts()` from before
+ * the read as `since`.
+ */
+export function phoneKept(folders: PhoneFolders) {
+  const turn = inTurn();
+  const queueTurn = inTurn();
+  const sending = onlyOnce();
+  // Whose what's kept is, and what is deleted, take turns of their own: the
+  // keeper holds `exclusive` for as long as it runs.
+  const accountTurn = inTurn();
+  let signOuts = 0;
+
+  const whose = () => readJson(folders.meta, ACCOUNT, Whose);
+
+  const store: KeptStore = {
+    items: items(folders.items),
+    queue: items(folders.queue),
+    unlock: {
+      read: async (name) => folders.unlock.read(named(name)),
+      write: async (name, bytes) => folders.unlock.write(named(name), bytes),
+      remove: async (name) => folders.unlock.remove(named(name)),
+    },
+    account: async () => {
+      const kept = await whose();
+      return kept && { id: kept.id, name: kept.name };
+    },
+    // Only through `keptFor`, which knows the server too.
+    keepAccount: () => Promise.reject(new Error('Kept through keptFor')),
+    clear: () => folders.clear(),
+    exclusive: turn,
+    queueExclusive: queueTurn,
+    sending,
+  };
+
+  const marks: KeptFile = {
+    read: () => folders.meta.read(TRUST_MARKS),
+    write: (sealed) => folders.meta.write(TRUST_MARKS, sealed),
+  };
+
+  /** In turn, `work`, unless a sign-out came since `since`. */
+  const stillThen = <T>(since: number, work: () => Promise<T>): Promise<T | null> =>
+    accountTurn(async () => (since === signOuts ? work() : null));
+
+  return {
+    store,
+    marks,
+    /** How many sign-outs this app has begun: work begun before one keeps nothing. */
+    signOuts: () => signOuts,
+    /** Whose what's kept is, or null for nothing kept. */
+    whose: () => whose().catch(() => null),
+    /**
+     * Before a session for `account` on `server` opens: if what's kept is
+     * another account's, or another server's, delete it all (decision 10),
+     * then note whose it is. What's kept for the same account stays. False
+     * if a sign-out came since `since`, or it couldn't be noted: then
+     * nothing for this account is kept.
+     */
+    keptFor: (account: KeptAccount, server: string, since: number): Promise<boolean> =>
+      stillThen(since, async () => {
+        const kept = await whose();
+        if (kept && (kept.id !== account.id || kept.server !== server)) {
+          await turn(() => folders.clear());
+        }
+        if (kept?.id !== account.id || kept.name !== account.name || kept.server !== server) {
+          await writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
+        }
+        return true;
+      })
+        .then((done) => done === true)
+        .catch(() => false),
+    /**
+     * Keep `me`, the server's answer, for opening offline (decision 5), if
+     * what's kept is its account's on `server` (`keptFor`). Failing only
+     * means an older answer stays.
+     */
+    keepMe: (me: MeAnswer, server: string, since: number): Promise<void> =>
+      stillThen(since, async () => {
+        const kept = await whose();
+        if (kept?.id === me.account.id && kept.server === server) {
+          await writeJson(folders.unlock, ME, me);
+        }
+      })
+        .then(() => {})
+        .catch(() => {}),
+    /**
+     * The last answer kept for `server`, for going on offline, if it is for
+     * the account everything kept belongs to.
+     */
+    keptMe: async (server: string): Promise<MeAnswer | null> => {
+      const [kept, me] = await Promise.all([
+        whose(),
+        readJson(folders.unlock, ME, accountRoutes.me.response),
+      ]);
+      return kept && me && kept.server === server && me.account.id === kept.id ? me : null;
+    },
+    /**
+     * The server says there is no session: a start with no answer goes no
+     * further than signing in. The rest stays, sealed, for the same
+     * account's next sign-in (decision 10).
+     */
+    forgetMe: (): Promise<void> => accountTurn(() => folders.unlock.remove(ME)).catch(() => {}),
+    /**
+     * Signing out: delete everything kept, once the keeper has stopped.
+     * Counts at once, so work begun before keeps nothing after.
+     */
+    forgetAll: (): Promise<void> => {
+      signOuts += 1;
+      return accountTurn(() => turn(() => folders.clear())).catch(() => {});
+    },
+  };
+}
+
+export type PhoneKept = ReturnType<typeof phoneKept>;
+
+/** A folder in memory, for tests. */
+export function memoryFolder(): PlainFolder & { files: Map<string, Uint8Array> } {
+  const files = new Map<string, Uint8Array>();
+  return {
+    files,
+    read: async (name) => files.get(name)?.slice() ?? null,
+    write: async (name, bytes) => {
+      files.set(name, bytes.slice());
+    },
+    remove: async (name) => {
+      files.delete(name);
+    },
+    list: async () => [...files].map(([name, bytes]) => ({ name, size: bytes.length })),
+  };
+}
+
+/** Folders in memory, for tests. */
+export function memoryFolders() {
+  const parts = {
+    items: memoryFolder(),
+    queue: memoryFolder(),
+    unlock: memoryFolder(),
+    meta: memoryFolder(),
+  };
+  return {
+    ...parts,
+    clear: async () => {
+      for (const part of Object.values(parts)) part.files.clear();
+    },
+  };
+}

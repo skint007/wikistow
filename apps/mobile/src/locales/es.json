@@ -6,7 +6,8 @@
     "continue": "Continuar en el navegador",
     "after": "Allí inicias sesión, con tu contraseña o una llave de acceso, y vuelves aquí.",
     "inBrowser": "Termina de iniciar sesión en tu navegador.",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "keptFor": "Este teléfono guarda las páginas de {{name}} para usarlas sin conexión. Iniciar sesión en otra cuenta las elimina."
   },
   "problem": {
     "address": "Escribe la dirección del servidor, por ejemplo {{example}}.",
@@ -27,7 +28,8 @@
     "offline": "No se pudo conectar con {{server}}. Tu sesión sigue iniciada.",
     "retry": "Intentar de nuevo",
     "signOut": "Cerrar sesión",
-    "signingOut": "Cerrando sesión…"
+    "signingOut": "Cerrando sesión…",
+    "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono."
   },
   "unlock": {
     "checking": "Abriendo tu bóveda…",
@@ -51,7 +53,13 @@
     "unreachable": "No se pudo conectar con {{server}} para abrir tu bóveda.",
     "failed": "Tu bóveda no se abrió. Inténtalo de nuevo.",
     "openBrowser": "Abrir en el navegador",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "offline": "Sin conexión: se desbloquea con lo que guardó este teléfono.",
+    "keptRefused": "Esa frase de contraseña no desbloqueó la bóveda que guardó este teléfono. Este teléfono se desbloqueó con conexión por última vez el {{day}}. Si cambiaste tu frase de contraseña desde entonces, usa la anterior.",
+    "keysReplaced": "Tus claves se reemplazaron desde la última vez que se desbloqueó este teléfono. Desbloquea con la nueva frase de contraseña, con conexión.",
+    "keysRollback": "Esta bóveda tiene claves más antiguas que las que este teléfono usó la última vez, o claves que no derivan de ellas. Puede ser un ataque: no desbloquees aquí y avisa a quien administra tu servidor.",
+    "changedElsewhere": "Tu frase de contraseña cambió en otro dispositivo mientras este teléfono estaba sin conexión. Escribe la nueva.",
+    "otherInstallation": "{{server}} ya no es el servidor para el que este teléfono guardó tu bóveda. Desbloquea de nuevo."
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +85,8 @@
     "loading": "Cargando…",
     "unreachable": "No se pudo conectar con {{server}}.",
     "failed": "No se pudo abrir.",
-    "pageSoon": "Las páginas se abrirán en la app en la próxima actualización. Por ahora, abre esta en tu navegador."
+    "pageSoon": "Las páginas se abrirán en la app en la próxima actualización. Por ahora, abre esta en tu navegador.",
+    "offline": "Sin conexión. Se muestra lo que guardó este teléfono, a fecha de {{when}}.",
+    "offlineNoTime": "Sin conexión. Se muestra lo que guardó este teléfono."
   }
 }

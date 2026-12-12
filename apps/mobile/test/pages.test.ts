@@ -1,3 +1,4 @@
+import { ApiError } from '@wikistow/client/api';
 import { childrenInOrder } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
 import {
@@ -10,6 +11,7 @@ import {
   spaceRows,
   type PagesLibrary,
   type Tree,
+  orKept,
 } from '../src/pages.ts';
 
 const UNNAMED = { space: 'Space', folder: 'Unreadable folder', page: 'Untitled' };
@@ -245,5 +247,40 @@ describe('pageAddress', () => {
     expect(pageAddress('https://wiki.example.com', 's1' as never, 'p 1' as never)).toBe(
       'https://wiki.example.com/s/s1/p/p%201',
     );
+  });
+});
+
+describe('reading what the phone kept', () => {
+  class NotKept extends Error {}
+  const lib = { NotKept };
+  const noAnswer = () => Promise.reject(new ApiError(0, 'network', 'No answer'));
+
+  it('reads only what’s kept, offline', async () => {
+    let asked = 0;
+    const read = await orKept(
+      false,
+      async () => {
+        asked += 1;
+        return 'served';
+      },
+      () => 'kept',
+      lib,
+    );
+    expect([read, asked]).toEqual(['kept', 0]);
+  });
+
+  it('reads what’s kept when the server doesn’t answer', async () => {
+    expect(await orKept(true, noAnswer, () => 'kept', lib)).toBe('kept');
+  });
+
+  it('keeps the server’s failure when nothing is kept, or the server refused', async () => {
+    const nothing = () => {
+      throw new NotKept();
+    };
+    await expect(orKept(true, noAnswer, nothing, lib)).rejects.toMatchObject({ code: 'network' });
+    const refused = () => Promise.reject(new ApiError(403, 'forbidden', 'No'));
+    await expect(orKept(true, refused, () => 'kept', lib)).rejects.toMatchObject({
+      code: 'forbidden',
+    });
   });
 });

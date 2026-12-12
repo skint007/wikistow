@@ -1,5 +1,13 @@
 import type { ClientContext } from '@wikistow/client';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -9,9 +17,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { PROBE_MS, type Connection } from '../connection';
 import type { Session } from '../session';
 import { colors, space } from '../theme';
 import {
+  checkKept,
   forget,
   keyChanges,
   lock,
@@ -20,6 +30,7 @@ import {
   remember,
   rememberedFor,
   servedVault,
+  type KeptForUnlock,
   type KeyStores,
   type Marker,
   type RememberedResult,
@@ -46,16 +57,31 @@ export interface VaultTools {
 /** Something said above the passphrase, or under an open vault. */
 type Notice =
   | 'wrongPassphrase'
+  | 'keptRefused'
+  | 'keysReplaced'
+  | 'keysRollback'
   | 'forgotten'
   | 'notKept'
   | 'notForgotten'
   | 'unreachable'
+  | 'offline'
+  | 'changedElsewhere'
+  | 'otherInstallation'
   | 'failed';
 
 type State =
   | { kind: 'checking' }
-  /** `remembered`: a key is kept behind the check, to unlock with it again. */
-  | { kind: 'locked'; remembered: Marker | null; busy: boolean; notice?: Notice }
+  /**
+   * `remembered`: a key is kept behind the check, to unlock with it again.
+   * `keptAt`, for `keptRefused`: when the wrapper tried offline was kept.
+   */
+  | {
+      kind: 'locked';
+      remembered: Marker | null;
+      busy: boolean;
+      notice?: Notice;
+      keptAt?: string;
+    }
   /** No vault to unlock here, or none reached. */
   | { kind: 'stopped'; problem: 'noVault' | 'newerFormat' | 'unreachable' | 'failed' }
   | { kind: 'open'; remembered: boolean; busy: boolean; notice?: Notice };
@@ -66,7 +92,20 @@ type State =
  */
 export interface VaultFrame {
   locked(card: ReactNode): ReactNode;
-  open(ctx: ClientContext, card: ReactNode): ReactNode;
+  open(vault: OpenVault, card: ReactNode): ReactNode;
+}
+
+/** What the open app works with. */
+export interface OpenVault {
+  ctx: ClientContext;
+  /** `fetch` for the session's server, as its requests are sent (`Unlocked.fetch`). */
+  fetch: typeof fetch;
+  /**
+   * False while a session opened offline waits for the server
+   * (`confirmSession`): until then nothing follows the server's changes or
+   * keeps pages (ADR 0009, decision 5).
+   */
+  confirmed: boolean;
 }
 
 /**
@@ -82,6 +121,8 @@ export function VaultPanel({
   signedOut,
   leaving,
   frame,
+  connection,
+  kept,
 }: {
   words: Words;
   session: Session;
@@ -96,11 +137,27 @@ export function VaultPanel({
    */
   leaving: () => boolean;
   frame: VaultFrame;
+  /** Whether the server answers: told of each of the vault's requests. */
+  connection: Connection;
+  /** What the phone keeps for offline use, unless it can't keep anything for this account. */
+  kept?: KeptForUnlock;
 }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
   const [passphrase, setPassphrase] = useState('');
   const [check, setCheck] = useState<Check | null>(null);
   const [rememberNext, setRememberNext] = useState(true);
+  // Counts the sessions confirmed, so the open app draws again when one is.
+  const [confirmations, setConfirmations] = useState(0);
+  // The vault's requests tell the connection whether the server answers.
+  const send = useMemo(() => connection.watch(tools.send), [connection, tools.send]);
+  const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  // Read through a ref, as `signedOut` is: the account screen may learn
+  // only later that what's kept is this account's, and that mustn't start
+  // the panel's steps over.
+  const keptNow = useRef(kept);
+  keptNow.current = kept;
+  /** What the unlock keeps, as the panel's steps take it. */
+  const keeping = () => (keptNow.current ? { kept: keptNow.current } : {});
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
@@ -143,18 +200,22 @@ export function VaultPanel({
   signedOutNow.current = signedOut;
 
   /** What a failed unlock shows: some stop the panel, others ask again. */
-  const failed = useCallback((problem: UnlockProblem, remembered: Marker | null) => {
-    if (problem === 'signedOut') signedOutNow.current();
-    else if (problem === 'noVault' || problem === 'newerFormat')
-      setState({ kind: 'stopped', problem });
-    else
-      setState({
-        kind: 'locked',
-        remembered,
-        busy: false,
-        notice: problem === 'wrongPassphrase' ? 'wrongPassphrase' : problem,
-      });
-  }, []);
+  const failed = useCallback(
+    (problem: UnlockProblem, remembered: Marker | null, keptAt?: string) => {
+      if (problem === 'signedOut') signedOutNow.current();
+      else if (problem === 'noVault' || problem === 'newerFormat')
+        setState({ kind: 'stopped', problem });
+      else
+        setState({
+          kind: 'locked',
+          remembered,
+          busy: false,
+          notice: problem,
+          ...(keptAt && { keptAt }),
+        });
+    },
+    [],
+  );
 
   /** Open with the remembered key, asking for the face or finger. */
   const withRemembered = useCallback(
@@ -163,8 +224,9 @@ export function VaultPanel({
       setState({ kind: 'locked', remembered: marker, busy: true });
       const lib = (library.current ??= await tools.library());
       const result: RememberedResult = await openRemembered(session, marker, tools.stores, {
-        send: tools.send,
+        send,
         library: lib,
+        ...keeping(),
       });
       if (gone.current || mine !== step.current) {
         if (result.ok) lock(result.unlocked, lib);
@@ -178,11 +240,11 @@ export function VaultPanel({
       } else if (result.problem === 'forgotten') {
         setState({ kind: 'locked', remembered: null, busy: false, notice: 'forgotten' });
       } else if (result.problem === 'unreachable') {
-        // Nothing opens without the server yet: trying again asks again.
+        // Nothing kept to open without the server: trying again asks again.
         setState({ kind: 'stopped', problem: 'unreachable' });
-      } else failed(result.problem, marker);
+      } else failed(result.problem, marker, 'keptAt' in result ? result.keptAt : undefined);
     },
-    [session, tools, took, failed],
+    [session, tools, send, took, failed],
   );
 
   /** Find out what to show: a remembered key goes straight to the check. */
@@ -198,13 +260,20 @@ export function VaultPanel({
     // be locked out for a while. Reading it once there is one says whether
     // the system dropped it.
     if (marker && found) return withRemembered(marker);
-    const served = await servedVault(session, { send: tools.send, library: lib });
+    const served = await servedVault(session, { send, library: lib, ...keeping() });
     if (gone.current || mine !== step.current) return;
-    if (served.ok) setState({ kind: 'locked', remembered: null, busy: false });
+    if (served.ok)
+      setState({
+        kind: 'locked',
+        remembered: null,
+        busy: false,
+        // With no answer, the passphrase opens the wrapper the phone kept.
+        ...(served.keptAt && { notice: 'offline' as const }),
+      });
     else if (served.problem === 'unreachable' || served.problem === 'failed')
       setState({ kind: 'stopped', problem: served.problem });
     else failed(served.problem, null);
-  }, [tools, session, accountId, withRemembered, failed]);
+  }, [tools, session, accountId, send, withRemembered, failed]);
 
   useEffect(() => {
     void start();
@@ -222,16 +291,20 @@ export function VaultPanel({
     const result = await open(
       session,
       { kind: 'passphrase', passphrase },
-      { send: tools.send, library: lib },
+      { send, library: lib, ...keeping() },
     );
     if (!result.ok) {
       // `changed` is only for a remembered key's version, which this doesn't give.
       if (!gone.current && mine === step.current)
-        failed(result.problem === 'changed' ? 'failed' : result.problem, remembered);
+        failed(
+          result.problem === 'changed' ? 'failed' : result.problem,
+          remembered,
+          'keptAt' in result ? result.keptAt : undefined,
+        );
       return;
     }
     if (!took(mine, result.unlocked, lib)) return;
-    let kept = false;
+    let keptKey = false;
     let notice: Notice | undefined;
     // With no face or finger to ask for now, what is kept stays as it is.
     if (check) {
@@ -241,11 +314,11 @@ export function VaultPanel({
       if (rememberNext && already?.version === result.unlocked.version) {
         // Kept already, as after a cancelled check: writing it again would
         // ask for the finger on Android, and cancelling would lose it.
-        kept = true;
+        keptKey = true;
       } else if (rememberNext) {
         try {
           await remember(tools.stores, session, result.unlocked, since);
-          kept = true;
+          keptKey = true;
         } catch {
           notice = 'notKept';
         }
@@ -256,7 +329,7 @@ export function VaultPanel({
       }
     }
     if (gone.current || mine !== step.current) return;
-    setState({ kind: 'open', remembered: kept, busy: false, ...(notice && { notice }) });
+    setState({ kind: 'open', remembered: keptKey, busy: false, ...(notice && { notice }) });
   };
 
   /**
@@ -281,21 +354,78 @@ export function VaultPanel({
     setState({ kind: 'locked', remembered: null, busy: false });
   };
 
-  const lockNow = async () => {
-    const mine = ++step.current;
-    if (unlocked.current && library.current) lock(unlocked.current, library.current);
-    unlocked.current = null;
-    setPassphrase('');
-    // The open app goes at once, while the phone is asked what it can check.
-    setState({ kind: 'checking' });
-    // Asked again: a face or finger set up, or a lockout ended, since the
-    // panel last asked. Only asked, not used: nobody is prompted here.
-    const found = await tools.check();
-    const marker = found ? await rememberedFor(tools.stores, session, accountId) : null;
-    if (gone.current || mine !== step.current) return;
-    setCheck(found);
-    setState({ kind: 'locked', remembered: marker, busy: false });
-  };
+  /**
+   * Lock: the open app goes at once. With `forgetting`, the remembered key
+   * goes too, as when the passphrase changed elsewhere; `notice` says why.
+   */
+  const lockNow = useCallback(
+    async ({ notice, forgetting = false }: { notice?: Notice; forgetting?: boolean } = {}) => {
+      const mine = ++step.current;
+      if (unlocked.current && library.current) lock(unlocked.current, library.current);
+      unlocked.current = null;
+      setPassphrase('');
+      // The open app goes at once, while the phone is asked what it can check.
+      setState({ kind: 'checking' });
+      if (forgetting) await forget(tools.stores).catch(() => {});
+      // Asked again: a face or finger set up, or a lockout ended, since the
+      // panel last asked. Only asked, not used: nobody is prompted here.
+      const found = await tools.check();
+      const marker = found ? await rememberedFor(tools.stores, session, accountId) : null;
+      if (gone.current || mine !== step.current) return;
+      setCheck(found);
+      setState({ kind: 'locked', remembered: marker, busy: false, ...(notice && { notice }) });
+    },
+    [tools, session, accountId],
+  );
+
+  // Once the server answers, run what an offline unlock skipped
+  // (`confirmSession`; ADR 0009, decision 5). Another installation, or a
+  // passphrase changed elsewhere, locks the vault and forgets the
+  // remembered key, so the new passphrase is asked for. A vault this
+  // version can't open locks it too, keeping the key, and asks to update;
+  // so does a contacts record that fails its checks. With no answer again,
+  // or any other failure, it is tried again shortly.
+  const opened = state.kind === 'open' ? unlocked.current : null;
+  useEffect(() => {
+    const lib = library.current?.offline;
+    if (!opened?.ctx.unconfirmed || !online || !lib) return;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    const still = () => !over && !gone.current && unlocked.current === opened;
+    void lib
+      .confirmSession(opened.ctx)
+      .then(async (outcome) => {
+        if (!still()) return;
+        if (outcome === 'confirmed') setConfirmations((count) => count + 1);
+        else if (outcome === 'update-app') {
+          if (unlocked.current && library.current) lock(unlocked.current, library.current);
+          unlocked.current = null;
+          setState({ kind: 'stopped', problem: 'newerFormat' });
+        } else {
+          if (outcome === 'passphrase-changed')
+            await checkKept(session, {
+              send,
+              library: library.current as VaultLibrary,
+              ...keeping(),
+            });
+          if (!still()) return;
+          await lockNow({
+            forgetting: true,
+            notice: outcome === 'passphrase-changed' ? 'changedElsewhere' : 'otherInstallation',
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!still()) return;
+        if (error instanceof lib.CryptoError) void lockNow({ notice: 'failed' });
+        else retry = setTimeout(() => setConfirmations((count) => count + 1), PROBE_MS);
+      });
+    return () => {
+      over = true;
+      clearTimeout(retry);
+    };
+    // `keeping` reads a ref, and so isn't listed.
+  }, [opened, online, confirmations, session, send, lockNow]);
 
   /** The switch under an open vault: remember its key now, or forget it. */
   const setRemembered = async (on: boolean) => {
@@ -329,11 +459,13 @@ export function VaultPanel({
   };
 
   const checkName = check ? words.biometrics[check] : '';
-  const noticeText = (notice: Notice): string => {
-    if (notice === 'unreachable')
-      return filled(words.unlock.unreachable, { server: session.server });
+  const noticeText = (notice: Notice, keptAt?: string): string => {
+    if (notice === 'unreachable' || notice === 'otherInstallation')
+      return filled(words.unlock[notice], { server: session.server });
     if (notice === 'notKept' || notice === 'notForgotten')
       return filled(words.unlock[notice], { check: checkName });
+    if (notice === 'keptRefused')
+      return filled(words.unlock.keptRefused, { day: keptAt ? dayOf(keptAt) : '' });
     return words.unlock[notice];
   };
   const inBrowser = (path: string) =>
@@ -382,8 +514,9 @@ export function VaultPanel({
   if (state.kind === 'open') {
     // Open with no vault held is only ever the moment Lock takes it.
     if (!unlocked.current) return checking();
+    const open = unlocked.current;
     return frame.open(
-      unlocked.current.ctx,
+      { ctx: open.ctx, fetch: open.fetch, confirmed: !open.ctx.unconfirmed },
       <View style={styles.card}>
         <Text testID="vault-open" style={styles.title}>
           {words.unlock.open}
@@ -409,7 +542,7 @@ export function VaultPanel({
         {words.unlock.title}
       </Text>
       <Text style={styles.hint}>{words.unlock.hint}</Text>
-      {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
+      {state.notice && <Problem>{noticeText(state.notice, state.keptAt)}</Problem>}
       {state.remembered && check && (
         <Button
           testID="unlock-remembered"
@@ -460,6 +593,17 @@ export function VaultPanel({
       />
     </View>,
   );
+}
+
+/** The day `iso` falls on, as the phone writes dates. */
+function dayOf(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(at);
+  } catch {
+    return at.toDateString();
+  }
 }
 
 function Remember({

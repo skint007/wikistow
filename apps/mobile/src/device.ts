@@ -2,12 +2,13 @@
 // check, its browser, its random bytes, its language, and the client
 // library once libsodium is ready. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Linking from 'expo-linking';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
+import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import type { PlainNote, SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
@@ -116,6 +117,19 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
     openSession: (api, vault) => client.openSession(api, vault),
     closeSession: client.closeSession,
     unlocks: client.unlocks,
+    offline: {
+      openSession: (api, vault, { content, marks }) =>
+        client.openSession(api, vault, { kept: marks, content }),
+      openKeptSession: (api, vault, { content, marks }, vaultVersion) =>
+        client.openKeptSession(api, vault, { kept: marks, content, vaultVersion }),
+      keptUnlock: client.keptUnlock,
+      keepWrapper: client.keepWrapper,
+      judgeUnlock: client.replaceKeysOperations.judgeUnlock,
+      checkKeys: client.replaceKeysOperations.checkKeys,
+      sameKeys: client.sameKeys,
+      confirmSession: client.confirmSession,
+      CryptoError: client.CryptoError,
+    },
   };
 }
 
@@ -123,13 +137,76 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
+  const { keptOperations } = client;
   return {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
     loadTree: client.spaceOperations.loadTree,
     childrenInOrder: client.childrenInOrder,
+    keptSpaceList: keptOperations.keptSpaceList,
+    keptTree: keptOperations.keptTree,
+    NotKept: keptOperations.NotKept,
+    keep: (ctx, spaces) => keptOperations.keep(ctx, { scope: 'every', spaces }),
+    watchTreeChanges: client.watchTreeChanges,
   };
 }
+
+/**
+ * A folder of the app's own documents (`PlainFolder`). Each file is
+ * written whole beside itself, as `<name>.next`, then moved into place, so
+ * an app closed halfway leaves the one before, or none.
+ */
+function phoneFolder(directory: Directory): PlainFolder {
+  const file = (name: string) => new File(directory, name);
+  return {
+    read: async (name) => {
+      const kept = file(name);
+      return kept.exists ? kept.bytes() : null;
+    },
+    write: async (name, bytes) => {
+      directory.create({ intermediates: true, idempotent: true });
+      const next = file(`${name}.next`);
+      if (next.exists) next.delete();
+      next.create();
+      await next.write(bytes);
+      await next.move(file(name), { overwrite: true });
+    },
+    remove: async (name) => {
+      const kept = file(name);
+      if (kept.exists) kept.delete();
+    },
+    list: async () =>
+      directory.exists
+        ? directory
+            .list()
+            .flatMap((entry) =>
+              entry instanceof File ? [{ name: entry.name, size: entry.size }] : [],
+            )
+        : [],
+  };
+}
+
+/**
+ * Where the phone keeps pages for offline use (`kept.ts`): `kept` in the
+ * app's documents, which only this app reads. Its items are sealed to this
+ * installation and the person's keys, so a copy restored to another phone
+ * opens nothing there.
+ */
+function phoneFolders(): PhoneFolders {
+  const root = new Directory(Paths.document, 'kept');
+  return {
+    items: phoneFolder(new Directory(root, 'items')),
+    queue: phoneFolder(new Directory(root, 'queue')),
+    unlock: phoneFolder(new Directory(root, 'unlock')),
+    meta: phoneFolder(new Directory(root, 'meta')),
+    clear: async () => {
+      if (root.exists) root.delete();
+    },
+  };
+}
+
+/** What the phone keeps for offline use, and whose it is. */
+export const kept = phoneKept(phoneFolders());
 
 /**
  * The note that a sign-out was begun (`noteSigningOut`): a file in the app's

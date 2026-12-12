@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { Connection, PROBE_MS } from '../src/connection.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const answering =
+  (answer: () => Response | Promise<Response>): typeof fetch =>
+  async () =>
+    answer();
+
+describe('the connection', () => {
+  it('goes offline at a request with no answer, and online at the next answer', async () => {
+    const connection = new Connection();
+    const heard: boolean[] = [];
+    connection.subscribe(() => heard.push(connection.get().online));
+    const failing = connection.watch(answering(() => Promise.reject(new TypeError('offline'))));
+    await expect(failing('https://w.example/api')).rejects.toThrow();
+    expect(connection.get()).toEqual({ online: false, heardAt: null });
+    await connection.watch(answering(() => Response.json({})))('https://w.example/api');
+    expect(connection.get()).toEqual({ online: true });
+    expect(heard).toEqual([false, true]);
+    connection.stop();
+  });
+
+  it('says when the server last answered', async () => {
+    const connection = new Connection();
+    await connection.watch(answering(() => new Response(null, { status: 404 })))('https://w');
+    await connection
+      .watch(answering(() => Promise.reject(new TypeError('offline'))))('https://w')
+      .catch(() => {});
+    const state = connection.get();
+    expect(!state.online && state.heardAt).toBeInstanceOf(Date);
+    connection.stop();
+  });
+
+  it('takes a proxy’s page for a server that is down as no answer, and the server’s own error as one', async () => {
+    const connection = new Connection();
+    await connection.watch(answering(() => new Response('<html>', { status: 502 })))('https://w');
+    expect(connection.get().online).toBe(false);
+    await connection.watch(
+      answering(() => Response.json({ error: { code: 'internal' } }, { status: 500 })),
+    )('https://w');
+    expect(connection.get().online).toBe(true);
+    connection.stop();
+  });
+
+  it('isn’t told anything by a request the app gave up itself', async () => {
+    const connection = new Connection();
+    const stop = new AbortController();
+    stop.abort(new DOMException('Locked', 'AbortError'));
+    const send = connection.watch(async (_input, init) => {
+      throw init?.signal?.reason;
+    });
+    await expect(send('https://w', { signal: stop.signal })).rejects.toThrow();
+    expect(connection.get().online).toBe(true);
+    // Given up for want of an answer, though, it is offline.
+    const late = new AbortController();
+    late.abort(new DOMException('Too slow', 'TimeoutError'));
+    await expect(send('https://w', { signal: late.signal })).rejects.toThrow();
+    expect(connection.get().online).toBe(false);
+    connection.stop();
+  });
+
+  it('asks the server every 30 seconds while offline, and stops once it answers', async () => {
+    vi.useFakeTimers();
+    const connection = new Connection({ online: false });
+    let asked = 0;
+    let answers = false;
+    connection.setProbe(async () => {
+      asked += 1;
+      return answers;
+    });
+    await vi.advanceTimersByTimeAsync(PROBE_MS);
+    expect(asked).toBe(1);
+    answers = true;
+    await vi.advanceTimersByTimeAsync(PROBE_MS);
+    expect(asked).toBe(2);
+    expect(connection.get().online).toBe(true);
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
+    expect(asked).toBe(2);
+    connection.stop();
+  });
+
+  it('asks at once when told to, one question at a time', async () => {
+    const connection = new Connection({ online: false });
+    let asked = 0;
+    let answer = (_answered: boolean) => {};
+    connection.setProbe(() => {
+      asked += 1;
+      return new Promise((resolve) => (answer = resolve));
+    });
+    const first = connection.check();
+    const second = connection.check();
+    answer(true);
+    await Promise.all([first, second]);
+    expect(asked).toBe(1);
+    expect(connection.get().online).toBe(true);
+    connection.stop();
+  });
+
+  it('asks nothing once stopped', async () => {
+    vi.useFakeTimers();
+    const connection = new Connection({ online: false });
+    let asked = 0;
+    connection.setProbe(async () => {
+      asked += 1;
+      return false;
+    });
+    connection.stop();
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 2);
+    await connection.check();
+    expect(asked).toBe(0);
+  });
+});

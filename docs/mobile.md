@@ -1,6 +1,6 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, and lists the spaces and their folders and pages: reading a page, search and working offline come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, and keeps them on the phone so they show offline: reading a page and search come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
@@ -8,6 +8,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Signing in](#signing-in)
 - [Unlocking](#unlocking)
 - [The Pages tab](#the-pages-tab)
+- [Offline](#offline)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
 - [libsodium](#libsodium)
@@ -77,7 +78,7 @@ The app's text is in `src/locales`, one file a language, in the phone's language
 
 ## Unlocking
 
-Signed in, the app asks for the vault passphrase, opens the vault the server serves and starts the client library's session on it, as the browser does (`src/unlock.ts`, beside `packages/ui/src/vault/open.ts`). Nothing is kept on the phone for offline use yet, so unlocking needs the server, and the keys are taken on its word, as in a browser that keeps nothing. What the phone keeps offline, and the anchor against keys rolled back (protocol section 4.6), come with the second part of the Pages tab (#1026).
+Signed in, the app asks for the vault passphrase, opens the vault the server serves and starts the client library's session on it, as the browser does (`src/unlock.ts`, beside `packages/ui/src/vault/open.ts`). The wrapper served is kept on the phone, so the vault opens with no answer from the server too ([Offline](#offline)). The keys it opens to are judged against the ones the phone last unlocked with, its anchor (protocol section 4.6, **When someone else rotated**): keys that don't follow from them are refused as perhaps an attack, and newer keys opened online only where the directory's chain from the anchor reaches them (`judgeUnlock`, `checkKeys`). Each unlock then moves the anchor to its keys.
 
 **Face ID or a fingerprint.** Where the phone has one set up, the unlock screen offers to unlock with it next time, on unless turned off. The vault key is then kept in the secure store behind the phone's own check (`expo-secure-store`'s `requireAuthentication`): the iOS Keychain for the faces or fingers set up now, or an Android Keystore key that the system drops when one is added. Android takes only a strong (Class 3) check for that, which a camera's face unlock isn't, so there the app offers it only for a fingerprint or a 3D face scan. On Android, keeping the key asks for the finger too.
 
@@ -88,10 +89,10 @@ Beside the key, and outside the check, the app keeps which server, account and v
 | The person cancels the check, or it fails | Keeps the key, and offers the check again beside the passphrase. Unlocking with the passphrase then keeps the key as it is, rather than writing it again, which on Android would ask for the finger once more |
 | The phone has no check to offer for now, as while it is locked out after failed tries | Keeps the key, and asks for the passphrase |
 | A face or finger was added, so the system dropped the key | Forgets the rest, and asks for the passphrase this time |
-| The vault version moved, or the key doesn't open the vault | The same |
-| The server can't be reached | Keeps the key, and says so |
+| The vault version moved, or the key doesn't open the vault | The same. A moved version first notes what the directory says of the anchor's keys (`checkKept`), so older keys don't open after a rotation elsewhere |
+| The server can't be reached | Keeps the key. With a wrapper kept, checks the version against that one and opens offline; with none, says the server can't be reached |
 | The switch is turned off, under the open vault or on the locked screen | Forgets the key. If the phone's storage won't let it, the switch stays on and the app says so |
-| Signing out, on the phone or by the server | Forgets the key with the session, at once. A write of the key still waiting for the face or finger then keeps nothing, and neither does an unlock begun before; an older unlock that ends later leaves a key kept since alone (`keyChanges`, `src/unlock.ts`) |
+| Signing out, on the phone or by the server | Forgets the key with the session, at once, and what's kept ([Offline](#offline)). A write of the key still waiting for the face or finger then keeps nothing, and neither does an unlock begun before; an older unlock that ends later leaves a key kept since alone (`keyChanges`, `src/unlock.ts`) |
 
 Lock closes the session and zeroes the keys, and the locked screen takes the tabs' place, with everything they loaded. So does leaving the signed-in screen.
 
@@ -112,6 +113,18 @@ What the rows say comes from `src/pages.ts`, which runs in Node's tests: names w
 The spaces, the shares and each space's tree are loaded apart (TanStack Query, as the web), so either of the first two failing never hides what the other loaded. What was loaded is used again for 30 seconds, then loaded again when a screen asks for it, and on a pull down. A list that can't be loaded says the server can't be reached, or that it couldn't be opened, with **Try again**; one that fails to refresh keeps what it showed and says so above it. A list refused because the server ended the session signs the phone out, as anywhere in the app, and nothing loaded is shown meanwhile. Lock and signing out empty all of it, and give up every request the session still has running: signing out locks the vault the moment it starts, before the phone has finished forgetting the session.
 
 Once the vault is open, each request waits up to 30 seconds for its answer's headers, and then up to 30 seconds for each part of its body while it is read (`SESSION_WAIT_MS`, `src/deadline.ts`), as the browser does: a large answer on a slow link takes as long as it needs, one that stalls is given up. The body stays a stream, so one the server keeps open, as the tree's changes are, still works, and a reader that stops early closes the connection. Nothing is read from an answer once its session is locked, even one the phone holds already. The app reads text from it as UTF-8 itself: React Native's own `Response` reads a body of bytes as Latin-1.
+
+## Offline
+
+The phone keeps what the Pages tab shows, as the desktop app does (ADR 0009), through the client library's `KeptStore` on the phone's own files (`src/kept.ts`, `src/device.ts`): `kept` in the app's documents, with `items` (sealed pages, trees and the space list), `queue`, `unlock` (unsealed, what unlocking offline reads: the vault wrapper, the last `/api/me` answer, the installation ID and the anchor) and `meta` (whose it all is, with the server, and the trust marks with the contacts record, sealed, as `KeptMarks` keeps them). Each file is written whole beside itself and moved into place. Only base64url names are taken, so none reaches outside its folder. The sealed items are bound to this installation and the person's keys, so a copy restored to another phone opens nothing there; the wrapper is what the server keeps, and lets someone who has the phone guess the passphrase offline, as the server's database does.
+
+**What it keeps.** Every page, as the desktop app does, since a phone is carried where there is no connection; the setting comes with the rest of You. The keeper (`src/keeper.ts`, `keptOperations.keep`) runs after each unlock while online, once back online, and for the spaces the server says changed: while the app is in front and online, it hears the tree's changes (`watchTreeChanges`), loads those spaces again and keeps them, as the web does (`useTreeChanges`). A stream that dropped loads everything again once it is back.
+
+**Offline.** The first request with no answer, or a proxy's page for a server that is down, takes the app offline (`src/connection.ts`), as the browser's connection does. A request the app gave up itself, as when the vault locks, says nothing of the server. The Pages tab then shows what was kept, with a note saying so, as of when the server last answered or the phone last kept a space, and **Try again**. The app asks the server every 30 seconds while offline, and each time the person comes back to it. Back online, what's shown loads again from the server.
+
+**Opening offline.** With no answer when the app opens, it shows the account kept for this server, if the phone kept one, and says the server can't be reached. The passphrase opens the wrapper kept, or the remembered key does behind Face ID or the fingerprint, and the session opens from what's kept (`openKeptSession`). A passphrase the kept wrapper refuses says when the phone last unlocked online, in case the passphrase changed since. Once the server answers, the app runs what opening offline skipped (`confirmSession`): a passphrase changed elsewhere, or another installation at the address, locks the vault and forgets the remembered key; a vault this version can't open asks for an update. Until then the keeper and the tree's changes wait.
+
+**Whose it is.** Before a session for an account opens, what was kept for another account, or another server, is deleted (decision 10). Signing out deletes everything kept, once the keeper has stopped; work begun before a sign-out keeps nothing after it (`signOuts`). When the server ends the session, only what opens it offline goes, and the pages stay sealed for the same account's next sign-in; the sign-in screen then says whose pages the phone keeps, and that signing in to another account deletes them.
 
 ## The checks
 

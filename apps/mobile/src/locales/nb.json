@@ -6,7 +6,8 @@
     "continue": "Fortsett i nettleseren",
     "after": "Der logger du på, med passordet ditt eller en tilgangsnøkkel, og kommer tilbake hit.",
     "inBrowser": "Fullfør påloggingen i nettleseren.",
-    "cancel": "Avbryt"
+    "cancel": "Avbryt",
+    "keptFor": "Denne telefonen lagrer sidene til {{name}} for bruk uten nett. Å logge på en annen konto sletter dem."
   },
   "problem": {
     "address": "Skriv inn adressen til serveren, for eksempel {{example}}.",
@@ -27,7 +28,8 @@
     "offline": "Fikk ikke kontakt med {{server}}. Du er fortsatt logget på.",
     "retry": "Prøv igjen",
     "signOut": "Logg av",
-    "signingOut": "Logger av…"
+    "signingOut": "Logger av…",
+    "offlineKept": "Fikk ikke kontakt med {{server}}. Du kan låse opp med det denne telefonen har lagret."
   },
   "unlock": {
     "checking": "Åpner hvelvet ditt…",
@@ -51,7 +53,13 @@
     "unreachable": "Fikk ikke kontakt med {{server}} for å åpne hvelvet ditt.",
     "failed": "Hvelvet ble ikke åpnet. Prøv igjen.",
     "openBrowser": "Åpne i nettleseren",
-    "retry": "Prøv igjen"
+    "retry": "Prøv igjen",
+    "offline": "Uten nett: dette låser opp med det denne telefonen har lagret.",
+    "keptRefused": "Den passordfrasen låste ikke opp hvelvet denne telefonen har lagret. Denne telefonen ble sist låst opp på nett {{day}}. Hvis du har endret passordfrasen siden, bruk den forrige.",
+    "keysReplaced": "Nøklene dine er byttet ut siden denne telefonen sist ble låst opp. Lås opp med den nye passordfrasen, på nett.",
+    "keysRollback": "Dette hvelvet har eldre nøkler enn dem denne telefonen sist ble låst opp med, eller nøkler som ikke følger av dem. Det kan være et angrep: ikke lås opp her, og si fra til den som drifter serveren din.",
+    "changedElsewhere": "Passordfrasen din ble endret på en annen enhet mens denne telefonen var uten nett. Skriv inn den nye.",
+    "otherInstallation": "{{server}} er ikke lenger serveren denne telefonen lagret hvelvet ditt for. Lås opp igjen."
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +85,8 @@
     "loading": "Laster inn…",
     "unreachable": "Fikk ikke kontakt med {{server}}.",
     "failed": "Dette kunne ikke åpnes.",
-    "pageSoon": "Sider åpnes i appen i neste oppdatering. Åpne denne i nettleseren inntil videre."
+    "pageSoon": "Sider åpnes i appen i neste oppdatering. Åpne denne i nettleseren inntil videre.",
+    "offline": "Uten nett. Viser det denne telefonen har lagret, per {{when}}.",
+    "offlineNoTime": "Uten nett. Viser det denne telefonen har lagret."
   }
 }

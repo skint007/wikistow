@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
   closeBrowser,
+  kept,
   keyStores,
   onLink,
   onReturn,
@@ -46,7 +47,7 @@ type Showing =
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
   | { screen: 'checks'; run: number }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
-  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired' }
+  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string }
   | { screen: 'account'; session: Session };
 
 export default function App() {
@@ -69,6 +70,8 @@ export default function App() {
     () => ({
       // The remembered key goes with the session: the next sign-in asks for the passphrase.
       forgetKey: () => forget(vault.stores),
+      // Signing out deletes everything kept (ADR 0009, decision 10).
+      forgetKept: () => kept.forgetAll(),
       tellServer: (session) =>
         void signOutSession(
           session.server,
@@ -92,11 +95,12 @@ export default function App() {
       // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
       const show = (next: Showing) => setShowing((now) => (now.screen === 'starting' ? next : now));
       const session = await startingSession(sessionSecret, note, sha256, leaving);
-      if (session) show({ screen: 'account', session });
+      if (session) return show({ screen: 'account', session });
+      const keptFor = (await kept.whose())?.name;
       // Opened by a sign-in link, with no sign-in here to take it.
-      else if (opened && isReturnLink(opened)) {
-        show({ screen: 'sign-in', notice: 'expired' });
-      } else show({ screen: 'sign-in' });
+      if (opened && isReturnLink(opened)) {
+        show({ screen: 'sign-in', notice: 'expired', ...(keptFor && { keptFor }) });
+      } else show({ screen: 'sign-in', ...(keptFor && { keptFor }) });
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
@@ -122,10 +126,23 @@ export default function App() {
       // clearing can wait behind an open Face ID prompt, and an app closed
       // meanwhile, or a store that wouldn't clear, finishes the sign-out at
       // the next start (`endSession`, `startingSession`).
-      await endSession(sessionSecret, note, session, sha256, leaving);
+      // The server ending it keeps the pages, sealed, for the same account's
+      // next sign-in: only what opens them offline goes (decision 10).
+      await endSession(
+        sessionSecret,
+        note,
+        session,
+        sha256,
+        byServer ? { ...leaving, forgetKept: () => kept.forgetMe() } : leaving,
+      );
+      const keptFor = (await kept.whose())?.name;
       setShowing((now) =>
         now.screen === 'account' && now.session === session
-          ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
+          ? {
+              screen: 'sign-in',
+              ...(byServer && { notice: 'signedOut' as const }),
+              ...(keptFor && { keptFor }),
+            }
           : now,
       );
     },
@@ -148,6 +165,7 @@ export default function App() {
           closeBrowser={closeBrowser}
           onLink={onLink}
           {...(showing.notice && { notice: { why: showing.notice } })}
+          {...(showing.keptFor && { keptFor: showing.keptFor })}
         />
       )}
       {showing.screen === 'account' && (
@@ -161,6 +179,7 @@ export default function App() {
           onReturn={onReturn}
           vault={vault}
           pagesLibrary={pagesLibrary}
+          kept={kept}
         />
       )}
       <StatusBar style="dark" />

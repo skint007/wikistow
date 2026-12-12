@@ -6,7 +6,8 @@
     "continue": "Continue in browser",
     "after": "You sign in there, with your password or a passkey, and come back here.",
     "inBrowser": "Finish signing in in your browser.",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them."
   },
   "problem": {
     "address": "Enter the server’s address, such as {{example}}.",
@@ -27,7 +28,8 @@
     "offline": "Couldn’t reach {{server}}. You are still signed in.",
     "retry": "Try again",
     "signOut": "Sign out",
-    "signingOut": "Signing out…"
+    "signingOut": "Signing out…",
+    "offlineKept": "Couldn’t reach {{server}}. You can unlock with what this phone kept."
   },
   "unlock": {
     "checking": "Opening your vault…",
@@ -51,7 +53,13 @@
     "unreachable": "Couldn’t reach {{server}} to open your vault.",
     "failed": "Your vault didn’t open. Try again.",
     "openBrowser": "Open in browser",
-    "retry": "Try again"
+    "retry": "Try again",
+    "offline": "Offline: this unlocks with what this phone kept.",
+    "keptRefused": "That passphrase didn’t unlock the vault this phone kept. This phone last unlocked online on {{day}}. If you changed your passphrase since, use the one from before.",
+    "keysReplaced": "Your keys were replaced since this phone last unlocked. Unlock with the new passphrase, online.",
+    "keysRollback": "This vault holds older keys than the ones this phone last unlocked with, or keys that don’t follow from them. That may be an attack: don’t unlock here, and tell whoever runs your server.",
+    "changedElsewhere": "Your passphrase changed on another device while this phone was offline. Enter the new one.",
+    "otherInstallation": "{{server}} isn’t the server this phone kept your vault for any more. Unlock again."
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +85,8 @@
     "loading": "Loading…",
     "unreachable": "Couldn’t reach {{server}}.",
     "failed": "This couldn’t be opened.",
-    "pageSoon": "Pages open in the app in the next update. For now, open this one in your browser."
+    "pageSoon": "Pages open in the app in the next update. For now, open this one in your browser.",
+    "offline": "Offline. Showing what this phone kept, as of {{when}}.",
+    "offlineNoTime": "Offline. Showing what this phone kept."
   }
 }

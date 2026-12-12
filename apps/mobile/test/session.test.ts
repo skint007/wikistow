@@ -135,13 +135,15 @@ describe('whoAmI', () => {
         SESSION,
         answering(() => Response.json(me)),
       ),
-    ).toEqual({
+    ).toMatchObject({
       state: 'signed-in',
       account: {
         id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f',
         name: 'Ada',
         email: 'ada@example.com',
       },
+      // The whole answer, which the phone keeps for opening offline.
+      me: { account: { id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f' } },
     });
   });
 
@@ -282,24 +284,27 @@ describe('signing out and starting with the note', () => {
   };
   const kept = (session: typeof SESSION) => JSON.stringify(session);
   const leaving = () => {
-    const did = { keys: 0, told: [] as string[] };
+    const did = { keys: 0, kept: 0, told: [] as string[] };
     return {
       did,
       forgetKey: async () => {
         did.keys += 1;
       },
+      forgetKept: async () => {
+        did.kept += 1;
+      },
       tellServer: (session: typeof SESSION) => void did.told.push(session.cookie),
     };
   };
 
-  it('forgets the key and the session, and then the note', async () => {
+  it('forgets the key, what’s kept and the session, and then the note', async () => {
     const secret = store(kept(SESSION));
     const note = plainNote();
     const away = leaving();
     await endSession(secret, note, SESSION, sha256, away);
     expect(secret.text).toBeNull();
     expect(note.text).toBeNull();
-    expect(away.did.keys).toBe(1);
+    expect(away.did).toMatchObject({ keys: 1, kept: 1 });
   });
 
   it('keeps the note when the store won’t clear the session, and the next start finishes it', async () => {
@@ -314,6 +319,7 @@ describe('signing out and starting with the note', () => {
     const first = leaving();
     expect(await startingSession(secret, note, sha256, first)).toBeNull();
     expect(first.did.told).toEqual([SESSION.cookie]);
+    expect(first.did).toMatchObject({ keys: 1, kept: 1 });
     expect(signingOut(note, SESSION, sha256)).toBe(true);
 
     // The store works again: the sign-out is finished, and the note goes.

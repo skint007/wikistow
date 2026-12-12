@@ -2,13 +2,18 @@ import {
   createVault,
   generateIdentity,
   inlineVaultCrypto,
+  keepWrapper,
+  keptUnlock,
+  replaceKeysOperations,
+  sameKeys,
   unlocks,
   type ClientContext,
   type UnlockedVault,
 } from '@wikistow/client';
-import type { ApiClient } from '@wikistow/client/api';
+import { ApiError, type ApiClient } from '@wikistow/client/api';
 import { AccountId, IdentityId, vaultRoutes } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
+import { memoryFolders, phoneKept } from '../src/kept.ts';
 import type { SecretText } from '../src/session.ts';
 import {
   forget,
@@ -20,6 +25,7 @@ import {
   rememberedFor,
   servedVault,
   type GuardedText,
+  type KeptForUnlock,
   type KeyStores,
   type Marker,
   type VaultLibrary,
@@ -614,5 +620,154 @@ describe('opening with the remembered key', () => {
     });
     expect(result).toEqual({ ok: false, problem: 'noVault' });
     expect(kept.marker.text).toBeNull();
+  });
+});
+
+describe('opening with what the phone kept', () => {
+  /** The client library with what keeping adds, its sessions stood in for. */
+  function keeping({
+    keysCheck = async () => ({ kind: 'same' }) as const,
+    judge = replaceKeysOperations.judgeUnlock,
+  }: {
+    keysCheck?: typeof replaceKeysOperations.checkKeys;
+    judge?: typeof replaceKeysOperations.judgeUnlock;
+  } = {}) {
+    const { lib, opened } = library();
+    const started = { online: 0, offline: [] as number[] };
+    lib.offline = {
+      // As the client library's: it asks the server, so it fails with no answer.
+      openSession: async (api, vault) => {
+        await api.call(vaultRoutes.getVault);
+        started.online += 1;
+        return (await lib.openSession(api, vault)) as ClientContext;
+      },
+      openKeptSession: async (_api, vault, _kept, vaultVersion) => {
+        started.offline.push(vaultVersion);
+        opened.push(vault);
+        return { unconfirmed: { vaultVersion } } as unknown as ClientContext;
+      },
+      keptUnlock,
+      keepWrapper,
+      judgeUnlock: judge,
+      checkKeys: keysCheck,
+      sameKeys,
+      confirmSession: async () => 'confirmed',
+      CryptoError: Error as never,
+    };
+    const store = phoneKept(memoryFolders());
+    const kept: KeptForUnlock = { content: store.store, marks: store.marks };
+    return { lib, opened, started, kept };
+  }
+  const silent = () => server(() => Promise.reject(new TypeError('Network request failed')));
+
+  it('keeps the wrapper served and the keys it opened to, online', async () => {
+    const { lib, kept, started } = keeping();
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect(result.ok && result.unlocked.keptAt).toBeNull();
+    expect(started.online).toBe(1);
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(3);
+    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(identity.public);
+  });
+
+  it('opens against the wrapper kept with no answer, to be confirmed later', async () => {
+    const { lib, kept, started } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });
+    expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
+    expect(result.ok && result.unlocked.version).toBe(3);
+    expect(result.ok && result.unlocked.ctx.unconfirmed).toEqual({ vaultVersion: 3 });
+    expect(started.offline).toEqual([3]);
+  });
+
+  it('opens the session from what’s kept when only the session gets no answer', async () => {
+    const { lib, kept, started } = keeping();
+    const { lib: plain } = library(async () => {
+      throw new ApiError(0, 'network', 'No answer');
+    });
+    lib.openSession = (api, vault) => plain.openSession(api, vault);
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect(result.ok && result.unlocked.keptAt).toBeNull();
+    expect(started.offline).toEqual([3]);
+  });
+
+  it('can’t be reached with nothing kept', async () => {
+    const { lib, kept } = keeping();
+    const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });
+    expect(result).toEqual({ ok: false, problem: 'unreachable' });
+  });
+
+  it('says when the wrapper kept was, for a passphrase it doesn’t take', async () => {
+    const { lib, kept } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const result = await open(SESSION, passphrase('not it at all'), {
+      send: silent().send,
+      library: lib,
+      kept,
+    });
+    expect(result).toEqual({ ok: false, problem: 'keptRefused', keptAt: expect.any(String) });
+  });
+
+  it('refuses keys that don’t follow from the ones it last unlocked with, and keeps its own', async () => {
+    const { lib, kept, opened } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    // The same person, at the same key version, with other keys: rolled back, or made up.
+    const other = generateIdentity({ kind: 'human', id: IdentityId.parse('person') });
+    const swapped = createVault({
+      accountId: ACCOUNT,
+      identity: other,
+      passphrase: PASSPHRASE,
+      kdf: FAST_KDF,
+    });
+    const result = await open(SESSION, passphrase(), {
+      send: server(() => Response.json({ wrapper: swapped.wrapper, version: 4 })).send,
+      library: lib,
+      kept,
+    });
+    expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+    expect(opened).toHaveLength(1);
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(3);
+    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(identity.public);
+  });
+
+  it('opens newer keys online only when the directory’s chain reaches them', async () => {
+    const newer = generateIdentity({ kind: 'human', id: IdentityId.parse('person') });
+    const at = { ...newer.public, keyVersion: 2 };
+    const rotated = createVault({
+      accountId: ACCOUNT,
+      identity: { ...newer, public: at },
+      passphrase: PASSPHRASE,
+      kdf: FAST_KDF,
+    });
+    for (const [check, problem] of [
+      [{ kind: 'replaced', current: at, own: false }, null],
+      [{ kind: 'substituted' }, 'keysRollback'],
+    ] as const) {
+      // Keys that follow from the anchor, as a keyring holding it retired does.
+      const { lib, kept } = keeping({ keysCheck: async () => check, judge: () => 'ok' });
+      await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+      const result = await open(SESSION, passphrase(), {
+        send: server(() => Response.json({ wrapper: rotated.wrapper, version: 5 })).send,
+        library: lib,
+        kept,
+      });
+      if (problem) expect(result).toEqual({ ok: false, problem });
+      else expect(result.ok && result.unlocked.vault.identity.public).toEqual(at);
+    }
+  });
+
+  it('opens with the remembered key offline, at the version kept', async () => {
+    const { lib, kept, started } = keeping();
+    const first = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const keys = stores();
+    await remember(keys.stores, SESSION, first.ok ? first.unlocked : (null as never));
+    const marker = (await rememberedFor(keys.stores, SESSION, ACCOUNT)) as Marker;
+    const result = await openRemembered(SESSION, marker, keys.stores, {
+      send: silent().send,
+      library: lib,
+      kept,
+    });
+    expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
+    expect(started.offline).toEqual([3]);
+    expect(keys.key.reads).toBe(1);
   });
 });

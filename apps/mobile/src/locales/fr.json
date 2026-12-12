@@ -6,7 +6,8 @@
     "continue": "Continuer dans le navigateur",
     "after": "Vous vous y connectez, avec votre mot de passe ou une clé d’accès, puis vous revenez ici.",
     "inBrowser": "Terminez la connexion dans votre navigateur.",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "keptFor": "Ce téléphone conserve les pages de {{name}} pour une utilisation hors ligne. Se connecter à un autre compte les supprime."
   },
   "problem": {
     "address": "Saisissez l’adresse du serveur, par exemple {{example}}.",
@@ -27,7 +28,8 @@
     "offline": "Impossible de joindre {{server}}. Vous êtes toujours connecté.",
     "retry": "Réessayer",
     "signOut": "Se déconnecter",
-    "signingOut": "Déconnexion…"
+    "signingOut": "Déconnexion…",
+    "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé."
   },
   "unlock": {
     "checking": "Ouverture de votre coffre…",
@@ -51,7 +53,13 @@
     "unreachable": "Impossible de joindre {{server}} pour ouvrir votre coffre.",
     "failed": "Votre coffre ne s’est pas ouvert. Réessayez.",
     "openBrowser": "Ouvrir dans le navigateur",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "offline": "Hors ligne : le déverrouillage utilise ce que ce téléphone a conservé.",
+    "keptRefused": "Cette phrase secrète n’a pas déverrouillé le coffre conservé sur ce téléphone. Ce téléphone a été déverrouillé en ligne pour la dernière fois le {{day}}. Si vous avez changé votre phrase secrète depuis, utilisez l’ancienne.",
+    "keysReplaced": "Vos clés ont été remplacées depuis le dernier déverrouillage de ce téléphone. Déverrouillez avec la nouvelle phrase secrète, en ligne.",
+    "keysRollback": "Ce coffre contient des clés plus anciennes que celles avec lesquelles ce téléphone a été déverrouillé en dernier, ou des clés qui n’en découlent pas. C’est peut-être une attaque : ne déverrouillez pas ici et prévenez la personne qui gère votre serveur.",
+    "changedElsewhere": "Votre phrase secrète a changé sur un autre appareil pendant que ce téléphone était hors ligne. Saisissez la nouvelle.",
+    "otherInstallation": "{{server}} n’est plus le serveur pour lequel ce téléphone a conservé votre coffre. Déverrouillez à nouveau."
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +85,8 @@
     "loading": "Chargement…",
     "unreachable": "Impossible de joindre {{server}}.",
     "failed": "Impossible d’ouvrir ceci.",
-    "pageSoon": "Les pages s’ouvriront dans l’application à la prochaine mise à jour. Pour l’instant, ouvrez celle-ci dans votre navigateur."
+    "pageSoon": "Les pages s’ouvriront dans l’application à la prochaine mise à jour. Pour l’instant, ouvrez celle-ci dans votre navigateur.",
+    "offline": "Hors ligne. Affichage de ce que ce téléphone a conservé, au {{when}}.",
+    "offlineNoTime": "Hors ligne. Affichage de ce que ce téléphone a conservé."
   }
 }

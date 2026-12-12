@@ -5,7 +5,14 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
-import { createContext, use, useEffect, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -16,9 +23,12 @@ import {
   Text,
   View,
 } from 'react-native';
+import type { Connection } from '../connection';
 import {
   isolated,
+  keptAsOf,
   nodeRows,
+  orKept,
   pageAddress,
   placeName,
   sharedRows,
@@ -41,6 +51,8 @@ export type PagesTools = {
   openInBrowser: (url: string) => Promise<void>;
   /** The server no longer knows the session. */
   signedOut: () => void;
+  /** Whether the server answers: offline, the tab shows what the phone kept. */
+  connection: Connection;
 };
 
 const Tools = createContext<PagesTools | null>(null);
@@ -129,6 +141,41 @@ function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
   );
 }
 
+/** When `at` was, as the phone writes a day and time. */
+function whenOf(at: Date): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      at,
+    );
+  } catch {
+    return at.toLocaleString();
+  }
+}
+
+/**
+ * Offline: that what's shown is what the phone kept, as of when the server
+ * last answered, or the phone last kept it, and Try again.
+ */
+function OfflineNote() {
+  const { ctx, words, connection } = useTools();
+  const state = useSyncExternalStore(connection.subscribe, connection.get);
+  if (state.online) return null;
+  const asOf = state.heardAt ?? keptAsOf(ctx);
+  return (
+    <View testID="offline" style={styles.offline}>
+      <Text style={styles.offlineText}>
+        {asOf ? filled(words.pages.offline, { when: whenOf(asOf) }) : words.pages.offlineNoTime}
+      </Text>
+      <Button
+        testID="offline-retry"
+        quiet
+        label={words.account.retry}
+        onPress={() => void connection.check()}
+      />
+    </View>
+  );
+}
+
 /** A list being loaded. */
 function Loading() {
   const { words } = useTools();
@@ -180,10 +227,29 @@ const unnamedIn = (words: Words): Unnamed => ({
 });
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
-  const { ctx, library, words } = useTools();
+  const { ctx, library, words, connection } = useTools();
   // Apart, so that either failing never hides what the other loaded.
-  const spaces = useQuery({ queryKey: ['spaces'], queryFn: () => library.loadSpaces(ctx) });
-  const shared = useQuery({ queryKey: ['shared'], queryFn: () => library.sharedWithMe(ctx) });
+  // Offline, or with no answer, from what the phone kept.
+  const spaces = useQuery({
+    queryKey: ['spaces'],
+    queryFn: () =>
+      orKept(
+        connection.get().online,
+        () => library.loadSpaces(ctx),
+        () => library.keptSpaceList(ctx).spaces,
+        library,
+      ),
+  });
+  const shared = useQuery({
+    queryKey: ['shared'],
+    queryFn: () =>
+      orKept(
+        connection.get().online,
+        () => library.sharedWithMe(ctx),
+        () => library.keptSpaceList(ctx).shared,
+        library,
+      ),
+  });
   const spacesFailure = useSignedOutBy(spaces);
   const sharedFailure = useSignedOutBy(shared);
   const spaceList = useMemo(
@@ -232,6 +298,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
         <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
       }
     >
+      <OfflineNote />
       {problem && <Failed failure={problem} retry={both} />}
       <Text style={[styles.section, !problem && styles.first]} accessibilityRole="header">
         {words.pages.spaces}
@@ -254,12 +321,19 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 }
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
-  const { ctx, library, words } = useTools();
+  const { ctx, library, words, connection } = useTools();
   const { spaceId, folderId } = route.params;
-  // One load a space, which its folders' screens share.
+  // One load a space, which its folders' screens share. Offline, the
+  // space's kept pages only.
   const query = useQuery({
     queryKey: ['tree', spaceId],
-    queryFn: () => library.loadTree(ctx, spaceId),
+    queryFn: () =>
+      orKept(
+        connection.get().online,
+        () => library.loadTree(ctx, spaceId),
+        () => library.keptTree(ctx, spaceId),
+        library,
+      ),
   });
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
@@ -281,6 +355,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             <Refresh refreshing={query.isRefetching} refresh={() => void query.refetch()} />
           }
         >
+          <OfflineNote />
           {rows.length === 0 && (
             <Text style={styles.empty}>
               {folderId === null ? words.pages.noPages : words.pages.emptyFolder}
@@ -409,6 +484,16 @@ function NodeItem({ row, last, onPress }: { row: NodeRow; last: boolean; onPress
 
 const styles = StyleSheet.create({
   failed: { gap: space.small, padding: space.medium },
+  offline: {
+    gap: space.small,
+    padding: space.medium,
+    marginBottom: space.small,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  offlineText: { fontSize: 15, lineHeight: 21, color: colors.foreground },
   middle: { flexGrow: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
   list: { padding: space.medium, gap: space.small },
   section: {

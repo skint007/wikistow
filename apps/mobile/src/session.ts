@@ -4,6 +4,7 @@
 import { accountRoutes, serverOrigin } from '@wikistow/contracts';
 import { ApiError, createApiClient } from '@wikistow/client/api';
 import { z } from 'zod';
+import type { MeAnswer } from './kept';
 
 /** Where the app is signed in, and as what. The cookie is a secret. */
 export interface Session {
@@ -148,13 +149,18 @@ export function clearSigningOut(note: PlainNote): void {
 export interface Leaving {
   /** Forget the remembered vault key. */
   forgetKey(): Promise<unknown>;
+  /**
+   * Delete what the phone kept for offline use (ADR 0009, decision 10); for
+   * a session the server ended, only what opens it offline.
+   */
+  forgetKept(): Promise<unknown>;
   /** Tell the server the session is over; nobody waits for the answer. */
   tellServer(session: Session): void;
 }
 
 /**
  * Sign the phone out of `session`: noted first (`noteSigningOut`), then the
- * remembered key and the session forgotten. The note goes only once the
+ * remembered key, what's kept and the session forgotten. The note goes only once the
  * session has; a store that wouldn't clear it is tried again at the next
  * start (`startingSession`), and once more now when there is no note either.
  */
@@ -163,10 +169,10 @@ export async function endSession(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
-  leaving: Pick<Leaving, 'forgetKey'>,
+  leaving: Pick<Leaving, 'forgetKey' | 'forgetKept'>,
 ): Promise<void> {
   const noted = noteSigningOut(note, session, sha256);
-  await leaving.forgetKey().catch(() => {});
+  await Promise.all([leaving.forgetKey().catch(() => {}), leaving.forgetKept().catch(() => {})]);
   let gone = await forgetSession(secret, session);
   if (!gone && !noted) gone = await forgetSession(secret, session);
   if (gone) clearSigningOut(note);
@@ -175,8 +181,8 @@ export async function endSession(
 /**
  * The session to open the app on, or null to ask for a sign-in. A kept
  * session whose sign-out was begun and not finished (`signingOut`) is
- * finished first: the server told again in case it never heard, the key and
- * the session forgotten, and null. The note stays until the session is
+ * finished first: the server told again in case it never heard, the key,
+ * what's kept and the session forgotten, and null. The note stays until the session is
  * gone. It is dropped only once the store said what it keeps, and that is
  * no session or another one: a store or note that didn't answer may still
  * hold the session the note is about. A note that can't be read is taken
@@ -203,7 +209,7 @@ export async function startingSession(
   if (session && noted === null) noted = signingOut(note, session, sha256) ?? true;
   if (session && noted) {
     leaving.tellServer(session);
-    await leaving.forgetKey().catch(() => {});
+    await Promise.all([leaving.forgetKey().catch(() => {}), leaving.forgetKept().catch(() => {})]);
     if (await forgetSession(secret, session)) clearSigningOut(note);
     return null;
   }
@@ -236,7 +242,8 @@ export interface Account {
 
 /** What asking the server who a session is came to. */
 export type WhoAmI =
-  | { state: 'signed-in'; account: Account }
+  /** `me` is the server's whole answer, which the phone keeps for opening offline. */
+  | { state: 'signed-in'; account: Account; me: MeAnswer }
   /** The server no longer knows the session: signed out there, or expired. */
   | { state: 'signed-out' }
   /** The server didn't answer, or not as a WikiStow server does. The session may be fine. */
@@ -258,10 +265,12 @@ export async function whoAmI(
     fetch: (url, init) => signedIn(url, { ...init, signal: AbortSignal.timeout(waitMs) }),
   });
   try {
-    const { account } = await api.call(accountRoutes.me);
+    const me = await api.call(accountRoutes.me);
+    const { account } = me;
     return {
       state: 'signed-in',
       account: { id: account.id, name: account.name, email: account.email },
+      me,
     };
   } catch (error) {
     // The server's own word that it knows no such session. A 401 from

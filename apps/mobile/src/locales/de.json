@@ -6,7 +6,8 @@
     "continue": "Im Browser fortfahren",
     "after": "Dort meldest du dich mit deinem Passwort oder einem Passkey an und kommst dann hierher zurück.",
     "inBrowser": "Schließe die Anmeldung in deinem Browser ab.",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "keptFor": "Dieses Telefon speichert die Seiten von {{name}} für die Offline-Nutzung. Die Anmeldung bei einem anderen Konto löscht sie."
   },
   "problem": {
     "address": "Gib die Adresse des Servers ein, zum Beispiel {{example}}.",
@@ -27,7 +28,8 @@
     "offline": "{{server}} ist nicht erreichbar. Du bist weiterhin angemeldet.",
     "retry": "Noch einmal versuchen",
     "signOut": "Abmelden",
-    "signingOut": "Wird abgemeldet…"
+    "signingOut": "Wird abgemeldet…",
+    "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat."
   },
   "unlock": {
     "checking": "Dein Tresor wird geöffnet…",
@@ -51,7 +53,13 @@
     "unreachable": "{{server}} ist nicht erreichbar, um deinen Tresor zu öffnen.",
     "failed": "Dein Tresor wurde nicht geöffnet. Versuch es noch einmal.",
     "openBrowser": "Im Browser öffnen",
-    "retry": "Noch einmal versuchen"
+    "retry": "Noch einmal versuchen",
+    "offline": "Offline: Entsperrt wird mit dem, was dieses Telefon gespeichert hat.",
+    "keptRefused": "Diese Passphrase hat den auf diesem Telefon gespeicherten Tresor nicht entsperrt. Dieses Telefon wurde zuletzt am {{day}} online entsperrt. Wenn du deine Passphrase seitdem geändert hast, verwende die vorherige.",
+    "keysReplaced": "Deine Schlüssel wurden ersetzt, seit dieses Telefon zuletzt entsperrt wurde. Entsperre online mit der neuen Passphrase.",
+    "keysRollback": "Dieser Tresor enthält ältere Schlüssel als die, mit denen dieses Telefon zuletzt entsperrt wurde, oder Schlüssel, die nicht auf sie folgen. Das kann ein Angriff sein: Entsperre hier nicht und sag es der Person, die deinen Server betreibt.",
+    "changedElsewhere": "Deine Passphrase wurde auf einem anderen Gerät geändert, während dieses Telefon offline war. Gib die neue ein.",
+    "otherInstallation": "{{server}} ist nicht mehr der Server, für den dieses Telefon deinen Tresor gespeichert hat. Entsperre erneut."
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +85,8 @@
     "loading": "Wird geladen…",
     "unreachable": "{{server}} ist nicht erreichbar.",
     "failed": "Das ließ sich nicht öffnen.",
-    "pageSoon": "Seiten öffnen sich mit dem nächsten Update in der App. Öffne diese bis dahin in deinem Browser."
+    "pageSoon": "Seiten öffnen sich mit dem nächsten Update in der App. Öffne diese bis dahin in deinem Browser.",
+    "offline": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat, Stand {{when}}.",
+    "offlineNoTime": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat."
   }
 }

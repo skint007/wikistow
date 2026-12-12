@@ -6,7 +6,8 @@
     "continue": "Continuar no navegador",
     "after": "Você entra lá, com sua senha ou uma chave de acesso, e volta para cá.",
     "inBrowser": "Termine de entrar no seu navegador.",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "keptFor": "Este telefone guarda as páginas de {{name}} para uso offline. Entrar em outra conta as apaga."
   },
   "problem": {
     "address": "Digite o endereço do servidor, por exemplo {{example}}.",
@@ -27,7 +28,8 @@
     "offline": "Não foi possível conectar a {{server}}. Você continua conectado.",
     "retry": "Tentar de novo",
     "signOut": "Sair",
-    "signingOut": "Saindo…"
+    "signingOut": "Saindo…",
+    "offlineKept": "Não foi possível conectar a {{server}}. Você pode desbloquear com o que este telefone guardou."
   },
   "unlock": {
     "checking": "Abrindo seu cofre…",
@@ -51,7 +53,13 @@
     "unreachable": "Não foi possível acessar {{server}} para abrir seu cofre.",
     "failed": "Seu cofre não abriu. Tente de novo.",
     "openBrowser": "Abrir no navegador",
-    "retry": "Tentar de novo"
+    "retry": "Tentar de novo",
+    "offline": "Offline: o desbloqueio usa o que este telefone guardou.",
+    "keptRefused": "Essa frase secreta não desbloqueou o cofre que este telefone guardou. Este telefone foi desbloqueado online pela última vez em {{day}}. Se você mudou sua frase secreta desde então, use a anterior.",
+    "keysReplaced": "Suas chaves foram substituídas desde o último desbloqueio deste telefone. Desbloqueie com a nova frase secreta, online.",
+    "keysRollback": "Este cofre tem chaves mais antigas do que as usadas no último desbloqueio deste telefone, ou chaves que não derivam delas. Pode ser um ataque: não desbloqueie aqui e avise quem administra seu servidor.",
+    "changedElsewhere": "Sua frase secreta mudou em outro dispositivo enquanto este telefone estava offline. Digite a nova.",
+    "otherInstallation": "{{server}} não é mais o servidor para o qual este telefone guardou seu cofre. Desbloqueie de novo."
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +85,8 @@
     "loading": "Carregando…",
     "unreachable": "Não foi possível conectar a {{server}}.",
     "failed": "Não foi possível abrir.",
-    "pageSoon": "As páginas vão abrir no app na próxima atualização. Por enquanto, abra esta no seu navegador."
+    "pageSoon": "As páginas vão abrir no app na próxima atualização. Por enquanto, abra esta no seu navegador.",
+    "offline": "Offline. Mostrando o que este telefone guardou, em {{when}}.",
+    "offlineNoTime": "Offline. Mostrando o que este telefone guardou."
   }
 }

@@ -1,0 +1,129 @@
+// Whether the server answers (ADR 0009, decision 4), as the browser tells
+// (`packages/ui/src/data/connection.ts`): offline from the first request
+// that gets no answer, online again at the first answer. Offline, the app
+// shows what the phone kept, and asks the server every 30 seconds, and each
+// time the person comes back to the app, whether it is back.
+
+/** Online, or offline since a request got no answer: `heardAt` is when the server last answered. */
+export type ConnectionState = { online: true } | { online: false; heardAt: Date | null };
+
+/** How often an offline app asks the server whether it is back. */
+export const PROBE_MS = 30_000;
+
+/** Whether `answer` is the server's own, rather than a proxy's for a server that is down. */
+function fromServer(answer: Response): boolean {
+  if (answer.status < 500) return true;
+  // WikiStow's own errors are JSON; a proxy's page for a server behind it
+  // that is down (Cloudflare's 521 to 530 among them) isn't.
+  return answer.headers.get('content-type')?.includes('application/json') ?? false;
+}
+
+/**
+ * Whether a request that failed with `error` got no answer: no connection,
+ * or given up for want of one (a `TimeoutError`). A request the app gave up
+ * itself, as when the vault locks, says nothing of the server.
+ */
+function unanswered(error: unknown, signal: AbortSignal | null | undefined): boolean {
+  if (error instanceof Error && error.name === 'TimeoutError') return true;
+  if (signal?.reason instanceof Error && signal.reason.name === 'TimeoutError') return true;
+  return !signal?.aborted;
+}
+
+export class Connection {
+  #state: ConnectionState;
+  #heardAt: Date | null = null;
+  #listeners = new Set<() => void>();
+  #probe: (() => Promise<boolean>) | null = null;
+  #timer: ReturnType<typeof setInterval> | null = null;
+  #checking: Promise<void> | null = null;
+  #stopped = false;
+
+  /** Starts online unless told it opened offline. */
+  constructor({ online = true }: { online?: boolean } = {}) {
+    this.#state = online ? { online: true } : { online: false, heardAt: null };
+  }
+
+  get = (): ConnectionState => this.#state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  #set(next: ConnectionState) {
+    this.#state = next;
+    for (const listener of this.#listeners) listener();
+  }
+
+  /** The server answered: online. */
+  heard(): void {
+    this.#heardAt = new Date();
+    if (this.#state.online) return;
+    this.#stopProbing();
+    this.#set({ online: true });
+  }
+
+  /** A request got no answer: offline until one does, asking every `PROBE_MS`. */
+  lost(): void {
+    if (!this.#state.online || this.#stopped) return;
+    this.#set({ online: false, heardAt: this.#heardAt });
+    this.#startProbing();
+  }
+
+  /** How to ask the server whether it answers: true if it did. */
+  setProbe(probe: () => Promise<boolean>): void {
+    this.#probe = probe;
+    if (!this.#state.online) this.#startProbing();
+  }
+
+  /** Offline, ask the server now, as when the person comes back or asks to try again. */
+  check(): Promise<void> {
+    if (this.#state.online || !this.#probe || this.#stopped) return Promise.resolve();
+    const probe = this.#probe;
+    this.#checking ??= probe()
+      .then((answered) => {
+        if (answered && !this.#stopped) this.heard();
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.#checking = null;
+      });
+    return this.#checking;
+  }
+
+  /** Nothing more is asked or told: the session it is for is over. */
+  stop(): void {
+    this.#stopped = true;
+    this.#stopProbing();
+    this.#listeners.clear();
+  }
+
+  #startProbing() {
+    if (this.#timer !== null || !this.#probe || this.#stopped) return;
+    this.#timer = setInterval(() => void this.check(), PROBE_MS);
+  }
+
+  #stopProbing() {
+    if (this.#timer !== null) clearInterval(this.#timer);
+    this.#timer = null;
+  }
+
+  /**
+   * `send`, telling this connection of each answer and of each request that
+   * got none. An answer from a proxy for a server that is down is none.
+   */
+  watch(send: typeof fetch): typeof fetch {
+    return async (input, init) => {
+      let answer: Response;
+      try {
+        answer = await send(input, init);
+      } catch (error) {
+        if (unanswered(error, init?.signal)) this.lost();
+        throw error;
+      }
+      if (fromServer(answer)) this.heard();
+      else this.lost();
+      return answer;
+    };
+  }
+}
