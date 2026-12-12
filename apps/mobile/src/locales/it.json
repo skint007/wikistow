@@ -30,7 +30,8 @@
     "signOut": "Esci",
     "signingOut": "Uscita in corso…",
     "offlineKept": "Impossibile raggiungere {{server}}. Puoi sbloccare con ciò che questo telefono ha conservato.",
-    "notReady": "Questo telefono non è riuscito a preparare la memoria per il tuo account. Libera un po’ di spazio, poi riprova."
+    "notReady": "Questo telefono non è riuscito a preparare la memoria per il tuo account. Libera un po’ di spazio, poi riprova.",
+    "refused": "{{server}} non è riuscito a rispondere ora. Riprova tra un momento."
   },
   "unlock": {
     "checking": "Apertura della cassaforte…",

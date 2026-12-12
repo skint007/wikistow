@@ -30,7 +30,8 @@
     "signOut": "Sair",
     "signingOut": "Saindo…",
     "offlineKept": "Não foi possível conectar a {{server}}. Você pode desbloquear com o que este telefone guardou.",
-    "notReady": "Este telefone não conseguiu preparar o armazenamento para sua conta. Libere espaço e tente de novo."
+    "notReady": "Este telefone não conseguiu preparar o armazenamento para sua conta. Libere espaço e tente de novo.",
+    "refused": "{{server}} não conseguiu responder agora. Tente de novo daqui a pouco."
   },
   "unlock": {
     "checking": "Abrindo seu cofre…",

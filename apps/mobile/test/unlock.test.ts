@@ -712,6 +712,21 @@ describe('opening with what the phone kept', () => {
     expect(seen.asked).toHaveLength(2);
   });
 
+  it('opens from what’s kept at once when the app knows it is offline, asking the server nothing', async () => {
+    const { lib, kept, started } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const quiet = server(() => new Promise<Response>(() => {}));
+    const result = await open(SESSION, passphrase(), {
+      send: quiet.send,
+      library: lib,
+      kept,
+      offline: true,
+    });
+    expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
+    expect(started.offline).toEqual([3]);
+    expect(quiet.asked).toHaveLength(0);
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });

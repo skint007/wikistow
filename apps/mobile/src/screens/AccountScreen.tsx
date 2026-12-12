@@ -133,8 +133,14 @@ export function AccountScreen({
         setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });
         return true;
       }
-      if (found.answered) connection.heard();
-      else connection.lost(period);
+      // WikiStow refused, with an error of its own: it is there, and the
+      // account kept is for no answer at all, as on the web.
+      if (found.answered) {
+        connection.heard();
+        setWho((shown) => (quietly && shown ? shown : found));
+        return true;
+      }
+      connection.lost(period);
       const me = await kept.keptMe(session);
       if (over.current || mine !== asked.current) return false;
       const offline: Who | null = me && {
@@ -230,7 +236,11 @@ export function AccountScreen({
         )}
         {who?.state === 'unreachable' && (
           <>
-            <Problem>{filled(words.account.offline, { server: session.server })}</Problem>
+            <Problem>
+              {filled(who.answered ? words.account.refused : words.account.offline, {
+                server: session.server,
+              })}
+            </Problem>
             <Button
               testID="retry"
               quiet

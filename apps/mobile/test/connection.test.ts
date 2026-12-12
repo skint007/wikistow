@@ -38,13 +38,15 @@ describe('the connection', () => {
     connection.stop();
   });
 
-  it('takes a proxy’s page for a server that is down as no answer, and the server’s own error as none lost', async () => {
+  it('takes a 5xx as no answer, a proxy’s page or a JSON error alike, and a 4xx as none lost', async () => {
     const connection = new Connection();
     await connection.watch(
-      answering(() => Response.json({ error: { code: 'internal' } }, { status: 500 })),
+      answering(() => Response.json({ error: { code: 'no' } }, { status: 404 })),
     )('https://w');
     expect(connection.get().online).toBe(true);
-    await connection.watch(answering(() => new Response('<html>', { status: 502 })))('https://w');
+    await connection.watch(answering(() => Response.json({ message: 'down' }, { status: 502 })))(
+      'https://w',
+    );
     expect(connection.get().online).toBe(false);
     connection.stop();
   });

@@ -30,7 +30,8 @@
     "signOut": "Logg av",
     "signingOut": "Logger av…",
     "offlineKept": "Fikk ikke kontakt med {{server}}. Du kan låse opp med det denne telefonen har lagret.",
-    "notReady": "Denne telefonen fikk ikke gjort lagringen klar for kontoen din. Frigjør litt plass, og prøv igjen."
+    "notReady": "Denne telefonen fikk ikke gjort lagringen klar for kontoen din. Frigjør litt plass, og prøv igjen.",
+    "refused": "{{server}} kunne ikke svare akkurat nå. Prøv igjen om litt."
   },
   "unlock": {
     "checking": "Åpner hvelvet ditt…",

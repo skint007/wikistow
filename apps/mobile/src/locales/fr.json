@@ -30,7 +30,8 @@
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…",
     "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé.",
-    "notReady": "Ce téléphone n’a pas pu préparer son stockage pour votre compte. Libérez de l’espace, puis réessayez."
+    "notReady": "Ce téléphone n’a pas pu préparer son stockage pour votre compte. Libérez de l’espace, puis réessayez.",
+    "refused": "{{server}} n’a pas pu répondre pour le moment. Réessayez dans un instant."
   },
   "unlock": {
     "checking": "Ouverture de votre coffre…",

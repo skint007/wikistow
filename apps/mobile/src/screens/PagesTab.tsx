@@ -155,6 +155,8 @@ type Failure = 'unreachable' | 'failed';
 
 function failureOf(error: unknown): Failure | 'signedOut' {
   if (error instanceof ApiError && error.code === 'unauthenticated') return 'signedOut';
+  // Offline, with nothing kept for it.
+  if (error instanceof Error && error.name === 'NotKept') return 'unreachable';
   if (noAnswer(error)) return 'unreachable';
   // A request this app gave up on, past its deadline (`SESSION_WAIT_MS`).
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
@@ -170,6 +172,16 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
     if (failure === 'signedOut') signedOut();
   }, [failure, signedOut]);
   return failure;
+}
+
+/**
+ * What a query shows: what it loaded, unless a read of what's kept found
+ * nothing (`NotKept`). Then what it loaded before came from the server,
+ * and isn't kept: it would show offline what the phone doesn't have.
+ */
+function shownData<T>(query: UseQueryResult<T>): T | undefined {
+  const notKept = query.error instanceof Error && query.error.name === 'NotKept';
+  return notKept ? undefined : query.data;
 }
 
 /** What went wrong, with Try again. */
@@ -202,7 +214,7 @@ function whenOf(at: Date): string {
  * Offline: that what's shown is what the phone kept, as of when the server
  * last answered, or the phone last kept it, and Try again.
  */
-function OfflineNote() {
+function OfflineNote({ retry = true }: { retry?: boolean }) {
   const { ctx, words, connection, confirmed } = useTools();
   const state = useSyncExternalStore(connection.subscribe, connection.get);
   if (state.online && confirmed) return null;
@@ -214,7 +226,7 @@ function OfflineNote() {
         {asOf ? filled(words.pages.offline, { when: whenOf(asOf) }) : words.pages.offlineNoTime}
       </Text>
       {/* Online and waiting to be confirmed, there is nothing to ask again. */}
-      {!state.online && (
+      {retry && !state.online && (
         <Button
           testID="offline-retry"
           quiet
@@ -255,18 +267,19 @@ function Loaded<T>({
   const failure = useSignedOutBy(query);
   const { connection } = useTools();
   const retry = () => void askingFirst(connection, () => void query.refetch());
-  if (failure !== 'signedOut' && query.data !== undefined) {
+  const data = shownData(query);
+  if (failure !== 'signedOut' && data !== undefined) {
     return (
       <View style={styles.grow}>
         {failure && !query.isFetching && <Failed failure={failure} retry={retry} />}
-        {children(query.data)}
+        {children(data)}
       </View>
     );
   }
   if (query.isPending || failure === 'signedOut') return <Loading />;
   return (
     <ScrollView contentContainerStyle={styles.middle}>
-      <OfflineNote />
+      <OfflineNote retry={false} />
       <Failed failure={failure ?? 'failed'} retry={retry} />
     </ScrollView>
   );
@@ -307,13 +320,15 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
   });
   const spacesFailure = useSignedOutBy(spaces);
   const sharedFailure = useSignedOutBy(shared);
+  const spacesShown = shownData(spaces);
+  const sharedShown = shownData(shared);
   const spaceList = useMemo(
-    () => (spaces.data ? spaceRows(spaces.data, unnamedIn(words)) : null),
-    [spaces.data, words],
+    () => (spacesShown ? spaceRows(spacesShown, unnamedIn(words)) : null),
+    [spacesShown, words],
   );
   const sharedList = useMemo(
-    () => (shared.data ? sharedRows(shared.data, unnamedIn(words), words.pages) : []),
-    [shared.data, words],
+    () => (sharedShown ? sharedRows(sharedShown, unnamedIn(words), words.pages) : []),
+    [sharedShown, words],
   );
   const [asking, ask] = useAskingFirst(tools.connection);
   const both = () =>
@@ -335,14 +350,14 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 
   // Signed out by either: nothing loaded is shown while the phone forgets the session.
   const signedOut = spacesFailure === 'signedOut' || sharedFailure === 'signedOut';
-  const nothingYet = spaces.data === undefined && shared.data === undefined;
+  const nothingYet = spacesShown === undefined && sharedShown === undefined;
   if (signedOut || (nothingYet && (spaces.isPending || shared.isPending))) {
     return <Loading />;
   }
   if (nothingYet) {
     return (
       <ScrollView contentContainerStyle={styles.middle}>
-        <OfflineNote />
+        <OfflineNote retry={false} />
         <Failed failure={problem ?? 'failed'} retry={both} />
       </ScrollView>
     );

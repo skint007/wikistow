@@ -30,7 +30,8 @@
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "offlineKept": "Couldn’t reach {{server}}. You can unlock with what this phone kept.",
-    "notReady": "This phone couldn’t get its storage ready for your account. Free some space on it, then try again."
+    "notReady": "This phone couldn’t get its storage ready for your account. Free some space on it, then try again.",
+    "refused": "{{server}} couldn’t answer just now. Try again in a moment."
   },
   "unlock": {
     "checking": "Opening your vault…",

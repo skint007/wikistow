@@ -30,7 +30,8 @@
     "signOut": "Cerrar sesión",
     "signingOut": "Cerrando sesión…",
     "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono.",
-    "notReady": "Este teléfono no pudo preparar su almacenamiento para tu cuenta. Libera algo de espacio y vuelve a intentarlo."
+    "notReady": "Este teléfono no pudo preparar su almacenamiento para tu cuenta. Libera algo de espacio y vuelve a intentarlo.",
+    "refused": "{{server}} no pudo responder ahora mismo. Vuelve a intentarlo en un momento."
   },
   "unlock": {
     "checking": "Abriendo tu bóveda…",

@@ -30,7 +30,8 @@
     "signOut": "Abmelden",
     "signingOut": "Wird abgemeldet…",
     "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat.",
-    "notReady": "Dieses Telefon konnte seinen Speicher nicht für dein Konto vorbereiten. Gib etwas Speicherplatz frei und versuche es dann erneut."
+    "notReady": "Dieses Telefon konnte seinen Speicher nicht für dein Konto vorbereiten. Gib etwas Speicherplatz frei und versuche es dann erneut.",
+    "refused": "{{server}} konnte gerade nicht antworten. Versuche es gleich noch einmal."
   },
   "unlock": {
     "checking": "Dein Tresor wird geöffnet…",

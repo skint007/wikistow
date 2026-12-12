@@ -10,13 +10,13 @@ export type ConnectionState = { online: true } | { online: false; heardAt: Date 
 /** How often an offline app asks the server whether it is back. */
 export const PROBE_MS = 30_000;
 
-/** Whether `answer` is the server's own, rather than a proxy's for a server that is down. */
-function fromServer(answer: Response): boolean {
-  if (answer.status < 500) return true;
-  // WikiStow's own errors are JSON; a proxy's page for a server behind it
-  // that is down (Cloudflare's 521 to 530 among them) isn't.
-  return answer.headers.get('content-type')?.includes('application/json') ?? false;
-}
+/**
+ * Whether `answer` says the server is there. A 5xx doesn't: a proxy's page
+ * for a server behind it that is down (Cloudflare's 521 to 530 among them),
+ * a gateway's JSON error, or WikiStow failing; whichever it is, the app
+ * shows what's kept, and the account check finds the server again.
+ */
+const fromServer = (answer: Response): boolean => answer.status < 500;
 
 /**
  * Whether a request that failed with `error` got no answer: no connection,

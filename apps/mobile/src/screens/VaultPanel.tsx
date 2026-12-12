@@ -166,7 +166,9 @@ export function VaultPanel({
   const keptNow = useRef(kept);
   keptNow.current = kept;
   /** What the unlock keeps, as the panel's steps take it. */
-  const keeping = () => (keptNow.current ? { kept: keptNow.current() } : {});
+  // Known offline, the unlock opens from what's kept without waiting on the server.
+  const keeping = () =>
+    keptNow.current ? { kept: keptNow.current(), offline: !connection.get().online } : {};
 
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);

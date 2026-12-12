@@ -116,10 +116,18 @@ export interface KeptForUnlock {
   marks: KeptFile;
 }
 
-type Keeping = KeptForUnlock & { lib: OfflineLibrary };
+/**
+ * `offline` when the app knows the server isn't answering (`Connection`):
+ * the server isn't waited on for the wrapper or the session, which open from
+ * what's kept at once, and the probe finds the server again.
+ */
+type Keeping = KeptForUnlock & { lib: OfflineLibrary; offline: boolean };
 
-const keepingWith = (library: VaultLibrary, kept: KeptForUnlock | undefined): Keeping | null =>
-  kept && library.offline ? { ...kept, lib: library.offline } : null;
+const keepingWith = (
+  library: VaultLibrary,
+  kept: KeptForUnlock | undefined,
+  offline = false,
+): Keeping | null => (kept && library.offline ? { ...kept, lib: library.offline, offline } : null);
 
 /**
  * The phone's store behind its face or finger check: the iOS Keychain or
@@ -242,6 +250,13 @@ async function wrapperFor(
   keeping: Keeping | null,
   giveUp: AbortSignal,
 ): Promise<Wrapped> {
+  if (keeping?.offline) {
+    const kept = await keeping.lib
+      .keptUnlock(keeping.content)
+      .vault()
+      .catch(() => null);
+    if (kept) return kept;
+  }
   try {
     return { ...(await api.call(vaultRoutes.getVault)), keptAt: null };
   } catch (error) {
@@ -265,8 +280,15 @@ export async function servedVault(
     send,
     library,
     kept,
+    offline,
     waitMs = UNLOCK_WAIT_MS,
-  }: { send: typeof fetch; library: VaultLibrary; kept?: KeptForUnlock; waitMs?: number },
+  }: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    kept?: KeptForUnlock;
+    offline?: boolean;
+    waitMs?: number;
+  },
 ): Promise<
   | ({ ok: true } & Wrapped)
   /** `version` when the server served a vault this version can't open. */
@@ -275,7 +297,7 @@ export async function servedVault(
   const giveUp = AbortSignal.timeout(waitMs);
   try {
     const api = apiFor(session, send, () => giveUp);
-    const served = await wrapperFor(api, keepingWith(library, kept), giveUp);
+    const served = await wrapperFor(api, keepingWith(library, kept, offline), giveUp);
     if (!library.unlocks(served.wrapper))
       return { ok: false, problem: 'newerFormat', version: served.version };
     return { ok: true, ...served };
@@ -464,6 +486,7 @@ export async function open(
     library,
     version,
     kept,
+    offline,
     link,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
@@ -472,6 +495,8 @@ export async function open(
     library: VaultLibrary;
     version?: number;
     kept?: KeptForUnlock;
+    /** The app knows the server isn't answering: what's kept opens at once. */
+    offline?: boolean;
     /** Told whether the open session's requests are answered (`answerWithin`). */
     link?: Link;
     waitMs?: number;
@@ -490,7 +515,7 @@ export async function open(
     ...(link && { link }),
     held: () => !!started?.unconfirmed,
   });
-  const keeping = keepingWith(library, kept);
+  const keeping = keepingWith(library, kept, offline);
   let vault: UnlockedVault | null = null;
   try {
     const served = await wrapperFor(api, keeping, giveUp);
@@ -535,10 +560,17 @@ export async function open(
     }
     const vaultVersion = version ?? served.version;
     let ctx: ClientContext;
+    // Known offline, the session opens from what's kept at once.
+    const keptFirst =
+      keeping?.offline && !online
+        ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
+        : null;
     try {
-      ctx = keeping
-        ? await keeping.lib.openSession(api, vault, keeping)
-        : await library.openSession(api, vault);
+      if (keptFirst) ctx = keptFirst;
+      else
+        ctx = keeping
+          ? await keeping.lib.openSession(api, vault, keeping)
+          : await library.openSession(api, vault);
     } catch (error) {
       const offline =
         keeping && (giveUp.aborted || noAnswer(error))
@@ -733,6 +765,7 @@ export async function openRemembered(
     send: typeof fetch;
     library: VaultLibrary;
     kept?: KeptForUnlock;
+    offline?: boolean;
     link?: Link;
     waitMs?: number;
   },
