@@ -41,6 +41,9 @@ import {
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 
+// Sessions being confirmed, so each is confirmed once at a time.
+const confirming = new WeakSet<ClientContext>();
+
 /** The phone's check, as `device.ts` names it. */
 type Check = keyof Words['biometrics'];
 
@@ -158,6 +161,8 @@ export function VaultPanel({
   keptNow.current = kept;
   /** What the unlock keeps, as the panel's steps take it. */
   const keeping = () => (keptNow.current ? { kept: keptNow.current } : {});
+  // An open session's request whose answer stalls takes the app offline too.
+  const silent = useCallback(() => connection.lost(), [connection]);
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
@@ -226,6 +231,7 @@ export function VaultPanel({
       const result: RememberedResult = await openRemembered(session, marker, tools.stores, {
         send,
         library: lib,
+        silent,
         ...keeping(),
       });
       if (gone.current || mine !== step.current) {
@@ -244,7 +250,7 @@ export function VaultPanel({
         setState({ kind: 'stopped', problem: 'unreachable' });
       } else failed(result.problem, marker, 'keptAt' in result ? result.keptAt : undefined);
     },
-    [session, tools, send, took, failed],
+    [session, tools, send, silent, took, failed],
   );
 
   /** Find out what to show: a remembered key goes straight to the check. */
@@ -291,7 +297,7 @@ export function VaultPanel({
     const result = await open(
       session,
       { kind: 'passphrase', passphrase },
-      { send, library: lib, ...keeping() },
+      { send, library: lib, silent, ...keeping() },
     );
     if (!result.ok) {
       // `changed` is only for a remembered key's version, which this doesn't give.
@@ -379,46 +385,55 @@ export function VaultPanel({
   );
 
   // Once the server answers, run what an offline unlock skipped
-  // (`confirmSession`; ADR 0009, decision 5). Another installation, or a
-  // passphrase changed elsewhere, locks the vault and forgets the
-  // remembered key, so the new passphrase is asked for. A vault this
-  // version can't open locks it too, keeping the key, and asks to update;
-  // so does a contacts record that fails its checks. With no answer again,
-  // or any other failure, it is tried again shortly.
+  // (`confirmSession`; ADR 0009, decision 5), one run at a time for each
+  // session. Another installation, or a passphrase changed elsewhere, locks
+  // the vault and forgets the remembered key, so the new passphrase is asked
+  // for. A vault this version can't open locks it too, keeping the key, and
+  // asks to update; so does a contacts record that fails its checks. An
+  // answer like these stands however the connection goes meanwhile: only
+  // Lock, or leaving, since makes it moot. With no answer again, or any
+  // other failure, it is tried again shortly.
   const opened = state.kind === 'open' ? unlocked.current : null;
   useEffect(() => {
     const lib = library.current?.offline;
-    if (!opened?.ctx.unconfirmed || !online || !lib) return;
+    const vaultLib = library.current;
+    if (!opened?.ctx.unconfirmed || !online || !lib || !vaultLib) return;
+    if (confirming.has(opened.ctx)) return;
+    confirming.add(opened.ctx);
     let retry: ReturnType<typeof setTimeout> | undefined;
     let over = false;
-    const still = () => !over && !gone.current && unlocked.current === opened;
+    const current = () => !gone.current && unlocked.current === opened;
     void lib
       .confirmSession(opened.ctx)
       .then(async (outcome) => {
-        if (!still()) return;
+        if (!current()) return;
         if (outcome === 'confirmed') setConfirmations((count) => count + 1);
         else if (outcome === 'update-app') {
-          if (unlocked.current && library.current) lock(unlocked.current, library.current);
+          lock(opened, vaultLib);
           unlocked.current = null;
+          step.current += 1;
           setState({ kind: 'stopped', problem: 'newerFormat' });
         } else {
-          if (outcome === 'passphrase-changed')
-            await checkKept(session, {
-              send,
-              library: library.current as VaultLibrary,
-              ...keeping(),
-            });
-          if (!still()) return;
           await lockNow({
             forgetting: true,
             notice: outcome === 'passphrase-changed' ? 'changedElsewhere' : 'otherInstallation',
           });
+          // Then what the directory says of the keys, so older ones don't
+          // open after a rotation elsewhere (`checkKept`).
+          if (outcome === 'passphrase-changed')
+            await checkKept(session, { send, library: vaultLib, ...keeping() });
         }
       })
       .catch((error: unknown) => {
-        if (!still()) return;
+        if (!current()) return;
         if (error instanceof lib.CryptoError) void lockNow({ notice: 'failed' });
-        else retry = setTimeout(() => setConfirmations((count) => count + 1), PROBE_MS);
+        else if (!over) retry = setTimeout(() => setConfirmations((count) => count + 1), PROBE_MS);
+      })
+      .finally(() => {
+        confirming.delete(opened.ctx);
+        // A run of this effect since found this one under way and stood
+        // aside: it goes again now, with the connection as it is.
+        if (over && current() && opened.ctx.unconfirmed) setConfirmations((count) => count + 1);
       });
     return () => {
       over = true;

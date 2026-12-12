@@ -135,32 +135,69 @@ export function phoneKept(folders: PhoneFolders) {
   // keeper holds `exclusive` for as long as it runs.
   const accountTurn = inTurn();
   let signOuts = 0;
+  // Writes under way, which a delete waits for: one that began before a
+  // sign-out must not land after its delete.
+  const writing = new Set<Promise<unknown>>();
 
   const whose = () => readJson(folders.meta, ACCOUNT, Whose);
 
-  const store: KeptStore = {
-    items: items(folders.items),
-    queue: items(folders.queue),
-    unlock: {
-      read: async (name) => folders.unlock.read(named(name)),
-      write: async (name, bytes) => folders.unlock.write(named(name), bytes),
-      remove: async (name) => folders.unlock.remove(named(name)),
-    },
-    account: async () => {
-      const kept = await whose();
-      return kept && { id: kept.id, name: kept.name };
-    },
-    // Only through `keptFor`, which knows the server too.
-    keepAccount: () => Promise.reject(new Error('Kept through keptFor')),
-    clear: () => folders.clear(),
-    exclusive: turn,
-    queueExclusive: queueTurn,
-    sending,
+  /** Delete it all, once the keeper and every write under way are done. */
+  const clear = () =>
+    turn(async () => {
+      await Promise.allSettled([...writing]);
+      await folders.clear();
+    });
+
+  /**
+   * `folder`, whose writes and removals fail once a sign-out came after
+   * `since`: a session's writes, as an unlock still under way, keep
+   * nothing after its sign-out deleted what was kept.
+   */
+  const guarded = (folder: PlainFolder, since: number): PlainFolder => {
+    const change = <T>(work: () => Promise<T>): Promise<T> => {
+      if (since !== signOuts) return Promise.reject(new Error('Signed out since'));
+      const running = work();
+      writing.add(running);
+      void running.finally(() => writing.delete(running)).catch(() => {});
+      return running;
+    };
+    return {
+      read: (name) => folder.read(name),
+      list: () => folder.list(),
+      write: (name, bytes) => change(() => folder.write(name, bytes)),
+      remove: (name) => change(() => folder.remove(name)),
+    };
   };
 
-  const marks: KeptFile = {
-    read: () => folders.meta.read(TRUST_MARKS),
-    write: (sealed) => folders.meta.write(TRUST_MARKS, sealed),
+  /** The store and the trust marks for a session begun now. */
+  const forSession = (): { content: KeptStore; marks: KeptFile } => {
+    const since = signOuts;
+    const unlock = guarded(folders.unlock, since);
+    const meta = guarded(folders.meta, since);
+    const content: KeptStore = {
+      items: items(guarded(folders.items, since)),
+      queue: items(guarded(folders.queue, since)),
+      unlock: {
+        read: async (name) => unlock.read(named(name)),
+        write: async (name, bytes) => unlock.write(named(name), bytes),
+        remove: async (name) => unlock.remove(named(name)),
+      },
+      account: async () => {
+        const kept = await whose();
+        return kept && { id: kept.id, name: kept.name };
+      },
+      // Only through `keptFor`, which knows the server too.
+      keepAccount: () => Promise.reject(new Error('Kept through keptFor')),
+      clear: () => (since === signOuts ? clear() : Promise.resolve()),
+      exclusive: turn,
+      queueExclusive: queueTurn,
+      sending,
+    };
+    const marks: KeptFile = {
+      read: () => meta.read(TRUST_MARKS),
+      write: (sealed) => meta.write(TRUST_MARKS, sealed),
+    };
+    return { content, marks };
   };
 
   /** In turn, `work`, unless a sign-out came since `since`. */
@@ -168,8 +205,8 @@ export function phoneKept(folders: PhoneFolders) {
     accountTurn(async () => (since === signOuts ? work() : null));
 
   return {
-    store,
-    marks,
+    /** What a session begun now keeps, until the next sign-out. */
+    forSession,
     /** How many sign-outs this app has begun: work begun before one keeps nothing. */
     signOuts: () => signOuts,
     /** Whose what's kept is, or null for nothing kept. */
@@ -184,9 +221,7 @@ export function phoneKept(folders: PhoneFolders) {
     keptFor: (account: KeptAccount, server: string, since: number): Promise<boolean> =>
       stillThen(since, async () => {
         const kept = await whose();
-        if (kept && (kept.id !== account.id || kept.server !== server)) {
-          await turn(() => folders.clear());
-        }
+        if (kept && (kept.id !== account.id || kept.server !== server)) await clear();
         if (kept?.id !== account.id || kept.name !== account.name || kept.server !== server) {
           await writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
         }
@@ -231,7 +266,7 @@ export function phoneKept(folders: PhoneFolders) {
      */
     forgetAll: (): Promise<void> => {
       signOuts += 1;
-      return accountTurn(() => turn(() => folders.clear())).catch(() => {});
+      return accountTurn(clear).catch(() => {});
     },
   };
 }

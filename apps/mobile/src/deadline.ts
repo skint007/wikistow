@@ -20,8 +20,12 @@ class Waiting {
   /** The signals that give the request up from outside, each with the listener it has. */
   readonly #outside: [AbortSignal, () => void][];
 
-  constructor(ms: number, outside: readonly AbortSignal[]) {
+  /** Told when the request is given up for want of an answer. */
+  readonly #silent: (() => void) | undefined;
+
+  constructor(ms: number, outside: readonly AbortSignal[], silent?: () => void) {
     this.ms = ms;
+    this.#silent = silent;
     this.#outside = outside.map((signal) => {
       const forward = () => this.giveUp(signal.reason);
       signal.addEventListener('abort', forward);
@@ -76,7 +80,11 @@ class Waiting {
   /** Waits `ms` again, for the headers or the body's next part. */
   wait() {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.giveUp(noAnswer()), this.ms);
+    this.#timer = setTimeout(() => {
+      const first = !this.#over;
+      this.giveUp(noAnswer());
+      if (first) this.#silent?.();
+    }, this.ms);
   }
 
   /** Nothing is waited for now: the part came. */
@@ -99,13 +107,20 @@ class Waiting {
  * request up at any point, with their own reason; neither keeps a listener
  * once the request is over. Where the phone's `fetch` gives no stream of
  * the body, it has read the body before answering, inside the headers' wait.
+ * `silent` is told of each request given up for want of an answer, its
+ * headers' or its body's, as the connection is (`Connection.lost`).
  */
-export function answerWithin(send: typeof fetch, ms: number, ended?: AbortSignal): typeof fetch {
+export function answerWithin(
+  send: typeof fetch,
+  ms: number,
+  ended?: AbortSignal,
+  silent?: () => void,
+): typeof fetch {
   return async (input, init) => {
     const outside = [init?.signal, ended].filter((signal) => !!signal) as AbortSignal[];
     const over = outside.find((signal) => signal.aborted);
     if (over) throw over.reason;
-    const waiting = new Waiting(ms, outside);
+    const waiting = new Waiting(ms, outside, silent);
     let response: Response;
     try {
       waiting.wait();

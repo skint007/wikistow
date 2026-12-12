@@ -36,14 +36,16 @@ function useFollowing(
 ) {
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const active = useSyncExternalStore(onAppState, () => AppState.currentState === 'active');
-  const before = useRef(online);
+  // What's shown reads the server only once the session is confirmed too.
+  const live = online && confirmed;
+  const before = useRef(live);
   useEffect(() => {
-    if (before.current === online) return;
-    before.current = online;
+    if (before.current === live) return;
+    before.current = live;
     void queries.invalidateQueries();
-  }, [online, queries]);
+  }, [live, queries]);
   useEffect(() => {
-    if (!online || !active || !confirmed) return;
+    if (!live || !active) return;
     keeper.changed(ctx);
     const stop = new AbortController();
     const lists = () => {
@@ -67,7 +69,7 @@ function useFollowing(
       },
     });
     return () => stop.abort();
-  }, [online, active, confirmed, ctx, library, server, fetch, queries, keeper]);
+  }, [live, active, ctx, library, server, fetch, queries, keeper]);
 }
 
 type TabParams = { Pages: undefined; You: undefined };

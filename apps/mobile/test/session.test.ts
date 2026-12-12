@@ -284,14 +284,15 @@ describe('signing out and starting with the note', () => {
   };
   const kept = (session: typeof SESSION) => JSON.stringify(session);
   const leaving = () => {
-    const did = { keys: 0, kept: 0, told: [] as string[] };
+    const did = { keys: 0, kept: 0, keptByServer: 0, told: [] as string[] };
     return {
       did,
       forgetKey: async () => {
         did.keys += 1;
       },
-      forgetKept: async () => {
-        did.kept += 1;
+      forgetKept: async (byServer: boolean) => {
+        if (byServer) did.keptByServer += 1;
+        else did.kept += 1;
       },
       tellServer: (session: typeof SESSION) => void did.told.push(session.cookie),
     };
@@ -384,5 +385,21 @@ describe('signing out and starting with the note', () => {
     expect(memory).toBe('');
     expect(durable.text).toBe(kept(SESSION));
     expect(signingOut(note, SESSION, sha256)).toBe(true);
+  });
+
+  it('finishes a sign-out the server began as one, keeping the pages kept', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    secret.stuck = true;
+    const away = leaving();
+    await endSession(secret, note, SESSION, sha256, away, true);
+    expect(away.did).toMatchObject({ keys: 1, kept: 0, keptByServer: 1 });
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+    // The app closed before the store cleared: the next start does as the server's would.
+    secret.stuck = false;
+    const next = leaving();
+    expect(await startingSession(secret, note, sha256, next)).toBeNull();
+    expect(next.did).toMatchObject({ kept: 0, keptByServer: 1 });
+    expect(note.text).toBeNull();
   });
 });

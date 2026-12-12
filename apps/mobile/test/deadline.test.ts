@@ -86,6 +86,34 @@ describe('answerWithin', () => {
     expect(sent[0]?.signal?.aborted).toBe(true);
   });
 
+  it('says each request it gives up for want of an answer, once, and none it was told to stop', async () => {
+    let silent = 0;
+    const stalled = server({
+      parts: [
+        { after: 10, text: '{"a":' },
+        { after: 3 * WAIT, text: '1}' },
+      ],
+    });
+    const answer = await answerWithin(
+      stalled.send,
+      WAIT,
+      undefined,
+      () => (silent += 1),
+    )('https://w/x');
+    await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
+    const late = server({ headersAfter: 3 * WAIT });
+    await expect(
+      answerWithin(late.send, WAIT, undefined, () => (silent += 1))('https://w/x'),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(silent).toBe(2);
+    const stop = new AbortController();
+    const asked = answerWithin(late.send, WAIT, stop.signal, () => (silent += 1))('https://w/x');
+    stop.abort(new DOMException('Locked', 'AbortError'));
+    await expect(asked).rejects.toMatchObject({ name: 'AbortError' });
+    await sleep(2 * WAIT);
+    expect(silent).toBe(2);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(

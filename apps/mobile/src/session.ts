@@ -97,9 +97,17 @@ export interface PlainNote {
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** What the note says of `session`: a hash, so it holds no secret, and names this session only. */
-const signingOutTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Array) =>
-  `signing-out:${hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)))}`;
+/**
+ * What the note says of `session`: a hash, so it holds no secret, and names
+ * this session only; and who ended it, the person or the server, which
+ * deletes less of what the phone keeps (`Leaving.forgetKept`).
+ */
+const signingOutTag = (
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+  byServer: boolean,
+) =>
+  `${byServer ? 'signed-out-by-server' : 'signing-out'}:${hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)))}`;
 
 /**
  * Notes that the phone is signing out of `session`, before anything is
@@ -111,9 +119,10 @@ export function noteSigningOut(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
+  byServer = false,
 ): boolean {
   try {
-    note.write(signingOutTag(session, sha256));
+    note.write(signingOutTag(session, sha256, byServer));
     return true;
   } catch {
     return false;
@@ -129,8 +138,24 @@ export function signingOut(
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
 ): boolean | null {
+  const by = signedOutBy(note, session, sha256);
+  return by === null ? null : by !== 'none';
+}
+
+/**
+ * Who began the unfinished sign-out of `session`: the person, the server,
+ * or `none` begun; null if the note can't be read.
+ */
+export function signedOutBy(
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+): 'person' | 'server' | 'none' | null {
   try {
-    return note.read() === signingOutTag(session, sha256);
+    const text = note.read();
+    if (text === signingOutTag(session, sha256, false)) return 'person';
+    if (text === signingOutTag(session, sha256, true)) return 'server';
+    return 'none';
   } catch {
     return null;
   }
@@ -150,17 +175,18 @@ export interface Leaving {
   /** Forget the remembered vault key. */
   forgetKey(): Promise<unknown>;
   /**
-   * Delete what the phone kept for offline use (ADR 0009, decision 10); for
-   * a session the server ended, only what opens it offline.
+   * Delete what the phone kept for offline use (ADR 0009, decision 10);
+   * `byServer`, for a session the server ended, only what opens it offline.
    */
-  forgetKept(): Promise<unknown>;
+  forgetKept(byServer: boolean): Promise<unknown>;
   /** Tell the server the session is over; nobody waits for the answer. */
   tellServer(session: Session): void;
 }
 
 /**
- * Sign the phone out of `session`: noted first (`noteSigningOut`), then the
- * remembered key, what's kept and the session forgotten. The note goes only once the
+ * Sign the phone out of `session`: noted first (`noteSigningOut`), with
+ * whether the server ended it (`byServer`), then the remembered key, what's
+ * kept and the session forgotten. The note goes only once the
  * session has; a store that wouldn't clear it is tried again at the next
  * start (`startingSession`), and once more now when there is no note either.
  */
@@ -170,9 +196,13 @@ export async function endSession(
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
   leaving: Pick<Leaving, 'forgetKey' | 'forgetKept'>,
+  byServer = false,
 ): Promise<void> {
-  const noted = noteSigningOut(note, session, sha256);
-  await Promise.all([leaving.forgetKey().catch(() => {}), leaving.forgetKept().catch(() => {})]);
+  const noted = noteSigningOut(note, session, sha256, byServer);
+  await Promise.all([
+    leaving.forgetKey().catch(() => {}),
+    leaving.forgetKept(byServer).catch(() => {}),
+  ]);
   let gone = await forgetSession(secret, session);
   if (!gone && !noted) gone = await forgetSession(secret, session);
   if (gone) clearSigningOut(note);
@@ -205,11 +235,17 @@ export async function startingSession(
   // as about this session, which is signed out: one sign-in too many at
   // worst, where opening could reopen a session its owner left. Once the
   // session is gone the note goes too, so a broken note costs one sign-in.
-  let noted = session ? signingOut(note, session, sha256) : null;
-  if (session && noted === null) noted = signingOut(note, session, sha256) ?? true;
+  // Who began it says how much of what's kept goes; a note that can't be
+  // read deletes it all, as the person's own sign-out does.
+  let by = session ? signedOutBy(note, session, sha256) : null;
+  if (session && by === null) by = signedOutBy(note, session, sha256) ?? 'person';
+  const noted = by === null ? null : by !== 'none';
   if (session && noted) {
     leaving.tellServer(session);
-    await Promise.all([leaving.forgetKey().catch(() => {}), leaving.forgetKept().catch(() => {})]);
+    await Promise.all([
+      leaving.forgetKey().catch(() => {}),
+      leaving.forgetKept(by === 'server').catch(() => {}),
+    ]);
     if (await forgetSession(secret, session)) clearSigningOut(note);
     return null;
   }

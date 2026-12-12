@@ -25,26 +25,26 @@ describe('what the phone keeps', () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders);
     expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
-    await kept.store.items.write('page', bytes('sealed'));
+    await kept.forSession().content.items.write('page', bytes('sealed'));
     expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
-    expect(await kept.store.account()).toEqual(PAT);
+    expect(await kept.forSession().content.account()).toEqual(PAT);
 
     // The same account keeps it all.
     expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
-    expect(await kept.store.items.read('page')).toEqual(bytes('sealed'));
+    expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
 
     // Another account deletes it first.
     expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe(true);
-    expect(await kept.store.items.read('page')).toBeNull();
+    expect(await kept.forSession().content.items.read('page')).toBeNull();
     expect(await kept.whose()).toEqual({ ...SAM, server: SERVER });
   });
 
   it('is deleted for the same account on another server', async () => {
     const kept = phoneKept(memoryFolders());
     await kept.keptFor(PAT, SERVER, kept.signOuts());
-    await kept.store.items.write('page', bytes('sealed'));
+    await kept.forSession().content.items.write('page', bytes('sealed'));
     await kept.keptFor(PAT, 'https://other.example.com', kept.signOuts());
-    expect(await kept.store.items.read('page')).toBeNull();
+    expect(await kept.forSession().content.items.read('page')).toBeNull();
   });
 
   it('keeps the account’s answer for opening offline, for its server only', async () => {
@@ -57,20 +57,20 @@ describe('what the phone keeps', () => {
     expect((await kept.keptMe(SERVER))?.account.id).toBe(PAT.id);
     expect(await kept.keptMe('https://other.example.com')).toBeNull();
     // The server ending the session: the rest stays.
-    await kept.store.items.write('page', bytes('sealed'));
+    await kept.forSession().content.items.write('page', bytes('sealed'));
     await kept.forgetMe();
     expect(await kept.keptMe(SERVER)).toBeNull();
-    expect(await kept.store.items.read('page')).toEqual(bytes('sealed'));
+    expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
   });
 
   it('is all deleted at sign-out, and an answer read before it keeps nothing after', async () => {
     const kept = phoneKept(memoryFolders());
     const before = kept.signOuts();
     await kept.keptFor(PAT, SERVER, before);
-    await kept.store.items.write('page', bytes('sealed'));
+    await kept.forSession().content.items.write('page', bytes('sealed'));
     await kept.forgetAll();
     expect(await kept.whose()).toBeNull();
-    expect(await kept.store.items.list()).toEqual([]);
+    expect(await kept.forSession().content.items.list()).toEqual([]);
     expect(await kept.keptFor(PAT, SERVER, before)).toBe(false);
     await kept.keepMe(me(PAT), SERVER, before);
     expect(await kept.whose()).toBeNull();
@@ -80,27 +80,49 @@ describe('what the phone keeps', () => {
   it('waits for the keeper before deleting', async () => {
     const kept = phoneKept(memoryFolders());
     await kept.keptFor(PAT, SERVER, kept.signOuts());
+    const session = kept.forSession().content;
     let release = () => {};
-    const keeping = kept.store.exclusive(async () => {
+    const keeping = session.exclusive(async () => {
       await new Promise<void>((resolve) => (release = resolve));
-      await kept.store.items.write('page', bytes('late'));
+      await session.items.write('page', bytes('late')).catch(() => {});
     });
     const deleting = kept.forgetAll();
     // The keeper's turn has begun, and holds the delete back.
     await new Promise((resolve) => setTimeout(resolve, 0));
     release();
     await Promise.all([keeping, deleting]);
-    expect(await kept.store.items.read('page')).toBeNull();
+    expect(await kept.forSession().content.items.read('page')).toBeNull();
+  });
+
+  it('keeps nothing a session writes after its sign-out, and waits for a write under way', async () => {
+    const folders = memoryFolders();
+    let land = () => {};
+    const files = folders.unlock.files;
+    folders.unlock.write = async (name, value) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      files.set(name, value.slice());
+    };
+    const kept = phoneKept(folders);
+    const { content, marks } = kept.forSession();
+    const underWay = content.unlock.write('vault', bytes('wrapper'));
+    const deleting = kept.forgetAll();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    land();
+    await Promise.all([underWay, deleting]);
+    expect(await content.unlock.read('vault')).toBeNull();
+    await expect(content.unlock.write('anchor', bytes('keys'))).rejects.toThrow();
+    await expect(marks.write(bytes('marks'))).rejects.toThrow();
+    expect(await kept.forSession().marks.read()).toBeNull();
   });
 
   it('takes only names that stay inside their folder, and lists no file half written', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders);
-    await expect(kept.store.items.write('../account', bytes('x'))).rejects.toThrow();
-    await expect(kept.store.unlock.read('a/b')).rejects.toThrow();
-    await kept.store.items.write('page', bytes('abc'));
+    await expect(kept.forSession().content.items.write('../account', bytes('x'))).rejects.toThrow();
+    await expect(kept.forSession().content.unlock.read('a/b')).rejects.toThrow();
+    await kept.forSession().content.items.write('page', bytes('abc'));
     await folders.items.write('page.next', bytes('half'));
-    expect(await kept.store.items.list()).toEqual([{ name: 'page', size: 3 }]);
+    expect(await kept.forSession().content.items.list()).toEqual([{ name: 'page', size: 3 }]);
   });
 
   it('reads an account file it can’t make sense of as nothing kept', async () => {

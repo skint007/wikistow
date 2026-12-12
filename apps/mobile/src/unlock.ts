@@ -178,10 +178,14 @@ function apiFor(
   session: Session,
   send: typeof fetch,
   unlocking: () => AbortSignal | null,
-  { sessionWaitMs = SESSION_WAIT_MS, ended }: { sessionWaitMs?: number; ended?: AbortSignal } = {},
+  {
+    sessionWaitMs = SESSION_WAIT_MS,
+    ended,
+    silent,
+  }: { sessionWaitMs?: number; ended?: AbortSignal; silent?: () => void } = {},
 ) {
   const signedIn = sessionFetch(session, send);
-  const open = answerWithin(signedIn, sessionWaitMs, ended);
+  const open = answerWithin(signedIn, sessionWaitMs, ended, silent);
   const api = createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
@@ -290,10 +294,13 @@ function sameKeyring(a: { format: number }, b: { format: number }): boolean {
 
 /**
  * Whether the phone may open a vault that unlocked to `vault` (section 4.6,
- * **When someone else rotated**), as the browser judges it (`judgeOpened`):
- * against the keys it last unlocked with, and for keys newer than those,
- * opened online, the directory's chain from them too. Offline, the wrapper
- * is the one the phone kept, which never moved past keys it took.
+ * **When someone else rotated**), as the browser judges it (`judgeOpened`,
+ * after `checkKeptKeys`): against the keys it last unlocked with. Online,
+ * the directory is asked first what became of those keys: a valid chain to
+ * newer ones is noted beside the anchor, so the older keys the vault may
+ * still serve don't open (`replaced-elsewhere`), and newer keys open only
+ * where that chain reaches them. Offline, the wrapper is the one the phone
+ * kept, which never moved past keys it took, and what was noted stands.
  */
 async function judged(
   api: ApiClient,
@@ -302,20 +309,33 @@ async function judged(
   online: boolean,
 ): Promise<'ok' | 'replaced-elsewhere' | 'rollback'> {
   const { lib } = keeping;
-  const kept = await lib.keptUnlock(keeping.content).anchor();
-  const judgement = lib.judgeUnlock(kept, vault);
+  const unlock = lib.keptUnlock(keeping.content);
+  let kept = await unlock.anchor();
   const at = vault.identity.public;
-  if (
-    judgement !== 'ok' ||
-    !kept ||
-    kept.anchor.id !== at.id ||
-    !online ||
-    at.keyVersion <= kept.anchor.keyVersion
-  ) {
+  // Only this person's anchor says anything of these keys.
+  const mine = kept !== null && kept.anchor.id === at.id;
+  let check: Awaited<ReturnType<OfflineLibrary['checkKeys']>> | null = null;
+  if (online && kept && mine) {
+    try {
+      check = await lib.checkKeys(api, kept.anchor);
+    } catch (error) {
+      // Newer keys open only on the directory's word; keys at the anchor
+      // go on what was noted before.
+      if (at.keyVersion > kept.anchor.keyVersion) throw error;
+    }
+    if (check?.kind === 'replaced') {
+      const now = await unlock.anchor();
+      if (now && lib.sameKeys(now.anchor, kept.anchor)) {
+        kept = { ...now, successor: check.current };
+        await unlock.keepAnchor(kept).catch(() => {});
+      }
+    }
+  }
+  const judgement = lib.judgeUnlock(kept, vault);
+  if (judgement !== 'ok' || !kept || !mine || !online || at.keyVersion <= kept.anchor.keyVersion) {
     return judgement;
   }
-  const check = await lib.checkKeys(api, kept.anchor);
-  return check.kind === 'replaced' && lib.sameKeys(check.current, at) ? 'ok' : 'rollback';
+  return check?.kind === 'replaced' && lib.sameKeys(check.current, at) ? 'ok' : 'rollback';
 }
 
 /**
@@ -391,6 +411,7 @@ export async function open(
     library,
     version,
     kept,
+    silent,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
   }: {
@@ -398,6 +419,8 @@ export async function open(
     library: VaultLibrary;
     version?: number;
     kept?: KeptForUnlock;
+    /** Told when one of the open session's requests is given up for want of an answer. */
+    silent?: () => void;
     waitMs?: number;
     /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
     sessionWaitMs?: number;
@@ -409,6 +432,7 @@ export async function open(
   const api = apiFor(session, send, () => (limited ? giveUp : null), {
     sessionWaitMs,
     ended: ended.signal,
+    ...(silent && { silent }),
   });
   const keeping = keepingWith(library, kept);
   let vault: UnlockedVault | null = null;
@@ -648,7 +672,13 @@ export async function openRemembered(
   session: Session,
   marker: Marker,
   stores: KeyStores,
-  tools: { send: typeof fetch; library: VaultLibrary; kept?: KeptForUnlock; waitMs?: number },
+  tools: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    kept?: KeptForUnlock;
+    silent?: () => void;
+    waitMs?: number;
+  },
 ): Promise<RememberedResult> {
   // What is learnt of the key is about the one there now: one kept or
   // forgotten meanwhile, as after signing out and in as someone else, is left be.

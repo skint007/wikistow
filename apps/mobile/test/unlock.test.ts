@@ -654,8 +654,7 @@ describe('opening with what the phone kept', () => {
       confirmSession: async () => 'confirmed',
       CryptoError: Error as never,
     };
-    const store = phoneKept(memoryFolders());
-    const kept: KeptForUnlock = { content: store.store, marks: store.marks };
+    const kept: KeptForUnlock = phoneKept(memoryFolders()).forSession();
     return { lib, opened, started, kept };
   }
   const silent = () => server(() => Promise.reject(new TypeError('Network request failed')));
@@ -753,6 +752,27 @@ describe('opening with what the phone kept', () => {
       if (problem) expect(result).toEqual({ ok: false, problem });
       else expect(result.ok && result.unlocked.vault.identity.public).toEqual(at);
     }
+  });
+
+  it('refuses the keys it last unlocked with once the directory shows them replaced', async () => {
+    const newer = {
+      ...generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public,
+      keyVersion: 2,
+    };
+    let replaced = false;
+    const { lib, kept } = keeping({
+      keysCheck: async () =>
+        replaced ? { kind: 'replaced', current: newer, own: false } : { kind: 'same' },
+    });
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    replaced = true;
+    // The server still serves the old wrapper.
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect(result).toEqual({ ok: false, problem: 'keysReplaced' });
+    expect((await keptUnlock(kept.content).anchor())?.successor).toEqual(newer);
+    // Offline, what was noted stands.
+    const offline = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });
+    expect(offline).toEqual({ ok: false, problem: 'keysReplaced' });
   });
 
   it('opens with the remembered key offline, at the version kept', async () => {

@@ -146,22 +146,40 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
-    keep: (ctx, spaces) => keptOperations.keep(ctx, { scope: 'every', spaces }),
+    keep: async (ctx, spaces) => {
+      await keptOperations.keep(ctx, { scope: 'every', spaces });
+      const kept = ctx.keptContent;
+      if (spaces === 'all' || !kept || kept.closed) return;
+      // A space shared, unshared or renamed names only itself in the tree's
+      // changes: the list is kept again too, and a space come or gone is
+      // kept or let go of with every other.
+      const listed = await keptOperations.serverSource(ctx).spaces();
+      const before = new Set(kept.spaceIds());
+      const same = listed.ids.length === before.size && listed.ids.every((id) => before.has(id));
+      if (!same) return keptOperations.keep(ctx, { scope: 'every', spaces: 'all' });
+      await kept.store.exclusive(async () => {
+        if (!kept.closed) await kept.keepList(listed.list);
+      });
+    },
     watchTreeChanges: client.watchTreeChanges,
   };
 }
 
 /**
- * A folder of the app's own documents (`PlainFolder`). Each file is
- * written whole beside itself, as `<name>.next`, then moved into place, so
- * an app closed halfway leaves the one before, or none.
+ * A folder of the app's own documents (`PlainFolder`). Each file is written
+ * whole beside itself, as `<name>.next`, before the one it replaces is
+ * removed and it takes that one's place. The phone has no move that
+ * replaces a file in one step, so an app closed in between leaves the new
+ * copy, whole, as `.next`, which a read takes when the file itself is gone.
  */
 function phoneFolder(directory: Directory): PlainFolder {
   const file = (name: string) => new File(directory, name);
   return {
     read: async (name) => {
-      const kept = file(name);
-      return kept.exists ? kept.bytes() : null;
+      for (const kept of [file(name), file(`${name}.next`)]) {
+        if (kept.exists) return kept.bytes();
+      }
+      return null;
     },
     write: async (name, bytes) => {
       directory.create({ intermediates: true, idempotent: true });
@@ -169,11 +187,14 @@ function phoneFolder(directory: Directory): PlainFolder {
       if (next.exists) next.delete();
       next.create();
       await next.write(bytes);
-      await next.move(file(name), { overwrite: true });
-    },
-    remove: async (name) => {
       const kept = file(name);
       if (kept.exists) kept.delete();
+      await next.move(kept);
+    },
+    remove: async (name) => {
+      for (const kept of [file(name), file(`${name}.next`)]) {
+        if (kept.exists) kept.delete();
+      }
     },
     list: async () =>
       directory.exists

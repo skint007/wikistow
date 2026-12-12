@@ -60,7 +60,8 @@ export function AccountScreen({
   // Whether the server answers, for this session: told by every request.
   const connection = useMemo(() => new Connection(), []);
   useEffect(() => () => connection.stop(), [connection]);
-  const keptForUnlock = useMemo(() => ({ content: kept.store, marks: kept.marks }), [kept]);
+  // Bound to this session: once it signs out, nothing it still has under way keeps anything.
+  const keptForUnlock = useMemo(() => kept.forSession(), [kept]);
   const [library, setLibrary] = useState<PagesLibrary | null>(null);
   useEffect(() => {
     let gone = false;
@@ -253,6 +254,7 @@ export function AccountScreen({
                 openInBrowser: vault.openInBrowser,
                 signedOut: () => leave(true),
                 connection,
+                confirmed: open.confirmed,
               }}
               following={{ fetch: open.fetch, confirmed: open.confirmed }}
               you={

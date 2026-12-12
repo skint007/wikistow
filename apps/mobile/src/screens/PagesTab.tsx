@@ -53,7 +53,16 @@ export type PagesTools = {
   signedOut: () => void;
   /** Whether the server answers: offline, the tab shows what the phone kept. */
   connection: Connection;
+  /**
+   * False while a session opened offline waits for the server
+   * (`confirmSession`): until then the tab reads what the phone kept, as
+   * the server's answers would be judged by what opening skipped.
+   */
+  confirmed: boolean;
 };
+
+/** Whether the tab reads from the server now, rather than what the phone kept. */
+const live = ({ connection, ctx }: PagesTools) => connection.get().online && !ctx.unconfirmed;
 
 const Tools = createContext<PagesTools | null>(null);
 
@@ -157,10 +166,11 @@ function whenOf(at: Date): string {
  * last answered, or the phone last kept it, and Try again.
  */
 function OfflineNote() {
-  const { ctx, words, connection } = useTools();
+  const { ctx, words, connection, confirmed } = useTools();
   const state = useSyncExternalStore(connection.subscribe, connection.get);
-  if (state.online) return null;
-  const asOf = state.heardAt ?? keptAsOf(ctx);
+  if (state.online && confirmed) return null;
+  const heardAt = state.online ? null : state.heardAt;
+  const asOf = heardAt ?? keptAsOf(ctx);
   return (
     <View testID="offline" style={styles.offline}>
       <Text style={styles.offlineText}>
@@ -227,14 +237,15 @@ const unnamedIn = (words: Words): Unnamed => ({
 });
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
-  const { ctx, library, words, connection } = useTools();
+  const tools = useTools();
+  const { ctx, library, words } = tools;
   // Apart, so that either failing never hides what the other loaded.
   // Offline, or with no answer, from what the phone kept.
   const spaces = useQuery({
     queryKey: ['spaces'],
     queryFn: () =>
       orKept(
-        connection.get().online,
+        live(tools),
         () => library.loadSpaces(ctx),
         () => library.keptSpaceList(ctx).spaces,
         library,
@@ -244,7 +255,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     queryKey: ['shared'],
     queryFn: () =>
       orKept(
-        connection.get().online,
+        live(tools),
         () => library.sharedWithMe(ctx),
         () => library.keptSpaceList(ctx).shared,
         library,
@@ -321,7 +332,8 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 }
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
-  const { ctx, library, words, connection } = useTools();
+  const tools = useTools();
+  const { ctx, library, words } = tools;
   const { spaceId, folderId } = route.params;
   // One load a space, which its folders' screens share. Offline, the
   // space's kept pages only.
@@ -329,7 +341,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     queryKey: ['tree', spaceId],
     queryFn: () =>
       orKept(
-        connection.get().online,
+        live(tools),
         () => library.loadTree(ctx, spaceId),
         () => library.keptTree(ctx, spaceId),
         library,
@@ -392,6 +404,7 @@ function PageScreen({ route }: NativeStackScreenProps<PagesParams, 'Page'>) {
   const { spaceId, pageId, title, emoji } = route.params;
   return (
     <ScrollView contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
+      <OfflineNote />
       <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
         {emoji ? `${emoji} ${title}` : title}
       </Text>

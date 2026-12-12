@@ -70,8 +70,10 @@ export default function App() {
     () => ({
       // The remembered key goes with the session: the next sign-in asks for the passphrase.
       forgetKey: () => forget(vault.stores),
-      // Signing out deletes everything kept (ADR 0009, decision 10).
-      forgetKept: () => kept.forgetAll(),
+      // Signing out deletes everything kept (ADR 0009, decision 10). The
+      // server ending the session keeps the pages, sealed, for the same
+      // account's next sign-in: only what opens them offline goes.
+      forgetKept: (byServer) => (byServer ? kept.forgetMe() : kept.forgetAll()),
       tellServer: (session) =>
         void signOutSession(
           session.server,
@@ -126,15 +128,7 @@ export default function App() {
       // clearing can wait behind an open Face ID prompt, and an app closed
       // meanwhile, or a store that wouldn't clear, finishes the sign-out at
       // the next start (`endSession`, `startingSession`).
-      // The server ending it keeps the pages, sealed, for the same account's
-      // next sign-in: only what opens them offline goes (decision 10).
-      await endSession(
-        sessionSecret,
-        note,
-        session,
-        sha256,
-        byServer ? { ...leaving, forgetKept: () => kept.forgetMe() } : leaving,
-      );
+      await endSession(sessionSecret, note, session, sha256, leaving, byServer);
       const keptFor = (await kept.whose())?.name;
       setShowing((now) =>
         now.screen === 'account' && now.session === session
