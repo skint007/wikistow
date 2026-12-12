@@ -420,6 +420,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           post({ type: 'hold', on: true });
           const editing = session.current;
           const held = editing?.unsaved() ?? null;
+          // Nothing more saved meanwhile: what it holds is what is kept.
+          editing?.close();
           const text = (await readText()) ?? held;
           return text !== null && text !== editing?.saved ? text : null;
         },

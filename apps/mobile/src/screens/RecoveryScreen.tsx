@@ -27,17 +27,20 @@ export function RecoveryScreen({ words }: { words: Words }) {
       // Back keeps it: what becomes of the text is the person's to choose.
       onRequestClose={() => {}}
     >
-      <View testID="recovery" style={[styles.screen, { paddingTop: insets.top + space.medium }]}>
+      {/* All of it scrolls, so the buttons are reached at any text size; they come first. */}
+      <ScrollView
+        testID="recovery"
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.inside,
+          { paddingTop: insets.top + space.medium, paddingBottom: insets.bottom + space.medium },
+        ]}
+      >
         <Text style={styles.title} accessibilityRole="header">
           {words.edit.error}
         </Text>
         <Text style={styles.said}>{words.edit.notSaved}</Text>
-        <ScrollView style={styles.textBox} contentContainerStyle={styles.textInside}>
-          <Text selectable style={styles.text}>
-            {text}
-          </Text>
-        </ScrollView>
-        <View style={[styles.buttons, { paddingBottom: insets.bottom + space.medium }]}>
+        <View style={styles.buttons}>
           <Button testID="recovery-copy" label={words.edit.copyText} onPress={copy} />
           <Button
             testID="recovery-discard"
@@ -46,32 +49,33 @@ export function RecoveryScreen({ words }: { words: Words }) {
             onPress={dismissRescued}
           />
         </View>
-      </View>
+        <View style={styles.textBox}>
+          <Text selectable style={styles.text}>
+            {text}
+          </Text>
+        </View>
+      </ScrollView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-    paddingHorizontal: space.edge,
-    gap: space.small,
-  },
+  screen: { flex: 1, backgroundColor: colors.background },
+  inside: { paddingHorizontal: space.edge, gap: space.small },
   title: { color: colors.foreground, fontSize: 22, fontWeight: '600' },
   said: { color: colors.muted, fontSize: 15 },
   textBox: {
-    flex: 1,
     backgroundColor: colors.card,
     borderColor: colors.border,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
+    padding: space.medium,
   },
-  textInside: { padding: space.medium },
+
   text: {
     color: colors.foreground,
     fontSize: 14,
     fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
   },
-  buttons: { gap: space.small, paddingTop: space.small },
+  buttons: { gap: space.small, paddingVertical: space.small },
 });

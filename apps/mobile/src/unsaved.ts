@@ -39,6 +39,8 @@ export async function settleEdits(ask: () => Promise<boolean>): Promise<boolean>
   if (editor.expired() || rescues.has(editor)) return false;
   if (!editor.unsaved()) return true;
   const drop = await ask();
+  // Taken over while asking: the server's sign-out decides, as above.
+  if (editor.expired() || rescues.has(editor)) return false;
   if (drop) editor.close();
   else editor.resume();
   return drop;
