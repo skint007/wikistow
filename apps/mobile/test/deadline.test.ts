@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { answerWithin } from '../src/deadline.ts';
+import { answerWithin, type Link } from '../src/deadline.ts';
+
+/** A link that counts the requests given up for want of an answer. */
+const losing = (lost: () => void): Link => ({
+  now: () => 0,
+  lost: () => lost(),
+  heard: () => true,
+});
+/** A link that counts the parts of answers heard. */
+const hearing = (heard: () => void): Link => ({
+  now: () => 0,
+  lost: () => {},
+  heard: () => {
+    heard();
+    return true;
+  },
+});
 
 const WAIT = 100;
 // The fake server's answers are real ones, whatever a test puts in `Response`'s place.
@@ -84,6 +100,135 @@ describe('answerWithin', () => {
     const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
     await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(sent[0]?.signal?.aborted).toBe(true);
+  });
+
+  it('says each request it gives up for want of an answer, once, and none it was told to stop', async () => {
+    let silent = 0;
+    const stalled = server({
+      parts: [
+        { after: 10, text: '{"a":' },
+        { after: 3 * WAIT, text: '1}' },
+      ],
+    });
+    const answer = await answerWithin(
+      stalled.send,
+      WAIT,
+      undefined,
+      losing(() => (silent += 1)),
+    )('https://w/x');
+    await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
+    const late = server({ headersAfter: 3 * WAIT });
+    await expect(
+      answerWithin(
+        late.send,
+        WAIT,
+        undefined,
+        losing(() => (silent += 1)),
+      )('https://w/x'),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(silent).toBe(2);
+    const stop = new AbortController();
+    const asked = answerWithin(
+      late.send,
+      WAIT,
+      stop.signal,
+      losing(() => (silent += 1)),
+    )('https://w/x');
+    stop.abort(new DOMException('Locked', 'AbortError'));
+    await expect(asked).rejects.toMatchObject({ name: 'AbortError' });
+    await sleep(2 * WAIT);
+    expect(silent).toBe(2);
+  });
+
+  it('says a body whose connection drops at once was lost too', async () => {
+    let silent = 0;
+    const send: typeof fetch = async () =>
+      new RealResponse(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"a":'));
+            setTimeout(() => controller.error(new TypeError('Network connection lost')), 5);
+          },
+        }),
+      );
+    const answer = await answerWithin(
+      send,
+      WAIT,
+      undefined,
+      losing(() => (silent += 1)),
+    )('https://w/x');
+    await expect(answer.json()).rejects.toThrow('Network connection lost');
+    expect(silent).toBe(1);
+  });
+
+  it('says the server is there with each part of a body, not with headers alone', async () => {
+    let heard = 0;
+    const count = () => (heard += 1);
+    const stalled = server({
+      parts: [
+        { after: 10, text: '{"a":' },
+        { after: 3 * WAIT, text: '1}' },
+      ],
+    });
+    const answer = await answerWithin(stalled.send, WAIT, undefined, hearing(count))('https://w/x');
+    expect(heard).toBe(0);
+    await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(heard).toBe(1);
+    await answerWithin(server({ status: 204 }).send, WAIT, undefined, hearing(count))('https://w');
+    expect(heard).toBe(2);
+  });
+
+  it('hears nothing of the server in a proxy’s page for it', async () => {
+    let heard = 0;
+    const proxy = server({ status: 502, parts: [{ after: 5, text: '<html>Bad gateway</html>' }] });
+    const send: typeof fetch = async (input, init) => {
+      const answer = await proxy.send(input, init);
+      return new RealResponse(answer.body, {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    const answer = await answerWithin(
+      send,
+      WAIT,
+      undefined,
+      hearing(() => (heard += 1)),
+    )('https://w');
+    await answer.text();
+    expect(heard).toBe(0);
+  });
+
+  it('says nothing more of a proxy’s page once its headers told the server was down', async () => {
+    let silent = 0;
+    const proxy = server({ status: 502, parts: [{ after: 3 * WAIT, text: '<html>' }] });
+    const send: typeof fetch = async (input, init) => {
+      const answer = await proxy.send(input, init);
+      return new RealResponse(answer.body, {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    const answer = await answerWithin(
+      send,
+      WAIT,
+      undefined,
+      losing(() => (silent += 1)),
+    )('https://w');
+    await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(silent).toBe(0);
+  });
+
+  it('hears nothing of the server in the body of a 5xx, its JSON too', async () => {
+    let heard = 0;
+    const gateway = server({ status: 502, parts: [{ after: 5, text: '{"message":"down"}' }] });
+    const answer = await answerWithin(
+      gateway.send,
+      WAIT,
+      undefined,
+      hearing(() => (heard += 1)),
+    )('https://w');
+    await answer.text();
+    expect(heard).toBe(0);
   });
 
   it('gives up even where the phone’s fetch ignores the signal', async () => {

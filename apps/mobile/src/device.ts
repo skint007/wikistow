@@ -2,13 +2,14 @@
 // check, its browser, its random bytes, its language, and the client
 // library once libsodium is ready. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Linking from 'expo-linking';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
-import type { PlainNote, SecretText } from './session';
+import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
+import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
@@ -116,6 +117,19 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
     openSession: (api, vault) => client.openSession(api, vault),
     closeSession: client.closeSession,
     unlocks: client.unlocks,
+    offline: {
+      openSession: (api, vault, { content, marks }) =>
+        client.openSession(api, vault, { kept: marks, content }),
+      openKeptSession: (api, vault, { content, marks }, vaultVersion) =>
+        client.openKeptSession(api, vault, { kept: marks, content, vaultVersion }),
+      keptUnlock: client.keptUnlock,
+      keepWrapper: client.keepWrapper,
+      judgeUnlock: client.replaceKeysOperations.judgeUnlock,
+      checkKeys: client.replaceKeysOperations.checkKeys,
+      sameKeys: client.sameKeys,
+      confirmSession: client.confirmSession,
+      CryptoError: client.CryptoError,
+    },
   };
 }
 
@@ -123,13 +137,136 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
+  const { keptOperations } = client;
   return {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
     loadTree: client.spaceOperations.loadTree,
     childrenInOrder: client.childrenInOrder,
+    keptSpaceList: keptOperations.keptSpaceList,
+    keptTree: keptOperations.keptTree,
+    NotKept: keptOperations.NotKept,
+    keep: async (ctx, spaces) => {
+      await keptOperations.keep(ctx, { scope: 'every', spaces });
+      const kept = ctx.keptContent;
+      if (spaces === 'all' || !kept || kept.closed) return;
+      // A space shared, unshared or renamed names only itself in the tree's
+      // changes: the list is kept again too, and a space come or gone is
+      // kept or let go of with every other.
+      const listed = await keptOperations.serverSource(ctx).spaces();
+      const before = new Set(kept.spaceIds());
+      const same = listed.ids.length === before.size && listed.ids.every((id) => before.has(id));
+      if (!same) return keptOperations.keep(ctx, { scope: 'every', spaces: 'all' });
+      await kept.store.exclusive(async () => {
+        if (!kept.closed) await kept.keepList(listed.list);
+      });
+    },
+    watchTreeChanges: client.watchTreeChanges,
   };
 }
+
+/**
+ * A folder of the app's own documents (`PlainFolder`). Each file is written
+ * beside itself, as `<name>.part`, made `<name>.next` once whole, and only
+ * then is the one it replaces removed and it takes that one's place. The phone has no move that
+ * replaces a file in one step, so an app closed in between leaves the new
+ * copy, whole, as `.next`, which a read takes when the file itself is gone.
+ */
+function phoneFolder(directory: Directory): PlainFolder {
+  const file = (name: string) => new File(directory, name);
+  // Writes and removals of one name take turns, across every session, as
+  // they share the same `.part` and `.next`.
+  const turns = new Map<string, Promise<unknown>>();
+  const inTurn = <T>(name: string, work: () => Promise<T>): Promise<T> => {
+    const done = (turns.get(name) ?? Promise.resolve()).then(work);
+    const settled = done.catch(() => {});
+    turns.set(name, settled);
+    void settled.then(() => {
+      if (turns.get(name) === settled) turns.delete(name);
+    });
+    return done;
+  };
+  return {
+    // In turn too: a write's move between the check and the read would
+    // take the file away from under it.
+    read: (name) =>
+      inTurn(name, async () => {
+        for (const kept of [file(name), file(`${name}.next`)]) {
+          if (kept.exists) return kept.bytes();
+        }
+        return null;
+      }),
+    write: (name, bytes) =>
+      inTurn(name, async () => {
+        directory.create({ intermediates: true, idempotent: true });
+        const kept = file(name);
+        // Cut short between removing the file and moving its copy in: the
+        // copy is the last whole one, and takes its place before anything else.
+        if (!kept.exists && file(`${name}.next`).exists) await file(`${name}.next`).move(kept);
+        // Written as `.part`, which nothing reads, and only whole made `.next`.
+        const part = file(`${name}.part`);
+        if (part.exists) part.delete();
+        part.create();
+        await part.write(bytes);
+        const stale = file(`${name}.next`);
+        if (stale.exists) stale.delete();
+        await part.move(file(`${name}.next`));
+        if (file(name).exists) file(name).delete();
+        await file(`${name}.next`).move(file(name));
+      }),
+    remove: (name) =>
+      inTurn(name, async () => {
+        for (const kept of [file(name), file(`${name}.next`), file(`${name}.part`)]) {
+          if (kept.exists) kept.delete();
+        }
+      }),
+    // A copy whose file is gone is listed as the file it stands for.
+    list: async () => {
+      if (!directory.exists) return [];
+      const found = new Map<string, number>();
+      const copies = new Map<string, number>();
+      for (const entry of directory.list()) {
+        if (!(entry instanceof File)) continue;
+        if (entry.name.endsWith('.next')) copies.set(entry.name.slice(0, -5), entry.size);
+        else if (!entry.name.endsWith('.part')) found.set(entry.name, entry.size);
+      }
+      for (const [name, size] of copies) if (!found.has(name)) found.set(name, size);
+      return [...found].map(([name, size]) => ({ name, size }));
+    },
+  };
+}
+
+/**
+ * Where the phone keeps pages for offline use (`kept.ts`): `kept` in the
+ * app's documents, which only this app reads. Its items are sealed to this
+ * installation and the person's keys, so a copy restored to another phone
+ * opens nothing there.
+ */
+function phoneFolders(): PhoneFolders {
+  const root = new Directory(Paths.document, 'kept');
+  // Says a delete was begun, beside the folder rather than in it, until it is done.
+  const deleting = new File(Paths.document, 'kept-deleting');
+  const finish = async () => {
+    if (root.exists) root.delete();
+    if (deleting.exists) deleting.delete();
+  };
+  return {
+    items: phoneFolder(new Directory(root, 'items')),
+    queue: phoneFolder(new Directory(root, 'queue')),
+    unlock: phoneFolder(new Directory(root, 'unlock')),
+    meta: phoneFolder(new Directory(root, 'meta')),
+    clear: async () => {
+      if (!deleting.exists) deleting.create();
+      await finish();
+    },
+    finishClearing: async () => {
+      if (deleting.exists) await finish();
+    },
+  };
+}
+
+/** What the phone keeps for offline use, and whose it is. */
+export const kept = phoneKept(phoneFolders(), (session) => sessionTag(session, sha256));
 
 /**
  * The note that a sign-out was begun (`noteSigningOut`): a file in the app's

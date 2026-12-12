@@ -292,12 +292,15 @@ export async function openKeptSession(
  * someone replaced their keys with a newer app, ends it too, but asks to
  * update (`update-app`): the app keeps a remembered unlock and the wrapper
  * it kept. A restore not seen starts the marks over, as `openSession` does.
- * The wrapper served is kept for the next offline unlock. A record that
- * fails its checks throws a `CryptoError`, and the session must stop.
+ * The wrapper served is kept for the next offline unlock, unless
+ * `keepWrapper` is false: an app that asks the directory about the keys
+ * first keeps it itself once it has (the phone, `apps/mobile`). A record
+ * that fails its checks throws a `CryptoError`, and the session must stop.
  * Otherwise the session is confirmed and goes on as one opened online.
  */
 export async function confirmSession(
   ctx: ClientContext,
+  { keepWrapper: keep = true }: { keepWrapper?: boolean } = {},
 ): Promise<'confirmed' | 'other-installation' | 'passphrase-changed' | 'update-app'> {
   const unconfirmed = ctx.unconfirmed;
   if (!unconfirmed) return 'confirmed';
@@ -305,7 +308,7 @@ export async function confirmSession(
   if (installationId !== ctx.installationId) return 'other-installation';
   const served = await ctx.api.call(vaultRoutes.getVault);
   if (!unlocks(served.wrapper)) return 'update-app';
-  const store = ctx.keptContent?.store;
+  const store = keep ? ctx.keptContent?.store : undefined;
   // A passphrase changed elsewhere keeps the keyring as it was: its new
   // wrapper is kept for unlocking offline. A new keyring, as after keys
   // were replaced elsewhere, isn't kept yet: the person may say they didn't,

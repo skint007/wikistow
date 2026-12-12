@@ -5,7 +5,16 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
-import { createContext, use, useEffect, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -16,9 +25,12 @@ import {
   Text,
   View,
 } from 'react-native';
+import type { Connection } from '../connection';
 import {
   isolated,
+  keptAsOf,
   nodeRows,
+  orKept,
   pageAddress,
   placeName,
   sharedRows,
@@ -41,7 +53,18 @@ export type PagesTools = {
   openInBrowser: (url: string) => Promise<void>;
   /** The server no longer knows the session. */
   signedOut: () => void;
+  /** Whether the server answers: offline, the tab shows what the phone kept. */
+  connection: Connection;
+  /**
+   * False while a session opened offline waits for the server
+   * (`confirmSession`): until then the tab reads what the phone kept, as
+   * the server's answers would be judged by what opening skipped.
+   */
+  confirmed: boolean;
 };
+
+/** Whether the tab reads from the server now, rather than what the phone kept. */
+const live = ({ connection, ctx }: PagesTools) => connection.get().online && !ctx.unconfirmed;
 
 const Tools = createContext<PagesTools | null>(null);
 
@@ -92,11 +115,48 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
   );
 }
 
+/**
+ * Try again: offline, the server is asked first, so a list with nothing
+ * kept loads from it once it answers, rather than reading nothing again.
+ */
+async function askingFirst(connection: Connection, load: () => void) {
+  if (!connection.get().online) await connection.check();
+  load();
+}
+
+/**
+ * Says the connection was lost, as it stood when the read began: a read
+ * from before the app came back online says nothing of the server now.
+ */
+const lostSince = (connection: Connection) => {
+  const since = connection.now();
+  return () => connection.lost(since);
+};
+
+/** `askingFirst`, and whether it is asking: a pull's spinner stays while the server is asked. */
+function useAskingFirst(connection: Connection) {
+  const [asking, setAsking] = useState(false);
+  const ask = useCallback(
+    async (load: () => void) => {
+      setAsking(true);
+      try {
+        await askingFirst(connection, load);
+      } finally {
+        setAsking(false);
+      }
+    },
+    [connection],
+  );
+  return [asking, ask] as const;
+}
+
 /** Why a list didn't load: the server can't be reached, or something else failed. */
 type Failure = 'unreachable' | 'failed';
 
 function failureOf(error: unknown): Failure | 'signedOut' {
   if (error instanceof ApiError && error.code === 'unauthenticated') return 'signedOut';
+  // Offline, with nothing kept for it.
+  if (error instanceof Error && error.name === 'NotKept') return 'unreachable';
   if (noAnswer(error)) return 'unreachable';
   // A request this app gave up on, past its deadline (`SESSION_WAIT_MS`).
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
@@ -114,6 +174,16 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
   return failure;
 }
 
+/**
+ * What a query shows: what it loaded, unless a read of what's kept found
+ * nothing (`NotKept`). Then what it loaded before came from the server,
+ * and isn't kept: it would show offline what the phone doesn't have.
+ */
+function shownData<T>(query: UseQueryResult<T>): T | undefined {
+  const notKept = query.error instanceof Error && query.error.name === 'NotKept';
+  return notKept ? undefined : query.data;
+}
+
 /** What went wrong, with Try again. */
 function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
   const { words, server } = useTools();
@@ -125,6 +195,45 @@ function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
           : words.pages.failed}
       </Problem>
       <Button testID="pages-retry" quiet label={words.account.retry} onPress={retry} />
+    </View>
+  );
+}
+
+/** When `at` was, as the phone writes a day and time. */
+function whenOf(at: Date): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      at,
+    );
+  } catch {
+    return at.toLocaleString();
+  }
+}
+
+/**
+ * Offline: that what's shown is what the phone kept, as of when the server
+ * last answered, or the phone last kept it, and Try again.
+ */
+function OfflineNote({ retry = true }: { retry?: boolean }) {
+  const { ctx, words, connection, confirmed } = useTools();
+  const state = useSyncExternalStore(connection.subscribe, connection.get);
+  if (state.online && confirmed) return null;
+  const heardAt = state.online ? null : state.heardAt;
+  const asOf = heardAt ?? keptAsOf(ctx);
+  return (
+    <View testID="offline" style={styles.offline}>
+      <Text style={styles.offlineText}>
+        {asOf ? filled(words.pages.offline, { when: whenOf(asOf) }) : words.pages.offlineNoTime}
+      </Text>
+      {/* Online and waiting to be confirmed, there is nothing to ask again. */}
+      {retry && !state.online && (
+        <Button
+          testID="offline-retry"
+          quiet
+          label={words.account.retry}
+          onPress={() => void connection.check()}
+        />
+      )}
     </View>
   );
 }
@@ -156,18 +265,21 @@ function Loaded<T>({
   children: (data: T) => ReactNode;
 }) {
   const failure = useSignedOutBy(query);
-  const retry = () => void query.refetch();
-  if (failure !== 'signedOut' && query.data !== undefined) {
+  const { connection } = useTools();
+  const retry = () => void askingFirst(connection, () => void query.refetch());
+  const data = shownData(query);
+  if (failure !== 'signedOut' && data !== undefined) {
     return (
       <View style={styles.grow}>
         {failure && !query.isFetching && <Failed failure={failure} retry={retry} />}
-        {children(query.data)}
+        {children(data)}
       </View>
     );
   }
   if (query.isPending || failure === 'signedOut') return <Loading />;
   return (
     <ScrollView contentContainerStyle={styles.middle}>
+      <OfflineNote retry={false} />
       <Failed failure={failure ?? 'failed'} retry={retry} />
     </ScrollView>
   );
@@ -180,24 +292,50 @@ const unnamedIn = (words: Words): Unnamed => ({
 });
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
-  const { ctx, library, words } = useTools();
+  const tools = useTools();
+  const { ctx, library, words } = tools;
   // Apart, so that either failing never hides what the other loaded.
-  const spaces = useQuery({ queryKey: ['spaces'], queryFn: () => library.loadSpaces(ctx) });
-  const shared = useQuery({ queryKey: ['shared'], queryFn: () => library.sharedWithMe(ctx) });
+  // Offline, or with no answer, from what the phone kept.
+  const spaces = useQuery({
+    queryKey: ['spaces'],
+    queryFn: () =>
+      orKept(
+        live(tools),
+        () => library.loadSpaces(ctx),
+        () => library.keptSpaceList(ctx).spaces,
+        library,
+        lostSince(tools.connection),
+      ),
+  });
+  const shared = useQuery({
+    queryKey: ['shared'],
+    queryFn: () =>
+      orKept(
+        live(tools),
+        () => library.sharedWithMe(ctx),
+        () => library.keptSpaceList(ctx).shared,
+        library,
+        lostSince(tools.connection),
+      ),
+  });
   const spacesFailure = useSignedOutBy(spaces);
   const sharedFailure = useSignedOutBy(shared);
+  const spacesShown = shownData(spaces);
+  const sharedShown = shownData(shared);
   const spaceList = useMemo(
-    () => (spaces.data ? spaceRows(spaces.data, unnamedIn(words)) : null),
-    [spaces.data, words],
+    () => (spacesShown ? spaceRows(spacesShown, unnamedIn(words)) : null),
+    [spacesShown, words],
   );
   const sharedList = useMemo(
-    () => (shared.data ? sharedRows(shared.data, unnamedIn(words), words.pages) : []),
-    [shared.data, words],
+    () => (sharedShown ? sharedRows(sharedShown, unnamedIn(words), words.pages) : []),
+    [sharedShown, words],
   );
-  const both = () => {
-    void spaces.refetch();
-    void shared.refetch();
-  };
+  const [asking, ask] = useAskingFirst(tools.connection);
+  const both = () =>
+    void ask(() => {
+      void spaces.refetch();
+      void shared.refetch();
+    });
   const open = (row: PlaceRow) =>
     navigation.push('Tree', { spaceId: row.spaceId, folderId: row.folderId, title: row.name });
   // Said once, for both, while neither is being loaded again.
@@ -212,13 +350,14 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 
   // Signed out by either: nothing loaded is shown while the phone forgets the session.
   const signedOut = spacesFailure === 'signedOut' || sharedFailure === 'signedOut';
-  const nothingYet = spaces.data === undefined && shared.data === undefined;
+  const nothingYet = spacesShown === undefined && sharedShown === undefined;
   if (signedOut || (nothingYet && (spaces.isPending || shared.isPending))) {
     return <Loading />;
   }
   if (nothingYet) {
     return (
       <ScrollView contentContainerStyle={styles.middle}>
+        <OfflineNote retry={false} />
         <Failed failure={problem ?? 'failed'} retry={both} />
       </ScrollView>
     );
@@ -229,9 +368,10 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.list}
       refreshControl={
-        <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
+        <Refresh refreshing={spaces.isRefetching || shared.isRefetching || asking} refresh={both} />
       }
     >
+      <OfflineNote />
       {problem && <Failed failure={problem} retry={both} />}
       <Text style={[styles.section, !problem && styles.first]} accessibilityRole="header">
         {words.pages.spaces}
@@ -254,12 +394,22 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 }
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
-  const { ctx, library, words } = useTools();
+  const tools = useTools();
+  const { ctx, library, words } = tools;
   const { spaceId, folderId } = route.params;
-  // One load a space, which its folders' screens share.
+  const [asking, ask] = useAskingFirst(tools.connection);
+  // One load a space, which its folders' screens share. Offline, the
+  // space's kept pages only.
   const query = useQuery({
     queryKey: ['tree', spaceId],
-    queryFn: () => library.loadTree(ctx, spaceId),
+    queryFn: () =>
+      orKept(
+        live(tools),
+        () => library.loadTree(ctx, spaceId),
+        () => library.keptTree(ctx, spaceId),
+        library,
+        lostSince(tools.connection),
+      ),
   });
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
@@ -278,9 +428,13 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
           refreshControl={
-            <Refresh refreshing={query.isRefetching} refresh={() => void query.refetch()} />
+            <Refresh
+              refreshing={query.isRefetching || asking}
+              refresh={() => void ask(() => void query.refetch())}
+            />
           }
         >
+          <OfflineNote />
           {rows.length === 0 && (
             <Text style={styles.empty}>
               {folderId === null ? words.pages.noPages : words.pages.emptyFolder}
@@ -317,6 +471,7 @@ function PageScreen({ route }: NativeStackScreenProps<PagesParams, 'Page'>) {
   const { spaceId, pageId, title, emoji } = route.params;
   return (
     <ScrollView contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
+      <OfflineNote />
       <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
         {emoji ? `${emoji} ${title}` : title}
       </Text>
@@ -409,6 +564,16 @@ function NodeItem({ row, last, onPress }: { row: NodeRow; last: boolean; onPress
 
 const styles = StyleSheet.create({
   failed: { gap: space.small, padding: space.medium },
+  offline: {
+    gap: space.small,
+    padding: space.medium,
+    marginBottom: space.small,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  offlineText: { fontSize: 15, lineHeight: 21, color: colors.foreground },
   middle: { flexGrow: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
   list: { padding: space.medium, gap: space.small },
   section: {

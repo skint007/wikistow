@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   clearSigningOut,
   endSession,
+  finishLeftOver,
   forgetSession,
   keepSession,
   keptSession,
@@ -135,14 +136,28 @@ describe('whoAmI', () => {
         SESSION,
         answering(() => Response.json(me)),
       ),
-    ).toEqual({
+    ).toMatchObject({
       state: 'signed-in',
       account: {
         id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f',
         name: 'Ada',
         email: 'ada@example.com',
       },
+      // The whole answer, which the phone keeps for opening offline.
+      me: { account: { id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f' } },
     });
+  });
+
+  it('says the server answered when WikiStow refused with an error of its own', async () => {
+    const own = () =>
+      Response.json({ error: { code: 'rate-limited', message: 'Slow down' } }, { status: 429 });
+    expect(await whoAmI(SESSION, answering(own))).toEqual({ state: 'unreachable', answered: true });
+    const proxy = () => new Response('<html>Bad gateway</html>', { status: 502 });
+    expect(await whoAmI(SESSION, answering(proxy))).toEqual({ state: 'unreachable' });
+    // WikiStow failing is as good as no answer.
+    const failing = () =>
+      Response.json({ error: { code: 'internal', message: 'Oops' } }, { status: 500 });
+    expect(await whoAmI(SESSION, answering(failing))).toEqual({ state: 'unreachable' });
   });
 
   it('is signed out when the server no longer knows the session', async () => {
@@ -282,24 +297,29 @@ describe('signing out and starting with the note', () => {
   };
   const kept = (session: typeof SESSION) => JSON.stringify(session);
   const leaving = () => {
-    const did = { keys: 0, told: [] as string[] };
+    const did = { keys: 0, kept: 0, keptByServer: 0, failKept: false, told: [] as string[] };
     return {
       did,
       forgetKey: async () => {
         did.keys += 1;
       },
+      forgetKept: async (byServer: boolean) => {
+        if (byServer) did.keptByServer += 1;
+        else did.kept += 1;
+        return !did.failKept;
+      },
       tellServer: (session: typeof SESSION) => void did.told.push(session.cookie),
     };
   };
 
-  it('forgets the key and the session, and then the note', async () => {
+  it('forgets the key, what’s kept and the session, and then the note', async () => {
     const secret = store(kept(SESSION));
     const note = plainNote();
     const away = leaving();
     await endSession(secret, note, SESSION, sha256, away);
     expect(secret.text).toBeNull();
     expect(note.text).toBeNull();
-    expect(away.did.keys).toBe(1);
+    expect(away.did).toMatchObject({ keys: 1, kept: 1 });
   });
 
   it('keeps the note when the store won’t clear the session, and the next start finishes it', async () => {
@@ -314,6 +334,7 @@ describe('signing out and starting with the note', () => {
     const first = leaving();
     expect(await startingSession(secret, note, sha256, first)).toBeNull();
     expect(first.did.told).toEqual([SESSION.cookie]);
+    expect(first.did).toMatchObject({ keys: 1, kept: 1 });
     expect(signingOut(note, SESSION, sha256)).toBe(true);
 
     // The store works again: the sign-out is finished, and the note goes.
@@ -378,5 +399,83 @@ describe('signing out and starting with the note', () => {
     expect(memory).toBe('');
     expect(durable.text).toBe(kept(SESSION));
     expect(signingOut(note, SESSION, sha256)).toBe(true);
+  });
+
+  it('finishes a sign-out the server began as one, keeping the pages kept', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    secret.stuck = true;
+    const away = leaving();
+    await endSession(secret, note, SESSION, sha256, away, true);
+    expect(away.did).toMatchObject({ keys: 1, kept: 0, keptByServer: 1 });
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+    // The app closed before the store cleared: the next start does as the server's would.
+    secret.stuck = false;
+    const next = leaving();
+    expect(await startingSession(secret, note, sha256, next)).toBeNull();
+    expect(next.did).toMatchObject({ kept: 0, keptByServer: 1 });
+    expect(note.text).toBeNull();
+  });
+
+  it('keeps the note until what’s kept is deleted, and finishes it with the session gone', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    const away = leaving();
+    away.did.failKept = true;
+    await endSession(secret, note, SESSION, sha256, away);
+    expect(secret.text).toBeNull();
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+    // No session at the next start, and the delete is finished as the note says.
+    const next = leaving();
+    expect(await startingSession(secret, note, sha256, next)).toBeNull();
+    expect(next.did).toMatchObject({ kept: 1, keptByServer: 0 });
+    expect(note.text).toBeNull();
+  });
+
+  it('finishes a delete an earlier sign-out left undone before a new session opens', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    const away = leaving();
+    away.did.failKept = true;
+    await endSession(secret, note, SESSION, sha256, away);
+    // Signed in again before any restart: the new session is kept, the note isn't about it.
+    const later = { ...SESSION, cookie: 'wikistow.session_token=later' };
+    secret.text = kept(later);
+    const next = leaving();
+    expect(await startingSession(secret, note, sha256, next)).toEqual(later);
+    expect(next.did).toMatchObject({ kept: 1 });
+    expect(note.text).toBeNull();
+  });
+
+  it('says a new session mustn’t be kept while an earlier sign-out’s delete still fails', async () => {
+    const note = plainNote();
+    const away = leaving();
+    away.did.failKept = true;
+    noteSigningOut(note, SESSION, sha256);
+    expect(await finishLeftOver(note, away)).toBe(false);
+    expect(note.text).not.toBeNull();
+    away.did.failKept = false;
+    expect(await finishLeftOver(note, away)).toBe(true);
+    expect(note.text).toBeNull();
+    expect(await finishLeftOver(plainNote(), away)).toBe(true);
+  });
+
+  it('takes a note it can’t read as a sign-out not finished, deleting all that’s kept', async () => {
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256, true);
+    note.failRead = true;
+    const away = leaving();
+    expect(await finishLeftOver(note, away)).toBe(true);
+    expect(away.did).toMatchObject({ kept: 1, keptByServer: 0 });
+  });
+
+  it('takes a note an app closed while writing as a sign-out of the session kept', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    note.text = '';
+    const away = leaving();
+    expect(await startingSession(secret, note, sha256, away)).toBeNull();
+    expect(away.did).toMatchObject({ keys: 1, kept: 1 });
+    expect(secret.text).toBeNull();
   });
 });

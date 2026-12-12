@@ -11,6 +11,20 @@ const noAnswer = () => new DOMException('The server sent nothing in time', 'Time
 
 const utf8 = new TextDecoder();
 
+/**
+ * Where a request tells whether the server answers (`Connection`): `heard`
+ * at each part of an answer, and `lost` when one is given up for want of
+ * an answer, with `now()` as it was at the request's last word from the
+ * server, so a request from before the app came back online can't take
+ * it offline again.
+ */
+export interface Link {
+  now(): number;
+  lost(since: number): void;
+  /** True if taken: false for a request from before the last turn, which stays that old. */
+  heard(since: number): boolean;
+}
+
 /** A request's deadline and how it ends, shared by its headers and its body. */
 class Waiting {
   readonly stop = new AbortController();
@@ -20,8 +34,15 @@ class Waiting {
   /** The signals that give the request up from outside, each with the listener it has. */
   readonly #outside: [AbortSignal, () => void][];
 
-  constructor(ms: number, outside: readonly AbortSignal[]) {
+  /** Told when the request is given up for want of an answer, and of each part that comes. */
+  #link: Link | undefined;
+  /** `link.now()` at the request's last word from the server, or its start. */
+  #since = 0;
+
+  constructor(ms: number, outside: readonly AbortSignal[], link?: Link) {
     this.ms = ms;
+    this.#link = link;
+    this.#since = link?.now() ?? 0;
     this.#outside = outside.map((signal) => {
       const forward = () => this.giveUp(signal.reason);
       signal.addEventListener('abort', forward);
@@ -73,10 +94,45 @@ class Waiting {
     });
   }
 
+  /**
+   * A part of the body failed before the request was given up: the
+   * connection dropped. Not one the caller gave up, or Lock did.
+   */
+  dropped() {
+    if (!this.#over) this.#link?.lost(this.#since);
+  }
+
+  /**
+   * Nothing more is told of this request: a proxy's page told already, by
+   * its headers, that the server is down, and its body says nothing more.
+   */
+  mute() {
+    this.#link = undefined;
+  }
+
+  /**
+   * No part of the answer says the server is there: a 5xx, whose body the
+   * client library then reads, as a gateway's JSON error may be no answer.
+   */
+  deaf() {
+    this.#deaf = true;
+  }
+  #deaf = false;
+
+  /** A part of the answer came: the server is there. */
+  heard() {
+    if (this.#deaf) return;
+    if (this.#link?.heard(this.#since)) this.#since = this.#link.now();
+  }
+
   /** Waits `ms` again, for the headers or the body's next part. */
   wait() {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.giveUp(noAnswer()), this.ms);
+    this.#timer = setTimeout(() => {
+      const first = !this.#over;
+      this.giveUp(noAnswer());
+      if (first) this.#link?.lost(this.#since);
+    }, this.ms);
   }
 
   /** Nothing is waited for now: the part came. */
@@ -99,13 +155,23 @@ class Waiting {
  * request up at any point, with their own reason; neither keeps a listener
  * once the request is over. Where the phone's `fetch` gives no stream of
  * the body, it has read the body before answering, inside the headers' wait.
+ * `link` is told of each request given up for want of an answer, its
+ * headers' or its body's (`Connection.lost`), and of each part of an answer
+ * that comes, and of an answer with no body: headers alone, which can come
+ * and then nothing, say nothing, and a proxy's page for a server that is
+ * down says nothing more once its headers have.
  */
-export function answerWithin(send: typeof fetch, ms: number, ended?: AbortSignal): typeof fetch {
+export function answerWithin(
+  send: typeof fetch,
+  ms: number,
+  ended?: AbortSignal,
+  link?: Link,
+): typeof fetch {
   return async (input, init) => {
     const outside = [init?.signal, ended].filter((signal) => !!signal) as AbortSignal[];
     const over = outside.find((signal) => signal.aborted);
     if (over) throw over.reason;
-    const waiting = new Waiting(ms, outside);
+    const waiting = new Waiting(ms, outside, link);
     let response: Response;
     try {
       waiting.wait();
@@ -115,9 +181,18 @@ export function answerWithin(send: typeof fetch, ms: number, ended?: AbortSignal
       waiting.end();
       throw error;
     }
+    // A proxy's page for a server that is down says nothing of the server:
+    // only WikiStow's own answers, and its own JSON errors, are heard.
+    const own =
+      response.status < 500 ||
+      (response.headers.get('content-type')?.includes('application/json') ?? false);
+    if (!own) waiting.mute();
+    if (response.status >= 500) waiting.deaf();
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();
+      // With no body, or one the phone read before answering, it is all here.
+      waiting.heard();
       return response;
     }
     return answer(response, source, waiting);
@@ -142,12 +217,14 @@ function answer(response: Response, source: ReadableStream<Uint8Array>, waiting:
     try {
       const part = await waiting.until(() => from.read());
       waiting.pause();
+      waiting.heard();
       if (part.done) {
         finished = true;
         waiting.end();
       }
       return part;
     } catch (error) {
+      waiting.dropped();
       waiting.end();
       void from.cancel(error).catch(() => {});
       throw error;

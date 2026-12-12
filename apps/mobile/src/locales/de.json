@@ -6,7 +6,8 @@
     "continue": "Im Browser fortfahren",
     "after": "Dort meldest du dich mit deinem Passwort oder einem Passkey an und kommst dann hierher zurück.",
     "inBrowser": "Schließe die Anmeldung in deinem Browser ab.",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "keptFor": "Dieses Telefon speichert die Seiten von {{name}} für die Offline-Nutzung. Die Anmeldung bei einem anderen Konto löscht sie."
   },
   "problem": {
     "address": "Gib die Adresse des Servers ein, zum Beispiel {{example}}.",
@@ -27,7 +28,10 @@
     "offline": "{{server}} ist nicht erreichbar. Du bist weiterhin angemeldet.",
     "retry": "Noch einmal versuchen",
     "signOut": "Abmelden",
-    "signingOut": "Wird abgemeldet…"
+    "signingOut": "Wird abgemeldet…",
+    "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat.",
+    "notReady": "Dieses Telefon konnte seinen Speicher nicht für dein Konto vorbereiten. Gib etwas Speicherplatz frei und versuche es dann erneut.",
+    "refused": "{{server}} konnte gerade nicht antworten. Versuche es gleich noch einmal."
   },
   "unlock": {
     "checking": "Dein Tresor wird geöffnet…",
@@ -51,7 +55,24 @@
     "unreachable": "{{server}} ist nicht erreichbar, um deinen Tresor zu öffnen.",
     "failed": "Dein Tresor wurde nicht geöffnet. Versuch es noch einmal.",
     "openBrowser": "Im Browser öffnen",
-    "retry": "Noch einmal versuchen"
+    "retry": "Noch einmal versuchen",
+    "offline": "Offline: Entsperrt wird mit dem, was dieses Telefon gespeichert hat.",
+    "keptRefused": "Diese Passphrase hat den auf diesem Telefon gespeicherten Tresor nicht entsperrt. Dieses Telefon wurde zuletzt am {{day}} online entsperrt. Wenn du deine Passphrase seitdem geändert hast, verwende die vorherige.",
+    "keysReplaced": "Deine Schlüssel wurden ersetzt, seit dieses Telefon zuletzt entsperrt wurde. Entsperre online mit der neuen Passphrase.",
+    "keysRollback": "Dieser Tresor enthält ältere Schlüssel als die, mit denen dieses Telefon zuletzt entsperrt wurde, oder Schlüssel, die nicht auf sie folgen. Das kann ein Angriff sein: Entsperre hier nicht und sag es der Person, die deinen Server betreibt.",
+    "changedElsewhere": "Deine Passphrase wurde auf einem anderen Gerät geändert, während dieses Telefon offline war. Gib die neue ein.",
+    "otherInstallation": "{{server}} ist nicht mehr der Server, für den dieses Telefon deinen Tresor gespeichert hat. Entsperre erneut.",
+    "replacedTitle": "Hast du deine Schlüssel ersetzt?",
+    "replacedDescription": "Die Schlüssel deines Kontos wurden ersetzt, seit dieses Gerät zuletzt entsperrt hat. Nur du kannst wissen, ob du das warst, auf einem anderen Gerät.",
+    "didIt": "Das war ich",
+    "didntDoIt": "Das war ich nicht",
+    "didItNote": "Wenn du es warst, entsperre mit der Passphrase, die du damals gewählt hast. Bis dahin behält dieses Gerät, was es hatte.",
+    "notThemTitle": "Jemand anderes hat deine Schlüssel",
+    "notThemDescription": "Wer deine Schlüssel ersetzt hat, hatte deine früheren. Die Leute, mit denen du teilst, sehen dessen Schlüssel jetzt als deine.",
+    "warnPeople": "Warne die Leute, mit denen du teilst, persönlich, nicht über WikiStow, damit sie nicht mehr mit diesen Schlüsseln teilen. Auch deine Agenten folgen den neuen Schlüsseln.",
+    "changePasswordNote": "Ändere dein Kontopasswort, wodurch alle abgemeldet werden und jeder Agent seinen Zugriff verliert, und sag es der Person, die deinen Server betreibt. Dieses Gerät signiert und versiegelt nichts mehr mit deinen Schlüsseln.",
+    "changePassword": "Passwort ändern",
+    "wasMe": "Das war doch ich"
   },
   "biometrics": {
     "faceId": "Face ID",
@@ -77,6 +98,8 @@
     "loading": "Wird geladen…",
     "unreachable": "{{server}} ist nicht erreichbar.",
     "failed": "Das ließ sich nicht öffnen.",
-    "pageSoon": "Seiten öffnen sich mit dem nächsten Update in der App. Öffne diese bis dahin in deinem Browser."
+    "pageSoon": "Seiten öffnen sich mit dem nächsten Update in der App. Öffne diese bis dahin in deinem Browser.",
+    "offline": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat, Stand {{when}}.",
+    "offlineNoTime": "Offline. Angezeigt wird, was dieses Telefon gespeichert hat."
   }
 }

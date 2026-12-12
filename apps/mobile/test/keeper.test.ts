@@ -1,0 +1,83 @@
+import type { ClientContext, SpaceId } from '@wikistow/client';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { GATHER_MS, keeper } from '../src/keeper.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const session = (over: Partial<ClientContext> = {}) =>
+  ({ keptContent: { closed: false }, ...over }) as unknown as ClientContext;
+const space = (id: string) => id as SpaceId;
+
+describe('the keeper', () => {
+  it('gathers changes into one run', async () => {
+    vi.useFakeTimers();
+    const runs: unknown[] = [];
+    const keep = keeper(async (_ctx, spaces) => void runs.push(spaces));
+    const ctx = session();
+    keep.changed(ctx, [space('a')]);
+    keep.changed(ctx, [space('b'), space('a')]);
+    await vi.advanceTimersByTimeAsync(GATHER_MS);
+    expect(runs).toEqual([[space('a'), space('b')]]);
+  });
+
+  it('keeps every space when any change asks for all', async () => {
+    vi.useFakeTimers();
+    const runs: unknown[] = [];
+    const keep = keeper(async (_ctx, spaces) => void runs.push(spaces));
+    const ctx = session();
+    keep.changed(ctx, [space('a')]);
+    keep.changed(ctx);
+    await vi.advanceTimersByTimeAsync(GATHER_MS);
+    expect(runs).toEqual(['all']);
+  });
+
+  it('runs once more for changes while it runs, and again after a failure', async () => {
+    vi.useFakeTimers();
+    const runs: unknown[] = [];
+    let finish = () => {};
+    const keep = keeper(async (_ctx, spaces) => {
+      runs.push(spaces);
+      if (runs.length === 1) {
+        await new Promise<void>((resolve) => (finish = resolve));
+        throw new Error('no answer');
+      }
+    });
+    const ctx = session();
+    keep.changed(ctx);
+    await vi.advanceTimersByTimeAsync(GATHER_MS);
+    keep.changed(ctx, [space('c')]);
+    keep.changed(ctx, [space('d')]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs).toEqual(['all', [space('c'), space('d')]]);
+  });
+
+  it('keeps nothing for a session that keeps nothing, is closed, or waits to be confirmed', async () => {
+    vi.useFakeTimers();
+    const runs: unknown[] = [];
+    const keep = keeper(async (_ctx, spaces) => void runs.push(spaces));
+    keep.changed({} as ClientContext);
+    keep.changed(session({ keptContent: { closed: true } as never }));
+    keep.changed(session({ unconfirmed: { vaultVersion: 1 } }));
+    await vi.advanceTimersByTimeAsync(GATHER_MS * 2);
+    expect(runs).toEqual([]);
+  });
+
+  it('stops for a session locked while it ran', async () => {
+    vi.useFakeTimers();
+    const runs: unknown[] = [];
+    const ctx = session();
+    const keep = keeper(async (_ctx, spaces) => {
+      runs.push(spaces);
+      (ctx.keptContent as { closed: boolean }).closed = true;
+      throw new Error('Keeping stopped');
+    });
+    keep.changed(ctx);
+    await vi.advanceTimersByTimeAsync(GATHER_MS);
+    keep.changed(ctx, [space('e')]);
+    await vi.advanceTimersByTimeAsync(GATHER_MS);
+    expect(runs).toEqual(['all']);
+  });
+});

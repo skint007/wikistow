@@ -4,6 +4,7 @@
 import { accountRoutes, serverOrigin } from '@wikistow/contracts';
 import { ApiError, createApiClient } from '@wikistow/client/api';
 import { z } from 'zod';
+import type { MeAnswer } from './kept';
 
 /** Where the app is signed in, and as what. The cookie is a secret. */
 export interface Session {
@@ -96,9 +97,23 @@ export interface PlainNote {
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** What the note says of `session`: a hash, so it holds no secret, and names this session only. */
-const signingOutTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Array) =>
-  `signing-out:${hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)))}`;
+/**
+ * What the note says of `session`: a hash, so it holds no secret, and names
+ * this session only; and who ended it, the person or the server, which
+ * deletes less of what the phone keeps (`Leaving.forgetKept`).
+ */
+const signingOutTag = (
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+  byServer: boolean,
+) => `${byServer ? BY_SERVER : BY_PERSON}:${sessionTag(session, sha256)}`;
+
+const BY_PERSON = 'signing-out';
+const BY_SERVER = 'signed-out-by-server';
+
+/** A session's tag, which holds no secret: the hash of its server and cookie. */
+export const sessionTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Array) =>
+  hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)));
 
 /**
  * Notes that the phone is signing out of `session`, before anything is
@@ -110,9 +125,10 @@ export function noteSigningOut(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
+  byServer = false,
 ): boolean {
   try {
-    note.write(signingOutTag(session, sha256));
+    note.write(signingOutTag(session, sha256, byServer));
     return true;
   } catch {
     return false;
@@ -128,11 +144,64 @@ export function signingOut(
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
 ): boolean | null {
+  const by = signedOutBy(note, session, sha256);
+  return by === null ? null : by !== 'none';
+}
+
+/**
+ * What a note's text says: no note; a sign-out begun by the person or the
+ * server, of the session with that tag; or something else, as a note an
+ * app closed while writing left empty, which says a sign-out was begun of
+ * a session nobody can name.
+ */
+type NoteSays = { kind: 'none' } | { kind: 'person' | 'server'; tag: string } | { kind: 'unknown' };
+
+const NOTE = new RegExp(`^(${BY_PERSON}|${BY_SERVER}):([0-9a-f]{64})$`);
+
+function noteSays(text: string | null): NoteSays {
+  if (text === null) return { kind: 'none' };
+  const found = NOTE.exec(text);
+  if (!found) return { kind: 'unknown' };
+  return { kind: found[1] === BY_SERVER ? 'server' : 'person', tag: found[2] ?? '' };
+}
+
+/**
+ * Who began the unfinished sign-out of `session`: the person, the server,
+ * or `none` begun; null if the note can't be read. A note that says
+ * nothing whole is taken as about this session, by the person: one sign-in
+ * too many at worst.
+ */
+export function signedOutBy(
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+): 'person' | 'server' | 'none' | null {
+  let says: NoteSays;
   try {
-    return note.read() === signingOutTag(session, sha256);
+    says = noteSays(note.read());
   } catch {
     return null;
   }
+  if (says.kind === 'unknown') return 'person';
+  if (says.kind === 'none' || says.tag !== sessionTag(session, sha256)) return 'none';
+  return says.kind;
+}
+
+/**
+ * Who began the sign-out a note names, whichever session it is about; null
+ * for none. A note that can't be read, or says nothing whole, counts as
+ * the person's, whose sign-out deletes the most: nobody can say it was the
+ * server's.
+ */
+function leftOver(note: PlainNote): 'person' | 'server' | null {
+  let says: NoteSays;
+  try {
+    says = noteSays(note.read());
+  } catch {
+    return 'person';
+  }
+  if (says.kind === 'none') return null;
+  return says.kind === 'unknown' ? 'person' : says.kind;
 }
 
 /** The sign-out is done, or the note is about some other session: it goes. */
@@ -148,13 +217,20 @@ export function clearSigningOut(note: PlainNote): void {
 export interface Leaving {
   /** Forget the remembered vault key. */
   forgetKey(): Promise<unknown>;
+  /**
+   * Delete what the phone kept for offline use (ADR 0009, decision 10);
+   * `byServer`, for a session the server ended, only what opens it offline.
+   * False if that failed: the sign-out isn't done, and its note stays.
+   */
+  forgetKept(byServer: boolean): Promise<boolean>;
   /** Tell the server the session is over; nobody waits for the answer. */
   tellServer(session: Session): void;
 }
 
 /**
- * Sign the phone out of `session`: noted first (`noteSigningOut`), then the
- * remembered key and the session forgotten. The note goes only once the
+ * Sign the phone out of `session`: noted first (`noteSigningOut`), with
+ * whether the server ended it (`byServer`), then the remembered key, what's
+ * kept and the session forgotten. The note goes only once the
  * session has; a store that wouldn't clear it is tried again at the next
  * start (`startingSession`), and once more now when there is no note either.
  */
@@ -163,20 +239,25 @@ export async function endSession(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
-  leaving: Pick<Leaving, 'forgetKey'>,
+  leaving: Pick<Leaving, 'forgetKey' | 'forgetKept'>,
+  byServer = false,
 ): Promise<void> {
-  const noted = noteSigningOut(note, session, sha256);
-  await leaving.forgetKey().catch(() => {});
+  const noted = noteSigningOut(note, session, sha256, byServer);
+  const [, deleted] = await Promise.all([
+    leaving.forgetKey().catch(() => {}),
+    leaving.forgetKept(byServer).catch(() => false),
+  ]);
   let gone = await forgetSession(secret, session);
   if (!gone && !noted) gone = await forgetSession(secret, session);
-  if (gone) clearSigningOut(note);
+  // What's kept not deleted, the note stays, and the next start deletes it.
+  if (gone && deleted) clearSigningOut(note);
 }
 
 /**
  * The session to open the app on, or null to ask for a sign-in. A kept
  * session whose sign-out was begun and not finished (`signingOut`) is
- * finished first: the server told again in case it never heard, the key and
- * the session forgotten, and null. The note stays until the session is
+ * finished first: the server told again in case it never heard, the key,
+ * what's kept and the session forgotten, and null. The note stays until the session is
  * gone. It is dropped only once the store said what it keeps, and that is
  * no session or another one: a store or note that didn't answer may still
  * hold the session the note is about. A note that can't be read is taken
@@ -199,16 +280,47 @@ export async function startingSession(
   // as about this session, which is signed out: one sign-in too many at
   // worst, where opening could reopen a session its owner left. Once the
   // session is gone the note goes too, so a broken note costs one sign-in.
-  let noted = session ? signingOut(note, session, sha256) : null;
-  if (session && noted === null) noted = signingOut(note, session, sha256) ?? true;
+  // Who began it says how much of what's kept goes; a note that can't be
+  // read deletes it all, as the person's own sign-out does.
+  let by = session ? signedOutBy(note, session, sha256) : null;
+  if (session && by === null) by = signedOutBy(note, session, sha256) ?? 'person';
+  const noted = by === null ? null : by !== 'none';
   if (session && noted) {
     leaving.tellServer(session);
-    await leaving.forgetKey().catch(() => {});
-    if (await forgetSession(secret, session)) clearSigningOut(note);
+    const [, deleted] = await Promise.all([
+      leaving.forgetKey().catch(() => {}),
+      leaving.forgetKept(by === 'server').catch(() => false),
+    ]);
+    if ((await forgetSession(secret, session)) && deleted) clearSigningOut(note);
     return null;
   }
-  if (read && (session === null || noted === false)) clearSigningOut(note);
+  // A note about no session kept now, or another one: that session went,
+  // and what's kept may not have. Its delete is finished first.
+  if (read && (session === null || noted === false)) await finishLeftOver(note, leaving);
   return session;
+}
+
+/**
+ * Finish a sign-out whose session is gone but whose delete of what's kept
+ * may not have been done, as the note says who began it, then drop the
+ * note; it stays if the delete fails again. Run at the start, and before a
+ * new session is kept, so signing in again never leaves it undone. False
+ * if the delete failed, or the note couldn't be dropped: a new session
+ * isn't kept then, as the note would delete what it keeps.
+ */
+export async function finishLeftOver(
+  note: PlainNote,
+  leaving: Pick<Leaving, 'forgetKept'>,
+): Promise<boolean> {
+  const left = leftOver(note);
+  if (left && !(await leaving.forgetKept(left === 'server').catch(() => false))) return false;
+  if (!left) return true;
+  try {
+    note.clear();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -236,11 +348,16 @@ export interface Account {
 
 /** What asking the server who a session is came to. */
 export type WhoAmI =
-  | { state: 'signed-in'; account: Account }
+  /** `me` is the server's whole answer, which the phone keeps for opening offline. */
+  | { state: 'signed-in'; account: Account; me: MeAnswer }
   /** The server no longer knows the session: signed out there, or expired. */
   | { state: 'signed-out' }
-  /** The server didn't answer, or not as a WikiStow server does. The session may be fine. */
-  | { state: 'unreachable' };
+  /**
+   * The server didn't answer, or not as a WikiStow server does. The session
+   * may be fine. `answered` when WikiStow itself answered, with a refusal of
+   * its own other than the session's and short of a 5xx: the server is there.
+   */
+  | { state: 'unreachable'; answered?: boolean };
 
 /** How long the app waits for the server before it calls it unreachable. */
 export const SERVER_WAIT_MS = 15_000;
@@ -258,10 +375,12 @@ export async function whoAmI(
     fetch: (url, init) => signedIn(url, { ...init, signal: AbortSignal.timeout(waitMs) }),
   });
   try {
-    const { account } = await api.call(accountRoutes.me);
+    const me = await api.call(accountRoutes.me);
+    const { account } = me;
     return {
       state: 'signed-in',
       account: { id: account.id, name: account.name, email: account.email },
+      me,
     };
   } catch (error) {
     // The server's own word that it knows no such session. A 401 from
@@ -269,6 +388,14 @@ export async function whoAmI(
     // maintenance, says nothing about the session.
     if (error instanceof ApiError && error.code === 'unauthenticated')
       return { state: 'signed-out' };
-    return { state: 'unreachable' };
+    // WikiStow's own refusal (its JSON error, not a proxy's page) is an answer.
+    // Not a 5xx, though: the server failing is as good as no answer, and the
+    // app goes on with what's kept until it answers again.
+    const answered =
+      error instanceof ApiError &&
+      error.status < 500 &&
+      error.code !== 'network' &&
+      error.code !== 'unreadable-response';
+    return { state: 'unreachable', ...(answered && { answered }) };
   }
 }

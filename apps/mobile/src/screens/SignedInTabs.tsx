@@ -2,10 +2,127 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { AppState, ScrollView, StyleSheet } from 'react-native';
+import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 import { PagesTab, type PagesTools } from './PagesTab';
+
+/** What following the server needs besides the tab's tools. */
+export type Following = {
+  /** `fetch` for the session's server, as its requests are sent. */
+  fetch: typeof fetch;
+  /** False while a session opened offline waits for the server. */
+  confirmed: boolean;
+  /**
+   * Ask the server who the session is (`whoAmI`): WikiStow's word that the
+   * session ended signs the phone out; a proxy's 401 leaves it be.
+   */
+  recheck: () => void;
+};
+
+const onAppState = (listener: () => void) => {
+  const listening = AppState.addEventListener('change', listener);
+  return () => listening.remove();
+};
+
+/**
+ * While the app is in front, online, and the session confirmed: keep every
+ * page current (`keeper`), and hear which spaces' trees change, as the web
+ * does (`useTreeChanges`), loading those again and keeping them. A stream
+ * that dropped loads everything again once it is back. Going offline, or
+ * coming back, loads what's shown again: from what's kept, or the server.
+ */
+function useFollowing(
+  queries: QueryClient,
+  { ctx, library, server, connection }: PagesTools,
+  { fetch, confirmed, recheck }: Following,
+  keeper: Keeper,
+) {
+  const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  const active = useSyncExternalStore(onAppState, () => AppState.currentState === 'active');
+  // What's shown reads the server only once the session is confirmed too.
+  const live = online && confirmed;
+  // A load still running from before (a kept read, say) is given up first:
+  // invalidating alone would take its answer as fresh.
+  const loadAgain = useCallback(async () => {
+    await queries.cancelQueries();
+    await queries.invalidateQueries();
+  }, [queries]);
+  const before = useRef(live);
+  useEffect(() => {
+    if (before.current === live) return;
+    before.current = live;
+    void loadAgain();
+  }, [live, loadAgain]);
+  // Back in front, online: changes while away went unheard, so what's
+  // shown loads again, as the web's queries do when a tab is back in view.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    const back = active && !wasActive.current;
+    wasActive.current = active;
+    if (back && live) void loadAgain();
+  }, [active, live, loadAgain]);
+  useEffect(() => {
+    if (!live || !active) return;
+    keeper.changed(ctx);
+    const stop = new AbortController();
+    // Each loads again; one loading now does once that load is done, so a
+    // change isn't lost to an older load, and changes that come faster than
+    // a load ends still let one reach the screen (as the web's `reloadTree`).
+    const cache = queries.getQueryCache();
+    const after = new Set<string>();
+    const settled = cache.subscribe((event) => {
+      if (event.type !== 'updated') return;
+      const { query } = event;
+      if (query.state.fetchStatus !== 'idle' || !after.delete(query.queryHash)) return;
+      void queries.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    });
+    const again = (queryKey: string[]) => {
+      for (const query of cache.findAll({ queryKey })) {
+        if (query.state.fetchStatus === 'fetching') after.add(query.queryHash);
+        else void queries.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      }
+    };
+    const lists = () => {
+      again(['spaces']);
+      again(['shared']);
+    };
+    void library.watchTreeChanges({
+      baseUrl: server,
+      // The stream refused for want of a session, as when another device
+      // signed this one out: the account check says whether it is so.
+      fetch: async (url, init) => {
+        const answer = await fetch(url, init);
+        if (answer.status === 401) recheck();
+        return answer;
+      },
+      signal: stop.signal,
+      onChange: (spaceIds) => {
+        for (const spaceId of spaceIds) again(['tree', spaceId]);
+        lists();
+        keeper.changed(ctx, spaceIds);
+      },
+      onMissed: () => {
+        again(['tree']);
+        lists();
+        keeper.changed(ctx);
+      },
+    });
+    return () => {
+      stop.abort();
+      settled();
+    };
+  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper]);
+}
 
 type TabParams = { Pages: undefined; You: undefined };
 
@@ -29,7 +146,15 @@ const THEME: Theme = {
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
-export function SignedInTabs({ pages, you }: { pages: PagesTools; you: ReactNode }) {
+export function SignedInTabs({
+  pages,
+  following,
+  you,
+}: {
+  pages: PagesTools;
+  following: Following;
+  you: ReactNode;
+}) {
   const [queries] = useState(
     () =>
       new QueryClient({
@@ -48,6 +173,21 @@ export function SignedInTabs({ pages, you }: { pages: PagesTools; you: ReactNode
     },
     [queries],
   );
+  // Every page, as the desktop keeps them (ADR 0009, decision 1).
+  // A run that ends once the app is offline kept what's shown meanwhile:
+  // it loads again from what's kept.
+  const keeper = useMemo(
+    () =>
+      makeKeeper(
+        (ctx, spaces) => pages.library.keep(ctx, spaces),
+        () => {
+          if (pages.connection.get().online) return;
+          void queries.cancelQueries().then(() => queries.invalidateQueries());
+        },
+      ),
+    [pages.library, pages.connection, queries],
+  );
+  useFollowing(queries, pages, following, keeper);
   const { words } = pages;
   return (
     <QueryClientProvider client={queries}>

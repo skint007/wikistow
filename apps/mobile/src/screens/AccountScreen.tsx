@@ -1,5 +1,5 @@
 import { signOutSession } from '@wikistow/client/app-sign-in';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -8,13 +8,30 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Connection } from '../connection';
+import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
-import { SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
+import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
 import { VaultPanel, type VaultTools } from './VaultPanel';
+
+/**
+ * Who the session is: the server's answer, or with none, the account the
+ * phone kept it for (`offline`), whose vault then opens from what it kept.
+ * `notReady` is signed in with what's kept not yet made this account's.
+ */
+type Who =
+  | Extract<WhoAmI, { state: 'signed-in' }>
+  /**
+   * Signed in, but the phone couldn't make what it keeps this account's:
+   * nobody can say whose keys it last unlocked with, so the vault waits.
+   */
+  | { state: 'notReady'; account: Account }
+  | { state: 'offline'; account: Account }
+  | Exclude<WhoAmI, { state: 'signed-in' }>;
 
 /**
  * Signed in: whose account this is, on which server, its vault, and a way
@@ -28,6 +45,7 @@ export function AccountScreen({
   onReturn,
   vault,
   pagesLibrary,
+  kept,
 }: {
   words: Words;
   session: Session;
@@ -40,8 +58,13 @@ export function AccountScreen({
   vault: VaultTools;
   /** The client library's calls the Pages tab makes. */
   pagesLibrary: () => Promise<PagesLibrary>;
+  /** What the phone keeps for offline use. */
+  kept: PhoneKept;
 }) {
-  const [who, setWho] = useState<WhoAmI | null>(null);
+  const [who, setWho] = useState<Who | null>(null);
+  // Whether the server answers, for this session: told by every request.
+  const connection = useMemo(() => new Connection(), []);
+  useEffect(() => () => connection.stop(), [connection]);
   const [library, setLibrary] = useState<PagesLibrary | null>(null);
   useEffect(() => {
     let gone = false;
@@ -78,28 +101,72 @@ export function AccountScreen({
   // answer is shown: an older one can come in later, as when it timed out.
   const asked = useRef(0);
 
-  /** Asks the server who this is. `quietly` keeps what is shown until it answers. */
+  /**
+   * Asks the server who this is. `quietly` keeps what is shown until it
+   * answers. Signed in, what the phone keeps becomes this account's, and
+   * the answer is kept for opening offline; with no answer, the account
+   * kept is shown, if the phone kept one for this server. True if the
+   * server answered.
+   */
   const ask = useCallback(
-    async (quietly: boolean) => {
+    async (quietly: boolean): Promise<boolean> => {
       asked.current += 1;
       const mine = asked.current;
       if (!quietly) setWho(null);
+      // Counted before asking: an answer from before a sign-out keeps nothing.
+      const since = kept.signOuts();
+      // And the connection's period: a check from before the app came back
+      // online by another request says nothing of the server now.
+      const period = connection.now();
       const found = await whoAmI(session, send);
-      if (over.current || mine !== asked.current) return;
-      if (found.state === 'signed-out') leave(true);
+      // The server's word that the session ended stands, whatever newer
+      // check is still waiting for its answer.
+      if (found.state === 'signed-out') {
+        if (!over.current) leave(true);
+        return true;
+      }
+      if (over.current || mine !== asked.current) return found.state !== 'unreachable';
+      if (found.state === 'signed-in') {
+        connection.heard();
+        // What's kept for another account goes first (ADR 0009, decision 10).
+        const keeps = await kept.keptFor(found.account, session.server, since);
+        if (keeps === 'kept') await kept.keepMe(found.me, session, since);
+        if (over.current || mine !== asked.current || keeps === 'signedOut') return true;
+        setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });
+        return true;
+      }
+      // WikiStow refused, with an error of its own: it is there, and the
+      // account kept is for no answer at all, as on the web.
+      if (found.answered) {
+        connection.heard();
+        setWho((shown) => (quietly && shown ? shown : found));
+        return true;
+      }
+      connection.lost(period);
+      const me = await kept.keptMe(session);
+      if (over.current || mine !== asked.current) return false;
+      const offline: Who | null = me && {
+        state: 'offline',
+        account: { id: me.account.id, name: me.account.name, email: me.account.email },
+      };
       // A check made on coming back that didn't get through leaves what is
       // shown, if anything is: with nothing shown yet, it is the answer.
-      else setWho((shown) => (quietly && found.state === 'unreachable' && shown ? shown : found));
+      setWho((shown) => (quietly && shown ? shown : (offline ?? found)));
+      return false;
     },
-    [session, send, leave],
+    [session, send, leave, kept, connection],
   );
+
+  const recheck = useCallback(() => void ask(true), [ask]);
 
   useEffect(() => {
     void ask(false);
+    // Offline, the server is asked again every 30 seconds.
+    connection.setProbe(() => ask(true));
     // The session may have been ended from another device since the app was
-    // last looked at.
+    // last looked at, or the server be back.
     return onReturn(() => void ask(true));
-  }, [ask, onReturn]);
+  }, [ask, onReturn, connection]);
 
   const signOut = () => {
     setLeaving(true);
@@ -111,13 +178,17 @@ export function AccountScreen({
     signedOut(false);
   };
 
-  const accountCard = who?.state === 'signed-in' && (
+  const account =
+    who?.state === 'signed-in' || who?.state === 'offline' || who?.state === 'notReady'
+      ? who.account
+      : null;
+  const accountCard = account && (
     <View style={styles.card}>
       <Text testID="account-name" style={styles.name}>
-        {who.account.name}
+        {account.name}
       </Text>
       <Text testID="account-email" style={styles.detail}>
-        {who.account.email}
+        {account.email}
       </Text>
     </View>
   );
@@ -153,9 +224,27 @@ export function AccountScreen({
         )}
         {accountCard}
         {vaultCard}
+        {who?.state === 'offline' && (
+          <Problem>{filled(words.account.offlineKept, { server: session.server })}</Problem>
+        )}
+        {who?.state === 'notReady' && (
+          <>
+            <Problem>{words.account.notReady}</Problem>
+            <Button
+              testID="retry"
+              quiet
+              label={words.account.retry}
+              onPress={() => void ask(false)}
+            />
+          </>
+        )}
         {who?.state === 'unreachable' && (
           <>
-            <Problem>{filled(words.account.offline, { server: session.server })}</Problem>
+            <Problem>
+              {filled(who.answered ? words.account.refused : words.account.offline, {
+                server: session.server,
+              })}
+            </Problem>
             <Button
               testID="retry"
               quiet
@@ -172,30 +261,36 @@ export function AccountScreen({
 
   // Leaving, the vault goes at once, locked with the tabs and all they
   // loaded, while the phone forgets the session.
-  if (leaving || who?.state !== 'signed-in') return lockedScreen(null);
+  if (leaving || !account || who?.state === 'notReady') return lockedScreen(null);
   return (
     <VaultPanel
       // Another account is another vault: nothing of this one's carries over.
-      key={who.account.id}
+      key={account.id}
       words={words}
       session={session}
-      accountId={who.account.id}
+      accountId={account.id}
       tools={vault}
       signedOut={() => leave(true)}
       leaving={() => over.current}
+      connection={connection}
+      // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
+      kept={kept.forSession}
       frame={{
         locked: lockedScreen,
-        open: (ctx, vaultCard) =>
+        open: (open, vaultCard) =>
           library ? (
             <SignedInTabs
               pages={{
-                ctx,
+                ctx: open.ctx,
                 library,
                 words,
                 server: session.server,
                 openInBrowser: vault.openInBrowser,
                 signedOut: () => leave(true),
+                connection,
+                confirmed: open.confirmed,
               }}
+              following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
               you={
                 <>
                   {accountCard}

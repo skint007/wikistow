@@ -2,16 +2,32 @@
 // face or finger check. Nothing here names the phone: `device.ts` supplies
 // its stores and the client library's calls, and tests supply their own.
 //
-// Unlocking is the browser's (`packages/ui/src/vault/open.ts`) with nothing
-// kept for offline use yet: the wrapper is the server's, and the keys are
-// taken on the server's word, as a browser that keeps nothing takes them
-// (A15). What the phone keeps offline, and the anchor, come with the Pages
-// tab (#1013, step 4).
-import type { ClientContext, UnlockedVault, VaultCrypto, VaultSecret } from '@wikistow/client';
+// Unlocking is the browser's (`packages/ui/src/vault/open.ts`): the wrapper
+// is the server's, kept for unlocking offline, or with no answer the one
+// kept (ADR 0009, decision 5); the keys are judged against the ones the
+// phone last unlocked with, its anchor (section 4.6). Without what the phone
+// keeps (`KeptForUnlock`), as in tests, the keys are taken on the server's
+// word, as a browser that keeps nothing takes them (A15).
+import type {
+  ClientContext,
+  confirmSession,
+  CryptoError,
+  KeptFile,
+  KeptStore,
+  keptUnlock,
+  keepWrapper,
+  PublicIdentity,
+  replaceKeysOperations,
+  sameKeys,
+  UnlockedVault,
+  VaultCrypto,
+  VaultSecret,
+} from '@wikistow/client';
 import { ApiError, createApiClient, noAnswer, type ApiClient } from '@wikistow/client/api';
-import { vaultRoutes, type ServedVaultWrapper } from '@wikistow/contracts';
+import { vaultRoutes, type ServedVaultWrapper as Wrapper } from '@wikistow/contracts';
 import { z } from 'zod';
-import { answerWithin } from './deadline';
+import { noWord } from './connection';
+import { answerWithin, type Link } from './deadline';
 import { SERVER_WAIT_MS, sessionFetch, type SecretText, type Session } from './session';
 
 /** An open vault, with the session the client library runs on. */
@@ -22,12 +38,32 @@ export interface Unlocked {
   version: number;
   /** Gives up every request of the session, running or still to come: what locking does. */
   ended: AbortController;
+  /**
+   * `fetch` for the session's server, as the session's requests are sent:
+   * for a stream the client library reads itself, as the tree's changes.
+   */
+  fetch: typeof fetch;
+  /**
+   * When the wrapper it opened was the one the phone kept, with no answer
+   * from the server: then the session opened offline, and waits for
+   * `confirmSession` (`ctx.unconfirmed`).
+   */
+  keptAt: string | null;
 }
 
 /** Why the vault didn't open. */
 export type UnlockProblem =
   /** The passphrase didn't open it. */
   | 'wrongPassphrase'
+  /**
+   * With no answer from the server, the passphrase didn't open the wrapper
+   * the phone kept: it may be from before a passphrase change made elsewhere.
+   */
+  | 'keptRefused'
+  /** Older keys than ones the directory showed replaced them: the new passphrase opens the vault. */
+  | 'keysReplaced'
+  /** Keys that don't follow from the ones the phone last unlocked with: perhaps an attack. */
+  | 'keysRollback'
   /** The account has no vault yet: the browser makes it. */
   | 'noVault'
   /** A vault in a format this version doesn't open. */
@@ -38,7 +74,10 @@ export type UnlockProblem =
   | 'signedOut'
   | 'failed';
 
-export type UnlockResult = { ok: true; unlocked: Unlocked } | { ok: false; problem: UnlockProblem };
+export type UnlockResult =
+  | { ok: true; unlocked: Unlocked }
+  /** `keptAt`, for `keptRefused`: when the wrapper tried was kept. */
+  | { ok: false; problem: UnlockProblem; keptAt?: string };
 
 /** The client library's calls the unlock makes, loaded once libsodium is ready. */
 export interface VaultLibrary {
@@ -46,7 +85,50 @@ export interface VaultLibrary {
   openSession(api: ApiClient, vault: UnlockedVault): Promise<ClientContext>;
   closeSession(ctx: ClientContext): void;
   unlocks(wrapper: { format: number }): boolean;
+  /** What unlocking with what the phone keeps adds: absent in tests that keep nothing. */
+  offline?: OfflineLibrary;
 }
+
+/** The client library's calls for keeping and unlocking offline. */
+export interface OfflineLibrary {
+  openSession(api: ApiClient, vault: UnlockedVault, kept: KeptForUnlock): Promise<ClientContext>;
+  openKeptSession(
+    api: ApiClient,
+    vault: UnlockedVault,
+    kept: KeptForUnlock,
+    vaultVersion: number,
+  ): Promise<ClientContext | null>;
+  keptUnlock: typeof keptUnlock;
+  keepWrapper: typeof keepWrapper;
+  judgeUnlock: typeof replaceKeysOperations.judgeUnlock;
+  checkKeys: typeof replaceKeysOperations.checkKeys;
+  sameKeys: typeof sameKeys;
+  confirmSession: typeof confirmSession;
+  CryptoError: typeof CryptoError;
+}
+
+/**
+ * What the phone keeps that unlocking reads and keeps (`kept.ts`): the
+ * pages and what unlocking offline reads, and the trust marks with the
+ * contacts record.
+ */
+export interface KeptForUnlock {
+  content: KeptStore;
+  marks: KeptFile;
+}
+
+/**
+ * `offline` when the app knows the server isn't answering (`Connection`):
+ * the server isn't waited on for the wrapper or the session, which open from
+ * what's kept at once, and the probe finds the server again.
+ */
+type Keeping = KeptForUnlock & { lib: OfflineLibrary; offline: boolean };
+
+const keepingWith = (
+  library: VaultLibrary,
+  kept: KeptForUnlock | undefined,
+  offline = false,
+): Keeping | null => (kept && library.offline ? { ...kept, lib: library.offline, offline } : null);
 
 /**
  * The phone's store behind its face or finger check: the iOS Keychain or
@@ -105,11 +187,33 @@ function apiFor(
   session: Session,
   send: typeof fetch,
   unlocking: () => AbortSignal | null,
-  { sessionWaitMs = SESSION_WAIT_MS, ended }: { sessionWaitMs?: number; ended?: AbortSignal } = {},
+  {
+    sessionWaitMs = SESSION_WAIT_MS,
+    ended,
+    link,
+    held,
+  }: {
+    sessionWaitMs?: number;
+    ended?: AbortSignal;
+    link?: Link;
+    /**
+     * True while nothing may be changed on the server: a session opened
+     * offline before `confirmSession` has checked what opening skipped.
+     */
+    held?: () => boolean;
+  } = {},
 ) {
   const signedIn = sessionFetch(session, send);
-  const open = answerWithin(signedIn, sessionWaitMs, ended);
-  return createApiClient({
+  const answering = answerWithin(signedIn, sessionWaitMs, ended, link);
+  const open: typeof fetch = (url, init) => {
+    const method = (init?.method ?? 'GET').toUpperCase();
+    // A change, as a contacts record a read pinned someone into, waits for
+    // the confirmation; failing as no answer, it stays queued.
+    if (held?.() && method !== 'GET' && method !== 'HEAD')
+      return Promise.reject(new TypeError('Not sent until the session is confirmed'));
+    return answering(url, init);
+  };
+  const api = createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
       const limit = unlocking();
@@ -118,6 +222,7 @@ function apiFor(
       return signedIn(url, { ...init, signal });
     },
   });
+  return Object.assign(api, { open });
 }
 
 /** The problem an error from the server or the client library comes to. */
@@ -134,22 +239,75 @@ function problemOf(error: unknown): UnlockProblem {
   return 'failed';
 }
 
-/** The vault the server serves for `session`, or why there is none to unlock. */
+/** A wrapper to unlock: the server's, or with no answer the one the phone kept, with when. */
+type Wrapped = { wrapper: Wrapper; version: number; keptAt: string | null };
+
+/**
+ * The wrapper the server serves; with no answer, the one the phone kept, if
+ * it kept one (`vaultWrapper`). Otherwise the server's failure stands.
+ */
+async function wrapperFor(
+  api: ApiClient,
+  keeping: Keeping | null,
+  giveUp: AbortSignal,
+  link?: Link,
+): Promise<Wrapped> {
+  // As the connection stood when the wrapper was asked for.
+  const period = link?.now();
+  if (keeping?.offline) {
+    const kept = await keeping.lib
+      .keptUnlock(keeping.content)
+      .vault()
+      .catch(() => null);
+    if (kept) return kept;
+  }
+  try {
+    return { ...(await api.call(vaultRoutes.getVault)), keptAt: null };
+  } catch (error) {
+    const silent = giveUp.aborted || noWord(error);
+    const kept =
+      keeping && silent
+        ? await keeping.lib
+            .keptUnlock(keeping.content)
+            .vault()
+            .catch(() => null)
+        : null;
+    if (!kept) throw error;
+    // No answer, though it may have sent headers and stalled: the app is
+    // offline, so what follows opens from what's kept without waiting again.
+    if (period !== undefined) link?.lost(period);
+    return kept;
+  }
+}
+
+/** The vault the server serves for `session`, or with no answer the one kept, or why there is none. */
 export async function servedVault(
   session: Session,
   {
     send,
     library,
+    kept,
+    offline,
+    link,
     waitMs = UNLOCK_WAIT_MS,
-  }: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
+  }: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    kept?: KeptForUnlock;
+    offline?: boolean;
+    /** Told when the server gives no answer, so the app goes offline (`Connection`). */
+    link?: Link;
+    waitMs?: number;
+  },
 ): Promise<
-  | { ok: true; wrapper: ServedVaultWrapper; version: number }
+  | ({ ok: true } & Wrapped)
   /** `version` when the server served a vault this version can't open. */
   | { ok: false; problem: UnlockProblem; version?: number }
 > {
   const giveUp = AbortSignal.timeout(waitMs);
   try {
-    const served = await apiFor(session, send, () => giveUp).call(vaultRoutes.getVault);
+    const api = apiFor(session, send, () => giveUp);
+    const served = await wrapperFor(api, keepingWith(library, kept, offline), giveUp, link);
     if (!library.unlocks(served.wrapper))
       return { ok: false, problem: 'newerFormat', version: served.version };
     return { ok: true, ...served };
@@ -175,11 +333,206 @@ export function lock(unlocked: Unlocked, library: VaultLibrary): void {
 }
 
 /**
+ * Whether the phone may open a vault that unlocked to `vault` (section 4.6,
+ * **When someone else rotated**), as the browser judges it (`judgeOpened`,
+ * after `checkKeptKeys`): against the keys it last unlocked with. Online,
+ * the directory is asked first what became of those keys: a valid chain to
+ * newer ones is noted beside the anchor, so the older keys the vault may
+ * still serve don't open (`replaced-elsewhere`), and newer keys open only
+ * where that chain reaches them. Offline, the wrapper is the one the phone
+ * kept, which never moved past keys it took, and what was noted stands.
+ */
+async function judged(
+  api: ApiClient,
+  keeping: Keeping,
+  vault: UnlockedVault,
+  online: boolean,
+  approved: PublicIdentity | null,
+): Promise<'ok' | 'replaced-elsewhere' | 'rollback'> {
+  const { lib } = keeping;
+  const unlock = lib.keptUnlock(keeping.content);
+  let kept = await unlock.anchor();
+  const at = vault.identity.public;
+  // What the phone keeps is this account's on this server (`keptFor`), so
+  // its anchor is this person's: keys of another identity aren't theirs.
+  if (kept && kept.anchor.id !== at.id) return 'rollback';
+  const mine = kept !== null;
+  // The newest keys the directory showed with a chain from the anchor.
+  let reached: PublicIdentity | null = null;
+  if (online && kept && mine) {
+    let followed: Followed;
+    try {
+      followed = await follow(api, lib, unlock, kept);
+    } catch (error) {
+      // Newer keys open only on the directory's word; keys at the anchor
+      // go on what was noted before.
+      if (at.keyVersion > kept.anchor.keyVersion) throw error;
+      followed = null;
+    }
+    // Keys the directory shows in place of those noted, without a chain
+    // from them: perhaps an attack, whatever the vault opened to.
+    if (followed === 'substituted') return 'rollback';
+    if (followed) ({ kept, reached } = followed);
+  }
+  const judgement = lib.judgeUnlock(kept, vault);
+  if (judgement !== 'ok' || !kept || !mine || at.keyVersion <= kept.anchor.keyVersion) {
+    return judgement;
+  }
+  // Offline, keys newer than the anchor that the directory once showed
+  // (the successor noted) open as online, once the person said so.
+  if (!online) return approved && lib.sameKeys(approved, at) ? 'ok' : 'replaced-elsewhere';
+  if (!reached || !lib.sameKeys(reached, at)) return 'rollback';
+  // Keys the person hasn't said were theirs: asked first, as at the start.
+  return approved && lib.sameKeys(approved, at) ? 'ok' : 'replaced-elsewhere';
+}
+
+type Followed =
+  | {
+      kept: NonNullable<Awaited<ReturnType<ReturnType<typeof keptUnlock>['anchor']>>>;
+      reached: PublicIdentity;
+    }
+  | 'substituted'
+  | null;
+
+/**
+ * Ask the directory what became of the keys noted: the successor where one
+ * is, so a newer chain must run through it, else the anchor. A chain to
+ * newer keys is noted as the successor, over the anchor it was asked from.
+ * The keys reached, or `substituted`.
+ */
+async function follow(
+  api: ApiClient,
+  lib: OfflineLibrary,
+  unlock: ReturnType<typeof keptUnlock>,
+  kept: NonNullable<Awaited<ReturnType<ReturnType<typeof keptUnlock>['anchor']>>>,
+): Promise<Followed> {
+  const from = kept.successor ?? kept.anchor;
+  const check = await lib.checkKeys(api, from);
+  if (check.kind === 'substituted') return 'substituted';
+  if (check.kind === 'same') return { kept, reached: from };
+  const now = await unlock.anchor();
+  const same =
+    now &&
+    lib.sameKeys(now.anchor, kept.anchor) &&
+    (now.successor === null) === (kept.successor === null) &&
+    (!now.successor || !kept.successor || lib.sameKeys(now.successor, kept.successor));
+  if (!same) return { kept, reached: from };
+  const next = { ...now, successor: check.current };
+  await unlock.keepAnchor(next).catch(() => {});
+  return { kept: next, reached: check.current };
+}
+
+/**
+ * Move the anchor to the keys the phone unlocked with. A successor the
+ * directory showed (`checkKept`) stays until the anchor reaches it.
+ */
+async function keepAnchor(keeping: Keeping, identity: PublicIdentity): Promise<void> {
+  const kept = keeping.lib.keptUnlock(keeping.content);
+  const before = await kept.anchor();
+  const successor =
+    before?.successor &&
+    before.successor.id === identity.id &&
+    identity.keyVersion < before.successor.keyVersion
+      ? before.successor
+      : null;
+  await kept.keepAnchor({ anchor: identity, successor });
+}
+
+/**
+ * Before what the phone remembered is forgotten because the vault moved:
+ * what the directory says of the keys the phone last unlocked with
+ * (`checkKeptKeys`). A valid chain to keys it doesn't hold is noted beside
+ * the anchor, so the phone opens nothing older until it unlocks at those
+ * keys. Anything that fails leaves what was noted before.
+ */
+export async function checkKept(
+  session: Session,
+  { send, library, kept }: { send: typeof fetch; library: VaultLibrary; kept?: KeptForUnlock },
+): Promise<KeysNews> {
+  const keeping = keepingWith(library, kept);
+  if (!keeping) return null;
+  const { lib } = keeping;
+  const unlock = lib.keptUnlock(keeping.content);
+  let before: Awaited<ReturnType<typeof unlock.anchor>> = null;
+  try {
+    before = await unlock.anchor();
+    if (!before) return null;
+    // Only this account's person: identity IDs stay through rotations.
+    const me = await unlock.me();
+    if (me?.identity && me.identity.id !== before.anchor.id) return null;
+    const giveUp = AbortSignal.timeout(UNLOCK_WAIT_MS);
+    const followed = await follow(
+      apiFor(session, send, () => giveUp),
+      lib,
+      unlock,
+      before,
+    );
+    if (followed === 'substituted') return 'substituted';
+    return followed?.kept.successor ? 'replaced' : 'same';
+  } catch {
+    // Without a clear answer, what the phone noted before stands.
+    return before?.successor ? 'replaced' : null;
+  }
+}
+
+/** The keys noted as replacing the anchor's (`checkKept`), which "I did this" approves; null for none. */
+export async function notedSuccessor({
+  library,
+  kept,
+}: {
+  library: VaultLibrary;
+  kept?: KeptForUnlock;
+}): Promise<PublicIdentity | null> {
+  const keeping = keepingWith(library, kept);
+  if (!keeping) return null;
+  const anchor = await keeping.lib
+    .keptUnlock(keeping.content)
+    .anchor()
+    .catch(() => null);
+  return anchor?.successor ?? null;
+}
+
+/**
+ * What the phone noted of its keys, with no word from the directory, as
+ * offline: replaced, where a successor is noted beside the anchor, so the
+ * person is asked again; else null.
+ */
+export async function keptKeysNews({
+  library,
+  kept,
+}: {
+  library: VaultLibrary;
+  kept?: KeptForUnlock;
+}): Promise<KeysNews> {
+  const keeping = keepingWith(library, kept);
+  if (!keeping) return null;
+  const anchor = await keeping.lib
+    .keptUnlock(keeping.content)
+    .anchor()
+    .catch(() => null);
+  return anchor?.successor ? 'replaced' : null;
+}
+
+/**
+ * What the directory says of the keys the phone last unlocked with: the
+ * same; replaced, by a chain from them, so the new passphrase is needed;
+ * substituted, without one, which may be an attack; or null for nothing
+ * to say, as with nothing kept or no answer.
+ */
+export type KeysNews = 'same' | 'replaced' | 'substituted' | null;
+
+/**
  * Open the vault `session`'s server serves with `secret`, and start the
  * client library's session on it. Keys opened for a session that then
  * failed to start are zeroed. `version`, when given, is the vault version a
  * remembered key was kept at: a vault that moved since is `changed`, and
  * isn't opened with it.
+ *
+ * With `kept`, what the phone keeps: the wrapper served is kept for
+ * unlocking offline, the keys are judged against the anchor and become it,
+ * and the session keeps its marks and pages there. With no answer from the
+ * server, the vault opens against the wrapper kept and the session from
+ * what's kept (`openKeptSession`), to be confirmed once the server answers.
  */
 export async function open(
   session: Session,
@@ -188,12 +541,28 @@ export async function open(
     send,
     library,
     version,
+    kept,
+    offline,
+    approved = null,
+    link,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
   }: {
     send: typeof fetch;
     library: VaultLibrary;
     version?: number;
+    kept?: KeptForUnlock;
+    /** The app knows the server isn't answering: what's kept opens at once. */
+    offline?: boolean;
+    /**
+     * The keys the person said they replaced theirs with ("I did this"):
+     * keys newer than the anchor open only if they are these. Others are
+     * refused as `keysReplaced`, so the person is asked first, however the
+     * phone learnt of them (section 4.6).
+     */
+    approved?: PublicIdentity | null;
+    /** Told whether the open session's requests are answered (`answerWithin`). */
+    link?: Link;
     waitMs?: number;
     /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
     sessionWaitMs?: number;
@@ -202,28 +571,91 @@ export async function open(
   const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
   const ended = new AbortController();
+  // The session, once it opened: offline, its changes wait for confirmation.
+  let started: ClientContext | null = null;
   const api = apiFor(session, send, () => (limited ? giveUp : null), {
     sessionWaitMs,
     ended: ended.signal,
+    ...(link && { link }),
+    held: () => !!started?.unconfirmed,
   });
+  const keeping = keepingWith(library, kept, offline);
+  // As the connection stood when the unlock began.
+  const period = link?.now();
   let vault: UnlockedVault | null = null;
   try {
-    const served = await api.call(vaultRoutes.getVault);
+    const served = await wrapperFor(api, keeping, giveUp, link);
+    const online = served.keptAt === null;
     // The version before the format: a remembered key for a vault that
     // moved is no use, whatever format it moved to.
     if (version !== undefined && served.version !== version)
       return { ok: false, problem: 'changed' };
     if (!library.unlocks(served.wrapper)) return { ok: false, problem: 'newerFormat' };
+    // The wrapper served is kept only once it opened to keys the phone
+    // takes (below): one the directory then shows substituted mustn't
+    // stand in for the last one that was good (section 4.6).
     try {
       vault = await library.crypto.unlock({ wrapper: served.wrapper, secret });
     } catch (error) {
-      return { ok: false, problem: problemOf(error) };
+      const problem = problemOf(error);
+      if (problem === 'wrongPassphrase' && served.keptAt)
+        return { ok: false, problem: 'keptRefused', keptAt: served.keptAt };
+      return { ok: false, problem };
     }
     // Past the secret: whatever fails from here says nothing about it, so
     // it is never taken for a wrong passphrase or a key to forget.
-    const ctx = await library.openSession(api, vault);
+    if (keeping) {
+      const judgement = await judged(api, keeping, vault, online, approved);
+      if (judgement !== 'ok') {
+        zeroVault(vault);
+        return {
+          ok: false,
+          problem: judgement === 'rollback' ? 'keysRollback' : 'keysReplaced',
+        };
+      }
+      if (online) await keeping.lib.keepWrapper(keeping.content, served);
+    }
+    const vaultVersion = version ?? served.version;
+    let ctx: ClientContext;
+    // With the kept wrapper, the session opens from what's kept first: the
+    // server gave no answer for the wrapper, and isn't waited on again.
+    const keptFirst =
+      keeping && !online
+        ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
+        : null;
+    try {
+      if (keptFirst) ctx = keptFirst;
+      else
+        ctx = keeping
+          ? await keeping.lib.openSession(api, vault, keeping)
+          : await library.openSession(api, vault);
+    } catch (error) {
+      const offline =
+        keeping && (giveUp.aborted || noWord(error))
+          ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
+          : null;
+      if (!offline) throw error;
+      ctx = offline;
+      // No answer for the session, though it may have sent headers and
+      // stalled: the app is offline until the server answers again.
+      if (period !== undefined) link?.lost(period);
+    }
+    // The server answered the session but not the wrapper: what that skipped is checked later.
+    if (!online && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
+    started = ctx;
     limited = false;
-    return { ok: true, unlocked: { vault, ctx, version: served.version, ended } };
+    if (keeping) await keepAnchor(keeping, vault.identity.public).catch(() => {});
+    return {
+      ok: true,
+      unlocked: {
+        vault,
+        ctx,
+        version: served.version,
+        ended,
+        keptAt: served.keptAt,
+        fetch: api.open,
+      },
+    };
   } catch (error) {
     if (vault) zeroVault(vault);
     if (giveUp.aborted) return { ok: false, problem: 'unreachable' };
@@ -390,7 +822,15 @@ export async function openRemembered(
   session: Session,
   marker: Marker,
   stores: KeyStores,
-  tools: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
+  tools: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    kept?: KeptForUnlock;
+    offline?: boolean;
+    approved?: PublicIdentity | null;
+    link?: Link;
+    waitMs?: number;
+  },
 ): Promise<RememberedResult> {
   // What is learnt of the key is about the one there now: one kept or
   // forgotten meanwhile, as after signing out and in as someone else, is left be.
@@ -404,10 +844,20 @@ export async function openRemembered(
     // server that didn't answer: the key stays. Unless the version moved
     // too: then the passphrase changed, whatever the format.
     const moved = served.version !== undefined && served.version !== marker.version;
+    // Keys replaced elsewhere, or put in their place, keep the key, as the
+    // web does: the person is asked who did it, or warned.
+    const news = moved ? await checkKept(session, tools) : null;
+    if (news === 'replaced') return { ok: false, problem: 'keysReplaced' };
+    if (news === 'substituted') return { ok: false, problem: 'keysRollback' };
     if (served.problem === 'noVault' || moved) await forgetNow();
     return { ok: false, problem: served.problem };
   }
   if (served.version !== marker.version) {
+    // Offline, the wrapper kept moved since the key was: an unlock online
+    // after a passphrase change kept the new one.
+    const news = served.keptAt === null ? await checkKept(session, tools) : null;
+    if (news === 'replaced') return { ok: false, problem: 'keysReplaced' };
+    if (news === 'substituted') return { ok: false, problem: 'keysRollback' };
     await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
@@ -442,9 +892,15 @@ export async function openRemembered(
     const opened = await open(
       session,
       { kind: 'vault-key', vaultKey },
-      { ...tools, version: marker.version },
+      // The wrapper served got no answer: the unlock goes on from what's kept.
+      { ...tools, version: marker.version, offline: tools.offline || served.keptAt !== null },
     );
     if (opened.ok) return opened;
+    // Moved while the face or finger was asked for: what the directory says
+    // of the keys is noted first, as for a version moved before.
+    const news = opened.problem === 'changed' ? await checkKept(session, tools) : null;
+    if (news === 'replaced') return { ok: false, problem: 'keysReplaced' };
+    if (news === 'substituted') return { ok: false, problem: 'keysRollback' };
     // Moved meanwhile, or a key that doesn't open the vault any more.
     if (opened.problem === 'changed' || opened.problem === 'wrongPassphrase') {
       await forgetNow();

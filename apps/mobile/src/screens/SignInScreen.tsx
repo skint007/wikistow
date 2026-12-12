@@ -3,7 +3,8 @@ import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'rea
 import type { Session } from '../session';
 import { endUnused, EXAMPLE_ADDRESS, isReturnLink, signIn, type SignInTools } from '../sign-in';
 import { colors, space } from '../theme';
-import { problemText, type Words } from '../words';
+import { isolated, shown } from '../pages';
+import { filled, problemText, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
 
 type Notice = Parameters<typeof problemText>[1];
@@ -19,6 +20,7 @@ export function SignInScreen({
   keep,
   closeBrowser,
   onLink,
+  keptFor,
 }: {
   words: Words;
   tools: SignInTools;
@@ -30,6 +32,11 @@ export function SignInScreen({
   closeBrowser: () => void;
   /** Calls its listener with each link that reaches the app. Answers how to stop. */
   onLink: (listener: (link: string) => void) => () => void;
+  /**
+   * Whose pages the phone keeps for offline use, if any: signing in to
+   * another account deletes them (ADR 0009, decision 10), so it says so first.
+   */
+  keptFor?: string;
 }) {
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
@@ -124,6 +131,11 @@ export function SignInScreen({
           </>
         ) : (
           <Text style={styles.hint}>{words.signIn.after}</Text>
+        )}
+        {keptFor && (
+          <Text testID="kept-for" style={styles.hint}>
+            {filled(words.signIn.keptFor, { name: isolated(shown(keptFor)) })}
+          </Text>
         )}
       </Centered>
     </KeyboardAvoidingView>

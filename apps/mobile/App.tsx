@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
   closeBrowser,
+  kept,
   keyStores,
   onLink,
   onReturn,
@@ -25,6 +26,7 @@ import { SignInScreen } from './src/screens/SignInScreen';
 import { signOutSession } from '@wikistow/client/app-sign-in';
 import {
   endSession,
+  finishLeftOver,
   keepSession,
   type Leaving,
   SERVER_WAIT_MS,
@@ -46,7 +48,7 @@ type Showing =
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
   | { screen: 'checks'; run: number }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
-  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired' }
+  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string }
   | { screen: 'account'; session: Session };
 
 export default function App() {
@@ -69,6 +71,10 @@ export default function App() {
     () => ({
       // The remembered key goes with the session: the next sign-in asks for the passphrase.
       forgetKey: () => forget(vault.stores),
+      // Signing out deletes everything kept (ADR 0009, decision 10). The
+      // server ending the session keeps the pages, sealed, for the same
+      // account's next sign-in: only what opens them offline goes.
+      forgetKept: (byServer) => (byServer ? kept.forgetMe() : kept.forgetAll()),
       tellServer: (session) =>
         void signOutSession(
           session.server,
@@ -91,12 +97,15 @@ export default function App() {
       await ready;
       // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
       const show = (next: Showing) => setShowing((now) => (now.screen === 'starting' ? next : now));
+      // A sign-out's delete of what was kept that didn't finish, first.
+      await kept.finishClearing();
       const session = await startingSession(sessionSecret, note, sha256, leaving);
-      if (session) show({ screen: 'account', session });
+      if (session) return show({ screen: 'account', session });
+      const keptFor = (await kept.whose())?.name;
       // Opened by a sign-in link, with no sign-in here to take it.
-      else if (opened && isReturnLink(opened)) {
-        show({ screen: 'sign-in', notice: 'expired' });
-      } else show({ screen: 'sign-in' });
+      if (opened && isReturnLink(opened)) {
+        show({ screen: 'sign-in', notice: 'expired', ...(keptFor && { keptFor }) });
+      } else show({ screen: 'sign-in', ...(keptFor && { keptFor }) });
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
@@ -107,11 +116,17 @@ export default function App() {
     // Both are made once, so this runs once.
   }, [note, leaving]);
 
-  const keep = useCallback(async (session: Session) => {
-    await keepSession(sessionSecret, session);
-    // From the sign-in screen only: the checks may have been opened meanwhile.
-    setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
-  }, []);
+  const keep = useCallback(
+    async (session: Session) => {
+      // What an earlier sign-out left undone, before a new session is kept:
+      // failing, the sign-in isn't kept, and the person is asked to start again.
+      if (!(await finishLeftOver(note, leaving))) throw new Error('A sign-out isn’t finished');
+      await keepSession(sessionSecret, session);
+      // From the sign-in screen only: the checks may have been opened meanwhile.
+      setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
+    },
+    [note, leaving],
+  );
 
   /** The account screen's session is over: forgets it, then asks to sign in. */
   const signedOut = useCallback(
@@ -122,10 +137,15 @@ export default function App() {
       // clearing can wait behind an open Face ID prompt, and an app closed
       // meanwhile, or a store that wouldn't clear, finishes the sign-out at
       // the next start (`endSession`, `startingSession`).
-      await endSession(sessionSecret, note, session, sha256, leaving);
+      await endSession(sessionSecret, note, session, sha256, leaving, byServer);
+      const keptFor = (await kept.whose())?.name;
       setShowing((now) =>
         now.screen === 'account' && now.session === session
-          ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
+          ? {
+              screen: 'sign-in',
+              ...(byServer && { notice: 'signedOut' as const }),
+              ...(keptFor && { keptFor }),
+            }
           : now,
       );
     },
@@ -148,6 +168,7 @@ export default function App() {
           closeBrowser={closeBrowser}
           onLink={onLink}
           {...(showing.notice && { notice: { why: showing.notice } })}
+          {...(showing.keptFor && { keptFor: showing.keptFor })}
         />
       )}
       {showing.screen === 'account' && (
@@ -161,6 +182,7 @@ export default function App() {
           onReturn={onReturn}
           vault={vault}
           pagesLibrary={pagesLibrary}
+          kept={kept}
         />
       )}
       <StatusBar style="dark" />

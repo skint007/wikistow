@@ -1,7 +1,14 @@
 // What the Pages tab lists: the spaces, what is shared with the person, and
 // a space's or folder's folders and pages, each as a row with the name it
 // shows. Kept apart from the screens, so it runs in Node's tests.
-import type { ClientContext, sharingOperations, spaceOperations } from '@wikistow/client';
+import type {
+  ClientContext,
+  keptOperations,
+  sharingOperations,
+  spaceOperations,
+  watchTreeChanges,
+} from '@wikistow/client';
+import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
 
@@ -16,6 +23,63 @@ export interface PagesLibrary {
   sharedWithMe(ctx: ClientContext): Promise<SharedItem[]>;
   loadTree(ctx: ClientContext, spaceId: SpaceId): Promise<Tree>;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;
+  /** The space list and Shared with me as last kept; throws `NotKept` with none. */
+  keptSpaceList: typeof keptOperations.keptSpaceList;
+  /** A space's tree as last kept, its kept pages only. */
+  keptTree: typeof keptOperations.keptTree;
+  NotKept: typeof keptOperations.NotKept;
+  /** Keep every page of `spaces`, or of every space, current (`keptOperations.keep`). */
+  keep(ctx: ClientContext, spaces: 'all' | readonly SpaceId[]): Promise<void>;
+  watchTreeChanges: typeof watchTreeChanges;
+}
+
+/**
+ * `ask`'s answer, or what the phone kept (ADR 0009, decision 4): offline,
+ * the server isn't asked; asked with no answer, it is what's kept, if
+ * anything is, and `lost` is told, as a gateway's own JSON error for a
+ * server that is down is no answer though the connection saw one. With
+ * nothing kept the failure stands.
+ */
+export async function orKept<T>(
+  online: boolean,
+  ask: () => Promise<T>,
+  kept: () => T | Promise<T>,
+  library: Pick<PagesLibrary, 'NotKept'>,
+  lost: () => void = () => {},
+): Promise<T> {
+  if (!online) return kept();
+  try {
+    return await ask();
+  } catch (error) {
+    // Given up by the app, as when the vault locks: no word on the server.
+    if (!noWord(error) || givenUp(error)) throw error;
+    lost();
+    try {
+      return await kept();
+    } catch (failure) {
+      throw failure instanceof library.NotKept ? error : failure;
+    }
+  }
+}
+
+/** Whether a request failed because the app gave it up, rather than for want of an answer. */
+function givenUp(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && cause.name === 'AbortError';
+}
+
+/**
+ * When what the phone shows offline was last kept: the latest time a space
+ * was listed, or null if none was.
+ */
+export function keptAsOf(ctx: ClientContext): Date | null {
+  const kept = ctx.keptContent;
+  let latest: number | null = null;
+  for (const spaceId of kept?.spaceIds() ?? []) {
+    const at = Date.parse(kept?.space(spaceId)?.listedAt ?? '');
+    if (Number.isFinite(at) && (latest === null || at > latest)) latest = at;
+  }
+  return latest === null ? null : new Date(latest);
 }
 
 /** What a row is called where its own name can't be shown, in the language shown. */
