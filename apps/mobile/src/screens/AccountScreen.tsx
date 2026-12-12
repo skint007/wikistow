@@ -155,6 +155,8 @@ export function AccountScreen({
     [session, send, leave, kept, connection],
   );
 
+  const recheck = useCallback(() => void ask(true), [ask]);
+
   useEffect(() => {
     void ask(false);
     // Offline, the server is asked again every 30 seconds.
@@ -286,7 +288,7 @@ export function AccountScreen({
                 connection,
                 confirmed: open.confirmed,
               }}
-              following={{ fetch: open.fetch, confirmed: open.confirmed }}
+              following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
               you={
                 <>
                   {accountCard}

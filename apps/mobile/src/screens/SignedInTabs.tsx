@@ -22,6 +22,11 @@ export type Following = {
   fetch: typeof fetch;
   /** False while a session opened offline waits for the server. */
   confirmed: boolean;
+  /**
+   * Ask the server who the session is (`whoAmI`): WikiStow's word that the
+   * session ended signs the phone out; a proxy's 401 leaves it be.
+   */
+  recheck: () => void;
 };
 
 const onAppState = (listener: () => void) => {
@@ -39,7 +44,7 @@ const onAppState = (listener: () => void) => {
 function useFollowing(
   queries: QueryClient,
   { ctx, library, server, connection }: PagesTools,
-  { fetch, confirmed }: Following,
+  { fetch, confirmed, recheck }: Following,
   keeper: Keeper,
 ) {
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
@@ -93,7 +98,13 @@ function useFollowing(
     };
     void library.watchTreeChanges({
       baseUrl: server,
-      fetch,
+      // The stream refused for want of a session, as when another device
+      // signed this one out: the account check says whether it is so.
+      fetch: async (url, init) => {
+        const answer = await fetch(url, init);
+        if (answer.status === 401) recheck();
+        return answer;
+      },
       signal: stop.signal,
       onChange: (spaceIds) => {
         for (const spaceId of spaceIds) again(['tree', spaceId]);
@@ -110,7 +121,7 @@ function useFollowing(
       stop.abort();
       settled();
     };
-  }, [live, active, ctx, library, server, fetch, queries, keeper]);
+  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper]);
 }
 
 type TabParams = { Pages: undefined; You: undefined };
