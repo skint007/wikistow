@@ -73,6 +73,8 @@ function loadEditor(): Promise<string> {
 type Prepared =
   | {
       kind: 'draft';
+      /** When the server was asked about it (`tick`): what it takes away after counts. */
+      asked: number;
       ref: { spaceId: SpaceId; pageId: PageId };
       base: EditBase;
       attachments: AttachmentRef[];
@@ -97,7 +99,7 @@ async function prepare(
   // access to it is followed at once, in what's kept too, and a move found.
   const found = await pageInfo(tools, spaceId, pageId);
   if (found.kind === 'moved') return found;
-  const { info, served } = found;
+  const { info, served, asked } = found;
   const draftHead = info.heads.draftHead as RevisionId | null;
   if (!served || info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
   const ref = { spaceId: info.spaceId, pageId };
@@ -110,6 +112,7 @@ async function prepare(
   const table = reader.linkTableOf({ extensions: payload.extensions as never });
   return {
     kind: 'draft',
+    asked,
     ref,
     base: { revisionId: draftHead, region: revision.region, payload },
     attachments: payload.attachments,
@@ -196,6 +199,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const stoppedByRefusal = useRef(false);
   stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
+  // The images given, as the reader gives a page's (`readImages`): a few
+  // read at a time, and all of them together within its limit.
+  const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
   const view = useRef<ComponentRef<typeof WebView>>(null);
   // When the draft was asked for (`tick`), against what the server takes away since.
   const openedAt = useRef(0);
@@ -213,7 +219,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     void Promise.all([loadEditor(), prepare(current.current, pageInfo, spaceId, pageId)]).then(
       ([page, draft]) => {
         if (mine !== loads.current) return;
-        openedAt.current = tick();
+        // A draft counts from when the server was asked about it, so what is
+        // taken away while the rest loads still closes it; anything else is
+        // the load's own to follow (a move, a reader's access).
+        openedAt.current = draft.kind === 'draft' ? draft.asked : tick();
         if (draft.kind === 'draft') {
           session.current = new EditSession(
             current.current.library.editing,
@@ -272,6 +281,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     return () => {
       loads.current += 1;
       session.current?.close();
+      images.current.closed = true;
+      for (const wake of images.current.waiting.splice(0)) wake();
     };
   }, [open]);
 
@@ -279,27 +290,50 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useSyncExternalStore(onWithdrawn, withdrawnCount);
   const taken = takenAway(tools.ctx, pageId);
   const withdrawn = lost || (taken !== undefined && taken.at > openedAt.current);
+  // Once taken away: saving stops at once and the editor is covered; the
+  // text it holds is read before it goes, and text typed and not saved
+  // stays the person's own to copy until they discard it.
+  const [released, setReleased] = useState(false);
   useEffect(() => {
     if (!withdrawn) return;
+    let live = true;
     const editing = session.current;
+    // Before closing, which drops what waits to be saved.
+    const held = editing?.unsaved() ?? null;
     editing?.close();
-    const leave = () => navigation.goBack();
-    // Text typed and not saved stays the person's own to copy, as the draft goes.
-    const unsaved = editing?.unsaved() ?? null;
-    if (unsaved === null || unsaved === editing?.saved) return leave();
-    Alert.alert(
-      words.edit.error,
-      words.edit.leaveUnsaved,
-      [
-        {
-          text: words.edit.copyText,
-          onPress: () => void Share.share({ message: unsaved }).finally(leave),
-        },
-        { text: words.edit.discard, style: 'destructive', onPress: leave },
-      ],
-      { cancelable: false },
-    );
-  }, [withdrawn, navigation, words]);
+    images.current.closed = true;
+    for (const wake of images.current.waiting.splice(0)) wake();
+    void readText().then((read) => {
+      if (!live) return;
+      setReleased(true);
+      const text = read ?? held;
+      const leave = () => navigation.goBack();
+      if (text === null || text === editing?.saved) return leave();
+      const offer = () =>
+        Alert.alert(
+          words.edit.error,
+          words.edit.leaveUnsaved,
+          [
+            {
+              text: words.edit.copyText,
+              // Asked again after: sharing doesn't say the text was kept.
+              onPress: () =>
+                void Share.share({ message: text })
+                  .catch(() => {})
+                  .then(offer),
+            },
+            { text: words.edit.discard, style: 'destructive', onPress: leave },
+          ],
+          { cancelable: false },
+        );
+      offer();
+    });
+    return () => {
+      live = false;
+    };
+    // Read when taken away; the text it holds then is what counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withdrawn]);
 
   // Back online, what failed is saved again.
   useEffect(
@@ -395,28 +429,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     navigation.setOptions({ title: words.edit.edit });
   }, [navigation, words]);
 
-  // The images given, as the reader gives a page's (`readImages`): a few
-  // read at a time, and all of them together within its limit.
-  const images = useRef({ spent: 0, reading: 0, waiting: [] as (() => void)[] });
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const attachment = prepared.attachments.find((each) => each.id === id);
     const given = images.current;
     if (!attachment || attachment.size > IMAGE_LIMIT) return null;
-    if (given.spent + attachment.size > IMAGES_LIMIT) return null;
-    if (given.reading >= IMAGES_AT_ONCE) {
+    while (given.reading >= IMAGES_AT_ONCE && !given.closed) {
       await new Promise<void>((resolve) => given.waiting.push(resolve));
     }
+    // What it lists is set aside before it is read, so reads under way
+    // count against the whole as much as those done.
+    if (given.closed || given.taken + attachment.size > IMAGES_LIMIT) return null;
+    given.taken += attachment.size;
     given.reading += 1;
+    let kept = 0;
     try {
       const { library, ctx } = current.current;
       const bytes = await library.readAttachment(ctx, prepared.ref, 'draft', attachment);
-      if (bytes.length > IMAGE_LIMIT || given.spent + bytes.length > IMAGES_LIMIT) return null;
-      given.spent += bytes.length;
+      if (given.closed || bytes.length > attachment.size) return null;
+      kept = bytes.length;
       return `data:${attachment.mediaType};base64,${base64(bytes)}`;
     } catch {
       return null;
     } finally {
+      // Only what was given stays counted.
+      given.taken -= attachment.size - kept;
       given.reading -= 1;
       given.waiting.shift()?.();
     }
@@ -473,7 +510,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       </ScrollView>
     );
   }
-  if (!html || !prepared || prepared.kind === 'readOnly' || withdrawn) {
+  if (
+    !html ||
+    !prepared ||
+    prepared.kind === 'readOnly' ||
+    released ||
+    (withdrawn && !session.current)
+  ) {
     return (
       <View style={styles.middle}>
         <ActivityIndicator color={colors.primary} />
@@ -533,6 +576,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           dataDetectorTypes: 'none' as const,
         })}
       />
+      {withdrawn && (
+        // Taken away: covered while its text is read, then gone.
+        <View style={[StyleSheet.absoluteFill, styles.middle, styles.cover]}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      )}
     </View>
   );
 }
@@ -558,4 +607,5 @@ const styles = StyleSheet.create({
   stopped: { backgroundColor: colors.card },
   statusText: { flex: 1, minWidth: 160, color: colors.muted, fontSize: 13 },
   stoppedText: { color: colors.foreground },
+  cover: { backgroundColor: colors.background },
 });
