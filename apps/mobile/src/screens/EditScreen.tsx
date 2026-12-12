@@ -294,6 +294,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // text it holds is read before it goes, and text typed and not saved
   // stays the person's own to copy until they discard it.
   const [released, setReleased] = useState(false);
+  // Free to go: nothing kept back, or what was is copied or discarded.
+  const [free, setFree] = useState(false);
+  useEffect(() => {
+    if (free && withdrawn) navigation.goBack();
+  }, [free, withdrawn, navigation]);
   useEffect(() => {
     if (!withdrawn) return;
     let live = true;
@@ -307,7 +312,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (!live) return;
       setReleased(true);
       const text = read ?? held;
-      const leave = () => navigation.goBack();
+      const leave = () => setFree(true);
       if (text === null || text === editing?.saved) return leave();
       const offer = () =>
         Alert.alert(
@@ -399,8 +404,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   );
 
   // Leaving saves what the editor holds; what still isn't saved is asked about.
-  const guarding = prepared?.kind === 'draft' && !withdrawn;
+  // Taken away, it stays until what it held is copied or discarded
+  // (`released`, then `free`), as the recovery asks.
+  const guarding = prepared?.kind === 'draft' && !free;
   usePreventRemove(guarding, ({ data }) => {
+    if (withdrawn) return;
     void settle().then((spoke) => {
       const leave = () => navigation.dispatch(data.action);
       if (spoke && (session.current?.done ?? true)) return leave();
@@ -439,7 +447,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     }
     // What it lists is set aside before it is read, so reads under way
     // count against the whole as much as those done.
-    if (given.closed || given.taken + attachment.size > IMAGES_LIMIT) return null;
+    if (given.closed || given.taken + attachment.size > IMAGES_LIMIT) {
+      // Its turn goes to the next waiting, which may fit.
+      given.waiting.shift()?.();
+      return null;
+    }
     given.taken += attachment.size;
     given.reading += 1;
     let kept = 0;
@@ -460,12 +472,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   };
 
   const take = (event: WebViewMessageEvent) => {
-    if (prepared?.kind !== 'draft' || withdrawn) return;
+    if (prepared?.kind !== 'draft') return;
     // The editor's page alone: nothing else ever loads here, but if it did it isn't heard.
     const { url } = event.nativeEvent;
     if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
     const message = messageOf(event.nativeEvent.data);
     if (!message) return;
+    // Taken away: only the text asked for, to keep what wasn't saved.
+    if (withdrawn && message.type !== 'text') return;
     if (message.type === 'ready') {
       // Once for the page loaded: the draft goes to it alone.
       if (readied.current) return;
