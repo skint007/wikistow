@@ -52,6 +52,7 @@ import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import {
   linkedPages,
   outsideLink,
+  ownLink,
   pageDocument,
   pageLink,
   readPage,
@@ -674,11 +675,12 @@ async function pageInfo(
       // the space kept afresh.
       // In the space it's kept in, which a link may not name, as one from
       // before the page moved.
-      let keptIn = spaceId;
+      // Or, kept no more after a refusal before, where that one held it.
+      let keptIn = accessOfPage(ctx, pageId)?.spaceId ?? spaceId;
       try {
         keptIn = library.keptPageInfo(ctx, pageId).spaceId;
       } catch {
-        keptIn = spaceId;
+        // Not kept: as held.
       }
       await keepAccess(ctx, keptIn, pageId, { refused: true }, at).catch(() => {});
       tools.keepSpace(keptIn);
@@ -954,6 +956,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     });
   }, [navigation, gone, refusedHere, shownTitle, words, inBrowser]);
 
+  // Drawn afresh after a link loaded itself (`onError`).
+  const [drawn, setDrawn] = useState(0);
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
@@ -977,8 +981,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     return false;
   };
 
-  // While what the server allows opens; then its failure, if it fails, with Try again.
-  if (gone && query.isFetching) return <Loading />;
+  // While what the server allows opens; then its failure, if it fails, with
+  // Try again. Moved, while the page where it is takes this one's place.
+  if ((gone && query.isFetching) || query.data?.kind === 'moved') return <Loading />;
   return (
     <Loaded query={query} hidden={gone}>
       {(page) => (
@@ -986,6 +991,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           <OfflineNote />
           {page.kind === 'page' && document !== null ? (
             <WebView
+              key={drawn}
               testID="page-body"
               style={styles.reader}
               source={{ html: document.html }}
@@ -994,6 +1000,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               originWhitelist={['*']}
               javaScriptEnabled={false}
               onShouldStartLoadWithRequest={follow}
+              // Android lets a link load itself when the app is slow to say
+              // where it goes (250 ms): it fails, for want of a scheme the
+              // WebView knows, and the page is drawn again, `follow` still
+              // opening what it named.
+              onError={({ nativeEvent }) => {
+                if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+              }}
               setSupportMultipleWindows={false}
               // iOS's own: Android's renderer refuses props it doesn't have.
               {...(Platform.OS === 'ios' && {

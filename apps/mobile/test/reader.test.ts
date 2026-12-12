@@ -21,6 +21,9 @@ import { toHtml } from 'hast-util-to-html';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   linkedPages,
+  OUT_SCHEME,
+  ownLink,
+  pageHref,
   outsideLink,
   pageDocument,
   pageLink,
@@ -315,5 +318,12 @@ describe('the reader', () => {
     const plain = render('Before <a href="">Plain</a> after').html;
     expect(plain).toContain('Before Plain after');
     expect(plain).not.toMatch(/<a /);
+  });
+
+  it('knows its own links from any other address', () => {
+    expect(ownLink(pageHref('space-a', 'page-b', ''))).toBe(true);
+    expect(ownLink(`${OUT_SCHEME}0`)).toBe(true);
+    expect(ownLink('https://wiki.example.com/s/a/p/b')).toBe(false);
+    expect(ownLink('about:blank')).toBe(false);
   });
 });

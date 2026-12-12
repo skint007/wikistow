@@ -50,6 +50,10 @@ export const PAGE_SCHEME = 'wikistow-page:';
  */
 export const OUT_SCHEME = 'wikistow-out:';
 
+/** Whether `url` is one of the reader's own links, which only the app opens. */
+export const ownLink = (url: string): boolean =>
+  url.startsWith(PAGE_SCHEME) || url.startsWith(OUT_SCHEME);
+
 /** Image types a WebView shows from a `data:` address. */
 export const SHOWN_IMAGES = new Set([
   'image/png',
