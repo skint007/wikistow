@@ -126,6 +126,7 @@
     "lockUnsaved": "Vos dernières modifications de cette page ne sont pas enregistrées. Verrouiller quand même et les perdre ?",
     "copyText": "Copier le texte",
     "notSaved": "Le brouillon n’a pas pu être enregistré",
-    "fileNotAdded": "Le fichier n’a pas pu être ajouté pour l’instant. Réessayez."
+    "fileNotAdded": "Le fichier n’a pas pu être ajouté pour l’instant. Réessayez.",
+    "pageNotMade": "« {{title}} » n’a pas été créée. Réessayez."
   }
 }

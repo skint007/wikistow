@@ -1,6 +1,7 @@
 import {
   Autosave,
   checkPayloadSize,
+  linkTableOf,
   newPayload,
   PageTooLarge,
   revisePayload,
@@ -19,6 +20,7 @@ const library = {
   checkPayloadSize,
   withoutLinkTable,
   maxAttachments: 2,
+  linkTableOf,
   newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
 };
 const REGION = { kind: 'owner' } as const;
@@ -35,7 +37,20 @@ function server(answer: (call: number) => Error | null = () => null) {
     sent.push(input);
     const refusal = answer(sent.length);
     if (refusal) throw refusal;
-    const { revisionId, payload } = input;
+    const { revisionId, linkChoices } = input;
+    // The links picked go in its table, as `writeLinks` puts those the text uses.
+    const payload = linkChoices
+      ? {
+          ...input.payload,
+          extensions: {
+            ...input.payload.extensions,
+            'wikistow.links': {
+              format: 1,
+              links: [...linkChoices].map(([key, pageId]) => ({ key, pageId })),
+            },
+          },
+        }
+      : input.payload;
     landed.set(revisionId, { revisionId, region: REGION, payload });
     return {
       revisionId,
@@ -224,6 +239,26 @@ describe('editing a page on the phone', () => {
     editing.edit(text);
     expect(editing.canAttach(file('b'))).toBe(true);
     editing.close();
+  });
+
+  it('sends a link picked with the next save, the text unchanged, until a saved table holds it', async () => {
+    const { sent, save } = server();
+    const { editing } = session(save);
+    const peas = 'page-peas' as never;
+    editing.chooseLink('peas', peas);
+    expect(editing.links().get('peas')).toBe(peas);
+    await editing.flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.linkChoices?.get('peas')).toBe(peas);
+    // The saved table holds it: the next save doesn't send it, and nothing more is saved for it.
+    editing.edit('# Beds\n\n[[Peas]]');
+    await editing.flush();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.linkChoices).toBeUndefined();
+    expect(editing.links().get('peas')).toBe(peas);
+    editing.edit('# Beds\n\n[[Peas]]');
+    await editing.flush();
+    expect(sent).toHaveLength(2);
   });
 
   it('sends nothing once closed', async () => {

@@ -126,6 +126,7 @@
     "lockUnsaved": "你对此页面的最新更改尚未保存。仍要锁定并丢失这些更改吗？",
     "copyText": "复制文本",
     "notSaved": "草稿无法保存",
-    "fileNotAdded": "暂时无法添加文件。请重试。"
+    "fileNotAdded": "暂时无法添加文件。请重试。",
+    "pageNotMade": "未能创建“{{title}}”。请重试。"
   }
 }

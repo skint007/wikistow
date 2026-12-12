@@ -4,7 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AttachmentRef, LinkablePage, RevisionId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import type { PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import {
@@ -30,11 +30,11 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { tick } from '../access';
 import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
-import { pageAddress } from '../pages';
+import { isolated, pageAddress, type Tree } from '../pages';
 import { colors, space } from '../theme';
 import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
-import { catalogFor } from '../words';
+import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
@@ -103,6 +103,12 @@ type Prepared =
       attachments: AttachmentRef[];
       pages: LinkablePage[] | null;
       table: [string, string][];
+      /** The space's tree as loaded, which a page made for a link is placed in; null if it couldn't be. */
+      tree: Tree | null;
+      /** The draft's title, which what a link may name depends on. */
+      title: string;
+      /** The page's folder, where a page made for a link goes. */
+      parentId: FolderId | null;
     }
   /** Saved by a newer version of WikiStow. */
   | { kind: 'newer' }
@@ -145,6 +151,9 @@ async function prepare(
     attachments: payload.attachments,
     pages: tree ? reader.linkablePages(tree) : null,
     table: [...table],
+    tree,
+    title: payload.title,
+    parentId: tree?.pages.find((page) => page.id === pageId)?.parentId ?? null,
   };
 }
 
@@ -163,6 +172,8 @@ type Message =
   | { type: 'text'; id: number; markdown: string }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   | { type: 'fileRefused'; name: string }
+  | { type: 'pick'; key: string; pageId: string }
+  | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean };
 
 /** What the editor page said, if it is one of its messages. */
@@ -203,6 +214,14 @@ function messageOf(data: string): Message | null {
         : null;
     case 'adding':
       return typeof message['on'] === 'boolean' ? { type: 'adding', on: message['on'] } : null;
+    case 'pick':
+      return typeof message['key'] === 'string' && typeof message['pageId'] === 'string'
+        ? { type: 'pick', key: message['key'], pageId: message['pageId'] }
+        : null;
+    case 'create':
+      return typeof message['title'] === 'string' && message['title'] !== ''
+        ? { type: 'create', title: message['title'] }
+        : null;
     default:
       return null;
   }
@@ -247,6 +266,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const session = useRef<EditSession | null>(null);
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
+  // What a link in the draft may name, and the tree a page made for one
+  // goes in: as opened, then as loaded again once one is made.
+  const linking = useRef<{
+    tree: Tree | null;
+    pages: LinkablePage[] | null;
+    targets: ReadonlySet<PageId> | null;
+  }>({ tree: null, pages: null, targets: null });
+  // Each title's page while it is being made, under the same IDs until it
+  // is: sent again after an answer that was lost, it is refused as made.
+  const making = useRef(new Map<string, { pageId: PageId; revisionId: RevisionId }>());
   // Files being added, which leaving waits for.
   const uploads = useRef(new Set<Promise<void>>());
   // Choices of files the editor is adding (`adding`), until their links are
@@ -286,6 +315,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         openedAt.current = draft.kind === 'draft' ? draft.asked : tick();
         if (draft.kind === 'draft') {
           files.current = draft.attachments;
+          linking.current = {
+            tree: draft.tree,
+            pages: draft.pages,
+            targets: draft.tree
+              ? current.current.library.draftLinkTargets(draft.tree, { id: pageId }, draft.title)
+              : null,
+          };
           session.current = new EditSession(
             current.current.library.editing,
             draft.base,
@@ -597,6 +633,61 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     }
   };
 
+  // What links may name now, and the table the next save starts from, as the editor shows them.
+  const linksNow = () => {
+    const { pages, targets } = linking.current;
+    const table =
+      session.current?.links() ?? new Map(prepared?.kind === 'draft' ? prepared.table : []);
+    return { pages, targets: targets ? [...targets] : null, table: [...table] };
+  };
+
+  // A page made for a link to one that doesn't exist, next to this one, as
+  // the web's editor makes it; the link then means it, where it may.
+  const create = async (title: string) => {
+    const editing = session.current;
+    const { tree } = linking.current;
+    if (prepared?.kind !== 'draft' || !editing || !tree) return;
+    const { library, ctx } = current.current;
+    const { spaceId } = prepared.ref;
+    const ids = making.current.get(title) ?? {
+      pageId: library.newPageId(),
+      revisionId: library.editing.newRevisionId(),
+    };
+    making.current.set(title, ids);
+    try {
+      await library
+        .createPage(ctx, { spaceId, parentId: prepared.parentId, title, tree, ...ids })
+        .catch((error: unknown) => {
+          // Made before, its answer lost: made all the same.
+          if (!(error instanceof ApiError && error.code === 'duplicate')) throw error;
+        });
+      making.current.delete(title);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        current.current.signedOut();
+      } else {
+        Alert.alert(filled(words.edit.pageNotMade, { title: isolated(title) }));
+      }
+      return;
+    }
+    void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
+    // The tree again, which lists it: what links may name now.
+    const fresh = await library.loadTree(ctx, spaceId).catch(() => null);
+    if (fresh && session.current === editing) {
+      linking.current = {
+        tree: fresh,
+        pages: library.reader.linkablePages(fresh),
+        targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
+      };
+    }
+    // The link just written means it, even where another page this draft
+    // can't name has its title, as on the web.
+    if (linking.current.targets?.has(ids.pageId)) {
+      editing.chooseLink(library.reader.linkKey({ target: title }), ids.pageId);
+    }
+    if (session.current === editing) post({ type: 'links', ...linksNow() });
+  };
+
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const attachment = files.current.find((each) => each.id === id);
@@ -659,8 +750,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           markdown:
             session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
           attachments: files.current,
-          pages: prepared.pages,
-          table: prepared.table,
+          ...linksNow(),
+          // Not at the top of a space whose own name failed its checks, as on the web.
+          canCreate:
+            prepared.tree !== null &&
+            (prepared.parentId !== null || !!prepared.tree.space?.metadata),
           language: catalogFor(phoneLanguage()),
         },
       });
@@ -689,6 +783,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const now = adding.current;
       now.count = Math.max(0, now.count + (message.on ? 1 : -1));
       stir();
+    } else if (message.type === 'pick') {
+      const editing = session.current;
+      const pageId = message.pageId as PageId;
+      // Only a page a link here may name: saving would refuse any other.
+      if (editing && linking.current.targets?.has(pageId)) editing.chooseLink(message.key, pageId);
+      post({ type: 'links', ...linksNow() });
+    } else if (message.type === 'create') {
+      void create(message.title);
     } else if (message.type === 'fileRefused') {
       Alert.alert(words.edit.fileNotAdded);
     } else {

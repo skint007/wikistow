@@ -9,6 +9,10 @@ export type Opening = {
   pages: LinkablePage[] | null;
   /** The page's link table, key → page. */
   table: [string, string][];
+  /** The pages a link here may name, as the draft is titled (`draftLinkTargets`), or null until the app has them. */
+  targets: string[] | null;
+  /** Whether a page can be made here for a link to one that doesn't exist. */
+  canCreate: boolean;
   /** The language the app shows, as the web names it. */
   language: string;
 };
@@ -23,7 +27,14 @@ export type ToEditor =
   /** Take no edits while `on`, as while leaving saves what was said. */
   | { type: 'hold'; on: boolean }
   /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
-  | { type: 'uploaded'; id: number; ref: AttachmentRef | null };
+  | { type: 'uploaded'; id: number; ref: AttachmentRef | null }
+  /** What links may name now, and the table the next save starts from, as after a page was made or a link picked. */
+  | {
+      type: 'links';
+      pages: LinkablePage[] | null;
+      targets: string[] | null;
+      table: [string, string][];
+    };
 
 /** To the app. */
 export type FromEditor =
@@ -37,7 +48,11 @@ export type FromEditor =
   /** A file the person chose that isn't sent: too large, or it couldn't be read. */
   | { type: 'fileRefused'; name: string }
   /** Files being added (`on`), until their links are in and said (`off`), which leaving waits for. */
-  | { type: 'adding'; on: boolean };
+  | { type: 'adding'; on: boolean }
+  /** Links written `key` mean this page (`LinkAssist.pick`, or the chooser). */
+  | { type: 'pick'; key: string; pageId: string }
+  /** Make a page with this title, next to this one, for a link to it (`LinkAssist.create`). */
+  | { type: 'create'; title: string };
 
 declare global {
   interface Window {

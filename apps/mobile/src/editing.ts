@@ -3,6 +3,7 @@ import type {
   Autosave,
   OpenedPayload,
   Pace,
+  PageId,
   PagePayload,
   PayloadChanges,
   Region,
@@ -25,6 +26,8 @@ export interface EditLibrary {
   withoutLinkTable(payload: PagePayload): PagePayload;
   /** The most files a version may list (`MAX_ATTACHMENTS`). */
   maxAttachments: number;
+  /** A payload's link table, key → page (`linkTableOf`). */
+  linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
 }
 
 /** The draft an edit builds on: the version saved last, in its region, with its payload. */
@@ -36,6 +39,8 @@ export type SaveDraft = (input: {
   basedOnRegion: Region;
   payload: PagePayload;
   revisionId: RevisionId;
+  /** The pages picked for links, by key (`chooseLink`), until a saved table holds them. */
+  linkChoices?: ReadonlyMap<string, PageId>;
 }) => Promise<Written>;
 
 /** A save sent and not yet answered. */
@@ -77,6 +82,13 @@ export class EditSession {
   #placed = new Set<string>();
   /** The text as the editor last said it, which an added file is saved with. */
   #latest: string | null = null;
+  /**
+   * The pages picked for links, by key, sent with every save until a saved
+   * table holds them, as the web's; and whether one was picked since the
+   * last save sent, which saves even with the text unchanged.
+   */
+  #picks = new Map<string, PageId>();
+  #picked = false;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -110,6 +122,7 @@ export class EditSession {
       const written = await this.#save(attempt);
       // The next builds on this one, with the link table entries its links use.
       base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
+      this.#retire(attempt.linkChoices, written.inUse);
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         // Refused, or never sent: nothing of it can land, so it isn't sent again.
@@ -119,6 +132,7 @@ export class EditSession {
       // Sent before, and landed then: it is the draft now, as the server
       // keeps it, link table and region included.
       base = await this.#reopen(attempt.revisionId);
+      this.#retire(attempt.linkChoices, base.payload);
     }
     this.#attempt = null;
     this.#base = base;
@@ -132,22 +146,47 @@ export class EditSession {
     const base = this.#base;
     const listed = new Set(base.payload.attachments.map((ref) => ref.id));
     const added = this.#added.filter((ref) => !listed.has(ref.id));
-    if (base.payload.markdown === markdown && added.length === 0) return;
+    if (base.payload.markdown === markdown && added.length === 0 && !this.#picked) return;
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: base.payload },
       added.length > 0
         ? { markdown, attachments: [...base.payload.attachments, ...added] }
         : { markdown },
     );
+    this.#picked = false;
     await this.#send({
       basedOn: base.revisionId,
       basedOnRegion: base.region,
       payload,
       revisionId: this.#library.newRevisionId(),
+      ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
     });
   }
 
-  /** The text as the editor holds it now: saved once typing pauses. */
+  /** Picks a save sent that its table now holds, unless picked again since: the table carries them. */
+  #retire(sent: ReadonlyMap<string, PageId> | undefined, saved: Pick<PagePayload, 'extensions'>) {
+    if (!sent) return;
+    const table = this.#library.linkTableOf(saved);
+    for (const [key, pageId] of sent) {
+      if (this.#picks.get(key) === pageId && table.get(key) === pageId) this.#picks.delete(key);
+    }
+  }
+
+  /**
+   * Links written `key` mean this page from the next save on, as the web's
+   * `chooseLink`: the caller checks a link here may name it.
+   */
+  chooseLink(key: string, pageId: PageId) {
+    if (this.#closed) return;
+    this.#picks.set(key, pageId);
+    this.#picked = true;
+    this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
+  /** The link table the next save starts from, with the picks it will send. */
+  links(): Map<string, PageId> {
+    return new Map([...this.#library.linkTableOf(this.#base.payload), ...this.#picks]);
+  }
   /** The files the next save lists: the draft's, and those added since. */
   #files(): AttachmentRef[] {
     const listed = new Set(this.#base.payload.attachments.map((ref) => ref.id));

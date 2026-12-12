@@ -53,6 +53,12 @@ export interface PagesLibrary {
   uploadAttachment: typeof pageOperations.uploadAttachment;
   /** What editing saves with, as the web does (`editing.ts`). */
   editing: EditLibrary;
+  /** A page made for a link to one that doesn't exist, as the web's editor makes one. */
+  createPage: typeof pageOperations.createPage;
+  /** A new page's ID, made here so a page whose answer was lost can be sent again under it. */
+  newPageId(): PageId;
+  /** The pages a link in a draft may name, as it is titled (`draftLinkTargets`). */
+  draftLinkTargets: typeof import('@wikistow/client').draftLinkTargets;
 }
 
 /**

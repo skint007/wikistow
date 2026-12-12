@@ -139,7 +139,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
-  const { RevisionId, pageRoutes } = await import('@wikistow/contracts');
+  const { PageId, RevisionId, pageRoutes } = await import('@wikistow/contracts');
   const { keptOperations } = client;
   // The trees the keeper lists, marked with when, so an answer of the
   // server's since holds against one listed before it (`access.ts`).
@@ -197,7 +197,11 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       checkPayloadSize: client.checkPayloadSize,
       withoutLinkTable: client.withoutLinkTable,
       maxAttachments: pageRoutes.MAX_ATTACHMENTS,
+      linkTableOf: client.linkTableOf,
     },
+    createPage: client.pageOperations.createPage,
+    newPageId: () => client.newId(PageId),
+    draftLinkTargets: client.draftLinkTargets,
   };
 }
 

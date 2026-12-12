@@ -15,12 +15,14 @@ import {
 } from '@tanstack/react-router';
 import '@wikistow/ui/styles.css';
 import './keyboard.css';
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { imageUrl, listen, send, upload, type Opening } from './bridge';
 import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
+import { LinkChooser } from '@/page/editor/link-chooser';
+import { candidatesFor } from '@/page/editor/link-model';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -29,23 +31,54 @@ function attachmentLink(ref: AttachmentRef) {
 }
 
 function Editor({ opening }: { opening: Opening }) {
+  // What links may name, and the table the next save starts from: as
+  // opened, then as the app says after a page is made or a link picked.
+  const [linking, setLinking] = useState(() => ({
+    pages: opening.pages,
+    targets: opening.targets,
+    table: opening.table,
+  }));
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'links') return;
+        const { pages, targets, table } = message;
+        setLinking({ pages, targets, table });
+      }),
+    [],
+  );
+  const [choosing, setChoosing] = useState<{ key: string; target: string } | null>(null);
+  const targets = useMemo(
+    () => (linking.targets ? new Set(linking.targets) : null),
+    [linking.targets],
+  );
+  const table = useMemo(() => new Map(linking.table), [linking.table]);
+  // Said to the app, which saves it with the next draft; shown here at once.
+  const pick = useCallback(
+    (key: string, pageId: string) => {
+      if (!targets?.has(pageId)) return;
+      send({ type: 'pick', key, pageId });
+      setLinking((now) => ({
+        ...now,
+        table: [...now.table.filter(([each]) => each !== key), [key, pageId]],
+      }));
+    },
+    [targets],
+  );
   const links = useMemo<LinkAssist>(
     () => ({
-      pages: opening.pages,
-      targets: () =>
-        opening.pages
-          ? new Set(opening.pages.flatMap((page) => (page.title === null ? [] : [page.title])))
-          : null,
+      pages: linking.pages,
+      targets: () => targets,
       selfId: opening.page.pageId,
-      table: new Map(opening.table),
+      table,
       headings: async () => [],
       ownHeadings: async () => [],
-      // Making a page, and choosing among pages of one name, are the web's for now.
-      create: null,
-      pick: () => {},
-      choose: () => {},
+      // Made by the app, which then says what links may name.
+      create: opening.canCreate ? (title) => send({ type: 'create', title }) : null,
+      pick,
+      choose: setChoosing,
     }),
-    [opening],
+    [opening, linking.pages, targets, table, pick],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // The page's files, with those added here since it opened.
@@ -111,16 +144,39 @@ function Editor({ opening }: { opening: Opening }) {
     [opening],
   );
   return (
-    <PageEditor
-      ref={surface}
-      initial={opening.markdown}
-      onChange={(markdown) => send({ type: 'changed', markdown })}
-      page={opening.page as Parameters<typeof PageEditor>[0]['page']}
-      status={null}
-      links={links}
-      attachments={attachments}
-      onFiles={addFiles}
-    />
+    <>
+      <PageEditor
+        ref={surface}
+        initial={opening.markdown}
+        onChange={(markdown) => send({ type: 'changed', markdown })}
+        page={opening.page as Parameters<typeof PageEditor>[0]['page']}
+        status={null}
+        links={links}
+        attachments={attachments}
+        onFiles={addFiles}
+      />
+      {/* Which page an ambiguous link means, as the web's editor asks. */}
+      <LinkChooser
+        link={choosing}
+        candidates={
+          choosing
+            ? candidatesFor(choosing.target, {
+                pages: linking.pages ?? [],
+                selfId: opening.page.pageId,
+              })
+            : []
+        }
+        chosen={choosing ? (table.get(choosing.key) ?? null) : null}
+        allowed={targets}
+        onPick={(pageId) => {
+          if (choosing) pick(choosing.key, pageId);
+          setChoosing(null);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setChoosing(null);
+        }}
+      />
+    </>
   );
 }
 
