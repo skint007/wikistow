@@ -291,4 +291,15 @@ describe('the reader', () => {
     expect(html).not.toContain('wikistow-page:');
     expect(outside).toEqual(['https://wiki.example.com/s/space-2/p/page-9/extra']);
   });
+
+  it('leaves every wikilink text until the space’s tree is in', () => {
+    const page = read('See [[Seed list]] and [[Old place]].');
+    const table = {
+      'wikistow.links': { format: 1, links: [{ key: 'old place', pageId: 'page-moved' }] },
+    };
+    expect(linkedPages(page, { tree: null, selfId: 'page-self', extensions: table }, lib)).toEqual([
+      null,
+      null,
+    ]);
+  });
 });

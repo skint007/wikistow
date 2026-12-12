@@ -178,7 +178,8 @@ export function linkedPages(
     const pageId = table.get(lib.linkKey(each.link));
     return pageId ? { pageId, title: null, absent: true } : null;
   };
-  if (!tree) return read.wikilinks.map(entry);
+  // Until the tree is in, nothing can be told apart: every link is text.
+  if (!tree) return read.wikilinks.map(() => null);
   const titles = new Map(tree.pages.map((page) => [page.id as string, page.title]));
   const found = lib.resolveLinked(
     read.wikilinks.map((each) => each.link),
@@ -441,7 +442,14 @@ blockquote { border-left: 3px solid #d9d1c4; margin-left: 0; padding-left: 12px;
 .table-scroll { overflow-x: auto; margin: 0 0 1em; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid #d9d1c4; padding: 6px 10px; text-align: start; }
-mark { background: #fde68a; }
+mark { background: #fff3a3; color: inherit; }
+mark[data-color='red'] { background: #ffe0e0; } mark[data-color='orange'] { background: #ffe5cc; }
+mark[data-color='yellow'] { background: #fff3a3; } mark[data-color='green'] { background: #dcf5e1; }
+mark[data-color='blue'] { background: #dde9ff; } mark[data-color='purple'] { background: #ece3ff; }
+span[data-color='red'] { color: #b42323; } span[data-color='orange'] { color: #a8390b; }
+span[data-color='yellow'] { color: #8f5b00; } span[data-color='green'] { color: #1f7a45; }
+span[data-color='blue'] { color: #2b5fb4; } span[data-color='purple'] { color: #6d3fc0; }
+span[data-color] a { color: inherit; }
 li > input[type=checkbox] { margin-inline-end: 6px; }
 ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
 .markdown-alert { border-left: 3px solid #c8461a; padding: 4px 12px; margin: 0 0 1em; background: #fff7ed; border-radius: 4px; }

@@ -68,6 +68,8 @@ export type PagesTools = {
   signedOut: () => void;
   /** Whether the server answers: offline, the tab shows what the phone kept. */
   connection: Connection;
+  /** Keep what the phone keeps of a space current now (`keeper`), as after access changed. */
+  keepSpace: (spaceId: SpaceId) => void;
   /**
    * False while a session opened offline waits for the server
    * (`confirmSession`): until then the tab reads what the phone kept, as
@@ -574,6 +576,8 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
     if (online && refused) {
       // Noted first: the old copy isn't shown from what's kept, wherever the page went.
       denied.set(pageId, error);
+      // And what's kept of its space follows at once, for a later session too.
+      tools.keepSpace(spaceId);
       // Moved to another space, where this person can open it: there instead.
       const place =
         error.status === 404
@@ -588,7 +592,18 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
   // The role the server last gave this person here: offline, a reader since
   // reads the publication, whatever the kept tree says of a draft.
   const roles = confirmedRoles(ctx);
-  if (served) roles.set(pageId, info.role);
+  if (served) {
+    // Another role than what's kept says, as a share changed: what's kept
+    // follows at once, so a later session offline doesn't show what was.
+    let keptRole: string | null = null;
+    try {
+      keptRole = library.keptPageInfo(ctx, pageId).role;
+    } catch {
+      keptRole = null;
+    }
+    if (keptRole !== null && keptRole !== info.role) tools.keepSpace(info.spaceId);
+    roles.set(pageId, info.role);
+  }
   const demoted = !served && roles.get(pageId) === 'reader' && info.role !== 'reader';
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;

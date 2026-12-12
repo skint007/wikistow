@@ -155,11 +155,11 @@ const THEME: Theme = {
  * in its place, and the cache of what was loaded is emptied.
  */
 export function SignedInTabs({
-  pages,
+  pages: given,
   following,
   you,
 }: {
-  pages: PagesTools;
+  pages: Omit<PagesTools, 'keepSpace'>;
   following: Following;
   you: ReactNode;
 }) {
@@ -187,13 +187,18 @@ export function SignedInTabs({
   const keeper = useMemo(
     () =>
       makeKeeper(
-        (ctx, spaces) => pages.library.keep(ctx, spaces),
+        (ctx, spaces) => given.library.keep(ctx, spaces),
         () => {
-          if (pages.connection.get().online) return;
+          if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
         },
       ),
-    [pages.library, pages.connection, queries],
+    [given.library, given.connection, queries],
+  );
+  // The tab keeps a space at once when access to it changed under it.
+  const pages = useMemo<PagesTools>(
+    () => ({ ...given, keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]) }),
+    [given, keeper],
   );
   useFollowing(queries, pages, following, keeper);
   const { words } = pages;
