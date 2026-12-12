@@ -334,17 +334,49 @@ describe('signing out and starting with the note', () => {
     expect(away.did.told).toEqual([]);
   });
 
-  it('keeps the note when the store or the note doesn’t answer at the start', async () => {
+  it('keeps the note when the store doesn’t answer at the start', async () => {
     const secret = store(kept(SESSION));
     const note = plainNote();
     noteSigningOut(note, SESSION, sha256);
     secret.failRead = true;
     expect(await startingSession(secret, note, sha256, leaving())).toBeNull();
     expect(signingOut(note, SESSION, sha256)).toBe(true);
-    secret.failRead = false;
+  });
+
+  it('opens nobody on a note that can’t be read, and finishes the sign-out it may be about', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256);
     note.failRead = true;
-    await startingSession(secret, note, sha256, leaving());
+    const away = leaving();
+    expect(await startingSession(secret, note, sha256, away)).toBeNull();
+    expect(away.did.told).toEqual([SESSION.cookie]);
+    expect(secret.text).toBeNull();
+    // The session gone, so is the note: the next sign-in is kept.
     note.failRead = false;
+    expect(note.text).toBeNull();
+  });
+
+  it('trusts a read-back only after a clear or overwrite the store made', async () => {
+    // As Android's store: what it reads comes from memory, which a failed
+    // commit to disk has already changed.
+    const durable = { text: kept(SESSION) as string | null };
+    let memory: string | null = durable.text;
+    const secret = {
+      read: async () => memory,
+      write: async (next: string) => {
+        memory = next;
+        throw new Error('not committed');
+      },
+      clear: async () => {
+        memory = null;
+        throw new Error('not committed');
+      },
+    };
+    const note = plainNote();
+    await endSession(secret, note, SESSION, sha256, leaving());
+    expect(memory).toBe('');
+    expect(durable.text).toBe(kept(SESSION));
     expect(signingOut(note, SESSION, sha256)).toBe(true);
   });
 });

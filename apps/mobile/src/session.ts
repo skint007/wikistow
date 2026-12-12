@@ -61,11 +61,18 @@ export async function keepSession(secret: SecretText, session: Session): Promise
 export async function forgetSession(secret: SecretText, session: Session): Promise<boolean> {
   const kept = await keptSession(secret).catch(() => null);
   if (kept && kept.cookie !== session.cookie) return true;
+  // Read back only after a clear or overwrite the store said it made: on
+  // Android a failed one can still read back as done, from memory, while the
+  // session stays on disk.
+  let made = true;
   try {
     await secret.clear();
   } catch {
-    await secret.write('').catch(() => {});
+    await secret.write('').catch(() => {
+      made = false;
+    });
   }
+  if (!made) return false;
   try {
     const after = await keptSession(secret);
     return after === null || after.cookie !== session.cookie;
@@ -172,7 +179,8 @@ export async function endSession(
  * the session forgotten, and null. The note stays until the session is
  * gone. It is dropped only once the store said what it keeps, and that is
  * no session or another one: a store or note that didn't answer may still
- * hold the session the note is about.
+ * hold the session the note is about. A note that can't be read is taken
+ * as about the kept session, rather than open one it may be about.
  */
 export async function startingSession(
   secret: SecretText,
@@ -187,7 +195,12 @@ export async function startingSession(
   } catch {
     read = false;
   }
-  const noted = session ? signingOut(note, session, sha256) : null;
+  // A note that doesn't answer is asked once more. Still silent, it is taken
+  // as about this session, which is signed out: one sign-in too many at
+  // worst, where opening could reopen a session its owner left. Once the
+  // session is gone the note goes too, so a broken note costs one sign-in.
+  let noted = session ? signingOut(note, session, sha256) : null;
+  if (session && noted === null) noted = signingOut(note, session, sha256) ?? true;
   if (session && noted) {
     leaving.tellServer(session);
     await leaving.forgetKey().catch(() => {});
