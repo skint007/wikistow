@@ -46,8 +46,9 @@ export type NodeRow =
   | { kind: 'page'; id: PageId; name: string; emoji: string | null };
 
 // Invisible code points `UNSAFE_TEXT` lets through, which can hide part of a
-// name: zero-width space, word joiner, invisible operators and the BOM.
-const INVISIBLE = /[​⁠-⁤﻿]/;
+// name: the soft hyphen (`pay\u00ADroll` reads as payroll), zero-width space,
+// word joiner, invisible operators and the BOM.
+const INVISIBLE = /[\u00ad\u200b\u2060-\u2064\ufeff]/;
 
 /**
  * Text someone else chose, with every control, text-direction or invisible
@@ -64,13 +65,23 @@ export function shown(text: string): string {
   return out;
 }
 
+/**
+ * A name put into a sentence, isolated so that right-to-left text or digits
+ * in it can't carry into the words around it, as the web's `Name` does with
+ * `<bdi>` (protocol section 3.3). `name` is shown already (`shown`).
+ */
+export const isolated = (name: string) => `\u2068${name}\u2069`;
+
 /** Up to two initials from a name, or `?` for none, as the web's tiles have. */
 export const initials = (name: string) =>
   name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((word) => [...word][0]?.toUpperCase())
+    // The first character as a reader sees one: a flag or an accented letter whole.
+    .map((word) =>
+      new Intl.Segmenter().segment(word)[Symbol.iterator]().next().value?.segment.toUpperCase(),
+    )
     .join('') || '?';
 
 /** How a folder shows whose metadata names no emoji, as on the web (`DEFAULT_FOLDER_LOOK`). */
@@ -131,7 +142,7 @@ export const sharedRows = (
         space ? unnamed.space : unnamed.folder,
       ),
       detail: by
-        ? filled(space ? words.spaceBy : words.folderBy, { name: shown(by) })
+        ? filled(space ? words.spaceBy : words.folderBy, { name: isolated(shown(by)) })
         : space
           ? words.spaceByOwner
           : words.folderByOwner,
@@ -149,12 +160,11 @@ export function nodeRows(
   library: Pick<PagesLibrary, 'childrenInOrder'>,
   unnamed: Unnamed,
 ): NodeRow[] {
-  const folderName = (folder: Tree['folders'][number]) => {
-    const name = opened(folder.metadata);
-    return name ? shown(name.name) : unnamed.folder;
-  };
+  // Ordered by the names as written, as the web orders them, and shown after.
+  const folderName = (folder: Tree['folders'][number]) =>
+    opened(folder.metadata)?.name ?? unnamed.folder;
   const pageName = (page: Tree['pages'][number]) =>
-    page.title?.trim() ? shown(page.title) : unnamed.page;
+    page.title?.trim() ? page.title : unnamed.page;
   return library
     .childrenInOrder(tree, folderId, { folder: folderName, page: pageName })
     .map((child) => {
@@ -163,14 +173,14 @@ export function nodeRows(
         return {
           kind: 'folder',
           id: child.node.id,
-          name: child.label,
+          name: shown(child.label),
           emoji: name ? shown(name.emoji ?? FOLDER_EMOJI) : '⚠️',
         };
       }
       return {
         kind: 'page',
         id: child.node.id,
-        name: child.label,
+        name: shown(child.label),
         emoji: child.node.emoji ? shown(child.node.emoji) : null,
       };
     });

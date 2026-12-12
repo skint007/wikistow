@@ -11,6 +11,7 @@ import type { ClientContext, UnlockedVault, VaultCrypto, VaultSecret } from '@wi
 import { ApiError, createApiClient, noAnswer, type ApiClient } from '@wikistow/client/api';
 import { vaultRoutes, type ServedVaultWrapper } from '@wikistow/contracts';
 import { z } from 'zod';
+import { answerWithin } from './deadline';
 import { SERVER_WAIT_MS, sessionFetch, type SecretText, type Session } from './session';
 
 /** An open vault, with the session the client library runs on. */
@@ -86,24 +87,31 @@ const Kept = Marker.extend({ key: z.string().min(1) });
 export const UNLOCK_WAIT_MS = 2 * SERVER_WAIT_MS;
 
 /**
- * How long each of an open session's requests may take, answer and all,
- * before the app says the server can't be reached: as long as an unlock,
- * since a space's pages come in large batches.
+ * How long an open session's request may wait for its answer's headers, and
+ * then for each part of its body (`answerWithin`), before the app says the
+ * server can't be reached.
  */
 export const SESSION_WAIT_MS = 2 * SERVER_WAIT_MS;
 
 /**
- * An API client for `session` whose requests, and the reading of their
- * answers, end with the signal `deadline()` gives each: during an unlock,
- * one deadline for all of it; once the vault is open, one for each request
+ * An API client for `session`. While `unlocking()` says so, its requests,
+ * and the reading of their answers, end with the one signal it gives for the
+ * whole unlock. After that, each waits as an open session's do
  * (`SESSION_WAIT_MS`).
  */
-function apiFor(session: Session, send: typeof fetch, deadline: () => AbortSignal) {
+function apiFor(
+  session: Session,
+  send: typeof fetch,
+  unlocking: () => AbortSignal | null,
+  sessionWaitMs = SESSION_WAIT_MS,
+) {
   const signedIn = sessionFetch(session, send);
+  const open = answerWithin(signedIn, sessionWaitMs);
   return createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
-      const limit = deadline();
+      const limit = unlocking();
+      if (!limit) return open(url, init);
       const signal = init?.signal ? AbortSignal.any([init.signal, limit]) : limit;
       return signedIn(url, { ...init, signal });
     },
@@ -178,13 +186,19 @@ export async function open(
     library,
     version,
     waitMs = UNLOCK_WAIT_MS,
-  }: { send: typeof fetch; library: VaultLibrary; version?: number; waitMs?: number },
+    sessionWaitMs = SESSION_WAIT_MS,
+  }: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    version?: number;
+    waitMs?: number;
+    /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
+    sessionWaitMs?: number;
+  },
 ): Promise<UnlockResult | { ok: false; problem: 'changed' }> {
   const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
-  const api = apiFor(session, send, () =>
-    limited ? giveUp : AbortSignal.timeout(SESSION_WAIT_MS),
-  );
+  const api = apiFor(session, send, () => (limited ? giveUp : null), sessionWaitMs);
   let vault: UnlockedVault | null = null;
   try {
     const served = await api.call(vaultRoutes.getVault);

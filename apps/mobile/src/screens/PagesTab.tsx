@@ -17,6 +17,7 @@ import {
   View,
 } from 'react-native';
 import {
+  isolated,
   nodeRows,
   pageAddress,
   placeName,
@@ -103,24 +104,57 @@ function failureOf(error: unknown): Failure | 'signedOut' {
   return 'failed';
 }
 
-/**
- * A list's loading, its failure with Try again, or the list itself. A
- * signed-out answer ends the session, as anywhere in the app.
- */
-function Loaded<T>({
-  query,
-  children,
-}: {
-  query: UseQueryResult<T>;
-  children: (data: T) => ReactNode;
-}) {
-  const { words, server, signedOut } = useTools();
+/** Ends the session when `query` was refused for being signed out, as anywhere in the app. */
+function useSignedOutBy(query: UseQueryResult<unknown>) {
+  const { signedOut } = useTools();
   const failure = query.error ? failureOf(query.error) : null;
   useEffect(() => {
     if (failure === 'signedOut') signedOut();
   }, [failure, signedOut]);
-  // A failed refresh keeps what was shown, as the pull-down's own spinner said it tried.
-  if (query.data !== undefined) return children(query.data);
+  return failure;
+}
+
+/** What went wrong, with Try again. */
+function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
+  const { words, server } = useTools();
+  return (
+    <View style={styles.failed}>
+      <Problem>
+        {failure === 'unreachable'
+          ? filled(words.pages.unreachable, { server })
+          : words.pages.failed}
+      </Problem>
+      <Button testID="pages-retry" quiet label={words.account.retry} onPress={retry} />
+    </View>
+  );
+}
+
+/**
+ * A list's loading, its failure with Try again, or the list itself. A
+ * refresh that fails keeps the list, and says so above it. A signed-out
+ * answer ends the session, and nothing loaded is shown meanwhile.
+ */
+function Loaded<T>({
+  query,
+  again = () => void query.refetch(),
+  children,
+}: {
+  query: UseQueryResult<T>;
+  /** What Try again does: loads `query` again, unless the screen says more. */
+  again?: () => void;
+  children: (data: T) => ReactNode;
+}) {
+  const { words } = useTools();
+  const failure = useSignedOutBy(query);
+  const retry = again;
+  if (failure !== 'signedOut' && query.data !== undefined) {
+    return (
+      <View style={styles.grow}>
+        {failure && !query.isFetching && <Failed failure={failure} retry={retry} />}
+        {children(query.data)}
+      </View>
+    );
+  }
   if (query.isPending || failure === 'signedOut') {
     return (
       <View
@@ -134,17 +168,7 @@ function Loaded<T>({
   }
   return (
     <ScrollView contentContainerStyle={styles.middle}>
-      <Problem>
-        {failure === 'unreachable'
-          ? filled(words.pages.unreachable, { server })
-          : words.pages.failed}
-      </Problem>
-      <Button
-        testID="pages-retry"
-        quiet
-        label={words.account.retry}
-        onPress={() => void query.refetch()}
-      />
+      <Failed failure={failure ?? 'failed'} retry={retry} />
     </ScrollView>
   );
 }
@@ -157,59 +181,55 @@ const unnamedIn = (words: Words): Unnamed => ({
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
   const { ctx, library, words } = useTools();
-  const query = useQuery({
-    queryKey: ['places'],
-    queryFn: async () => {
-      const [spaces, shared] = await Promise.all([
-        library.loadSpaces(ctx),
-        library.sharedWithMe(ctx),
-      ]);
-      return { spaces, shared };
-    },
-  });
-  const sections = useMemo(() => {
-    if (!query.data) return [];
-    const unnamed = unnamedIn(words);
-    const shared = sharedRows(query.data.shared, unnamed, words.pages);
-    return [
-      { key: 'spaces', title: words.pages.spaces, data: spaceRows(query.data.spaces, unnamed) },
-      ...(shared.length > 0 ? [{ key: 'shared', title: words.pages.shared, data: shared }] : []),
-    ];
-  }, [query.data, words]);
+  // Apart, so that shares that fail to load never hide the person's own spaces.
+  const spaces = useQuery({ queryKey: ['spaces'], queryFn: () => library.loadSpaces(ctx) });
+  const shared = useQuery({ queryKey: ['shared'], queryFn: () => library.sharedWithMe(ctx) });
+  const sharedFailure = useSignedOutBy(shared);
+  const spaceList = useMemo(
+    () => (spaces.data ? spaceRows(spaces.data, unnamedIn(words)) : []),
+    [spaces.data, words],
+  );
+  const sharedList = useMemo(
+    () => (shared.data ? sharedRows(shared.data, unnamedIn(words), words.pages) : []),
+    [shared.data, words],
+  );
+  const both = () => {
+    void spaces.refetch();
+    void shared.refetch();
+  };
+  // Said once, above everything, when the spaces failed too.
+  const sharedProblem =
+    sharedFailure && sharedFailure !== 'signedOut' && !shared.isFetching && !spaces.error
+      ? sharedFailure
+      : null;
+  const open = (row: PlaceRow) =>
+    navigation.push('Tree', { spaceId: row.spaceId, folderId: row.folderId, title: row.name });
   return (
-    <Loaded query={query}>
+    <Loaded query={spaces} again={both}>
       {() => (
         <ScrollView
           testID="places"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
-          refreshControl={<Refresh query={query} />}
+          refreshControl={
+            <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
+          }
         >
-          {sections.map((section, index) => (
-            <View key={section.key}>
-              <Text
-                style={[styles.section, index === 0 && styles.first]}
-                accessibilityRole="header"
-              >
-                {section.title}
-              </Text>
-              {section.data.length === 0 && (
-                <Text style={styles.empty}>{words.pages.noSpaces}</Text>
-              )}
-              {section.data.map((row) => (
-                <PlaceItem
-                  key={row.key}
-                  row={row}
-                  onPress={() =>
-                    navigation.push('Tree', {
-                      spaceId: row.spaceId,
-                      folderId: row.folderId,
-                      title: row.name,
-                    })
-                  }
-                />
-              ))}
-            </View>
+          <Text style={[styles.section, styles.first]} accessibilityRole="header">
+            {words.pages.spaces}
+          </Text>
+          {spaceList.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
+          {spaceList.map((row) => (
+            <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
+          ))}
+          {(sharedList.length > 0 || sharedProblem) && (
+            <Text style={styles.section} accessibilityRole="header">
+              {words.pages.shared}
+            </Text>
+          )}
+          {sharedProblem && <Failed failure={sharedProblem} retry={() => void shared.refetch()} />}
+          {sharedList.map((row) => (
+            <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
           ))}
         </ScrollView>
       )}
@@ -232,7 +252,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // The name as the tree now has it, which may have changed since the row was tapped.
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
   useEffect(() => {
-    if (name !== null && name !== route.params.title) navigation.setOptions({ title: name });
+    navigation.setOptions({ title: name ?? route.params.title });
   }, [name, route.params.title, navigation]);
   return (
     <Loaded query={query}>
@@ -241,7 +261,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           testID="tree"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
-          refreshControl={<Refresh query={query} />}
+          refreshControl={
+            <Refresh refreshing={query.isRefetching} refresh={() => void query.refetch()} />
+          }
         >
           {rows.length === 0 && (
             <Text style={styles.empty}>
@@ -297,15 +319,19 @@ function PageScreen({ route }: NativeStackScreenProps<PagesParams, 'Page'>) {
  * Android the scroll view puts itself inside its refresh control, as the
  * control's child, and a control that dropped it would show no list at all.
  */
-function Refresh<T>({
-  query,
+function Refresh({
+  refreshing,
+  refresh,
   ...given
-}: { query: UseQueryResult<T> } & Omit<RefreshControlProps, 'refreshing' | 'onRefresh'>) {
+}: { refreshing: boolean; refresh: () => void } & Omit<
+  RefreshControlProps,
+  'refreshing' | 'onRefresh'
+>) {
   return (
     <RefreshControl
       {...given}
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      refreshing={refreshing}
+      onRefresh={refresh}
       tintColor={colors.primary}
       colors={[colors.primary]}
     />
@@ -317,7 +343,7 @@ function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
     <Pressable
       testID={`place-${row.key}`}
       accessibilityRole="button"
-      accessibilityLabel={row.detail ? `${row.name}, ${row.detail}` : row.name}
+      accessibilityLabel={row.detail ? `${isolated(row.name)}, ${row.detail}` : row.name}
       onPress={onPress}
       style={({ pressed }) => [styles.place, pressed && styles.pressed]}
     >
@@ -366,6 +392,7 @@ function NodeItem({ row, last, onPress }: { row: NodeRow; last: boolean; onPress
 }
 
 const styles = StyleSheet.create({
+  failed: { gap: space.small, padding: space.medium },
   middle: { flexGrow: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
   list: { padding: space.medium, gap: space.small },
   section: {

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { colors, space } from '../theme';
 import { PagesTab, type PagesTools } from './PagesTab';
@@ -27,7 +27,7 @@ const THEME: Theme = {
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
  * Pages and You for now; Search and New come with their steps. Everything
  * loaded is held for this open vault only: locking draws the locked screen
- * in its place, and what was loaded goes with it.
+ * in its place, and the cache of what was loaded is emptied.
  */
 export function SignedInTabs({ pages, you }: { pages: PagesTools; you: ReactNode }) {
   const [queries] = useState(
@@ -38,6 +38,15 @@ export function SignedInTabs({ pages, you }: { pages: PagesTools; you: ReactNode
           queries: { retry: false, staleTime: 30_000 },
         },
       }),
+  );
+  // What was loaded holds decrypted names: it goes when the tabs do, on
+  // Lock or signing out, and a load still running then lands nowhere.
+  useEffect(
+    () => () => {
+      void queries.cancelQueries();
+      queries.clear();
+    },
+    [queries],
   );
   const { words } = pages;
   return (

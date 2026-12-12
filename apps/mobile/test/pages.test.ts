@@ -40,9 +40,10 @@ const library = { childrenInOrder } as Pick<PagesLibrary, 'childrenInOrder'>;
 
 describe('shown', () => {
   it('shows controls, direction marks and invisible characters as code points', () => {
-    expect(shown('evil‮txt.exe')).toBe('evil[U+202E]txt.exe');
-    expect(shown('a​b')).toBe('a[U+200B]b');
+    expect(shown('evil\u202Etxt.exe')).toBe('evil[U+202E]txt.exe');
+    expect(shown('a\u200Bb')).toBe('a[U+200B]b');
     expect(shown('line\nbreak')).toBe('line[U+000A]break');
+    expect(shown('pay\u00ADroll')).toBe('pay[U+00AD]roll');
     expect(shown('Garden 🌱 plan')).toBe('Garden 🌱 plan');
   });
 });
@@ -52,6 +53,7 @@ describe('initials', () => {
     expect(initials('garden plans for spring')).toBe('GP');
     expect(initials('  ')).toBe('?');
     expect(initials('𝒜lpha')).toBe('𝒜');
+    expect(initials('🇳🇴 trip')).toBe('🇳🇴T');
   });
 });
 
@@ -75,7 +77,10 @@ describe('spaceRows', () => {
   });
 
   it('shows the controls in a name and an emoji', () => {
-    const [row] = spaceRows(spaces({ id: 's1', metadata: named('Plans‮slp', '‮🌱') }), UNNAMED);
+    const [row] = spaceRows(
+      spaces({ id: 's1', metadata: named('Plans\u202Eslp', '\u202E🌱') }),
+      UNNAMED,
+    );
     expect(row?.name).toBe('Plans[U+202E]slp');
     expect(row?.badge).toBe('[U+202E]🌱');
   });
@@ -95,7 +100,7 @@ describe('sharedRows', () => {
   it('says who shared each, or that an owner did, in the server’s order', () => {
     const rows = sharedRows(
       shares(
-        share('b', 'f-b', { sharedBy: { identity: {}, label: 'Ana‮' } }),
+        share('b', 'f-b', { sharedBy: { identity: {}, label: 'Ana\u202E' } }),
         share('a', null, { sharedBy: { identity: {}, label: 'Bo' } }),
         share('c', 'f-c', {}),
         share('d', null, { sharedBy: { identity: {}, label: null } }),
@@ -104,8 +109,8 @@ describe('sharedRows', () => {
       SHARED,
     );
     expect(rows.map((row) => [row.name, row.spaceId, row.folderId, row.detail])).toEqual([
-      ['Root b', 'space-of-b', 'f-b', 'A folder, shared by Ana[U+202E]'],
-      ['Root a', 'space-of-a', null, 'A whole space, shared by Bo'],
+      ['Root b', 'space-of-b', 'f-b', 'A folder, shared by \u2068Ana[U+202E]\u2069'],
+      ['Root a', 'space-of-a', null, 'A whole space, shared by \u2068Bo\u2069'],
       ['Root c', 'space-of-c', 'f-c', 'A folder, shared by an owner'],
       ['Root d', 'space-of-d', null, 'A whole space, shared by an owner'],
     ]);
@@ -195,9 +200,23 @@ describe('nodeRows', () => {
     ]);
   });
 
+  it('orders by the names as written, and shows them after', () => {
+    const rows = nodeRows(
+      tree({
+        space: null,
+        folders: [],
+        pages: [page('p1', null, '\u200BZebra'), page('p2', null, 'Apple')],
+      }),
+      null,
+      library,
+      UNNAMED,
+    );
+    expect(rows.map((row) => row.name)).toEqual(['Apple', '[U+200B]Zebra']);
+  });
+
   it('shows the controls in a title', () => {
     const [row] = nodeRows(
-      tree({ space: null, folders: [], pages: [page('p1', null, 'Pay‮txt', '​📄')] }),
+      tree({ space: null, folders: [], pages: [page('p1', null, 'Pay\u202Etxt', '\u200B📄')] }),
       null,
       library,
       UNNAMED,

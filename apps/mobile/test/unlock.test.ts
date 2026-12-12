@@ -212,7 +212,7 @@ describe('opening the vault', () => {
     expect(vault?.identity.signSecretKey.every((byte) => byte === 0)).toBe(true);
   });
 
-  it('gives up on a server that says nothing, but not on the open session’s later reads', async () => {
+  it('gives up on a server that says nothing, and the open session’s reads wait for each part', async () => {
     const silent = server(() => new Promise<Response>(() => {}));
     const stopped = await servedVault(SESSION, {
       send: silent.send,
@@ -228,14 +228,27 @@ describe('opening the vault', () => {
       sessionApi = api;
       return {};
     });
+    let silentNow = false;
     const { send } = server(async () => {
+      if (silentNow) return new Promise<Response>(() => {});
       if (slow) await new Promise((done) => setTimeout(done, 150));
       return Response.json({ wrapper, version: 3 });
     });
-    const result = await open(SESSION, passphrase(), { send, library: lib, waitMs: 50 });
+    const result = await open(SESSION, passphrase(), {
+      send,
+      library: lib,
+      waitMs: 50,
+      sessionWaitMs: 300,
+    });
     expect(result.ok).toBe(true);
+    // Past the unlock's own deadline, each read has a wait of its own.
     slow = true;
     await expect(sessionApi!.call(vaultRoutes.getVault)).resolves.toMatchObject({ version: 3 });
+    await expect(sessionApi!.call(vaultRoutes.getVault)).resolves.toMatchObject({ version: 3 });
+    silentNow = true;
+    const started = Date.now();
+    await expect(sessionApi!.call(vaultRoutes.getVault)).rejects.toMatchObject({ code: 'network' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(290);
   });
 });
 
