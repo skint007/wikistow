@@ -69,12 +69,14 @@ function Editor({ opening }: { opening: Opening }) {
     }
     if (added.length === 0) return;
     setFiles((now) => [...now, ...added]);
-    const links = added.map(attachmentLink).join('\n\n');
-    if (!place(links)) {
+    const links = added.map(attachmentLink);
+    // One line each where the editor puts them, as the web's: a blank line
+    // would split the table or list they go in.
+    if (!place(links.join('\n'))) {
       // At the end instead, said as an edit: `replace` doesn't say it.
       const handle = surface.current;
       if (handle) {
-        const markdown = `${handle.read().trimEnd()}\n\n${links}\n`;
+        const markdown = `${handle.read().trimEnd()}\n\n${links.join('\n\n')}\n`;
         handle.replace(markdown);
         send({ type: 'changed', markdown });
       }

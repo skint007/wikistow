@@ -201,6 +201,18 @@ describe('editing a page on the phone', () => {
     editing.close();
   });
 
+  it('keeps room for the links of files added before, not yet in the text', () => {
+    const { save } = server();
+    const { editing } = session(save);
+    // Room for one link (25 bytes at the most), not two.
+    editing.edit('x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES - 30));
+    const file = (id: string) => ({ id, name: `${id}.png`, mediaType: 'image/png' }) as never;
+    expect(editing.canAttach(file('a'))).toBe(true);
+    editing.attach(file('a'));
+    expect(editing.canAttach(file('b'))).toBe(false);
+    editing.close();
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

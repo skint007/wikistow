@@ -53,7 +53,8 @@ const EDITOR_BASE = 'https://editor.wikistow.invalid/';
  * less what sealing it adds, as the editor page also refuses it.
  */
 const FILE_LIMIT = 25 * 1024 * 1024 - 40;
-// How long leaving waits for the editor to put in the links of files it added.
+// How long leaving waits for the editor between its steps in adding files
+// (reading the next, putting the links in), uploads aside.
 const ADDING_WAIT = 60_000;
 
 /** How many bytes `data`, base64, holds. */
@@ -249,11 +250,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Files being added, which leaving waits for.
   const uploads = useRef(new Set<Promise<void>>());
   // Choices of files the editor is adding (`adding`), until their links are
-  // in and said, and what waits for none.
-  const adding = useRef({ count: 0, waiting: [] as (() => void)[] });
-  const addingDone = useCallback(() => {
+  // in and said; when it last moved on; and what waits on it.
+  const adding = useRef({ count: 0, moved: 0, waiting: [] as (() => void)[] });
+  const stir = useCallback(() => {
     const now = adding.current;
-    if (now.count > 0) return;
+    now.moved = Date.now();
     for (const wake of now.waiting.splice(0)) wake();
   }, []);
   // The images given, as the reader gives a page's (`readImages`): a few
@@ -421,7 +422,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     images.current = { taken: 0, reading: 0, closed: false, waiting: [] };
     // What it was adding went with it.
     adding.current.count = 0;
-    addingDone();
+    stir();
     setDrawn((count) => count + 1);
   };
   const post = useCallback((message: unknown) => {
@@ -452,13 +453,25 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const editing = session.current;
     if (!editing) return true;
     // Files being added first: their links then go in before the text is read.
-    await Promise.allSettled([...uploads.current]);
-    if (adding.current.count > 0) {
-      // Within a time: an editor that stopped short never says it's done.
+    let stalled = false;
+    for (;;) {
+      if (uploads.current.size > 0) {
+        await Promise.allSettled([...uploads.current]);
+        continue;
+      }
+      const now = adding.current;
+      if (now.count === 0) break;
+      // An editor that stopped short never says it's done: what it holds
+      // then may lack links, and isn't counted as said.
+      const left = now.moved + ADDING_WAIT - Date.now();
+      if (left <= 0) {
+        stalled = true;
+        break;
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       await new Promise<void>((resolve) => {
-        adding.current.waiting.push(resolve);
-        timer = setTimeout(resolve, ADDING_WAIT);
+        now.waiting.push(resolve);
+        timer = setTimeout(resolve, left);
       });
       clearTimeout(timer);
     }
@@ -467,7 +480,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const text = await readText();
     if (text !== null) editing.edit(text);
     await editing.flush();
-    return text !== null || !readied.current;
+    return !stalled && (text !== null || !readied.current);
   }, [readText, post]);
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
 
@@ -535,11 +548,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
-  const add = async (file: {
-    name: string;
-    mediaType: string;
-    data: string;
-  }): Promise<AttachmentRef | null> => {
+  const add = async (
+    file: { name: string; mediaType: string; data: string },
+    asking: number,
+  ): Promise<AttachmentRef | null> => {
     const editing = session.current;
     if (prepared?.kind !== 'draft' || !editing) return null;
     try {
@@ -556,8 +568,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       });
       // Listed only if the draft can still be saved with it; else it is let
       // go, and the server sweeps a file no version lists.
-      // Saving may have stopped meanwhile.
-      if (stopped() || !editing.canAttach(ref)) throw new Error('Not taken');
+      // Saving may have stopped meanwhile, or the editor that asked ended,
+      // and with it the link it would put in.
+      if (stopped() || asking !== renderer.current || !editing.canAttach(ref))
+        throw new Error('Not taken');
       files.current = [...files.current, ref];
       editing.attach(ref);
       return ref;
@@ -649,16 +663,20 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'upload') {
       // Answered to the renderer that asked: one drawn afresh since asks again.
       const asking = renderer.current;
-      const adding = add(message).then((ref) => {
+      const work = add(message, asking).then((ref) => {
         if (asking === renderer.current) post({ type: 'uploaded', id: message.id, ref });
       });
       // Leaving, Lock and Sign out wait for it, and the link the editor puts in.
-      uploads.current.add(adding);
-      void adding.finally(() => uploads.current.delete(adding));
+      uploads.current.add(work);
+      stir();
+      void work.finally(() => {
+        uploads.current.delete(work);
+        stir();
+      });
     } else if (message.type === 'adding') {
       const now = adding.current;
       now.count = Math.max(0, now.count + (message.on ? 1 : -1));
-      addingDone();
+      stir();
     } else if (message.type === 'fileRefused') {
       Alert.alert(words.edit.fileNotAdded);
     } else {

@@ -158,9 +158,13 @@ export class EditSession {
     const files = this.#files();
     if (files.length + 1 > this.#library.maxAttachments) return false;
     if (!ref) return true;
-    // With its link, as the editor puts it in (`attachmentLink`), at the most.
-    const link = `\n\n![${ref.name.replace(/[[\]\\]/g, '\\$&')}](attachment:${ref.id})\n`;
-    const markdown = (this.#latest ?? this.#base.payload.markdown) + link;
+    // With its link, and those of files added before it that the text
+    // doesn't have yet, as the editor puts them in (`attachmentLink`), at the most.
+    const text = this.#latest ?? this.#base.payload.markdown;
+    const links = [...this.#added, ref]
+      .filter((file) => !text.includes(`(attachment:${file.id})`))
+      .map((file) => `\n\n![${file.name.replace(/[[\]\\]/g, '\\$&')}](attachment:${file.id})\n`);
+    const markdown = text + links.join('');
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: this.#base.payload },
       { markdown, attachments: [...files, ref] },
