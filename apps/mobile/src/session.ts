@@ -68,6 +68,65 @@ export async function forgetSession(secret: SecretText, session: Session): Promi
 }
 
 /**
+ * A note in a plain file of the app's, outside the secure store, read and
+ * written at once. On iOS every secure store call waits in one line behind
+ * a Face ID prompt, so a sign-out's clearing can wait as long as a prompt
+ * stays open; the note can't.
+ */
+export interface PlainNote {
+  read(): string | null;
+  write(text: string): void;
+  clear(): void;
+}
+
+const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** What the note says of `session`: a hash, so it holds no secret, and names this session only. */
+const signingOutTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Array) =>
+  `signing-out:${hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)))}`;
+
+/**
+ * Notes that the phone is signing out of `session`, before anything is
+ * cleared: an app closed while the clearing waits finishes it at the next
+ * start (`signingOut`). A note that can't be written leaves the sign-out as
+ * it was without one.
+ */
+export function noteSigningOut(
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+): void {
+  try {
+    note.write(signingOutTag(session, sha256));
+  } catch {
+    // The clearing goes on; only a close in the middle of it is left uncovered.
+  }
+}
+
+/** Whether a sign-out of `session` was begun and not finished. */
+export function signingOut(
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+): boolean {
+  try {
+    return note.read() === signingOutTag(session, sha256);
+  } catch {
+    return false;
+  }
+}
+
+/** The sign-out is done, or the note is about some other session: it goes. */
+export function clearSigningOut(note: PlainNote): void {
+  try {
+    note.clear();
+  } catch {
+    // Left, it names a session that is gone, and matches none.
+  }
+}
+
+/**
  * `fetch` for the session's server, signed in as the session. It sends the
  * cookie itself and the server's own address as `Origin`: the server refuses
  * a cookie without one, and any origin but its own. The phone's own cookie

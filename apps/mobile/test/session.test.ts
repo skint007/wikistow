@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  clearSigningOut,
   forgetSession,
   keepSession,
   keptSession,
+  noteSigningOut,
+  signingOut,
   type SecretText,
   sessionFetch,
   whoAmI,
@@ -176,5 +179,55 @@ describe('whoAmI', () => {
     ]) {
       expect(await whoAmI(SESSION, answering(answer))).toEqual({ state: 'unreachable' });
     }
+  });
+});
+
+describe('the note that a sign-out was begun', () => {
+  // A stand-in hash, one way enough for the test: the app's is libsodium's SHA-256.
+  const sha256 = (bytes: Uint8Array) => {
+    const out = new Uint8Array(32);
+    bytes.forEach((byte, at) => {
+      out[at % 32] = ((out[at % 32] ?? 0) * 31 + byte + at) & 255;
+    });
+    return out;
+  };
+  const plainNote = () => {
+    const note = {
+      text: null as string | null,
+      fail: false,
+      read: () => note.text,
+      write: (text: string) => {
+        if (note.fail) throw new Error('disk full');
+        note.text = text;
+      },
+      clear: () => {
+        note.text = null;
+      },
+    };
+    return note;
+  };
+  const SIGNED = { server: 'https://wiki.example.com', cookie: 'wikistow.session_token=abc.def' };
+
+  it('names the session it is about, and holds no secret', () => {
+    const note = plainNote();
+    noteSigningOut(note, SIGNED, sha256);
+    expect(signingOut(note, SIGNED, sha256)).toBe(true);
+    expect(note.text).not.toContain('abc.def');
+    expect(signingOut(note, { ...SIGNED, cookie: 'wikistow.session_token=new' }, sha256)).toBe(
+      false,
+    );
+    expect(signingOut(note, { ...SIGNED, server: 'https://other.example.com' }, sha256)).toBe(
+      false,
+    );
+  });
+
+  it('is gone once cleared, and a note that can’t be written stops nothing', () => {
+    const note = plainNote();
+    noteSigningOut(note, SIGNED, sha256);
+    clearSigningOut(note);
+    expect(signingOut(note, SIGNED, sha256)).toBe(false);
+    note.fail = true;
+    expect(() => noteSigningOut(note, SIGNED, sha256)).not.toThrow();
+    expect(signingOut(note, SIGNED, sha256)).toBe(false);
   });
 });
