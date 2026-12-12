@@ -30,10 +30,14 @@ export function followKeyboard() {
   };
   const decide = () => {
     const focused = document.activeElement;
-    if (within(focused, '#page-visual')) root.classList.add('typing');
-    else if (!(root.classList.contains('typing') && within(focused, `${BAR}, ${OPENED}`))) {
-      root.classList.remove('typing');
-    }
+    const text =
+      focused instanceof HTMLElement &&
+      focused.isContentEditable &&
+      within(focused, '#page-visual');
+    if (text) root.classList.add('typing');
+    // Anything else in the editor (a task's checkbox), the toolbar or a menu
+    // it opened leaves it as it is: a tap there never moves the toolbar.
+    else if (!within(focused, `#page-visual, ${BAR}, ${OPENED}`)) root.classList.remove('typing');
     place();
     shown();
   };
