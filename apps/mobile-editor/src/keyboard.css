@@ -28,3 +28,14 @@ html.typing [role='toolbar'][aria-controls='page-visual'] + * {
 html.typing #page-visual {
   padding-bottom: 60px;
 }
+
+/*
+ * On a short screen (the keyboard up, typing in the source side of split),
+ * the toolbar where it is stays one row too, leaving the visual side room.
+ */
+@media (max-height: 420px) {
+  [role='toolbar'][aria-controls='page-visual'] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}

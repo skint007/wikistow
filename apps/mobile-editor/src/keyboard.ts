@@ -42,7 +42,14 @@ export function followKeyboard() {
   const shown = () => {
     cancelAnimationFrame(pending);
     pending = requestAnimationFrame(() => {
-      if (root.classList.contains('typing')) keepCaretShown();
+      // Only while the text itself has focus: a checkbox tapped in it
+      // leaves the selection where it was, which isn't where the person is.
+      const focused = document.activeElement;
+      const inText =
+        focused instanceof HTMLElement &&
+        focused.isContentEditable &&
+        focused.closest('#page-visual') !== null;
+      if (root.classList.contains('typing') && inText) keepCaretShown();
     });
   };
   // After the tap that focused it is over: moved at once, the toolbar would
