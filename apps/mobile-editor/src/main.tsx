@@ -30,23 +30,19 @@ function attachmentLink(ref: AttachmentRef) {
   return `${ref.mediaType.startsWith('image/') ? '!' : ''}[${text}](${ATTACHMENT_SCHEME}${ref.id})`;
 }
 
-function Editor({ opening }: { opening: Opening }) {
-  // What links may name, and the table the next save starts from: as
-  // opened, then as the app says after a page is made or a link picked.
-  const [linking, setLinking] = useState(() => ({
-    pages: opening.pages,
-    targets: opening.targets,
-    table: opening.table,
-  }));
-  useEffect(
-    () =>
-      listen((message) => {
-        if (message.type !== 'links') return;
-        const { pages, targets, table } = message;
-        setLinking({ pages, targets, table });
-      }),
-    [],
-  );
+/** What links may name, and the table the next save starts from (`Opening`). */
+type Linking = Pick<Opening, 'pages' | 'targets' | 'table'>;
+
+function Editor({
+  opening,
+  onLinks,
+}: {
+  opening: Opening;
+  /** Shows a change to what links may name before the app says it, as a pick. */
+  onLinks: (change: (now: Linking) => Linking) => void;
+}) {
+  // As opened, then as the app says after a page is made, a link picked or a save.
+  const linking = opening;
   const [choosing, setChoosing] = useState<{ key: string; target: string } | null>(null);
   const targets = useMemo(
     () => (linking.targets ? new Set(linking.targets) : null),
@@ -58,12 +54,12 @@ function Editor({ opening }: { opening: Opening }) {
     (key: string, pageId: string) => {
       if (!targets?.has(pageId)) return;
       send({ type: 'pick', key, pageId });
-      setLinking((now) => ({
+      onLinks((now) => ({
         ...now,
         table: [...now.table.filter(([each]) => each !== key), [key, pageId]],
       }));
     },
-    [targets],
+    [targets, onLinks],
   );
   const links = useMemo<LinkAssist>(
     () => ({
@@ -182,9 +178,23 @@ function Editor({ opening }: { opening: Opening }) {
 
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
+  // What the app said of links before the editor opened, as it does when a
+  // page made meanwhile lands while the words load: taken in when it opens.
+  const early = useRef<Linking | null>(null);
+  const onLinks = useCallback(
+    (change: (now: Linking) => Linking) =>
+      setOpening((now) => (now ? { ...now, ...change(now) } : now)),
+    [],
+  );
   useEffect(
     () =>
       listen((message) => {
+        if (message.type === 'links') {
+          const { pages, targets, table } = message;
+          early.current = { pages, targets, table };
+          onLinks(() => ({ pages, targets, table }));
+          return;
+        }
         if (message.type === 'hold') {
           // Nothing typed meanwhile, which saving what was said would leave out.
           const page = document.getElementById('root');
@@ -194,13 +204,13 @@ function Root() {
         if (message.type !== 'open') return;
         // In the app's language, once its words have loaded.
         void showLanguage(message.opening.language as ShownLanguage).finally(() =>
-          setOpening(message.opening),
+          setOpening({ ...message.opening, ...early.current }),
         );
       }),
-    [],
+    [onLinks],
   );
   useEffect(() => send({ type: 'ready' }), []);
-  return opening ? <Editor key={opening.page.pageId} opening={opening} /> : null;
+  return opening ? <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} /> : null;
 }
 
 // A link in the draft, or one the editor draws (a tag's search, a page in a

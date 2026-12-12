@@ -261,6 +261,47 @@ describe('editing a page on the phone', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('sends a pick again on retry after a save refused it, the text unchanged', async () => {
+    const { sent, save } = server((call) =>
+      call === 1 ? new ApiError(429, 'rate-limited', 'Slow down') : null,
+    );
+    const { editing } = session(save);
+    const peas = 'page-peas' as never;
+    editing.chooseLink('peas', peas);
+    await editing.flush();
+    expect(editing.done).toBe(false);
+    await editing.retry();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.linkChoices?.get('peas')).toBe(peas);
+    expect(editing.done).toBe(true);
+  });
+
+  it('counts a pick unsaved while a save carried the links as they were', async () => {
+    const sent: Parameters<SaveDraft>[0][] = [];
+    const save: SaveDraft = async (input) => {
+      sent.push(input);
+      const { revisionId, payload } = input;
+      // The tree couldn't be loaded: the table carried, the pick not in it.
+      return {
+        revisionId,
+        repaired: false,
+        region: REGION,
+        payload,
+        inUse: payload,
+        renamed: [],
+        linksKept: sent.length === 1,
+      };
+    };
+    const { editing } = session(save);
+    editing.chooseLink('peas', 'page-peas' as never);
+    await editing.flush();
+    expect(sent).toHaveLength(1);
+    expect(editing.done).toBe(false);
+    await editing.retry();
+    expect(sent).toHaveLength(2);
+    expect(editing.done).toBe(true);
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

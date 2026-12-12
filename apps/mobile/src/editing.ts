@@ -84,11 +84,13 @@ export class EditSession {
   #latest: string | null = null;
   /**
    * The pages picked for links, by key, sent with every save until a saved
-   * table holds them, as the web's; and whether one was picked since the
-   * last save sent, which saves even with the text unchanged.
+   * table holds them, as the web's. Each pick counts (`#pickCount`) until a
+   * save that worked its links out lands with it (`#picksSaved`): till
+   * then the next save goes even with the text unchanged.
    */
   #picks = new Map<string, PageId>();
-  #picked = false;
+  #pickCount = 0;
+  #picksSaved = 0;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -115,11 +117,14 @@ export class EditSession {
     );
   }
 
-  async #send(attempt: Attempt): Promise<void> {
+  /** True if it landed with its links worked out, false if they were carried as they were (`linksKept`). */
+  async #send(attempt: Attempt): Promise<boolean> {
     this.#attempt = attempt;
     let base: EditBase;
+    let worked = true;
     try {
       const written = await this.#save(attempt);
+      worked = !written.linksKept;
       // The next builds on this one, with the link table entries its links use.
       base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
       this.#retire(attempt.linkChoices, written.inUse);
@@ -136,6 +141,7 @@ export class EditSession {
     }
     this.#attempt = null;
     this.#base = base;
+    return worked;
   }
 
   async #write(markdown: string): Promise<void> {
@@ -146,21 +152,24 @@ export class EditSession {
     const base = this.#base;
     const listed = new Set(base.payload.attachments.map((ref) => ref.id));
     const added = this.#added.filter((ref) => !listed.has(ref.id));
-    if (base.payload.markdown === markdown && added.length === 0 && !this.#picked) return;
+    const picks = this.#pickCount;
+    const picked = picks !== this.#picksSaved;
+    if (base.payload.markdown === markdown && added.length === 0 && !picked) return;
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: base.payload },
       added.length > 0
         ? { markdown, attachments: [...base.payload.attachments, ...added] }
         : { markdown },
     );
-    this.#picked = false;
-    await this.#send({
+    const worked = await this.#send({
       basedOn: base.revisionId,
       basedOnRegion: base.region,
       payload,
       revisionId: this.#library.newRevisionId(),
       ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
     });
+    // Picks are saved once a save took them into its links; carried, they go again.
+    if (worked) this.#picksSaved = picks;
   }
 
   /** Picks a save sent that its table now holds, unless picked again since: the table carries them. */
@@ -179,7 +188,7 @@ export class EditSession {
   chooseLink(key: string, pageId: PageId) {
     if (this.#closed) return;
     this.#picks.set(key, pageId);
-    this.#picked = true;
+    this.#pickCount += 1;
     this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
   }
 
@@ -248,6 +257,9 @@ export class EditSession {
     if (this.#autosave.unsaved() === null && this.#attempt) {
       // Only the lost save is left: sent again as its own edit.
       this.#autosave.schedule(this.#attempt.payload.markdown);
+    } else if (this.#autosave.unsaved() === null && this.#pickCount !== this.#picksSaved) {
+      // Only a pick is left, with the text as it was.
+      this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
     }
     return this.#autosave.flush();
   }
@@ -269,7 +281,11 @@ export class EditSession {
 
   /** Whether everything the editor said is saved. */
   get done(): boolean {
-    return this.unsaved() === null && this.#autosave.status === 'saved';
+    return (
+      this.unsaved() === null &&
+      this.#autosave.status === 'saved' &&
+      this.#pickCount === this.#picksSaved
+    );
   }
 
   /** The text of the version the next save builds on. */

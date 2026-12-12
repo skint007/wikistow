@@ -202,6 +202,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     createPage: client.pageOperations.createPage,
     newPageId: () => client.newId(PageId),
     draftLinkTargets: client.draftLinkTargets,
+    resolveWikilinks: client.resolveWikilinks,
+    writableInLink: client.writableInLink,
   };
 }
 

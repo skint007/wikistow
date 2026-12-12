@@ -59,6 +59,10 @@ export interface PagesLibrary {
   newPageId(): PageId;
   /** The pages a link in a draft may name, as it is titled (`draftLinkTargets`). */
   draftLinkTargets: typeof import('@wikistow/client').draftLinkTargets;
+  /** The pages a link names by its title (`resolveWikilinks`): what the editor's picks are checked against. */
+  resolveWikilinks: typeof import('@wikistow/client').resolveWikilinks;
+  /** Whether a title can be written as a link's target, as Create page asks. */
+  writableInLink: typeof import('@wikistow/client').writableInLink;
 }
 
 /**
