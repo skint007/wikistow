@@ -53,24 +53,33 @@ function Editor({ opening }: { opening: Opening }) {
   // where the editor says, or at the end of the page where it can't.
   const addFiles = (chosen: File[], place: (markdown: string) => boolean) =>
     void (async () => {
-      const added: AttachmentRef[] = [];
-      for (const file of chosen) {
-        const ref = await upload(file);
-        if (ref) added.push(ref);
-      }
-      if (added.length === 0) return;
-      setFiles((now) => [...now, ...added]);
-      const links = added.map(attachmentLink).join('\n\n');
-      if (!place(links)) {
-        // At the end instead, said as an edit: `replace` doesn't say it.
-        const handle = surface.current;
-        if (handle) {
-          const markdown = `${handle.read().trimEnd()}\n\n${links}\n`;
-          handle.replace(markdown);
-          send({ type: 'changed', markdown });
-        }
+      // Leaving waits until their links are in and said.
+      send({ type: 'adding', on: true });
+      try {
+        await addAll(chosen, place);
+      } finally {
+        send({ type: 'adding', on: false });
       }
     })();
+  const addAll = async (chosen: File[], place: (markdown: string) => boolean) => {
+    const added: AttachmentRef[] = [];
+    for (const file of chosen) {
+      const ref = await upload(file);
+      if (ref) added.push(ref);
+    }
+    if (added.length === 0) return;
+    setFiles((now) => [...now, ...added]);
+    const links = added.map(attachmentLink).join('\n\n');
+    if (!place(links)) {
+      // At the end instead, said as an edit: `replace` doesn't say it.
+      const handle = surface.current;
+      if (handle) {
+        const markdown = `${handle.read().trimEnd()}\n\n${links}\n`;
+        handle.replace(markdown);
+        send({ type: 'changed', markdown });
+      }
+    }
+  };
   // Read afresh: the visual editor says an edit only once it is checked,
   // and a property's field once it loses focus, so it does first.
   useEffect(

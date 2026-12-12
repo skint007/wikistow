@@ -8,6 +8,7 @@ import {
   type SaveStatus,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { pageRoutes } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import { EditSession, type EditBase, type SaveDraft } from '../src/editing.ts';
 
@@ -187,6 +188,17 @@ describe('editing a page on the phone', () => {
     // Two is this test's most.
     expect(editing.canAttach()).toBe(false);
     expect(editing.canAttach(file('c'))).toBe(false);
+  });
+
+  it('takes no file whose link would make the text too large', () => {
+    const { save } = server();
+    const { editing } = session(save);
+    // Room for a few bytes more, not the link.
+    editing.edit('x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES - 5));
+    const file = { id: 'a', name: 'a.png', mediaType: 'image/png' } as never;
+    expect(editing.canAttach()).toBe(true);
+    expect(editing.canAttach(file)).toBe(false);
+    editing.close();
   });
 
   it('sends nothing once closed', async () => {

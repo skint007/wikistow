@@ -53,6 +53,8 @@ const EDITOR_BASE = 'https://editor.wikistow.invalid/';
  * less what sealing it adds, as the editor page also refuses it.
  */
 const FILE_LIMIT = 25 * 1024 * 1024 - 40;
+// How long leaving waits for the editor to put in the links of files it added.
+const ADDING_WAIT = 60_000;
 
 /** How many bytes `data`, base64, holds. */
 const base64Bytes = (data: string) =>
@@ -159,7 +161,8 @@ type Message =
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
-  | { type: 'fileRefused'; name: string };
+  | { type: 'fileRefused'; name: string }
+  | { type: 'adding'; on: boolean };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -197,6 +200,8 @@ function messageOf(data: string): Message | null {
       return typeof message['name'] === 'string'
         ? { type: 'fileRefused', name: message['name'] }
         : null;
+    case 'adding':
+      return typeof message['on'] === 'boolean' ? { type: 'adding', on: message['on'] } : null;
     default:
       return null;
   }
@@ -243,6 +248,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const files = useRef<AttachmentRef[]>([]);
   // Files being added, which leaving waits for.
   const uploads = useRef(new Set<Promise<void>>());
+  // Choices of files the editor is adding (`adding`), until their links are
+  // in and said, and what waits for none.
+  const adding = useRef({ count: 0, waiting: [] as (() => void)[] });
+  const addingDone = useCallback(() => {
+    const now = adding.current;
+    if (now.count > 0) return;
+    for (const wake of now.waiting.splice(0)) wake();
+  }, []);
   // The images given, as the reader gives a page's (`readImages`): a few
   // read at a time, and all of them together within its limit.
   const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
@@ -406,6 +419,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     before.closed = true;
     for (const wake of before.waiting.splice(0)) wake();
     images.current = { taken: 0, reading: 0, closed: false, waiting: [] };
+    // What it was adding went with it.
+    adding.current.count = 0;
+    addingDone();
     setDrawn((count) => count + 1);
   };
   const post = useCallback((message: unknown) => {
@@ -437,6 +453,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (!editing) return true;
     // Files being added first: their links then go in before the text is read.
     await Promise.allSettled([...uploads.current]);
+    if (adding.current.count > 0) {
+      // Within a time: an editor that stopped short never says it's done.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await new Promise<void>((resolve) => {
+        adding.current.waiting.push(resolve);
+        timer = setTimeout(resolve, ADDING_WAIT);
+      });
+      clearTimeout(timer);
+    }
     // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
     post({ type: 'hold', on: true });
     const text = await readText();
@@ -520,9 +545,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     try {
       // None while saving has stopped (someone else's save, a refusal), past
       // a version's count, or too large: refused before it is decoded.
-      const stopped =
-        editing.status === 'conflict' || stoppedByRefusal.current || !editing.canAttach();
-      if (stopped || base64Bytes(file.data) > FILE_LIMIT) throw new Error('Not taken');
+      const stopped = () => editing.status === 'conflict' || stoppedByRefusal.current;
+      if (stopped() || !editing.canAttach() || base64Bytes(file.data) > FILE_LIMIT)
+        throw new Error('Not taken');
       const { library, ctx } = current.current;
       const ref = await library.uploadAttachment(ctx, prepared.ref, {
         name: file.name,
@@ -531,7 +556,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       });
       // Listed only if the draft can still be saved with it; else it is let
       // go, and the server sweeps a file no version lists.
-      if (!editing.canAttach(ref)) throw new Error('Not taken');
+      // Saving may have stopped meanwhile.
+      if (stopped() || !editing.canAttach(ref)) throw new Error('Not taken');
       files.current = [...files.current, ref];
       editing.attach(ref);
       return ref;
@@ -592,8 +618,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
     const message = messageOf(event.nativeEvent.data);
     if (!message) return;
-    // Taken away: only the text asked for, to keep what wasn't saved.
-    if (withdrawn && message.type !== 'text') return;
+    // Taken away: only the text asked for, to keep what wasn't saved, and
+    // files' adding ending, which leaving may be waiting for.
+    if (withdrawn && message.type !== 'text' && message.type !== 'adding') return;
     if (message.type === 'ready') {
       // Once for the page loaded: the draft goes to it alone.
       if (readied.current) return;
@@ -628,6 +655,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Leaving, Lock and Sign out wait for it, and the link the editor puts in.
       uploads.current.add(adding);
       void adding.finally(() => uploads.current.delete(adding));
+    } else if (message.type === 'adding') {
+      const now = adding.current;
+      now.count = Math.max(0, now.count + (message.on ? 1 : -1));
+      addingDone();
     } else if (message.type === 'fileRefused') {
       Alert.alert(words.edit.fileNotAdded);
     } else {

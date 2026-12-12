@@ -35,7 +35,9 @@ export type FromEditor =
   /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   /** A file the person chose that isn't sent: too large, or it couldn't be read. */
-  | { type: 'fileRefused'; name: string };
+  | { type: 'fileRefused'; name: string }
+  /** Files being added (`on`), until their links are in and said (`off`), which leaving waits for. */
+  | { type: 'adding'; on: boolean };
 
 declare global {
   interface Window {
