@@ -119,11 +119,13 @@ export function AccountScreen({
       // online by another request says nothing of the server now.
       const period = connection.now();
       const found = await whoAmI(session, send);
-      if (over.current || mine !== asked.current) return found.state !== 'unreachable';
+      // The server's word that the session ended stands, whatever newer
+      // check is still waiting for its answer.
       if (found.state === 'signed-out') {
-        leave(true);
+        if (!over.current) leave(true);
         return true;
       }
+      if (over.current || mine !== asked.current) return found.state !== 'unreachable';
       if (found.state === 'signed-in') {
         connection.heard();
         // What's kept for another account goes first (ADR 0009, decision 10).
