@@ -550,10 +550,16 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
   const online = live(tools);
   const denied = deniedIn(ctx);
   let info;
+  // Whether the server gave the page's info, rather than what's kept stood in.
+  let served = false;
   try {
     info = await orKept(
       online,
-      () => library.loadPage(ctx, pageId),
+      async () => {
+        const answer = await library.loadPage(ctx, pageId);
+        served = true;
+        return answer;
+      },
       () => {
         // Refused by the server since it was kept: not shown from what's kept either.
         const refusal = denied.get(pageId);
@@ -582,8 +588,8 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
   // The role the server last gave this person here: offline, a reader since
   // reads the publication, whatever the kept tree says of a draft.
   const roles = confirmedRoles(ctx);
-  if (online) roles.set(pageId, info.role);
-  const demoted = !online && roles.get(pageId) === 'reader' && info.role !== 'reader';
+  if (served) roles.set(pageId, info.role);
+  const demoted = !served && roles.get(pageId) === 'reader' && info.role !== 'reader';
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
   const draft = demoted ? null : heads.draftHead;

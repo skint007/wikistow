@@ -187,13 +187,15 @@ export function linkedPages(
   return found.map((each, at) => {
     const pageId = each.status === 'resolved' ? each.targets[0] : undefined;
     if (pageId) return { pageId, title: titles.get(pageId) ?? null };
+    // Its entry only when no page here has its title, as the web follows a
+    // move: one it can't tell between (`ambiguous`) stays text.
     const link = read.wikilinks[at];
-    return link ? entry(link) : null;
+    return link && each.status === 'missing' ? entry(link) : null;
   });
 }
 
 /** A link to a page's address in the app, by its path. */
-const PAGE_PATH = /^\/s\/([A-Za-z0-9_-]{1,64})\/p\/([A-Za-z0-9_-]{1,64})(?=$|\/)/;
+const PAGE_PATH = /^\/s\/([A-Za-z0-9_-]{1,64})\/p\/([A-Za-z0-9_-]{1,64})\/?$/;
 
 /** A page link's address in the document (`PAGE_SCHEME`). */
 export const pageHref = (spaceId: string, pageId: string, hash = '') =>

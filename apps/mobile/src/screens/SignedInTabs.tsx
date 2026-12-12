@@ -112,12 +112,15 @@ function useFollowing(
           // Its open pages too: a save, or access taken away.
           again(['page', spaceId]);
         }
+        // Where moved pages are now, wherever they went.
+        again(['moves']);
         lists();
         keeper.changed(ctx, spaceIds);
       },
       onMissed: () => {
         again(['tree']);
         again(['page']);
+        again(['moves']);
         lists();
         keeper.changed(ctx);
       },

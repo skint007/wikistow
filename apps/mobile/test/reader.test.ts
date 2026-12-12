@@ -276,4 +276,19 @@ describe('the reader', () => {
     const page = readPage(`![a](attachment:${A.id})\n\n![b](attachment:${B.id})`, [A, B], lib);
     expect([...page.images.keys()]).toEqual([A.id, B.id]);
   });
+
+  it('leaves a link text when two pages here have its title, whatever its old entry', () => {
+    const page = read('See [[Plan]].');
+    const table = {
+      'wikistow.links': { format: 1, links: [{ key: 'plan', pageId: 'page-gone' }] },
+    };
+    const linked = linkedPages(page, { tree: TREE, selfId: 'page-self', extensions: table }, lib);
+    expect(linked).toEqual([null]);
+  });
+
+  it('opens only a page’s own address in the app, not a path below it', () => {
+    const { html, outside } = render('[x](https://wiki.example.com/s/space-2/p/page-9/extra)');
+    expect(html).not.toContain('wikistow-page:');
+    expect(outside).toEqual(['https://wiki.example.com/s/space-2/p/page-9/extra']);
+  });
 });
