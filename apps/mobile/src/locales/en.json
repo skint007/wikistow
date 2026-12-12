@@ -61,7 +61,18 @@
     "keysReplaced": "Your keys were replaced since this phone last unlocked. Unlock with the new passphrase, online.",
     "keysRollback": "This vault holds older keys than the ones this phone last unlocked with, or keys that don’t follow from them. That may be an attack: don’t unlock here, and tell whoever runs your server.",
     "changedElsewhere": "Your passphrase changed on another device while this phone was offline. Enter the new one.",
-    "otherInstallation": "{{server}} isn’t the server this phone kept your vault for any more. Unlock again."
+    "otherInstallation": "{{server}} isn’t the server this phone kept your vault for any more. Unlock again.",
+    "replacedTitle": "Did you replace your keys?",
+    "replacedDescription": "Your account’s keys were replaced since this device last unlocked. Only you can know whether that was you, on another device.",
+    "didIt": "I did this",
+    "didntDoIt": "I didn’t",
+    "didItNote": "If you did, unlock with the passphrase you chose then. This device keeps what it had until you do.",
+    "notThemTitle": "Someone else holds your keys",
+    "notThemDescription": "Whoever replaced your keys had your earlier ones. People you share with now see their keys as yours.",
+    "warnPeople": "Warn the people you share with in person, not through WikiStow, so they stop sharing with those keys. Your agents follow the new keys too.",
+    "changePasswordNote": "Change your account password, which signs everyone out and ends every agent’s access, and tell whoever runs your server. This device signs and seals nothing more with your keys.",
+    "changePassword": "Change your password",
+    "wasMe": "It was me after all"
   },
   "biometrics": {
     "faceId": "Face ID",

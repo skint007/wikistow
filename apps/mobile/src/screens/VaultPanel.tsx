@@ -71,6 +71,7 @@ type Notice =
   | 'offline'
   | 'changedElsewhere'
   | 'otherInstallation'
+  | 'didIt'
   | 'failed';
 
 type State =
@@ -86,6 +87,15 @@ type State =
       notice?: Notice;
       keptAt?: string;
     }
+  /**
+   * The directory shows the keys the phone last unlocked with replaced, by
+   * a chain only someone holding them could sign: the person, on another
+   * device, or someone who has their old keys (section 4.6). Only the
+   * person knows which, so they are asked before anything is unlocked.
+   */
+  | { kind: 'replaced'; remembered: Marker | null }
+  /** They didn't: someone else holds their keys, and nothing opens here. */
+  | { kind: 'notThem'; remembered: Marker | null }
   /** No vault to unlock here, or none reached. */
   | { kind: 'stopped'; problem: 'noVault' | 'newerFormat' | 'unreachable' | 'failed' }
   | { kind: 'open'; remembered: boolean; busy: boolean; notice?: Notice };
@@ -269,21 +279,22 @@ export function VaultPanel({
     const marker = await rememberedFor(tools.stores, session, accountId);
     if (gone.current || mine !== step.current) return;
     setCheck(found);
-    // With no face or finger to ask for now, the key stays: the check may
-    // be locked out for a while. Reading it once there is one says whether
-    // the system dropped it.
-    if (marker && found) return withRemembered(marker);
     const served = await servedVault(session, { send, library: lib, ...keeping() });
     if (gone.current || mine !== step.current) return;
-    // Online, the directory first: keys replaced elsewhere, or put in their
-    // place, are said before a passphrase is asked for, as the web says them.
+    // Online, the directory first, before a face, finger or passphrase is
+    // asked for: keys replaced elsewhere ask who did it, and keys put in
+    // their place are said, as the web does.
     const news =
       served.ok && !served.keptAt
         ? await checkKept(session, { send, library: lib, ...keeping() })
         : null;
     if (gone.current || mine !== step.current) return;
-    const warning =
-      news === 'replaced' ? 'keysReplaced' : news === 'substituted' ? 'keysRollback' : null;
+    if (news === 'replaced') return setState({ kind: 'replaced', remembered: marker });
+    const warning = news === 'substituted' ? 'keysRollback' : null;
+    // With no face or finger to ask for now, the key stays: the check may
+    // be locked out for a while. Reading it once there is one says whether
+    // the system dropped it.
+    if (marker && found && !warning) return withRemembered(marker);
     if (served.ok)
       setState({
         kind: 'locked',
@@ -398,14 +409,16 @@ export function VaultPanel({
       // The open app goes at once, while the phone is asked what it can check.
       setState({ kind: 'checking' });
       if (forgetting) await forget(tools.stores).catch(() => {});
-      await first?.().catch(() => {});
+      const news = await first?.().catch(() => null);
       // Asked again: a face or finger set up, or a lockout ended, since the
       // panel last asked. Only asked, not used: nobody is prompted here.
       const found = await tools.check();
       const marker = found ? await rememberedFor(tools.stores, session, accountId) : null;
       if (gone.current || mine !== step.current) return;
       setCheck(found);
-      setState({ kind: 'locked', remembered: marker, busy: false, ...(notice && { notice }) });
+      if (news === 'replaced') return setState({ kind: 'replaced', remembered: marker });
+      const said = news === 'substituted' ? 'keysRollback' : notice;
+      setState({ kind: 'locked', remembered: marker, busy: false, ...(said && { notice: said }) });
     },
     [tools, session, accountId],
   );
@@ -509,6 +522,7 @@ export function VaultPanel({
       return filled(words.unlock[notice], { server: session.server });
     if (notice === 'notKept' || notice === 'notForgotten')
       return filled(words.unlock[notice], { check: checkName });
+    if (notice === 'didIt') return words.unlock.didItNote;
     if (notice === 'keptRefused')
       return filled(words.unlock.keptRefused, { day: keptAt ? dayOf(keptAt) : '' });
     return words.unlock[notice];
@@ -528,6 +542,45 @@ export function VaultPanel({
     );
 
   if (state.kind === 'checking') return checking();
+
+  if (state.kind === 'replaced' || state.kind === 'notThem') {
+    const { remembered } = state;
+    // Unlocking goes on: with the new passphrase, which the remembered key isn't for.
+    const didIt = () => setState({ kind: 'locked', remembered, busy: false, notice: 'didIt' });
+    if (state.kind === 'replaced')
+      return frame.locked(
+        <View style={styles.card}>
+          <Text style={styles.title} accessibilityRole="header">
+            {words.unlock.replacedTitle}
+          </Text>
+          <Text style={styles.hint}>{words.unlock.replacedDescription}</Text>
+          <Button testID="keys-did" label={words.unlock.didIt} onPress={didIt} />
+          <Button
+            testID="keys-didnt"
+            quiet
+            label={words.unlock.didntDoIt}
+            onPress={() => setState({ kind: 'notThem', remembered })}
+          />
+          <Text style={styles.hint}>{words.unlock.didItNote}</Text>
+        </View>,
+      );
+    return frame.locked(
+      <View style={styles.card}>
+        <Text style={styles.title} accessibilityRole="header">
+          {words.unlock.notThemTitle}
+        </Text>
+        <Problem>{words.unlock.notThemDescription}</Problem>
+        <Text style={styles.hint}>{words.unlock.warnPeople}</Text>
+        <Text style={styles.hint}>{words.unlock.changePasswordNote}</Text>
+        <Button
+          testID="change-password"
+          label={words.unlock.changePassword}
+          onPress={() => inBrowser('/settings#password')}
+        />
+        <Button testID="keys-was-me" quiet label={words.unlock.wasMe} onPress={didIt} />
+      </View>,
+    );
+  }
 
   if (state.kind === 'stopped') {
     return frame.locked(

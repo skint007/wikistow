@@ -750,6 +750,14 @@ describe('opening with what the phone kept', () => {
     expect(await checkKept(SESSION, { ...tools, send: silent().send })).toBe('replaced');
   });
 
+  it('opens against the wrapper kept when WikiStow fails with a 5xx of its own', async () => {
+    const { lib, kept } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const failing = server(() => refusal(500, 'internal'));
+    const result = await open(SESSION, passphrase(), { send: failing.send, library: lib, kept });
+    expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });

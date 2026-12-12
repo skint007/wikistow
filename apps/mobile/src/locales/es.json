@@ -61,7 +61,18 @@
     "keysReplaced": "Tus claves se reemplazaron desde la última vez que se desbloqueó este teléfono. Desbloquea con la nueva frase de contraseña, con conexión.",
     "keysRollback": "Esta bóveda tiene claves más antiguas que las que este teléfono usó la última vez, o claves que no derivan de ellas. Puede ser un ataque: no desbloquees aquí y avisa a quien administra tu servidor.",
     "changedElsewhere": "Tu frase de contraseña cambió en otro dispositivo mientras este teléfono estaba sin conexión. Escribe la nueva.",
-    "otherInstallation": "{{server}} ya no es el servidor para el que este teléfono guardó tu bóveda. Desbloquea de nuevo."
+    "otherInstallation": "{{server}} ya no es el servidor para el que este teléfono guardó tu bóveda. Desbloquea de nuevo.",
+    "replacedTitle": "¿Reemplazaste tus claves?",
+    "replacedDescription": "Las claves de tu cuenta se reemplazaron desde la última vez que este dispositivo desbloqueó. Solo tú puedes saber si fuiste tú, en otro dispositivo.",
+    "didIt": "Fui yo",
+    "didntDoIt": "No fui yo",
+    "didItNote": "Si fuiste tú, desbloquea con la frase de contraseña que elegiste entonces. Hasta entonces, este dispositivo conserva lo que tenía.",
+    "notThemTitle": "Otra persona tiene tus claves",
+    "notThemDescription": "Quien reemplazó tus claves tenía las anteriores. Las personas con quienes compartes ahora ven las claves de esa persona como si fueran tuyas.",
+    "warnPeople": "Avisa en persona a las personas con quienes compartes, no a través de WikiStow, para que dejen de compartir con esas claves. Tus agentes también siguen las claves nuevas.",
+    "changePasswordNote": "Cambia la contraseña de tu cuenta, lo que cierra la sesión de todos y quita el acceso a todos los agentes, y avisa a quien administra tu servidor. Este dispositivo ya no firma ni sella nada con tus claves.",
+    "changePassword": "Cambiar tu contraseña",
+    "wasMe": "Al final fui yo"
   },
   "biometrics": {
     "faceId": "Face ID",

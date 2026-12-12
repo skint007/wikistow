@@ -61,7 +61,18 @@
     "keysReplaced": "Suas chaves foram substituídas desde o último desbloqueio deste telefone. Desbloqueie com a nova frase secreta, online.",
     "keysRollback": "Este cofre tem chaves mais antigas do que as usadas no último desbloqueio deste telefone, ou chaves que não derivam delas. Pode ser um ataque: não desbloqueie aqui e avise quem administra seu servidor.",
     "changedElsewhere": "Sua frase secreta mudou em outro dispositivo enquanto este telefone estava offline. Digite a nova.",
-    "otherInstallation": "{{server}} não é mais o servidor para o qual este telefone guardou seu cofre. Desbloqueie de novo."
+    "otherInstallation": "{{server}} não é mais o servidor para o qual este telefone guardou seu cofre. Desbloqueie de novo.",
+    "replacedTitle": "Você substituiu suas chaves?",
+    "replacedDescription": "As chaves da sua conta foram substituídas desde o último desbloqueio neste dispositivo. Só você pode saber se foi você, em outro dispositivo.",
+    "didIt": "Fui eu",
+    "didntDoIt": "Não fui eu",
+    "didItNote": "Se foi você, desbloqueie com a frase secreta que escolheu na época. Até lá, este dispositivo mantém o que tinha.",
+    "notThemTitle": "Outra pessoa tem suas chaves",
+    "notThemDescription": "Quem substituiu suas chaves tinha as anteriores. As pessoas com quem você compartilha agora veem as chaves dessa pessoa como se fossem suas.",
+    "warnPeople": "Avise pessoalmente as pessoas com quem você compartilha, não pelo WikiStow, para que parem de compartilhar com essas chaves. Seus agentes também seguem as novas chaves.",
+    "changePasswordNote": "Altere a senha da sua conta, o que encerra a sessão de todos e acaba com o acesso de todos os agentes, e avise quem administra seu servidor. Este dispositivo não assina nem sela mais nada com suas chaves.",
+    "changePassword": "Alterar sua senha",
+    "wasMe": "Fui eu, afinal"
   },
   "biometrics": {
     "faceId": "Face ID",

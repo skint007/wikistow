@@ -8,7 +8,7 @@ import type {
   spaceOperations,
   watchTreeChanges,
 } from '@wikistow/client';
-import { noAnswer } from '@wikistow/client/api';
+import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
 
@@ -52,7 +52,7 @@ export async function orKept<T>(
     return await ask();
   } catch (error) {
     // Given up by the app, as when the vault locks: no word on the server.
-    if (!noAnswer(error) || givenUp(error)) throw error;
+    if (!noWord(error) || givenUp(error)) throw error;
     lost();
     try {
       return await kept();

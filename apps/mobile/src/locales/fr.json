@@ -61,7 +61,18 @@
     "keysReplaced": "Vos clés ont été remplacées depuis le dernier déverrouillage de ce téléphone. Déverrouillez avec la nouvelle phrase secrète, en ligne.",
     "keysRollback": "Ce coffre contient des clés plus anciennes que celles avec lesquelles ce téléphone a été déverrouillé en dernier, ou des clés qui n’en découlent pas. C’est peut-être une attaque : ne déverrouillez pas ici et prévenez la personne qui gère votre serveur.",
     "changedElsewhere": "Votre phrase secrète a changé sur un autre appareil pendant que ce téléphone était hors ligne. Saisissez la nouvelle.",
-    "otherInstallation": "{{server}} n’est plus le serveur pour lequel ce téléphone a conservé votre coffre. Déverrouillez à nouveau."
+    "otherInstallation": "{{server}} n’est plus le serveur pour lequel ce téléphone a conservé votre coffre. Déverrouillez à nouveau.",
+    "replacedTitle": "Avez-vous remplacé vos clés ?",
+    "replacedDescription": "Les clés de votre compte ont été remplacées depuis le dernier déverrouillage sur cet appareil. Vous seul pouvez savoir si c’était vous, sur un autre appareil.",
+    "didIt": "C’était moi",
+    "didntDoIt": "Ce n’était pas moi",
+    "didItNote": "Si c’était vous, déverrouillez avec la phrase secrète choisie à ce moment-là. D’ici là, cet appareil garde ce qu’il avait.",
+    "notThemTitle": "Quelqu’un d’autre détient vos clés",
+    "notThemDescription": "La personne qui a remplacé vos clés avait les précédentes. Les personnes avec qui vous partagez voient désormais ses clés comme les vôtres.",
+    "warnPeople": "Prévenez en personne, pas par WikiStow, ceux avec qui vous partagez, pour qu’ils arrêtent de partager avec ces clés. Vos agents suivent aussi les nouvelles clés.",
+    "changePasswordNote": "Changez le mot de passe de votre compte, ce qui déconnecte tout le monde et coupe l’accès de chaque agent, et prévenez la personne qui gère votre serveur. Cet appareil ne signe et ne scelle plus rien avec vos clés.",
+    "changePassword": "Changer votre mot de passe",
+    "wasMe": "C’était bien moi"
   },
   "biometrics": {
     "faceId": "Face ID",

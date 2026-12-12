@@ -26,6 +26,7 @@ import type {
 import { ApiError, createApiClient, noAnswer, type ApiClient } from '@wikistow/client/api';
 import { vaultRoutes, type ServedVaultWrapper as Wrapper } from '@wikistow/contracts';
 import { z } from 'zod';
+import { noWord } from './connection';
 import { answerWithin, type Link } from './deadline';
 import { SERVER_WAIT_MS, sessionFetch, type SecretText, type Session } from './session';
 
@@ -260,7 +261,7 @@ async function wrapperFor(
   try {
     return { ...(await api.call(vaultRoutes.getVault)), keptAt: null };
   } catch (error) {
-    const silent = giveUp.aborted || noAnswer(error);
+    const silent = giveUp.aborted || noWord(error);
     const kept =
       keeping && silent
         ? await keeping.lib
@@ -585,7 +586,7 @@ export async function open(
           : await library.openSession(api, vault);
     } catch (error) {
       const offline =
-        keeping && (giveUp.aborted || noAnswer(error))
+        keeping && (giveUp.aborted || noWord(error))
           ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
           : null;
       if (!offline) throw error;

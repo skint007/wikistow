@@ -61,7 +61,18 @@
     "keysReplaced": "Nøklene dine er byttet ut siden denne telefonen sist ble låst opp. Lås opp med den nye passordfrasen, på nett.",
     "keysRollback": "Dette hvelvet har eldre nøkler enn dem denne telefonen sist ble låst opp med, eller nøkler som ikke følger av dem. Det kan være et angrep: ikke lås opp her, og si fra til den som drifter serveren din.",
     "changedElsewhere": "Passordfrasen din ble endret på en annen enhet mens denne telefonen var uten nett. Skriv inn den nye.",
-    "otherInstallation": "{{server}} er ikke lenger serveren denne telefonen lagret hvelvet ditt for. Lås opp igjen."
+    "otherInstallation": "{{server}} er ikke lenger serveren denne telefonen lagret hvelvet ditt for. Lås opp igjen.",
+    "replacedTitle": "Byttet du nøklene dine?",
+    "replacedDescription": "Nøklene til kontoen din er byttet siden denne enheten sist låste opp. Bare du kan vite om det var deg, på en annen enhet.",
+    "didIt": "Det var meg",
+    "didntDoIt": "Det var ikke meg",
+    "didItNote": "Hvis det var deg, lås opp med passordfrasen du valgte da. Til da beholder denne enheten det den hadde.",
+    "notThemTitle": "Noen andre har nøklene dine",
+    "notThemDescription": "Den som byttet nøklene dine, hadde de tidligere. De du deler med, ser nå denne personens nøkler som dine.",
+    "warnPeople": "Advar dem du deler med ansikt til ansikt, ikke gjennom WikiStow, så de slutter å dele med de nøklene. Agentene dine følger også de nye nøklene.",
+    "changePasswordNote": "Endre kontopassordet ditt, som logger av alle og avslutter tilgangen til alle agenter, og si fra til den som drifter serveren din. Denne enheten signerer og forsegler ikke noe mer med nøklene dine.",
+    "changePassword": "Endre passordet ditt",
+    "wasMe": "Det var meg likevel"
   },
   "biometrics": {
     "faceId": "Face ID",

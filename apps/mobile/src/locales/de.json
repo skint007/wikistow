@@ -61,7 +61,18 @@
     "keysReplaced": "Deine Schlüssel wurden ersetzt, seit dieses Telefon zuletzt entsperrt wurde. Entsperre online mit der neuen Passphrase.",
     "keysRollback": "Dieser Tresor enthält ältere Schlüssel als die, mit denen dieses Telefon zuletzt entsperrt wurde, oder Schlüssel, die nicht auf sie folgen. Das kann ein Angriff sein: Entsperre hier nicht und sag es der Person, die deinen Server betreibt.",
     "changedElsewhere": "Deine Passphrase wurde auf einem anderen Gerät geändert, während dieses Telefon offline war. Gib die neue ein.",
-    "otherInstallation": "{{server}} ist nicht mehr der Server, für den dieses Telefon deinen Tresor gespeichert hat. Entsperre erneut."
+    "otherInstallation": "{{server}} ist nicht mehr der Server, für den dieses Telefon deinen Tresor gespeichert hat. Entsperre erneut.",
+    "replacedTitle": "Hast du deine Schlüssel ersetzt?",
+    "replacedDescription": "Die Schlüssel deines Kontos wurden ersetzt, seit dieses Gerät zuletzt entsperrt hat. Nur du kannst wissen, ob du das warst, auf einem anderen Gerät.",
+    "didIt": "Das war ich",
+    "didntDoIt": "Das war ich nicht",
+    "didItNote": "Wenn du es warst, entsperre mit der Passphrase, die du damals gewählt hast. Bis dahin behält dieses Gerät, was es hatte.",
+    "notThemTitle": "Jemand anderes hat deine Schlüssel",
+    "notThemDescription": "Wer deine Schlüssel ersetzt hat, hatte deine früheren. Die Leute, mit denen du teilst, sehen dessen Schlüssel jetzt als deine.",
+    "warnPeople": "Warne die Leute, mit denen du teilst, persönlich, nicht über WikiStow, damit sie nicht mehr mit diesen Schlüsseln teilen. Auch deine Agenten folgen den neuen Schlüsseln.",
+    "changePasswordNote": "Ändere dein Kontopasswort, wodurch alle abgemeldet werden und jeder Agent seinen Zugriff verliert, und sag es der Person, die deinen Server betreibt. Dieses Gerät signiert und versiegelt nichts mehr mit deinen Schlüsseln.",
+    "changePassword": "Passwort ändern",
+    "wasMe": "Das war doch ich"
   },
   "biometrics": {
     "faceId": "Face ID",

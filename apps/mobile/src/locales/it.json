@@ -61,7 +61,18 @@
     "keysReplaced": "Le tue chiavi sono state sostituite dall’ultimo sblocco di questo telefono. Sblocca con la nuova passphrase, online.",
     "keysRollback": "Questa cassaforte contiene chiavi più vecchie di quelle con cui questo telefono è stato sbloccato l’ultima volta, o chiavi che non derivano da esse. Potrebbe essere un attacco: non sbloccare qui e avvisa chi gestisce il tuo server.",
     "changedElsewhere": "La tua passphrase è cambiata su un altro dispositivo mentre questo telefono era offline. Inserisci quella nuova.",
-    "otherInstallation": "{{server}} non è più il server per cui questo telefono ha conservato la tua cassaforte. Sblocca di nuovo."
+    "otherInstallation": "{{server}} non è più il server per cui questo telefono ha conservato la tua cassaforte. Sblocca di nuovo.",
+    "replacedTitle": "Hai sostituito le tue chiavi?",
+    "replacedDescription": "Le chiavi del tuo account sono state sostituite dall’ultimo sblocco su questo dispositivo. Solo tu puoi sapere se sei stato tu, su un altro dispositivo.",
+    "didIt": "Sono stato io",
+    "didntDoIt": "Non sono stato io",
+    "didItNote": "Se sei stato tu, sblocca con la passphrase che hai scelto allora. Fino ad allora questo dispositivo conserva ciò che aveva.",
+    "notThemTitle": "Qualcun altro ha le tue chiavi",
+    "notThemDescription": "Chi ha sostituito le tue chiavi aveva quelle precedenti. Le persone con cui condividi ora vedono le sue chiavi come tue.",
+    "warnPeople": "Avvisa di persona le persone con cui condividi, non tramite WikiStow, perché smettano di condividere con quelle chiavi. Anche i tuoi agenti seguono le nuove chiavi.",
+    "changePasswordNote": "Cambia la password del tuo account, il che disconnette tutti e toglie l’accesso a ogni agente, e avvisa chi gestisce il tuo server. Questo dispositivo non firma né sigilla più nulla con le tue chiavi.",
+    "changePassword": "Cambia la password",
+    "wasMe": "Ero io, dopotutto"
   },
   "biometrics": {
     "faceId": "Face ID",

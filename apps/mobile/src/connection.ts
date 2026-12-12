@@ -1,3 +1,5 @@
+import { ApiError, noAnswer } from '@wikistow/client/api';
+
 // Whether the server answers (ADR 0009, decision 4), as the browser tells
 // (`packages/ui/src/data/connection.ts`): offline from the first request
 // that gets no answer, online again at the first answer. Offline, the app
@@ -17,6 +19,14 @@ export const PROBE_MS = 30_000;
  * shows what's kept, and the account check finds the server again.
  */
 const fromServer = (answer: Response): boolean => answer.status < 500;
+
+/**
+ * Whether a call failed for want of the server, as the connection takes it
+ * (`fromServer`): no answer, or any 5xx, WikiStow's own among them. Then
+ * what's kept stands in, as for no answer at all.
+ */
+export const noWord = (error: unknown): boolean =>
+  noAnswer(error) || (error instanceof ApiError && error.status >= 500);
 
 /**
  * Whether a request that failed with `error` got no answer: no connection,
