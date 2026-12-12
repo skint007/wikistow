@@ -8,6 +8,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
+import { listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
@@ -139,6 +140,15 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
   const { keptOperations } = client;
+  // The trees the keeper lists, marked with when, so an answer of the
+  // server's since holds against one listed before it (`access.ts`).
+  const listedSource = (ctx: Parameters<typeof keptOperations.serverSource>[0]) => {
+    const source = keptOperations.serverSource(ctx);
+    return {
+      ...source,
+      tree: (spaceId: Parameters<typeof source.tree>[0]) => listedNow(() => source.tree(spaceId)),
+    };
+  };
   return {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
@@ -148,7 +158,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
     keep: async (ctx, spaces) => {
-      await keptOperations.keep(ctx, { scope: 'every', spaces });
+      await keptOperations.keep(ctx, { scope: 'every', spaces, source: listedSource(ctx) });
       const kept = ctx.keptContent;
       if (spaces === 'all' || !kept || kept.closed) return;
       // A space shared, unshared or renamed names only itself in the tree's
@@ -157,7 +167,13 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       const listed = await keptOperations.serverSource(ctx).spaces();
       const before = new Set(kept.spaceIds());
       const same = listed.ids.length === before.size && listed.ids.every((id) => before.has(id));
-      if (!same) return keptOperations.keep(ctx, { scope: 'every', spaces: 'all' });
+      if (!same) {
+        return keptOperations.keep(ctx, {
+          scope: 'every',
+          spaces: 'all',
+          source: listedSource(ctx),
+        });
+      }
       await kept.store.exclusive(async () => {
         if (!kept.closed) await kept.keepList(listed.list);
       });

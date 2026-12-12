@@ -47,7 +47,7 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
-import { accessOfPage, accessRestored, keepAccess } from '../access';
+import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import {
   linkedPages,
   outsideLink,
@@ -547,6 +547,27 @@ const onWithdrawn = (listener: () => void) => {
   return () => withdrawnListeners.delete(listener);
 };
 
+/** For each session, when the newest answer taken of each page was asked for. */
+const newestAsked = new WeakMap<ClientContext, Map<string, number>>();
+/**
+ * Whether the server's answer to a request made at `asked` is the newest
+ * asked for, and not given up: a load cancelled, or overtaken by a later
+ * one, mustn't undo what that one found.
+ */
+function newestAnswer(
+  ctx: ClientContext,
+  pageId: string,
+  asked: number,
+  signal: AbortSignal | undefined,
+): boolean {
+  if (signal?.aborted) return false;
+  let found = newestAsked.get(ctx);
+  if (!found) newestAsked.set(ctx, (found = new Map()));
+  if ((found.get(pageId) ?? 0) > asked) return false;
+  found.set(pageId, asked);
+  return true;
+}
+
 /** For each session, the role the server last gave this person on each page opened. */
 const roles = new WeakMap<ClientContext, Map<string, string>>();
 const confirmedRoles = (ctx: ClientContext) => {
@@ -576,13 +597,21 @@ const base64 = (bytes: Uint8Array): string => {
  * the phone, and offline only those: one not kept shows as not loaded at
  * once, rather than after a request that can't be answered.
  */
-async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Promise<Opened> {
+async function openPage(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  pageId: PageId,
+  signal?: AbortSignal,
+): Promise<Opened> {
   const { ctx, library } = tools;
   const online = live(tools);
   const denied = deniedIn(ctx);
   let info;
   // Whether the server gave the page's info, rather than what's kept stood in.
   let served = false;
+  // When it was asked for, and when the server answered (`tick`).
+  const asked = tick();
+  let at = asked;
   try {
     info = await orKept(
       online,
@@ -592,24 +621,27 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
         return answer;
       },
       () => {
-        // Refused by the server since it was kept: not shown from what's kept either.
+        // Refused by the server since it was kept, and not listed by it
+        // since: not shown from what's kept either.
         const refusal = denied.get(pageId);
-        if (refusal) throw refusal;
+        if (refusal && accessOfPage(ctx, pageId)?.refused) throw refusal;
         return library.keptPageInfo(ctx, pageId);
       },
       library,
       lostSince(tools.connection),
     );
+    at = tick();
   } catch (error) {
+    at = tick();
     const refused = error instanceof ApiError && [403, 404, 410].includes(error.status);
-    if (online && refused) {
+    if (online && refused && newestAnswer(ctx, pageId, asked, signal)) {
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
       withdraw(ctx, pageId, true, true);
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
-      await keepAccess(ctx, spaceId, pageId, { refused: true }).catch(() => {});
+      await keepAccess(ctx, spaceId, pageId, { refused: true }, at).catch(() => {});
       tools.keepSpace(spaceId);
       // Moved to another space, where this person can open it: there instead.
       const place =
@@ -621,11 +653,13 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
     }
     throw error;
   }
-  denied.delete(pageId);
   // The role the server last gave this person here: offline, a reader since
   // reads the publication, whatever the kept tree says of a draft.
   const roles = confirmedRoles(ctx);
-  if (served) {
+  // An answer given up, or older than one already taken, changes nothing:
+  // it may be from before a share changed.
+  if (served && newestAnswer(ctx, pageId, asked, signal)) {
+    denied.delete(pageId);
     // Another role than what's kept says, as a share changed: what's kept
     // follows at once, so a later session offline doesn't show what was.
     let keptRole: string | null = null;
@@ -640,15 +674,17 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
     const held = accessOfPage(ctx, pageId);
     let changed = keptRole !== null && keptRole !== info.role;
     if (info.role === 'reader') {
-      // Held from now on, a refusal before turned into a reader's access.
-      if (changed || held?.refused || (held && held.spaceId !== info.spaceId)) {
-        await keepAccess(ctx, info.spaceId, pageId, {
-          refused: false,
-          publishedHead: info.heads.publishedHead,
-        }).catch(() => {});
-        changed = true;
-      }
-    } else if (accessRestored(ctx, pageId)) {
+      // Held for every reader, a page the keeper is keeping for the first
+      // time too; written only where what's kept shows otherwise.
+      if (held?.refused || (held && held.spaceId !== info.spaceId)) changed = true;
+      await keepAccess(
+        ctx,
+        info.spaceId,
+        pageId,
+        { refused: false, publishedHead: info.heads.publishedHead },
+        at,
+      ).catch(() => {});
+    } else if (accessRestored(ctx, pageId, at)) {
       changed = true;
     }
     if (changed) tools.keepSpace(info.spaceId);
@@ -726,12 +762,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId],
-    queryFn: () => openPage(tools, spaceId, pageId),
+    queryFn: ({ signal }) => openPage(tools, spaceId, pageId, signal),
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, () => withdrawn);
   const withdrawnHere = withdrawals.get(tools.ctx)?.has(pageId) ?? false;
-  const refusedHere = deniedIn(tools.ctx).has(pageId);
+  // Refused, unless the keeper since kept the page from a tree the server listed after.
+  const refusedHere =
+    deniedIn(tools.ctx).has(pageId) &&
+    (!tools.ctx.keptContent || accessOfPage(tools.ctx, pageId)?.refused === true);
   const gone =
     query.data?.kind === 'page' &&
     (refusedHere || (withdrawnHere && query.data.audience === 'draft'));
@@ -829,7 +868,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   useEffect(() => {
     navigation.setOptions({
       // Not the name of a draft, or a page, the server took away.
-      title: gone ? '' : shown(shownTitle),
+      title: gone || refusedHere ? '' : shown(shownTitle),
       headerRight: () => (
         <Pressable
           testID="page-in-browser"
@@ -842,7 +881,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         </Pressable>
       ),
     });
-  }, [navigation, gone, shownTitle, words, inBrowser]);
+  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser]);
 
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
