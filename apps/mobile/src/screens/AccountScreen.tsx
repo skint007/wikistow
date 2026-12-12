@@ -1,5 +1,5 @@
 import { signOutSession } from '@wikistow/client/app-sign-in';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -8,15 +8,17 @@ import {
   Text,
   View,
 } from 'react-native';
+import type { PagesLibrary } from '../pages';
 import { SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
+import { SignedInTabs } from './SignedInTabs';
 import { VaultPanel, type VaultTools } from './VaultPanel';
 
 /**
  * Signed in: whose account this is, on which server, its vault, and a way
- * out. The pages and search come in the steps after this one (#1013).
+ * out; once the vault is open, the tabs, with all of that under You.
  */
 export function AccountScreen({
   words,
@@ -25,6 +27,7 @@ export function AccountScreen({
   signedOut,
   onReturn,
   vault,
+  pagesLibrary,
 }: {
   words: Words;
   session: Session;
@@ -35,8 +38,20 @@ export function AccountScreen({
   /** Calls its listener each time the person comes back to the app. Answers how to stop. */
   onReturn: (listener: () => void) => () => void;
   vault: VaultTools;
+  /** The client library's calls the Pages tab makes. */
+  pagesLibrary: () => Promise<PagesLibrary>;
 }) {
   const [who, setWho] = useState<WhoAmI | null>(null);
+  const [library, setLibrary] = useState<PagesLibrary | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void pagesLibrary().then((loaded) => {
+      if (!gone) setLibrary(loaded);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [pagesLibrary]);
   const [leaving, setLeaving] = useState(false);
   // Set once this screen has said the session is over, or has gone: an
   // answer that comes in after that is about a session no longer shown, and
@@ -95,7 +110,35 @@ export function AccountScreen({
     signedOut(false);
   };
 
-  return (
+  const accountCard = who?.state === 'signed-in' && (
+    <View style={styles.card}>
+      <Text testID="account-name" style={styles.name}>
+        {who.account.name}
+      </Text>
+      <Text testID="account-email" style={styles.detail}>
+        {who.account.email}
+      </Text>
+    </View>
+  );
+  const serverCard = (
+    <View style={styles.card}>
+      <Text style={styles.label}>{words.account.server}</Text>
+      <Text testID="account-server" style={styles.detail}>
+        {session.server}
+      </Text>
+    </View>
+  );
+  const signOutButton = (
+    <Button
+      testID="sign-out"
+      quiet
+      busy={leaving}
+      label={leaving ? words.account.signingOut : words.account.signOut}
+      onPress={signOut}
+    />
+  );
+  /** The screen before the vault is open, with `vaultCard` in it once there is an account. */
+  const lockedScreen = (vaultCard: ReactNode) => (
     <KeyboardAvoidingView
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -107,27 +150,8 @@ export function AccountScreen({
             <ActivityIndicator color={colors.primary} />
           </View>
         )}
-        {who?.state === 'signed-in' && (
-          <View style={styles.card}>
-            <Text testID="account-name" style={styles.name}>
-              {who.account.name}
-            </Text>
-            <Text testID="account-email" style={styles.detail}>
-              {who.account.email}
-            </Text>
-          </View>
-        )}
-        {who?.state === 'signed-in' && (
-          <VaultPanel
-            // Another account is another vault: nothing of this one's carries over.
-            key={who.account.id}
-            words={words}
-            session={session}
-            accountId={who.account.id}
-            tools={vault}
-            signedOut={() => leave(true)}
-          />
-        )}
+        {accountCard}
+        {vaultCard}
         {who?.state === 'unreachable' && (
           <>
             <Problem>{filled(words.account.offline, { server: session.server })}</Problem>
@@ -139,21 +163,49 @@ export function AccountScreen({
             />
           </>
         )}
-        <View style={styles.card}>
-          <Text style={styles.label}>{words.account.server}</Text>
-          <Text testID="account-server" style={styles.detail}>
-            {session.server}
-          </Text>
-        </View>
-        <Button
-          testID="sign-out"
-          quiet
-          busy={leaving}
-          label={leaving ? words.account.signingOut : words.account.signOut}
-          onPress={signOut}
-        />
+        {serverCard}
+        {signOutButton}
       </Centered>
     </KeyboardAvoidingView>
+  );
+
+  if (who?.state !== 'signed-in') return lockedScreen(null);
+  return (
+    <VaultPanel
+      // Another account is another vault: nothing of this one's carries over.
+      key={who.account.id}
+      words={words}
+      session={session}
+      accountId={who.account.id}
+      tools={vault}
+      signedOut={() => leave(true)}
+      frame={{
+        locked: lockedScreen,
+        open: (ctx, vaultCard) =>
+          library ? (
+            <SignedInTabs
+              pages={{
+                ctx,
+                library,
+                words,
+                server: session.server,
+                openInBrowser: vault.openInBrowser,
+                signedOut: () => leave(true),
+              }}
+              you={
+                <>
+                  {accountCard}
+                  {vaultCard}
+                  {serverCard}
+                  {signOutButton}
+                </>
+              }
+            />
+          ) : (
+            lockedScreen(null)
+          ),
+      }}
+    />
   );
 }
 

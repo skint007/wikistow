@@ -10,6 +10,7 @@ import { AppState, Platform } from 'react-native';
 import type { SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
+import type { PagesLibrary } from './pages';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
 // The Keychain on iOS, and a key in the Android Keystore that encrypts the
@@ -114,6 +115,18 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
     openSession: (api, vault) => client.openSession(api, vault),
     closeSession: client.closeSession,
     unlocks: client.unlocks,
+  };
+}
+
+/** The client library's calls the Pages tab makes, once libsodium is ready. */
+export async function pagesLibrary(): Promise<PagesLibrary> {
+  await ready;
+  const client = await import('@wikistow/client');
+  return {
+    loadSpaces: client.spaceOperations.loadSpaces,
+    sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
+    loadTree: client.spaceOperations.loadTree,
+    childrenInOrder: client.childrenInOrder,
   };
 }
 

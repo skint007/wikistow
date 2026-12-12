@@ -86,18 +86,24 @@ const Kept = Marker.extend({ key: z.string().min(1) });
 export const UNLOCK_WAIT_MS = 2 * SERVER_WAIT_MS;
 
 /**
- * An API client for `session` whose requests, and the reading of their
- * answers, end with `deadline()` while it gives a signal. The session's
- * later reads, such as the tree's stream, stay open as long as they need:
- * `open` stops giving one once the vault is open.
+ * How long each of an open session's requests may take, answer and all,
+ * before the app says the server can't be reached: as long as an unlock,
+ * since a space's pages come in large batches.
  */
-function apiFor(session: Session, send: typeof fetch, deadline: () => AbortSignal | null) {
+export const SESSION_WAIT_MS = 2 * SERVER_WAIT_MS;
+
+/**
+ * An API client for `session` whose requests, and the reading of their
+ * answers, end with the signal `deadline()` gives each: during an unlock,
+ * one deadline for all of it; once the vault is open, one for each request
+ * (`SESSION_WAIT_MS`).
+ */
+function apiFor(session: Session, send: typeof fetch, deadline: () => AbortSignal) {
   const signedIn = sessionFetch(session, send);
   return createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
       const limit = deadline();
-      if (!limit) return signedIn(url, init);
       const signal = init?.signal ? AbortSignal.any([init.signal, limit]) : limit;
       return signedIn(url, { ...init, signal });
     },
@@ -176,7 +182,9 @@ export async function open(
 ): Promise<UnlockResult | { ok: false; problem: 'changed' }> {
   const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
-  const api = apiFor(session, send, () => (limited ? giveUp : null));
+  const api = apiFor(session, send, () =>
+    limited ? giveUp : AbortSignal.timeout(SESSION_WAIT_MS),
+  );
   let vault: UnlockedVault | null = null;
   try {
     const served = await api.call(vaultRoutes.getVault);

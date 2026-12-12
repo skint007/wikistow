@@ -10,7 +10,12 @@
     "ios": "expo run:ios"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.1.1",
     "@formatjs/intl-segmenter": "^12.3.5",
+    "@react-navigation/bottom-tabs": "^7.22.1",
+    "@react-navigation/native": "^7.5.3",
+    "@react-navigation/native-stack": "^7.21.2",
+    "@tanstack/react-query": "5.104.1",
     "@wikistow/client": "workspace:*",
     "@wikistow/contracts": "workspace:*",
     "@wikistow/sodium-native": "workspace:*",
@@ -25,6 +30,8 @@
     "libsodium-wrappers-sumo": "^0.8.4",
     "react": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {

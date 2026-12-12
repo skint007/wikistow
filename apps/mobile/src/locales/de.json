@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "deinem Gesicht",
     "fingerprint": "deinem Fingerabdruck"
+  },
+  "pages": {
+    "tab": "Seiten",
+    "you": "Du",
+    "spaces": "Bereiche",
+    "noSpaces": "Noch keine Bereiche. Lege einen in deinem Browser an.",
+    "shared": "Mit mir geteilt",
+    "spaceBy": "Ein ganzer Bereich, geteilt von {{name}}",
+    "folderBy": "Ein Ordner, geteilt von {{name}}",
+    "spaceByOwner": "Ein ganzer Bereich, geteilt von einem Eigentümer",
+    "folderByOwner": "Ein Ordner, geteilt von einem Eigentümer",
+    "space": "Bereich",
+    "unreadableFolder": "Unlesbarer Ordner",
+    "untitled": "Ohne Titel",
+    "noPages": "Noch keine Seiten.",
+    "emptyFolder": "Noch keine Seiten in diesem Ordner.",
+    "loading": "Wird geladen…",
+    "unreachable": "{{server}} ist nicht erreichbar.",
+    "failed": "Das ließ sich nicht öffnen.",
+    "pageSoon": "Seiten öffnen sich mit dem nächsten Update in der App. Öffne diese bis dahin in deinem Browser."
   }
 }

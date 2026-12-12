@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "votre visage",
     "fingerprint": "votre empreinte"
+  },
+  "pages": {
+    "tab": "Pages",
+    "you": "Vous",
+    "spaces": "Espaces",
+    "noSpaces": "Aucun espace pour l’instant. Créez-en un dans votre navigateur.",
+    "shared": "Partagé avec moi",
+    "spaceBy": "Un espace entier, partagé par {{name}}",
+    "folderBy": "Un dossier, partagé par {{name}}",
+    "spaceByOwner": "Un espace entier, partagé par un propriétaire",
+    "folderByOwner": "Un dossier, partagé par un propriétaire",
+    "space": "Espace",
+    "unreadableFolder": "Dossier illisible",
+    "untitled": "Sans titre",
+    "noPages": "Aucune page pour l’instant.",
+    "emptyFolder": "Aucune page dans ce dossier pour l’instant.",
+    "loading": "Chargement…",
+    "unreachable": "Impossible de joindre {{server}}.",
+    "failed": "Impossible d’ouvrir ceci.",
+    "pageSoon": "Les pages s’ouvriront dans l’application à la prochaine mise à jour. Pour l’instant, ouvrez celle-ci dans votre navigateur."
   }
 }

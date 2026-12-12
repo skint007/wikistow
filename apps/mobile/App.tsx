@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
@@ -8,6 +9,7 @@ import {
   onReturn,
   openedBy,
   openInBrowser,
+  pagesLibrary,
   phoneCheck,
   phoneLanguage,
   send,
@@ -102,7 +104,7 @@ export default function App() {
   );
 
   return (
-    <View style={styles.app}>
+    <SafeAreaProvider style={styles.app}>
       {showing.screen === 'starting' && (
         <View style={styles.starting}>
           <ActivityIndicator color={colors.primary} />
@@ -129,10 +131,11 @@ export default function App() {
           signedOut={(byServer) => void signedOut(showing.session, byServer)}
           onReturn={onReturn}
           vault={vault}
+          pagesLibrary={pagesLibrary}
         />
       )}
       <StatusBar style="dark" />
-    </View>
+    </SafeAreaProvider>
   );
 }
 

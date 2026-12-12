@@ -58,5 +58,25 @@
     "touchId": "触控 ID",
     "face": "面容",
     "fingerprint": "指纹"
+  },
+  "pages": {
+    "tab": "页面",
+    "you": "你",
+    "spaces": "空间",
+    "noSpaces": "还没有空间。请在浏览器中创建一个。",
+    "shared": "与我共享",
+    "spaceBy": "整个空间，由 {{name}} 共享",
+    "folderBy": "一个文件夹，由 {{name}} 共享",
+    "spaceByOwner": "整个空间，由一位所有者共享",
+    "folderByOwner": "一个文件夹，由一位所有者共享",
+    "space": "空间",
+    "unreadableFolder": "无法读取的文件夹",
+    "untitled": "无标题",
+    "noPages": "还没有页面。",
+    "emptyFolder": "此文件夹中还没有页面。",
+    "loading": "正在加载…",
+    "unreachable": "无法连接 {{server}}。",
+    "failed": "无法打开。",
+    "pageSoon": "下次更新后即可在应用中打开页面。目前请在浏览器中打开此页面。"
   }
 }

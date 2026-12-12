@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "your face",
     "fingerprint": "your fingerprint"
+  },
+  "pages": {
+    "tab": "Pages",
+    "you": "You",
+    "spaces": "Spaces",
+    "noSpaces": "No spaces yet. Make one in your browser.",
+    "shared": "Shared with me",
+    "spaceBy": "A whole space, shared by {{name}}",
+    "folderBy": "A folder, shared by {{name}}",
+    "spaceByOwner": "A whole space, shared by an owner",
+    "folderByOwner": "A folder, shared by an owner",
+    "space": "Space",
+    "unreadableFolder": "Unreadable folder",
+    "untitled": "Untitled",
+    "noPages": "No pages yet.",
+    "emptyFolder": "No pages in this folder yet.",
+    "loading": "Loading…",
+    "unreachable": "Couldn’t reach {{server}}.",
+    "failed": "This couldn’t be opened.",
+    "pageSoon": "Pages open in the app in the next update. For now, open this one in your browser."
   }
 }

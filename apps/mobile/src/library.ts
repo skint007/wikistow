@@ -1,9 +1,9 @@
 // The parts of the shared library the vector tests never call: the Markdown
-// reader, the reader's HTML, and the three-way merge, which counts
+// reader, the reader's HTML, the tree's order, and the three-way merge, which counts
 // characters with `Intl.Segmenter`. Each runs on a small page, and what comes
 // out must have what was put in. `test/library.test.ts` holds Node to the
 // same, so a check that fails here fails for the phone's reasons.
-import { pageMerge } from '@wikistow/client';
+import { childrenInOrder, pageMerge } from '@wikistow/client';
 import { markdownNodes, parseMarkdown } from '@wikistow/client/markdown';
 import { bodyHtml } from '@wikistow/client/reader';
 
@@ -69,6 +69,20 @@ export function libraryProblems(): string[] {
   }));
   // `code` is the math, which the reader's HTML holds as its TeX.
   missing('HTML', ['h1', 'a', 'code', 'mark', 'table', 'td', 'li', 'b'], new Set(tagsOf(html)));
+
+  // The tree's order sorts a copy (`toSorted`), which Hermes lacks (polyfills.ts).
+  const order = childrenInOrder(
+    {
+      folders: [{ id: 'f', parentId: null, position: 'a1' }],
+      pages: [
+        { id: 'p', parentId: null, position: 'a2' },
+        { id: 'q', parentId: null, position: 'a0' },
+      ],
+    },
+    null,
+    { folder: () => 'Folder', page: (page) => page.id },
+  ).map((child) => child.node.id);
+  if (order.join() !== 'q,f,p') problems.push(`the tree's order is ${order.join()}`);
 
   const merge = pageMerge.mergeBlocks(MERGE.base, MERGE.yours, MERGE.theirs);
   const { body, unfit } = pageMerge.writeBody(merge, new Map());

@@ -1,12 +1,13 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server and unlocks the vault, and stops there: the pages and search come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, and lists the spaces and their folders and pages: reading a page, search and working offline come next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
 - [Run it](#run-it)
 - [Signing in](#signing-in)
 - [Unlocking](#unlocking)
+- [The Pages tab](#the-pages-tab)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
 - [libsodium](#libsodium)
@@ -76,7 +77,7 @@ The app's text is in `src/locales`, one file a language, in the phone's language
 
 ## Unlocking
 
-Signed in, the app asks for the vault passphrase, opens the vault the server serves and starts the client library's session on it, as the browser does (`src/unlock.ts`, beside `packages/ui/src/vault/open.ts`). Nothing is kept on the phone for offline use yet, so unlocking needs the server, and the keys are taken on its word, as in a browser that keeps nothing. What the phone keeps offline, and the anchor against keys rolled back (protocol section 4.6), come with the Pages tab.
+Signed in, the app asks for the vault passphrase, opens the vault the server serves and starts the client library's session on it, as the browser does (`src/unlock.ts`, beside `packages/ui/src/vault/open.ts`). Nothing is kept on the phone for offline use yet, so unlocking needs the server, and the keys are taken on its word, as in a browser that keeps nothing. What the phone keeps offline, and the anchor against keys rolled back (protocol section 4.6), come with the second part of the Pages tab (#1026).
 
 **Face ID or a fingerprint.** Where the phone has one set up, the unlock screen offers to unlock with it next time, on unless turned off. The vault key is then kept in the secure store behind the phone's own check (`expo-secure-store`'s `requireAuthentication`): the iOS Keychain for the faces or fingers set up now, or an Android Keystore key that the system drops when one is added. Android takes only a strong (Class 3) check for that, which a camera's face unlock isn't, so there the app offers it only for a fingerprint or a 3D face scan. On Android, keeping the key asks for the finger too.
 
@@ -92,13 +93,23 @@ Beside the key, and outside the check, the app keeps which server, account and v
 | The switch is turned off, under the open vault or on the locked screen | Forgets the key. If the phone's storage won't let it, the switch stays on and the app says so |
 | Signing out, on the phone or by the server | Forgets the key with the session |
 
-Lock closes the session and zeroes the keys. So does leaving the signed-in screen.
+Lock closes the session and zeroes the keys, and the locked screen takes the tabs' place, with everything they loaded. So does leaving the signed-in screen.
 
 An account with no vault yet is told to set it up in the browser, with a button that opens the server's setup page. The recovery key is used there too: the app's link opens the server's recovery page. A vault in a format this version doesn't open asks for an update.
 
 iOS asks once before an app first uses Face ID, with the line in `app.config.js`, in English whatever the phone's language: the app has no translated `InfoPlist` strings yet.
 
 On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pin 1234`, then Settings' fingerprint setup (`adb shell am start -a android.settings.FINGERPRINT_ENROLL`), touching the sensor with `adb emu finger touch 1` and lifting with `adb emu finger remove 1`. Another finger number enrolls another finger.
+
+## The Pages tab
+
+Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages** and **You** for now (`src/screens/SignedInTabs.tsx`). Search and New come with their steps, so no tab is there with nothing in it. **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**.
+
+**Pages** (`src/screens/PagesTab.tsx`) lists the spaces in the order the server gives them, the home space first, then **Shared with me**, as the web's page of that name lists it: each shared space or folder by its own name, with who shared it. A space or shared folder opens to its folders and pages, a folder to its own, each level in the web's order (`childrenInOrder`): a folder's own order where it has one, otherwise by name, folders first. Back is the system's. A page opens to its title and a button that opens it in the browser, until the phone reads pages itself (step 5 of #1013).
+
+What the rows say comes from `src/pages.ts`, which runs in Node's tests: names with their control and invisible characters shown as `[U+…]` (protocol section 3.3, as the web's `plainText`), a folder without an emoji as ⭐, a space without one by its initials, and the web's words where a name doesn't open ("Unreadable folder", "Untitled"). Someone who reads a shared folder sees its published pages only, as on the web: the tree comes from the same client library call (`loadTree`).
+
+Each list is loaded once for the open vault and kept while it stays open (TanStack Query, as the web), and loads again on a pull down. Once the vault is open, each request the session sends gives up after 30 seconds (`SESSION_WAIT_MS`, `src/unlock.ts`), and the list then says the server can't be reached, with **Try again**. A list that can't be loaded because the server ended the session signs the phone out, as anywhere in the app.
 
 ## The checks
 
@@ -107,7 +118,7 @@ On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pi
 1. **The engine.** Which of the built-ins the shared packages use are there.
 2. **Encryption.** libsodium loads, and the app's native calls are in place of its JavaScript ones ([libsodium](#libsodium)). Each native call is given the same input as the JavaScript one, in every case of `packages/sodium-native/src/parity.ts`, and must give the same bytes or the same refusal. Then the passphrase key must match the one Node derives from the same input, in under a second, and a megabyte sealed and hashed natively must match JavaScript's.
 3. **The protocol's vectors.** `packages/client/test/vectors.test.ts`, the same file Node and Chromium run, with nothing changed. The check counts the native calls the tests make, and fails if there are none. The app answers its `vite-plus/test` import with `src/harness.ts`, which has the matchers that file uses. `test/harness.test.ts` runs each of them beside the real one, so a matcher too lax to catch a wrong byte fails there.
-4. **The rest of the shared library.** The vectors never call the Markdown reader, the reader's HTML or the three-way merge, so `src/library.ts` runs each on a small page: a table, a wikilink, math, a highlight, tasks and raw HTML must all come out, and a merge of a table with an emoji in it must line its columns up counting the emoji as one character. `test/library.test.ts` holds Node to the same.
+4. **The rest of the shared library.** The vectors never call the Markdown reader, the reader's HTML, the tree's order or the three-way merge, so `src/library.ts` runs each on a small page: a table, a wikilink, math, a highlight, tasks and raw HTML must all come out, three nodes must come in their positions' order, and a merge of a table with an emoji in it must line its columns up counting the emoji as one character. `test/library.test.ts` holds Node to the same.
 5. **Signing in's parts.** Reading a typed address and a returned link, and making the verifier, each lean on the engine (`URL`, the hash). `src/sign-in-checks.ts` holds the phone to the answers `test/sign-in-checks.test.ts` holds Node to.
 6. **A round trip,** if a WikiStow server answers on `http://localhost:3000` with a `/__seed` address that gives a test person's email, password and passphrase: sign in, open the vault, list the spaces and a tree, read a page, hear that space's tree change twice, and give the stream up while it is open, after which the app must stop reading within a second. The test person needs a space named Kitchen with a page in it, and the server must add a page to that space a few seconds after each line in the log that starts `WS1014 listening`. With no answer at all from that address it says so and goes on; a server that answers without a seed is a failure. The app's `fetch` is Expo's own (`expo/fetch`), not React Native's, and the check says so. An Android emulator reaches the computer's port with `adb reverse tcp:3000 tcp:3000`.
 
@@ -124,7 +135,8 @@ React Native's engine, Hermes, is not a browser. What the checks found missing, 
 | `crypto.getRandomValues` | libsodium, Yjs | `expo-crypto` (`src/polyfills.ts`) |
 | `Intl.Segmenter` | `packages/client/src/merge/body.ts` | `@formatjs/intl-segmenter` (`src/polyfills.ts`) |
 | `isomorphic-webcrypto` | Yjs's lib0 asks for it under React Native | `src/webcrypto.ts` |
-| `Array.prototype.toSorted`, `Intl.PluralRules`, `Intl.ListFormat`, `Intl.RelativeTimeFormat`, `Intl.DisplayNames`, the RegExp `v` flag, `Symbol.dispose` | Some of the shared code, and i18next's plurals | Nothing yet. The vectors and the round trip don't reach them |
+| `toSorted`, `toReversed`, `toSpliced` and `with`, on arrays and typed arrays | The tree's order (`inTreeOrder`), and more of the client library | Added where missing (`src/polyfills.ts`) |
+| `Intl.PluralRules`, `Intl.ListFormat`, `Intl.RelativeTimeFormat`, `Intl.DisplayNames`, the RegExp `v` flag, `Symbol.dispose` | Some of the shared code, and i18next's plurals | Nothing yet. The vectors and the round trip don't reach them |
 
 One thing differs between the two systems. On iOS a streaming answer reaches the app only with its first bytes: the tree-change stream, whose headers arrive in milliseconds, is handed over after 15 seconds, with the first blank line the server sends to keep it open. On Android it is handed over at once. Whatever takes a stream's answer as the sign that the server is there (ADR 0009, decision 4) has to allow for that on iOS.
 
