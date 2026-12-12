@@ -223,4 +223,19 @@ describe('what the phone keeps', () => {
     await Promise.all([one, two]);
     expect(order).toEqual(['first', 'first done', 'second']);
   });
+
+  it('has a session’s first read of the trust marks wait for a write under way', async () => {
+    const kept = phoneKept(memoryFolders(), tag);
+    const first = kept.forSession().marks;
+    let release = () => {};
+    const writing = first.exclusive?.(async () => {
+      await new Promise<void>((resolve) => (release = resolve));
+      await first.write(bytes('newer'));
+    });
+    const reading = kept.forSession().marks.read();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await writing;
+    expect(await reading).toEqual(bytes('newer'));
+  });
 });

@@ -174,6 +174,18 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
  */
 function phoneFolder(directory: Directory): PlainFolder {
   const file = (name: string) => new File(directory, name);
+  // Writes and removals of one name take turns, across every session, as
+  // they share the same `.part` and `.next`.
+  const turns = new Map<string, Promise<unknown>>();
+  const inTurn = <T>(name: string, work: () => Promise<T>): Promise<T> => {
+    const done = (turns.get(name) ?? Promise.resolve()).then(work);
+    const settled = done.catch(() => {});
+    turns.set(name, settled);
+    void settled.then(() => {
+      if (turns.get(name) === settled) turns.delete(name);
+    });
+    return done;
+  };
   return {
     read: async (name) => {
       for (const kept of [file(name), file(`${name}.next`)]) {
@@ -181,28 +193,30 @@ function phoneFolder(directory: Directory): PlainFolder {
       }
       return null;
     },
-    write: async (name, bytes) => {
-      directory.create({ intermediates: true, idempotent: true });
-      const kept = file(name);
-      // Cut short between removing the file and moving its copy in: the
-      // copy is the last whole one, and takes its place before anything else.
-      if (!kept.exists && file(`${name}.next`).exists) await file(`${name}.next`).move(kept);
-      // Written as `.part`, which nothing reads, and only whole made `.next`.
-      const part = file(`${name}.part`);
-      if (part.exists) part.delete();
-      part.create();
-      await part.write(bytes);
-      const stale = file(`${name}.next`);
-      if (stale.exists) stale.delete();
-      await part.move(file(`${name}.next`));
-      if (file(name).exists) file(name).delete();
-      await file(`${name}.next`).move(file(name));
-    },
-    remove: async (name) => {
-      for (const kept of [file(name), file(`${name}.next`), file(`${name}.part`)]) {
-        if (kept.exists) kept.delete();
-      }
-    },
+    write: (name, bytes) =>
+      inTurn(name, async () => {
+        directory.create({ intermediates: true, idempotent: true });
+        const kept = file(name);
+        // Cut short between removing the file and moving its copy in: the
+        // copy is the last whole one, and takes its place before anything else.
+        if (!kept.exists && file(`${name}.next`).exists) await file(`${name}.next`).move(kept);
+        // Written as `.part`, which nothing reads, and only whole made `.next`.
+        const part = file(`${name}.part`);
+        if (part.exists) part.delete();
+        part.create();
+        await part.write(bytes);
+        const stale = file(`${name}.next`);
+        if (stale.exists) stale.delete();
+        await part.move(file(`${name}.next`));
+        if (file(name).exists) file(name).delete();
+        await file(`${name}.next`).move(file(name));
+      }),
+    remove: (name) =>
+      inTurn(name, async () => {
+        for (const kept of [file(name), file(`${name}.next`), file(`${name}.part`)]) {
+          if (kept.exists) kept.delete();
+        }
+      }),
     // A copy whose file is gone is listed as the file it stands for.
     list: async () => {
       if (!directory.exists) return [];

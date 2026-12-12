@@ -218,8 +218,16 @@ export function phoneKept(
       queueExclusive: queueTurn,
       sending,
     };
+    // The session's first read, as it opens its marks, waits its turn too,
+    // so it sees what a write still under way from the last session keeps.
+    // Later reads come within a turn already (`KeptMarks`), and go at once.
+    let opened = false;
     const marks: KeptFile = {
-      read: () => meta.read(TRUST_MARKS),
+      read: () => {
+        if (opened) return meta.read(TRUST_MARKS);
+        opened = true;
+        return marksTurn(() => meta.read(TRUST_MARKS));
+      },
       write: (sealed) => meta.write(TRUST_MARKS, sealed),
       exclusive: marksTurn,
     };

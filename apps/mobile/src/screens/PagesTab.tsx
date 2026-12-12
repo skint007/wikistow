@@ -124,6 +124,15 @@ async function askingFirst(connection: Connection, load: () => void) {
   load();
 }
 
+/**
+ * Says the connection was lost, as it stood when the read began: a read
+ * from before the app came back online says nothing of the server now.
+ */
+const lostSince = (connection: Connection) => {
+  const since = connection.now();
+  return () => connection.lost(since);
+};
+
 /** `askingFirst`, and whether it is asking: a pull's spinner stays while the server is asked. */
 function useAskingFirst(connection: Connection) {
   const [asking, setAsking] = useState(false);
@@ -281,7 +290,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
         () => library.loadSpaces(ctx),
         () => library.keptSpaceList(ctx).spaces,
         library,
-        () => tools.connection.lost(),
+        lostSince(tools.connection),
       ),
   });
   const shared = useQuery({
@@ -292,7 +301,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
         () => library.sharedWithMe(ctx),
         () => library.keptSpaceList(ctx).shared,
         library,
-        () => tools.connection.lost(),
+        lostSince(tools.connection),
       ),
   });
   const spacesFailure = useSignedOutBy(spaces);
@@ -382,7 +391,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         () => library.loadTree(ctx, spaceId),
         () => library.keptTree(ctx, spaceId),
         library,
-        () => tools.connection.lost(),
+        lostSince(tools.connection),
       ),
   });
   const rows = useMemo(

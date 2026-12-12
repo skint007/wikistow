@@ -82,7 +82,11 @@ export class Connection {
     this.#startProbing();
   }
 
-  /** How to ask the server whether it answers: true if it did. */
+  /**
+   * How to ask the server whether it answers: true if it did. The probe
+   * says it heard the server itself (`heard`), the moment the answer comes:
+   * this doesn't say so again later, after the connection may have gone.
+   */
   setProbe(probe: () => Promise<boolean>): void {
     this.#probe = probe;
     if (!this.#state.online) this.#startProbing();
@@ -93,9 +97,7 @@ export class Connection {
     if (this.#state.online || !this.#probe || this.#stopped) return Promise.resolve();
     const probe = this.#probe;
     this.#checking ??= probe()
-      .then((answered) => {
-        if (answered && !this.#stopped) this.heard();
-      })
+      .then(() => {})
       .catch(() => {})
       .finally(() => {
         this.#checking = null;
@@ -128,14 +130,17 @@ export class Connection {
    */
   watch(send: typeof fetch): typeof fetch {
     return async (input, init) => {
+      // As the app stood when it was sent: a request from before it came
+      // back online says nothing of the server now.
+      const since = this.#returns;
       let answer: Response;
       try {
         answer = await send(input, init);
       } catch (error) {
-        if (unanswered(error, init?.signal)) this.lost();
+        if (unanswered(error, init?.signal)) this.lost(since);
         throw error;
       }
-      if (!fromServer(answer)) this.lost();
+      if (!fromServer(answer)) this.lost(since);
       return answer;
     };
   }

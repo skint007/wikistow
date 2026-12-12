@@ -71,8 +71,10 @@ describe('the connection', () => {
     const connection = new Connection({ online: false });
     let asked = 0;
     let answers = false;
+    // As the app's probe: it says it heard the server itself, as the answer comes.
     connection.setProbe(async () => {
       asked += 1;
+      if (answers) connection.heard();
       return answers;
     });
     await vi.advanceTimersByTimeAsync(PROBE_MS);
@@ -92,7 +94,10 @@ describe('the connection', () => {
     let answer = (_answered: boolean) => {};
     connection.setProbe(() => {
       asked += 1;
-      return new Promise((resolve) => (answer = resolve));
+      return new Promise<boolean>((resolve) => (answer = resolve)).then((answered) => {
+        if (answered) connection.heard();
+        return answered;
+      });
     });
     const first = connection.check();
     const second = connection.check();
@@ -126,6 +131,23 @@ describe('the connection', () => {
     connection.lost(before);
     expect(connection.get().online).toBe(true);
     connection.lost(connection.now());
+    expect(connection.get().online).toBe(false);
+    connection.stop();
+  });
+
+  it('isn’t brought online again by a probe whose answer came before the connection went', async () => {
+    const connection = new Connection({ online: false });
+    let finish = () => {};
+    connection.setProbe(async () => {
+      connection.heard();
+      // The account's answer is being kept meanwhile; a read fails then.
+      await new Promise<void>((resolve) => (finish = resolve));
+      return true;
+    });
+    const checking = connection.check();
+    connection.lost(connection.now());
+    finish();
+    await checking;
     expect(connection.get().online).toBe(false);
     connection.stop();
   });

@@ -163,9 +163,18 @@ export function SignedInTabs({
     [queries],
   );
   // Every page, as the desktop keeps them (ADR 0009, decision 1).
+  // A run that ends once the app is offline kept what's shown meanwhile:
+  // it loads again from what's kept.
   const keeper = useMemo(
-    () => makeKeeper((ctx, spaces) => pages.library.keep(ctx, spaces)),
-    [pages.library],
+    () =>
+      makeKeeper(
+        (ctx, spaces) => pages.library.keep(ctx, spaces),
+        () => {
+          if (pages.connection.get().online) return;
+          void queries.cancelQueries().then(() => queries.invalidateQueries());
+        },
+      ),
+    [pages.library, pages.connection, queries],
   );
   useFollowing(queries, pages, following, keeper);
   const { words } = pages;
