@@ -80,6 +80,7 @@ export function VaultPanel({
   accountId,
   tools,
   signedOut,
+  leaving,
   frame,
 }: {
   words: Words;
@@ -89,6 +90,11 @@ export function VaultPanel({
   tools: VaultTools;
   /** The server no longer knows the session. */
   signedOut: () => void;
+  /**
+   * Whether the account is being left, as by signing out: true from the
+   * moment it starts, before the panel is gone. No key is kept from then on.
+   */
+  leaving: () => boolean;
   frame: VaultFrame;
 }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
@@ -231,7 +237,7 @@ export function VaultPanel({
     if (check) {
       const already = await rememberedFor(tools.stores, session, accountId);
       // Gone meanwhile, as by signing out: the stores are no longer this panel's.
-      if (gone.current || mine !== step.current) return;
+      if (gone.current || leaving() || mine !== step.current) return;
       if (rememberNext && already?.version === result.unlocked.version) {
         // Kept already, as after a cancelled check: writing it again would
         // ask for the finger on Android, and cancelling would lose it.
@@ -293,7 +299,8 @@ export function VaultPanel({
 
   /** The switch under an open vault: remember its key now, or forget it. */
   const setRemembered = async (on: boolean) => {
-    if (state.kind !== 'open' || state.busy || !unlocked.current) return;
+    // A tap that comes in as the account is left keeps nothing.
+    if (state.kind !== 'open' || state.busy || !unlocked.current || leaving()) return;
     const mine = ++step.current;
     const since = keyChanges(tools.stores);
     setState({ kind: 'open', remembered: state.remembered, busy: true });

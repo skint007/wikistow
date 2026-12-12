@@ -316,8 +316,9 @@ export async function remember(
   const stands = () => {
     if (keyChanges(stores) !== since) throw new Overtaken();
   };
+  // Overtaken before writing anything: what's there is someone else's, and stays.
+  stands();
   try {
-    stands();
     await stores.key.write(JSON.stringify({ ...marker, key: toBase64(unlocked.vault.vaultKey) }));
     stands();
     await stores.marker.write(JSON.stringify(marker));
@@ -410,6 +411,9 @@ export async function openRemembered(
     await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
+  // Forgotten or replaced already, as after signing in as someone else:
+  // nobody is asked for a face or finger for a key that isn't this one.
+  if (keyChanges(stores) !== since) return { ok: false, problem: 'notChecked' };
   let text: string | null;
   try {
     text = await stores.key.read();

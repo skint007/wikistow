@@ -182,6 +182,7 @@ export function AccountScreen({
       accountId={who.account.id}
       tools={vault}
       signedOut={() => leave(true)}
+      leaving={() => over.current}
       frame={{
         locked: lockedScreen,
         open: (ctx, vaultCard) =>
