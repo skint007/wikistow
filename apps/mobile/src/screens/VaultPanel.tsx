@@ -473,7 +473,9 @@ export function VaultPanel({
     let over = false;
     const current = () => !gone.current && unlocked.current === opened;
     void lib
-      .confirmSession(opened.ctx)
+      // The wrapper served isn't kept here: the next online unlock keeps it,
+      // once the directory has said the keys it opens to are the person's.
+      .confirmSession(opened.ctx, { keepWrapper: false })
       .then(async (outcome) => {
         if (!current()) return;
         if (outcome === 'confirmed') setConfirmations((count) => count + 1);

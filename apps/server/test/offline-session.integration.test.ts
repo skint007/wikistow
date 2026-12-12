@@ -123,6 +123,22 @@ describe('a session opened offline', () => {
     expect((await keptUnlock(changed.content).vault())?.version).toBe(2);
   });
 
+  it('leaves the wrapper to the app when it keeps it itself, once the directory answered', async () => {
+    const changed = await keptDevice();
+    await keepWrapper(changed.content, await changed.alice.api.call(vaultRoutes.getVault));
+    await changeVaultPassphrase({
+      api: changed.alice.api,
+      crypto: inlineVaultCrypto,
+      vault: changed.alice.vault,
+      passphrase: 'a passphrase from elsewhere',
+      kdf: FAST_KDF,
+    });
+    expect(await confirmSession(changed.backOnline, { keepWrapper: false })).toBe(
+      'passphrase-changed',
+    );
+    expect((await keptUnlock(changed.content).vault())?.version).toBe(1);
+  });
+
   it('keeps its wrapper when the vault was replaced elsewhere, as after a rotation', async () => {
     const { alice, opened, content } = await keptDevice();
     const id = alice.vault.identity.public.id;
