@@ -358,6 +358,33 @@ describe('a page’s images', () => {
     expect([...got.keys()]).toEqual(['a4', 'a3', 'a2', 'a1']);
   });
 
+  it('gives a failed read’s share to the images after it', async () => {
+    const read = async (id: string) => {
+      if (id === 'first') throw new Error('no');
+      return bytesOf(8);
+    };
+    const wanted = ['first', 'second', 'third', 'fourth'].map((id) => image(id, 8));
+    const got = await readImages(wanted, read, { each: 8, all: 24 });
+    expect([...got.keys()]).toEqual(['second', 'third', 'fourth']);
+  });
+
+  it('reads no more than a few at once, whatever they come to', async () => {
+    let reading = 0;
+    let most = 0;
+    // Each lists one byte, and reads as nine: only the first fits.
+    const read = async () => {
+      reading += 1;
+      most = Math.max(most, reading);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      reading -= 1;
+      return bytesOf(9);
+    };
+    const wanted = Array.from({ length: 12 }, (_, at) => image(`i${at}`, 1));
+    const got = await readImages(wanted, read, { each: 10, all: 10, atOnce: 3 });
+    expect([...got.keys()]).toEqual(['i0']);
+    expect(most).toBe(3);
+  });
+
   it('asks for no more once the page is left', async () => {
     const asked: string[] = [];
     const leaving = new AbortController();

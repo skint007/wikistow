@@ -290,10 +290,12 @@ export const pageAddress = (server: string, spaceId: string, pageId: string) =>
 export type WantedImage<A> = { id: string; uses: number; size: number; attachment: A };
 
 /**
- * Read a page's images, `atOnce` at a time: those that fit `each` and,
- * each use counted, `all` together, in the page's order, by the size the
- * page lists and then by the bytes read. Stops asking once `signal` aborts,
- * as when the page is left; one that fails isn't among them.
+ * Read a page's images, in the page's order, `atOnce` at a time: those
+ * whose bytes fit `each` and, each use counted, `all` together. An image
+ * is asked for once what the page lists of it fits beside those taken and
+ * those being read; one that fails, or reads larger than listed, gives its
+ * share back to those after it. Stops asking once `signal` aborts, as when
+ * the page is left.
  */
 export async function readImages<A>(
   wanted: readonly WantedImage<A>[],
@@ -305,36 +307,38 @@ export async function readImages<A>(
     signal,
   }: { each: number; all: number; atOnce?: number; signal?: AbortSignal | undefined },
 ): Promise<Map<string, Uint8Array>> {
-  let listed = 0;
-  const chosen = wanted.filter((image) => {
-    const cost = image.size * image.uses;
-    if (image.size > each || listed + cost > all) return false;
-    listed += cost;
-    return true;
-  });
-  const got = new Map<string, Uint8Array>();
-  let next = 0;
-  const worker = async () => {
-    while (next < chosen.length && !signal?.aborted) {
-      const image = chosen[next++]!;
-      try {
-        got.set(image.id, await read(image.attachment));
-      } catch {
-        // Not among them, as the web shows an image it can't open.
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(atOnce, chosen.length) }, worker));
-  // In the page's order, by what was read: a listed size may not be the bytes'.
   const images = new Map<string, Uint8Array>();
   let spent = 0;
-  for (const image of chosen) {
-    const bytes = got.get(image.id);
-    if (!bytes) continue;
-    const cost = bytes.length * image.uses;
-    if (bytes.length > each || spent + cost > all) continue;
-    spent += cost;
-    images.set(image.id, bytes);
+  let reserved = 0;
+  const reading: { image: WantedImage<A>; cost: number; bytes: Promise<Uint8Array | null> }[] = [];
+  let next = 0;
+  const ask = () => {
+    while (reading.length < atOnce && next < wanted.length && !signal?.aborted) {
+      const image = wanted[next]!;
+      const cost = image.size * image.uses;
+      // Never to fit, whatever the reads under way come to: passed over.
+      if (image.size > each || spent + cost > all) {
+        next += 1;
+        continue;
+      }
+      // To fit only if one under way fails: asked for once they're done.
+      if (spent + reserved + cost > all) return;
+      next += 1;
+      reserved += cost;
+      // One that fails isn't shown, as the web shows an image it can't open.
+      reading.push({ image, cost, bytes: read(image.attachment).catch(() => null) });
+    }
+  };
+  ask();
+  while (reading.length > 0 && !signal?.aborted) {
+    const { image, cost, bytes } = reading.shift()!;
+    const got = await bytes;
+    reserved -= cost;
+    if (got && got.length <= each && spent + got.length * image.uses <= all) {
+      spent += got.length * image.uses;
+      images.set(image.id, got);
+    }
+    ask();
   }
   return images;
 }
