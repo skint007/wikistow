@@ -251,4 +251,42 @@ describe('answerWithin', () => {
     await reader.cancel();
     expect(sent[0]?.signal?.aborted).toBe(true);
   });
+
+  it('leaves no read rejecting unheard when the phone errors the body on Lock', async () => {
+    const unheard: unknown[] = [];
+    const listen = (reason: unknown) => unheard.push(reason);
+    process.on('unhandledRejection', listen);
+    try {
+      // As Expo's fetch: the body holds a part already, and errors once the request aborts.
+      const send: typeof fetch = async (_input, init) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"held":'));
+            init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+          },
+        });
+        return new RealResponse(body);
+      };
+      const ended = new AbortController();
+      const answer = await answerWithin(send, WAIT, ended.signal)('https://wiki.example.com/api/x');
+      ended.abort(new Error('locked'));
+      await expect(answer.text()).rejects.toThrow('locked');
+      await sleep(20);
+      expect(unheard).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', listen);
+    }
+  });
+
+  it('keeps a body read to its end as it is when the reader is cancelled after', async () => {
+    const { send, sent } = server({ parts: [{ after: 5, text: 'all' }] });
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+    const reader = answer.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    expect((await reader.read()).done).toBe(true);
+    // As the client's JSON-lines reader does, in its `finally`.
+    await reader.cancel();
+    expect((await reader.read()).done).toBe(true);
+    expect(sent[0]?.signal?.aborted).toBe(false);
+  });
 });

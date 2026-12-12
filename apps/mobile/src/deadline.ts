@@ -41,13 +41,16 @@ class Waiting {
   }
 
   /**
-   * `work`'s result, unless the request is given up before it comes or by
-   * the time it has: then the reason. So an answer the phone holds already
-   * is never read after Lock, whatever its `fetch` does with the abort. The
-   * listener goes with each piece of work, so a long stream piles none up.
+   * `work`'s result, unless the request is given up before it starts or by
+   * the time it has settled: then the reason. Started only once the request
+   * is known to stand, so no read is left rejecting with nobody to hear it,
+   * and an answer the phone holds already is never read after Lock, whatever
+   * its `fetch` does with the abort. The listener goes with each piece of
+   * work, so a long stream piles none up.
    */
-  until<T>(work: Promise<T>): Promise<T> {
+  until<T>(work: () => Promise<T>): Promise<T> {
     if (this.#over) return Promise.reject(this.#over.reason);
+    const running = work();
     return new Promise<T>((resolve, reject) => {
       const stopped = () => reject(this.#over?.reason);
       this.stop.signal.addEventListener('abort', stopped);
@@ -56,7 +59,7 @@ class Waiting {
         if (this.#over) reject(this.#over.reason);
         else done();
       };
-      work.then(
+      running.then(
         (value) => settle(() => resolve(value)),
         (error: unknown) => settle(() => reject(error)),
       );
@@ -99,7 +102,7 @@ export function answerWithin(send: typeof fetch, ms: number, ended?: AbortSignal
     let response: Response;
     try {
       waiting.wait();
-      response = await waiting.until(send(input, { ...init, signal: waiting.stop.signal }));
+      response = await waiting.until(() => send(input, { ...init, signal: waiting.stop.signal }));
       waiting.pause();
     } catch (error) {
       waiting.end();
@@ -123,23 +126,30 @@ export function answerWithin(send: typeof fetch, ms: number, ended?: AbortSignal
 function answer(response: Response, source: ReadableStream<Uint8Array>, waiting: Waiting) {
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let used = false;
+  // Read to its end: there is nothing left to give up.
+  let finished = false;
   const read = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
-    reader ??= source.getReader();
+    if (finished) return { done: true, value: undefined };
+    const from = (reader ??= source.getReader());
     waiting.wait();
     try {
-      const part = await waiting.until(reader.read());
+      const part = await waiting.until(() => from.read());
       waiting.pause();
-      if (part.done) waiting.end();
+      if (part.done) {
+        finished = true;
+        waiting.end();
+      }
       return part;
     } catch (error) {
       waiting.end();
-      void reader.cancel(error).catch(() => {});
+      void from.cancel(error).catch(() => {});
       throw error;
     }
   };
   // A reader that stops early closes the connection too: Expo's iOS `fetch`
   // goes on downloading a body whose stream is cancelled, out of Lock's reach.
   const cancel = async (reason?: unknown) => {
+    if (finished) return;
     waiting.giveUp(reason ?? new DOMException('The answer was not wanted', 'AbortError'));
     await (reader ?? source).cancel(reason).catch(() => {});
   };

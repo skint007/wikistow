@@ -286,6 +286,28 @@ async function unlocked() {
 }
 
 describe('the remembered key', () => {
+  it('is forgotten after a write still waiting for the finger, not before it', async () => {
+    const { marker, key, stores: kept } = stores();
+    // The fingerprint prompt, open until the person touches the sensor.
+    let touch!: () => void;
+    const touched = new Promise<void>((done) => (touch = done));
+    const write = key.write.bind(key);
+    key.write = async (text: string) => {
+      await touched;
+      await write(text);
+    };
+    const opened = await unlocked();
+    const keeping = remember(kept, SESSION, opened);
+    // Signed out meanwhile, as when the server ends the session.
+    const forgetting = forget(kept);
+    await new Promise((done) => setTimeout(done, 10));
+    touch();
+    await keeping;
+    await forgetting;
+    expect(key.text).toBeNull();
+    expect(marker.text).toBeNull();
+  });
+
   it('is kept behind the check, and the marker says for which server, account and version', async () => {
     const kept = stores();
     await remember(kept.stores, SESSION, await unlocked());
