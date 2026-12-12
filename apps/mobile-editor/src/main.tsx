@@ -1,7 +1,12 @@
 import { showLanguage } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import { PageEditor } from '@/page/editor/page-editor';
-import type { AttachmentAssist, EditorSurfaceHandle, LinkAssist } from '@/page/editor/surface';
+import {
+  lineBreakOf,
+  type AttachmentAssist,
+  type EditorSurfaceHandle,
+  type LinkAssist,
+} from '@/page/editor/surface';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -12,8 +17,16 @@ import '@wikistow/ui/styles.css';
 import './keyboard.css';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { imageUrl, listen, send, type Opening } from './bridge';
+import { imageUrl, listen, send, upload, type Opening } from './bridge';
+import { ATTACHMENT_SCHEME } from '@/page/attachments';
+import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
+
+/** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
+function attachmentLink(ref: AttachmentRef) {
+  const text = ref.name.replace(/[[\]\\]/g, '\\$&');
+  return `${ref.mediaType.startsWith('image/') ? '!' : ''}[${text}](${ATTACHMENT_SCHEME}${ref.id})`;
+}
 
 function Editor({ opening }: { opening: Opening }) {
   const links = useMemo<LinkAssist>(
@@ -34,11 +47,54 @@ function Editor({ opening }: { opening: Opening }) {
     }),
     [opening],
   );
-  const attachments = useMemo<AttachmentAssist>(
-    () => ({ list: opening.attachments, url: (ref) => imageUrl(ref.id) }),
-    [opening],
-  );
   const surface = useRef<EditorSurfaceHandle | null>(null);
+  // The page's files, with those added here since it opened.
+  const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
+  const attachments = useMemo<AttachmentAssist>(
+    () => ({ list: files, url: (ref) => imageUrl(ref.id) }),
+    [files],
+  );
+  // Files the person chose or pasted: added through the app, then linked
+  // where the editor says, or at the end of the page where it can't.
+  const addFiles = (chosen: File[], place: (markdown: string) => boolean) =>
+    void (async () => {
+      // Leaving waits until their links are in and said.
+      send({ type: 'adding', on: true });
+      try {
+        await addAll(chosen, place);
+      } finally {
+        // Said before the bracket closes: the visual editor says its edits
+        // a moment later, and the app counts the files added once it closes.
+        const handle = surface.current;
+        if (handle) send({ type: 'changed', markdown: handle.read() });
+        send({ type: 'adding', on: false });
+      }
+    })();
+  const addAll = async (chosen: File[], place: (markdown: string) => boolean) => {
+    const added: AttachmentRef[] = [];
+    for (const file of chosen) {
+      const ref = await upload(file);
+      if (ref) added.push(ref);
+    }
+    if (added.length === 0) return;
+    setFiles((now) => [...now, ...added]);
+    const links = added.map(attachmentLink);
+    // One line each where the editor puts them, as the web's: a blank line
+    // would split the table or list they go in.
+    if (!place(links.join('\n'))) {
+      // At the end instead, said as an edit: `replace` doesn't say it.
+      const handle = surface.current;
+      if (handle) {
+        // In the page's own line breaks, as the web's `#append`.
+        const text = handle.read();
+        const markdown = [text.trimEnd(), ...links]
+          .filter(Boolean)
+          .join(lineBreakOf(text).repeat(2));
+        handle.replace(markdown);
+        send({ type: 'changed', markdown });
+      }
+    }
+  };
   // Read afresh: the visual editor says an edit only once it is checked,
   // and a property's field once it loses focus, so it does first.
   useEffect(
@@ -63,8 +119,7 @@ function Editor({ opening }: { opening: Opening }) {
       status={null}
       links={links}
       attachments={attachments}
-      // Adding files is the web's for now.
-      onFiles={() => {}}
+      onFiles={addFiles}
     />
   );
 }

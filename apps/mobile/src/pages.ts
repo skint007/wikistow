@@ -49,6 +49,8 @@ export interface PagesLibrary {
   movedTo: typeof movedOperations.movedTo;
   /** A new draft on top of the last (`editing.ts`). */
   saveDraft: typeof pageOperations.saveDraft;
+  /** A file sealed and uploaded for the page's draft, as the editor adds one. */
+  uploadAttachment: typeof pageOperations.uploadAttachment;
   /** What editing saves with, as the web does (`editing.ts`). */
   editing: EditLibrary;
 }

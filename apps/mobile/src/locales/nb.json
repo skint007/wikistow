@@ -125,6 +125,7 @@
     "cancel": "Avbryt",
     "lockUnsaved": "De siste endringene dine på denne siden er ikke lagret. Vil du låse likevel og miste dem?",
     "copyText": "Kopier teksten",
-    "notSaved": "Utkastet kunne ikke lagres"
+    "notSaved": "Utkastet kunne ikke lagres",
+    "fileNotAdded": "Filen kunne ikke legges til akkurat nå. Prøv igjen."
   }
 }

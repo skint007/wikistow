@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { answerWithin, type Link } from '../src/deadline.ts';
+import { answerWithin, SLOWEST_SEND, type Link } from '../src/deadline.ts';
 
 /** A link that counts the requests given up for want of an answer. */
 const losing = (lost: () => void): Link => ({
@@ -239,6 +239,17 @@ describe('answerWithin', () => {
     const stalled = server({ deaf: true, parts: [{ after: 3 * WAIT, text: '{}' }] });
     const answer = await answerWithin(stalled.send, WAIT)('https://wiki.example.com/api/x');
     await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('waits for the headers as long besides as the body takes to send at the slowest', async () => {
+    const { send } = server({ headersAfter: 3 * WAIT, parts: [{ after: 0, text: '{}' }] });
+    // A second's sending, at the slowest, for headers late by three waits.
+    const body = new Uint8Array(SLOWEST_SEND);
+    const asked = answerWithin(send, WAIT)('https://wiki.example.com/api/x', {
+      method: 'PUT',
+      body,
+    });
+    expect(await (await asked).text()).toBe('{}');
   });
 
   it('gives a fresh wait to each request', async () => {

@@ -125,6 +125,7 @@
     "cancel": "Cancelar",
     "lockUnsaved": "Suas últimas alterações nesta página não estão salvas. Bloquear mesmo assim e perdê-las?",
     "copyText": "Copiar texto",
-    "notSaved": "Não foi possível salvar o rascunho"
+    "notSaved": "Não foi possível salvar o rascunho",
+    "fileNotAdded": "Não foi possível adicionar o arquivo agora. Tente de novo."
   }
 }

@@ -125,6 +125,7 @@
     "cancel": "Annulla",
     "lockUnsaved": "Le tue ultime modifiche a questa pagina non sono salvate. Bloccare comunque e perderle?",
     "copyText": "Copia testo",
-    "notSaved": "Non è stato possibile salvare la bozza"
+    "notSaved": "Non è stato possibile salvare la bozza",
+    "fileNotAdded": "Non è stato possibile aggiungere il file in questo momento. Riprova."
   }
 }

@@ -1,4 +1,5 @@
 import type {
+  AttachmentRef,
   Autosave,
   OpenedPayload,
   Pace,
@@ -19,6 +20,11 @@ export interface EditLibrary {
   revisePayload(previous: OpenedPayload, changes: PayloadChanges): PagePayload;
   /** A new version's ID, made here so a save whose answer was lost can be sent again under it. */
   newRevisionId(): RevisionId;
+  /** Refuse (`PageTooLarge`) a payload larger than a version may hold. */
+  checkPayloadSize(payload: PagePayload): void;
+  withoutLinkTable(payload: PagePayload): PagePayload;
+  /** The most files a version may list (`MAX_ATTACHMENTS`). */
+  maxAttachments: number;
 }
 
 /** The draft an edit builds on: the version saved last, in its region, with its payload. */
@@ -65,6 +71,12 @@ export class EditSession {
   /** A save sent whose answer never came, sent again first. */
   #attempt: Attempt | null = null;
   #closed = false;
+  /** Files added since the last save, which the next lists. */
+  #added: AttachmentRef[] = [];
+  // Those whose link the text has had: no room is kept for them after.
+  #placed = new Set<string>();
+  /** The text as the editor last said it, which an added file is saved with. */
+  #latest: string | null = null;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -118,10 +130,14 @@ export class EditSession {
     // Closed while that was sent: nothing newer goes.
     if (this.#closed) return;
     const base = this.#base;
-    if (base.payload.markdown === markdown) return;
+    const listed = new Set(base.payload.attachments.map((ref) => ref.id));
+    const added = this.#added.filter((ref) => !listed.has(ref.id));
+    if (base.payload.markdown === markdown && added.length === 0) return;
     const payload = this.#library.revisePayload(
       { kind: 'current', payload: base.payload },
-      { markdown },
+      added.length > 0
+        ? { markdown, attachments: [...base.payload.attachments, ...added] }
+        : { markdown },
     );
     await this.#send({
       basedOn: base.revisionId,
@@ -132,7 +148,52 @@ export class EditSession {
   }
 
   /** The text as the editor holds it now: saved once typing pauses. */
+  /** The files the next save lists: the draft's, and those added since. */
+  #files(): AttachmentRef[] {
+    const listed = new Set(this.#base.payload.attachments.map((ref) => ref.id));
+    return [...this.#base.payload.attachments, ...this.#added.filter((ref) => !listed.has(ref.id))];
+  }
+
+  /** Whether another file may be listed: under the count, and the draft still small enough to save. */
+  canAttach(ref?: AttachmentRef): boolean {
+    if (this.#closed) return false;
+    const files = this.#files();
+    if (files.length + 1 > this.#library.maxAttachments) return false;
+    if (!ref) return true;
+    // With its link, and those of files added before it that the text
+    // doesn't have yet, as the editor puts them in (`attachmentLink`), at the most.
+    const text = this.#latest ?? this.#base.payload.markdown;
+    const links = [...this.#added, ref]
+      .filter((file) => !this.#placed.has(file.id) && !text.includes(`(attachment:${file.id})`))
+      .map((file) => `\n\n![${file.name.replace(/[[\]\\]/g, '\\$&')}](attachment:${file.id})\n`);
+    const markdown = text + links.join('');
+    const payload = this.#library.revisePayload(
+      { kind: 'current', payload: this.#base.payload },
+      { markdown, attachments: [...files, ref] },
+    );
+    try {
+      this.#library.checkPayloadSize(this.#library.withoutLinkTable(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A file uploaded for the page (`uploadAttachment`): listed in the next
+   * save, with the text as it is then, as the web's session adds one.
+   */
+  attach(ref: AttachmentRef) {
+    if (this.#closed) return;
+    this.#added = [...this.#added, ref];
+    this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
   edit(markdown: string) {
+    this.#latest = markdown;
+    for (const file of this.#added) {
+      if (markdown.includes(`(attachment:${file.id})`)) this.#placed.add(file.id);
+    }
     if (!this.#closed) this.#autosave.schedule(markdown);
   }
 

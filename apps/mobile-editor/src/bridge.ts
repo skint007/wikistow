@@ -21,7 +21,9 @@ export type ToEditor =
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
   | { type: 'read'; id: number }
   /** Take no edits while `on`, as while leaving saves what was said. */
-  | { type: 'hold'; on: boolean };
+  | { type: 'hold'; on: boolean }
+  /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
+  | { type: 'uploaded'; id: number; ref: AttachmentRef | null };
 
 /** To the app. */
 export type FromEditor =
@@ -29,7 +31,13 @@ export type FromEditor =
   | { type: 'changed'; markdown: string }
   | { type: 'attachment'; id: string }
   /** The text as it is now, for the app's `read`. */
-  | { type: 'text'; id: number; markdown: string };
+  | { type: 'text'; id: number; markdown: string }
+  /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */
+  | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
+  /** A file the person chose that isn't sent: too large, or it couldn't be read. */
+  | { type: 'fileRefused'; name: string }
+  /** Files being added (`on`), until their links are in and said (`off`), which leaving waits for. */
+  | { type: 'adding'; on: boolean };
 
 declare global {
   interface Window {
@@ -73,4 +81,56 @@ export function imageUrl(id: string): Promise<string | null> {
     send({ type: 'attachment', id });
   }
   return found;
+}
+
+const uploads = new Map<number, (ref: AttachmentRef | null) => void>();
+let uploadsAsked = 0;
+listen((message) => {
+  if (message.type !== 'uploaded') return;
+  uploads.get(message.id)?.(message.ref);
+  uploads.delete(message.id);
+});
+
+/** `bytes` as base64, in slices, as a large file would overflow one call. */
+function base64(bytes: Uint8Array): string {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+}
+
+/**
+ * The largest file added, as the app takes it: a public link's file
+ * (25 MB, `MAX_FILE_BYTES`) less what sealing it adds.
+ */
+export const FILE_LIMIT = 25 * 1024 * 1024 - 40;
+
+/**
+ * Add `file` to the page through the app, which seals and uploads it; null
+ * if it couldn't be. One too large isn't read at all, and one that can't
+ * be read is said to the app, which tells the person.
+ */
+export async function upload(file: File): Promise<AttachmentRef | null> {
+  if (file.size > FILE_LIMIT) {
+    send({ type: 'fileRefused', name: file.name });
+    return null;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    send({ type: 'fileRefused', name: file.name });
+    return null;
+  }
+  const id = (uploadsAsked += 1);
+  const answered = new Promise<AttachmentRef | null>((resolve) => uploads.set(id, resolve));
+  send({
+    type: 'upload',
+    id,
+    name: file.name,
+    mediaType: file.type || 'application/octet-stream',
+    data: base64(bytes),
+  });
+  return answered;
 }

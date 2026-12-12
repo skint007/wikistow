@@ -1,11 +1,14 @@
 import {
   Autosave,
+  checkPayloadSize,
   newPayload,
   PageTooLarge,
   revisePayload,
+  withoutLinkTable,
   type SaveStatus,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { pageRoutes } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import { EditSession, type EditBase, type SaveDraft } from '../src/editing.ts';
 
@@ -13,6 +16,9 @@ let made = 0;
 const library = {
   Autosave,
   revisePayload,
+  checkPayloadSize,
+  withoutLinkTable,
+  maxAttachments: 2,
   newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
 };
 const REGION = { kind: 'owner' } as const;
@@ -154,6 +160,70 @@ describe('editing a page on the phone', () => {
     await editing.flush();
     expect(sent.map((input) => input.payload.markdown)).toEqual(['# Far too long', '# Fits']);
     expect(editing.status).toBe('saved');
+  });
+
+  it('lists a file added in the next save, even with the text unchanged', async () => {
+    const { sent, save } = server();
+    const { editing } = session(save);
+    const file = { id: 'file-1', name: 'dot.png', mediaType: 'image/png' } as never;
+    editing.attach(file);
+    await editing.flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.payload.markdown).toBe('# Beds');
+    expect(sent[0]!.payload.attachments).toEqual([file]);
+    // The next save builds on it: listed once, not again.
+    editing.edit('# Beds\n\n![dot](attachment:file-1)');
+    await editing.flush();
+    expect(sent[1]!.payload.attachments).toEqual([file]);
+  });
+
+  it('takes no more files than a version may list', async () => {
+    const { save } = server();
+    const { editing } = session(save);
+    const file = (id: string) => ({ id, name: `${id}.png`, mediaType: 'image/png' }) as never;
+    expect(editing.canAttach(file('a'))).toBe(true);
+    editing.attach(file('a'));
+    expect(editing.canAttach()).toBe(true);
+    editing.attach(file('b'));
+    // Two is this test's most.
+    expect(editing.canAttach()).toBe(false);
+    expect(editing.canAttach(file('c'))).toBe(false);
+  });
+
+  it('takes no file whose link would make the text too large', () => {
+    const { save } = server();
+    const { editing } = session(save);
+    // Room for a few bytes more, not the link.
+    editing.edit('x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES - 5));
+    const file = { id: 'a', name: 'a.png', mediaType: 'image/png' } as never;
+    expect(editing.canAttach()).toBe(true);
+    expect(editing.canAttach(file)).toBe(false);
+    editing.close();
+  });
+
+  it('keeps room for the links of files added before, not yet in the text', () => {
+    const { save } = server();
+    const { editing } = session(save);
+    // Room for one link (25 bytes at the most), not two.
+    editing.edit('x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES - 30));
+    const file = (id: string) => ({ id, name: `${id}.png`, mediaType: 'image/png' }) as never;
+    expect(editing.canAttach(file('a'))).toBe(true);
+    editing.attach(file('a'));
+    expect(editing.canAttach(file('b'))).toBe(false);
+    editing.close();
+  });
+
+  it('keeps no room for a link the text had and lost', () => {
+    const { save } = server();
+    const { editing } = session(save);
+    const text = 'x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES - 30);
+    const file = (id: string) => ({ id, name: `${id}.png`, mediaType: 'image/png' }) as never;
+    editing.attach(file('a'));
+    editing.edit(`${text}(attachment:a)`);
+    // The link taken out again: its room is free for the next file.
+    editing.edit(text);
+    expect(editing.canAttach(file('b'))).toBe(true);
+    editing.close();
   });
 
   it('sends nothing once closed', async () => {
