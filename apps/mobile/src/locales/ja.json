@@ -110,5 +110,18 @@
     "alertImportant": "重要",
     "alertWarning": "警告",
     "alertCaution": "注意"
+  },
+  "edit": {
+    "edit": "編集",
+    "saved": "すべての変更を保存しました",
+    "pending": "未保存の変更があります",
+    "saving": "保存しています…",
+    "conflict": "未保存: ほかの人がこの下書きを変更しました",
+    "tooLarge": "未保存: 大きすぎます",
+    "error": "未保存",
+    "conflictMine": "編集中に、ほかの人がこの下書きを保存しました。変更はまだ保存されていません。",
+    "leaveUnsaved": "このページへの最新の変更は保存されていません。それでも移動して、変更を失いますか?",
+    "discard": "破棄",
+    "cancel": "キャンセル"
   }
 }

@@ -110,5 +110,18 @@
     "alertImportant": "Viktig",
     "alertWarning": "Advarsel",
     "alertCaution": "Forsiktig"
+  },
+  "edit": {
+    "edit": "Rediger",
+    "saved": "Alle endringer er lagret",
+    "pending": "Ulagrede endringer",
+    "saving": "Lagrer…",
+    "conflict": "Ikke lagret: noen andre endret dette utkastet",
+    "tooLarge": "Ikke lagret: for stort",
+    "error": "Ikke lagret",
+    "conflictMine": "Noen andre lagret dette utkastet mens du redigerte. Endringene dine er ikke lagret ennå.",
+    "leaveUnsaved": "De siste endringene dine på denne siden er ikke lagret. Vil du gå likevel og miste dem?",
+    "discard": "Forkast",
+    "cancel": "Avbryt"
   }
 }

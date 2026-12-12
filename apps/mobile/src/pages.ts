@@ -11,6 +11,7 @@ import type {
   watchTreeChanges,
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
+import type { EditLibrary } from './editing';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -46,6 +47,10 @@ export interface PagesLibrary {
   loadHistory: typeof pageOperations.loadHistory;
   /** Where a move took a page, if this person can open it there. */
   movedTo: typeof movedOperations.movedTo;
+  /** A new draft on top of the last (`editing.ts`). */
+  saveDraft: typeof pageOperations.saveDraft;
+  /** What editing saves with, as the web does (`editing.ts`). */
+  editing: EditLibrary;
 }
 
 /**

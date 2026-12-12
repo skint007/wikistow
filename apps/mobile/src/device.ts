@@ -187,6 +187,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     readAttachment: client.pageOperations.readAttachment,
     loadHistory: client.pageOperations.loadHistory,
     movedTo: client.movedOperations.movedTo,
+    saveDraft: client.pageOperations.saveDraft,
+    editing: { Autosave: client.Autosave, revisePayload: client.revisePayload },
   };
 }
 

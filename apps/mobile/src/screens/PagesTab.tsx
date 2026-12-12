@@ -97,7 +97,7 @@ export type PagesParams = {
   Places: undefined;
   Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
   Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
-  Edit: { spaceId: SpaceId; pageId: PageId; markdown: string };
+  Edit: { spaceId: SpaceId; pageId: PageId };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -130,7 +130,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
           component={PageScreen}
           options={({ route }) => ({ title: route.params.title })}
         />
-        <Stack.Screen name="Edit" component={EditScreen} />
+        <Stack.Screen name="Edit">
+          {(props) => <EditScreen {...props} tools={tools} />}
+        </Stack.Screen>
       </Stack.Navigator>
     </Tools>
   );
@@ -520,8 +522,8 @@ type Opened =
       audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
-      /** The version's Markdown, which editing starts from. */
-      markdown: string;
+      /** Whether this person may edit it, as the server said just now. */
+      editable: boolean;
     }
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -820,7 +822,7 @@ async function openPage(
     attachments,
     audience,
     extensions: payload.extensions,
-    markdown: payload.markdown,
+    editable: served && info.role !== 'reader',
   };
 }
 
@@ -950,28 +952,26 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       title: gone || refusedHere ? '' : shown(shownTitle),
       headerRight: () => (
         <View style={{ flexDirection: 'row', gap: 20 }}>
-          {opened?.kind === 'page' && (
+          {opened?.kind === 'page' && opened.editable && live(tools) && (
             <Pressable
               testID="page-edit"
               accessibilityRole="button"
-              accessibilityLabel="Edit"
-              onPress={() =>
-                navigation.push('Edit', { spaceId: pageSpace, pageId, markdown: opened.markdown })
-              }
+              accessibilityLabel={words.edit.edit}
+              onPress={() => navigation.push('Edit', { spaceId: pageSpace, pageId })}
               hitSlop={12}
             >
               <Ionicons name="create-outline" size={22} color={colors.primary} />
             </Pressable>
           )}
-        <Pressable
-          testID="page-in-browser"
-          accessibilityRole="button"
-          accessibilityLabel={words.unlock.openBrowser}
-          onPress={inBrowser}
-          hitSlop={12}
-        >
-          <Ionicons name="open-outline" size={22} color={colors.primary} />
-        </Pressable>
+          <Pressable
+            testID="page-in-browser"
+            accessibilityRole="button"
+            accessibilityLabel={words.unlock.openBrowser}
+            onPress={inBrowser}
+            hitSlop={12}
+          >
+            <Ionicons name="open-outline" size={22} color={colors.primary} />
+          </Pressable>
         </View>
       ),
     });

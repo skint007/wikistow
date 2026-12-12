@@ -8,6 +8,10 @@
       content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; frame-src 'none'"
     />
     <title>WikiStow editor</title>
+    <!-- Before any module: Zod defines its schemas without new Function, which the CSP forbids. -->
+    <script>
+      window.__zod_globalConfig = { jitless: true };
+    </script>
   </head>
   <body>
     <div id="root"></div>

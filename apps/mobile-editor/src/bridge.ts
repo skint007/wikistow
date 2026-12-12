@@ -1,5 +1,4 @@
-import type { AttachmentRef } from '@wikistow/client';
-import type { LinkablePage } from '@wikistow/client';
+import type { AttachmentRef, LinkablePage } from '@wikistow/client';
 
 /** What the app opens the editor on. */
 export type Opening = {
@@ -10,13 +9,21 @@ export type Opening = {
   pages: LinkablePage[] | null;
   /** The page's link table, key → page. */
   table: [string, string][];
+  /** The language the app shows, as the web names it. */
+  language: string;
 };
 
 /** From the app. */
-export type ToEditor = { type: 'open'; opening: Opening };
+export type ToEditor =
+  | { type: 'open'; opening: Opening }
+  /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
+  | { type: 'attachment'; id: string; url: string | null };
 
 /** To the app. */
-export type FromEditor = { type: 'ready' } | { type: 'changed'; markdown: string };
+export type FromEditor =
+  | { type: 'ready' }
+  | { type: 'changed'; markdown: string }
+  | { type: 'attachment'; id: string };
 
 declare global {
   interface Window {
@@ -30,9 +37,34 @@ export function send(message: FromEditor) {
   window.ReactNativeWebView?.postMessage(JSON.stringify(message));
 }
 
+const listeners = new Set<(message: ToEditor) => void>();
+window.wikistowReceive = (text) => {
+  const message = JSON.parse(text) as ToEditor;
+  for (const listener of listeners) listener(message);
+};
+
 export function listen(take: (message: ToEditor) => void): () => void {
-  window.wikistowReceive = (text) => take(JSON.parse(text) as ToEditor);
+  listeners.add(take);
   return () => {
-    window.wikistowReceive = undefined;
+    listeners.delete(take);
   };
+}
+
+/** Each image asked for once, answered by the app. */
+const images = new Map<string, Promise<string | null>>();
+const answers = new Map<string, (url: string | null) => void>();
+listen((message) => {
+  if (message.type !== 'attachment') return;
+  answers.get(message.id)?.(message.url);
+  answers.delete(message.id);
+});
+
+export function imageUrl(id: string): Promise<string | null> {
+  let found = images.get(id);
+  if (!found) {
+    found = new Promise((resolve) => answers.set(id, resolve));
+    images.set(id, found);
+    send({ type: 'attachment', id });
+  }
+  return found;
 }

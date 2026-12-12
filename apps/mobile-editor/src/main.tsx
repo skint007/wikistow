@@ -1,9 +1,10 @@
+import { showLanguage, type ShownLanguage } from '@/i18n/i18n';
 import { PageEditor } from '@/page/editor/page-editor';
 import type { AttachmentAssist, LinkAssist } from '@/page/editor/surface';
 import '@wikistow/ui/styles.css';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { listen, send, type Opening } from './bridge';
+import { imageUrl, listen, send, type Opening } from './bridge';
 
 function Editor({ opening }: { opening: Opening }) {
   const links = useMemo<LinkAssist>(
@@ -14,6 +15,7 @@ function Editor({ opening }: { opening: Opening }) {
       table: new Map(opening.table),
       headings: async () => [],
       ownHeadings: async () => [],
+      // Making a page, and choosing among pages of one name, are the web's for now.
       create: null,
       pick: () => {},
       choose: () => {},
@@ -21,17 +23,18 @@ function Editor({ opening }: { opening: Opening }) {
     [opening],
   );
   const attachments = useMemo<AttachmentAssist>(
-    () => ({ list: opening.attachments, url: async () => null }),
+    () => ({ list: opening.attachments, url: (ref) => imageUrl(ref.id) }),
     [opening],
   );
   return (
     <PageEditor
       initial={opening.markdown}
       onChange={(markdown) => send({ type: 'changed', markdown })}
-      page={opening.page}
+      page={opening.page as Parameters<typeof PageEditor>[0]['page']}
       status={null}
       links={links}
       attachments={attachments}
+      // Adding files is the web's for now.
       onFiles={() => {}}
     />
   );
@@ -42,7 +45,11 @@ function Root() {
   useEffect(
     () =>
       listen((message) => {
-        if (message.type === 'open') setOpening(message.opening);
+        if (message.type !== 'open') return;
+        // In the app's language, once its words have loaded.
+        void showLanguage(message.opening.language as ShownLanguage).finally(() =>
+          setOpening(message.opening),
+        );
       }),
     [],
   );
