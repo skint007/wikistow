@@ -72,6 +72,12 @@ function Root() {
   useEffect(
     () =>
       listen((message) => {
+        if (message.type === 'hold') {
+          // Nothing typed meanwhile, which saving what was said would leave out.
+          const page = document.getElementById('root');
+          if (page) page.inert = message.on;
+          return;
+        }
         if (message.type !== 'open') return;
         // In the app's language, once its words have loaded.
         void showLanguage(message.opening.language as ShownLanguage).finally(() =>

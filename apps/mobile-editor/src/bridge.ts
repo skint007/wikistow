@@ -19,7 +19,9 @@ export type ToEditor =
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
-  | { type: 'read'; id: number };
+  | { type: 'read'; id: number }
+  /** Take no edits while `on`, as while leaving saves what was said. */
+  | { type: 'hold'; on: boolean };
 
 /** To the app. */
 export type FromEditor =

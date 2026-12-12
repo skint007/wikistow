@@ -6,6 +6,8 @@ export type OpenEditor = {
   unsaved(): boolean;
   /** Drop what isn't saved and stop saving, as it is about to go. */
   close(): void;
+  /** Take edits again, as when the person stays after all. */
+  resume(): void;
 };
 
 let open: OpenEditor | null = null;
@@ -30,5 +32,6 @@ export async function settleEdits(ask: () => Promise<boolean>): Promise<boolean>
   if (!editor.unsaved()) return true;
   const drop = await ask();
   if (drop) editor.close();
+  else editor.resume();
   return drop;
 }

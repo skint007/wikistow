@@ -249,6 +249,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             },
             (now, error) => {
               setStatus(now);
+              // The session ended by the server: signed out, as anywhere.
+              if (error instanceof ApiError && error.code === 'unauthenticated') setExpired(true);
               // Refused, as after a move or a share changed: saving stops
               // and the text stays, to copy or take to the browser. Only
               // what the page's screen confirms closes the editor.
@@ -272,7 +274,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         if (mine !== loads.current) return;
         // Refused by the server (`pageInfo` noted it): the page's screen says so.
         if (refused(error)) setLost(true);
-        else setFailed(true);
+        else if (error instanceof ApiError && error.code === 'unauthenticated') {
+          current.current.signedOut();
+        } else setFailed(true);
       },
     );
   }, [pageInfo, spaceId, pageId, navigation]);
@@ -289,13 +293,45 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Taken away since it opened, as a share ended or made this person a reader.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
   const taken = takenAway(tools.ctx, pageId);
-  const withdrawn = lost || (taken !== undefined && taken.at > openedAt.current);
+  // Once taken away, for good: the person decides what becomes of the text
+  // it held, whatever comes after.
+  const latched = useRef(false);
+  if (lost || (taken !== undefined && taken.at > openedAt.current)) latched.current = true;
+  const withdrawn = latched.current;
   // Once taken away: saving stops at once and the editor is covered; the
   // text it holds is read before it goes, and text typed and not saved
   // stays the person's own to copy until they discard it.
   const [released, setReleased] = useState(false);
   // Free to go: nothing kept back, or what was is copied or discarded.
   const [free, setFree] = useState(false);
+  // The server ended the session: what wasn't saved is offered to copy,
+  // then the phone signs out (`signedOut`), as every screen does.
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!expired) return;
+    const editing = session.current;
+    const held = editing?.unsaved() ?? null;
+    editing?.close();
+    const out = () => current.current.signedOut();
+    if (held === null || held === editing?.saved) return out();
+    const offer = () =>
+      Alert.alert(
+        words.edit.error,
+        words.edit.leaveUnsaved,
+        [
+          {
+            text: words.edit.copyText,
+            onPress: () =>
+              void Share.share({ message: held })
+                .catch(() => {})
+                .then(offer),
+          },
+          { text: words.edit.discard, style: 'destructive', onPress: out },
+        ],
+        { cancelable: false },
+      );
+    offer();
+  }, [expired, words]);
   useEffect(() => {
     if (free && withdrawn) navigation.goBack();
   }, [free, withdrawn, navigation]);
@@ -355,6 +391,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [tools.connection],
   );
 
+  // Drawn afresh after its renderer ended (`redraw`).
+  const [drawn, setDrawn] = useState(0);
+  const redraw = () => {
+    readied.current = false;
+    loaded.current = false;
+    setDrawn((count) => count + 1);
+  };
   const post = useCallback((message: unknown) => {
     const text = JSON.stringify(JSON.stringify(message));
     view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
@@ -382,11 +425,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const settle = useCallback(async (): Promise<boolean> => {
     const editing = session.current;
     if (!editing) return true;
+    // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
+    post({ type: 'hold', on: true });
     const text = await readText();
     if (text !== null) editing.edit(text);
     await editing.flush();
     return text !== null || !readied.current;
-  }, [readText]);
+  }, [readText, post]);
+  const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
@@ -399,8 +445,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         },
         unsaved: () => !answered.current || !(session.current?.done ?? true),
         close: () => session.current?.close(),
+        resume,
       }),
-    [settle],
+    [settle, resume],
   );
 
   // Leaving saves what the editor holds; what still isn't saved is asked about.
@@ -410,10 +457,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   usePreventRemove(guarding, ({ data }) => {
     if (withdrawn) return;
     void settle().then((spoke) => {
+      // Taken away meanwhile: the recovery decides.
+      if (latched.current) return;
       const leave = () => navigation.dispatch(data.action);
       if (spoke && (session.current?.done ?? true)) return leave();
       Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
-        { text: words.edit.cancel, style: 'cancel' },
+        { text: words.edit.cancel, style: 'cancel', onPress: resume },
         {
           text: words.edit.discard,
           style: 'destructive',
@@ -488,7 +537,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         type: 'open',
         opening: {
           page: prepared.ref,
-          markdown: session.current?.saved ?? prepared.base.payload.markdown,
+          // As last said, saved or not: drawn afresh, it carries on.
+          markdown:
+            session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
           attachments: prepared.attachments,
           pages: prepared.pages,
           table: prepared.table,
@@ -567,6 +618,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         )}
       </View>
       <WebView
+        key={drawn}
         ref={view}
         testID="page-editor"
         style={styles.grow}
@@ -582,6 +634,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         onLoadEnd={() => {
           loaded.current = true;
         }}
+        // The system ended its renderer, as for memory: drawn afresh, with
+        // the text the editor last said.
+        {...(Platform.OS === 'android'
+          ? { onRenderProcessGone: redraw }
+          : { onContentProcessDidTerminate: redraw })}
         onMessage={take}
         setSupportMultipleWindows={false}
         // iOS's own: Android's renderer refuses props it doesn't have.
