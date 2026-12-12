@@ -37,6 +37,9 @@ export class Connection {
   #timer: ReturnType<typeof setInterval> | null = null;
   #checking: Promise<void> | null = null;
   #stopped = false;
+  // How many times the app came back online: a request from before the
+  // last time says nothing of the server now.
+  #returns = 0;
 
   /** Starts online unless told it opened offline. */
   constructor({ online = true }: { online?: boolean } = {}) {
@@ -59,12 +62,21 @@ export class Connection {
   heard(): void {
     this.#heardAt = new Date();
     if (this.#state.online) return;
+    this.#returns += 1;
     this.#stopProbing();
     this.#set({ online: true });
   }
 
-  /** A request got no answer: offline until one does, asking every `PROBE_MS`. */
-  lost(): void {
+  /** How many times the app came back online so far, for `lost`. */
+  now = (): number => this.#returns;
+
+  /**
+   * A request got no answer: offline until one does, asking every
+   * `PROBE_MS`. `since`, `now()` at the request's last word from the
+   * server: one from before the app last came back online says nothing.
+   */
+  lost(since?: number): void {
+    if (since !== undefined && since !== this.#returns) return;
     if (!this.#state.online || this.#stopped) return;
     this.#set({ online: false, heardAt: this.#heardAt });
     this.#startProbing();

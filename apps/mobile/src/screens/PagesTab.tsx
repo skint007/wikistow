@@ -8,8 +8,10 @@ import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
@@ -120,6 +122,23 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
 async function askingFirst(connection: Connection, load: () => void) {
   if (!connection.get().online) await connection.check();
   load();
+}
+
+/** `askingFirst`, and whether it is asking: a pull's spinner stays while the server is asked. */
+function useAskingFirst(connection: Connection) {
+  const [asking, setAsking] = useState(false);
+  const ask = useCallback(
+    async (load: () => void) => {
+      setAsking(true);
+      try {
+        await askingFirst(connection, load);
+      } finally {
+        setAsking(false);
+      }
+    },
+    [connection],
+  );
+  return [asking, ask] as const;
 }
 
 /** Why a list didn't load: the server can't be reached, or something else failed. */
@@ -262,6 +281,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
         () => library.loadSpaces(ctx),
         () => library.keptSpaceList(ctx).spaces,
         library,
+        () => tools.connection.lost(),
       ),
   });
   const shared = useQuery({
@@ -272,6 +292,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
         () => library.sharedWithMe(ctx),
         () => library.keptSpaceList(ctx).shared,
         library,
+        () => tools.connection.lost(),
       ),
   });
   const spacesFailure = useSignedOutBy(spaces);
@@ -284,8 +305,9 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     () => (shared.data ? sharedRows(shared.data, unnamedIn(words), words.pages) : []),
     [shared.data, words],
   );
+  const [asking, ask] = useAskingFirst(tools.connection);
   const both = () =>
-    void askingFirst(tools.connection, () => {
+    void ask(() => {
       void spaces.refetch();
       void shared.refetch();
     });
@@ -320,7 +342,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.list}
       refreshControl={
-        <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
+        <Refresh refreshing={spaces.isRefetching || shared.isRefetching || asking} refresh={both} />
       }
     >
       <OfflineNote />
@@ -349,6 +371,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const tools = useTools();
   const { ctx, library, words } = tools;
   const { spaceId, folderId } = route.params;
+  const [asking, ask] = useAskingFirst(tools.connection);
   // One load a space, which its folders' screens share. Offline, the
   // space's kept pages only.
   const query = useQuery({
@@ -359,6 +382,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         () => library.loadTree(ctx, spaceId),
         () => library.keptTree(ctx, spaceId),
         library,
+        () => tools.connection.lost(),
       ),
   });
   const rows = useMemo(
@@ -379,8 +403,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           contentContainerStyle={styles.list}
           refreshControl={
             <Refresh
-              refreshing={query.isRefetching}
-              refresh={() => void askingFirst(tools.connection, () => void query.refetch())}
+              refreshing={query.isRefetching || asking}
+              refresh={() => void ask(() => void query.refetch())}
             />
           }
         >

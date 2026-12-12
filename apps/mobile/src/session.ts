@@ -149,39 +149,59 @@ export function signingOut(
 }
 
 /**
+ * What a note's text says: no note; a sign-out begun by the person or the
+ * server, of the session with that tag; or something else, as a note an
+ * app closed while writing left empty, which says a sign-out was begun of
+ * a session nobody can name.
+ */
+type NoteSays = { kind: 'none' } | { kind: 'person' | 'server'; tag: string } | { kind: 'unknown' };
+
+const NOTE = new RegExp(`^(${BY_PERSON}|${BY_SERVER}):([0-9a-f]{64})$`);
+
+function noteSays(text: string | null): NoteSays {
+  if (text === null) return { kind: 'none' };
+  const found = NOTE.exec(text);
+  if (!found) return { kind: 'unknown' };
+  return { kind: found[1] === BY_SERVER ? 'server' : 'person', tag: found[2] ?? '' };
+}
+
+/**
  * Who began the unfinished sign-out of `session`: the person, the server,
- * or `none` begun; null if the note can't be read.
+ * or `none` begun; null if the note can't be read. A note that says
+ * nothing whole is taken as about this session, by the person: one sign-in
+ * too many at worst.
  */
 export function signedOutBy(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
 ): 'person' | 'server' | 'none' | null {
+  let says: NoteSays;
   try {
-    const text = note.read();
-    if (text === signingOutTag(session, sha256, false)) return 'person';
-    if (text === signingOutTag(session, sha256, true)) return 'server';
-    return 'none';
+    says = noteSays(note.read());
   } catch {
     return null;
   }
+  if (says.kind === 'unknown') return 'person';
+  if (says.kind === 'none' || says.tag !== sessionTag(session, sha256)) return 'none';
+  return says.kind;
 }
 
 /**
  * Who began the sign-out a note names, whichever session it is about; null
- * for none. A note that can't be read counts as the person's, whose
- * sign-out deletes the most: nobody can say it was the server's.
+ * for none. A note that can't be read, or says nothing whole, counts as
+ * the person's, whose sign-out deletes the most: nobody can say it was the
+ * server's.
  */
 function leftOver(note: PlainNote): 'person' | 'server' | null {
-  let text: string | null;
+  let says: NoteSays;
   try {
-    text = note.read();
+    says = noteSays(note.read());
   } catch {
     return 'person';
   }
-  if (text?.startsWith(`${BY_PERSON}:`)) return 'person';
-  if (text?.startsWith(`${BY_SERVER}:`)) return 'server';
-  return null;
+  if (says.kind === 'none') return null;
+  return says.kind === 'unknown' ? 'person' : says.kind;
 }
 
 /** The sign-out is done, or the note is about some other session: it goes. */

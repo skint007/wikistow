@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { answerWithin } from '../src/deadline.ts';
+import { answerWithin, type Link } from '../src/deadline.ts';
+
+/** A link that counts the requests given up for want of an answer. */
+const losing = (lost: () => void): Link => ({
+  now: () => 0,
+  lost: () => lost(),
+  heard: () => {},
+});
+/** A link that counts the parts of answers heard. */
+const hearing = (heard: () => void): Link => ({
+  now: () => 0,
+  lost: () => {},
+  heard: () => heard(),
+});
 
 const WAIT = 100;
 // The fake server's answers are real ones, whatever a test puts in `Response`'s place.
@@ -98,16 +111,26 @@ describe('answerWithin', () => {
       stalled.send,
       WAIT,
       undefined,
-      () => (silent += 1),
+      losing(() => (silent += 1)),
     )('https://w/x');
     await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
     const late = server({ headersAfter: 3 * WAIT });
     await expect(
-      answerWithin(late.send, WAIT, undefined, () => (silent += 1))('https://w/x'),
+      answerWithin(
+        late.send,
+        WAIT,
+        undefined,
+        losing(() => (silent += 1)),
+      )('https://w/x'),
     ).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(silent).toBe(2);
     const stop = new AbortController();
-    const asked = answerWithin(late.send, WAIT, stop.signal, () => (silent += 1))('https://w/x');
+    const asked = answerWithin(
+      late.send,
+      WAIT,
+      stop.signal,
+      losing(() => (silent += 1)),
+    )('https://w/x');
     stop.abort(new DOMException('Locked', 'AbortError'));
     await expect(asked).rejects.toMatchObject({ name: 'AbortError' });
     await sleep(2 * WAIT);
@@ -125,7 +148,12 @@ describe('answerWithin', () => {
           },
         }),
       );
-    const answer = await answerWithin(send, WAIT, undefined, () => (silent += 1))('https://w/x');
+    const answer = await answerWithin(
+      send,
+      WAIT,
+      undefined,
+      losing(() => (silent += 1)),
+    )('https://w/x');
     await expect(answer.json()).rejects.toThrow('Network connection lost');
     expect(silent).toBe(1);
   });
@@ -139,23 +167,11 @@ describe('answerWithin', () => {
         { after: 3 * WAIT, text: '1}' },
       ],
     });
-    const answer = await answerWithin(
-      stalled.send,
-      WAIT,
-      undefined,
-      undefined,
-      count,
-    )('https://w/x');
+    const answer = await answerWithin(stalled.send, WAIT, undefined, hearing(count))('https://w/x');
     expect(heard).toBe(0);
     await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(heard).toBe(1);
-    await answerWithin(
-      server({ status: 204 }).send,
-      WAIT,
-      undefined,
-      undefined,
-      count,
-    )('https://w');
+    await answerWithin(server({ status: 204 }).send, WAIT, undefined, hearing(count))('https://w');
     expect(heard).toBe(2);
   });
 
@@ -173,8 +189,7 @@ describe('answerWithin', () => {
       send,
       WAIT,
       undefined,
-      undefined,
-      () => (heard += 1),
+      hearing(() => (heard += 1)),
     )('https://w');
     await answer.text();
     expect(heard).toBe(0);
@@ -190,7 +205,12 @@ describe('answerWithin', () => {
         headers: { 'content-type': 'text/html' },
       });
     };
-    const answer = await answerWithin(send, WAIT, undefined, () => (silent += 1))('https://w');
+    const answer = await answerWithin(
+      send,
+      WAIT,
+      undefined,
+      losing(() => (silent += 1)),
+    )('https://w');
     await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(silent).toBe(0);
   });

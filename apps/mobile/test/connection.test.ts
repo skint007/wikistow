@@ -116,4 +116,17 @@ describe('the connection', () => {
     await connection.check();
     expect(asked).toBe(0);
   });
+
+  it('isn’t taken offline again by a request from before it came back', () => {
+    const connection = new Connection();
+    const before = connection.now();
+    connection.lost();
+    connection.heard();
+    // A body that stalled since before the app came back online times out now.
+    connection.lost(before);
+    expect(connection.get().online).toBe(true);
+    connection.lost(connection.now());
+    expect(connection.get().online).toBe(false);
+    connection.stop();
+  });
 });

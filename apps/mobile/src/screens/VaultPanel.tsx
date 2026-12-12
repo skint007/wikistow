@@ -162,10 +162,7 @@ export function VaultPanel({
   keptNow.current = kept;
   /** What the unlock keeps, as the panel's steps take it. */
   const keeping = () => (keptNow.current ? { kept: keptNow.current } : {});
-  // An open session's request whose answer stalls takes the app offline too.
-  const silent = useCallback(() => connection.lost(), [connection]);
-  // And each part of an answer that comes says the server is there.
-  const heard = useCallback(() => connection.heard(), [connection]);
+
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
@@ -234,8 +231,7 @@ export function VaultPanel({
       const result: RememberedResult = await openRemembered(session, marker, tools.stores, {
         send,
         library: lib,
-        silent,
-        heard,
+        link: connection,
         ...keeping(),
       });
       if (gone.current || mine !== step.current) {
@@ -254,7 +250,7 @@ export function VaultPanel({
         setState({ kind: 'stopped', problem: 'unreachable' });
       } else failed(result.problem, marker, 'keptAt' in result ? result.keptAt : undefined);
     },
-    [session, tools, send, silent, heard, took, failed],
+    [session, tools, send, connection, took, failed],
   );
 
   /** Find out what to show: a remembered key goes straight to the check. */
@@ -301,7 +297,7 @@ export function VaultPanel({
     const result = await open(
       session,
       { kind: 'passphrase', passphrase },
-      { send, library: lib, silent, heard, ...keeping() },
+      { send, library: lib, link: connection, ...keeping() },
     );
     if (!result.ok) {
       // `changed` is only for a remembered key's version, which this doesn't give.

@@ -149,6 +149,10 @@ export function phoneKept(
   // Whose what's kept is, and what is deleted, take turns of their own: the
   // keeper holds `exclusive` for as long as it runs.
   const accountTurn = inTurn();
+  // The trust marks' writes take turns across sessions, each taking in what
+  // was kept meanwhile (`KeptFile.exclusive`): a write a locked vault left
+  // under way can't land over a newer one.
+  const marksTurn = inTurn();
   let signOuts = 0;
   // Writes under way, which a delete waits for: one that began before a
   // sign-out must not land after its delete.
@@ -217,6 +221,7 @@ export function phoneKept(
     const marks: KeptFile = {
       read: () => meta.read(TRUST_MARKS),
       write: (sealed) => meta.write(TRUST_MARKS, sealed),
+      exclusive: marksTurn,
     };
     return { content, marks };
   };

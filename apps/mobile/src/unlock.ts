@@ -26,7 +26,7 @@ import type {
 import { ApiError, createApiClient, noAnswer, type ApiClient } from '@wikistow/client/api';
 import { vaultRoutes, type ServedVaultWrapper as Wrapper } from '@wikistow/contracts';
 import { z } from 'zod';
-import { answerWithin } from './deadline';
+import { answerWithin, type Link } from './deadline';
 import { SERVER_WAIT_MS, sessionFetch, type SecretText, type Session } from './session';
 
 /** An open vault, with the session the client library runs on. */
@@ -181,14 +181,12 @@ function apiFor(
   {
     sessionWaitMs = SESSION_WAIT_MS,
     ended,
-    silent,
-    heard,
+    link,
     held,
   }: {
     sessionWaitMs?: number;
     ended?: AbortSignal;
-    silent?: () => void;
-    heard?: () => void;
+    link?: Link;
     /**
      * True while nothing may be changed on the server: a session opened
      * offline before `confirmSession` has checked what opening skipped.
@@ -197,7 +195,7 @@ function apiFor(
   } = {},
 ) {
   const signedIn = sessionFetch(session, send);
-  const answering = answerWithin(signedIn, sessionWaitMs, ended, silent, heard);
+  const answering = answerWithin(signedIn, sessionWaitMs, ended, link);
   const open: typeof fetch = (url, init) => {
     const method = (init?.method ?? 'GET').toUpperCase();
     // A change, as a contacts record a read pinned someone into, waits for
@@ -466,8 +464,7 @@ export async function open(
     library,
     version,
     kept,
-    silent,
-    heard,
+    link,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
   }: {
@@ -475,10 +472,8 @@ export async function open(
     library: VaultLibrary;
     version?: number;
     kept?: KeptForUnlock;
-    /** Told when one of the open session's requests is given up for want of an answer. */
-    silent?: () => void;
-    /** Told when one of the open session's answers comes, part by part. */
-    heard?: () => void;
+    /** Told whether the open session's requests are answered (`answerWithin`). */
+    link?: Link;
     waitMs?: number;
     /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
     sessionWaitMs?: number;
@@ -492,8 +487,7 @@ export async function open(
   const api = apiFor(session, send, () => (limited ? giveUp : null), {
     sessionWaitMs,
     ended: ended.signal,
-    ...(silent && { silent }),
-    ...(heard && { heard }),
+    ...(link && { link }),
     held: () => !!started?.unconfirmed,
   });
   const keeping = keepingWith(library, kept);
@@ -739,8 +733,7 @@ export async function openRemembered(
     send: typeof fetch;
     library: VaultLibrary;
     kept?: KeptForUnlock;
-    silent?: () => void;
-    heard?: () => void;
+    link?: Link;
     waitMs?: number;
   },
 ): Promise<RememberedResult> {

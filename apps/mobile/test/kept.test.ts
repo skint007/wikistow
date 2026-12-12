@@ -205,4 +205,22 @@ describe('what the phone keeps', () => {
     expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('kept');
     expect(await kept.forSession().content.unlock.read('anchor')).toBeNull();
   });
+
+  it('has the trust marks’ writes take turns across sessions', async () => {
+    const kept = phoneKept(memoryFolders(), tag);
+    const first = kept.forSession().marks;
+    const second = kept.forSession().marks;
+    const order: string[] = [];
+    let release = () => {};
+    const one = first.exclusive?.(async () => {
+      order.push('first');
+      await new Promise<void>((resolve) => (release = resolve));
+      order.push('first done');
+    });
+    const two = second.exclusive?.(async () => void order.push('second'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await Promise.all([one, two]);
+    expect(order).toEqual(['first', 'first done', 'second']);
+  });
 });

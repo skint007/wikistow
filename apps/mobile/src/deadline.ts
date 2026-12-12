@@ -11,6 +11,19 @@ const noAnswer = () => new DOMException('The server sent nothing in time', 'Time
 
 const utf8 = new TextDecoder();
 
+/**
+ * Where a request tells whether the server answers (`Connection`): `heard`
+ * at each part of an answer, and `lost` when one is given up for want of
+ * an answer, with `now()` as it was at the request's last word from the
+ * server, so a request from before the app came back online can't take
+ * it offline again.
+ */
+export interface Link {
+  now(): number;
+  lost(since: number): void;
+  heard(): void;
+}
+
 /** A request's deadline and how it ends, shared by its headers and its body. */
 class Waiting {
   readonly stop = new AbortController();
@@ -20,12 +33,15 @@ class Waiting {
   /** The signals that give the request up from outside, each with the listener it has. */
   readonly #outside: [AbortSignal, () => void][];
 
-  /** Told when the request is given up for want of an answer. */
-  #silent: (() => void) | undefined;
+  /** Told when the request is given up for want of an answer, and of each part that comes. */
+  #link: Link | undefined;
+  /** `link.now()` at the request's last word from the server, or its start. */
+  #since = 0;
 
-  constructor(ms: number, outside: readonly AbortSignal[], silent?: () => void) {
+  constructor(ms: number, outside: readonly AbortSignal[], link?: Link) {
     this.ms = ms;
-    this.#silent = silent;
+    this.#link = link;
+    this.#since = link?.now() ?? 0;
     this.#outside = outside.map((signal) => {
       const forward = () => this.giveUp(signal.reason);
       signal.addEventListener('abort', forward);
@@ -82,7 +98,7 @@ class Waiting {
    * connection dropped. Not one the caller gave up, or Lock did.
    */
   dropped() {
-    if (!this.#over) this.#silent?.();
+    if (!this.#over) this.#link?.lost(this.#since);
   }
 
   /**
@@ -90,7 +106,13 @@ class Waiting {
    * its headers, that the server is down, and its body says nothing more.
    */
   mute() {
-    this.#silent = undefined;
+    this.#link = undefined;
+  }
+
+  /** A part of the answer came: the server is there. */
+  heard() {
+    this.#link?.heard();
+    if (this.#link) this.#since = this.#link.now();
   }
 
   /** Waits `ms` again, for the headers or the body's next part. */
@@ -99,7 +121,7 @@ class Waiting {
     this.#timer = setTimeout(() => {
       const first = !this.#over;
       this.giveUp(noAnswer());
-      if (first) this.#silent?.();
+      if (first) this.#link?.lost(this.#since);
     }, this.ms);
   }
 
@@ -123,23 +145,23 @@ class Waiting {
  * request up at any point, with their own reason; neither keeps a listener
  * once the request is over. Where the phone's `fetch` gives no stream of
  * the body, it has read the body before answering, inside the headers' wait.
- * `silent` is told of each request given up for want of an answer, its
- * headers' or its body's, as the connection is (`Connection.lost`), and
- * `heard` of each part of an answer that comes, and of an answer with no
- * body: headers alone, which can come and then nothing, say nothing.
+ * `link` is told of each request given up for want of an answer, its
+ * headers' or its body's (`Connection.lost`), and of each part of an answer
+ * that comes, and of an answer with no body: headers alone, which can come
+ * and then nothing, say nothing, and a proxy's page for a server that is
+ * down says nothing more once its headers have.
  */
 export function answerWithin(
   send: typeof fetch,
   ms: number,
   ended?: AbortSignal,
-  silent?: () => void,
-  heard?: () => void,
+  link?: Link,
 ): typeof fetch {
   return async (input, init) => {
     const outside = [init?.signal, ended].filter((signal) => !!signal) as AbortSignal[];
     const over = outside.find((signal) => signal.aborted);
     if (over) throw over.reason;
-    const waiting = new Waiting(ms, outside, silent);
+    const waiting = new Waiting(ms, outside, link);
     let response: Response;
     try {
       waiting.wait();
@@ -154,16 +176,15 @@ export function answerWithin(
     const own =
       response.status < 500 ||
       (response.headers.get('content-type')?.includes('application/json') ?? false);
-    const heardHere = own ? heard : undefined;
     if (!own) waiting.mute();
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();
       // With no body, or one the phone read before answering, it is all here.
-      heardHere?.();
+      waiting.heard();
       return response;
     }
-    return answer(response, source, waiting, heardHere);
+    return answer(response, source, waiting);
   };
 }
 
@@ -173,12 +194,7 @@ export function answerWithin(
  * React Native's own reads a body of bytes as Latin-1, so `text()` decodes
  * UTF-8 here.
  */
-function answer(
-  response: Response,
-  source: ReadableStream<Uint8Array>,
-  waiting: Waiting,
-  heard?: () => void,
-) {
+function answer(response: Response, source: ReadableStream<Uint8Array>, waiting: Waiting) {
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let used = false;
   // Read to its end: there is nothing left to give up.
@@ -190,7 +206,7 @@ function answer(
     try {
       const part = await waiting.until(() => from.read());
       waiting.pause();
-      heard?.();
+      waiting.heard();
       if (part.done) {
         finished = true;
         waiting.end();

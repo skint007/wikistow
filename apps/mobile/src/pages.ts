@@ -36,19 +36,23 @@ export interface PagesLibrary {
 /**
  * `ask`'s answer, or what the phone kept (ADR 0009, decision 4): offline,
  * the server isn't asked; asked with no answer, it is what's kept, if
- * anything is. With nothing kept the failure stands.
+ * anything is, and `lost` is told, as a gateway's own JSON error for a
+ * server that is down is no answer though the connection saw one. With
+ * nothing kept the failure stands.
  */
 export async function orKept<T>(
   online: boolean,
   ask: () => Promise<T>,
   kept: () => T | Promise<T>,
   library: Pick<PagesLibrary, 'NotKept'>,
+  lost: () => void = () => {},
 ): Promise<T> {
   if (!online) return kept();
   try {
     return await ask();
   } catch (error) {
     if (!noAnswer(error)) throw error;
+    lost();
     try {
       return await kept();
     } catch (failure) {
