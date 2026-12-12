@@ -810,13 +810,11 @@ async function openPage(
   }));
   const read = readPage(payload.markdown, attachments, library.reader);
   // A waiting change's own files wait in the queue with it, read from there.
+  // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
   if (waiting && !online) {
-    for (const attachment of payload.attachments) {
-      if (ctx.keptContent?.hasBlob(attachment.blobHash)) continue;
-      const blob = await ctx.keptContent?.queue.blob(attachment.blobHash).catch(() => null);
-      if (blob) queued.add(attachment.blobHash);
-    }
+    const held = await ctx.keptContent?.queue.held(payload.attachments).catch(() => []);
+    for (const ref of held ?? []) queued.add(ref.blobHash);
   }
   // Offline, only those kept or queued: one not kept shows as not loaded at once.
   const wanted = [...read.images].flatMap(([id, uses]) => {

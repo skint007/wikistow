@@ -1190,7 +1190,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         // holds it, so the choice is made here, as the web's offline note offers.
         <View style={[styles.status, styles.stopped]} testID="edit-not-sent">
           <Text style={[styles.statusText, styles.stoppedText]}>{failureText(words, failure)}</Text>
-          {failure.kind === 'refused' && (
+          {(failure.kind === 'refused' || failure.kind === 'gone') && (
             <Button label={words.edit.tryAgain} quiet onPress={retryWaiting} />
           )}
           <Button label={words.edit.copyText} quiet onPress={copyText} />

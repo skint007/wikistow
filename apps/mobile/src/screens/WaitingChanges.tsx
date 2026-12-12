@@ -21,7 +21,9 @@ export const failureText = (words: Words, failure: QueueFailure | null): string 
 /**
  * The changes made on this phone that wait to be sent, under You, as the
  * web's offline note lists them: each page's title, and why it stopped if
- * it did, with **Try again** (refused only), **Copy text** and **Discard**.
+ * it did, with **Copy text**; one that stopped also has **Discard**, and
+ * **Try again** unless someone else saved first (refused, or gone, as a page
+ * restored since). One still waiting may be on its way, so it isn't dropped.
  * Reached whatever became of the page, as when it was deleted or this
  * person lost access to it while offline: the phone holds the only copy,
  * and only here can it be kept or dropped. Shown only while one waits.
@@ -72,7 +74,8 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
             {entry.failure ? failureText(words, entry.failure) : words.edit.notSentYet}
           </Text>
           <View style={styles.actions}>
-            {entry.failure?.kind === 'refused' && (
+            {/* Tried again where it may go now: refused, or gone, as a page restored since. */}
+            {(entry.failure?.kind === 'refused' || entry.failure?.kind === 'gone') && (
               <Button
                 label={words.edit.tryAgain}
                 quiet
@@ -86,7 +89,10 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
                 void Share.share({ message: library.changeText(entry.payload) }).catch(() => {})
               }
             />
-            <Button label={words.edit.discard} quiet onPress={() => discard(entry)} />
+            {/* Only one that stopped, which nothing is sending: one that waits may be on its way. */}
+            {entry.failure && (
+              <Button label={words.edit.discard} quiet onPress={() => discard(entry)} />
+            )}
           </View>
         </View>
       ))}
