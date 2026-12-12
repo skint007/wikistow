@@ -643,8 +643,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         {...(Platform.OS === 'ios' && {
           allowsLinkPreview: false,
           dataDetectorTypes: 'none' as const,
-          // The format toolbar rides the keyboard in its place.
-          hideKeyboardAccessoryView: true,
         })}
       />
       {withdrawn && (

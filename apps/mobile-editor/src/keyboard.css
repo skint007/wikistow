@@ -1,9 +1,9 @@
 /*
  * The visual editor's format toolbar, on the keyboard while typing: fixed
- * to the bottom of what shows, above the keyboard (`--keyboard`, set by
- * `keyboard.ts` where the page doesn't shrink for it), in one row that
- * scrolls sideways. The page leaves room for it, so the line typed on
- * isn't under it.
+ * to the bottom of what shows, above the keyboard (the Edit screen
+ * shrinks the page to that; `--keyboard` where it isn't), in one row that
+ * scrolls sideways. The editor's own scrolling part, after it, leaves
+ * room for it, so the line typed on isn't under it.
  */
 html.typing [role='toolbar'][aria-controls='page-visual'] {
   position: fixed;
@@ -19,6 +19,7 @@ html.typing [role='toolbar'][aria-controls='page-visual'] {
   padding-bottom: 12px;
 }
 
-html.typing body {
-  padding-bottom: calc(var(--keyboard, 0px) + 52px);
+html.typing [role='toolbar'][aria-controls='page-visual'] + * {
+  margin-bottom: 60px;
+  scroll-padding-bottom: 60px;
 }

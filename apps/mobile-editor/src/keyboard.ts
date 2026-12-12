@@ -1,30 +1,37 @@
+const BAR = "[role='toolbar'][aria-controls='page-visual']";
+/** The menus and popovers the toolbar opens, which Radix portals outside it. */
+const OPENED =
+  "[data-radix-popper-content-wrapper], [role='menu'], [role='dialog'], [role='listbox']";
+
 /**
- * Whether something in the editor is being typed in (`typing` on the
- * page), for the format toolbar to sit on the keyboard (`keyboard.css`),
- * and how far the keyboard covers the page from the bottom (`--keyboard`).
- * Android's WebView shrinks the page for the keyboard, so that is 0
- * there; iOS's covers it, and the visual viewport says by how much.
+ * Whether the visual editor is being typed in (`typing` on the page), for
+ * its format toolbar to sit on the keyboard (`keyboard.css`). Only the
+ * visual editor itself (`#page-visual`) turns it on: its toolbar formats
+ * that, not Properties' fields. Focus going to the toolbar, or a menu or
+ * popover it opened, keeps it, so the toolbar doesn't move under them.
+ * `--keyboard` is how far a keyboard covers the page from the bottom
+ * where the page isn't shrunk for it (the Edit screen shrinks it).
  */
 export function followKeyboard() {
   const root = document.documentElement;
-  const editable = (target: EventTarget | null) =>
-    target instanceof HTMLElement &&
-    (target.isContentEditable || target.matches('input, textarea, [contenteditable]'));
+  const within = (target: unknown, selector: string) =>
+    target instanceof Element && target.closest(selector) !== null;
   const place = () => {
     const view = window.visualViewport;
     const covered = view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0;
     root.style.setProperty('--keyboard', `${covered}px`);
   };
-  document.addEventListener('focusin', (event) => {
-    if (editable(event.target)) root.classList.add('typing');
+  const decide = () => {
+    const focused = document.activeElement;
+    if (within(focused, '#page-visual')) root.classList.add('typing');
+    else if (!(root.classList.contains('typing') && within(focused, `${BAR}, ${OPENED}`))) {
+      root.classList.remove('typing');
+    }
     place();
-  });
-  document.addEventListener('focusout', () => {
-    // Focus moving within the editor, as to a toolbar button, keeps it.
-    setTimeout(() => {
-      if (!editable(document.activeElement)) root.classList.remove('typing');
-    }, 0);
-  });
+  };
+  document.addEventListener('focusin', decide);
+  // After focus has landed: a button or menu taking it keeps the toolbar.
+  document.addEventListener('focusout', () => setTimeout(decide, 0));
   window.visualViewport?.addEventListener('resize', place);
   window.visualViewport?.addEventListener('scroll', place);
 }
