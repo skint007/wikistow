@@ -31,10 +31,10 @@ import { EditSession, type EditBase } from '../editing';
 import { pageAddress } from '../pages';
 import { colors, space } from '../theme';
 import { editorOpened } from '../unsaved';
-import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
+import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor } from '../words';
 import { Button, Problem } from './parts';
-import type { PagesParams, PagesTools } from './PagesTab';
+import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -79,13 +79,24 @@ type Prepared =
   /** Saved by a newer version of WikiStow. */
   | { kind: 'newer' }
   /** Not this person's to edit now, as the server says. */
-  | { kind: 'readOnly' };
+  | { kind: 'readOnly' }
+  /** Moved to another space, where it opens instead. */
+  | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
 
-async function prepare(tools: PagesTools, pageId: PageId): Promise<Prepared> {
+async function prepare(
+  tools: PagesTools,
+  pageInfo: PageInfoOf,
+  spaceId: SpaceId,
+  pageId: PageId,
+): Promise<Prepared> {
   const { ctx, library } = tools;
-  const info = await library.loadPage(ctx, pageId);
+  // As the page's screen asks (`pageInfo`): what the server answers of
+  // access to it is followed at once, in what's kept too, and a move found.
+  const found = await pageInfo(tools, spaceId, pageId);
+  if (found.kind === 'moved') return found;
+  const { info, served } = found;
   const draftHead = info.heads.draftHead as RevisionId | null;
-  if (info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
+  if (!served || info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
   const ref = { spaceId: info.spaceId, pageId };
   // From the server, not what's kept: the draft edits build on is the newest.
   const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
@@ -152,7 +163,11 @@ const refused = (error: unknown) =>
   [403, 404, 410].includes(error.status) &&
   error.code !== 'unreadable-response';
 
-type Props = NativeStackScreenProps<PagesParams, 'Edit'> & { tools: PagesTools };
+type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
+  tools: PagesTools;
+  /** How the page's screen asks the server about a page (`PagesTab.tsx`). */
+  pageInfo: PageInfoOf;
+};
 
 /**
  * A page's draft in the web app's editor (`apps/mobile-editor`), in a
@@ -161,8 +176,8 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & { tools: PagesTools }
  * Opened once: the tools made afresh, as when the connection comes back,
  * keep the draft and what saving it has done.
  */
-export function EditScreen({ route, navigation, tools }: Props) {
-  const { pageId } = route.params;
+export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
+  const { spaceId, pageId } = route.params;
   const { words } = tools;
   const current = useRef(tools);
   current.current = tools;
@@ -173,6 +188,10 @@ export function EditScreen({ route, navigation, tools }: Props) {
   const [status, setStatus] = useState<EditSession['status']>('saved');
   // The server took the draft away: the editor goes, nothing asked.
   const [lost, setLost] = useState(false);
+  // A save refused: saving has stopped, the text is kept.
+  const [refusal, setRefusal] = useState(false);
+  const stoppedByRefusal = useRef(false);
+  stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
   const view = useRef<ComponentRef<typeof WebView>>(null);
   // When the draft was asked for (`tick`), against what the server takes away since.
@@ -186,7 +205,7 @@ export function EditScreen({ route, navigation, tools }: Props) {
     const mine = (loads.current += 1);
     setFailed(false);
     openedAt.current = tick();
-    void Promise.all([loadEditor(), prepare(current.current, pageId)]).then(
+    void Promise.all([loadEditor(), prepare(current.current, pageInfo, spaceId, pageId)]).then(
       ([page, draft]) => {
         if (mine !== loads.current) return;
         if (draft.kind === 'draft') {
@@ -215,29 +234,30 @@ export function EditScreen({ route, navigation, tools }: Props) {
             },
             (now, error) => {
               setStatus(now);
-              if (now === 'error' && refused(error)) {
-                // Off the page's screen too, before going back to it: a
-                // reader now (403), or the page gone.
-                const status = (error as ApiError).status;
-                withdraw(current.current.ctx, pageId, true, { refused: status !== 403 });
-                setLost(true);
-              }
+              // Refused, as after a move or a share changed: saving stops
+              // and the text stays, to copy or take to the browser. Only
+              // what the page's screen confirms closes the editor.
+              if (now === 'error' && refused(error)) setRefusal(true);
             },
           );
         }
         setHtml(page);
         setPrepared(draft);
-        if (draft.kind === 'readOnly') {
-          // A reader now, as the server just said: the page's screen shows the publication.
-          withdraw(current.current.ctx, pageId, true);
-          setLost(true);
+        // A reader now, as the server just said (`pageInfo` noted it): the page's screen shows the publication.
+        if (draft.kind === 'readOnly') setLost(true);
+        // Elsewhere now: edited there.
+        if (draft.kind === 'moved') {
+          navigation.replace('Edit', { spaceId: draft.spaceId, pageId: draft.pageId });
         }
       },
-      () => {
-        if (mine === loads.current) setFailed(true);
+      (error: unknown) => {
+        if (mine !== loads.current) return;
+        // Refused by the server (`pageInfo` noted it): the page's screen says so.
+        if (refused(error)) setLost(true);
+        else setFailed(true);
       },
     );
-  }, [pageId]);
+  }, [pageInfo, spaceId, pageId, navigation]);
   useEffect(() => {
     open();
     return () => {
@@ -260,7 +280,11 @@ export function EditScreen({ route, navigation, tools }: Props) {
   useEffect(
     () =>
       tools.connection.subscribe(() => {
-        if (tools.connection.get().online && session.current?.status === 'error') {
+        if (
+          tools.connection.get().online &&
+          session.current?.status === 'error' &&
+          !stoppedByRefusal.current
+        ) {
           void session.current.retry();
         }
       }),
@@ -437,10 +461,10 @@ export function EditScreen({ route, navigation, tools }: Props) {
     <View style={styles.grow}>
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
-        {status === 'error' && (
+        {status === 'error' && !refusal && (
           <Button label={words.unlock.retry} quiet onPress={() => void session.current?.retry()} />
         )}
-        {status === 'conflict' && (
+        {(status === 'conflict' || refusal) && (
           <>
             <Button label={words.edit.copyText} quiet onPress={copyText} />
             <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />

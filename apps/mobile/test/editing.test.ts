@@ -127,6 +127,21 @@ describe('editing a page on the phone', () => {
     expect(sent[2]!.payload.extensions).toEqual(kept.extensions);
   });
 
+  it('sends again under its own ID a save answered unreadably', async () => {
+    const { sent, save } = server((call) =>
+      call === 1 ? new ApiError(200, 'unreadable-response', 'Garbled') : null,
+    );
+    const { editing } = session(save);
+    editing.edit('# Garbled');
+    await editing.flush();
+    await editing.retry();
+    expect(sent.map((input) => input.revisionId)).toEqual([
+      sent[0]!.revisionId,
+      sent[0]!.revisionId,
+    ]);
+    expect(editing.status).toBe('saved');
+  });
+
   it('never sends again a draft too large to save', async () => {
     const { sent, save } = server((call) =>
       call === 1 ? new PageTooLarge('markdown', 2, 1) : null,

@@ -40,11 +40,15 @@ export type Reopen = (revisionId: RevisionId) => Promise<EditBase>;
 
 /**
  * Whether a save that failed so may have landed all the same: no answer
- * came, or the server failed. Anything else it refused, or never sent (as
+ * came, the server failed, or its answer couldn't be read. Anything else it refused, or never sent (as
  * too large), so it is never sent again.
  */
 const mayHaveLanded = (error: unknown) =>
-  error instanceof ApiError && (error.status === 0 || error.status >= 500);
+  error instanceof ApiError &&
+  (error.status === 0 ||
+    error.status >= 500 ||
+    // Answered, but in a way that can't be read: landed, for all the app knows.
+    (error.code === 'unreadable-response' && error.status < 300));
 
 /**
  * A page's text being edited on the phone, saved as drafts as the web

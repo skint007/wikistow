@@ -132,7 +132,7 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
           options={({ route }) => ({ title: route.params.title })}
         />
         <Stack.Screen name="Edit">
-          {(props) => <EditScreen {...props} tools={tools} />}
+          {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
         </Stack.Screen>
       </Stack.Navigator>
     </Tools>
@@ -593,6 +593,9 @@ const base64 = (bytes: Uint8Array): string => {
  * `keepAccess`): a refusal, a downgrade to reader, access given back. Or
  * where the page moved, for someone who can open it there.
  */
+/** `pageInfo`, as the Edit screen is given it. */
+export type PageInfoOf = typeof pageInfo;
+
 async function pageInfo(
   tools: PagesTools,
   spaceId: SpaceId,
