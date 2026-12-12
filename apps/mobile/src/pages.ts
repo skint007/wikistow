@@ -4,6 +4,7 @@
 import type {
   ClientContext,
   keptOperations,
+  movedOperations,
   pageOperations,
   sharingOperations,
   spaceOperations,
@@ -43,6 +44,8 @@ export interface PagesLibrary {
   readAttachment: typeof pageOperations.readAttachment;
   /** A page's published versions, newest first: an editor reads an unpublished copy's last. */
   loadHistory: typeof pageOperations.loadHistory;
+  /** Where a move took a page, if this person can open it there. */
+  movedTo: typeof movedOperations.movedTo;
 }
 
 /**

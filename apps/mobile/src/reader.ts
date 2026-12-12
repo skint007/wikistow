@@ -21,6 +21,8 @@ export interface ReaderLibrary {
   resolveLinked: typeof import('@wikistow/client').resolveLinked;
   linkablePages: typeof import('@wikistow/client').linkablePages;
   linkTableOf: typeof import('@wikistow/client').linkTableOf;
+  linkKey: typeof import('@wikistow/client').linkKey;
+  withHeading: typeof import('@wikistow/client/markdown').withHeading;
   toHtml: typeof import('hast-util-to-html').toHtml;
 }
 
@@ -63,8 +65,12 @@ export type ReadPage = {
   tree: HastRoot;
   /** The properties its frontmatter holds, as text, in order. */
   properties: { key: string; value: string }[];
-  /** The attachments it shows as images the phone can draw, by ID, each once. */
-  images: string[];
+  /**
+   * The attachments it shows as images the phone can draw, by ID, with how
+   * many times each is shown: each use is a copy in the document. Only
+   * images it shows, not files it links to.
+   */
+  images: Map<string, number>;
   /**
    * Its wikilinks to other pages, with the heading each names: the body
    * links to the n-th as `#<mark>-<n>`, a mark chosen for this read alone,
@@ -121,16 +127,30 @@ export function readPage(
   };
   const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(lib.readBody(body))), wikilink);
   const listed = new Map(attachments.map((a) => [a.id, a]));
-  const images = lib
-    .attachmentsShown(tree)
-    .filter((id) => SHOWN_IMAGES.has(listed.get(id)?.mediaType ?? ''));
+  const images = new Map<string, number>();
+  const stack: unknown[] = [tree];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    const each = node as { type?: string; tagName?: string; children?: unknown[] };
+    if (each.type === 'element' && each.tagName === 'img') {
+      const id = lib.attachmentOf(node as Element);
+      if (id !== null && SHOWN_IMAGES.has(listed.get(id)?.mediaType ?? '')) {
+        images.set(id, (images.get(id) ?? 0) + 1);
+      }
+    }
+    if (each.children) stack.push(...each.children);
+  }
   return { tree, properties, images, wikilinks, mark };
 }
+
+/** Where a wikilink goes: the page, and its title as the tree lists it now, if it does. */
+export type Linked = { pageId: string; title: string | null } | null;
 
 /**
  * The page each of `read`'s wikilinks opens, in order, or null: resolved as
  * the web resolves them (`resolveLinked`), the page's own link table first,
  * then by title and folders among the space's pages, as the tree lists them.
+ * An entry of the table for a page the tree doesn't list, as one a move took
+ * to another space, goes to that page: opening it follows the move.
  */
 export function linkedPages(
   read: ReadPage,
@@ -140,17 +160,24 @@ export function linkedPages(
     extensions,
   }: { tree: Tree | null; selfId: string; extensions: Record<string, unknown> },
   lib: ReaderLibrary,
-): (string | null)[] {
-  if (!tree) return read.wikilinks.map(() => null);
+): Linked[] {
+  const table = lib.linkTableOf({ extensions: extensions as never });
+  const entry = (each: ReadPage['wikilinks'][number]): Linked => {
+    const pageId = table.get(lib.linkKey(each.link));
+    return pageId ? { pageId, title: null } : null;
+  };
+  if (!tree) return read.wikilinks.map(entry);
+  const titles = new Map(tree.pages.map((page) => [page.id as string, page.title]));
   const found = lib.resolveLinked(
     read.wikilinks.map((each) => each.link),
-    {
-      pages: lib.linkablePages(tree),
-      selfId,
-      table: lib.linkTableOf({ extensions: extensions as never }),
-    },
+    { pages: lib.linkablePages(tree), selfId, table },
   );
-  return found.map((each) => (each.status === 'resolved' ? (each.targets[0] ?? null) : null));
+  return found.map((each, at) => {
+    const pageId = each.status === 'resolved' ? each.targets[0] : undefined;
+    if (pageId) return { pageId, title: titles.get(pageId) ?? null };
+    const link = read.wikilinks[at];
+    return link ? entry(link) : null;
+  });
 }
 
 /** A link to a page's address in the app, by its path. */
@@ -189,7 +216,7 @@ export type DocumentInput = {
   /** The page's own emoji, shown before its title. */
   emoji: string | null;
   /** The page each wikilink opens, in order (`linkedPages`). */
-  linked: readonly (string | null)[];
+  linked: readonly Linked[];
   /** Each image fetched, by attachment ID, as a `data:` address. */
   images: ReadonlyMap<string, string>;
   attachments: readonly Listed[];
@@ -259,14 +286,18 @@ export function pageDocument(
       : Number.NaN;
     const wikilink = read.wikilinks[marked];
     if (wikilink) {
-      const pageId = input.linked[marked];
-      return pageId
-        ? element(
-            'a',
-            { href: pageHref(input.spaceId, pageId, wikilink.hash), className: ['page'] },
-            children,
-          )
-        : element('span', { className: ['unresolved'] }, children);
+      const linked = input.linked[marked];
+      if (!linked) return element('span', { className: ['unresolved'] }, children);
+      // Unnamed, it says the page's title now, as the web says it after a rename.
+      const said =
+        (wikilink.link.shown ?? null) === null && linked.title
+          ? [text(lib.withHeading(linked.title, wikilink.link.heading ?? null))]
+          : children;
+      return element(
+        'a',
+        { href: pageHref(input.spaceId, linked.pageId, wikilink.hash), className: ['page'] },
+        said,
+      );
     }
     const attachment = lib.attachmentOf(node);
     if (attachment !== null) {
@@ -288,7 +319,9 @@ export function pageDocument(
       return children;
     }
     const server = new URL(input.server);
-    const page = url.origin === server.origin ? PAGE_PATH.exec(url.pathname) : null;
+    // A version of it (`?rev=`) the phone doesn't open: the browser shows it.
+    const versioned = url.searchParams.has('rev');
+    const page = url.origin === server.origin && !versioned ? PAGE_PATH.exec(url.pathname) : null;
     if (page?.[1] && page[2]) {
       return element(
         'a',

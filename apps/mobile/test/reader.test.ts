@@ -1,5 +1,7 @@
+import { withHeading } from '@wikistow/client/markdown';
 import {
   linkablePages,
+  linkKey,
   linkTableOf,
   propertyData,
   resolveLinked,
@@ -41,6 +43,8 @@ const lib: ReaderLibrary = {
   resolveLinked,
   linkablePages,
   linkTableOf,
+  linkKey,
+  withHeading,
   toHtml,
 };
 
@@ -140,7 +144,7 @@ describe('the reader', () => {
     const page = read(
       `![bed](attachment:${PHOTO.id}) ![far](https://example.com/x.png) [the notes](attachment:${NOTES.id})`,
     );
-    expect(page.images).toEqual([PHOTO.id]);
+    expect(page.images).toEqual(new Map([[PHOTO.id, 1]]));
     const { html } = pageDocument(page, input(page), lib);
     expect(html).toContain('src="data:image/png;base64,AAAA"');
     expect(html).not.toContain('https://example.com/x.png');
@@ -200,5 +204,37 @@ describe('the reader', () => {
     expect(pageLink('wikistow-page:space-1/page-9')).toMatchObject({ heading: null });
     expect(pageLink('wikistow-page:../x')).toBeNull();
     expect(pageLink('https://example.com/')).toBeNull();
+  });
+
+  it('counts each use of an image, and fetches none the page only links to', () => {
+    const PNG = { id: 'att-linked', name: 'big.png', mediaType: 'image/png' };
+    const page = readPage(
+      `![a](attachment:${PHOTO.id}) ![b](attachment:${PHOTO.id}) [big](attachment:${PNG.id})`,
+      [PHOTO, PNG],
+      lib,
+    );
+    expect(page.images).toEqual(new Map([[PHOTO.id, 2]]));
+  });
+
+  it('sends a version of a page (`?rev=`) to the browser, which shows it', () => {
+    const { html, outside } = render('[old](https://wiki.example.com/s/space-2/p/page-9?rev=abc)');
+    expect(html).not.toContain('wikistow-page:');
+    expect(outside).toEqual(['https://wiki.example.com/s/space-2/p/page-9?rev=abc']);
+  });
+
+  it('says a renamed page’s title now, and follows a table entry for a page the tree doesn’t list', () => {
+    const page = read('See [[Seeds]] and [[Old place]].');
+    const table = {
+      'wikistow.links': {
+        format: 1,
+        links: [
+          { key: 'seeds', pageId: 'page-seeds' },
+          { key: 'old place', pageId: 'page-moved' },
+        ],
+      },
+    };
+    const { html } = pageDocument(page, input(page, {}, table), lib);
+    expect(html).toContain('href="wikistow-page:space-1/page-seeds" class="page">Seed list</a>');
+    expect(html).toContain('href="wikistow-page:space-1/page-moved" class="page">Old place</a>');
   });
 });

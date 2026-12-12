@@ -500,7 +500,21 @@ type Opened =
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty' }
   /** Saved by a newer version of WikiStow. */
-  | { kind: 'newer' };
+  | { kind: 'newer' }
+  /** Moved to another space, where this person can open it. */
+  | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
+
+/**
+ * For each session, the pages the server refused since they were kept, as
+ * after a share ended, with the refusal: offline, what's kept of them isn't
+ * shown, until the server opens them again.
+ */
+const denials = new WeakMap<ClientContext, Map<string, ApiError>>();
+const deniedIn = (ctx: ClientContext) => {
+  let found = denials.get(ctx);
+  if (!found) denials.set(ctx, (found = new Map()));
+  return found;
+};
 
 /** The largest image shown, and all a page's images together: a phone's memory is the WebView's too. */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
@@ -523,16 +537,39 @@ const base64 = (bytes: Uint8Array): string => {
  * the phone, and offline only those: one not kept shows as not loaded at
  * once, rather than after a request that can't be answered.
  */
-async function openPage(tools: PagesTools, pageId: PageId): Promise<Opened> {
+async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Promise<Opened> {
   const { ctx, library } = tools;
   const online = live(tools);
-  const info = await orKept(
-    online,
-    () => library.loadPage(ctx, pageId),
-    () => library.keptPageInfo(ctx, pageId),
-    library,
-    lostSince(tools.connection),
-  );
+  const denied = deniedIn(ctx);
+  let info;
+  try {
+    info = await orKept(
+      online,
+      () => library.loadPage(ctx, pageId),
+      () => {
+        // Refused by the server since it was kept: not shown from what's kept either.
+        const refusal = denied.get(pageId);
+        if (refusal) throw refusal;
+        return library.keptPageInfo(ctx, pageId);
+      },
+      library,
+      lostSince(tools.connection),
+    );
+  } catch (error) {
+    const refused = error instanceof ApiError && [403, 404, 410].includes(error.status);
+    if (online && refused) {
+      // Moved to another space, where this person can open it: there instead.
+      const place =
+        error.status === 404
+          ? await library.movedTo(ctx, { spaceId, nodeId: pageId }).catch(() => null)
+          : null;
+      if (place?.kind === 'page')
+        return { kind: 'moved', spaceId: place.spaceId, pageId: place.nodeId };
+      denied.set(pageId, error);
+    }
+    throw error;
+  }
+  denied.delete(pageId);
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
   const draft = heads.draftHead;
@@ -561,15 +598,21 @@ async function openPage(tools: PagesTools, pageId: PageId): Promise<Opened> {
   const read = readPage(payload.markdown, attachments, library.reader);
   const images = new Map<string, string>();
   let spent = 0;
-  for (const id of read.images) {
+  // Each use is a copy in the document, and counts.
+  for (const [id, uses] of read.images) {
     const attachment = payload.attachments.find((each) => each.id === id);
-    if (!attachment || attachment.size > IMAGE_LIMIT || spent + attachment.size > IMAGES_LIMIT)
+    const cost = (size: number) => size * uses;
+    if (
+      !attachment ||
+      attachment.size > IMAGE_LIMIT ||
+      spent + cost(attachment.size) > IMAGES_LIMIT
+    )
       continue;
     if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) continue;
     try {
       const bytes = await library.readAttachment(ctx, ref, audience, attachment);
-      if (bytes.length > IMAGE_LIMIT || spent + bytes.length > IMAGES_LIMIT) continue;
-      spent += bytes.length;
+      if (bytes.length > IMAGE_LIMIT || spent + cost(bytes.length) > IMAGES_LIMIT) continue;
+      spent += cost(bytes.length);
       images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
     } catch {
       // Shown as not loaded, as the web shows an image it can't open.
@@ -598,7 +641,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId],
-    queryFn: () => openPage(tools, pageId),
+    queryFn: () => openPage(tools, spaceId, pageId),
   });
   const opened = query.data;
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
@@ -643,6 +686,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : null,
     [opened, server, shownTitle, shownEmoji, linked, words, library],
   );
+  // Moved meanwhile: the page where it is now takes this one's place.
+  useEffect(() => {
+    if (opened?.kind === 'moved') {
+      navigation.replace('Page', { spaceId: opened.spaceId, pageId: opened.pageId, title, emoji });
+    }
+  }, [opened, navigation, title, emoji]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],

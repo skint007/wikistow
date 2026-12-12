@@ -169,15 +169,17 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
     loadHistory: client.pageOperations.loadHistory,
+    movedTo: client.movedOperations.movedTo,
   };
 }
 
 /** The reader's rules (`reader.ts`), from the client library, once libsodium is ready. */
 async function readerLibrary(): Promise<ReaderLibrary> {
-  const [client, reader, math, html] = await Promise.all([
+  const [client, reader, math, markdown, html] = await Promise.all([
     import('@wikistow/client'),
     import('@wikistow/client/reader'),
     import('@wikistow/client/reader/math'),
+    import('@wikistow/client/markdown'),
     import('hast-util-to-html'),
   ]);
   return {
@@ -194,6 +196,8 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     resolveLinked: client.resolveLinked,
     linkablePages: client.linkablePages,
     linkTableOf: client.linkTableOf,
+    linkKey: client.linkKey,
+    withHeading: markdown.withHeading,
     toHtml: html.toHtml,
   };
 }
