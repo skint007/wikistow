@@ -46,6 +46,33 @@ describe('what lock and sign-out do with an open editor', () => {
     closing();
   });
 
+  it('asks last before dropping anything, and lets the editor go on if the person stays then', async () => {
+    const { calls, closing } = editor({ unsaved: true });
+    // Fine to lose the unsaved text, not the changes waiting: nothing dropped.
+    expect(
+      await settleEdits(
+        async () => true,
+        async () => false,
+      ),
+    ).toBe(false);
+    expect(calls).toEqual(['settle', 'resume']);
+    expect(
+      await settleEdits(
+        async () => true,
+        async () => true,
+      ),
+    ).toBe(true);
+    expect(calls.at(-1)).toBe('close');
+    closing();
+    // With no editor open, it is asked all the same.
+    expect(
+      await settleEdits(
+        async () => true,
+        async () => false,
+      ),
+    ).toBe(false);
+  });
+
   it('leaves the choice to the server’s sign-out once the session ended', async () => {
     const { closing } = editor({ unsaved: true, expired: true });
     let asked = false;

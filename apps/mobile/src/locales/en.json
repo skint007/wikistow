@@ -133,6 +133,8 @@
     "changedWhileAway": "Someone else saved this page before your changes on this device were sent.",
     "goneWhileAway": "This page was deleted, or you lost access to it, while you were offline.",
     "notSent": "Couldn’t be saved.",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "notSentYet": "Saved on this device, not sent yet",
+    "changesHere": "Changes made offline"
   }
 }

@@ -133,6 +133,8 @@
     "changedWhileAway": "Jemand anderes hat diese Seite gespeichert, bevor deine Änderungen auf diesem Gerät gesendet wurden.",
     "goneWhileAway": "Diese Seite wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
     "notSent": "Konnte nicht gespeichert werden.",
-    "tryAgain": "Noch einmal versuchen"
+    "tryAgain": "Noch einmal versuchen",
+    "notSentYet": "Auf diesem Gerät gespeichert, noch nicht gesendet",
+    "changesHere": "Offline gemachte Änderungen"
   }
 }

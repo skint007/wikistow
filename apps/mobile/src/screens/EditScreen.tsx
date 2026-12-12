@@ -40,8 +40,9 @@ import { isolated, pageAddress, type Tree } from '../pages';
 import { colors, space } from '../theme';
 import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
-import { catalogFor, filled, type Words } from '../words';
+import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
+import { failureText } from './WaitingChanges';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -100,14 +101,6 @@ function loadEditor(): Promise<string> {
 
 /** What the editor opens on: the draft, from the server, and what its wikilinks may name. */
 type QueueFailure = queueOperations.QueueFailure;
-
-/** Why the change waiting on this phone stopped, in the person's words. */
-const failureText = (words: Words, failure: QueueFailure | null): string =>
-  failure?.kind === 'conflict'
-    ? words.edit.changedWhileAway
-    : failure?.kind === 'gone'
-      ? words.edit.goneWhileAway
-      : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
 
 type Prepared =
   | {
@@ -315,6 +308,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const [failure, setFailure] = useState<QueueFailure | null>(null);
   // The page's draft writer (`createPageWriter`), which files go through too.
   const drafts = useRef<DraftWriter | null>(null);
+  // What the queue said before the editor opened (`hearQueue`).
+  const heardEarly = useRef<queueOperations.QueueEvent[]>([]);
   // The server took the draft away: the editor goes, nothing asked.
   const [lost, setLost] = useState(false);
   // A save refused: saving has stopped, the text is kept.
@@ -443,11 +438,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             },
           );
           if (draft.waiting) {
-            session.current.keepPicks(
+            session.current.openedWaiting(
               new Map(draft.waiting.picks.map(([key, id]) => [key, id as PageId])),
             );
             setOnDevice(true);
           }
+          // What the queue said while this loaded, as a change of its own
+          // landing: heard now, so the editor goes on from it.
+          for (const event of heardEarly.current.splice(0)) hearQueue(event);
+          lookAtQueue();
         }
         setHtml(page);
         setPrepared(draft);
@@ -502,6 +501,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (free && withdrawn) navigation.goBack();
   }, [free, withdrawn, navigation]);
+  // The change waiting here was dropped (Discard): gone, once leaving no longer asks.
+  const [dropped, setDropped] = useState(false);
+  useEffect(() => {
+    if (free && dropped) navigation.goBack();
+  }, [free, dropped, navigation]);
   useEffect(() => {
     if (!withdrawn) return;
     let live = true;
@@ -743,33 +747,42 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   };
   // This page's change waiting on this phone, as the queue sends it: what
   // landed is what the next save goes on top of, and one that stopped
-  // asks the person (`failure`).
-  useEffect(() => {
-    if (prepared?.kind !== 'draft') return;
+  // asks the person (`failure`). Heard from the moment the screen opens,
+  // before the draft is read: what comes while it loads waits for the
+  // editor (`heardEarly`), so none of it is missed.
+  const lookAtQueue = () => {
     const queue = current.current.ctx.keptContent?.queue;
     if (!queue) return;
-    const { pageId: id, spaceId: space } = prepared.ref;
-    const look = () =>
-      void queue
-        .entryNow(id)
-        .then((entry) => {
-          const editing = session.current;
-          if (!editing || editing.closed) return;
-          setFailure(entry?.failure ?? null);
-          setOnDevice(entry !== null);
-        })
-        .catch(() => {});
+    void queue
+      .entryNow(pageId)
+      .then((entry) => {
+        const editing = session.current;
+        if (!editing || editing.closed) return;
+        setFailure(entry?.failure ?? null);
+        setOnDevice(entry !== null);
+      })
+      .catch(() => {});
+  };
+  const hearQueue = (event: queueOperations.QueueEvent) => {
+    if (event.kind === 'landed') {
+      if (event.pageId !== pageId) return;
+      session.current?.landed(event.revisionId);
+      lookAtQueue();
+    } else if (event.kind === 'saved') {
+      if (event.entry.id === pageId) setFailure(event.entry.failure);
+    } else {
+      lookAtQueue();
+    }
+  };
+  useEffect(() => {
+    const queue = current.current.ctx.keptContent?.queue;
+    if (!queue) return;
     return queue.subscribe((event) => {
-      if (event.kind === 'landed' && event.pageId === id) {
-        session.current?.landed(event.revisionId);
-        look();
-      } else if (event.kind === 'saved') {
-        if (event.entry.id === id) setFailure(event.entry.failure);
-      } else if (event.kind === 'discarded' ? event.pageId === id : event.spaceId === space) {
-        look();
-      }
+      if (!session.current) heardEarly.current.push(event);
+      else hearQueue(event);
     });
-  }, [prepared]);
+    // Once, for the screen: what it calls reads only refs and setters.
+  }, []);
 
   // After each save: its table keeps only the entries its links use.
   useEffect(() => {
@@ -1049,15 +1062,23 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       {
         text: words.edit.discard,
         style: 'destructive',
-        onPress: () => {
-          // Nothing more saved into it, nor asked about on the way out.
-          session.current?.close();
-          setFree(true);
-          void queue
-            ?.discard({ kind: 'page', id })
-            .catch(() => {})
-            .finally(() => navigation.goBack());
-        },
+        onPress: () =>
+          void (async () => {
+            // Nothing more saved into it, and a save under way done first,
+            // so none makes the change again after it is dropped.
+            const editing = session.current;
+            editing?.close();
+            await editing?.flush().catch(() => {});
+            try {
+              await queue?.discard({ kind: 'page', id });
+            } catch {
+              Alert.alert(words.edit.notSaved);
+              return;
+            }
+            // Not asked about on the way out: dropped as the person chose.
+            setFree(true);
+            setDropped(true);
+          })(),
       },
     ]);
   };

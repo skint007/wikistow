@@ -133,6 +133,8 @@
     "changedWhileAway": "Outra pessoa salvou esta página antes que suas alterações neste dispositivo fossem enviadas.",
     "goneWhileAway": "Esta página foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "notSent": "Não foi possível salvar.",
-    "tryAgain": "Tentar de novo"
+    "tryAgain": "Tentar de novo",
+    "notSentYet": "Salvo neste dispositivo, ainda não enviado",
+    "changesHere": "Alterações feitas offline"
   }
 }

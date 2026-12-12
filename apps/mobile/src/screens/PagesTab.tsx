@@ -525,6 +525,8 @@ type Opened =
       extensions: Record<string, unknown>;
       /** Whether this person may edit it, as the server said just now. */
       editable: boolean;
+      /** Shown from this person's change waiting on this phone, not yet sent. */
+      onDevice: boolean;
     }
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -743,7 +745,14 @@ async function openPage(
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
   const draft = reading ? null : heads.draftHead;
-  let audience: 'draft' | 'published' = draft ? 'draft' : 'published';
+  // This person's change kept on this phone, not yet sent, is the draft
+  // here, as the web's draft view shows it (ADR 0009, decision 7): its
+  // text, and its files, which wait in the queue with it.
+  const waiting =
+    reading || info.role === 'reader'
+      ? null
+      : await (ctx.keptContent?.queue.entryNow(pageId).catch(() => null) ?? null);
+  let audience: 'draft' | 'published' = draft || waiting ? 'draft' : 'published';
   let revisionId =
     draft ??
     (reading ? (reading.publishedHead as typeof heads.publishedHead) : heads.publishedHead);
@@ -751,17 +760,22 @@ async function openPage(
     revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
     audience = 'published';
   }
-  if (!revisionId) return { kind: 'empty', asked };
-  let revision;
-  try {
-    revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
-  } catch (error) {
-    // Offline, a version the phone didn't keep is not kept, rather than unreachable.
-    if (!online && noWord(error)) throw new library.NotKept();
-    throw error;
+  let payload;
+  if (waiting) {
+    payload = waiting.payload;
+  } else {
+    if (!revisionId) return { kind: 'empty', asked };
+    let revision;
+    try {
+      revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
+    } catch (error) {
+      // Offline, a version the phone didn't keep is not kept, rather than unreachable.
+      if (!online && noWord(error)) throw new library.NotKept();
+      throw error;
+    }
+    if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
+    payload = revision.opened.payload;
   }
-  if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
-  const { payload } = revision.opened;
   const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
     id,
     name,
@@ -772,7 +786,8 @@ async function openPage(
   const wanted = [...read.images].flatMap(([id, uses]) => {
     const attachment = payload.attachments.find((each) => each.id === id);
     if (!attachment) return [];
-    if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) return [];
+    // A waiting change's own files are in the queue, read from there.
+    if (!online && !waiting && !ctx.keptContent?.hasBlob(attachment.blobHash)) return [];
     return [{ id, uses, size: attachment.size, attachment }];
   });
   const loaded = await readImages(
@@ -796,6 +811,7 @@ async function openPage(
     audience,
     extensions: payload.extensions,
     editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
+    onDevice: waiting !== null,
   };
 }
 
@@ -983,6 +999,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       {(page) => (
         <View style={styles.grow}>
           <OfflineNote />
+          {page.kind === 'page' && page.onDevice && (
+            <Text testID="page-on-device" style={styles.onDevice}>
+              {words.edit.notSentYet}
+            </Text>
+          )}
           {page.kind === 'page' && document !== null ? (
             <WebView
               key={drawn}
@@ -1179,4 +1200,10 @@ const styles = StyleSheet.create({
   reader: { flex: 1, backgroundColor: colors.background },
   pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
+  onDevice: {
+    paddingHorizontal: space.edge,
+    paddingVertical: space.small,
+    fontSize: 13,
+    color: colors.muted,
+  },
 });

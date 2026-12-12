@@ -133,6 +133,8 @@
     "changedWhileAway": "Quelqu’un d’autre a enregistré cette page avant l’envoi de vos modifications depuis cet appareil.",
     "goneWhileAway": "Cette page a été supprimée, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
     "notSent": "N’a pas pu être enregistré.",
-    "tryAgain": "Réessayer"
+    "tryAgain": "Réessayer",
+    "notSentYet": "Enregistré sur cet appareil, pas encore envoyé",
+    "changesHere": "Modifications faites hors ligne"
   }
 }

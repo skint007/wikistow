@@ -133,6 +133,8 @@
     "changedWhileAway": "在此设备上的更改发送之前，其他人已保存了此页面。",
     "goneWhileAway": "你离线期间，此页面被删除了，或者你失去了访问权限。",
     "notSent": "无法保存。",
-    "tryAgain": "重试"
+    "tryAgain": "重试",
+    "notSentYet": "已保存在此设备上，尚未发送",
+    "changesHere": "离线时所做的更改"
   }
 }

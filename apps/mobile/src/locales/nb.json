@@ -133,6 +133,8 @@
     "changedWhileAway": "Noen andre lagret denne siden før endringene dine på denne enheten ble sendt.",
     "goneWhileAway": "Denne siden ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
     "notSent": "Kunne ikke lagres.",
-    "tryAgain": "Prøv igjen"
+    "tryAgain": "Prøv igjen",
+    "notSentYet": "Lagret på denne enheten, ikke sendt ennå",
+    "changesHere": "Endringer gjort frakoblet"
   }
 }

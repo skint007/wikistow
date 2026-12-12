@@ -343,14 +343,14 @@ export function phoneKept(
      * How many changes made on this phone wait to be sent (the queue's
      * entries, named so they can be counted while the vault is locked, as
      * `queuedChanges` counts them): signing out deletes them, so it warns.
-     * Zero if they can't be counted.
+     * Null if they can't be counted, which warns too.
      */
-    changesNotSent: async (): Promise<number> => {
+    changesNotSent: async (): Promise<number | null> => {
       try {
         const listed = await forSession().content.queue.list();
         return listed.filter((item) => item.name.startsWith(QUEUED_ENTRY)).length;
       } catch {
-        return 0;
+        return null;
       }
     },
     /**

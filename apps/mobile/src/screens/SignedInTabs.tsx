@@ -16,6 +16,7 @@ import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { checkOpenPage, PagesTab, type PagesTools } from './PagesTab';
+import { WaitingChanges } from './WaitingChanges';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -325,6 +326,7 @@ export function SignedInTabs({
           >
             {() => (
               <ScrollView testID="you" contentContainerStyle={styles.you}>
+                <WaitingChanges tools={pages} />
                 {you}
               </ScrollView>
             )}
