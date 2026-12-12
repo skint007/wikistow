@@ -294,7 +294,12 @@ export function VaultPanel({
     const marker = await rememberedFor(tools.stores, session, accountId);
     if (gone.current || mine !== step.current) return;
     setCheck(found);
-    const served = await servedVault(session, { send, library: lib, ...keeping() });
+    const served = await servedVault(session, {
+      send,
+      library: lib,
+      link: connection,
+      ...keeping(),
+    });
     if (gone.current || mine !== step.current) return;
     // Online, the directory first, before a face, finger or passphrase is
     // asked for: keys replaced elsewhere ask who did it, and keys put in
@@ -430,9 +435,11 @@ export function VaultPanel({
       const since = keyChanges(tools.stores);
       const news = await first?.().catch(() => null);
       // Keys replaced elsewhere keep the remembered key, as the web does,
-      // until the person says whether it was them.
+      // until the person says whether it was them; keys put in their place
+      // keep it too.
       const still = !gone.current && mine === step.current && keyChanges(tools.stores) === since;
-      if (forgetting && news !== 'replaced' && still) await forget(tools.stores).catch(() => {});
+      const kept = news === 'replaced' || news === 'substituted';
+      if (forgetting && !kept && still) await forget(tools.stores).catch(() => {});
       // Asked again: a face or finger set up, or a lockout ended, since the
       // panel last asked. Only asked, not used: nobody is prompted here.
       const found = await tools.check();

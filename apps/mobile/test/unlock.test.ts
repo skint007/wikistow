@@ -799,6 +799,31 @@ describe('opening with what the phone kept', () => {
     expect(result).toEqual({ ok: false, problem: 'keysReplaced' });
   });
 
+  it('tells the connection when the wrapper got no answer and the kept one stood in', async () => {
+    const { lib, kept } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    let lost = 0;
+    const link = { now: () => 0, lost: () => void (lost += 1), heard: () => true };
+    await open(SESSION, passphrase(), { send: silent().send, library: lib, kept, link });
+    expect(lost).toBe(1);
+  });
+
+  it('keeps the remembered key when a moved vault turns out to hold keys put in place of its own', async () => {
+    const { lib, kept } = keeping({ keysCheck: async () => ({ kind: 'substituted' }) });
+    const first = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const keys = stores();
+    await remember(keys.stores, SESSION, first.ok ? first.unlocked : (null as never));
+    const marker = (await rememberedFor(keys.stores, SESSION, ACCOUNT)) as Marker;
+    const moved = server(() => Response.json({ wrapper, version: 4 }));
+    const result = await openRemembered(SESSION, marker, keys.stores, {
+      send: moved.send,
+      library: lib,
+      kept,
+    });
+    expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+    expect(keys.marker.text).not.toBeNull();
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });

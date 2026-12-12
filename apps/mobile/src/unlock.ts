@@ -250,7 +250,10 @@ async function wrapperFor(
   api: ApiClient,
   keeping: Keeping | null,
   giveUp: AbortSignal,
+  link?: Link,
 ): Promise<Wrapped> {
+  // As the connection stood when the wrapper was asked for.
+  const period = link?.now();
   if (keeping?.offline) {
     const kept = await keeping.lib
       .keptUnlock(keeping.content)
@@ -270,6 +273,9 @@ async function wrapperFor(
             .catch(() => null)
         : null;
     if (!kept) throw error;
+    // No answer, though it may have sent headers and stalled: the app is
+    // offline, so what follows opens from what's kept without waiting again.
+    if (period !== undefined) link?.lost(period);
     return kept;
   }
 }
@@ -282,12 +288,15 @@ export async function servedVault(
     library,
     kept,
     offline,
+    link,
     waitMs = UNLOCK_WAIT_MS,
   }: {
     send: typeof fetch;
     library: VaultLibrary;
     kept?: KeptForUnlock;
     offline?: boolean;
+    /** Told when the server gives no answer, so the app goes offline (`Connection`). */
+    link?: Link;
     waitMs?: number;
   },
 ): Promise<
@@ -298,7 +307,7 @@ export async function servedVault(
   const giveUp = AbortSignal.timeout(waitMs);
   try {
     const api = apiFor(session, send, () => giveUp);
-    const served = await wrapperFor(api, keepingWith(library, kept, offline), giveUp);
+    const served = await wrapperFor(api, keepingWith(library, kept, offline), giveUp, link);
     if (!library.unlocks(served.wrapper))
       return { ok: false, problem: 'newerFormat', version: served.version };
     return { ok: true, ...served };
@@ -583,7 +592,7 @@ export async function open(
   const keeping = keepingWith(library, kept, offline);
   let vault: UnlockedVault | null = null;
   try {
-    const served = await wrapperFor(api, keeping, giveUp);
+    const served = await wrapperFor(api, keeping, giveUp, link);
     const online = served.keptAt === null;
     // The version before the format: a remembered key for a vault that
     // moved is no use, whatever format it moved to.
@@ -848,17 +857,20 @@ export async function openRemembered(
     // server that didn't answer: the key stays. Unless the version moved
     // too: then the passphrase changed, whatever the format.
     const moved = served.version !== undefined && served.version !== marker.version;
-    // Keys replaced elsewhere keep the key, and ask who did it, as the web does.
-    if (moved && (await checkKept(session, tools)) === 'replaced')
-      return { ok: false, problem: 'keysReplaced' };
+    // Keys replaced elsewhere, or put in their place, keep the key, as the
+    // web does: the person is asked who did it, or warned.
+    const news = moved ? await checkKept(session, tools) : null;
+    if (news === 'replaced') return { ok: false, problem: 'keysReplaced' };
+    if (news === 'substituted') return { ok: false, problem: 'keysRollback' };
     if (served.problem === 'noVault' || moved) await forgetNow();
     return { ok: false, problem: served.problem };
   }
   if (served.version !== marker.version) {
     // Offline, the wrapper kept moved since the key was: an unlock online
     // after a passphrase change kept the new one.
-    if (served.keptAt === null && (await checkKept(session, tools)) === 'replaced')
-      return { ok: false, problem: 'keysReplaced' };
+    const news = served.keptAt === null ? await checkKept(session, tools) : null;
+    if (news === 'replaced') return { ok: false, problem: 'keysReplaced' };
+    if (news === 'substituted') return { ok: false, problem: 'keysRollback' };
     await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
@@ -898,8 +910,9 @@ export async function openRemembered(
     if (opened.ok) return opened;
     // Moved while the face or finger was asked for: what the directory says
     // of the keys is noted first, as for a version moved before.
-    if (opened.problem === 'changed' && (await checkKept(session, tools)) === 'replaced')
-      return { ok: false, problem: 'keysReplaced' };
+    const news = opened.problem === 'changed' ? await checkKept(session, tools) : null;
+    if (news === 'replaced') return { ok: false, problem: 'keysReplaced' };
+    if (news === 'substituted') return { ok: false, problem: 'keysRollback' };
     // Moved meanwhile, or a key that doesn't open the vault any more.
     if (opened.problem === 'changed' || opened.problem === 'wrongPassphrase') {
       await forgetNow();
