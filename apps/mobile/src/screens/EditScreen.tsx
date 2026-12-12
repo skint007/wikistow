@@ -33,6 +33,7 @@ import { colors, space } from '../theme';
 import { editorOpened } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor } from '../words';
+import { offerCopy } from './ask-to-drop';
 import { Button, Problem } from './parts';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
@@ -107,7 +108,11 @@ async function prepare(
   const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
   if (revision.opened.kind !== 'current') return { kind: 'newer' };
   const { payload } = revision.opened;
-  const tree = await library.loadTree(ctx, info.spaceId).catch(() => null);
+  const tree = await library.loadTree(ctx, info.spaceId).catch((error: unknown) => {
+    // The session ended stands; anything else only leaves links unhelped.
+    if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
+    return null;
+  });
   const { reader } = library;
   const table = reader.linkTableOf({ extensions: payload.extensions as never });
   return {
@@ -250,7 +255,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             (now, error) => {
               setStatus(now);
               // The session ended by the server: signed out, as anywhere.
-              if (error instanceof ApiError && error.code === 'unauthenticated') setExpired(true);
+              if (error instanceof ApiError && error.code === 'unauthenticated') {
+                expiredNow.current = true;
+                setExpired(true);
+              }
               // Refused, as after a move or a share changed: saving stops
               // and the text stays, to copy or take to the browser. Only
               // what the page's screen confirms closes the editor.
@@ -304,34 +312,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const [released, setReleased] = useState(false);
   // Free to go: nothing kept back, or what was is copied or discarded.
   const [free, setFree] = useState(false);
-  // The server ended the session: what wasn't saved is offered to copy,
-  // then the phone signs out (`signedOut`), as every screen does.
+  // The server ended the session: the phone signs out (`signedOut`), as
+  // every screen does, which offers what wasn't saved to copy first.
   const [expired, setExpired] = useState(false);
+  const expiredNow = useRef(false);
   useEffect(() => {
-    if (!expired) return;
-    const editing = session.current;
-    const held = editing?.unsaved() ?? null;
-    editing?.close();
-    const out = () => current.current.signedOut();
-    if (held === null || held === editing?.saved) return out();
-    const offer = () =>
-      Alert.alert(
-        words.edit.error,
-        words.edit.leaveUnsaved,
-        [
-          {
-            text: words.edit.copyText,
-            onPress: () =>
-              void Share.share({ message: held })
-                .catch(() => {})
-                .then(offer),
-          },
-          { text: words.edit.discard, style: 'destructive', onPress: out },
-        ],
-        { cancelable: false },
-      );
-    offer();
-  }, [expired, words]);
+    if (expired) current.current.signedOut();
+  }, [expired]);
   useEffect(() => {
     if (free && withdrawn) navigation.goBack();
   }, [free, withdrawn, navigation]);
@@ -350,24 +337,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const text = read ?? held;
       const leave = () => setFree(true);
       if (text === null || text === editing?.saved) return leave();
-      const offer = () =>
-        Alert.alert(
-          words.edit.error,
-          words.edit.leaveUnsaved,
-          [
-            {
-              text: words.edit.copyText,
-              // Asked again after: sharing doesn't say the text was kept.
-              onPress: () =>
-                void Share.share({ message: text })
-                  .catch(() => {})
-                  .then(offer),
-            },
-            { text: words.edit.discard, style: 'destructive', onPress: leave },
-          ],
-          { cancelable: false },
-        );
-      offer();
+      void offerCopy(words, text).then(leave);
     });
     return () => {
       live = false;
@@ -396,6 +366,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const redraw = () => {
     readied.current = false;
     loaded.current = false;
+    // The images the renderer that ended was given went with it.
+    const before = images.current;
+    before.closed = true;
+    for (const wake of before.waiting.splice(0)) wake();
+    images.current = { taken: 0, reading: 0, closed: false, waiting: [] };
     setDrawn((count) => count + 1);
   };
   const post = useCallback((message: unknown) => {
@@ -446,8 +421,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         unsaved: () => !answered.current || !(session.current?.done ?? true),
         close: () => session.current?.close(),
         resume,
+        capture: async () => {
+          post({ type: 'hold', on: true });
+          const editing = session.current;
+          const held = editing?.unsaved() ?? null;
+          const text = (await readText()) ?? held;
+          return text !== null && text !== editing?.saved ? text : null;
+        },
       }),
-    [settle, resume],
+    [settle, resume, post, readText],
   );
 
   // Leaving saves what the editor holds; what still isn't saved is asked about.
@@ -457,8 +439,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   usePreventRemove(guarding, ({ data }) => {
     if (withdrawn) return;
     void settle().then((spoke) => {
-      // Taken away meanwhile: the recovery decides.
-      if (latched.current) return;
+      // Taken away, or signed out, meanwhile: the recovery decides.
+      if (latched.current || expiredNow.current) return;
       const leave = () => navigation.dispatch(data.action);
       if (spoke && (session.current?.done ?? true)) return leave();
       Alert.alert(words.edit.error, words.edit.leaveUnsaved, [

@@ -8,6 +8,8 @@ export type OpenEditor = {
   close(): void;
   /** Take edits again, as when the person stays after all. */
   resume(): void;
+  /** The text it holds that isn't saved, read from the editor itself (held meanwhile); null if none. */
+  capture(): Promise<string | null>;
 };
 
 let open: OpenEditor | null = null;
@@ -34,4 +36,17 @@ export async function settleEdits(ask: () => Promise<boolean>): Promise<boolean>
   if (drop) editor.close();
   else editor.resume();
   return drop;
+}
+
+/**
+ * Before the server's own sign-out takes the editor away, as when it ended
+ * the session: nothing can be saved, so what the editor holds that isn't
+ * is given to `offer` (to copy) before it closes.
+ */
+export async function rescueEdits(offer: (text: string) => Promise<void>): Promise<void> {
+  const editor = open;
+  if (!editor) return;
+  const text = await editor.capture();
+  editor.close();
+  if (text !== null) await offer(text);
 }
