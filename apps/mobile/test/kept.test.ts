@@ -194,4 +194,15 @@ describe('what the phone keeps', () => {
     await kept.keepMe(me(PAT), SESSION, kept.signOuts());
     expect((await kept.keptMe(SESSION))?.account.id).toBe(PAT.id);
   });
+
+  it('deletes what’s kept when nobody can say whose it is, before noting a new owner', async () => {
+    const folders = memoryFolders();
+    const kept = phoneKept(folders, tag);
+    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.forSession().content.unlock.write('anchor', bytes('pat keys'));
+    // Pat's record can't be read now: whose the anchor is, nobody can say.
+    await folders.meta.write('account', bytes('{not json'));
+    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('kept');
+    expect(await kept.forSession().content.unlock.read('anchor')).toBeNull();
+  });
 });

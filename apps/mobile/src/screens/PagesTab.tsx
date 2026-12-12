@@ -378,7 +378,10 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
           refreshControl={
-            <Refresh refreshing={query.isRefetching} refresh={() => void query.refetch()} />
+            <Refresh
+              refreshing={query.isRefetching}
+              refresh={() => void askingFirst(tools.connection, () => void query.refetch())}
+            />
           }
         >
           <OfflineNote />

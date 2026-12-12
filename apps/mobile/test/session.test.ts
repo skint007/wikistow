@@ -447,4 +447,13 @@ describe('signing out and starting with the note', () => {
     expect(note.text).toBeNull();
     expect(await finishLeftOver(plainNote(), away)).toBe(true);
   });
+
+  it('takes a note it can’t read as a sign-out not finished, deleting all that’s kept', async () => {
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256, true);
+    note.failRead = true;
+    const away = leaving();
+    expect(await finishLeftOver(note, away)).toBe(true);
+    expect(away.did).toMatchObject({ kept: 1, keptByServer: 0 });
+  });
 });

@@ -167,16 +167,21 @@ export function signedOutBy(
   }
 }
 
-/** Who began the sign-out a note names, whichever session it is about; null for none, or unreadable. */
+/**
+ * Who began the sign-out a note names, whichever session it is about; null
+ * for none. A note that can't be read counts as the person's, whose
+ * sign-out deletes the most: nobody can say it was the server's.
+ */
 function leftOver(note: PlainNote): 'person' | 'server' | null {
+  let text: string | null;
   try {
-    const text = note.read();
-    if (text?.startsWith(`${BY_PERSON}:`)) return 'person';
-    if (text?.startsWith(`${BY_SERVER}:`)) return 'server';
-    return null;
+    text = note.read();
   } catch {
-    return null;
+    return 'person';
   }
+  if (text?.startsWith(`${BY_PERSON}:`)) return 'person';
+  if (text?.startsWith(`${BY_SERVER}:`)) return 'server';
+  return null;
 }
 
 /** The sign-out is done, or the note is about some other session: it goes. */

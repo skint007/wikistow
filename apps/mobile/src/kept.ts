@@ -256,7 +256,10 @@ export function phoneKept(
           }
           return 'kept' as const;
         }
-        if (kept) await clear();
+        // Another's, or nobody can say whose (no record, or one that won't
+        // read): deleted all the same, so nothing kept under another
+        // account's keys is ever taken for this one's.
+        await clear();
         await writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
         return 'kept' as const;
       }).then(

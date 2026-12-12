@@ -21,7 +21,7 @@ class Waiting {
   readonly #outside: [AbortSignal, () => void][];
 
   /** Told when the request is given up for want of an answer. */
-  readonly #silent: (() => void) | undefined;
+  #silent: (() => void) | undefined;
 
   constructor(ms: number, outside: readonly AbortSignal[], silent?: () => void) {
     this.ms = ms;
@@ -83,6 +83,14 @@ class Waiting {
    */
   dropped() {
     if (!this.#over) this.#silent?.();
+  }
+
+  /**
+   * Nothing more is told of this request: a proxy's page told already, by
+   * its headers, that the server is down, and its body says nothing more.
+   */
+  mute() {
+    this.#silent = undefined;
   }
 
   /** Waits `ms` again, for the headers or the body's next part. */
@@ -147,6 +155,7 @@ export function answerWithin(
       response.status < 500 ||
       (response.headers.get('content-type')?.includes('application/json') ?? false);
     const heardHere = own ? heard : undefined;
+    if (!own) waiting.mute();
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();

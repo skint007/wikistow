@@ -180,6 +180,21 @@ describe('answerWithin', () => {
     expect(heard).toBe(0);
   });
 
+  it('says nothing more of a proxy’s page once its headers told the server was down', async () => {
+    let silent = 0;
+    const proxy = server({ status: 502, parts: [{ after: 3 * WAIT, text: '<html>' }] });
+    const send: typeof fetch = async (input, init) => {
+      const answer = await proxy.send(input, init);
+      return new RealResponse(answer.body, {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    const answer = await answerWithin(send, WAIT, undefined, () => (silent += 1))('https://w');
+    await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(silent).toBe(0);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(
