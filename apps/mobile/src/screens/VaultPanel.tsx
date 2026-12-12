@@ -144,7 +144,12 @@ export function VaultPanel({
   /** Whether the server answers: told of each of the vault's requests. */
   connection: Connection;
   /** What the phone keeps for offline use, unless it can't keep anything for this account. */
-  kept?: KeptForUnlock;
+  /**
+   * What the phone keeps for each unlock, made afresh for it: bound to the
+   * session, so once it signs out nothing it still has under way keeps
+   * anything, and reading the trust marks in turn as it opens.
+   */
+  kept?: () => KeptForUnlock;
 }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
   const [passphrase, setPassphrase] = useState('');
@@ -161,7 +166,7 @@ export function VaultPanel({
   const keptNow = useRef(kept);
   keptNow.current = kept;
   /** What the unlock keeps, as the panel's steps take it. */
-  const keeping = () => (keptNow.current ? { kept: keptNow.current } : {});
+  const keeping = () => (keptNow.current ? { kept: keptNow.current() } : {});
 
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);

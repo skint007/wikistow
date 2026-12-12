@@ -215,6 +215,19 @@ describe('answerWithin', () => {
     expect(silent).toBe(0);
   });
 
+  it('hears nothing of the server in the body of a 5xx, its JSON too', async () => {
+    let heard = 0;
+    const gateway = server({ status: 502, parts: [{ after: 5, text: '{"message":"down"}' }] });
+    const answer = await answerWithin(
+      gateway.send,
+      WAIT,
+      undefined,
+      hearing(() => (heard += 1)),
+    )('https://w');
+    await answer.text();
+    expect(heard).toBe(0);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(

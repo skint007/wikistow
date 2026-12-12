@@ -352,8 +352,12 @@ export type WhoAmI =
   | { state: 'signed-in'; account: Account; me: MeAnswer }
   /** The server no longer knows the session: signed out there, or expired. */
   | { state: 'signed-out' }
-  /** The server didn't answer, or not as a WikiStow server does. The session may be fine. */
-  | { state: 'unreachable' };
+  /**
+   * The server didn't answer, or not as a WikiStow server does. The session
+   * may be fine. `answered` when WikiStow itself answered, with a refusal of
+   * its own other than the session's: the server is there.
+   */
+  | { state: 'unreachable'; answered?: boolean };
 
 /** How long the app waits for the server before it calls it unreachable. */
 export const SERVER_WAIT_MS = 15_000;
@@ -384,6 +388,9 @@ export async function whoAmI(
     // maintenance, says nothing about the session.
     if (error instanceof ApiError && error.code === 'unauthenticated')
       return { state: 'signed-out' };
-    return { state: 'unreachable' };
+    // WikiStow's own refusal (its JSON error, not a proxy's page) is an answer.
+    const answered =
+      error instanceof ApiError && error.code !== 'network' && error.code !== 'unreadable-response';
+    return { state: 'unreachable', ...(answered && { answered }) };
   }
 }

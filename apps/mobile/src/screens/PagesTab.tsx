@@ -266,6 +266,7 @@ function Loaded<T>({
   if (query.isPending || failure === 'signedOut') return <Loading />;
   return (
     <ScrollView contentContainerStyle={styles.middle}>
+      <OfflineNote />
       <Failed failure={failure ?? 'failed'} retry={retry} />
     </ScrollView>
   );
@@ -341,6 +342,7 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
   if (nothingYet) {
     return (
       <ScrollView contentContainerStyle={styles.middle}>
+        <OfflineNote />
         <Failed failure={problem ?? 'failed'} retry={both} />
       </ScrollView>
     );

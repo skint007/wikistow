@@ -109,8 +109,18 @@ class Waiting {
     this.#link = undefined;
   }
 
+  /**
+   * No part of the answer says the server is there: a 5xx, whose body the
+   * client library then reads, as a gateway's JSON error may be no answer.
+   */
+  deaf() {
+    this.#deaf = true;
+  }
+  #deaf = false;
+
   /** A part of the answer came: the server is there. */
   heard() {
+    if (this.#deaf) return;
     this.#link?.heard();
     if (this.#link) this.#since = this.#link.now();
   }
@@ -177,6 +187,7 @@ export function answerWithin(
       response.status < 500 ||
       (response.headers.get('content-type')?.includes('application/json') ?? false);
     if (!own) waiting.mute();
+    if (response.status >= 500) waiting.deaf();
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();

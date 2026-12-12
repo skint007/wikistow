@@ -148,6 +148,14 @@ describe('whoAmI', () => {
     });
   });
 
+  it('says the server answered when WikiStow refused with an error of its own', async () => {
+    const own = () =>
+      Response.json({ error: { code: 'rate-limited', message: 'Slow down' } }, { status: 429 });
+    expect(await whoAmI(SESSION, answering(own))).toEqual({ state: 'unreachable', answered: true });
+    const proxy = () => new Response('<html>Bad gateway</html>', { status: 502 });
+    expect(await whoAmI(SESSION, answering(proxy))).toEqual({ state: 'unreachable' });
+  });
+
   it('is signed out when the server no longer knows the session', async () => {
     const refused = () =>
       Response.json({ error: { code: 'unauthenticated', message: 'Sign in' } }, { status: 401 });

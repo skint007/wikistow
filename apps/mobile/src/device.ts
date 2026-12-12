@@ -187,12 +187,15 @@ function phoneFolder(directory: Directory): PlainFolder {
     return done;
   };
   return {
-    read: async (name) => {
-      for (const kept of [file(name), file(`${name}.next`)]) {
-        if (kept.exists) return kept.bytes();
-      }
-      return null;
-    },
+    // In turn too: a write's move between the check and the read would
+    // take the file away from under it.
+    read: (name) =>
+      inTurn(name, async () => {
+        for (const kept of [file(name), file(`${name}.next`)]) {
+          if (kept.exists) return kept.bytes();
+        }
+        return null;
+      }),
     write: (name, bytes) =>
       inTurn(name, async () => {
         directory.create({ intermediates: true, idempotent: true });

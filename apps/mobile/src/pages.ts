@@ -51,7 +51,8 @@ export async function orKept<T>(
   try {
     return await ask();
   } catch (error) {
-    if (!noAnswer(error)) throw error;
+    // Given up by the app, as when the vault locks: no word on the server.
+    if (!noAnswer(error) || givenUp(error)) throw error;
     lost();
     try {
       return await kept();
@@ -59,6 +60,12 @@ export async function orKept<T>(
       throw failure instanceof library.NotKept ? error : failure;
     }
   }
+}
+
+/** Whether a request failed because the app gave it up, rather than for want of an answer. */
+function givenUp(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && cause.name === 'AbortError';
 }
 
 /**

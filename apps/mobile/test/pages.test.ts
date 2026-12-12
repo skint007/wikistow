@@ -283,6 +283,32 @@ describe('reading what the phone kept', () => {
     expect(lost).toBe(1);
   });
 
+  it('reads nothing kept for a request the app gave up itself, as at Lock', async () => {
+    let lost = 0;
+    const locked = () =>
+      Promise.reject(
+        new ApiError(
+          0,
+          'network',
+          'No answer',
+          {},
+          { cause: new DOMException('Locked', 'AbortError') },
+        ),
+      );
+    await expect(
+      orKept(
+        true,
+        locked,
+        () => 'kept',
+        lib,
+        () => (lost += 1),
+      ),
+    ).rejects.toMatchObject({
+      code: 'network',
+    });
+    expect(lost).toBe(0);
+  });
+
   it('keeps the server’s failure when nothing is kept, or the server refused', async () => {
     const nothing = () => {
       throw new NotKept();

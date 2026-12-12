@@ -65,8 +65,6 @@ export function AccountScreen({
   // Whether the server answers, for this session: told by every request.
   const connection = useMemo(() => new Connection(), []);
   useEffect(() => () => connection.stop(), [connection]);
-  // Bound to this session: once it signs out, nothing it still has under way keeps anything.
-  const keptForUnlock = useMemo(() => kept.forSession(), [kept]);
   const [library, setLibrary] = useState<PagesLibrary | null>(null);
   useEffect(() => {
     let gone = false;
@@ -117,6 +115,9 @@ export function AccountScreen({
       if (!quietly) setWho(null);
       // Counted before asking: an answer from before a sign-out keeps nothing.
       const since = kept.signOuts();
+      // And the connection's period: a check from before the app came back
+      // online by another request says nothing of the server now.
+      const period = connection.now();
       const found = await whoAmI(session, send);
       if (over.current || mine !== asked.current) return found.state !== 'unreachable';
       if (found.state === 'signed-out') {
@@ -132,7 +133,8 @@ export function AccountScreen({
         setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });
         return true;
       }
-      connection.lost();
+      if (found.answered) connection.heard();
+      else connection.lost(period);
       const me = await kept.keptMe(session);
       if (over.current || mine !== asked.current) return false;
       const offline: Who | null = me && {
@@ -258,7 +260,7 @@ export function AccountScreen({
       leaving={() => over.current}
       connection={connection}
       // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
-      kept={keptForUnlock}
+      kept={kept.forSession}
       frame={{
         locked: lockedScreen,
         open: (open, vaultCard) =>
