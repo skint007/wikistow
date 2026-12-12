@@ -122,13 +122,13 @@ export function AccountScreen({
         connection.heard();
         // What's kept for another account goes first (ADR 0009, decision 10).
         const keeps = await kept.keptFor(found.account, session.server, since);
-        if (keeps) await kept.keepMe(found.me, session.server, since);
+        if (keeps) await kept.keepMe(found.me, session, since);
         if (over.current || mine !== asked.current) return true;
         setWho({ ...found, keeps });
         return true;
       }
       connection.lost();
-      const me = await kept.keptMe(session.server);
+      const me = await kept.keptMe(session);
       if (over.current || mine !== asked.current) return false;
       const offline: Who | null = me && {
         state: 'offline',

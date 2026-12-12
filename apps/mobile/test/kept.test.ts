@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vite-plus/test';
 import { memoryFolders, phoneKept, type MeAnswer } from '../src/kept.ts';
 
 const SERVER = 'https://wiki.example.com';
+const SESSION = { server: SERVER, cookie: 'wikistow.session_token=one' };
+// A stand-in for the hash: tests keep no secret anywhere.
+const tag = (session: { server: string; cookie: string }) => `${session.server} ${session.cookie}`;
 const PAT = { id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e0f', name: 'Pat' };
 const SAM = { id: '0190a8e2-7b1c-7c3e-9d2a-5f6b7c8d9e10', name: 'Sam' };
 const me = (account: { id: string; name: string }): MeAnswer => ({
@@ -23,7 +26,7 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 describe('what the phone keeps', () => {
   it('is one account’s, on one server', async () => {
     const folders = memoryFolders();
-    const kept = phoneKept(folders);
+    const kept = phoneKept(folders, tag);
     expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
     await kept.forSession().content.items.write('page', bytes('sealed'));
     expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
@@ -40,7 +43,7 @@ describe('what the phone keeps', () => {
   });
 
   it('is deleted for the same account on another server', async () => {
-    const kept = phoneKept(memoryFolders());
+    const kept = phoneKept(memoryFolders(), tag);
     await kept.keptFor(PAT, SERVER, kept.signOuts());
     await kept.forSession().content.items.write('page', bytes('sealed'));
     await kept.keptFor(PAT, 'https://other.example.com', kept.signOuts());
@@ -48,23 +51,25 @@ describe('what the phone keeps', () => {
   });
 
   it('keeps the account’s answer for opening offline, for its server only', async () => {
-    const kept = phoneKept(memoryFolders());
+    const kept = phoneKept(memoryFolders(), tag);
     await kept.keptFor(PAT, SERVER, kept.signOuts());
     // Not the account kept for: not kept.
-    await kept.keepMe(me(SAM), SERVER, kept.signOuts());
-    expect(await kept.keptMe(SERVER)).toBeNull();
-    await kept.keepMe(me(PAT), SERVER, kept.signOuts());
-    expect((await kept.keptMe(SERVER))?.account.id).toBe(PAT.id);
-    expect(await kept.keptMe('https://other.example.com')).toBeNull();
+    await kept.keepMe(me(SAM), SESSION, kept.signOuts());
+    expect(await kept.keptMe(SESSION)).toBeNull();
+    await kept.keepMe(me(PAT), SESSION, kept.signOuts());
+    expect((await kept.keptMe(SESSION))?.account.id).toBe(PAT.id);
+    expect(await kept.keptMe({ ...SESSION, server: 'https://other.example.com' })).toBeNull();
+    // A later session, though on the same server, until it has had an answer of its own.
+    expect(await kept.keptMe({ ...SESSION, cookie: 'wikistow.session_token=two' })).toBeNull();
     // The server ending the session: the rest stays.
     await kept.forSession().content.items.write('page', bytes('sealed'));
     await kept.forgetMe();
-    expect(await kept.keptMe(SERVER)).toBeNull();
+    expect(await kept.keptMe(SESSION)).toBeNull();
     expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
   });
 
   it('is all deleted at sign-out, and an answer read before it keeps nothing after', async () => {
-    const kept = phoneKept(memoryFolders());
+    const kept = phoneKept(memoryFolders(), tag);
     const before = kept.signOuts();
     await kept.keptFor(PAT, SERVER, before);
     await kept.forSession().content.items.write('page', bytes('sealed'));
@@ -72,13 +77,13 @@ describe('what the phone keeps', () => {
     expect(await kept.whose()).toBeNull();
     expect(await kept.forSession().content.items.list()).toEqual([]);
     expect(await kept.keptFor(PAT, SERVER, before)).toBe(false);
-    await kept.keepMe(me(PAT), SERVER, before);
+    await kept.keepMe(me(PAT), SESSION, before);
     expect(await kept.whose()).toBeNull();
-    expect(await kept.keptMe(SERVER)).toBeNull();
+    expect(await kept.keptMe(SESSION)).toBeNull();
   });
 
   it('waits for the keeper before deleting', async () => {
-    const kept = phoneKept(memoryFolders());
+    const kept = phoneKept(memoryFolders(), tag);
     await kept.keptFor(PAT, SERVER, kept.signOuts());
     const session = kept.forSession().content;
     let release = () => {};
@@ -102,7 +107,7 @@ describe('what the phone keeps', () => {
       await new Promise<void>((resolve) => (land = resolve));
       files.set(name, value.slice());
     };
-    const kept = phoneKept(folders);
+    const kept = phoneKept(folders, tag);
     const { content, marks } = kept.forSession();
     const underWay = content.unlock.write('vault', bytes('wrapper'));
     const deleting = kept.forgetAll();
@@ -117,7 +122,7 @@ describe('what the phone keeps', () => {
 
   it('takes only names that stay inside their folder, and lists no file half written', async () => {
     const folders = memoryFolders();
-    const kept = phoneKept(folders);
+    const kept = phoneKept(folders, tag);
     await expect(kept.forSession().content.items.write('../account', bytes('x'))).rejects.toThrow();
     await expect(kept.forSession().content.unlock.read('a/b')).rejects.toThrow();
     await kept.forSession().content.items.write('page', bytes('abc'));
@@ -127,7 +132,7 @@ describe('what the phone keeps', () => {
 
   it('reads an account file it can’t make sense of as nothing kept', async () => {
     const folders = memoryFolders();
-    const kept = phoneKept(folders);
+    const kept = phoneKept(folders, tag);
     await folders.meta.write('account', bytes('{not json'));
     expect(await kept.whose()).toBeNull();
     // And keeping for an account then deletes nothing it can't place, and notes it.
@@ -136,7 +141,7 @@ describe('what the phone keeps', () => {
   });
 
   it('keeps nothing a session writes after the server ended it, and keeps the pages', async () => {
-    const kept = phoneKept(memoryFolders());
+    const kept = phoneKept(memoryFolders(), tag);
     await kept.keptFor(PAT, SERVER, kept.signOuts());
     const { content } = kept.forSession();
     await content.items.write('page', bytes('sealed'));

@@ -284,7 +284,7 @@ describe('signing out and starting with the note', () => {
   };
   const kept = (session: typeof SESSION) => JSON.stringify(session);
   const leaving = () => {
-    const did = { keys: 0, kept: 0, keptByServer: 0, told: [] as string[] };
+    const did = { keys: 0, kept: 0, keptByServer: 0, failKept: false, told: [] as string[] };
     return {
       did,
       forgetKey: async () => {
@@ -293,6 +293,7 @@ describe('signing out and starting with the note', () => {
       forgetKept: async (byServer: boolean) => {
         if (byServer) did.keptByServer += 1;
         else did.kept += 1;
+        return !did.failKept;
       },
       tellServer: (session: typeof SESSION) => void did.told.push(session.cookie),
     };
@@ -400,6 +401,21 @@ describe('signing out and starting with the note', () => {
     const next = leaving();
     expect(await startingSession(secret, note, sha256, next)).toBeNull();
     expect(next.did).toMatchObject({ kept: 0, keptByServer: 1 });
+    expect(note.text).toBeNull();
+  });
+
+  it('keeps the note until what’s kept is deleted, and finishes it with the session gone', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    const away = leaving();
+    away.did.failKept = true;
+    await endSession(secret, note, SESSION, sha256, away);
+    expect(secret.text).toBeNull();
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+    // No session at the next start, and the delete is finished as the note says.
+    const next = leaving();
+    expect(await startingSession(secret, note, sha256, next)).toBeNull();
+    expect(next.did).toMatchObject({ kept: 1, keptByServer: 0 });
     expect(note.text).toBeNull();
   });
 });

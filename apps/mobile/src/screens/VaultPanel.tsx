@@ -164,6 +164,8 @@ export function VaultPanel({
   const keeping = () => (keptNow.current ? { kept: keptNow.current } : {});
   // An open session's request whose answer stalls takes the app offline too.
   const silent = useCallback(() => connection.lost(), [connection]);
+  // And each part of an answer that comes says the server is there.
+  const heard = useCallback(() => connection.heard(), [connection]);
   // The open vault, which leaving the panel locks, and whether it is gone.
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
@@ -233,6 +235,7 @@ export function VaultPanel({
         send,
         library: lib,
         silent,
+        heard,
         ...keeping(),
       });
       if (gone.current || mine !== step.current) {
@@ -251,7 +254,7 @@ export function VaultPanel({
         setState({ kind: 'stopped', problem: 'unreachable' });
       } else failed(result.problem, marker, 'keptAt' in result ? result.keptAt : undefined);
     },
-    [session, tools, send, silent, took, failed],
+    [session, tools, send, silent, heard, took, failed],
   );
 
   /** Find out what to show: a remembered key goes straight to the check. */
@@ -298,7 +301,7 @@ export function VaultPanel({
     const result = await open(
       session,
       { kind: 'passphrase', passphrase },
-      { send, library: lib, silent, ...keeping() },
+      { send, library: lib, silent, heard, ...keeping() },
     );
     if (!result.ok) {
       // `changed` is only for a remembered key's version, which this doesn't give.
@@ -366,7 +369,16 @@ export function VaultPanel({
    * goes too, as when the passphrase changed elsewhere; `notice` says why.
    */
   const lockNow = useCallback(
-    async ({ notice, forgetting = false }: { notice?: Notice; forgetting?: boolean } = {}) => {
+    async ({
+      notice,
+      forgetting = false,
+      first,
+    }: {
+      notice?: Notice;
+      forgetting?: boolean;
+      /** Done before the passphrase is asked for, while the panel says it is checking. */
+      first?: () => Promise<void>;
+    } = {}) => {
       const mine = ++step.current;
       if (unlocked.current && library.current) lock(unlocked.current, library.current);
       unlocked.current = null;
@@ -374,6 +386,7 @@ export function VaultPanel({
       // The open app goes at once, while the phone is asked what it can check.
       setState({ kind: 'checking' });
       if (forgetting) await forget(tools.stores).catch(() => {});
+      await first?.().catch(() => {});
       // Asked again: a face or finger set up, or a lockout ended, since the
       // panel last asked. Only asked, not used: nobody is prompted here.
       const found = await tools.check();
@@ -415,14 +428,16 @@ export function VaultPanel({
           step.current += 1;
           setState({ kind: 'stopped', problem: 'newerFormat' });
         } else {
+          // Locked at once; the passphrase is asked for only once the
+          // directory has said what became of the keys, so older ones don't
+          // open after a rotation elsewhere (`checkKept`).
           await lockNow({
             forgetting: true,
             notice: outcome === 'passphrase-changed' ? 'changedElsewhere' : 'otherInstallation',
+            ...(outcome === 'passphrase-changed' && {
+              first: () => checkKept(session, { send, library: vaultLib, ...keeping() }),
+            }),
           });
-          // Then what the directory says of the keys, so older ones don't
-          // open after a rotation elsewhere (`checkKept`).
-          if (outcome === 'passphrase-changed')
-            await checkKept(session, { send, library: vaultLib, ...keeping() });
         }
       })
       .catch((error: unknown) => {

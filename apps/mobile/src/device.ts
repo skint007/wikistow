@@ -9,7 +9,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
-import type { PlainNote, SecretText } from './session';
+import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
@@ -246,7 +246,7 @@ function phoneFolders(): PhoneFolders {
 }
 
 /** What the phone keeps for offline use, and whose it is. */
-export const kept = phoneKept(phoneFolders());
+export const kept = phoneKept(phoneFolders(), (session) => sessionTag(session, sha256));
 
 /**
  * The note that a sign-out was begun (`noteSigningOut`): a file in the app's

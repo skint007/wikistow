@@ -113,6 +113,15 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
   );
 }
 
+/**
+ * Try again: offline, the server is asked first, so a list with nothing
+ * kept loads from it once it answers, rather than reading nothing again.
+ */
+async function askingFirst(connection: Connection, load: () => void) {
+  if (!connection.get().online) await connection.check();
+  load();
+}
+
 /** Why a list didn't load: the server can't be reached, or something else failed. */
 type Failure = 'unreachable' | 'failed';
 
@@ -216,7 +225,8 @@ function Loaded<T>({
   children: (data: T) => ReactNode;
 }) {
   const failure = useSignedOutBy(query);
-  const retry = () => void query.refetch();
+  const { connection } = useTools();
+  const retry = () => void askingFirst(connection, () => void query.refetch());
   if (failure !== 'signedOut' && query.data !== undefined) {
     return (
       <View style={styles.grow}>
@@ -274,10 +284,11 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     () => (shared.data ? sharedRows(shared.data, unnamedIn(words), words.pages) : []),
     [shared.data, words],
   );
-  const both = () => {
-    void spaces.refetch();
-    void shared.refetch();
-  };
+  const both = () =>
+    void askingFirst(tools.connection, () => {
+      void spaces.refetch();
+      void shared.refetch();
+    });
   const open = (row: PlaceRow) =>
     navigation.push('Tree', { spaceId: row.spaceId, folderId: row.folderId, title: row.name });
   // Said once, for both, while neither is being loaded again.

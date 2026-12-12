@@ -2,7 +2,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { AppState, ScrollView, StyleSheet } from 'react-native';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
@@ -38,20 +46,26 @@ function useFollowing(
   const active = useSyncExternalStore(onAppState, () => AppState.currentState === 'active');
   // What's shown reads the server only once the session is confirmed too.
   const live = online && confirmed;
+  // A load still running from before (a kept read, say) is given up first:
+  // invalidating alone would take its answer as fresh.
+  const loadAgain = useCallback(async () => {
+    await queries.cancelQueries();
+    await queries.invalidateQueries();
+  }, [queries]);
   const before = useRef(live);
   useEffect(() => {
     if (before.current === live) return;
     before.current = live;
-    void queries.invalidateQueries();
-  }, [live, queries]);
+    void loadAgain();
+  }, [live, loadAgain]);
   // Back in front, online: changes while away went unheard, so what's
   // shown loads again, as the web's queries do when a tab is back in view.
   const wasActive = useRef(active);
   useEffect(() => {
     const back = active && !wasActive.current;
     wasActive.current = active;
-    if (back && live) void queries.invalidateQueries();
-  }, [active, live, queries]);
+    if (back && live) void loadAgain();
+  }, [active, live, loadAgain]);
   useEffect(() => {
     if (!live || !active) return;
     keeper.changed(ctx);

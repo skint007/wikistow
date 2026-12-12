@@ -130,6 +130,35 @@ describe('answerWithin', () => {
     expect(silent).toBe(1);
   });
 
+  it('says the server is there with each part of a body, not with headers alone', async () => {
+    let heard = 0;
+    const count = () => (heard += 1);
+    const stalled = server({
+      parts: [
+        { after: 10, text: '{"a":' },
+        { after: 3 * WAIT, text: '1}' },
+      ],
+    });
+    const answer = await answerWithin(
+      stalled.send,
+      WAIT,
+      undefined,
+      undefined,
+      count,
+    )('https://w/x');
+    expect(heard).toBe(0);
+    await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(heard).toBe(1);
+    await answerWithin(
+      server({ status: 204 }).send,
+      WAIT,
+      undefined,
+      undefined,
+      count,
+    )('https://w');
+    expect(heard).toBe(2);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(

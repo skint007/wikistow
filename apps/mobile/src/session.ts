@@ -106,8 +106,14 @@ const signingOutTag = (
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
   byServer: boolean,
-) =>
-  `${byServer ? 'signed-out-by-server' : 'signing-out'}:${hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)))}`;
+) => `${byServer ? BY_SERVER : BY_PERSON}:${sessionTag(session, sha256)}`;
+
+const BY_PERSON = 'signing-out';
+const BY_SERVER = 'signed-out-by-server';
+
+/** A session's tag, which holds no secret: the hash of its server and cookie. */
+export const sessionTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Array) =>
+  hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)));
 
 /**
  * Notes that the phone is signing out of `session`, before anything is
@@ -161,6 +167,18 @@ export function signedOutBy(
   }
 }
 
+/** Who began the sign-out a note names, whichever session it is about; null for none, or unreadable. */
+function leftOver(note: PlainNote): 'person' | 'server' | null {
+  try {
+    const text = note.read();
+    if (text?.startsWith(`${BY_PERSON}:`)) return 'person';
+    if (text?.startsWith(`${BY_SERVER}:`)) return 'server';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** The sign-out is done, or the note is about some other session: it goes. */
 export function clearSigningOut(note: PlainNote): void {
   try {
@@ -177,8 +195,9 @@ export interface Leaving {
   /**
    * Delete what the phone kept for offline use (ADR 0009, decision 10);
    * `byServer`, for a session the server ended, only what opens it offline.
+   * False if that failed: the sign-out isn't done, and its note stays.
    */
-  forgetKept(byServer: boolean): Promise<unknown>;
+  forgetKept(byServer: boolean): Promise<boolean>;
   /** Tell the server the session is over; nobody waits for the answer. */
   tellServer(session: Session): void;
 }
@@ -199,13 +218,14 @@ export async function endSession(
   byServer = false,
 ): Promise<void> {
   const noted = noteSigningOut(note, session, sha256, byServer);
-  await Promise.all([
+  const [, deleted] = await Promise.all([
     leaving.forgetKey().catch(() => {}),
-    leaving.forgetKept(byServer).catch(() => {}),
+    leaving.forgetKept(byServer).catch(() => false),
   ]);
   let gone = await forgetSession(secret, session);
   if (!gone && !noted) gone = await forgetSession(secret, session);
-  if (gone) clearSigningOut(note);
+  // What's kept not deleted, the note stays, and the next start deletes it.
+  if (gone && deleted) clearSigningOut(note);
 }
 
 /**
@@ -242,11 +262,18 @@ export async function startingSession(
   const noted = by === null ? null : by !== 'none';
   if (session && noted) {
     leaving.tellServer(session);
-    await Promise.all([
+    const [, deleted] = await Promise.all([
       leaving.forgetKey().catch(() => {}),
-      leaving.forgetKept(by === 'server').catch(() => {}),
+      leaving.forgetKept(by === 'server').catch(() => false),
     ]);
-    if (await forgetSession(secret, session)) clearSigningOut(note);
+    if ((await forgetSession(secret, session)) && deleted) clearSigningOut(note);
+    return null;
+  }
+  // A note left with no session: the session went, and what's kept didn't.
+  // Its delete is finished now, as the note says who began it.
+  const left = read && session === null ? leftOver(note) : null;
+  if (left) {
+    if (await leaving.forgetKept(left === 'server').catch(() => false)) clearSigningOut(note);
     return null;
   }
   if (read && (session === null || noted === false)) clearSigningOut(note);

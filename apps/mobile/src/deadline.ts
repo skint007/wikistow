@@ -116,13 +116,16 @@ class Waiting {
  * once the request is over. Where the phone's `fetch` gives no stream of
  * the body, it has read the body before answering, inside the headers' wait.
  * `silent` is told of each request given up for want of an answer, its
- * headers' or its body's, as the connection is (`Connection.lost`).
+ * headers' or its body's, as the connection is (`Connection.lost`), and
+ * `heard` of each part of an answer that comes, and of an answer with no
+ * body: headers alone, which can come and then nothing, say nothing.
  */
 export function answerWithin(
   send: typeof fetch,
   ms: number,
   ended?: AbortSignal,
   silent?: () => void,
+  heard?: () => void,
 ): typeof fetch {
   return async (input, init) => {
     const outside = [init?.signal, ended].filter((signal) => !!signal) as AbortSignal[];
@@ -141,9 +144,11 @@ export function answerWithin(
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();
+      // With no body, or one the phone read before answering, it is all here.
+      heard?.();
       return response;
     }
-    return answer(response, source, waiting);
+    return answer(response, source, waiting, heard);
   };
 }
 
@@ -153,7 +158,12 @@ export function answerWithin(
  * React Native's own reads a body of bytes as Latin-1, so `text()` decodes
  * UTF-8 here.
  */
-function answer(response: Response, source: ReadableStream<Uint8Array>, waiting: Waiting) {
+function answer(
+  response: Response,
+  source: ReadableStream<Uint8Array>,
+  waiting: Waiting,
+  heard?: () => void,
+) {
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let used = false;
   // Read to its end: there is nothing left to give up.
@@ -165,6 +175,7 @@ function answer(response: Response, source: ReadableStream<Uint8Array>, waiting:
     try {
       const part = await waiting.until(() => from.read());
       waiting.pause();
+      heard?.();
       if (part.done) {
         finished = true;
         waiting.end();

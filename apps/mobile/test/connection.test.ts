@@ -11,14 +11,17 @@ const answering =
     answer();
 
 describe('the connection', () => {
-  it('goes offline at a request with no answer, and online at the next answer', async () => {
+  it('goes offline at a request with no answer, and online once an answer comes', async () => {
     const connection = new Connection();
     const heard: boolean[] = [];
     connection.subscribe(() => heard.push(connection.get().online));
     const failing = connection.watch(answering(() => Promise.reject(new TypeError('offline'))));
     await expect(failing('https://w.example/api')).rejects.toThrow();
     expect(connection.get()).toEqual({ online: false, heardAt: null });
+    // Headers alone, which can come and then nothing, aren't an answer.
     await connection.watch(answering(() => Response.json({})))('https://w.example/api');
+    expect(connection.get().online).toBe(false);
+    connection.heard();
     expect(connection.get()).toEqual({ online: true });
     expect(heard).toEqual([false, true]);
     connection.stop();
@@ -26,7 +29,7 @@ describe('the connection', () => {
 
   it('says when the server last answered', async () => {
     const connection = new Connection();
-    await connection.watch(answering(() => new Response(null, { status: 404 })))('https://w');
+    connection.heard();
     await connection
       .watch(answering(() => Promise.reject(new TypeError('offline'))))('https://w')
       .catch(() => {});
@@ -35,14 +38,14 @@ describe('the connection', () => {
     connection.stop();
   });
 
-  it('takes a proxy’s page for a server that is down as no answer, and the server’s own error as one', async () => {
+  it('takes a proxy’s page for a server that is down as no answer, and the server’s own error as none lost', async () => {
     const connection = new Connection();
-    await connection.watch(answering(() => new Response('<html>', { status: 502 })))('https://w');
-    expect(connection.get().online).toBe(false);
     await connection.watch(
       answering(() => Response.json({ error: { code: 'internal' } }, { status: 500 })),
     )('https://w');
     expect(connection.get().online).toBe(true);
+    await connection.watch(answering(() => new Response('<html>', { status: 502 })))('https://w');
+    expect(connection.get().online).toBe(false);
     connection.stop();
   });
 

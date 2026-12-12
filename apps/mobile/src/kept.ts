@@ -115,6 +115,9 @@ const ACCOUNT = 'account';
 const TRUST_MARKS = 'trust-marks';
 // What `keptUnlock` keeps the last `/api/me` answer as, among what unlocking reads.
 const ME = 'me';
+// Which session that answer came to (`sessionTag`), beside it.
+const ME_SESSION = 'me-session';
+const MeSession = z.strictObject({ session: z.string().min(1) });
 
 /** The signed-in account, as `GET /api/me` answers. */
 export type MeAnswer = z.infer<typeof accountRoutes.me.response>;
@@ -132,7 +135,11 @@ export type KeptAccount = { id: string; name: string };
  * answer is about the account signed out of. Pass `signOuts()` from before
  * the read as `since`.
  */
-export function phoneKept(folders: PhoneFolders) {
+export function phoneKept(
+  folders: PhoneFolders,
+  /** A tag for a session that holds no secret, as a hash of it (`sessionTag`). */
+  tagOf: (session: { server: string; cookie: string }) => string,
+) {
   const turn = inTurn();
   const queueTurn = inTurn();
   const sending = onlyOnce();
@@ -247,49 +254,71 @@ export function phoneKept(folders: PhoneFolders) {
      * what's kept is its account's on `server` (`keptFor`). Failing only
      * means an older answer stays.
      */
-    keepMe: (me: MeAnswer, server: string, since: number): Promise<void> =>
+    keepMe: (
+      me: MeAnswer,
+      session: { server: string; cookie: string },
+      since: number,
+    ): Promise<void> =>
       stillThen(since, async () => {
         const kept = await whose();
-        if (kept?.id === me.account.id && kept.server === server) {
+        if (kept?.id === me.account.id && kept.server === session.server) {
+          await writeJson(folders.unlock, ME_SESSION, { session: tagOf(session) });
           await writeJson(folders.unlock, ME, me);
         }
       })
         .then(() => {})
         .catch(() => {}),
     /**
-     * The last answer kept for `server`, for going on offline, if it is for
-     * the account everything kept belongs to.
+     * The last answer kept, for going on offline, if it came to `session`
+     * and is for the account everything kept belongs to. A later sign-in,
+     * even on the same server, goes on offline only once it has had one.
      */
-    keptMe: async (server: string): Promise<MeAnswer | null> => {
-      const [kept, me] = await Promise.all([
+    keptMe: async (session: { server: string; cookie: string }): Promise<MeAnswer | null> => {
+      const [kept, me, to] = await Promise.all([
         whose(),
         readJson(folders.unlock, ME, accountRoutes.me.response),
+        readJson(folders.unlock, ME_SESSION, MeSession),
       ]);
-      return kept && me && kept.server === server && me.account.id === kept.id ? me : null;
+      const ours =
+        kept &&
+        me &&
+        to?.session === tagOf(session) &&
+        kept.server === session.server &&
+        me.account.id === kept.id;
+      return ours ? me : null;
     },
     /**
      * The server says there is no session: a start with no answer goes no
      * further than signing in. The rest stays, sealed, for the same
-     * account's next sign-in (decision 10).
+     * account's next sign-in (decision 10). False if that couldn't be
+     * removed.
      */
-    forgetMe: (): Promise<void> => {
+    forgetMe: (): Promise<boolean> => {
       // The session the server ended keeps nothing more either.
       const ended = endSessions();
       return accountTurn(async () => {
         await ended;
         await folders.unlock.remove(ME);
-      }).catch(() => {});
+        await folders.unlock.remove(ME_SESSION);
+      }).then(
+        () => true,
+        () => false,
+      );
     },
     /**
      * Signing out: delete everything kept, once the keeper has stopped.
-     * Counts at once, so work begun before keeps nothing after.
+     * Counts at once, so work begun before keeps nothing after. False if
+     * the delete failed; it is noted, and finished later (`finishClearing`).
      */
-    forgetAll: (): Promise<void> => {
+    forgetAll: (): Promise<boolean> => {
       const ended = endSessions();
       return accountTurn(async () => {
         await ended;
         await clear();
-      }).catch(() => {});
+      }).then(
+        () => true,
+        () => false,
+      );
     },
     /** At start: finish a sign-out's delete that an app closed, or a failure, cut short. */
     finishClearing: (): Promise<void> =>

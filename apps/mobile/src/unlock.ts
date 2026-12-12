@@ -182,10 +182,30 @@ function apiFor(
     sessionWaitMs = SESSION_WAIT_MS,
     ended,
     silent,
-  }: { sessionWaitMs?: number; ended?: AbortSignal; silent?: () => void } = {},
+    heard,
+    held,
+  }: {
+    sessionWaitMs?: number;
+    ended?: AbortSignal;
+    silent?: () => void;
+    heard?: () => void;
+    /**
+     * True while nothing may be changed on the server: a session opened
+     * offline before `confirmSession` has checked what opening skipped.
+     */
+    held?: () => boolean;
+  } = {},
 ) {
   const signedIn = sessionFetch(session, send);
-  const open = answerWithin(signedIn, sessionWaitMs, ended, silent);
+  const answering = answerWithin(signedIn, sessionWaitMs, ended, silent, heard);
+  const open: typeof fetch = (url, init) => {
+    const method = (init?.method ?? 'GET').toUpperCase();
+    // A change, as a contacts record a read pinned someone into, waits for
+    // the confirmation; failing as no answer, it stays queued.
+    if (held?.() && method !== 'GET' && method !== 'HEAD')
+      return Promise.reject(new TypeError('Not sent until the session is confirmed'));
+    return answering(url, init);
+  };
   const api = createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
@@ -314,39 +334,65 @@ async function judged(
   const at = vault.identity.public;
   // Only this person's anchor says anything of these keys.
   const mine = kept !== null && kept.anchor.id === at.id;
-  let check: Awaited<ReturnType<OfflineLibrary['checkKeys']>> | null = null;
+  // The newest keys the directory showed with a chain from the anchor.
+  let reached: PublicIdentity | null = null;
   if (online && kept && mine) {
+    let followed: Followed;
     try {
-      check = await lib.checkKeys(api, kept.anchor);
+      followed = await follow(api, lib, unlock, kept);
     } catch (error) {
       // Newer keys open only on the directory's word; keys at the anchor
       // go on what was noted before.
       if (at.keyVersion > kept.anchor.keyVersion) throw error;
+      followed = null;
     }
-    // Keys the directory shows weren't the anchor's, or replaced without a
-    // chain from it: perhaps an attack, whatever the vault opened to.
-    if (check?.kind === 'substituted') return 'rollback';
-    if (check?.kind === 'replaced') {
-      const now = await unlock.anchor();
-      if (now && lib.sameKeys(now.anchor, kept.anchor)) {
-        kept = { ...now, successor: later(now.successor, check.current) };
-        await unlock.keepAnchor(kept).catch(() => {});
-      }
-    }
+    // Keys the directory shows in place of those noted, without a chain
+    // from them: perhaps an attack, whatever the vault opened to.
+    if (followed === 'substituted') return 'rollback';
+    if (followed) ({ kept, reached } = followed);
   }
   const judgement = lib.judgeUnlock(kept, vault);
   if (judgement !== 'ok' || !kept || !mine || !online || at.keyVersion <= kept.anchor.keyVersion) {
     return judgement;
   }
-  return check?.kind === 'replaced' && lib.sameKeys(check.current, at) ? 'ok' : 'rollback';
+  return reached && lib.sameKeys(reached, at) ? 'ok' : 'rollback';
 }
 
+type Followed =
+  | {
+      kept: NonNullable<Awaited<ReturnType<ReturnType<typeof keptUnlock>['anchor']>>>;
+      reached: PublicIdentity;
+    }
+  | 'substituted'
+  | null;
+
 /**
- * The successor to note: never back from one noted before, as a directory
- * that now shows an older chain would have it.
+ * Ask the directory what became of the keys noted: the successor where one
+ * is, so a newer chain must run through it, else the anchor. A chain to
+ * newer keys is noted as the successor, over the anchor it was asked from.
+ * The keys reached, or `substituted`.
  */
-const later = (noted: PublicIdentity | null, shown: PublicIdentity): PublicIdentity =>
-  noted && noted.keyVersion >= shown.keyVersion ? noted : shown;
+async function follow(
+  api: ApiClient,
+  lib: OfflineLibrary,
+  unlock: ReturnType<typeof keptUnlock>,
+  kept: NonNullable<Awaited<ReturnType<ReturnType<typeof keptUnlock>['anchor']>>>,
+): Promise<Followed> {
+  const from = kept.successor ?? kept.anchor;
+  const check = await lib.checkKeys(api, from);
+  if (check.kind === 'substituted') return 'substituted';
+  if (check.kind === 'same') return { kept, reached: from };
+  const now = await unlock.anchor();
+  const same =
+    now &&
+    lib.sameKeys(now.anchor, kept.anchor) &&
+    (now.successor === null) === (kept.successor === null) &&
+    (!now.successor || !kept.successor || lib.sameKeys(now.successor, kept.successor));
+  if (!same) return { kept, reached: from };
+  const next = { ...now, successor: check.current };
+  await unlock.keepAnchor(next).catch(() => {});
+  return { kept: next, reached: check.current };
+}
 
 /**
  * Move the anchor to the keys the phone unlocked with. A successor the
@@ -386,15 +432,12 @@ export async function checkKept(
     const me = await unlock.me();
     if (me?.identity && me.identity.id !== before.anchor.id) return;
     const giveUp = AbortSignal.timeout(UNLOCK_WAIT_MS);
-    const check = await lib.checkKeys(
+    await follow(
       apiFor(session, send, () => giveUp),
-      before.anchor,
+      lib,
+      unlock,
+      before,
     );
-    // Noted only over the anchor it checked.
-    const now = await unlock.anchor();
-    if (check.kind === 'replaced' && now && lib.sameKeys(now.anchor, before.anchor)) {
-      await unlock.keepAnchor({ ...now, successor: later(now.successor, check.current) });
-    }
   } catch {
     // Without a clear answer, what the phone noted before stands.
   }
@@ -422,6 +465,7 @@ export async function open(
     version,
     kept,
     silent,
+    heard,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
   }: {
@@ -431,6 +475,8 @@ export async function open(
     kept?: KeptForUnlock;
     /** Told when one of the open session's requests is given up for want of an answer. */
     silent?: () => void;
+    /** Told when one of the open session's answers comes, part by part. */
+    heard?: () => void;
     waitMs?: number;
     /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
     sessionWaitMs?: number;
@@ -439,10 +485,14 @@ export async function open(
   const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
   const ended = new AbortController();
+  // The session, once it opened: offline, its changes wait for confirmation.
+  let started: ClientContext | null = null;
   const api = apiFor(session, send, () => (limited ? giveUp : null), {
     sessionWaitMs,
     ended: ended.signal,
     ...(silent && { silent }),
+    ...(heard && { heard }),
+    held: () => !!started?.unconfirmed,
   });
   const keeping = keepingWith(library, kept);
   let vault: UnlockedVault | null = null;
@@ -503,6 +553,7 @@ export async function open(
     }
     // The server answered the session but not the wrapper: what that skipped is checked later.
     if (!online && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
+    started = ctx;
     limited = false;
     if (keeping) await keepAnchor(keeping, vault.identity.public).catch(() => {});
     return {
@@ -687,6 +738,7 @@ export async function openRemembered(
     library: VaultLibrary;
     kept?: KeptForUnlock;
     silent?: () => void;
+    heard?: () => void;
     waitMs?: number;
   },
 ): Promise<RememberedResult> {

@@ -109,8 +109,10 @@ export class Connection {
   }
 
   /**
-   * `send`, telling this connection of each answer and of each request that
-   * got none. An answer from a proxy for a server that is down is none.
+   * `send`, telling this connection of each request that got no answer. An
+   * answer from a proxy for a server that is down is none. Headers alone
+   * don't bring it back online, as they can come and then nothing: the
+   * parts of a body do (`answerWithin`'s `heard`), and the probe.
    */
   watch(send: typeof fetch): typeof fetch {
     return async (input, init) => {
@@ -121,8 +123,7 @@ export class Connection {
         if (unanswered(error, init?.signal)) this.lost();
         throw error;
       }
-      if (fromServer(answer)) this.heard();
-      else this.lost();
+      if (!fromServer(answer)) this.lost();
       return answer;
     };
   }

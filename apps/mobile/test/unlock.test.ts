@@ -654,7 +654,10 @@ describe('opening with what the phone kept', () => {
       confirmSession: async () => 'confirmed',
       CryptoError: Error as never,
     };
-    const kept: KeptForUnlock = phoneKept(memoryFolders()).forSession();
+    const kept: KeptForUnlock = phoneKept(
+      memoryFolders(),
+      (session) => session.server,
+    ).forSession();
     return { lib, opened, started, kept };
   }
   const silent = () => server(() => Promise.reject(new TypeError('Network request failed')));
@@ -687,6 +690,26 @@ describe('opening with what the phone kept', () => {
     const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
     expect(result.ok && result.unlocked.keptAt).toBeNull();
     expect(started.offline).toEqual([3]);
+  });
+
+  it('sends no change until a session opened offline is confirmed', async () => {
+    const { lib, kept } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const seen = server();
+    let answers = false;
+    const send: typeof fetch = (input, init) =>
+      answers ? seen.send(input, init) : silent().send(input, init);
+    const result = await open(SESSION, passphrase(), { send, library: lib, kept });
+    if (!result.ok) throw new Error('not opened');
+    answers = true;
+    const url = `${SESSION.server}/api/me/contacts`;
+    await expect(result.unlocked.fetch(url, { method: 'PUT' })).rejects.toThrow();
+    expect(seen.asked).toHaveLength(0);
+    await result.unlocked.fetch(url);
+    expect(seen.asked).toHaveLength(1);
+    delete result.unlocked.ctx.unconfirmed;
+    await result.unlocked.fetch(url, { method: 'PUT' });
+    expect(seen.asked).toHaveLength(2);
   });
 
   it('can’t be reached with nothing kept', async () => {
@@ -786,20 +809,31 @@ describe('opening with what the phone kept', () => {
     expect(result).toEqual({ ok: false, problem: 'keysRollback' });
   });
 
-  it('never notes an older successor over a newer one', async () => {
+  it('asks the directory from the successor noted, so a newer chain must run through it', async () => {
     const person = () => generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public;
     const third = { ...person(), keyVersion: 3 };
     const second = { ...person(), keyVersion: 2 };
     let shown: typeof third | null = null;
+    const asked: number[] = [];
     const { lib, kept } = keeping({
-      keysCheck: async () =>
-        shown ? { kind: 'replaced', current: shown, own: false } : { kind: 'same' },
+      // As the directory answers: a chain from `from`, or nothing newer than it.
+      keysCheck: async (_api, from) => {
+        asked.push(from.keyVersion);
+        if (!shown) return { kind: 'same' };
+        return shown.keyVersion > from.keyVersion
+          ? { kind: 'replaced', current: shown, own: false }
+          : { kind: 'substituted' };
+      },
     });
     await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
     shown = third;
     await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect((await keptUnlock(kept.content).anchor())?.successor).toEqual(third);
+    // An older chain, or another one, no longer answers from the successor.
     shown = second;
-    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+    expect(asked).toEqual([1, 3]);
     expect((await keptUnlock(kept.content).anchor())?.successor).toEqual(third);
   });
 
