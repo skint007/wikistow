@@ -302,6 +302,28 @@ describe('editing a page on the phone', () => {
     expect(editing.done).toBe(true);
   });
 
+  it('saves a pick once when the save that took it lost its answer', async () => {
+    const { sent, save: landing } = server();
+    let calls = 0;
+    const save: SaveDraft = async (input) => {
+      calls += 1;
+      // Landed, then the answer was lost; sent again, it was made already.
+      if (calls === 1) {
+        await landing(input);
+        throw new ApiError(0, 'network', 'No answer');
+      }
+      if (calls === 2) throw new ApiError(409, 'duplicate', 'Made already');
+      return landing(input);
+    };
+    const { editing } = session(save);
+    editing.chooseLink('peas', 'page-peas' as never);
+    await editing.flush();
+    await editing.retry();
+    expect(calls).toBe(2);
+    expect(sent).toHaveLength(1);
+    expect(editing.done).toBe(true);
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

@@ -91,6 +91,8 @@ export class EditSession {
   #picks = new Map<string, PageId>();
   #pickCount = 0;
   #picksSaved = 0;
+  /** The pick count the save in `#attempt` went with, saved once it lands. */
+  #attemptPicks = 0;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -146,7 +148,10 @@ export class EditSession {
 
   async #write(markdown: string): Promise<void> {
     if (this.#closed) return;
-    if (this.#attempt) await this.#send(this.#attempt);
+    if (this.#attempt) {
+      const picks = this.#attemptPicks;
+      if (await this.#send(this.#attempt)) this.#picksSaved = Math.max(this.#picksSaved, picks);
+    }
     // Closed while that was sent: nothing newer goes.
     if (this.#closed) return;
     const base = this.#base;
@@ -161,6 +166,7 @@ export class EditSession {
         ? { markdown, attachments: [...base.payload.attachments, ...added] }
         : { markdown },
     );
+    this.#attemptPicks = picks;
     const worked = await this.#send({
       basedOn: base.revisionId,
       basedOnRegion: base.region,
@@ -169,7 +175,7 @@ export class EditSession {
       ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
     });
     // Picks are saved once a save took them into its links; carried, they go again.
-    if (worked) this.#picksSaved = picks;
+    if (worked) this.#picksSaved = Math.max(this.#picksSaved, picks);
   }
 
   /** Picks a save sent that its table now holds, unless picked again since: the table carries them. */
@@ -268,6 +274,11 @@ export class EditSession {
   close() {
     this.#closed = true;
     this.#autosave.discard();
+  }
+
+  /** Whether it was closed: nothing more is saved, or said. */
+  get closed(): boolean {
+    return this.#closed;
   }
 
   get status(): SaveStatus {

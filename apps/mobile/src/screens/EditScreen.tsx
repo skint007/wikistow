@@ -277,11 +277,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     pages: LinkablePage[] | null;
     targets: ReadonlySet<PageId> | null;
   }>({ tree: null, pages: null, targets: null });
-  // Each title's page while it is being made, under the same IDs until it
-  // is: sent again after an answer that was lost, it is refused as made.
-  const making = useRef(new Map<string, { pageId: PageId; revisionId: RevisionId }>());
-  // Trees asked for after a page was made: only the latest is taken.
+  // Each page being made, by its link's key, under the same IDs and title
+  // until a tree lists it: sent again after an answer that was lost, it is
+  // refused as made.
+  const making = useRef(
+    new Map<string, { title: string; pageId: PageId; revisionId: RevisionId }>(),
+  );
+  // Trees asked for (`reloadLinks`): only the latest is taken, which those
+  // before it wait for.
   const refreshes = useRef(0);
+  const latestReload = useRef<Promise<void>>(Promise.resolve());
   // What the editor was last given of links, so the same isn't sent again.
   const lastLinks = useRef('');
   // Files being added, which leaving waits for.
@@ -664,6 +669,59 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (status === 'saved' && readied.current) sendLinks();
   }, [status]);
+  // The space's tree loaded again for the Pages tab, as when the person
+  // comes back or it changed elsewhere: links here follow it, from the
+  // server, never from what's kept, which may lack pages.
+  useEffect(() => {
+    if (prepared?.kind !== 'draft') return;
+    const { spaceId } = prepared.ref;
+    return queries.getQueryCache().subscribe((event) => {
+      const [kind, space] = event.query.queryKey as unknown[];
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      if (kind === 'tree' && space === spaceId) void reloadLinks();
+    });
+  }, [prepared, queries]);
+
+  // The space's tree loaded again, from the server: what links may name now,
+  // and the tree saves work links out from, as the web's take its newest.
+  // The latest asked for stands: one asked before it waits for it, so an
+  // older answer can't put an older tree back. Pages made here that it
+  // lists are made: the links written for them mean them.
+  const reloadLinks = async (): Promise<void> => {
+    const editing = session.current;
+    if (prepared?.kind !== 'draft' || !editing) return;
+    const { library, ctx } = current.current;
+    const asked = (refreshes.current += 1);
+    const loading = library.loadTree(ctx, prepared.ref.spaceId);
+    latestReload.current = loading.then(
+      () => {},
+      () => {},
+    );
+    let fresh: Tree;
+    try {
+      fresh = await loading;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        current.current.signedOut();
+      }
+      // The tree it had stays; a page made here keeps its IDs.
+      return;
+    }
+    if (asked !== refreshes.current) return latestReload.current;
+    if (session.current !== editing || editing.closed) return;
+    linking.current = {
+      tree: fresh,
+      pages: library.reader.linkablePages(fresh),
+      targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
+    };
+    for (const [key, made] of making.current) {
+      if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
+      making.current.delete(key);
+      // Even where another page this draft can't name has its title, as on the web.
+      if (linking.current.targets?.has(made.pageId)) editing.chooseLink(key, made.pageId);
+    }
+    sendLinks();
+  };
 
   // A page made for a link to one that doesn't exist, next to this one, as
   // the web's editor makes it; the link then means it, where it may.
@@ -672,26 +730,35 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const { tree, pages } = linking.current;
     if (prepared?.kind !== 'draft' || !editing || !tree || !canCreate(prepared)) return;
     const { library, ctx } = current.current;
+    const key = library.reader.linkKey({ target: title });
     // As the editor offers it: a title a link can be written with, that no
-    // page a link here may name has. A page made here whose tree didn't
-    // load since is made again under its IDs, which counts as made.
+    // page a link here may name has.
     const taken = (pages ?? []).some(
       (page) =>
         linking.current.targets?.has(page.id as PageId) &&
         page.title !== null &&
-        library.reader.linkKey({ target: page.title }) ===
-          library.reader.linkKey({ target: title }),
+        library.reader.linkKey({ target: page.title }) === key,
     );
     if (!library.writableInLink(title) || title.includes('/') || taken) return;
     const { spaceId } = prepared.ref;
-    const ids = making.current.get(title) ?? {
+    // A page made here whose tree didn't list it since is made again under
+    // its IDs and title, which counts as made, however the title is typed now.
+    const made = making.current.get(key) ?? {
+      title,
       pageId: library.newPageId(),
       revisionId: library.editing.newRevisionId(),
     };
-    making.current.set(title, ids);
+    making.current.set(key, made);
     try {
       await library
-        .createPage(ctx, { spaceId, parentId: prepared.parentId, title, tree, ...ids })
+        .createPage(ctx, {
+          spaceId,
+          parentId: prepared.parentId,
+          title: made.title,
+          tree,
+          pageId: made.pageId,
+          revisionId: made.revisionId,
+        })
         .catch((error: unknown) => {
           // Made before, its answer lost: made all the same.
           if (!(error instanceof ApiError && error.code === 'duplicate')) throw error;
@@ -699,40 +766,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         current.current.signedOut();
-      } else {
-        Alert.alert(filled(words.edit.pageNotMade, { title: isolated(title) }));
+      } else if (session.current === editing && !editing.closed) {
+        // Not once the editor closed, as for Lock, which stopped it: the
+        // title isn't shown over a locked vault.
+        Alert.alert(filled(words.edit.pageNotMade, { title: isolated(made.title) }));
       }
       return;
     }
     void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
-    // The tree again, which lists it: what links may name now. The latest
-    // asked for stands, so one that answers late can't put an older back.
-    const asked = (refreshes.current += 1);
-    let fresh: Tree;
-    try {
-      fresh = await library.loadTree(ctx, spaceId);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'unauthenticated') {
-        current.current.signedOut();
-      }
-      // Its IDs are kept: Create again finds it made, and loads the tree again.
-      return;
-    }
-    if (session.current !== editing) return;
-    if (asked === refreshes.current) {
-      linking.current = {
-        tree: fresh,
-        pages: library.reader.linkablePages(fresh),
-        targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
-      };
-    }
-    if (fresh.pages.some((page) => page.id === ids.pageId)) making.current.delete(title);
-    // The link just written means it, even where another page this draft
-    // can't name has its title, as on the web.
-    if (linking.current.targets?.has(ids.pageId)) {
-      editing.chooseLink(library.reader.linkKey({ target: title }), ids.pageId);
-    }
-    sendLinks();
+    await reloadLinks();
   };
 
   const image = async (id: string): Promise<string | null> => {
