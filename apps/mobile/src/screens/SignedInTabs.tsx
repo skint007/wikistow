@@ -14,7 +14,8 @@ import {
 import { AppState, ScrollView, StyleSheet } from 'react-native';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
-import { PagesTab, type PagesTools } from './PagesTab';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { checkOpenPage, PagesTab, type PagesTools } from './PagesTab';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -43,10 +44,11 @@ const onAppState = (listener: () => void) => {
  */
 function useFollowing(
   queries: QueryClient,
-  { ctx, library, server, connection }: PagesTools,
+  tools: PagesTools,
   { fetch, confirmed, recheck }: Following,
   keeper: Keeper,
 ) {
+  const { ctx, library, server, connection } = tools;
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const active = useSyncExternalStore(onAppState, () => AppState.currentState === 'active');
   // What's shown reads the server only once the session is confirmed too.
@@ -92,6 +94,13 @@ function useFollowing(
         else void queries.invalidateQueries({ queryKey: query.queryKey, exact: true });
       }
     };
+    // Pages still loading, their images say: asked about at once.
+    const checkLoading = (queryKey: string[]) => {
+      for (const query of cache.findAll({ queryKey })) {
+        const [, spaceId, pageId] = query.queryKey as [string, SpaceId, PageId];
+        if (query.state.fetchStatus === 'fetching') checkOpenPage(tools, spaceId, pageId);
+      }
+    };
     const lists = () => {
       again(['spaces']);
       again(['shared']);
@@ -111,6 +120,7 @@ function useFollowing(
           again(['tree', spaceId]);
           // Its open pages too: a save, or access taken away.
           again(['page', spaceId]);
+          checkLoading(['page', spaceId]);
         }
         // Where moved pages are now, wherever they went.
         again(['moves']);
@@ -120,6 +130,7 @@ function useFollowing(
       onMissed: () => {
         again(['tree']);
         again(['page']);
+        checkLoading(['page']);
         again(['moves']);
         lists();
         keeper.changed(ctx);
@@ -129,7 +140,7 @@ function useFollowing(
       stop.abort();
       settled();
     };
-  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper]);
+  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper, tools]);
 }
 
 type TabParams = { Pages: undefined; You: undefined };

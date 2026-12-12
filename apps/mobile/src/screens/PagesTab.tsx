@@ -600,12 +600,21 @@ const base64 = (bytes: Uint8Array): string => {
  * the phone, and offline only those: one not kept shows as not loaded at
  * once, rather than after a request that can't be answered.
  */
-async function openPage(
+/**
+ * The page's info, from the server, or offline from what's kept; and what
+ * the server answered of access to it, followed at once (`withdraw`,
+ * `keepAccess`): a refusal, a downgrade to reader, access given back. Or
+ * where the page moved, for someone who can open it there.
+ */
+async function pageInfo(
   tools: PagesTools,
   spaceId: SpaceId,
   pageId: PageId,
   signal?: AbortSignal,
-): Promise<Opened> {
+): Promise<
+  | { kind: 'info'; info: ReturnType<PagesLibrary['keptPageInfo']>; served: boolean; asked: number }
+  | { kind: 'moved'; spaceId: SpaceId; pageId: PageId }
+> {
   const { ctx, library } = tools;
   const online = live(tools);
   const denied = deniedIn(ctx);
@@ -696,6 +705,29 @@ async function openPage(
     }
     if (changed) tools.keepSpace(info.spaceId);
   }
+  return { kind: 'info', info, served, asked };
+}
+
+/**
+ * Ask the server at once about a page being loaded, as when its space
+ * changed: access taken away is followed without waiting on the load's
+ * images, whose result, asked for before, isn't shown after it.
+ */
+export function checkOpenPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): void {
+  if (live(tools)) void pageInfo(tools, spaceId, pageId).catch(() => {});
+}
+
+async function openPage(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  pageId: PageId,
+  signal?: AbortSignal,
+): Promise<Opened> {
+  const { ctx, library } = tools;
+  const online = live(tools);
+  const found = await pageInfo(tools, spaceId, pageId, signal);
+  if (found.kind === 'moved') return found;
+  const { info, served, asked } = found;
   // Offline, a page the server last gave this person to read, and nothing
   // the keeper listed since says otherwise (`access.ts`), reads the
   // publication the server named, whatever the kept tree says: not a

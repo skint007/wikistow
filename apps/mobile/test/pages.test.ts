@@ -371,7 +371,7 @@ describe('a page’s images', () => {
   it('reads no more than a few at once, whatever they come to', async () => {
     let reading = 0;
     let most = 0;
-    // Each lists one byte, and reads as nine: only the first fits.
+    // Each lists one byte, and reads as nine: none is shown.
     const read = async () => {
       reading += 1;
       most = Math.max(most, reading);
@@ -381,7 +381,7 @@ describe('a page’s images', () => {
     };
     const wanted = Array.from({ length: 12 }, (_, at) => image(`i${at}`, 1));
     const got = await readImages(wanted, read, { each: 10, all: 10, atOnce: 3 });
-    expect([...got.keys()]).toEqual(['i0']);
+    expect([...got.keys()]).toEqual([]);
     expect(most).toBe(3);
   });
 

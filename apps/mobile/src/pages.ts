@@ -293,8 +293,8 @@ export type WantedImage<A> = { id: string; uses: number; size: number; attachmen
  * Read a page's images, in the page's order, `atOnce` at a time: those
  * whose bytes fit `each` and, each use counted, `all` together. An image
  * is asked for once what the page lists of it fits beside those taken and
- * those being read; one that fails, or reads larger than listed, gives its
- * share back to those after it. Stops asking once `signal` aborts, as when
+ * those being read; one that fails, or reads larger than it lists, isn't
+ * shown, and gives its share back to those after it. Stops asking once `signal` aborts, as when
  * the page is left.
  */
 export async function readImages<A>(
@@ -326,7 +326,13 @@ export async function readImages<A>(
       next += 1;
       reserved += cost;
       // One that fails isn't shown, as the web shows an image it can't open.
-      reading.push({ image, cost, bytes: read(image.attachment).catch(() => null) });
+      // Larger than the page lists is let go of as it comes, so what's
+      // held stays within what was set aside for it.
+      const bytes = read(image.attachment).then(
+        (got) => (got.length <= image.size ? got : null),
+        () => null,
+      );
+      reading.push({ image, cost, bytes });
     }
   };
   ask();
