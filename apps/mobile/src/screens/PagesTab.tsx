@@ -544,8 +544,8 @@ function withdraw(
   let pages = withdrawals.get(ctx);
   if (!pages) withdrawals.set(ctx, (pages = new Map()));
   const before = pages.get(pageId);
-  // A refusal is news whatever was withdrawn before: the page itself goes.
-  if (reader && !refused && before && !before.refused) return;
+  // Each answer noted at its time, a second downgrade's too: what was
+  // asked for before it isn't drawn.
   if (!reader && !before) return;
   if (reader) pages.set(pageId, { at, refused });
   else pages.delete(pageId);
@@ -697,13 +697,17 @@ async function openPage(
   }
   // Offline, a page the server last gave this person to read, and nothing
   // the keeper listed since says otherwise (`access.ts`), reads the
-  // publication, whatever the kept tree says of a draft.
-  const demoted = !served && accessOfPage(ctx, pageId)?.refused === false && info.role !== 'reader';
+  // publication the server named, whatever the kept tree says: not a
+  // draft, nor a publication withdrawn since.
+  const holding = served ? undefined : accessOfPage(ctx, pageId);
+  const reading = holding && !holding.refused ? holding : null;
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
-  const draft = demoted ? null : heads.draftHead;
+  const draft = reading ? null : heads.draftHead;
   let audience: 'draft' | 'published' = draft ? 'draft' : 'published';
-  let revisionId = draft ?? heads.publishedHead;
+  let revisionId =
+    draft ??
+    (reading ? (reading.publishedHead as typeof heads.publishedHead) : heads.publishedHead);
   if (!revisionId && online && info.role !== 'reader' && heads.publishedCount > 0) {
     revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
     audience = 'published';
