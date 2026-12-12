@@ -77,6 +77,7 @@ const input = (
   extensions: Record<string, unknown> = {},
 ): DocumentInput => ({
   spaceId: 'space-1',
+  pageId: 'page-self',
   server: SERVER,
   title: 'Garden plan',
   emoji: '🌱',
@@ -87,6 +88,13 @@ const input = (
     imageNotLoaded: 'Image not loaded',
     properties: 'Properties',
     attachments: 'Attachments',
+    alerts: {
+      note: 'Note',
+      tip: 'Tip',
+      important: 'Important',
+      warning: 'Warning',
+      caution: 'Caution',
+    },
   },
   ...over,
 });
@@ -235,6 +243,37 @@ describe('the reader', () => {
     };
     const { html } = pageDocument(page, input(page, {}, table), lib);
     expect(html).toContain('href="wikistow-page:space-1/page-seeds" class="page">Seed list</a>');
-    expect(html).toContain('href="wikistow-page:space-1/page-moved" class="page">Old place</a>');
+    // Not listed: text, unless the screen finds it moved where this person can open it.
+    expect(html).toContain('<span class="unresolved">Old place</span>');
+    const linked = linkedPages(page, { tree: TREE, selfId: 'page-self', extensions: table }, lib);
+    const moved = linked.map((each) =>
+      each?.absent ? { pageId: 'page-new', spaceId: 'space-9', title: null } : each,
+    );
+    const { html: followed } = pageDocument(page, input(page, { linked: moved }, table), lib);
+    expect(followed).toContain('href="wikistow-page:space-9/page-new" class="page">Old place</a>');
+  });
+
+  it('reads relative links against the page, and sends ones asking for more to the browser', () => {
+    const { html, outside } = render(
+      '[older](?rev=abc) [published](/s/space-2/p/page-9?view=published) [same](./page-self)',
+    );
+    expect(html).not.toContain('wikistow-page:space-2');
+    expect(outside).toEqual([
+      'https://wiki.example.com/s/space-1/p/page-self?rev=abc',
+      'https://wiki.example.com/s/space-2/p/page-9?view=published',
+    ]);
+  });
+
+  it('labels each callout as the web’s reader does', () => {
+    const { html } = render('> [!WARNING]\n> Mind the frost.\n\n> [!NOTE]\n> Water at dawn.');
+    expect(html).toContain('<p class="markdown-alert-title">Warning</p>');
+    expect(html).toContain('<p class="markdown-alert-title">Note</p>');
+  });
+
+  it('lists the images it shows in the document’s order', () => {
+    const A = { id: 'att-a', name: 'a.png', mediaType: 'image/png' };
+    const B = { id: 'att-b', name: 'b.png', mediaType: 'image/png' };
+    const page = readPage(`![a](attachment:${A.id})\n\n![b](attachment:${B.id})`, [A, B], lib);
+    expect([...page.images.keys()]).toEqual([A.id, B.id]);
   });
 });

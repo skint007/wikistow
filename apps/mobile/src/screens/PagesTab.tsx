@@ -516,6 +516,14 @@ const deniedIn = (ctx: ClientContext) => {
   return found;
 };
 
+/** For each session, the role the server last gave this person on each page opened. */
+const roles = new WeakMap<ClientContext, Map<string, string>>();
+const confirmedRoles = (ctx: ClientContext) => {
+  let found = roles.get(ctx);
+  if (!found) roles.set(ctx, (found = new Map()));
+  return found;
+};
+
 /** The largest image shown, and all a page's images together: a phone's memory is the WebView's too. */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
 const IMAGES_LIMIT = 24 * 1024 * 1024;
@@ -558,6 +566,8 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
   } catch (error) {
     const refused = error instanceof ApiError && [403, 404, 410].includes(error.status);
     if (online && refused) {
+      // Noted first: the old copy isn't shown from what's kept, wherever the page went.
+      denied.set(pageId, error);
       // Moved to another space, where this person can open it: there instead.
       const place =
         error.status === 404
@@ -565,14 +575,18 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
           : null;
       if (place?.kind === 'page')
         return { kind: 'moved', spaceId: place.spaceId, pageId: place.nodeId };
-      denied.set(pageId, error);
     }
     throw error;
   }
   denied.delete(pageId);
+  // The role the server last gave this person here: offline, a reader since
+  // reads the publication, whatever the kept tree says of a draft.
+  const roles = confirmedRoles(ctx);
+  if (online) roles.set(pageId, info.role);
+  const demoted = !online && roles.get(pageId) === 'reader' && info.role !== 'reader';
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
-  const draft = heads.draftHead;
+  const draft = demoted ? null : heads.draftHead;
   let audience: 'draft' | 'published' = draft ? 'draft' : 'published';
   let revisionId = draft ?? heads.publishedHead;
   if (!revisionId && online && info.role !== 'reader' && heads.publishedCount > 0) {
@@ -647,7 +661,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // The space's pages, for its wikilinks: the tree the Pages tab loads.
   const tree = useQuery(treeOptions(tools, pageSpace));
-  const linked = useMemo(
+  const resolved = useMemo(
     () =>
       opened?.kind === 'page'
         ? linkedPages(
@@ -657,6 +671,36 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           )
         : [],
     [opened, tree.data, pageId, library],
+  );
+  // Entries of the page's link table the tree doesn't list: a link only to
+  // a page a move took where this person can open it, as the web links one.
+  const absent = useMemo(
+    () => [...new Set(resolved.flatMap((each) => (each?.absent ? [each.pageId] : [])))],
+    [resolved],
+  );
+  const moves = useQuery({
+    queryKey: ['moves', pageSpace, ...absent],
+    enabled: absent.length > 0 && live(tools),
+    queryFn: async () => {
+      const found = new Map<string, { spaceId: string; pageId: string }>();
+      for (const nodeId of absent) {
+        const place = await library
+          .movedTo(tools.ctx, { spaceId: pageSpace, nodeId })
+          .catch(() => null);
+        if (place?.kind === 'page')
+          found.set(nodeId, { spaceId: place.spaceId, pageId: place.nodeId });
+      }
+      return found;
+    },
+  });
+  const linked = useMemo(
+    () =>
+      resolved.map((each) => {
+        if (!each?.absent) return each;
+        const place = moves.data?.get(each.pageId);
+        return place ? { pageId: place.pageId, spaceId: place.spaceId, title: null } : each;
+      }),
+    [resolved, moves.data],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
   // As the tree lists it now; the row's, until it has.
@@ -669,6 +713,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             opened.read,
             {
               spaceId: opened.spaceId,
+              pageId,
               server,
               title: shown(shownTitle),
               emoji: shownEmoji ? shown(shownEmoji) : null,
@@ -679,6 +724,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
                 attachments: words.pages.attachments,
+                alerts: {
+                  note: words.pages.alertNote,
+                  tip: words.pages.alertTip,
+                  important: words.pages.alertImportant,
+                  warning: words.pages.alertWarning,
+                  caution: words.pages.alertCaution,
+                },
               },
             },
             library.reader,

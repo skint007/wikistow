@@ -104,6 +104,11 @@
     "properties": "Properties",
     "newerFormat": "This page was saved by a newer version of WikiStow. Update the app to read it here, or open it in your browser.",
     "notPublished": "Nothing of this page is published yet.",
-    "attachments": "Attachments"
+    "attachments": "Attachments",
+    "alertNote": "Note",
+    "alertTip": "Tip",
+    "alertImportant": "Important",
+    "alertWarning": "Warning",
+    "alertCaution": "Caution"
   }
 }

@@ -127,6 +127,8 @@ export function readPage(
   };
   const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(lib.readBody(body))), wikilink);
   const listed = new Map(attachments.map((a) => [a.id, a]));
+  // In the document's order, so a budget fetches the first ones: without
+  // recursion, children pushed last to first.
   const images = new Map<string, number>();
   const stack: unknown[] = [tree];
   for (let node = stack.pop(); node; node = stack.pop()) {
@@ -137,13 +139,23 @@ export function readPage(
         images.set(id, (images.get(id) ?? 0) + 1);
       }
     }
-    if (each.children) stack.push(...each.children);
+    if (each.children) stack.push(...[...each.children].reverse());
   }
   return { tree, properties, images, wikilinks, mark };
 }
 
-/** Where a wikilink goes: the page, and its title as the tree lists it now, if it does. */
-export type Linked = { pageId: string; title: string | null } | null;
+/**
+ * Where a wikilink goes: the page, in its space when another, and its title
+ * as the tree lists it now. `absent` for a link-table entry the tree doesn't
+ * list: shown as unresolved text unless the screen finds the page moved
+ * where this person can open it (`movedTo`), as the web does.
+ */
+export type Linked = {
+  pageId: string;
+  spaceId?: string;
+  title: string | null;
+  absent?: boolean;
+} | null;
 
 /**
  * The page each of `read`'s wikilinks opens, in order, or null: resolved as
@@ -164,7 +176,7 @@ export function linkedPages(
   const table = lib.linkTableOf({ extensions: extensions as never });
   const entry = (each: ReadPage['wikilinks'][number]): Linked => {
     const pageId = table.get(lib.linkKey(each.link));
-    return pageId ? { pageId, title: null } : null;
+    return pageId ? { pageId, title: null, absent: true } : null;
   };
   if (!tree) return read.wikilinks.map(entry);
   const titles = new Map(tree.pages.map((page) => [page.id as string, page.title]));
@@ -208,8 +220,9 @@ export function outsideLink(url: string, outside: readonly string[]): string | n
 
 /** What the document is drawn with. */
 export type DocumentInput = {
-  /** The page's space and its own ID. */
+  /** The page's space and its own ID: its address, which links are read against. */
   spaceId: string;
+  pageId: string;
   /** The signed-in server, which addresses are read against: only its pages open in the app. */
   server: string;
   title: string;
@@ -221,7 +234,13 @@ export type DocumentInput = {
   images: ReadonlyMap<string, string>;
   attachments: readonly Listed[];
   /** The words it says, in the language shown. */
-  words: { imageNotLoaded: string; properties: string; attachments: string };
+  words: {
+    imageNotLoaded: string;
+    properties: string;
+    attachments: string;
+    /** Each callout's label, as the web's reader says it. */
+    alerts: Record<'note' | 'tip' | 'important' | 'warning' | 'caution', string>;
+  };
 };
 
 /** The document, and the addresses its `wikistow-out:` links stand for. */
@@ -287,7 +306,7 @@ export function pageDocument(
     const wikilink = read.wikilinks[marked];
     if (wikilink) {
       const linked = input.linked[marked];
-      if (!linked) return element('span', { className: ['unresolved'] }, children);
+      if (!linked || linked.absent) return element('span', { className: ['unresolved'] }, children);
       // Unnamed, it says the page's title now, as the web says it after a rename.
       const said =
         (wikilink.link.shown ?? null) === null && linked.title
@@ -295,7 +314,10 @@ export function pageDocument(
           : children;
       return element(
         'a',
-        { href: pageHref(input.spaceId, linked.pageId, wikilink.hash), className: ['page'] },
+        {
+          href: pageHref(linked.spaceId ?? input.spaceId, linked.pageId, wikilink.hash),
+          className: ['page'],
+        },
         said,
       );
     }
@@ -311,17 +333,18 @@ export function pageDocument(
       ]);
     }
     if (href.startsWith('#')) return { ...node, children };
-    // Read against the signed-in server, as the web app reads it there.
+    // Read against the page's own address, as the web app reads it there.
     let url: URL;
     try {
-      url = new URL(href, `${input.server}/`);
+      url = new URL(href, `${input.server}/s/${input.spaceId}/p/${input.pageId}`);
     } catch {
       return children;
     }
     const server = new URL(input.server);
-    // A version of it (`?rev=`) the phone doesn't open: the browser shows it.
-    const versioned = url.searchParams.has('rev');
-    const page = url.origin === server.origin && !versioned ? PAGE_PATH.exec(url.pathname) : null;
+    // An address asking for more than the page (`?rev=`, `?view=`), which
+    // the phone doesn't open: the browser shows what it asks for.
+    const page =
+      url.origin === server.origin && url.search === '' ? PAGE_PATH.exec(url.pathname) : null;
     if (page?.[1] && page[2]) {
       return element(
         'a',
@@ -339,6 +362,13 @@ export function pageDocument(
       if (node.tagName === 'a') return link(node, inLink);
       if (node.tagName === 'img') return image(node);
       const children = walk(node.children, inLink);
+      const alert = alertType(node);
+      if (alert) {
+        const title = element('p', { className: ['markdown-alert-title'] }, [
+          text(input.words.alerts[alert]),
+        ]);
+        return { ...node, children: [title, ...children] };
+      }
       if (node.tagName === 'table') {
         return element('div', { className: ['table-scroll'] }, [{ ...node, children }]);
       }
@@ -368,6 +398,25 @@ export function pageDocument(
   };
 }
 
+/** The callout a `div` is (`remarkAlerts`), by its class, or null, as the public pages read it. */
+function alertType(node: Element): 'note' | 'tip' | 'important' | 'warning' | 'caution' | null {
+  if (node.tagName !== 'div') return null;
+  const names = node.properties['className'];
+  const found = Array.isArray(names)
+    ? names
+        .map(String)
+        .find((name) => name.startsWith('markdown-alert-'))
+        ?.slice('markdown-alert-'.length)
+    : undefined;
+  return found === 'note' ||
+    found === 'tip' ||
+    found === 'important' ||
+    found === 'warning' ||
+    found === 'caution'
+    ? found
+    : null;
+}
+
 // The reader's look, as the web's page: the app's colours (`src/theme.ts`,
 // from the web's light theme), and the shapes the reader's HTML has.
 const STYLE = `
@@ -394,6 +443,9 @@ mark { background: #fde68a; }
 li > input[type=checkbox] { margin-inline-end: 6px; }
 ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
 .markdown-alert { border-left: 3px solid #c8461a; padding: 4px 12px; margin: 0 0 1em; background: #fff7ed; border-radius: 4px; }
+.markdown-alert-title { font-weight: 700; margin: 0.25em 0; }
+.markdown-alert-warning, .markdown-alert-caution { border-left-color: #c92a2a; background: #fff1f1; }
+.markdown-alert-tip { border-left-color: #3f6212; background: #f4fbe8; }
 dl.properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; padding: 12px; background: #fff; border: 1px solid #d9d1c4; border-radius: 12px; font-size: 15px; }
 dl.properties dt { color: #71695f; font-weight: 600; } dl.properties dd { margin: 0; }
 section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }

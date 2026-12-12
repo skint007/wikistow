@@ -104,6 +104,11 @@
     "properties": "属性",
     "newerFormat": "此页面由较新版本的 WikiStow 保存。请更新应用以在此阅读，或在浏览器中打开。",
     "notPublished": "此页面尚未发布任何内容。",
-    "attachments": "附件"
+    "attachments": "附件",
+    "alertNote": "注意",
+    "alertTip": "提示",
+    "alertImportant": "重要",
+    "alertWarning": "警告",
+    "alertCaution": "小心"
   }
 }

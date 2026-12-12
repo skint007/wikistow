@@ -104,6 +104,11 @@
     "properties": "Propriétés",
     "newerFormat": "Cette page a été enregistrée par une version plus récente de WikiStow. Mettez l’app à jour pour la lire ici, ou ouvrez-la dans votre navigateur.",
     "notPublished": "Rien de cette page n’est encore publié.",
-    "attachments": "Pièces jointes"
+    "attachments": "Pièces jointes",
+    "alertNote": "Remarque",
+    "alertTip": "Astuce",
+    "alertImportant": "Important",
+    "alertWarning": "Avertissement",
+    "alertCaution": "Attention"
   }
 }

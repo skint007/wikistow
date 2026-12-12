@@ -104,6 +104,11 @@
     "properties": "Eigenschaften",
     "newerFormat": "Diese Seite wurde mit einer neueren Version von WikiStow gespeichert. Aktualisiere die App, um sie hier zu lesen, oder öffne sie im Browser.",
     "notPublished": "Von dieser Seite ist noch nichts veröffentlicht.",
-    "attachments": "Anhänge"
+    "attachments": "Anhänge",
+    "alertNote": "Hinweis",
+    "alertTip": "Tipp",
+    "alertImportant": "Wichtig",
+    "alertWarning": "Warnung",
+    "alertCaution": "Vorsicht"
   }
 }

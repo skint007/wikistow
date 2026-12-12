@@ -104,6 +104,11 @@
     "properties": "Egenskaper",
     "newerFormat": "Denne siden ble lagret av en nyere versjon av WikiStow. Oppdater appen for å lese den her, eller åpne den i nettleseren.",
     "notPublished": "Ingenting av denne siden er publisert ennå.",
-    "attachments": "Vedlegg"
+    "attachments": "Vedlegg",
+    "alertNote": "Merk",
+    "alertTip": "Tips",
+    "alertImportant": "Viktig",
+    "alertWarning": "Advarsel",
+    "alertCaution": "Forsiktig"
   }
 }
