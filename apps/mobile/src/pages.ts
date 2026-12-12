@@ -285,3 +285,56 @@ export function placeName(tree: Tree, folderId: FolderId | null, unnamed: Unname
 /** The page's address in the web app, to open it in the browser until the phone reads it. */
 export const pageAddress = (server: string, spaceId: string, pageId: string) =>
   `${server}/s/${encodeURIComponent(spaceId)}/p/${encodeURIComponent(pageId)}`;
+
+/** An image a page shows: its attachment's size, and how many times the page uses it. */
+export type WantedImage<A> = { id: string; uses: number; size: number; attachment: A };
+
+/**
+ * Read a page's images, `atOnce` at a time: those that fit `each` and,
+ * each use counted, `all` together, in the page's order, by the size the
+ * page lists and then by the bytes read. Stops asking once `signal` aborts,
+ * as when the page is left; one that fails isn't among them.
+ */
+export async function readImages<A>(
+  wanted: readonly WantedImage<A>[],
+  read: (attachment: A) => Promise<Uint8Array>,
+  {
+    each,
+    all,
+    atOnce = 4,
+    signal,
+  }: { each: number; all: number; atOnce?: number; signal?: AbortSignal | undefined },
+): Promise<Map<string, Uint8Array>> {
+  let listed = 0;
+  const chosen = wanted.filter((image) => {
+    const cost = image.size * image.uses;
+    if (image.size > each || listed + cost > all) return false;
+    listed += cost;
+    return true;
+  });
+  const got = new Map<string, Uint8Array>();
+  let next = 0;
+  const worker = async () => {
+    while (next < chosen.length && !signal?.aborted) {
+      const image = chosen[next++]!;
+      try {
+        got.set(image.id, await read(image.attachment));
+      } catch {
+        // Not among them, as the web shows an image it can't open.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, chosen.length) }, worker));
+  // In the page's order, by what was read: a listed size may not be the bytes'.
+  const images = new Map<string, Uint8Array>();
+  let spent = 0;
+  for (const image of chosen) {
+    const bytes = got.get(image.id);
+    if (!bytes) continue;
+    const cost = bytes.length * image.uses;
+    if (bytes.length > each || spent + cost > all) continue;
+    spent += cost;
+    images.set(image.id, bytes);
+  }
+  return images;
+}

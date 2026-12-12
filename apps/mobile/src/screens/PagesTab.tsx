@@ -41,6 +41,7 @@ import {
   type PagesLibrary,
   type PlaceRow,
   type Unnamed,
+  readImages,
 } from '../pages';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
@@ -729,27 +730,22 @@ async function openPage(
     mediaType,
   }));
   const read = readPage(payload.markdown, attachments, library.reader);
-  const images = new Map<string, string>();
-  let spent = 0;
-  // Each use is a copy in the document, and counts.
-  for (const [id, uses] of read.images) {
+  // Offline, only those kept: one not kept shows as not loaded at once.
+  const wanted = [...read.images].flatMap(([id, uses]) => {
     const attachment = payload.attachments.find((each) => each.id === id);
-    const cost = (size: number) => size * uses;
-    if (
-      !attachment ||
-      attachment.size > IMAGE_LIMIT ||
-      spent + cost(attachment.size) > IMAGES_LIMIT
-    )
-      continue;
-    if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) continue;
-    try {
-      const bytes = await library.readAttachment(ctx, ref, audience, attachment);
-      if (bytes.length > IMAGE_LIMIT || spent + cost(bytes.length) > IMAGES_LIMIT) continue;
-      spent += cost(bytes.length);
-      images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
-    } catch {
-      // Shown as not loaded, as the web shows an image it can't open.
-    }
+    if (!attachment) return [];
+    if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) return [];
+    return [{ id, uses, size: attachment.size, attachment }];
+  });
+  const loaded = await readImages(
+    wanted,
+    (attachment) => library.readAttachment(ctx, ref, audience, attachment),
+    { each: IMAGE_LIMIT, all: IMAGES_LIMIT, signal },
+  );
+  const images = new Map<string, string>();
+  for (const { id, attachment } of wanted) {
+    const bytes = loaded.get(id);
+    if (bytes) images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
   }
   return {
     kind: 'page',
