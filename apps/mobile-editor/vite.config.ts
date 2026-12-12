@@ -101,6 +101,36 @@ export function useVault(): VaultState {
 };
 
 /**
+ * The words of the areas the editor shows, in the other languages: its
+ * own, a page's (properties, attachments) and the shell's (dialogs, pickers).
+ * The rest (settings, sharing, plugins, the app's routes) are the app's,
+ * whose few words the editor's modules reach but never show; in another
+ * language they would fall back to English. They are most of the
+ * catalogs: about a quarter of what the page would weigh.
+ */
+const i18nModule = ui('src/i18n/i18n.ts');
+const ALL_CATALOGS = "'../locales/*/*.json',";
+let wordsNarrowed = false;
+const editorWords = {
+  name: 'wikistow-editor-words',
+  enforce: 'pre' as const,
+  buildStart() {
+    wordsNarrowed = false;
+  },
+  transform(code: string, id: string) {
+    if (id !== i18nModule) return null;
+    wordsNarrowed = true;
+    if (!code.includes(ALL_CATALOGS))
+      throw new Error('i18n.ts no longer globs its catalogs as expected');
+    return code.replace(ALL_CATALOGS, "'../locales/*/{editor,page,shell}.json',");
+  },
+  // Moved or renamed, the catalogs would all go in again, unseen.
+  buildEnd() {
+    if (!wordsNarrowed) throw new Error(`${i18nModule} wasn't in the build to narrow its catalogs`);
+  },
+};
+
+/**
  * One file: the page with its script and styles in it, which the phone
  * loads as text. Refuses a build that would need any other file.
  */
@@ -142,7 +172,7 @@ const oneFile = {
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export default {
-  plugins: [react(), tailwindcss(), noSodium, editorVault, workers, oneFile],
+  plugins: [react(), tailwindcss(), noSodium, editorVault, editorWords, workers, oneFile],
   define: {
     // No diagram frame on the phone yet: a diagram shows as its source.
     __DIAGRAM_HOST__: JSON.stringify('about:blank'),
