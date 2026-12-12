@@ -734,8 +734,13 @@ function withPicks(
 ): Record<string, unknown> {
   const keys = Object.keys(picks);
   if (keys.length === 0) return extensions;
-  // A table this app can't read (another format, or malformed) is left as it is.
-  if (extensions[LINKS] !== undefined && table.size === 0) return extensions;
+  // A table this app can't read (another format, or malformed) is left as
+  // it is; an empty one of its own takes the picks.
+  const raw = extensions[LINKS] as { format?: unknown; links?: unknown } | undefined;
+  const readable = raw === undefined || (raw.format === 1 && Array.isArray(raw.links));
+  if (!readable || (table.size === 0 && Array.isArray(raw?.links) && raw.links.length > 0)) {
+    return extensions;
+  }
   const kept = [...table].filter(([key]) => !keys.includes(key));
   return {
     ...extensions,
@@ -777,8 +782,11 @@ async function openPage(
   // This person's change kept on this phone, not yet sent, is the draft
   // here, as the web's draft view shows it (ADR 0009, decision 7): its
   // text, and its files, which wait in the queue with it.
+  // Only where this person sees the draft: one moved to reader since
+  // (their kept draft head cleared) reads the publication, and finds the
+  // change under You.
   const waiting =
-    reading || info.role === 'reader'
+    reading || info.role === 'reader' || !draft
       ? null
       : await (ctx.keptContent?.queue.entryNow(pageId).catch(() => null) ?? null);
   let audience: 'draft' | 'published' = draft || waiting ? 'draft' : 'published';

@@ -1126,7 +1126,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
     void readText().then((read) => {
-      const text = read ?? session.current?.unsaved();
+      // As the editor says it, or, not answering, as last said or saved.
+      const text = read ?? session.current?.unsaved() ?? session.current?.saved;
       if (text) void Share.share({ message: text }).catch(() => {});
     });
 
