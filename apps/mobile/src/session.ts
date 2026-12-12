@@ -279,15 +279,23 @@ export async function startingSession(
  * Finish a sign-out whose session is gone but whose delete of what's kept
  * may not have been done, as the note says who began it, then drop the
  * note; it stays if the delete fails again. Run at the start, and before a
- * new session is kept, so signing in again never leaves it undone.
+ * new session is kept, so signing in again never leaves it undone. False
+ * if the delete failed, or the note couldn't be dropped: a new session
+ * isn't kept then, as the note would delete what it keeps.
  */
 export async function finishLeftOver(
   note: PlainNote,
   leaving: Pick<Leaving, 'forgetKept'>,
-): Promise<void> {
+): Promise<boolean> {
   const left = leftOver(note);
-  if (left && !(await leaving.forgetKept(left === 'server').catch(() => false))) return;
-  clearSigningOut(note);
+  if (left && !(await leaving.forgetKept(left === 'server').catch(() => false))) return false;
+  if (!left) return true;
+  try {
+    note.clear();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

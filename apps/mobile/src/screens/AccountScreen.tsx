@@ -21,10 +21,15 @@ import { VaultPanel, type VaultTools } from './VaultPanel';
 /**
  * Who the session is: the server's answer, or with none, the account the
  * phone kept it for (`offline`), whose vault then opens from what it kept.
- * `keeps` says whether what the phone keeps is this account's to use.
+ * `notReady` is signed in with what's kept not yet made this account's.
  */
 type Who =
-  | (Extract<WhoAmI, { state: 'signed-in' }> & { keeps: boolean })
+  | Extract<WhoAmI, { state: 'signed-in' }>
+  /**
+   * Signed in, but the phone couldn't make what it keeps this account's:
+   * nobody can say whose keys it last unlocked with, so the vault waits.
+   */
+  | { state: 'notReady'; account: Account }
   | { state: 'offline'; account: Account }
   | Exclude<WhoAmI, { state: 'signed-in' }>;
 
@@ -122,9 +127,9 @@ export function AccountScreen({
         connection.heard();
         // What's kept for another account goes first (ADR 0009, decision 10).
         const keeps = await kept.keptFor(found.account, session.server, since);
-        if (keeps) await kept.keepMe(found.me, session, since);
-        if (over.current || mine !== asked.current) return true;
-        setWho({ ...found, keeps });
+        if (keeps === 'kept') await kept.keepMe(found.me, session, since);
+        if (over.current || mine !== asked.current || keeps === 'signedOut') return true;
+        setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });
         return true;
       }
       connection.lost();
@@ -161,7 +166,10 @@ export function AccountScreen({
     signedOut(false);
   };
 
-  const account = who?.state === 'signed-in' || who?.state === 'offline' ? who.account : null;
+  const account =
+    who?.state === 'signed-in' || who?.state === 'offline' || who?.state === 'notReady'
+      ? who.account
+      : null;
   const accountCard = account && (
     <View style={styles.card}>
       <Text testID="account-name" style={styles.name}>
@@ -207,6 +215,17 @@ export function AccountScreen({
         {who?.state === 'offline' && (
           <Problem>{filled(words.account.offlineKept, { server: session.server })}</Problem>
         )}
+        {who?.state === 'notReady' && (
+          <>
+            <Problem>{words.account.notReady}</Problem>
+            <Button
+              testID="retry"
+              quiet
+              label={words.account.retry}
+              onPress={() => void ask(false)}
+            />
+          </>
+        )}
         {who?.state === 'unreachable' && (
           <>
             <Problem>{filled(words.account.offline, { server: session.server })}</Problem>
@@ -226,9 +245,7 @@ export function AccountScreen({
 
   // Leaving, the vault goes at once, locked with the tabs and all they
   // loaded, while the phone forgets the session.
-  if (leaving || !account) return lockedScreen(null);
-  // Offline, only what was kept for this account: `keptMe` read it as theirs.
-  const keeps = who?.state === 'offline' || (who?.state === 'signed-in' && who.keeps);
+  if (leaving || !account || who?.state === 'notReady') return lockedScreen(null);
   return (
     <VaultPanel
       // Another account is another vault: nothing of this one's carries over.
@@ -240,7 +257,8 @@ export function AccountScreen({
       signedOut={() => leave(true)}
       leaving={() => over.current}
       connection={connection}
-      {...(keeps && { kept: keptForUnlock })}
+      // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
+      kept={keptForUnlock}
       frame={{
         locked: lockedScreen,
         open: (open, vaultCard) =>

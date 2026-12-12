@@ -29,7 +29,8 @@
     "retry": "Noch einmal versuchen",
     "signOut": "Abmelden",
     "signingOut": "Wird abgemeldet…",
-    "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat."
+    "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat.",
+    "notReady": "Dieses Telefon konnte seinen Speicher nicht für dein Konto vorbereiten. Gib etwas Speicherplatz frei und versuche es dann erneut."
   },
   "unlock": {
     "checking": "Dein Tresor wird geöffnet…",

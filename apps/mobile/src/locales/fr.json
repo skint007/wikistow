@@ -29,7 +29,8 @@
     "retry": "Réessayer",
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…",
-    "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé."
+    "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé.",
+    "notReady": "Ce téléphone n’a pas pu préparer son stockage pour votre compte. Libérez de l’espace, puis réessayez."
   },
   "unlock": {
     "checking": "Ouverture de votre coffre…",

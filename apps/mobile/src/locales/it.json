@@ -29,7 +29,8 @@
     "retry": "Riprova",
     "signOut": "Esci",
     "signingOut": "Uscita in corso…",
-    "offlineKept": "Impossibile raggiungere {{server}}. Puoi sbloccare con ciò che questo telefono ha conservato."
+    "offlineKept": "Impossibile raggiungere {{server}}. Puoi sbloccare con ciò che questo telefono ha conservato.",
+    "notReady": "Questo telefono non è riuscito a preparare la memoria per il tuo account. Libera un po’ di spazio, poi riprova."
   },
   "unlock": {
     "checking": "Apertura della cassaforte…",

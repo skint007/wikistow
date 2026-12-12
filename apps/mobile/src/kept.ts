@@ -117,7 +117,10 @@ const TRUST_MARKS = 'trust-marks';
 const ME = 'me';
 // Which session that answer came to (`sessionTag`), beside it.
 const ME_SESSION = 'me-session';
-const MeSession = z.strictObject({ session: z.string().min(1) });
+const MeSession = z.strictObject({
+  session: z.string().min(1),
+  me: accountRoutes.me.response,
+});
 
 /** The signed-in account, as `GET /api/me` answers. */
 export type MeAnswer = z.infer<typeof accountRoutes.me.response>;
@@ -232,23 +235,34 @@ export function phoneKept(
     /**
      * Before a session for `account` on `server` opens: if what's kept is
      * another account's, or another server's, delete it all (decision 10),
-     * then note whose it is. What's kept for the same account stays. False
-     * if a sign-out came since `since`, or it couldn't be noted: then
-     * nothing for this account is kept.
+     * then note whose it is. What's kept for the same account stays.
+     * `kept` once what's kept is this account's; `signedOut` if a sign-out
+     * came since `since`; `failed` if the phone couldn't make it so, when
+     * nobody can say whose what's kept, and its anchor, is.
      */
-    keptFor: (account: KeptAccount, server: string, since: number): Promise<boolean> =>
+    keptFor: (
+      account: KeptAccount,
+      server: string,
+      since: number,
+    ): Promise<'kept' | 'signedOut' | 'failed'> =>
       stillThen(since, async () => {
         // A sign-out's delete that didn't finish goes first.
         await folders.finishClearing();
         const kept = await whose();
-        if (kept && (kept.id !== account.id || kept.server !== server)) await clear();
-        if (kept?.id !== account.id || kept.name !== account.name || kept.server !== server) {
-          await writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
+        if (kept && kept.id === account.id && kept.server === server) {
+          // Already this account's: a name that couldn't be noted anew is no matter.
+          if (kept.name !== account.name) {
+            await writeJson(folders.meta, ACCOUNT, { ...kept, name: account.name }).catch(() => {});
+          }
+          return 'kept' as const;
         }
-        return true;
-      })
-        .then((done) => done === true)
-        .catch(() => false),
+        if (kept) await clear();
+        await writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
+        return 'kept' as const;
+      }).then(
+        (done) => done ?? 'signedOut',
+        () => 'failed' as const,
+      ),
     /**
      * Keep `me`, the server's answer, for opening offline (decision 5), if
      * what's kept is its account's on `server` (`keptFor`). Failing only
@@ -262,10 +276,11 @@ export function phoneKept(
       stillThen(since, async () => {
         const kept = await whose();
         if (kept?.id === me.account.id && kept.server === session.server) {
-          // The tag last, so it never names an answer it didn't come with.
-          await folders.unlock.remove(ME_SESSION);
+          // The answer with the session it came to, in one file, so a write
+          // that fails leaves the one before whole. Then alone, as
+          // `keptUnlock` reads it.
+          await writeJson(folders.unlock, ME_SESSION, { session: tagOf(session), me });
           await writeJson(folders.unlock, ME, me);
-          await writeJson(folders.unlock, ME_SESSION, { session: tagOf(session) });
         }
       })
         .then(() => {})
@@ -276,18 +291,16 @@ export function phoneKept(
      * even on the same server, goes on offline only once it has had one.
      */
     keptMe: async (session: { server: string; cookie: string }): Promise<MeAnswer | null> => {
-      const [kept, me, to] = await Promise.all([
+      const [kept, to] = await Promise.all([
         whose(),
-        readJson(folders.unlock, ME, accountRoutes.me.response),
         readJson(folders.unlock, ME_SESSION, MeSession),
       ]);
       const ours =
         kept &&
-        me &&
         to?.session === tagOf(session) &&
         kept.server === session.server &&
-        me.account.id === kept.id;
-      return ours ? me : null;
+        to.me.account.id === kept.id;
+      return ours ? to.me : null;
     },
     /**
      * The server says there is no session: a start with no answer goes no

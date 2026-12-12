@@ -118,8 +118,9 @@ export default function App() {
 
   const keep = useCallback(
     async (session: Session) => {
-      // What an earlier sign-out left undone, before a new session is kept.
-      await finishLeftOver(note, leaving);
+      // What an earlier sign-out left undone, before a new session is kept:
+      // failing, the sign-in isn't kept, and the person is asked to start again.
+      if (!(await finishLeftOver(note, leaving))) throw new Error('A sign-out isn’t finished');
       await keepSession(sessionSecret, session);
       // From the sign-in screen only: the checks may have been opened meanwhile.
       setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));

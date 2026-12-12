@@ -167,8 +167,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
 
 /**
  * A folder of the app's own documents (`PlainFolder`). Each file is written
- * whole beside itself, as `<name>.next`, before the one it replaces is
- * removed and it takes that one's place. The phone has no move that
+ * beside itself, as `<name>.part`, made `<name>.next` once whole, and only
+ * then is the one it replaces removed and it takes that one's place. The phone has no move that
  * replaces a file in one step, so an app closed in between leaves the new
  * copy, whole, as `.next`, which a read takes when the file itself is gone.
  */
@@ -184,19 +184,22 @@ function phoneFolder(directory: Directory): PlainFolder {
     write: async (name, bytes) => {
       directory.create({ intermediates: true, idempotent: true });
       const kept = file(name);
-      const next = file(`${name}.next`);
       // Cut short between removing the file and moving its copy in: the
       // copy is the last whole one, and takes its place before anything else.
-      if (!kept.exists && next.exists) await next.move(kept);
-      const fresh = file(`${name}.next`);
-      if (fresh.exists) fresh.delete();
-      fresh.create();
-      await fresh.write(bytes);
-      if (kept.exists) kept.delete();
-      await fresh.move(file(name));
+      if (!kept.exists && file(`${name}.next`).exists) await file(`${name}.next`).move(kept);
+      // Written as `.part`, which nothing reads, and only whole made `.next`.
+      const part = file(`${name}.part`);
+      if (part.exists) part.delete();
+      part.create();
+      await part.write(bytes);
+      const stale = file(`${name}.next`);
+      if (stale.exists) stale.delete();
+      await part.move(file(`${name}.next`));
+      if (file(name).exists) file(name).delete();
+      await file(`${name}.next`).move(file(name));
     },
     remove: async (name) => {
-      for (const kept of [file(name), file(`${name}.next`)]) {
+      for (const kept of [file(name), file(`${name}.next`), file(`${name}.part`)]) {
         if (kept.exists) kept.delete();
       }
     },
@@ -208,7 +211,7 @@ function phoneFolder(directory: Directory): PlainFolder {
       for (const entry of directory.list()) {
         if (!(entry instanceof File)) continue;
         if (entry.name.endsWith('.next')) copies.set(entry.name.slice(0, -5), entry.size);
-        else found.set(entry.name, entry.size);
+        else if (!entry.name.endsWith('.part')) found.set(entry.name, entry.size);
       }
       for (const [name, size] of copies) if (!found.has(name)) found.set(name, size);
       return [...found].map(([name, size]) => ({ name, size }));

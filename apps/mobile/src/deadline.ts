@@ -146,15 +146,15 @@ export function answerWithin(
     const own =
       response.status < 500 ||
       (response.headers.get('content-type')?.includes('application/json') ?? false);
-    if (!own) heard = undefined;
+    const heardHere = own ? heard : undefined;
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();
       // With no body, or one the phone read before answering, it is all here.
-      heard?.();
+      heardHere?.();
       return response;
     }
-    return answer(response, source, waiting, heard);
+    return answer(response, source, waiting, heardHere);
   };
 }
 

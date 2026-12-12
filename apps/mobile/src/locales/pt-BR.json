@@ -29,7 +29,8 @@
     "retry": "Tentar de novo",
     "signOut": "Sair",
     "signingOut": "Saindo…",
-    "offlineKept": "Não foi possível conectar a {{server}}. Você pode desbloquear com o que este telefone guardou."
+    "offlineKept": "Não foi possível conectar a {{server}}. Você pode desbloquear com o que este telefone guardou.",
+    "notReady": "Este telefone não conseguiu preparar o armazenamento para sua conta. Libere espaço e tente de novo."
   },
   "unlock": {
     "checking": "Abrindo seu cofre…",

@@ -27,17 +27,17 @@ describe('what the phone keeps', () => {
   it('is one account’s, on one server', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);
-    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
+    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
     await kept.forSession().content.items.write('page', bytes('sealed'));
     expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
     expect(await kept.forSession().content.account()).toEqual(PAT);
 
     // The same account keeps it all.
-    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
+    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
     expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
 
     // Another account deletes it first.
-    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe(true);
+    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('kept');
     expect(await kept.forSession().content.items.read('page')).toBeNull();
     expect(await kept.whose()).toEqual({ ...SAM, server: SERVER });
   });
@@ -76,7 +76,7 @@ describe('what the phone keeps', () => {
     await kept.forgetAll();
     expect(await kept.whose()).toBeNull();
     expect(await kept.forSession().content.items.list()).toEqual([]);
-    expect(await kept.keptFor(PAT, SERVER, before)).toBe(false);
+    expect(await kept.keptFor(PAT, SERVER, before)).toBe('signedOut');
     await kept.keepMe(me(PAT), SESSION, before);
     expect(await kept.whose()).toBeNull();
     expect(await kept.keptMe(SESSION)).toBeNull();
@@ -136,7 +136,7 @@ describe('what the phone keeps', () => {
     await folders.meta.write('account', bytes('{not json'));
     expect(await kept.whose()).toBeNull();
     // And keeping for an account then deletes nothing it can't place, and notes it.
-    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe(true);
+    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
     expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
   });
 
@@ -158,10 +158,40 @@ describe('what the phone keeps', () => {
     const later = { ...SESSION, cookie: 'wikistow.session_token=two' };
     const files = folders.unlock.files;
     folders.unlock.write = async (name, value) => {
-      if (name === 'me') throw new Error('No room');
+      if (name === 'me-session') throw new Error('No room');
       files.set(name, value.slice());
     };
     await kept.keepMe(me(PAT), later, kept.signOuts());
     expect(await kept.keptMe(later)).toBeNull();
+    expect((await kept.keptMe(SESSION))?.account.id).toBe(PAT.id);
+  });
+
+  it('says when it couldn’t make what’s kept this account’s, and keeps the name it couldn’t note no matter', async () => {
+    const folders = memoryFolders();
+    const kept = phoneKept(folders, tag);
+    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    const files = folders.meta.files;
+    folders.meta.write = async () => {
+      throw new Error('No room');
+    };
+    // The same account, renamed: still its own.
+    expect(await kept.keptFor({ ...PAT, name: 'Pat Renamed' }, SERVER, kept.signOuts())).toBe(
+      'kept',
+    );
+    // Another account: what's kept is deleted, and whose it is can't be noted.
+    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('failed');
+    expect(files.size).toBe(0);
+  });
+
+  it('keeps the answer kept before when a new one can’t be written', async () => {
+    const folders = memoryFolders();
+    const kept = phoneKept(folders, tag);
+    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keepMe(me(PAT), SESSION, kept.signOuts());
+    folders.unlock.write = async () => {
+      throw new Error('No room');
+    };
+    await kept.keepMe(me(PAT), SESSION, kept.signOuts());
+    expect((await kept.keptMe(SESSION))?.account.id).toBe(PAT.id);
   });
 });

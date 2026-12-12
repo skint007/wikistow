@@ -29,7 +29,8 @@
     "retry": "重试",
     "signOut": "退出登录",
     "signingOut": "正在退出登录…",
-    "offlineKept": "无法连接 {{server}}。你可以用这部手机保存的内容解锁。"
+    "offlineKept": "无法连接 {{server}}。你可以用这部手机保存的内容解锁。",
+    "notReady": "这部手机无法为你的账户准备好存储空间。请释放一些空间后重试。"
   },
   "unlock": {
     "checking": "正在打开你的保险库…",

@@ -29,7 +29,8 @@
     "retry": "Intentar de nuevo",
     "signOut": "Cerrar sesión",
     "signingOut": "Cerrando sesión…",
-    "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono."
+    "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono.",
+    "notReady": "Este teléfono no pudo preparar su almacenamiento para tu cuenta. Libera algo de espacio y vuelve a intentarlo."
   },
   "unlock": {
     "checking": "Abriendo tu bóveda…",

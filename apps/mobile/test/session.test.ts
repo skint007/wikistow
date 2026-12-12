@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   clearSigningOut,
   endSession,
+  finishLeftOver,
   forgetSession,
   keepSession,
   keptSession,
@@ -432,5 +433,18 @@ describe('signing out and starting with the note', () => {
     expect(await startingSession(secret, note, sha256, next)).toEqual(later);
     expect(next.did).toMatchObject({ kept: 1 });
     expect(note.text).toBeNull();
+  });
+
+  it('says a new session mustn’t be kept while an earlier sign-out’s delete still fails', async () => {
+    const note = plainNote();
+    const away = leaving();
+    away.did.failKept = true;
+    noteSigningOut(note, SESSION, sha256);
+    expect(await finishLeftOver(note, away)).toBe(false);
+    expect(note.text).not.toBeNull();
+    away.did.failKept = false;
+    expect(await finishLeftOver(note, away)).toBe(true);
+    expect(note.text).toBeNull();
+    expect(await finishLeftOver(plainNote(), away)).toBe(true);
   });
 });

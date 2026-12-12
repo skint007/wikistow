@@ -70,9 +70,23 @@ function useFollowing(
     if (!live || !active) return;
     keeper.changed(ctx);
     const stop = new AbortController();
-    // Each given up first if it is loading, so the change isn't lost to an older load.
-    const again = (queryKey: string[]) =>
-      void queries.cancelQueries({ queryKey }).then(() => queries.invalidateQueries({ queryKey }));
+    // Each loads again; one loading now does once that load is done, so a
+    // change isn't lost to an older load, and changes that come faster than
+    // a load ends still let one reach the screen (as the web's `reloadTree`).
+    const cache = queries.getQueryCache();
+    const after = new Set<string>();
+    const settled = cache.subscribe((event) => {
+      if (event.type !== 'updated') return;
+      const { query } = event;
+      if (query.state.fetchStatus !== 'idle' || !after.delete(query.queryHash)) return;
+      void queries.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    });
+    const again = (queryKey: string[]) => {
+      for (const query of cache.findAll({ queryKey })) {
+        if (query.state.fetchStatus === 'fetching') after.add(query.queryHash);
+        else void queries.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      }
+    };
     const lists = () => {
       again(['spaces']);
       again(['shared']);
@@ -92,7 +106,10 @@ function useFollowing(
         keeper.changed(ctx);
       },
     });
-    return () => stop.abort();
+    return () => {
+      stop.abort();
+      settled();
+    };
   }, [live, active, ctx, library, server, fetch, queries, keeper]);
 }
 
