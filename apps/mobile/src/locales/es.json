@@ -110,5 +110,20 @@
     "alertImportant": "Importante",
     "alertWarning": "Advertencia",
     "alertCaution": "Precaución"
+  },
+  "edit": {
+    "edit": "Editar",
+    "saved": "Todos los cambios guardados",
+    "pending": "Cambios sin guardar",
+    "saving": "Guardando…",
+    "conflict": "Sin guardar: otra persona cambió este borrador",
+    "tooLarge": "Sin guardar: demasiado grande",
+    "error": "Sin guardar",
+    "conflictMine": "Otra persona guardó este borrador mientras lo editabas. Tus cambios aún no están guardados.",
+    "leaveUnsaved": "Tus últimos cambios en esta página no están guardados. ¿Salir de todos modos y perderlos?",
+    "discard": "Descartar",
+    "cancel": "Cancelar",
+    "lockUnsaved": "Tus últimos cambios en esta página no están guardados. ¿Bloquear de todos modos y perderlos?",
+    "copyText": "Copiar texto"
   }
 }

@@ -155,6 +155,10 @@ abi=$(device shell getprop ro.product.cpu.abi | tr -d '\r')
 abis=$abi
 [ "$abi" = arm64-v8a ] || abis=$abi,arm64-v8a
 
+# The editor page the app ships (apps/mobile-editor), which the build bundles.
+echo "Building the editor page"
+pnpm --filter @wikistow/mobile-editor build
+
 echo "Building for $abis"
 [ -d android ] || npx expo prebuild --platform android --no-install
 # The folder is used as it is once it exists (docs/mobile.md), and one made

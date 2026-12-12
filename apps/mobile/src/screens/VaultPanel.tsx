@@ -42,6 +42,8 @@ import {
   type VaultLibrary,
 } from '../unlock';
 import { filled, type Words } from '../words';
+import { askToDrop } from './ask-to-drop';
+import { settleEdits } from '../unsaved';
 import { Button, Problem } from './parts';
 
 // Sessions being confirmed, so each is confirmed once at a time.
@@ -666,7 +668,16 @@ export function VaultPanel({
             onChange={(on) => void setRemembered(on)}
           />
         )}
-        <Button testID="lock" quiet label={words.unlock.lock} onPress={() => void lockNow()} />
+        <Button
+          testID="lock"
+          quiet
+          label={words.unlock.lock}
+          onPress={() =>
+            void settleEdits(() => askToDrop(words, words.edit.lockUnsaved)).then((go) => {
+              if (go) void lockNow();
+            })
+          }
+        />
       </View>,
     );
   }

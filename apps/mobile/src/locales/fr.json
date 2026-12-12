@@ -110,5 +110,20 @@
     "alertImportant": "Important",
     "alertWarning": "Avertissement",
     "alertCaution": "Attention"
+  },
+  "edit": {
+    "edit": "Modifier",
+    "saved": "Toutes les modifications sont enregistrées",
+    "pending": "Modifications non enregistrées",
+    "saving": "Enregistrement…",
+    "conflict": "Non enregistré : quelqu’un d’autre a modifié ce brouillon",
+    "tooLarge": "Non enregistré : trop volumineux",
+    "error": "Non enregistré",
+    "conflictMine": "Quelqu’un d’autre a enregistré ce brouillon pendant que vous le modifiiez. Vos modifications ne sont pas encore enregistrées.",
+    "leaveUnsaved": "Vos dernières modifications de cette page ne sont pas enregistrées. Quitter quand même et les perdre ?",
+    "discard": "Abandonner",
+    "cancel": "Annuler",
+    "lockUnsaved": "Vos dernières modifications de cette page ne sont pas enregistrées. Verrouiller quand même et les perdre ?",
+    "copyText": "Copier le texte"
   }
 }

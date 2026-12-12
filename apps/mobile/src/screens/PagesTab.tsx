@@ -48,7 +48,9 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
+import { EditScreen } from './EditScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
+import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
   outsideLink,
@@ -96,6 +98,7 @@ export type PagesParams = {
   Places: undefined;
   Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
   Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
+  Edit: { spaceId: SpaceId; pageId: PageId };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -128,6 +131,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
           component={PageScreen}
           options={({ route }) => ({ title: route.params.title })}
         />
+        <Stack.Screen name="Edit">
+          {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
+        </Stack.Screen>
       </Stack.Navigator>
     </Tools>
   );
@@ -517,6 +523,8 @@ type Opened =
       audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
+      /** Whether this person may edit it, as the server said just now. */
+      editable: boolean;
     }
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -535,37 +543,6 @@ const deniedIn = (ctx: ClientContext) => {
   let found = denials.get(ctx);
   if (!found) denials.set(ctx, (found = new Map()));
   return found;
-};
-
-/**
- * For each session, the pages whose draft the server took away (a reader
- * now), or that it refused: a draft, or a page, opened before isn't drawn
- * while what the server allows opens.
- */
-const withdrawals = new WeakMap<ClientContext, Map<string, { at: number; refused: boolean }>>();
-let withdrawn = 0;
-const withdrawnListeners = new Set<() => void>();
-/** A draft, or with `refused` the page, the server took away at `at`; or for an editor, nothing. */
-function withdraw(
-  ctx: ClientContext,
-  pageId: string,
-  reader: boolean,
-  { refused = false, at = tick() }: { refused?: boolean; at?: number } = {},
-) {
-  let pages = withdrawals.get(ctx);
-  if (!pages) withdrawals.set(ctx, (pages = new Map()));
-  const before = pages.get(pageId);
-  // Each answer noted at its time, a second downgrade's too: what was
-  // asked for before it isn't drawn.
-  if (!reader && !before) return;
-  if (reader) pages.set(pageId, { at, refused });
-  else pages.delete(pageId);
-  withdrawn += 1;
-  for (const listener of withdrawnListeners) listener();
-}
-const onWithdrawn = (listener: () => void) => {
-  withdrawnListeners.add(listener);
-  return () => withdrawnListeners.delete(listener);
 };
 
 /** For each session, when the newest answer taken of each page was asked for. */
@@ -616,6 +593,9 @@ const base64 = (bytes: Uint8Array): string => {
  * `keepAccess`): a refusal, a downgrade to reader, access given back. Or
  * where the page moved, for someone who can open it there.
  */
+/** `pageInfo`, as the Edit screen is given it. */
+export type PageInfoOf = typeof pageInfo;
+
 async function pageInfo(
   tools: PagesTools,
   spaceId: SpaceId,
@@ -815,6 +795,7 @@ async function openPage(
     attachments,
     audience,
     extensions: payload.extensions,
+    editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
   };
 }
 
@@ -833,11 +814,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     queryFn: ({ signal }) => openPage(tools, spaceId, pageId, signal),
   });
   // A draft the server took away isn't drawn while the publication opens.
-  useSyncExternalStore(onWithdrawn, () => withdrawn);
+  useSyncExternalStore(onWithdrawn, withdrawnCount);
   // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
   // What the server took away since the page shown was asked for isn't
   // drawn, the cached copy included, until a newer one has opened.
-  const taken = withdrawals.get(tools.ctx)?.get(pageId);
+  const taken = takenAway(tools.ctx, pageId);
   const data = query.data;
   const gone =
     data !== undefined &&
@@ -943,18 +924,31 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       // Not the name of a draft, or a page, the server took away.
       title: gone || refusedHere ? '' : shown(shownTitle),
       headerRight: () => (
-        <Pressable
-          testID="page-in-browser"
-          accessibilityRole="button"
-          accessibilityLabel={words.unlock.openBrowser}
-          onPress={inBrowser}
-          hitSlop={12}
-        >
-          <Ionicons name="open-outline" size={22} color={colors.primary} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 20 }}>
+          {opened?.kind === 'page' && opened.editable && live(tools) && (
+            <Pressable
+              testID="page-edit"
+              accessibilityRole="button"
+              accessibilityLabel={words.edit.edit}
+              onPress={() => navigation.push('Edit', { spaceId: pageSpace, pageId })}
+              hitSlop={12}
+            >
+              <Ionicons name="create-outline" size={22} color={colors.primary} />
+            </Pressable>
+          )}
+          <Pressable
+            testID="page-in-browser"
+            accessibilityRole="button"
+            accessibilityLabel={words.unlock.openBrowser}
+            onPress={inBrowser}
+            hitSlop={12}
+          >
+            <Ionicons name="open-outline" size={22} color={colors.primary} />
+          </Pressable>
+        </View>
       ),
     });
-  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser]);
+  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser, opened, pageSpace, pageId]);
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);

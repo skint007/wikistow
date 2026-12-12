@@ -1,4 +1,4 @@
-import type { Clock } from '../src/lib/paced.ts';
+import type { Clock } from '@wikistow/client';
 import { settle } from './settle.ts';
 
 /**

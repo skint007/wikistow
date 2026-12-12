@@ -110,5 +110,20 @@
     "alertImportant": "Importante",
     "alertWarning": "Aviso",
     "alertCaution": "Cuidado"
+  },
+  "edit": {
+    "edit": "Editar",
+    "saved": "Todas as alterações salvas",
+    "pending": "Alterações não salvas",
+    "saving": "Salvando…",
+    "conflict": "Não salvo: outra pessoa alterou este rascunho",
+    "tooLarge": "Não salvo: grande demais",
+    "error": "Não salvo",
+    "conflictMine": "Outra pessoa salvou este rascunho enquanto você editava. Suas alterações ainda não estão salvas.",
+    "leaveUnsaved": "Suas últimas alterações nesta página não estão salvas. Sair mesmo assim e perdê-las?",
+    "discard": "Descartar",
+    "cancel": "Cancelar",
+    "lockUnsaved": "Suas últimas alterações nesta página não estão salvas. Bloquear mesmo assim e perdê-las?",
+    "copyText": "Copiar texto"
   }
 }

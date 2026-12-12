@@ -110,5 +110,20 @@
     "alertImportant": "Important",
     "alertWarning": "Warning",
     "alertCaution": "Caution"
+  },
+  "edit": {
+    "edit": "Edit",
+    "saved": "All changes saved",
+    "pending": "Unsaved changes",
+    "saving": "Saving…",
+    "conflict": "Not saved: someone else changed this draft",
+    "tooLarge": "Not saved: too large",
+    "error": "Not saved",
+    "conflictMine": "Someone else saved this draft while you were editing. Your changes are not saved yet.",
+    "leaveUnsaved": "Your latest changes to this page are not saved. Leave anyway and lose them?",
+    "discard": "Discard",
+    "cancel": "Cancel",
+    "lockUnsaved": "Your latest changes to this page are not saved. Lock anyway and lose them?",
+    "copyText": "Copy text"
   }
 }

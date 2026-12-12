@@ -110,5 +110,20 @@
     "alertImportant": "Wichtig",
     "alertWarning": "Warnung",
     "alertCaution": "Vorsicht"
+  },
+  "edit": {
+    "edit": "Bearbeiten",
+    "saved": "Alle Änderungen gespeichert",
+    "pending": "Ungespeicherte Änderungen",
+    "saving": "Wird gespeichert…",
+    "conflict": "Nicht gespeichert: Jemand anderes hat diesen Entwurf geändert",
+    "tooLarge": "Nicht gespeichert: zu groß",
+    "error": "Nicht gespeichert",
+    "conflictMine": "Jemand anderes hat diesen Entwurf gespeichert, während du ihn bearbeitet hast. Deine Änderungen sind noch nicht gespeichert.",
+    "leaveUnsaved": "Deine letzten Änderungen an dieser Seite sind nicht gespeichert. Trotzdem verlassen und sie verlieren?",
+    "discard": "Verwerfen",
+    "cancel": "Abbrechen",
+    "lockUnsaved": "Deine letzten Änderungen an dieser Seite sind nicht gespeichert. Trotzdem sperren und sie verlieren?",
+    "copyText": "Text kopieren"
   }
 }

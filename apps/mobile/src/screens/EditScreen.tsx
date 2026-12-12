@@ -1,0 +1,664 @@
+import { usePreventRemove } from '@react-navigation/native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQueryClient } from '@tanstack/react-query';
+import type { AttachmentRef, LinkablePage, RevisionId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { Asset } from 'expo-asset';
+import { File } from 'expo-file-system';
+import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { tick } from '../access';
+import { phoneLanguage } from '../device';
+import { EditSession, type EditBase } from '../editing';
+import { pageAddress } from '../pages';
+import { colors, space } from '../theme';
+import { editorOpened } from '../unsaved';
+import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
+import { catalogFor } from '../words';
+import { offerCopy } from './ask-to-drop';
+import { Button, Problem } from './parts';
+import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
+
+/** The editor page, built by `apps/mobile-editor` into one file. */
+const EDITOR = require('../../assets/editor/index.html') as number;
+
+/**
+ * Where the editor page says it is: an address no request can reach (the
+ * page's CSP allows none), but not an opaque one, so its Markdown worker
+ * can start from a `blob:`.
+ */
+const EDITOR_BASE = 'https://editor.wikistow.invalid/';
+
+/** The largest image the editor is given, as the reader's (`PagesTab.tsx`). */
+const IMAGE_LIMIT = 8 * 1024 * 1024;
+/** All the images it is given together, and how many are read at once, as the reader's. */
+const IMAGES_LIMIT = 24 * 1024 * 1024;
+const IMAGES_AT_ONCE = 4;
+
+/** How long the editor may take to say its text before leaving goes on without it. */
+const READ_MS = 2_000;
+
+let editorHtml: Promise<string> | null = null;
+function loadEditor(): Promise<string> {
+  editorHtml ??= (async () => {
+    const asset = Asset.fromModule(EDITOR);
+    await asset.downloadAsync();
+    if (!asset.localUri) throw new Error('The editor is missing');
+    return new File(asset.localUri).text();
+  })();
+  editorHtml.catch(() => {
+    editorHtml = null;
+  });
+  return editorHtml;
+}
+
+/** What the editor opens on: the draft, from the server, and what its wikilinks may name. */
+type Prepared =
+  | {
+      kind: 'draft';
+      /** When the server was asked about it (`tick`): what it takes away after counts. */
+      asked: number;
+      ref: { spaceId: SpaceId; pageId: PageId };
+      base: EditBase;
+      attachments: AttachmentRef[];
+      pages: LinkablePage[] | null;
+      table: [string, string][];
+    }
+  /** Saved by a newer version of WikiStow. */
+  | { kind: 'newer' }
+  /** Not this person's to edit now, as the server says. */
+  | { kind: 'readOnly' }
+  /** Moved to another space, where it opens instead. */
+  | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
+
+async function prepare(
+  tools: PagesTools,
+  pageInfo: PageInfoOf,
+  spaceId: SpaceId,
+  pageId: PageId,
+): Promise<Prepared> {
+  const { ctx, library } = tools;
+  // As the page's screen asks (`pageInfo`): what the server answers of
+  // access to it is followed at once, in what's kept too, and a move found.
+  const found = await pageInfo(tools, spaceId, pageId);
+  if (found.kind === 'moved') return found;
+  const { info, served, asked } = found;
+  const draftHead = info.heads.draftHead as RevisionId | null;
+  if (!served || info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
+  const ref = { spaceId: info.spaceId, pageId };
+  // From the server, not what's kept: the draft edits build on is the newest.
+  const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
+  if (revision.opened.kind !== 'current') return { kind: 'newer' };
+  const { payload } = revision.opened;
+  const tree = await library.loadTree(ctx, info.spaceId).catch((error: unknown) => {
+    // The session ended stands; anything else only leaves links unhelped.
+    if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
+    return null;
+  });
+  const { reader } = library;
+  const table = reader.linkTableOf({ extensions: payload.extensions as never });
+  return {
+    kind: 'draft',
+    asked,
+    ref,
+    base: { revisionId: draftHead, region: revision.region, payload },
+    attachments: payload.attachments,
+    pages: tree ? reader.linkablePages(tree) : null,
+    table: [...table],
+  };
+}
+
+const base64 = (bytes: Uint8Array): string => {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+};
+
+type Message =
+  | { type: 'ready' }
+  | { type: 'changed'; markdown: string }
+  | { type: 'attachment'; id: string }
+  | { type: 'text'; id: number; markdown: string };
+
+/** What the editor page said, if it is one of its messages. */
+function messageOf(data: string): Message | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const message = value as Record<string, unknown>;
+  switch (message['type']) {
+    case 'ready':
+      return { type: 'ready' };
+    case 'changed':
+      return typeof message['markdown'] === 'string'
+        ? { type: 'changed', markdown: message['markdown'] }
+        : null;
+    case 'attachment':
+      return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
+    case 'text':
+      return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
+        ? { type: 'text', id: message['id'], markdown: message['markdown'] }
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** A refusal of the server's own: the page gone, or not this person's to edit. */
+const refused = (error: unknown) =>
+  error instanceof ApiError &&
+  [403, 404, 410].includes(error.status) &&
+  error.code !== 'unreadable-response';
+
+type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
+  tools: PagesTools;
+  /** How the page's screen asks the server about a page (`PagesTab.tsx`). */
+  pageInfo: PageInfoOf;
+};
+
+/**
+ * A page's draft in the web app's editor (`apps/mobile-editor`), in a
+ * WebView with script: the source and visual editors, and Properties.
+ * Saved as drafts as the web saves them (`EditSession`), online only.
+ * Opened once: the tools made afresh, as when the connection comes back,
+ * keep the draft and what saving it has done.
+ */
+export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
+  const { spaceId, pageId } = route.params;
+  const { words } = tools;
+  const current = useRef(tools);
+  current.current = tools;
+  const queries = useQueryClient();
+  const [html, setHtml] = useState<string | null>(null);
+  const [prepared, setPrepared] = useState<Prepared | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState<EditSession['status']>('saved');
+  // The server took the draft away: the editor goes, nothing asked.
+  const [lost, setLost] = useState(false);
+  // A save refused: saving has stopped, the text is kept.
+  const [refusal, setRefusal] = useState(false);
+  const stoppedByRefusal = useRef(false);
+  stoppedByRefusal.current = refusal;
+  const session = useRef<EditSession | null>(null);
+  // The images given, as the reader gives a page's (`readImages`): a few
+  // read at a time, and all of them together within its limit.
+  const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
+  const view = useRef<ComponentRef<typeof WebView>>(null);
+  // When the draft was asked for (`tick`), against what the server takes away since.
+  const openedAt = useRef(0);
+  const loads = useRef(0);
+  const readied = useRef(false);
+  const loaded = useRef(false);
+
+  const open = useCallback(() => {
+    if (session.current) return;
+    const mine = (loads.current += 1);
+    setFailed(false);
+    // Not counted while it loads: what `pageInfo` notes meanwhile, as a
+    // move's refusal of the old place, is the load's own to follow.
+    openedAt.current = Number.POSITIVE_INFINITY;
+    void Promise.all([loadEditor(), prepare(current.current, pageInfo, spaceId, pageId)]).then(
+      ([page, draft]) => {
+        if (mine !== loads.current) return;
+        // A draft counts from when the server was asked about it, so what is
+        // taken away while the rest loads still closes it; anything else is
+        // the load's own to follow (a move, a reader's access).
+        openedAt.current = draft.kind === 'draft' ? draft.asked : tick();
+        if (draft.kind === 'draft') {
+          session.current = new EditSession(
+            current.current.library.editing,
+            draft.base,
+            // As a live session's saves do, no link is renamed: the editor
+            // holds the text as typed, and the next save builds on it.
+            (input) =>
+              current.current.library.saveDraft(current.current.ctx, {
+                page: draft.ref,
+                renames: false,
+                ...input,
+              }),
+            async (revisionId) => {
+              const { library, ctx } = current.current;
+              const { opened, region } = await library.openRevisionOf(
+                ctx,
+                draft.ref,
+                'draft',
+                revisionId,
+                { fresh: true },
+              );
+              if (opened.kind !== 'current') throw new Error('Saved in a newer format');
+              return { revisionId, region, payload: opened.payload };
+            },
+            (now, error) => {
+              setStatus(now);
+              // The session ended by the server: signed out, as anywhere.
+              if (error instanceof ApiError && error.code === 'unauthenticated') {
+                expiredNow.current = true;
+                setExpired(true);
+              }
+              // Refused, as after a move or a share changed: saving stops
+              // and the text stays, to copy or take to the browser. Only
+              // what the page's screen confirms closes the editor.
+              if (now === 'error' && refused(error)) {
+                stoppedByRefusal.current = true;
+                setRefusal(true);
+              }
+            },
+          );
+        }
+        setHtml(page);
+        setPrepared(draft);
+        // A reader now, as the server just said (`pageInfo` noted it): the page's screen shows the publication.
+        if (draft.kind === 'readOnly') setLost(true);
+        // Elsewhere now: edited there.
+        if (draft.kind === 'moved') {
+          navigation.replace('Edit', { spaceId: draft.spaceId, pageId: draft.pageId });
+        }
+      },
+      (error: unknown) => {
+        if (mine !== loads.current) return;
+        // Refused by the server (`pageInfo` noted it): the page's screen says so.
+        if (refused(error)) setLost(true);
+        else if (error instanceof ApiError && error.code === 'unauthenticated') {
+          current.current.signedOut();
+        } else setFailed(true);
+      },
+    );
+  }, [pageInfo, spaceId, pageId, navigation]);
+  useEffect(() => {
+    open();
+    return () => {
+      loads.current += 1;
+      session.current?.close();
+      images.current.closed = true;
+      for (const wake of images.current.waiting.splice(0)) wake();
+    };
+  }, [open]);
+
+  // Taken away since it opened, as a share ended or made this person a reader.
+  useSyncExternalStore(onWithdrawn, withdrawnCount);
+  const taken = takenAway(tools.ctx, pageId);
+  // Once taken away, for good: the person decides what becomes of the text
+  // it held, whatever comes after.
+  const latched = useRef(false);
+  if (lost || (taken !== undefined && taken.at > openedAt.current)) latched.current = true;
+  const withdrawn = latched.current;
+  // Once taken away: saving stops at once and the editor is covered; the
+  // text it holds is read before it goes, and text typed and not saved
+  // stays the person's own to copy until they discard it.
+  const [released, setReleased] = useState(false);
+  // Free to go: nothing kept back, or what was is copied or discarded.
+  const [free, setFree] = useState(false);
+  // The server ended the session: the phone signs out (`signedOut`), as
+  // every screen does, which offers what wasn't saved to copy first.
+  const [expired, setExpired] = useState(false);
+  const expiredNow = useRef(false);
+  useEffect(() => {
+    if (expired) current.current.signedOut();
+  }, [expired]);
+  useEffect(() => {
+    if (free && withdrawn) navigation.goBack();
+  }, [free, withdrawn, navigation]);
+  useEffect(() => {
+    if (!withdrawn) return;
+    let live = true;
+    const editing = session.current;
+    // Before closing, which drops what waits to be saved.
+    const held = editing?.unsaved() ?? null;
+    editing?.close();
+    images.current.closed = true;
+    for (const wake of images.current.waiting.splice(0)) wake();
+    void readText().then((read) => {
+      if (!live) return;
+      setReleased(true);
+      const text = read ?? held;
+      const leave = () => setFree(true);
+      if (text === null || text === editing?.saved) return leave();
+      void offerCopy(words, text).then(leave);
+    });
+    return () => {
+      live = false;
+    };
+    // Read when taken away; the text it holds then is what counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withdrawn]);
+
+  // Back online, what failed is saved again.
+  useEffect(
+    () =>
+      tools.connection.subscribe(() => {
+        if (
+          tools.connection.get().online &&
+          session.current?.status === 'error' &&
+          !stoppedByRefusal.current
+        ) {
+          void session.current.retry();
+        }
+      }),
+    [tools.connection],
+  );
+
+  // Drawn afresh after its renderer ended (`redraw`).
+  const [drawn, setDrawn] = useState(0);
+  const redraw = () => {
+    readied.current = false;
+    loaded.current = false;
+    // The images the renderer that ended was given went with it.
+    const before = images.current;
+    before.closed = true;
+    for (const wake of before.waiting.splice(0)) wake();
+    images.current = { taken: 0, reading: 0, closed: false, waiting: [] };
+    setDrawn((count) => count + 1);
+  };
+  const post = useCallback((message: unknown) => {
+    const text = JSON.stringify(JSON.stringify(message));
+    view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
+  }, []);
+
+  // The editor's text as it is now: the visual editor says an edit only once checked.
+  const reads = useRef(new Map<number, (markdown: string | null) => void>());
+  const readText = useCallback(
+    () =>
+      new Promise<string | null>((resolve) => {
+        if (!readied.current) return resolve(null);
+        const id = reads.current.size + Date.now();
+        reads.current.set(id, resolve);
+        post({ type: 'read', id });
+        setTimeout(() => {
+          if (reads.current.delete(id)) resolve(null);
+        }, READ_MS);
+      }),
+    [post],
+  );
+  /**
+   * Save what the editor holds now. False if it didn't say, once open:
+   * what it holds may not be saved, whatever the session says.
+   */
+  const settle = useCallback(async (): Promise<boolean> => {
+    const editing = session.current;
+    if (!editing) return true;
+    // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
+    post({ type: 'hold', on: true });
+    const text = await readText();
+    if (text !== null) editing.edit(text);
+    await editing.flush();
+    return text !== null || !readied.current;
+  }, [readText, post]);
+  const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
+
+  // Whether the editor said its text when last asked.
+  const answered = useRef(true);
+  // Lock and sign-out ask it first.
+  useEffect(
+    () =>
+      editorOpened({
+        settle: async () => {
+          answered.current = await settle();
+        },
+        unsaved: () => !answered.current || !(session.current?.done ?? true),
+        close: () => session.current?.close(),
+        resume,
+        capture: async () => {
+          post({ type: 'hold', on: true });
+          const editing = session.current;
+          const held = editing?.unsaved() ?? null;
+          const text = (await readText()) ?? held;
+          return text !== null && text !== editing?.saved ? text : null;
+        },
+      }),
+    [settle, resume, post, readText],
+  );
+
+  // Leaving saves what the editor holds; what still isn't saved is asked about.
+  // Taken away, it stays until what it held is copied or discarded
+  // (`released`, then `free`), as the recovery asks.
+  const guarding = prepared?.kind === 'draft' && !free;
+  usePreventRemove(guarding, ({ data }) => {
+    if (withdrawn) return;
+    void settle().then((spoke) => {
+      // Taken away, or signed out, meanwhile: the recovery decides.
+      if (latched.current || expiredNow.current) return;
+      const leave = () => navigation.dispatch(data.action);
+      if (spoke && (session.current?.done ?? true)) return leave();
+      Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
+        { text: words.edit.cancel, style: 'cancel', onPress: resume },
+        {
+          text: words.edit.discard,
+          style: 'destructive',
+          onPress: () => {
+            session.current?.close();
+            leave();
+          },
+        },
+      ]);
+    });
+  });
+  // What was saved shows on the page once it is back.
+  useEffect(
+    () => () => {
+      void queries.invalidateQueries({ queryKey: ['page'] });
+    },
+    [queries],
+  );
+
+  useEffect(() => {
+    navigation.setOptions({ title: words.edit.edit });
+  }, [navigation, words]);
+
+  const image = async (id: string): Promise<string | null> => {
+    if (prepared?.kind !== 'draft') return null;
+    const attachment = prepared.attachments.find((each) => each.id === id);
+    const given = images.current;
+    if (!attachment || attachment.size > IMAGE_LIMIT) return null;
+    while (given.reading >= IMAGES_AT_ONCE && !given.closed) {
+      await new Promise<void>((resolve) => given.waiting.push(resolve));
+    }
+    // What it lists is set aside before it is read, so reads under way
+    // count against the whole as much as those done.
+    if (given.closed || given.taken + attachment.size > IMAGES_LIMIT) {
+      // Its turn goes to the next waiting, which may fit.
+      given.waiting.shift()?.();
+      return null;
+    }
+    given.taken += attachment.size;
+    given.reading += 1;
+    let kept = 0;
+    try {
+      const { library, ctx } = current.current;
+      const bytes = await library.readAttachment(ctx, prepared.ref, 'draft', attachment);
+      if (given.closed || bytes.length > attachment.size) return null;
+      kept = bytes.length;
+      return `data:${attachment.mediaType};base64,${base64(bytes)}`;
+    } catch {
+      return null;
+    } finally {
+      // Only what was given stays counted.
+      given.taken -= attachment.size - kept;
+      given.reading -= 1;
+      given.waiting.shift()?.();
+    }
+  };
+
+  const take = (event: WebViewMessageEvent) => {
+    if (prepared?.kind !== 'draft') return;
+    // The editor's page alone: nothing else ever loads here, but if it did it isn't heard.
+    const { url } = event.nativeEvent;
+    if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
+    const message = messageOf(event.nativeEvent.data);
+    if (!message) return;
+    // Taken away: only the text asked for, to keep what wasn't saved.
+    if (withdrawn && message.type !== 'text') return;
+    if (message.type === 'ready') {
+      // Once for the page loaded: the draft goes to it alone.
+      if (readied.current) return;
+      readied.current = true;
+      post({
+        type: 'open',
+        opening: {
+          page: prepared.ref,
+          // As last said, saved or not: drawn afresh, it carries on.
+          markdown:
+            session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
+          attachments: prepared.attachments,
+          pages: prepared.pages,
+          table: prepared.table,
+          language: catalogFor(phoneLanguage()),
+        },
+      });
+    } else if (message.type === 'changed') {
+      session.current?.edit(message.markdown);
+    } else if (message.type === 'attachment') {
+      void image(message.id).then((url) => post({ type: 'attachment', id: message.id, url }));
+    } else {
+      const resolve = reads.current.get(message.id);
+      if (reads.current.delete(message.id)) resolve?.(message.markdown);
+    }
+  };
+
+  const inBrowser = () =>
+    void current.current
+      .openInBrowser(pageAddress(current.current.server, route.params.spaceId, pageId))
+      .catch(() => {});
+  // The text not saved, to keep elsewhere before choosing in the browser.
+  const copyText = () =>
+    void readText().then((read) => {
+      const text = read ?? session.current?.unsaved();
+      if (text) void Share.share({ message: text }).catch(() => {});
+    });
+
+  if (failed) {
+    return (
+      <ScrollView contentContainerStyle={styles.middle}>
+        <Problem>{words.edit.error}</Problem>
+        <Button label={words.unlock.retry} onPress={open} />
+      </ScrollView>
+    );
+  }
+  if (
+    !html ||
+    !prepared ||
+    prepared.kind === 'readOnly' ||
+    released ||
+    (withdrawn && !session.current)
+  ) {
+    return (
+      <View style={styles.middle}>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
+  if (prepared.kind === 'newer') {
+    return (
+      <ScrollView contentContainerStyle={styles.middle}>
+        <Text style={styles.hint}>{words.pages.newerFormat}</Text>
+        <Button label={words.unlock.openBrowser} onPress={inBrowser} />
+      </ScrollView>
+    );
+  }
+  const stopped = status === 'conflict' || status === 'error' || status === 'too-large';
+  const said =
+    status === 'conflict'
+      ? words.edit.conflictMine
+      : status === 'too-large'
+        ? words.edit.tooLarge
+        : words.edit[status];
+  return (
+    <View style={styles.grow}>
+      <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
+        <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
+        {status === 'error' && !refusal && (
+          <Button label={words.unlock.retry} quiet onPress={() => void session.current?.retry()} />
+        )}
+        {(status === 'conflict' || refusal) && (
+          <>
+            <Button label={words.edit.copyText} quiet onPress={copyText} />
+            <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
+          </>
+        )}
+      </View>
+      <WebView
+        key={drawn}
+        ref={view}
+        testID="page-editor"
+        style={styles.grow}
+        source={{ html, baseUrl: EDITOR_BASE }}
+        // Every address reaches `onShouldStartLoadWithRequest`: the
+        // WebView opens one outside this list itself, before asking.
+        originWhitelist={['*']}
+        // The editor's own page, and nothing after it: a link in the
+        // draft, followed, goes nowhere.
+        onShouldStartLoadWithRequest={({ url }) =>
+          !loaded.current && (url === EDITOR_BASE || url === 'about:blank')
+        }
+        onLoadEnd={() => {
+          loaded.current = true;
+        }}
+        // The system ended its renderer, as for memory: drawn afresh, with
+        // the text the editor last said.
+        {...(Platform.OS === 'android'
+          ? { onRenderProcessGone: redraw }
+          : { onContentProcessDidTerminate: redraw })}
+        onMessage={take}
+        setSupportMultipleWindows={false}
+        // iOS's own: Android's renderer refuses props it doesn't have.
+        {...(Platform.OS === 'ios' && {
+          allowsLinkPreview: false,
+          dataDetectorTypes: 'none' as const,
+        })}
+      />
+      {withdrawn && (
+        // Taken away: covered while its text is read, then gone.
+        <View style={[StyleSheet.absoluteFill, styles.middle, styles.cover]}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  grow: { flex: 1, backgroundColor: colors.background },
+  middle: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.edge,
+    gap: space.medium,
+  },
+  hint: { color: colors.muted, fontSize: 15, textAlign: 'center' },
+  status: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.small,
+    paddingHorizontal: space.medium,
+    paddingVertical: 6,
+  },
+  stopped: { backgroundColor: colors.card },
+  statusText: { flex: 1, minWidth: 160, color: colors.muted, fontSize: 13 },
+  stoppedText: { color: colors.foreground },
+  cover: { backgroundColor: colors.background },
+});

@@ -1,0 +1,120 @@
+import { showLanguage } from '@/i18n/i18n';
+import type { ShownLanguage } from '@/i18n/languages';
+import { PageEditor } from '@/page/editor/page-editor';
+import type { AttachmentAssist, EditorSurfaceHandle, LinkAssist } from '@/page/editor/surface';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
+import '@wikistow/ui/styles.css';
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { imageUrl, listen, send, type Opening } from './bridge';
+
+function Editor({ opening }: { opening: Opening }) {
+  const links = useMemo<LinkAssist>(
+    () => ({
+      pages: opening.pages,
+      targets: () =>
+        opening.pages
+          ? new Set(opening.pages.flatMap((page) => (page.title === null ? [] : [page.title])))
+          : null,
+      selfId: opening.page.pageId,
+      table: new Map(opening.table),
+      headings: async () => [],
+      ownHeadings: async () => [],
+      // Making a page, and choosing among pages of one name, are the web's for now.
+      create: null,
+      pick: () => {},
+      choose: () => {},
+    }),
+    [opening],
+  );
+  const attachments = useMemo<AttachmentAssist>(
+    () => ({ list: opening.attachments, url: (ref) => imageUrl(ref.id) }),
+    [opening],
+  );
+  const surface = useRef<EditorSurfaceHandle | null>(null);
+  // Read afresh: the visual editor says an edit only once it is checked,
+  // and a property's field once it loses focus, so it does first.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'read') return;
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement) focused.blur();
+        setTimeout(() => {
+          const markdown = surface.current?.read() ?? opening.markdown;
+          send({ type: 'text', id: message.id, markdown });
+        }, 0);
+      }),
+    [opening],
+  );
+  return (
+    <PageEditor
+      ref={surface}
+      initial={opening.markdown}
+      onChange={(markdown) => send({ type: 'changed', markdown })}
+      page={opening.page as Parameters<typeof PageEditor>[0]['page']}
+      status={null}
+      links={links}
+      attachments={attachments}
+      // Adding files is the web's for now.
+      onFiles={() => {}}
+    />
+  );
+}
+
+function Root() {
+  const [opening, setOpening] = useState<Opening | null>(null);
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type === 'hold') {
+          // Nothing typed meanwhile, which saving what was said would leave out.
+          const page = document.getElementById('root');
+          if (page) page.inert = message.on;
+          return;
+        }
+        if (message.type !== 'open') return;
+        // In the app's language, once its words have loaded.
+        void showLanguage(message.opening.language as ShownLanguage).finally(() =>
+          setOpening(message.opening),
+        );
+      }),
+    [],
+  );
+  useEffect(() => send({ type: 'ready' }), []);
+  return opening ? <Editor key={opening.page.pageId} opening={opening} /> : null;
+}
+
+// A link in the draft, or one the editor draws (a tag's search, a page in a
+// property), goes nowhere: the editor is the only page here, and the app
+// opens nothing for it. Stopped before the WebView is asked.
+document.addEventListener(
+  'click',
+  (event) => {
+    if (event.target instanceof Element && event.target.closest('a[href]')) {
+      event.preventDefault();
+    }
+  },
+  true,
+);
+window.open = () => null;
+
+// The UI's links are the router's (`Link`), as in the web app: here a
+// router of its own, in memory, whose one route is the editor.
+const router = createRouter({
+  routeTree: createRootRoute({ component: Root }),
+  history: createMemoryHistory({ initialEntries: ['/'] }),
+});
+
+const root = document.getElementById('root');
+if (!root) throw new Error('missing #root');
+createRoot(root).render(
+  <StrictMode>
+    <RouterProvider router={router} />
+  </StrictMode>,
+);

@@ -14,6 +14,8 @@ import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
+import { askToDrop, offerCopy } from './ask-to-drop';
+import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
 import { VaultPanel, type VaultTools } from './VaultPanel';
@@ -96,6 +98,14 @@ export function AccountScreen({
     },
     [signedOut],
   );
+  // The server ended the session: an open editor's text that can't be
+  // saved now is offered to copy first (`rescueEdits`), once.
+  const rescuing = useRef(false);
+  const serverLeave = useCallback(() => {
+    if (over.current || rescuing.current) return;
+    rescuing.current = true;
+    void rescueEdits((text) => offerCopy(words, text)).finally(() => leave(true));
+  }, [leave, words]);
 
   // Counts the questions put to the server, so that only the newest one's
   // answer is shown: an older one can come in later, as when it timed out.
@@ -122,7 +132,7 @@ export function AccountScreen({
       // The server's word that the session ended stands, whatever newer
       // check is still waiting for its answer.
       if (found.state === 'signed-out') {
-        if (!over.current) leave(true);
+        if (!over.current) serverLeave();
         return true;
       }
       if (over.current || mine !== asked.current) return found.state !== 'unreachable';
@@ -206,7 +216,11 @@ export function AccountScreen({
       quiet
       busy={leaving}
       label={leaving ? words.account.signingOut : words.account.signOut}
-      onPress={signOut}
+      onPress={() =>
+        void settleEdits(() => askToDrop(words, words.edit.leaveUnsaved)).then((go) => {
+          if (go) signOut();
+        })
+      }
     />
   );
   /** The screen before the vault is open, with `vaultCard` in it once there is an account. */
@@ -270,7 +284,7 @@ export function AccountScreen({
       session={session}
       accountId={account.id}
       tools={vault}
-      signedOut={() => leave(true)}
+      signedOut={serverLeave}
       leaving={() => over.current}
       connection={connection}
       // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
@@ -286,7 +300,7 @@ export function AccountScreen({
                 words,
                 server: session.server,
                 openInBrowser: vault.openInBrowser,
-                signedOut: () => leave(true),
+                signedOut: serverLeave,
                 connection,
                 confirmed: open.confirmed,
               }}
