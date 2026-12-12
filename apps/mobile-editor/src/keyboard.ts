@@ -45,7 +45,9 @@ export function followKeyboard() {
       if (root.classList.contains('typing')) keepCaretShown();
     });
   };
-  document.addEventListener('focusin', decide);
+  // After the tap that focused it is over: moved at once, the toolbar would
+  // shift what was tapped between finger down and up, as a checkbox.
+  document.addEventListener('focusin', () => setTimeout(decide, 0));
   // After focus has landed: a button or menu taking it keeps the toolbar.
   document.addEventListener('focusout', () => setTimeout(decide, 0));
   document.addEventListener('selectionchange', shown);
@@ -83,6 +85,19 @@ function caretRect(): DOMRect | null {
 
 /** The box of the character at `offset` in `node`, or of the one before; null if none has one. */
 function besideRect(node: Node, offset: number): DOMRect | null {
+  // At the end of text ending in a line break, as a new last line of a code
+  // block: the line starts at the break after it, not at the one before.
+  if (
+    node.nodeType === Node.TEXT_NODE &&
+    offset === (node.textContent?.length ?? 0) &&
+    node.textContent?.endsWith('\n')
+  ) {
+    const next = node.nextSibling;
+    if (next instanceof HTMLBRElement) {
+      const box = next.getBoundingClientRect();
+      if (box.height > 0) return box;
+    }
+  }
   const text =
     node.nodeType === Node.TEXT_NODE
       ? { node, at: offset }
