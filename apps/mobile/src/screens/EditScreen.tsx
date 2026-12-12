@@ -252,9 +252,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Choices of files the editor is adding (`adding`), until their links are
   // in and said; when it last moved on; and what waits on it.
   const adding = useRef({ count: 0, moved: 0, waiting: [] as (() => void)[] });
+  // Whether files are being added, said as saving until their links are in.
+  const [addingFiles, setAddingFiles] = useState(false);
   const stir = useCallback(() => {
     const now = adding.current;
     now.moved = Date.now();
+    setAddingFiles(now.count > 0 || uploads.current.size > 0);
     for (const wake of now.waiting.splice(0)) wake();
   }, []);
   // The images given, as the reader gives a page's (`readImages`): a few
@@ -731,7 +734,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       ? words.edit.conflictMine
       : status === 'too-large'
         ? words.edit.tooLarge
-        : words.edit[status];
+        : addingFiles && status !== 'error'
+          ? words.edit.saving
+          : words.edit[status];
   return (
     // Above the keyboard: the editor's page shrinks to what shows, so its
     // format toolbar, fixed to the bottom while typing, rides the keyboard.
