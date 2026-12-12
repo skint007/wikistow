@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import type { SecretText } from '../src/session.ts';
 import {
   forget,
+  lock,
   open,
   openRemembered,
   remember,
@@ -249,6 +250,31 @@ describe('opening the vault', () => {
     const started = Date.now();
     await expect(sessionApi!.call(vaultRoutes.getVault)).rejects.toMatchObject({ code: 'network' });
     expect(Date.now() - started).toBeGreaterThanOrEqual(290);
+  });
+});
+
+describe('locking', () => {
+  it('gives up the session’s running request, and every one after, without sending them', async () => {
+    let sessionApi: ApiClient | null = null;
+    const { lib, closed } = library(async (api) => {
+      sessionApi = api;
+      return {};
+    });
+    let hang = false;
+    const { send, asked } = server(() =>
+      hang ? new Promise<Response>(() => {}) : Response.json({ wrapper, version: 3 }),
+    );
+    const result = await open(SESSION, passphrase(), { send, library: lib });
+    if (!result.ok) throw new Error(result.problem);
+    hang = true;
+    const running = sessionApi!.call(vaultRoutes.getVault);
+    await new Promise((done) => setTimeout(done, 20));
+    const before = asked.length;
+    lock(result.unlocked, lib);
+    await expect(running).rejects.toMatchObject({ code: 'network' });
+    await expect(sessionApi!.call(vaultRoutes.getVault)).rejects.toMatchObject({ code: 'network' });
+    expect(asked).toHaveLength(before);
+    expect(closed).toHaveLength(1);
   });
 });
 

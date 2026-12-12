@@ -11,7 +11,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 function server({
   headersAfter = 0,
-  parts = [] as { after: number; text: string }[],
+  parts = [] as { after: number; text?: string; bytes?: number[] }[],
   status = 200,
   deaf = false,
 }) {
@@ -33,7 +33,9 @@ function server({
         for (const part of parts) {
           await sleep(part.after);
           if (!deaf && signal?.aborted) return controller.error(signal.reason);
-          controller.enqueue(new TextEncoder().encode(part.text));
+          controller.enqueue(
+            part.bytes ? new Uint8Array(part.bytes) : new TextEncoder().encode(part.text),
+          );
         }
         controller.close();
       },
@@ -56,10 +58,11 @@ describe('answerWithin', () => {
     });
     const started = Date.now();
     const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
-    expect(Date.now() - started).toBeGreaterThan(2 * WAIT);
     expect(answer.status).toBe(200);
+    expect(answer.ok).toBe(true);
     expect(answer.headers.get('content-type')).toBe('application/json');
     expect(await answer.json()).toEqual({ a: 'long answer' });
+    expect(Date.now() - started).toBeGreaterThan(2 * WAIT);
   });
 
   it('gives up on headers that don’t come in time', async () => {
@@ -76,16 +79,19 @@ describe('answerWithin', () => {
         { after: 3 * WAIT, text: '1}' },
       ],
     });
-    const asked = answerWithin(send, WAIT)('https://wiki.example.com/api/x');
-    await expect(asked).rejects.toMatchObject({ name: 'TimeoutError' });
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+    await expect(answer.json()).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(sent[0]?.signal?.aborted).toBe(true);
   });
 
   it('gives up even where the phone’s fetch ignores the signal', async () => {
-    const { send } = server({ deaf: true, parts: [{ after: 3 * WAIT, text: '{}' }] });
-    await expect(answerWithin(send, WAIT)('https://wiki.example.com/api/x')).rejects.toMatchObject({
-      name: 'TimeoutError',
-    });
+    const late = server({ deaf: true, headersAfter: 3 * WAIT });
+    await expect(
+      answerWithin(late.send, WAIT)('https://wiki.example.com/api/x'),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    const stalled = server({ deaf: true, parts: [{ after: 3 * WAIT, text: '{}' }] });
+    const answer = await answerWithin(stalled.send, WAIT)('https://wiki.example.com/api/x');
+    await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
   });
 
   it('gives a fresh wait to each request', async () => {
@@ -108,16 +114,97 @@ describe('answerWithin', () => {
       ],
     });
     const mine = new AbortController();
-    const asked = answerWithin(send, WAIT)('https://wiki.example.com/api/x', {
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x', {
       signal: mine.signal,
     });
     setTimeout(() => mine.abort(new Error('not wanted')), 20);
-    await expect(asked).rejects.toThrow('not wanted');
+    await expect(answer.text()).rejects.toThrow('not wanted');
   });
 
   it('passes on an answer with no body as it is', async () => {
     const { send } = server({ status: 204 });
     const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
     expect(answer.status).toBe(204);
+  });
+
+  it('reads UTF-8 whole, a character split between two parts too', async () => {
+    const bytes = [...new TextEncoder().encode('{"name":"Café 日本"}')];
+    // 'é' is two bytes and '日' three: the first part ends inside each.
+    const cut = bytes.indexOf(0xc3) + 1;
+    const { send } = server({
+      parts: [
+        { after: 5, bytes: bytes.slice(0, cut) },
+        { after: 5, bytes: bytes.slice(cut, cut + 4) },
+        { after: 5, bytes: bytes.slice(cut + 4) },
+      ],
+    });
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+    expect(await answer.json()).toEqual({ name: 'Café 日本' });
+  });
+
+  it('keeps the body a stream, each part read with its own wait', async () => {
+    const { send } = server({
+      parts: [
+        { after: 0.7 * WAIT, text: 'one' },
+        { after: 0.7 * WAIT, text: 'two' },
+        { after: 0.7 * WAIT, text: 'three' },
+      ],
+    });
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+    const reader = answer.body!.getReader();
+    const read: string[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      read.push(new TextDecoder().decode(value));
+    }
+    expect(read.join('')).toBe('onetwothree');
+    expect(answer.bodyUsed).toBe(true);
+    await expect(answer.text()).rejects.toThrow(TypeError);
+  });
+
+  it('gives a body read as a stream up when a part doesn’t come', async () => {
+    const { send } = server({
+      parts: [
+        { after: 5, text: 'one' },
+        { after: 3 * WAIT, text: 'x' },
+      ],
+    });
+    const answer = await answerWithin(send, WAIT)('https://wiki.example.com/api/x');
+    const reader = answer.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await expect(reader.read()).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('sends nothing for a request given up already, and keeps the caller’s reason as it is', async () => {
+    const { send, sent } = server({ status: 204, deaf: true });
+    const mine = new AbortController();
+    mine.abort(null);
+    await expect(
+      answerWithin(send, WAIT)('https://wiki.example.com/api/x', { signal: mine.signal }),
+    ).rejects.toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('stops listening to the caller’s signal once the answer is read', async () => {
+    const mine = new AbortController();
+    let listening = 0;
+    const add = mine.signal.addEventListener.bind(mine.signal);
+    const remove = mine.signal.removeEventListener.bind(mine.signal);
+    mine.signal.addEventListener = ((...args: Parameters<typeof add>) => {
+      listening += 1;
+      add(...args);
+    }) as typeof add;
+    mine.signal.removeEventListener = ((...args: Parameters<typeof remove>) => {
+      listening -= 1;
+      remove(...args);
+    }) as typeof remove;
+    const { send } = server({ parts: [{ after: 5, text: '{}' }] });
+    const asking = answerWithin(send, WAIT);
+    for (let i = 0; i < 3; i += 1) {
+      await (await asking('https://wiki.example.com/api/x', { signal: mine.signal })).json();
+    }
+    await asking('https://wiki.example.com/api/x', { signal: mine.signal }).then((a) => a.text());
+    expect(listening).toBe(0);
   });
 });

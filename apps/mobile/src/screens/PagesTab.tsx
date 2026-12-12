@@ -129,6 +129,20 @@ function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
   );
 }
 
+/** A list being loaded. */
+function Loading() {
+  const { words } = useTools();
+  return (
+    <View
+      style={styles.middle}
+      accessibilityLabel={words.pages.loading}
+      accessibilityRole="progressbar"
+    >
+      <ActivityIndicator color={colors.primary} />
+    </View>
+  );
+}
+
 /**
  * A list's loading, its failure with Try again, or the list itself. A
  * refresh that fails keeps the list, and says so above it. A signed-out
@@ -136,17 +150,13 @@ function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
  */
 function Loaded<T>({
   query,
-  again = () => void query.refetch(),
   children,
 }: {
   query: UseQueryResult<T>;
-  /** What Try again does: loads `query` again, unless the screen says more. */
-  again?: () => void;
   children: (data: T) => ReactNode;
 }) {
-  const { words } = useTools();
   const failure = useSignedOutBy(query);
-  const retry = again;
+  const retry = () => void query.refetch();
   if (failure !== 'signedOut' && query.data !== undefined) {
     return (
       <View style={styles.grow}>
@@ -155,17 +165,7 @@ function Loaded<T>({
       </View>
     );
   }
-  if (query.isPending || failure === 'signedOut') {
-    return (
-      <View
-        style={styles.middle}
-        accessibilityLabel={words.pages.loading}
-        accessibilityRole="progressbar"
-      >
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
+  if (query.isPending || failure === 'signedOut') return <Loading />;
   return (
     <ScrollView contentContainerStyle={styles.middle}>
       <Failed failure={failure ?? 'failed'} retry={retry} />
@@ -181,12 +181,13 @@ const unnamedIn = (words: Words): Unnamed => ({
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
   const { ctx, library, words } = useTools();
-  // Apart, so that shares that fail to load never hide the person's own spaces.
+  // Apart, so that either failing never hides what the other loaded.
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: () => library.loadSpaces(ctx) });
   const shared = useQuery({ queryKey: ['shared'], queryFn: () => library.sharedWithMe(ctx) });
+  const spacesFailure = useSignedOutBy(spaces);
   const sharedFailure = useSignedOutBy(shared);
   const spaceList = useMemo(
-    () => (spaces.data ? spaceRows(spaces.data, unnamedIn(words)) : []),
+    () => (spaces.data ? spaceRows(spaces.data, unnamedIn(words)) : null),
     [spaces.data, words],
   );
   const sharedList = useMemo(
@@ -197,43 +198,58 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     void spaces.refetch();
     void shared.refetch();
   };
-  // Said once, above everything, when the spaces failed too.
-  const sharedProblem =
-    sharedFailure && sharedFailure !== 'signedOut' && !shared.isFetching && !spaces.error
-      ? sharedFailure
-      : null;
   const open = (row: PlaceRow) =>
     navigation.push('Tree', { spaceId: row.spaceId, folderId: row.folderId, title: row.name });
+  // Said once, for both, while neither is being loaded again.
+  const problem =
+    spaces.isFetching || shared.isFetching
+      ? null
+      : spacesFailure && spacesFailure !== 'signedOut'
+        ? spacesFailure
+        : sharedFailure && sharedFailure !== 'signedOut'
+          ? sharedFailure
+          : null;
+
+  // Signed out by either: nothing loaded is shown while the phone forgets the session.
+  const signedOut = spacesFailure === 'signedOut' || sharedFailure === 'signedOut';
+  const nothingYet = spaces.data === undefined && shared.data === undefined;
+  if (signedOut || (nothingYet && (spaces.isPending || shared.isPending))) {
+    return <Loading />;
+  }
+  if (nothingYet) {
+    return (
+      <ScrollView contentContainerStyle={styles.middle}>
+        <Failed failure={problem ?? 'failed'} retry={both} />
+      </ScrollView>
+    );
+  }
   return (
-    <Loaded query={spaces} again={both}>
-      {() => (
-        <ScrollView
-          testID="places"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={styles.list}
-          refreshControl={
-            <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
-          }
-        >
-          <Text style={[styles.section, styles.first]} accessibilityRole="header">
-            {words.pages.spaces}
-          </Text>
-          {spaceList.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
-          {spaceList.map((row) => (
-            <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
-          ))}
-          {(sharedList.length > 0 || sharedProblem) && (
-            <Text style={styles.section} accessibilityRole="header">
-              {words.pages.shared}
-            </Text>
-          )}
-          {sharedProblem && <Failed failure={sharedProblem} retry={() => void shared.refetch()} />}
-          {sharedList.map((row) => (
-            <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
-          ))}
-        </ScrollView>
+    <ScrollView
+      testID="places"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.list}
+      refreshControl={
+        <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
+      }
+    >
+      {problem && <Failed failure={problem} retry={both} />}
+      <Text style={[styles.section, !problem && styles.first]} accessibilityRole="header">
+        {words.pages.spaces}
+      </Text>
+      {spaceList === null && spaces.isFetching && <Loading />}
+      {spaceList?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
+      {spaceList?.map((row) => (
+        <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
+      ))}
+      {sharedList.length > 0 && (
+        <Text style={styles.section} accessibilityRole="header">
+          {words.pages.shared}
+        </Text>
       )}
-    </Loaded>
+      {sharedList.map((row) => (
+        <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
+      ))}
+    </ScrollView>
   );
 }
 

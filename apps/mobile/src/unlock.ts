@@ -20,6 +20,8 @@ export interface Unlocked {
   ctx: ClientContext;
   /** The vault version it opened at, which a remembered key is kept with. */
   version: number;
+  /** Gives up every request of the session, running or still to come: what locking does. */
+  ended: AbortController;
 }
 
 /** Why the vault didn't open. */
@@ -97,16 +99,16 @@ export const SESSION_WAIT_MS = 2 * SERVER_WAIT_MS;
  * An API client for `session`. While `unlocking()` says so, its requests,
  * and the reading of their answers, end with the one signal it gives for the
  * whole unlock. After that, each waits as an open session's do
- * (`SESSION_WAIT_MS`).
+ * (`SESSION_WAIT_MS`), and all of them stop once `ended` aborts.
  */
 function apiFor(
   session: Session,
   send: typeof fetch,
   unlocking: () => AbortSignal | null,
-  sessionWaitMs = SESSION_WAIT_MS,
+  { sessionWaitMs = SESSION_WAIT_MS, ended }: { sessionWaitMs?: number; ended?: AbortSignal } = {},
 ) {
   const signedIn = sessionFetch(session, send);
-  const open = answerWithin(signedIn, sessionWaitMs);
+  const open = answerWithin(signedIn, sessionWaitMs, ended);
   return createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
@@ -167,6 +169,7 @@ export function zeroVault(vault: UnlockedVault): void {
 
 /** Close the session and zero the keys: what locking does. */
 export function lock(unlocked: Unlocked, library: VaultLibrary): void {
+  unlocked.ended.abort(new DOMException('The vault was locked', 'AbortError'));
   library.closeSession(unlocked.ctx);
   zeroVault(unlocked.vault);
 }
@@ -198,7 +201,11 @@ export async function open(
 ): Promise<UnlockResult | { ok: false; problem: 'changed' }> {
   const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
-  const api = apiFor(session, send, () => (limited ? giveUp : null), sessionWaitMs);
+  const ended = new AbortController();
+  const api = apiFor(session, send, () => (limited ? giveUp : null), {
+    sessionWaitMs,
+    ended: ended.signal,
+  });
   let vault: UnlockedVault | null = null;
   try {
     const served = await api.call(vaultRoutes.getVault);
@@ -216,7 +223,7 @@ export async function open(
     // it is never taken for a wrong passphrase or a key to forget.
     const ctx = await library.openSession(api, vault);
     limited = false;
-    return { ok: true, unlocked: { vault, ctx, version: served.version } };
+    return { ok: true, unlocked: { vault, ctx, version: served.version, ended } };
   } catch (error) {
     if (vault) zeroVault(vault);
     if (giveUp.aborted) return { ok: false, problem: 'unreachable' };
