@@ -1,4 +1,10 @@
-import { Autosave, newPayload, revisePayload, type SaveStatus } from '@wikistow/client';
+import {
+  Autosave,
+  newPayload,
+  PageTooLarge,
+  revisePayload,
+  type SaveStatus,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import { EditSession, type EditBase, type SaveDraft } from '../src/editing.ts';
@@ -24,6 +30,7 @@ function server(answer: (call: number) => Error | null = () => null) {
     const refusal = answer(sent.length);
     if (refusal) throw refusal;
     const { revisionId, payload } = input;
+    landed.set(revisionId, { revisionId, region: REGION, payload });
     return {
       revisionId,
       repaired: false,
@@ -37,9 +44,17 @@ function server(answer: (call: number) => Error | null = () => null) {
   return { sent, save };
 }
 
+/** What the server keeps of each version saved, read back by ID. */
+const landed = new Map<string, EditBase>();
+const reopen = async (revisionId: EditBase['revisionId']) => {
+  const found = landed.get(revisionId);
+  if (!found) throw new ApiError(404, 'not-found', 'No such version');
+  return found;
+};
+
 function session(save: SaveDraft) {
   const statuses: SaveStatus[] = [];
-  const editing = new EditSession(library, base('draft-0', '# Beds'), save, (status) =>
+  const editing = new EditSession(library, base('draft-0', '# Beds'), save, reopen, (status) =>
     statuses.push(status),
   );
   return { editing, statuses };
@@ -93,6 +108,14 @@ describe('editing a page on the phone', () => {
     await editing.flush();
     expect(editing.status).toBe('error');
     expect(editing.unsaved()).toBe('# Landed');
+    // It landed, with the link table the server worked out.
+    const kept = newPayload({ title: 'Beds', markdown: '# Landed' });
+    kept.extensions = { 'wikistow.links': { table: 'as the server wrote it' } };
+    landed.set(sent[0]!.revisionId, {
+      revisionId: sent[0]!.revisionId,
+      region: REGION,
+      payload: kept,
+    });
     await editing.retry();
     expect(editing.status).toBe('saved');
     expect(sent[1]!.revisionId).toBe(sent[0]!.revisionId);
@@ -101,6 +124,21 @@ describe('editing a page on the phone', () => {
     editing.edit('# Landed, and more');
     await editing.flush();
     expect(sent[2]!.basedOn).toBe(sent[0]!.revisionId);
+    expect(sent[2]!.payload.extensions).toEqual(kept.extensions);
+  });
+
+  it('never sends again a draft too large to save', async () => {
+    const { sent, save } = server((call) =>
+      call === 1 ? new PageTooLarge('markdown', 2, 1) : null,
+    );
+    const { editing } = session(save);
+    editing.edit('# Far too long');
+    await editing.flush();
+    expect(editing.status).toBe('too-large');
+    editing.edit('# Fits');
+    await editing.flush();
+    expect(sent.map((input) => input.payload.markdown)).toEqual(['# Far too long', '# Fits']);
+    expect(editing.status).toBe('saved');
   });
 
   it('sends nothing once closed', async () => {

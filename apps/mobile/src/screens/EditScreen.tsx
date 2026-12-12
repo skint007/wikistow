@@ -31,7 +31,7 @@ import { EditSession, type EditBase } from '../editing';
 import { pageAddress } from '../pages';
 import { colors, space } from '../theme';
 import { editorOpened } from '../unsaved';
-import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
+import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import { catalogFor } from '../words';
 import { Button, Problem } from './parts';
 import type { PagesParams, PagesTools } from './PagesTab';
@@ -201,15 +201,37 @@ export function EditScreen({ route, navigation, tools }: Props) {
                 renames: false,
                 ...input,
               }),
+            async (revisionId) => {
+              const { library, ctx } = current.current;
+              const { opened, region } = await library.openRevisionOf(
+                ctx,
+                draft.ref,
+                'draft',
+                revisionId,
+                { fresh: true },
+              );
+              if (opened.kind !== 'current') throw new Error('Saved in a newer format');
+              return { revisionId, region, payload: opened.payload };
+            },
             (now, error) => {
               setStatus(now);
-              if (now === 'error' && refused(error)) setLost(true);
+              if (now === 'error' && refused(error)) {
+                // Off the page's screen too, before going back to it: a
+                // reader now (403), or the page gone.
+                const status = (error as ApiError).status;
+                withdraw(current.current.ctx, pageId, true, { refused: status !== 403 });
+                setLost(true);
+              }
             },
           );
         }
         setHtml(page);
         setPrepared(draft);
-        if (draft.kind === 'readOnly') setLost(true);
+        if (draft.kind === 'readOnly') {
+          // A reader now, as the server just said: the page's screen shows the publication.
+          withdraw(current.current.ctx, pageId, true);
+          setLost(true);
+        }
       },
       () => {
         if (mine === loads.current) setFailed(true);
@@ -265,20 +287,29 @@ export function EditScreen({ route, navigation, tools }: Props) {
       }),
     [post],
   );
-  const settle = useCallback(async () => {
+  /**
+   * Save what the editor holds now. False if it didn't say, once open:
+   * what it holds may not be saved, whatever the session says.
+   */
+  const settle = useCallback(async (): Promise<boolean> => {
     const editing = session.current;
-    if (!editing) return;
+    if (!editing) return true;
     const text = await readText();
     if (text !== null) editing.edit(text);
     await editing.flush();
+    return text !== null || !readied.current;
   }, [readText]);
 
+  // Whether the editor said its text when last asked.
+  const answered = useRef(true);
   // Lock and sign-out ask it first.
   useEffect(
     () =>
       editorOpened({
-        settle,
-        unsaved: () => !(session.current?.done ?? true),
+        settle: async () => {
+          answered.current = await settle();
+        },
+        unsaved: () => !answered.current || !(session.current?.done ?? true),
         close: () => session.current?.close(),
       }),
     [settle],
@@ -287,9 +318,9 @@ export function EditScreen({ route, navigation, tools }: Props) {
   // Leaving saves what the editor holds; what still isn't saved is asked about.
   const guarding = prepared?.kind === 'draft' && !withdrawn;
   usePreventRemove(guarding, ({ data }) => {
-    void settle().then(() => {
+    void settle().then((spoke) => {
       const leave = () => navigation.dispatch(data.action);
-      if (session.current?.done ?? true) return leave();
+      if (spoke && (session.current?.done ?? true)) return leave();
       Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
         { text: words.edit.cancel, style: 'cancel' },
         {
@@ -331,6 +362,9 @@ export function EditScreen({ route, navigation, tools }: Props) {
 
   const take = (event: WebViewMessageEvent) => {
     if (prepared?.kind !== 'draft' || withdrawn) return;
+    // The editor's page alone: nothing else ever loads here, but if it did it isn't heard.
+    const { url } = event.nativeEvent;
+    if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
     const message = messageOf(event.nativeEvent.data);
     if (!message) return;
     if (message.type === 'ready') {
@@ -363,10 +397,11 @@ export function EditScreen({ route, navigation, tools }: Props) {
       .openInBrowser(pageAddress(current.current.server, route.params.spaceId, pageId))
       .catch(() => {});
   // The text not saved, to keep elsewhere before choosing in the browser.
-  const copyText = () => {
-    const text = session.current?.unsaved();
-    if (text) void Share.share({ message: text }).catch(() => {});
-  };
+  const copyText = () =>
+    void readText().then((read) => {
+      const text = read ?? session.current?.unsaved();
+      if (text) void Share.share({ message: text }).catch(() => {});
+    });
 
   if (failed) {
     return (

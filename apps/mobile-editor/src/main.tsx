@@ -2,6 +2,12 @@ import { showLanguage } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import { PageEditor } from '@/page/editor/page-editor';
 import type { AttachmentAssist, EditorSurfaceHandle, LinkAssist } from '@/page/editor/surface';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import '@wikistow/ui/styles.css';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -31,13 +37,18 @@ function Editor({ opening }: { opening: Opening }) {
     [opening],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
-  // Read afresh: the visual editor says an edit only once it is checked.
+  // Read afresh: the visual editor says an edit only once it is checked,
+  // and a property's field once it loses focus, so it does first.
   useEffect(
     () =>
       listen((message) => {
         if (message.type !== 'read') return;
-        const markdown = surface.current?.read() ?? opening.markdown;
-        send({ type: 'text', id: message.id, markdown });
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement) focused.blur();
+        setTimeout(() => {
+          const markdown = surface.current?.read() ?? opening.markdown;
+          send({ type: 'text', id: message.id, markdown });
+        }, 0);
       }),
     [opening],
   );
@@ -73,10 +84,31 @@ function Root() {
   return opening ? <Editor key={opening.page.pageId} opening={opening} /> : null;
 }
 
+// A link in the draft, or one the editor draws (a tag's search, a page in a
+// property), goes nowhere: the editor is the only page here, and the app
+// opens nothing for it. Stopped before the WebView is asked.
+document.addEventListener(
+  'click',
+  (event) => {
+    if (event.target instanceof Element && event.target.closest('a[href]')) {
+      event.preventDefault();
+    }
+  },
+  true,
+);
+window.open = () => null;
+
+// The UI's links are the router's (`Link`), as in the web app: here a
+// router of its own, in memory, whose one route is the editor.
+const router = createRouter({
+  routeTree: createRootRoute({ component: Root }),
+  history: createMemoryHistory({ initialEntries: ['/'] }),
+});
+
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
 createRoot(root).render(
   <StrictMode>
-    <Root />
+    <RouterProvider router={router} />
   </StrictMode>,
 );

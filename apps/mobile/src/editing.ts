@@ -35,6 +35,17 @@ export type SaveDraft = (input: {
 /** A save sent and not yet answered. */
 type Attempt = Parameters<SaveDraft>[0];
 
+/** The version saved under `revisionId`, read back, as after an answer that was lost. */
+export type Reopen = (revisionId: RevisionId) => Promise<EditBase>;
+
+/**
+ * Whether a save that failed so may have landed all the same: no answer
+ * came, or the server failed. Anything else it refused, or never sent (as
+ * too large), so it is never sent again.
+ */
+const mayHaveLanded = (error: unknown) =>
+  error instanceof ApiError && (error.status === 0 || error.status >= 500);
+
 /**
  * A page's text being edited on the phone, saved as drafts as the web
  * saves them (`Autosave`): a second after typing stops, and at least every
@@ -51,6 +62,7 @@ export class EditSession {
   #attempt: Attempt | null = null;
   #closed = false;
   readonly #save: SaveDraft;
+  readonly #reopen: Reopen;
   readonly #library: EditLibrary;
   readonly #autosave: Autosave<string>;
 
@@ -58,12 +70,14 @@ export class EditSession {
     library: EditLibrary,
     base: EditBase,
     save: SaveDraft,
+    reopen: Reopen,
     onStatus: (status: SaveStatus, error?: unknown) => void,
     pace?: Pace,
   ) {
     this.#library = library;
     this.#base = base;
     this.#save = save;
+    this.#reopen = reopen;
     this.#autosave = new library.Autosave<string>(
       (markdown) => this.#write(markdown),
       (status, error) => {
@@ -81,17 +95,14 @@ export class EditSession {
       // The next builds on this one, with the link table entries its links use.
       base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
     } catch (error) {
-      // Sent before, and landed then: it is the draft now.
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        // Someone else's save first: nothing of this one can land.
-        if (error instanceof ApiError && error.code === 'stale-head') this.#attempt = null;
+        // Refused, or never sent: nothing of it can land, so it isn't sent again.
+        if (!mayHaveLanded(error)) this.#attempt = null;
         throw error;
       }
-      base = {
-        revisionId: attempt.revisionId,
-        region: attempt.basedOnRegion,
-        payload: attempt.payload,
-      };
+      // Sent before, and landed then: it is the draft now, as the server
+      // keeps it, link table and region included.
+      base = await this.#reopen(attempt.revisionId);
     }
     this.#attempt = null;
     this.#base = base;
@@ -100,6 +111,8 @@ export class EditSession {
   async #write(markdown: string): Promise<void> {
     if (this.#closed) return;
     if (this.#attempt) await this.#send(this.#attempt);
+    // Closed while that was sent: nothing newer goes.
+    if (this.#closed) return;
     const base = this.#base;
     if (base.payload.markdown === markdown) return;
     const payload = this.#library.revisePayload(

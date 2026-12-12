@@ -8,6 +8,7 @@
     "build": "vp build"
   },
   "dependencies": {
+    "@tanstack/react-router": "1.170.41",
     "@wikistow/client": "workspace:*",
     "@wikistow/ui": "workspace:*",
     "react": "19.3.0",
