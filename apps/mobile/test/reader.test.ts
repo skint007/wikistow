@@ -311,5 +311,9 @@ describe('the reader', () => {
     expect(html).toMatch(/<span id="[^"]*reference"><\/span>/);
     const empty = render('<a id="notes" href="">Notes</a>').html;
     expect(empty).toMatch(/<span id="[^"]*notes">Notes<\/span>/);
+    // No address and no anchor: plain text, not a link to the page itself.
+    const plain = render('Before <a href="">Plain</a> after').html;
+    expect(plain).toContain('Before Plain after');
+    expect(plain).not.toMatch(/<a /);
   });
 });

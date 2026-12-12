@@ -310,7 +310,7 @@ export function pageDocument(
     if ((typeof href !== 'string' || href === '') && typeof id === 'string') {
       return element('span', { id }, children);
     }
-    if (typeof href !== 'string' || inLink) return children;
+    if (typeof href !== 'string' || href === '' || inLink) return children;
     const marked = href.startsWith(`#${read.mark}-`)
       ? Number(href.slice(read.mark.length + 2))
       : Number.NaN;

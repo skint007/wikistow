@@ -47,6 +47,7 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
+import { accessOfPage, accessRestored, keepAccess } from '../access';
 import {
   linkedPages,
   outsideLink,
@@ -524,56 +525,6 @@ const deniedIn = (ctx: ClientContext) => {
 };
 
 /**
- * Write a refusal or a downgrade into what's kept at once, as soon as the
- * server answered, not in the keeper's turn: a lock meanwhile would close
- * what's kept before the write. A refused page goes from its space; a
- * reader's page keeps only the publication the server names now. So a
- * later session, opened offline before the keeper runs, doesn't show what
- * the server took away. The keeper keeps the space afresh after, from the
- * server, which a run of its own already under way may write over first.
- */
-async function keepAccess(
-  ctx: ClientContext,
-  spaceId: SpaceId,
-  pageId: PageId,
-  change: { refused: true } | { refused: false; publishedHead: string | null },
-): Promise<void> {
-  const kept = ctx.keptContent;
-  const space = kept?.space(spaceId);
-  const listed = space?.tree.pages.find((page) => page.id === pageId);
-  if (!kept || kept.closed || !space || !listed) return;
-  const pages = new Map(space.pages);
-  let tree = space.tree;
-  if (change.refused) {
-    pages.delete(pageId);
-    tree = { ...tree, pages: tree.pages.filter((page) => page.id !== pageId) };
-  } else {
-    const published = change.publishedHead;
-    const page = pages.get(pageId);
-    if (page) {
-      pages.set(pageId, {
-        ...page,
-        versions: page.versions.filter((version) => version.id === published),
-      });
-    }
-    tree = {
-      ...tree,
-      pages: tree.pages.map((each) =>
-        each.id === pageId
-          ? {
-              ...each,
-              draftHead: null,
-              draftChanges: false,
-              publishedHead: published as typeof each.publishedHead,
-            }
-          : each,
-      ),
-    };
-  }
-  await kept.keepSpace(spaceId, { ...space, tree, pages });
-}
-
-/**
  * For each session, the pages whose draft the server took away (a reader
  * now), or that it refused: a draft, or a page, opened before isn't drawn
  * while what the server allows opens.
@@ -581,10 +532,11 @@ async function keepAccess(
 const withdrawals = new WeakMap<ClientContext, Set<string>>();
 let withdrawn = 0;
 const withdrawnListeners = new Set<() => void>();
-function withdraw(ctx: ClientContext, pageId: string, reader: boolean) {
+function withdraw(ctx: ClientContext, pageId: string, reader: boolean, refused = false) {
   let pages = withdrawals.get(ctx);
   if (!pages) withdrawals.set(ctx, (pages = new Set()));
-  if (reader === pages.has(pageId)) return;
+  // A refusal is news whatever was withdrawn before: the page itself goes.
+  if (!refused && reader === pages.has(pageId)) return;
   if (reader) pages.add(pageId);
   else pages.delete(pageId);
   withdrawn += 1;
@@ -654,7 +606,7 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
-      withdraw(ctx, pageId, true);
+      withdraw(ctx, pageId, true, true);
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
       await keepAccess(ctx, spaceId, pageId, { refused: true }).catch(() => {});
@@ -685,15 +637,21 @@ async function openPage(tools: PagesTools, spaceId: SpaceId, pageId: PageId): Pr
     roles.set(pageId, info.role);
     // A draft shown before goes at once, while the publication opens.
     withdraw(ctx, pageId, info.role === 'reader');
-    if (keptRole !== null && keptRole !== info.role) {
-      if (info.role === 'reader') {
+    const held = accessOfPage(ctx, pageId);
+    let changed = keptRole !== null && keptRole !== info.role;
+    if (info.role === 'reader') {
+      // Held from now on, a refusal before turned into a reader's access.
+      if (changed || held?.refused || (held && held.spaceId !== info.spaceId)) {
         await keepAccess(ctx, info.spaceId, pageId, {
           refused: false,
           publishedHead: info.heads.publishedHead,
         }).catch(() => {});
+        changed = true;
       }
-      tools.keepSpace(info.spaceId);
+    } else if (accessRestored(ctx, pageId)) {
+      changed = true;
     }
+    if (changed) tools.keepSpace(info.spaceId);
   }
   const demoted = !served && roles.get(pageId) === 'reader' && info.role !== 'reader';
   const ref = { spaceId: info.spaceId, pageId };
@@ -870,7 +828,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
   useEffect(() => {
     navigation.setOptions({
-      title: shown(shownTitle),
+      // Not the name of a draft, or a page, the server took away.
+      title: gone ? '' : shown(shownTitle),
       headerRight: () => (
         <Pressable
           testID="page-in-browser"
@@ -883,7 +842,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         </Pressable>
       ),
     });
-  }, [navigation, shownTitle, words, inBrowser]);
+  }, [navigation, gone, shownTitle, words, inBrowser]);
 
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
