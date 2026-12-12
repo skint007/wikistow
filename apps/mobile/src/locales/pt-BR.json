@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "seu rosto",
     "fingerprint": "sua impressão digital"
+  },
+  "pages": {
+    "tab": "Páginas",
+    "you": "Você",
+    "spaces": "Espaços",
+    "noSpaces": "Ainda não há espaços. Crie um no seu navegador.",
+    "shared": "Compartilhados comigo",
+    "spaceBy": "Um espaço inteiro, compartilhado por {{name}}",
+    "folderBy": "Uma pasta, compartilhada por {{name}}",
+    "spaceByOwner": "Um espaço inteiro, compartilhado por um proprietário",
+    "folderByOwner": "Uma pasta, compartilhada por um proprietário",
+    "space": "Espaço",
+    "unreadableFolder": "Pasta ilegível",
+    "untitled": "Sem título",
+    "noPages": "Ainda não há páginas.",
+    "emptyFolder": "Ainda não há páginas nesta pasta.",
+    "loading": "Carregando…",
+    "unreachable": "Não foi possível conectar a {{server}}.",
+    "failed": "Não foi possível abrir.",
+    "pageSoon": "As páginas vão abrir no app na próxima atualização. Por enquanto, abra esta no seu navegador."
   }
 }

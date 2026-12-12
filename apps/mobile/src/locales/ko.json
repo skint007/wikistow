@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "얼굴 인식",
     "fingerprint": "지문"
+  },
+  "pages": {
+    "tab": "페이지",
+    "you": "나",
+    "spaces": "스페이스",
+    "noSpaces": "아직 스페이스가 없습니다. 브라우저에서 만드세요.",
+    "shared": "나와 공유됨",
+    "spaceBy": "스페이스 전체, {{name}} 님이 공유",
+    "folderBy": "폴더, {{name}} 님이 공유",
+    "spaceByOwner": "스페이스 전체, 소유자가 공유",
+    "folderByOwner": "폴더, 소유자가 공유",
+    "space": "스페이스",
+    "unreadableFolder": "읽을 수 없는 폴더",
+    "untitled": "제목 없음",
+    "noPages": "아직 페이지가 없습니다.",
+    "emptyFolder": "이 폴더에는 아직 페이지가 없습니다.",
+    "loading": "불러오는 중…",
+    "unreachable": "{{server}}에 연결할 수 없습니다.",
+    "failed": "열 수 없습니다.",
+    "pageSoon": "다음 업데이트부터 앱에서 페이지를 열 수 있습니다. 지금은 브라우저에서 여세요."
   }
 }

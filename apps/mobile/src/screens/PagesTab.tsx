@@ -1,0 +1,472 @@
+import { Ionicons } from '@expo/vector-icons';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import type { ClientContext } from '@wikistow/client';
+import { ApiError, noAnswer } from '@wikistow/client/api';
+import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
+import { createContext, use, useEffect, useMemo, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  type RefreshControlProps,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import {
+  isolated,
+  nodeRows,
+  pageAddress,
+  placeName,
+  sharedRows,
+  spaceRows,
+  type NodeRow,
+  type PagesLibrary,
+  type PlaceRow,
+  type Unnamed,
+} from '../pages';
+import { colors, space } from '../theme';
+import { filled, type Words } from '../words';
+import { Button, Problem } from './parts';
+
+/** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
+export type PagesTools = {
+  ctx: ClientContext;
+  library: PagesLibrary;
+  words: Words;
+  server: string;
+  openInBrowser: (url: string) => Promise<void>;
+  /** The server no longer knows the session. */
+  signedOut: () => void;
+};
+
+const Tools = createContext<PagesTools | null>(null);
+
+function useTools(): PagesTools {
+  const tools = use(Tools);
+  if (!tools) throw new Error('The Pages tab is drawn outside its tools');
+  return tools;
+}
+
+export type PagesParams = {
+  Places: undefined;
+  Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
+  Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
+};
+
+const Stack = createNativeStackNavigator<PagesParams>();
+
+/** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
+export function PagesTab({ tools }: { tools: PagesTools }) {
+  return (
+    <Tools value={tools}>
+      <Stack.Navigator
+        screenOptions={{
+          headerTintColor: colors.primary,
+          headerTitleStyle: { color: colors.foreground },
+          headerStyle: { backgroundColor: colors.background },
+          contentStyle: { backgroundColor: colors.background },
+          headerShadowVisible: false,
+        }}
+      >
+        <Stack.Screen
+          name="Places"
+          component={PlacesScreen}
+          options={{ title: tools.words.pages.tab }}
+        />
+        <Stack.Screen
+          name="Tree"
+          component={TreeScreen}
+          options={({ route }) => ({ title: route.params.title })}
+        />
+        <Stack.Screen
+          name="Page"
+          component={PageScreen}
+          options={({ route }) => ({ title: route.params.title })}
+        />
+      </Stack.Navigator>
+    </Tools>
+  );
+}
+
+/** Why a list didn't load: the server can't be reached, or something else failed. */
+type Failure = 'unreachable' | 'failed';
+
+function failureOf(error: unknown): Failure | 'signedOut' {
+  if (error instanceof ApiError && error.code === 'unauthenticated') return 'signedOut';
+  if (noAnswer(error)) return 'unreachable';
+  // A request this app gave up on, past its deadline (`SESSION_WAIT_MS`).
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
+    return 'unreachable';
+  return 'failed';
+}
+
+/** Ends the session when `query` was refused for being signed out, as anywhere in the app. */
+function useSignedOutBy(query: UseQueryResult<unknown>) {
+  const { signedOut } = useTools();
+  const failure = query.error ? failureOf(query.error) : null;
+  useEffect(() => {
+    if (failure === 'signedOut') signedOut();
+  }, [failure, signedOut]);
+  return failure;
+}
+
+/** What went wrong, with Try again. */
+function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
+  const { words, server } = useTools();
+  return (
+    <View style={styles.failed}>
+      <Problem>
+        {failure === 'unreachable'
+          ? filled(words.pages.unreachable, { server })
+          : words.pages.failed}
+      </Problem>
+      <Button testID="pages-retry" quiet label={words.account.retry} onPress={retry} />
+    </View>
+  );
+}
+
+/** A list being loaded. */
+function Loading() {
+  const { words } = useTools();
+  return (
+    <View
+      style={styles.middle}
+      accessibilityLabel={words.pages.loading}
+      accessibilityRole="progressbar"
+    >
+      <ActivityIndicator color={colors.primary} />
+    </View>
+  );
+}
+
+/**
+ * A list's loading, its failure with Try again, or the list itself. A
+ * refresh that fails keeps the list, and says so above it. A signed-out
+ * answer ends the session, and nothing loaded is shown meanwhile.
+ */
+function Loaded<T>({
+  query,
+  children,
+}: {
+  query: UseQueryResult<T>;
+  children: (data: T) => ReactNode;
+}) {
+  const failure = useSignedOutBy(query);
+  const retry = () => void query.refetch();
+  if (failure !== 'signedOut' && query.data !== undefined) {
+    return (
+      <View style={styles.grow}>
+        {failure && !query.isFetching && <Failed failure={failure} retry={retry} />}
+        {children(query.data)}
+      </View>
+    );
+  }
+  if (query.isPending || failure === 'signedOut') return <Loading />;
+  return (
+    <ScrollView contentContainerStyle={styles.middle}>
+      <Failed failure={failure ?? 'failed'} retry={retry} />
+    </ScrollView>
+  );
+}
+
+const unnamedIn = (words: Words): Unnamed => ({
+  space: words.pages.space,
+  folder: words.pages.unreadableFolder,
+  page: words.pages.untitled,
+});
+
+function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
+  const { ctx, library, words } = useTools();
+  // Apart, so that either failing never hides what the other loaded.
+  const spaces = useQuery({ queryKey: ['spaces'], queryFn: () => library.loadSpaces(ctx) });
+  const shared = useQuery({ queryKey: ['shared'], queryFn: () => library.sharedWithMe(ctx) });
+  const spacesFailure = useSignedOutBy(spaces);
+  const sharedFailure = useSignedOutBy(shared);
+  const spaceList = useMemo(
+    () => (spaces.data ? spaceRows(spaces.data, unnamedIn(words)) : null),
+    [spaces.data, words],
+  );
+  const sharedList = useMemo(
+    () => (shared.data ? sharedRows(shared.data, unnamedIn(words), words.pages) : []),
+    [shared.data, words],
+  );
+  const both = () => {
+    void spaces.refetch();
+    void shared.refetch();
+  };
+  const open = (row: PlaceRow) =>
+    navigation.push('Tree', { spaceId: row.spaceId, folderId: row.folderId, title: row.name });
+  // Said once, for both, while neither is being loaded again.
+  const problem =
+    spaces.isFetching || shared.isFetching
+      ? null
+      : spacesFailure && spacesFailure !== 'signedOut'
+        ? spacesFailure
+        : sharedFailure && sharedFailure !== 'signedOut'
+          ? sharedFailure
+          : null;
+
+  // Signed out by either: nothing loaded is shown while the phone forgets the session.
+  const signedOut = spacesFailure === 'signedOut' || sharedFailure === 'signedOut';
+  const nothingYet = spaces.data === undefined && shared.data === undefined;
+  if (signedOut || (nothingYet && (spaces.isPending || shared.isPending))) {
+    return <Loading />;
+  }
+  if (nothingYet) {
+    return (
+      <ScrollView contentContainerStyle={styles.middle}>
+        <Failed failure={problem ?? 'failed'} retry={both} />
+      </ScrollView>
+    );
+  }
+  return (
+    <ScrollView
+      testID="places"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.list}
+      refreshControl={
+        <Refresh refreshing={spaces.isRefetching || shared.isRefetching} refresh={both} />
+      }
+    >
+      {problem && <Failed failure={problem} retry={both} />}
+      <Text style={[styles.section, !problem && styles.first]} accessibilityRole="header">
+        {words.pages.spaces}
+      </Text>
+      {spaceList === null && spaces.isFetching && <Loading />}
+      {spaceList?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
+      {spaceList?.map((row) => (
+        <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
+      ))}
+      {sharedList.length > 0 && (
+        <Text style={styles.section} accessibilityRole="header">
+          {words.pages.shared}
+        </Text>
+      )}
+      {sharedList.map((row) => (
+        <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
+      ))}
+    </ScrollView>
+  );
+}
+
+function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
+  const { ctx, library, words } = useTools();
+  const { spaceId, folderId } = route.params;
+  // One load a space, which its folders' screens share.
+  const query = useQuery({
+    queryKey: ['tree', spaceId],
+    queryFn: () => library.loadTree(ctx, spaceId),
+  });
+  const rows = useMemo(
+    () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
+    [query.data, folderId, library, words],
+  );
+  // The name as the tree now has it, which may have changed since the row was tapped.
+  const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
+  useEffect(() => {
+    navigation.setOptions({ title: name ?? route.params.title });
+  }, [name, route.params.title, navigation]);
+  return (
+    <Loaded query={query}>
+      {() => (
+        <ScrollView
+          testID="tree"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.list}
+          refreshControl={
+            <Refresh refreshing={query.isRefetching} refresh={() => void query.refetch()} />
+          }
+        >
+          {rows.length === 0 && (
+            <Text style={styles.empty}>
+              {folderId === null ? words.pages.noPages : words.pages.emptyFolder}
+            </Text>
+          )}
+          <View style={rows.length > 0 && styles.group}>
+            {rows.map((row, index) => (
+              <NodeItem
+                key={row.id}
+                row={row}
+                last={index === rows.length - 1}
+                onPress={() =>
+                  row.kind === 'folder'
+                    ? navigation.push('Tree', { spaceId, folderId: row.id, title: row.name })
+                    : navigation.push('Page', {
+                        spaceId,
+                        pageId: row.id,
+                        title: row.name,
+                        emoji: row.emoji,
+                      })
+                }
+              />
+            ))}
+          </View>
+        </ScrollView>
+      )}
+    </Loaded>
+  );
+}
+
+/** A page, until the phone has a reader of its own (step 5): its name, and the browser. */
+function PageScreen({ route }: NativeStackScreenProps<PagesParams, 'Page'>) {
+  const { words, server, openInBrowser } = useTools();
+  const { spaceId, pageId, title, emoji } = route.params;
+  return (
+    <ScrollView contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
+      <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+        {emoji ? `${emoji} ${title}` : title}
+      </Text>
+      <Text style={styles.hint}>{words.pages.pageSoon}</Text>
+      <Button
+        testID="page-in-browser"
+        label={words.unlock.openBrowser}
+        onPress={() => void openInBrowser(pageAddress(server, spaceId, pageId)).catch(() => {})}
+      />
+    </ScrollView>
+  );
+}
+
+/**
+ * Pull down to load again. What the scroll view gives it is passed on: on
+ * Android the scroll view puts itself inside its refresh control, as the
+ * control's child, and a control that dropped it would show no list at all.
+ */
+function Refresh({
+  refreshing,
+  refresh,
+  ...given
+}: { refreshing: boolean; refresh: () => void } & Omit<
+  RefreshControlProps,
+  'refreshing' | 'onRefresh'
+>) {
+  return (
+    <RefreshControl
+      {...given}
+      refreshing={refreshing}
+      onRefresh={refresh}
+      tintColor={colors.primary}
+      colors={[colors.primary]}
+    />
+  );
+}
+
+function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
+  return (
+    <Pressable
+      testID={`place-${row.key}`}
+      accessibilityRole="button"
+      accessibilityLabel={row.detail ? `${isolated(row.name)}, ${row.detail}` : row.name}
+      onPress={onPress}
+      style={({ pressed }) => [styles.place, pressed && styles.pressed]}
+    >
+      <View style={styles.tile}>
+        <Text style={styles.tileText} numberOfLines={1}>
+          {row.badge}
+        </Text>
+      </View>
+      <View style={styles.grow}>
+        <Text style={styles.name} numberOfLines={1}>
+          {row.name}
+        </Text>
+        {row.detail && (
+          <Text style={styles.detail} numberOfLines={1}>
+            {row.detail}
+          </Text>
+        )}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+    </Pressable>
+  );
+}
+
+function NodeItem({ row, last, onPress }: { row: NodeRow; last: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      testID={`${row.kind}-${row.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={row.name}
+      onPress={onPress}
+      style={({ pressed }) => [styles.node, !last && styles.divided, pressed && styles.pressed]}
+    >
+      <View style={styles.icon}>
+        {row.emoji ? (
+          <Text style={styles.emoji}>{row.emoji}</Text>
+        ) : (
+          <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+        )}
+      </View>
+      <Text style={[styles.name, styles.grow]} numberOfLines={2}>
+        {row.name}
+      </Text>
+      {row.kind === 'folder' && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  failed: { gap: space.small, padding: space.medium },
+  middle: { flexGrow: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
+  list: { padding: space.medium, gap: space.small },
+  section: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.muted,
+    textTransform: 'uppercase',
+    marginTop: space.medium,
+    marginBottom: space.small,
+    marginHorizontal: space.small,
+  },
+  first: { marginTop: 0 },
+  place: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.medium,
+    minHeight: 60,
+    paddingHorizontal: space.medium,
+    paddingVertical: space.small,
+    marginBottom: space.small,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  tile: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tileText: { fontSize: 20, fontWeight: '700', color: colors.foreground },
+  group: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  node: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.medium,
+    minHeight: 52,
+    paddingHorizontal: space.medium,
+    paddingVertical: space.small,
+  },
+  divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  icon: { width: 28, alignItems: 'center' },
+  emoji: { fontSize: 20 },
+  pressed: { backgroundColor: colors.background },
+  grow: { flex: 1 },
+  name: { fontSize: 16, fontWeight: '600', color: colors.foreground },
+  detail: { fontSize: 13, color: colors.muted },
+  empty: { fontSize: 15, color: colors.muted, textAlign: 'center', padding: space.large },
+  page: { padding: space.edge, gap: space.medium },
+  pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
+  hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
+});

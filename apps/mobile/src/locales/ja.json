@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "顔認証",
     "fingerprint": "指紋認証"
+  },
+  "pages": {
+    "tab": "ページ",
+    "you": "あなた",
+    "spaces": "スペース",
+    "noSpaces": "スペースはまだありません。ブラウザで作成してください。",
+    "shared": "共有アイテム",
+    "spaceBy": "スペース全体（{{name}} が共有）",
+    "folderBy": "フォルダ（{{name}} が共有）",
+    "spaceByOwner": "スペース全体（オーナーが共有）",
+    "folderByOwner": "フォルダ（オーナーが共有）",
+    "space": "スペース",
+    "unreadableFolder": "読めないフォルダ",
+    "untitled": "無題",
+    "noPages": "まだページがありません。",
+    "emptyFolder": "このフォルダにはまだページがありません。",
+    "loading": "読み込み中…",
+    "unreachable": "{{server}} に接続できませんでした。",
+    "failed": "開けませんでした。",
+    "pageSoon": "次のアップデートでページをアプリで開けるようになります。今はブラウザで開いてください。"
   }
 }

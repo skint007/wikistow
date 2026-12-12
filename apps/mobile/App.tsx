@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
@@ -8,17 +9,28 @@ import {
   onReturn,
   openedBy,
   openInBrowser,
+  pagesLibrary,
   phoneCheck,
   phoneLanguage,
   send,
   sessionSecret,
+  sha256,
+  signingOutNote,
   signInTools,
   vaultLibrary,
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
-import { forgetSession, keepSession, keptSession, type Session } from './src/session';
+import { signOutSession } from '@wikistow/client/app-sign-in';
+import {
+  endSession,
+  keepSession,
+  type Leaving,
+  SERVER_WAIT_MS,
+  startingSession,
+  type Session,
+} from './src/session';
 import { isReturnLink } from './src/sign-in';
 import { type VaultTools } from './src/screens/VaultPanel';
 import { ready } from './src/sodium';
@@ -51,6 +63,23 @@ export default function App() {
     [words],
   );
 
+  // Says a sign-out was begun, outside the secure store, until it is done.
+  const note = useMemo(() => signingOutNote(), []);
+  const leaving = useMemo<Leaving>(
+    () => ({
+      // The remembered key goes with the session: the next sign-in asks for the passphrase.
+      forgetKey: () => forget(vault.stores),
+      tellServer: (session) =>
+        void signOutSession(
+          session.server,
+          session.cookie,
+          AbortSignal.timeout(SERVER_WAIT_MS),
+          send,
+        ).catch(() => {}),
+    }),
+    [vault],
+  );
+
   useEffect(() => {
     void (async () => {
       const opened = await openedBy();
@@ -60,12 +89,14 @@ export default function App() {
       }
       // libsodium makes the sign-in's random bytes, so it is loaded first.
       await ready;
-      const session = await keptSession(sessionSecret).catch(() => null);
-      if (session) setShowing({ screen: 'account', session });
+      // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
+      const show = (next: Showing) => setShowing((now) => (now.screen === 'starting' ? next : now));
+      const session = await startingSession(sessionSecret, note, sha256, leaving);
+      if (session) show({ screen: 'account', session });
       // Opened by a sign-in link, with no sign-in here to take it.
       else if (opened && isReturnLink(opened)) {
-        setShowing({ screen: 'sign-in', notice: 'expired' });
-      } else setShowing({ screen: 'sign-in' });
+        show({ screen: 'sign-in', notice: 'expired' });
+      } else show({ screen: 'sign-in' });
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
@@ -73,7 +104,8 @@ export default function App() {
         setShowing((now) => ({ screen: 'checks', run: now.screen === 'checks' ? now.run + 1 : 0 }));
       }
     });
-  }, []);
+    // Both are made once, so this runs once.
+  }, [note, leaving]);
 
   const keep = useCallback(async (session: Session) => {
     await keepSession(sessionSecret, session);
@@ -85,24 +117,23 @@ export default function App() {
   const signedOut = useCallback(
     async (session: Session, byServer: boolean) => {
       // Forgotten before the screen changes, so the person isn't shown as
-      // signed out while the phone still has the session. The remembered
-      // vault key goes with it: the next sign-in asks for the passphrase.
-      // A store that won't forget it doesn't keep anyone signed in: without
-      // the session nothing reads it, and the next unlock checks the
-      // version before it asks for a finger.
-      await forget(vault.stores).catch(() => {});
-      await forgetSession(sessionSecret, session);
+      // signed out while the phone still has the session, with the
+      // remembered vault key. Noted first, where nothing waits: on iOS the
+      // clearing can wait behind an open Face ID prompt, and an app closed
+      // meanwhile, or a store that wouldn't clear, finishes the sign-out at
+      // the next start (`endSession`, `startingSession`).
+      await endSession(sessionSecret, note, session, sha256, leaving);
       setShowing((now) =>
         now.screen === 'account' && now.session === session
           ? { screen: 'sign-in', ...(byServer && { notice: 'signedOut' as const }) }
           : now,
       );
     },
-    [vault],
+    [note, leaving],
   );
 
   return (
-    <View style={styles.app}>
+    <SafeAreaProvider style={styles.app}>
       {showing.screen === 'starting' && (
         <View style={styles.starting}>
           <ActivityIndicator color={colors.primary} />
@@ -129,10 +160,11 @@ export default function App() {
           signedOut={(byServer) => void signedOut(showing.session, byServer)}
           onReturn={onReturn}
           vault={vault}
+          pagesLibrary={pagesLibrary}
         />
       )}
       <StatusBar style="dark" />
-    </View>
+    </SafeAreaProvider>
   );
 }
 

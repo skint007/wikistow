@@ -1,0 +1,249 @@
+import { childrenInOrder } from '@wikistow/client';
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  initials,
+  nodeRows,
+  pageAddress,
+  placeName,
+  sharedRows,
+  shown,
+  spaceRows,
+  type PagesLibrary,
+  type Tree,
+} from '../src/pages.ts';
+
+const UNNAMED = { space: 'Space', folder: 'Unreadable folder', page: 'Untitled' };
+const SHARED = {
+  spaceBy: 'A whole space, shared by {{name}}',
+  folderBy: 'A folder, shared by {{name}}',
+  spaceByOwner: 'A whole space, shared by an owner',
+  folderByOwner: 'A folder, shared by an owner',
+};
+
+// A space's or folder's name as the client library opens it, or one that didn't open.
+const named = (name: string, emoji?: string) => ({
+  head: 'm1',
+  opened: {
+    kind: 'current',
+    metadata: { format: { major: 1, minor: 0 }, name, ...(emoji && { emoji }), extensions: {} },
+  },
+  region: { kind: 'owner' },
+});
+const newer = { head: 'm2', opened: { kind: 'newer-format', format: { major: 2, minor: 0 } } };
+
+type Loaded = Parameters<typeof spaceRows>[0];
+type Shared = Parameters<typeof sharedRows>[0];
+const spaces = (...list: object[]) => list as unknown as Loaded;
+const shares = (...list: object[]) => list as unknown as Shared;
+const tree = (shape: object) => shape as unknown as Tree;
+const library = { childrenInOrder } as Pick<PagesLibrary, 'childrenInOrder'>;
+
+describe('shown', () => {
+  it('shows controls, direction marks and invisible characters as code points', () => {
+    expect(shown('evil\u202Etxt.exe')).toBe('evil[U+202E]txt.exe');
+    expect(shown('a\u200Bb')).toBe('a[U+200B]b');
+    expect(shown('line\nbreak')).toBe('line[U+000A]break');
+    expect(shown('pay\u00ADroll')).toBe('pay[U+00AD]roll');
+    expect(shown('Garden 🌱 plan')).toBe('Garden 🌱 plan');
+  });
+});
+
+describe('initials', () => {
+  it('takes the first letter of up to two words, whole characters', () => {
+    expect(initials('garden plans for spring')).toBe('GP');
+    expect(initials('  ')).toBe('?');
+    expect(initials('𝒜lpha')).toBe('𝒜');
+    expect(initials('🇳🇴 trip')).toBe('🇳🇴T');
+  });
+});
+
+describe('spaceRows', () => {
+  it('keeps the server’s order and names each space by its emoji or initials', () => {
+    const rows = spaceRows(
+      spaces(
+        { id: 's-home', metadata: named('Home', '🏠') },
+        { id: 's-work', metadata: named('Work notes') },
+        { id: 's-new', metadata: newer },
+        { id: 's-bad', metadata: null },
+      ),
+      UNNAMED,
+    );
+    expect(rows.map((row) => [row.spaceId, row.name, row.badge, row.folderId])).toEqual([
+      ['s-home', 'Home', '🏠', null],
+      ['s-work', 'Work notes', 'WN', null],
+      ['s-new', 'Space', '⚠️', null],
+      ['s-bad', 'Space', '⚠️', null],
+    ]);
+  });
+
+  it('shows the controls in a name and an emoji', () => {
+    const [row] = spaceRows(
+      spaces({ id: 's1', metadata: named('Plans\u202Eslp', '\u202E🌱') }),
+      UNNAMED,
+    );
+    expect(row?.name).toBe('Plans[U+202E]slp');
+    expect(row?.badge).toBe('[U+202E]🌱');
+  });
+});
+
+describe('sharedRows', () => {
+  const share = (shareId: string, folderId: string | null, extra: object) => ({
+    share: { shareId, spaceId: `space-of-${shareId}`, rootId: folderId, currentKeyVersion: 1 },
+    role: 'reader',
+    canPublish: false,
+    folderId,
+    root: named(`Root ${shareId}`),
+    sharedBy: null,
+    ...extra,
+  });
+
+  it('says who shared each, or that an owner did, in the server’s order', () => {
+    const rows = sharedRows(
+      shares(
+        share('b', 'f-b', { sharedBy: { identity: {}, label: 'Ana\u202E' } }),
+        share('a', null, { sharedBy: { identity: {}, label: 'Bo' } }),
+        share('c', 'f-c', {}),
+        share('d', null, { sharedBy: { identity: {}, label: null } }),
+      ),
+      UNNAMED,
+      SHARED,
+    );
+    expect(rows.map((row) => [row.name, row.spaceId, row.folderId, row.detail])).toEqual([
+      ['Root b', 'space-of-b', 'f-b', 'A folder, shared by \u2068Ana[U+202E]\u2069'],
+      ['Root a', 'space-of-a', null, 'A whole space, shared by \u2068Bo\u2069'],
+      ['Root c', 'space-of-c', 'f-c', 'A folder, shared by an owner'],
+      ['Root d', 'space-of-d', null, 'A whole space, shared by an owner'],
+    ]);
+  });
+
+  it('names one that doesn’t open as a space or a folder', () => {
+    const rows = sharedRows(
+      shares(share('a', 'f-a', { root: null }), share('b', null, { root: null })),
+      UNNAMED,
+      SHARED,
+    );
+    expect(rows.map((row) => [row.name, row.badge])).toEqual([
+      ['Unreadable folder', '⚠️'],
+      ['Space', '⚠️'],
+    ]);
+  });
+});
+
+describe('nodeRows', () => {
+  const folder = (
+    id: string,
+    parentId: string | null,
+    metadata: object | null,
+    position = null,
+  ) => ({
+    id,
+    parentId,
+    permissionVersion: 1,
+    position,
+    metadata,
+  });
+  const page = (
+    id: string,
+    parentId: string | null,
+    title: string | null,
+    emoji: string | null = null,
+    position: string | null = null,
+  ) => ({ id, parentId, title, emoji, position });
+
+  const listed = tree({
+    space: { id: 's1', metadata: named('Garden') },
+    folders: [
+      folder('f-veg', null, named('Vegetables', '🥕')),
+      folder('f-plain', null, named('Archive')),
+      folder('f-bad', null, newer),
+      folder('f-deep', 'f-veg', named('Roots')),
+    ],
+    pages: [
+      page('p-z', null, 'Zinnias', '🌼'),
+      page('p-a', null, 'Asters'),
+      page('p-u', null, null),
+      page('p-blank', null, '   '),
+      page('p-in', 'f-veg', 'Carrots'),
+    ],
+  });
+
+  it('lists a level folders first, each by name, with their emoji or a star', () => {
+    expect(nodeRows(listed, null, library, UNNAMED)).toEqual([
+      { kind: 'folder', id: 'f-plain', name: 'Archive', emoji: '⭐' },
+      { kind: 'folder', id: 'f-bad', name: 'Unreadable folder', emoji: '⚠️' },
+      { kind: 'folder', id: 'f-veg', name: 'Vegetables', emoji: '🥕' },
+      { kind: 'page', id: 'p-a', name: 'Asters', emoji: null },
+      // Equal names go by ID.
+      { kind: 'page', id: 'p-blank', name: 'Untitled', emoji: null },
+      { kind: 'page', id: 'p-u', name: 'Untitled', emoji: null },
+      { kind: 'page', id: 'p-z', name: 'Zinnias', emoji: '🌼' },
+    ]);
+  });
+
+  it('lists only what is directly in a folder', () => {
+    expect(nodeRows(listed, 'f-veg' as never, library, UNNAMED).map((row) => row.id)).toEqual([
+      'f-deep',
+      'p-in',
+    ]);
+  });
+
+  it('follows a folder’s own order where it has one', () => {
+    const ordered = tree({
+      space: null,
+      folders: [folder('f1', null, named('B folder'), 'a2' as never)],
+      pages: [page('p1', null, 'A page', null, 'a1'), page('p2', null, 'C page', null, 'a3')],
+    });
+    expect(nodeRows(ordered, null, library, UNNAMED).map((row) => row.id)).toEqual([
+      'p1',
+      'f1',
+      'p2',
+    ]);
+  });
+
+  it('orders by the names as written, and shows them after', () => {
+    const rows = nodeRows(
+      tree({
+        space: null,
+        folders: [],
+        pages: [page('p1', null, '\u200BZebra'), page('p2', null, 'Apple')],
+      }),
+      null,
+      library,
+      UNNAMED,
+    );
+    expect(rows.map((row) => row.name)).toEqual(['Apple', '[U+200B]Zebra']);
+  });
+
+  it('shows the controls in a title', () => {
+    const [row] = nodeRows(
+      tree({ space: null, folders: [], pages: [page('p1', null, 'Pay\u202Etxt', '\u200B📄')] }),
+      null,
+      library,
+      UNNAMED,
+    );
+    expect(row).toMatchObject({ name: 'Pay[U+202E]txt', emoji: '[U+200B]📄' });
+  });
+});
+
+describe('placeName', () => {
+  it('names the space, or a folder, or nothing the tree doesn’t list', () => {
+    const listed = tree({
+      space: { id: 's1', metadata: named('Garden') },
+      folders: [{ id: 'f1', parentId: null, metadata: null }],
+      pages: [],
+    });
+    expect(placeName(listed, null, UNNAMED)).toBe('Garden');
+    expect(placeName(listed, 'f1' as never, UNNAMED)).toBe('Unreadable folder');
+    expect(placeName(listed, 'f2' as never, UNNAMED)).toBeNull();
+    // Someone who holds only folders in a space sees no space (section 7.7).
+    expect(placeName(tree({ space: null, folders: [], pages: [] }), null, UNNAMED)).toBeNull();
+  });
+});
+
+describe('pageAddress', () => {
+  it('is the web app’s page', () => {
+    expect(pageAddress('https://wiki.example.com', 's1' as never, 'p 1' as never)).toBe(
+      'https://wiki.example.com/s/s1/p/p%201',
+    );
+  });
+});

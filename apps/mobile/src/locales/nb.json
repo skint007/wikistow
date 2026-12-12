@@ -58,5 +58,25 @@
     "touchId": "Touch ID",
     "face": "ansiktet ditt",
     "fingerprint": "fingeravtrykket ditt"
+  },
+  "pages": {
+    "tab": "Sider",
+    "you": "Deg",
+    "spaces": "Områder",
+    "noSpaces": "Ingen områder ennå. Lag et i nettleseren.",
+    "shared": "Delt med meg",
+    "spaceBy": "Et helt område, delt av {{name}}",
+    "folderBy": "En mappe, delt av {{name}}",
+    "spaceByOwner": "Et helt område, delt av en eier",
+    "folderByOwner": "En mappe, delt av en eier",
+    "space": "Område",
+    "unreadableFolder": "Uleselig mappe",
+    "untitled": "Uten tittel",
+    "noPages": "Ingen sider ennå.",
+    "emptyFolder": "Ingen sider i denne mappen ennå.",
+    "loading": "Laster inn…",
+    "unreachable": "Fikk ikke kontakt med {{server}}.",
+    "failed": "Dette kunne ikke åpnes.",
+    "pageSoon": "Sider åpnes i appen i neste oppdatering. Åpne denne i nettleseren inntil videre."
   }
 }

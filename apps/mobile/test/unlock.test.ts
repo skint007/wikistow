@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import type { SecretText } from '../src/session.ts';
 import {
   forget,
+  keyChanges,
+  lock,
   open,
   openRemembered,
   remember,
@@ -21,6 +23,7 @@ import {
   type KeyStores,
   type Marker,
   type VaultLibrary,
+  Overtaken,
 } from '../src/unlock.ts';
 
 // Argon2id at libsodium's least cost, as `@wikistow/client/testing` has it
@@ -212,7 +215,7 @@ describe('opening the vault', () => {
     expect(vault?.identity.signSecretKey.every((byte) => byte === 0)).toBe(true);
   });
 
-  it('gives up on a server that says nothing, but not on the open session’s later reads', async () => {
+  it('gives up on a server that says nothing, and the open session’s reads wait for each part', async () => {
     const silent = server(() => new Promise<Response>(() => {}));
     const stopped = await servedVault(SESSION, {
       send: silent.send,
@@ -228,14 +231,52 @@ describe('opening the vault', () => {
       sessionApi = api;
       return {};
     });
+    let silentNow = false;
     const { send } = server(async () => {
+      if (silentNow) return new Promise<Response>(() => {});
       if (slow) await new Promise((done) => setTimeout(done, 150));
       return Response.json({ wrapper, version: 3 });
     });
-    const result = await open(SESSION, passphrase(), { send, library: lib, waitMs: 50 });
+    const result = await open(SESSION, passphrase(), {
+      send,
+      library: lib,
+      waitMs: 50,
+      sessionWaitMs: 300,
+    });
     expect(result.ok).toBe(true);
+    // Past the unlock's own deadline, each read has a wait of its own.
     slow = true;
     await expect(sessionApi!.call(vaultRoutes.getVault)).resolves.toMatchObject({ version: 3 });
+    await expect(sessionApi!.call(vaultRoutes.getVault)).resolves.toMatchObject({ version: 3 });
+    silentNow = true;
+    const started = Date.now();
+    await expect(sessionApi!.call(vaultRoutes.getVault)).rejects.toMatchObject({ code: 'network' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(290);
+  });
+});
+
+describe('locking', () => {
+  it('gives up the session’s running request, and every one after, without sending them', async () => {
+    let sessionApi: ApiClient | null = null;
+    const { lib, closed } = library(async (api) => {
+      sessionApi = api;
+      return {};
+    });
+    let hang = false;
+    const { send, asked } = server(() =>
+      hang ? new Promise<Response>(() => {}) : Response.json({ wrapper, version: 3 }),
+    );
+    const result = await open(SESSION, passphrase(), { send, library: lib });
+    if (!result.ok) throw new Error(result.problem);
+    hang = true;
+    const running = sessionApi!.call(vaultRoutes.getVault);
+    await new Promise((done) => setTimeout(done, 20));
+    const before = asked.length;
+    lock(result.unlocked, lib);
+    await expect(running).rejects.toMatchObject({ code: 'network' });
+    await expect(sessionApi!.call(vaultRoutes.getVault)).rejects.toMatchObject({ code: 'network' });
+    expect(asked).toHaveLength(before);
+    expect(closed).toHaveLength(1);
   });
 });
 
@@ -247,6 +288,94 @@ async function unlocked() {
 }
 
 describe('the remembered key', () => {
+  it('isn’t kept by a write still waiting for the finger when it is forgotten meanwhile', async () => {
+    const { marker, key, stores: kept } = stores();
+    // The fingerprint prompt, open until the person touches the sensor.
+    let touch!: () => void;
+    const touched = new Promise<void>((done) => (touch = done));
+    const write = key.write.bind(key);
+    key.write = async (text: string) => {
+      await touched;
+      await write(text);
+    };
+    const opened = await unlocked();
+    const keeping = remember(kept, SESSION, opened);
+    // Signed out meanwhile, as when the server ends the session: that
+    // doesn't wait for the prompt.
+    await forget(kept);
+    touch();
+    await expect(keeping).rejects.toBeInstanceOf(Overtaken);
+    expect(key.text).toBeNull();
+    expect(marker.text).toBeNull();
+  });
+
+  it('isn’t kept by an unlock begun before a key was forgotten', async () => {
+    const { marker, key, stores: kept } = stores();
+    const since = keyChanges(kept);
+    await forget(kept);
+    await expect(remember(kept, SESSION, await unlocked(), since)).rejects.toBeInstanceOf(
+      Overtaken,
+    );
+    expect(key.text).toBeNull();
+    expect(marker.text).toBeNull();
+  });
+
+  it('leaves a key kept since alone when an older unlock comes to keep its own', async () => {
+    const { marker, key, stores: kept } = stores();
+    const since = keyChanges(kept);
+    const newer = { ...(await unlocked()), version: 4 };
+    await remember(kept, SESSION, newer);
+    const [markerThen, keyThen] = [marker.text, key.text];
+    await expect(remember(kept, SESSION, await unlocked(), since)).rejects.toBeInstanceOf(
+      Overtaken,
+    );
+    expect(marker.text).toBe(markerThen);
+    expect(key.text).toBe(keyThen);
+    expect(JSON.parse(marker.text!)).toMatchObject({ version: 4 });
+  });
+
+  it('is left be, and not read, by an older attempt that ends after another key was kept', async () => {
+    const { marker, key, stores: kept } = stores();
+    const first = await unlocked();
+    await remember(kept, SESSION, first);
+    const found = await rememberedFor(kept, SESSION, first.vault.accountId);
+    // The old attempt's question to the server, answered late.
+    let answer!: (response: Response) => void;
+    const late = new Promise<Response>((done) => (answer = done));
+    const attempt = openRemembered(SESSION, found!, kept, {
+      send: server(() => late).send,
+      library: library().lib,
+    });
+    // Another key kept meanwhile, as after signing in again.
+    await remember(kept, SESSION, { ...(await unlocked()), version: 4 });
+    const [markerThen, keyThen, readsThen] = [marker.text, key.text, key.reads];
+    answer(Response.json({ wrapper, version: 3 }));
+    await expect(attempt).resolves.toEqual({ ok: false, problem: 'notChecked' });
+    // Nobody was asked for a finger for the other key, and it stays.
+    expect(key.reads).toBe(readsThen);
+    expect(marker.text).toBe(markerThen);
+    expect(key.text).toBe(keyThen);
+  });
+
+  it('is left be by an older attempt that ends after another key was kept, with no vault', async () => {
+    const { marker, key, stores: kept } = stores();
+    const first = await unlocked();
+    await remember(kept, SESSION, first);
+    const found = await rememberedFor(kept, SESSION, first.vault.accountId);
+    let answer!: (response: Response) => void;
+    const late = new Promise<Response>((done) => (answer = done));
+    const attempt = openRemembered(SESSION, found!, kept, {
+      send: server(() => late).send,
+      library: library().lib,
+    });
+    await remember(kept, SESSION, { ...(await unlocked()), version: 4 });
+    const [markerThen, keyThen] = [marker.text, key.text];
+    answer(refusal(404, 'vault-missing'));
+    await expect(attempt).resolves.toEqual({ ok: false, problem: 'noVault' });
+    expect(marker.text).toBe(markerThen);
+    expect(key.text).toBe(keyThen);
+  });
+
   it('is kept behind the check, and the marker says for which server, account and version', async () => {
     const kept = stores();
     await remember(kept.stores, SESSION, await unlocked());

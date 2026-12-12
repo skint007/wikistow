@@ -55,16 +55,160 @@ export async function keepSession(secret: SecretText, session: Session): Promise
 /**
  * Forgets `session`, if it is the one kept: a later sign-in's session is
  * left alone. If the store won't remove it, it is written over with nothing,
- * which reads back as no session.
+ * which reads back as no session. True once the store says `session` is no
+ * longer the one kept; false if it still is, or the store can't say.
  */
-export async function forgetSession(secret: SecretText, session: Session): Promise<void> {
+export async function forgetSession(secret: SecretText, session: Session): Promise<boolean> {
   const kept = await keptSession(secret).catch(() => null);
-  if (kept && kept.cookie !== session.cookie) return;
+  if (kept && kept.cookie !== session.cookie) return true;
+  // Read back only after a clear or overwrite the store said it made: on
+  // Android a failed one can still read back as done, from memory, while the
+  // session stays on disk.
+  let made = true;
   try {
     await secret.clear();
   } catch {
-    await secret.write('').catch(() => {});
+    await secret.write('').catch(() => {
+      made = false;
+    });
   }
+  if (!made) return false;
+  try {
+    const after = await keptSession(secret);
+    return after === null || after.cookie !== session.cookie;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A note in a plain file of the app's, outside the secure store, read and
+ * written at once. On iOS every secure store call waits in one line behind
+ * a Face ID prompt, so a sign-out's clearing can wait as long as a prompt
+ * stays open; the note can't.
+ */
+export interface PlainNote {
+  read(): string | null;
+  write(text: string): void;
+  clear(): void;
+}
+
+const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** What the note says of `session`: a hash, so it holds no secret, and names this session only. */
+const signingOutTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Array) =>
+  `signing-out:${hex(sha256(new TextEncoder().encode(`${session.server}\n${session.cookie}`)))}`;
+
+/**
+ * Notes that the phone is signing out of `session`, before anything is
+ * cleared: an app closed while the clearing waits, or one whose store
+ * wouldn't clear, finishes it at the next start (`signingOut`). False if the
+ * note couldn't be written; the clearing goes on without it.
+ */
+export function noteSigningOut(
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+): boolean {
+  try {
+    note.write(signingOutTag(session, sha256));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a sign-out of `session` was begun and not finished, or null if
+ * the note can't be read: then nobody can tell, and it stays.
+ */
+export function signingOut(
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+): boolean | null {
+  try {
+    return note.read() === signingOutTag(session, sha256);
+  } catch {
+    return null;
+  }
+}
+
+/** The sign-out is done, or the note is about some other session: it goes. */
+export function clearSigningOut(note: PlainNote): void {
+  try {
+    note.clear();
+  } catch {
+    // Left, it names a session that is gone, and matches none.
+  }
+}
+
+/** What signing out and starting do besides the session, which the app supplies. */
+export interface Leaving {
+  /** Forget the remembered vault key. */
+  forgetKey(): Promise<unknown>;
+  /** Tell the server the session is over; nobody waits for the answer. */
+  tellServer(session: Session): void;
+}
+
+/**
+ * Sign the phone out of `session`: noted first (`noteSigningOut`), then the
+ * remembered key and the session forgotten. The note goes only once the
+ * session has; a store that wouldn't clear it is tried again at the next
+ * start (`startingSession`), and once more now when there is no note either.
+ */
+export async function endSession(
+  secret: SecretText,
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+  leaving: Pick<Leaving, 'forgetKey'>,
+): Promise<void> {
+  const noted = noteSigningOut(note, session, sha256);
+  await leaving.forgetKey().catch(() => {});
+  let gone = await forgetSession(secret, session);
+  if (!gone && !noted) gone = await forgetSession(secret, session);
+  if (gone) clearSigningOut(note);
+}
+
+/**
+ * The session to open the app on, or null to ask for a sign-in. A kept
+ * session whose sign-out was begun and not finished (`signingOut`) is
+ * finished first: the server told again in case it never heard, the key and
+ * the session forgotten, and null. The note stays until the session is
+ * gone. It is dropped only once the store said what it keeps, and that is
+ * no session or another one: a store or note that didn't answer may still
+ * hold the session the note is about. A note that can't be read is taken
+ * as about the kept session, rather than open one it may be about.
+ */
+export async function startingSession(
+  secret: SecretText,
+  note: PlainNote,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+  leaving: Leaving,
+): Promise<Session | null> {
+  let session: Session | null = null;
+  let read = true;
+  try {
+    session = await keptSession(secret);
+  } catch {
+    read = false;
+  }
+  // A note that doesn't answer is asked once more. Still silent, it is taken
+  // as about this session, which is signed out: one sign-in too many at
+  // worst, where opening could reopen a session its owner left. Once the
+  // session is gone the note goes too, so a broken note costs one sign-in.
+  let noted = session ? signingOut(note, session, sha256) : null;
+  if (session && noted === null) noted = signingOut(note, session, sha256) ?? true;
+  if (session && noted) {
+    leaving.tellServer(session);
+    await leaving.forgetKey().catch(() => {});
+    if (await forgetSession(secret, session)) clearSigningOut(note);
+    return null;
+  }
+  if (read && (session === null || noted === false)) clearSigningOut(note);
+  return session;
 }
 
 /**

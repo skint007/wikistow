@@ -11,6 +11,7 @@ import type { ClientContext, UnlockedVault, VaultCrypto, VaultSecret } from '@wi
 import { ApiError, createApiClient, noAnswer, type ApiClient } from '@wikistow/client/api';
 import { vaultRoutes, type ServedVaultWrapper } from '@wikistow/contracts';
 import { z } from 'zod';
+import { answerWithin } from './deadline';
 import { SERVER_WAIT_MS, sessionFetch, type SecretText, type Session } from './session';
 
 /** An open vault, with the session the client library runs on. */
@@ -19,6 +20,8 @@ export interface Unlocked {
   ctx: ClientContext;
   /** The vault version it opened at, which a remembered key is kept with. */
   version: number;
+  /** Gives up every request of the session, running or still to come: what locking does. */
+  ended: AbortController;
 }
 
 /** Why the vault didn't open. */
@@ -86,18 +89,31 @@ const Kept = Marker.extend({ key: z.string().min(1) });
 export const UNLOCK_WAIT_MS = 2 * SERVER_WAIT_MS;
 
 /**
- * An API client for `session` whose requests, and the reading of their
- * answers, end with `deadline()` while it gives a signal. The session's
- * later reads, such as the tree's stream, stay open as long as they need:
- * `open` stops giving one once the vault is open.
+ * How long an open session's request may wait for its answer's headers, and
+ * then for each part of its body (`answerWithin`), before the app says the
+ * server can't be reached.
  */
-function apiFor(session: Session, send: typeof fetch, deadline: () => AbortSignal | null) {
+export const SESSION_WAIT_MS = 2 * SERVER_WAIT_MS;
+
+/**
+ * An API client for `session`. While `unlocking()` says so, its requests,
+ * and the reading of their answers, end with the one signal it gives for the
+ * whole unlock. After that, each waits as an open session's do
+ * (`SESSION_WAIT_MS`), and all of them stop once `ended` aborts.
+ */
+function apiFor(
+  session: Session,
+  send: typeof fetch,
+  unlocking: () => AbortSignal | null,
+  { sessionWaitMs = SESSION_WAIT_MS, ended }: { sessionWaitMs?: number; ended?: AbortSignal } = {},
+) {
   const signedIn = sessionFetch(session, send);
+  const open = answerWithin(signedIn, sessionWaitMs, ended);
   return createApiClient({
     baseUrl: session.server,
     fetch: (url, init) => {
-      const limit = deadline();
-      if (!limit) return signedIn(url, init);
+      const limit = unlocking();
+      if (!limit) return open(url, init);
       const signal = init?.signal ? AbortSignal.any([init.signal, limit]) : limit;
       return signedIn(url, { ...init, signal });
     },
@@ -153,6 +169,7 @@ export function zeroVault(vault: UnlockedVault): void {
 
 /** Close the session and zero the keys: what locking does. */
 export function lock(unlocked: Unlocked, library: VaultLibrary): void {
+  unlocked.ended.abort(new DOMException('The vault was locked', 'AbortError'));
   library.closeSession(unlocked.ctx);
   zeroVault(unlocked.vault);
 }
@@ -172,11 +189,23 @@ export async function open(
     library,
     version,
     waitMs = UNLOCK_WAIT_MS,
-  }: { send: typeof fetch; library: VaultLibrary; version?: number; waitMs?: number },
+    sessionWaitMs = SESSION_WAIT_MS,
+  }: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    version?: number;
+    waitMs?: number;
+    /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
+    sessionWaitMs?: number;
+  },
 ): Promise<UnlockResult | { ok: false; problem: 'changed' }> {
   const giveUp = AbortSignal.timeout(waitMs);
   let limited = true;
-  const api = apiFor(session, send, () => (limited ? giveUp : null));
+  const ended = new AbortController();
+  const api = apiFor(session, send, () => (limited ? giveUp : null), {
+    sessionWaitMs,
+    ended: ended.signal,
+  });
   let vault: UnlockedVault | null = null;
   try {
     const served = await api.call(vaultRoutes.getVault);
@@ -194,7 +223,7 @@ export async function open(
     // it is never taken for a wrong passphrase or a key to forget.
     const ctx = await library.openSession(api, vault);
     limited = false;
-    return { ok: true, unlocked: { vault, ctx, version: served.version } };
+    return { ok: true, unlocked: { vault, ctx, version: served.version, ended } };
   } catch (error) {
     if (vault) zeroVault(vault);
     if (giveUp.aborted) return { ok: false, problem: 'unreachable' };
@@ -246,26 +275,62 @@ export async function rememberedFor(
     : null;
 }
 
+// How many times each set of stores had a key kept or forgotten. Forgetting
+// counts at once, before its clearing starts, so a write still waiting for
+// the finger (it can, for as long as the prompt stays open) can tell it was
+// overtaken, and work begun before either can tell what it saw is gone.
+const changes = new WeakMap<KeyStores, number>();
+
+/** The count of keys kept and forgotten in `stores`, to pass back as `since`. */
+export const keyChanges = (stores: KeyStores): number => changes.get(stores) ?? 0;
+
+const changed = (stores: KeyStores) => changes.set(stores, keyChanges(stores) + 1);
+
+/** A key that was forgotten, or kept for someone else, while this one was being kept. */
+export class Overtaken extends Error {
+  constructor() {
+    super('The remembered key changed while this one was being kept');
+    this.name = 'Overtaken';
+  }
+}
+
 /**
  * Keep the open vault's key behind the face or finger check, with what it
  * is for. The marker goes last, so a failure leaves nothing that says a key
  * is there; anything half written is cleared, and the failure stands.
+ * `since` is `keyChanges` when the work that asks for it began, as an
+ * unlock: if a key was forgotten or kept since, as by signing out while the
+ * finger was asked for, this one isn't kept (`Overtaken`).
  */
 export async function remember(
   stores: KeyStores,
   session: Session,
   unlocked: Unlocked,
+  since = keyChanges(stores),
 ): Promise<void> {
   const marker: Marker = {
     server: session.server,
     accountId: unlocked.vault.accountId,
     version: unlocked.version,
   };
+  const stands = () => {
+    if (keyChanges(stores) !== since) throw new Overtaken();
+  };
+  // Overtaken before writing anything: what's there is someone else's, and stays.
+  stands();
   try {
     await stores.key.write(JSON.stringify({ ...marker, key: toBase64(unlocked.vault.vaultKey) }));
+    stands();
     await stores.marker.write(JSON.stringify(marker));
+    // Forgotten while the marker was written: the forgetting's clearing may
+    // have gone first, so this clears again.
+    stands();
+    changed(stores);
   } catch (error) {
-    await forget(stores).catch(() => {});
+    // Overtaken by another kept key, this one's write may have replaced it:
+    // what's there is cleared either way, and that one asks the passphrase
+    // next time. Overtaken by a forgetting, there is nothing to keep.
+    await drop(stores).catch(() => {});
     throw error;
   }
 }
@@ -275,9 +340,15 @@ export async function remember(
  * key that is gone. A marker the store won't remove is written over with
  * nothing, which reads back as none. Fails if neither took, as on a phone
  * whose storage can't be written: the key would come back after a restart.
- * The guarded key is removed either way, as far as the store lets it.
+ * The guarded key is removed either way, as far as the store lets it. Counts
+ * at once, so a write still waiting for the finger keeps nothing after it.
  */
-export async function forget(stores: KeyStores): Promise<void> {
+export function forget(stores: KeyStores): Promise<void> {
+  changed(stores);
+  return drop(stores);
+}
+
+async function drop(stores: KeyStores): Promise<void> {
   let failure: unknown = null;
   try {
     await stores.marker.clear();
@@ -290,8 +361,13 @@ export async function forget(stores: KeyStores): Promise<void> {
   if (failure) throw failure;
 }
 
-/** Forgets, where nothing better can be done if it fails: the next open forgets again. */
-const forgetNow = (stores: KeyStores) => forget(stores).catch(() => {});
+/**
+ * Forgets the key that was there `since`, where nothing better can be done
+ * if it fails: the next open forgets again. A key kept or forgotten since
+ * isn't the one this is about, and stays.
+ */
+const forgetSince = (stores: KeyStores, since: number) =>
+  keyChanges(stores) === since ? forget(stores).catch(() => {}) : Promise.resolve();
 
 /** What opening with the remembered key came to. */
 export type RememberedResult =
@@ -316,6 +392,10 @@ export async function openRemembered(
   stores: KeyStores,
   tools: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
 ): Promise<RememberedResult> {
+  // What is learnt of the key is about the one there now: one kept or
+  // forgotten meanwhile, as after signing out and in as someone else, is left be.
+  const since = keyChanges(stores);
+  const forgetNow = () => forgetSince(stores, since);
   // The version first, which needs no face or finger: nobody is asked for
   // one only to be asked for the passphrase after.
   const served = await servedVault(session, tools);
@@ -324,19 +404,24 @@ export async function openRemembered(
     // server that didn't answer: the key stays. Unless the version moved
     // too: then the passphrase changed, whatever the format.
     const moved = served.version !== undefined && served.version !== marker.version;
-    if (served.problem === 'noVault' || moved) await forgetNow(stores);
+    if (served.problem === 'noVault' || moved) await forgetNow();
     return { ok: false, problem: served.problem };
   }
   if (served.version !== marker.version) {
-    await forgetNow(stores);
+    await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
+  // Forgotten or replaced already, as after signing in as someone else:
+  // nobody is asked for a face or finger for a key that isn't this one.
+  if (keyChanges(stores) !== since) return { ok: false, problem: 'notChecked' };
   let text: string | null;
   try {
     text = await stores.key.read();
   } catch {
     return { ok: false, problem: 'notChecked' };
   }
+  // Forgotten or replaced while the finger was asked for: not this one to use.
+  if (keyChanges(stores) !== since) return { ok: false, problem: 'notChecked' };
   const kept = text === null ? null : Kept.safeParse(safeJson(text));
   if (
     !kept?.success ||
@@ -344,13 +429,13 @@ export async function openRemembered(
     kept.data.accountId !== marker.accountId ||
     kept.data.version !== marker.version
   ) {
-    await forgetNow(stores);
+    await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
   const vaultKey = fromBase64(kept.data.key);
   // Not Base64: no key at all. One of the wrong length doesn't open the vault.
   if (vaultKey === null) {
-    await forgetNow(stores);
+    await forgetNow();
     return { ok: false, problem: 'forgotten' };
   }
   try {
@@ -362,7 +447,7 @@ export async function openRemembered(
     if (opened.ok) return opened;
     // Moved meanwhile, or a key that doesn't open the vault any more.
     if (opened.problem === 'changed' || opened.problem === 'wrongPassphrase') {
-      await forgetNow(stores);
+      await forgetNow();
       return { ok: false, problem: 'forgotten' };
     }
     return opened;

@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  clearSigningOut,
+  endSession,
   forgetSession,
   keepSession,
   keptSession,
+  noteSigningOut,
+  signingOut,
+  startingSession,
   type SecretText,
   sessionFetch,
   whoAmI,
@@ -176,5 +181,202 @@ describe('whoAmI', () => {
     ]) {
       expect(await whoAmI(SESSION, answering(answer))).toEqual({ state: 'unreachable' });
     }
+  });
+});
+
+describe('the note that a sign-out was begun', () => {
+  // A stand-in hash, one way enough for the test: the app's is libsodium's SHA-256.
+  const sha256 = (bytes: Uint8Array) => {
+    const out = new Uint8Array(32);
+    bytes.forEach((byte, at) => {
+      out[at % 32] = ((out[at % 32] ?? 0) * 31 + byte + at) & 255;
+    });
+    return out;
+  };
+  const plainNote = () => {
+    const note = {
+      text: null as string | null,
+      fail: false,
+      read: () => note.text,
+      write: (text: string) => {
+        if (note.fail) throw new Error('disk full');
+        note.text = text;
+      },
+      clear: () => {
+        note.text = null;
+      },
+    };
+    return note;
+  };
+  const SIGNED = { server: 'https://wiki.example.com', cookie: 'wikistow.session_token=abc.def' };
+
+  it('names the session it is about, and holds no secret', () => {
+    const note = plainNote();
+    noteSigningOut(note, SIGNED, sha256);
+    expect(signingOut(note, SIGNED, sha256)).toBe(true);
+    expect(note.text).not.toContain('abc.def');
+    expect(signingOut(note, { ...SIGNED, cookie: 'wikistow.session_token=new' }, sha256)).toBe(
+      false,
+    );
+    expect(signingOut(note, { ...SIGNED, server: 'https://other.example.com' }, sha256)).toBe(
+      false,
+    );
+  });
+
+  it('is gone once cleared, and a note that can’t be written stops nothing', () => {
+    const note = plainNote();
+    noteSigningOut(note, SIGNED, sha256);
+    clearSigningOut(note);
+    expect(signingOut(note, SIGNED, sha256)).toBe(false);
+    note.fail = true;
+    expect(() => noteSigningOut(note, SIGNED, sha256)).not.toThrow();
+    expect(signingOut(note, SIGNED, sha256)).toBe(false);
+  });
+});
+
+describe('signing out and starting with the note', () => {
+  const sha256 = (bytes: Uint8Array) => {
+    const out = new Uint8Array(32);
+    bytes.forEach((byte, at) => {
+      out[at % 32] = ((out[at % 32] ?? 0) * 31 + byte + at) & 255;
+    });
+    return out;
+  };
+  const plainNote = () => {
+    const note = {
+      text: null as string | null,
+      failRead: false,
+      read: () => {
+        if (note.failRead) throw new Error('unreadable');
+        return note.text;
+      },
+      write: (text: string) => {
+        note.text = text;
+      },
+      clear: () => {
+        note.text = null;
+      },
+    };
+    return note;
+  };
+  /** A secure store that, when `stuck`, neither clears nor writes, as a full or broken one. */
+  const store = (text: string | null) => {
+    const held = {
+      text,
+      stuck: false,
+      failRead: false,
+      read: async () => {
+        if (held.failRead) throw new Error('no answer');
+        return held.text;
+      },
+      write: async (next: string) => {
+        if (held.stuck) throw new Error('stuck');
+        held.text = next;
+      },
+      clear: async () => {
+        if (held.stuck) throw new Error('stuck');
+        held.text = null;
+      },
+    };
+    return held;
+  };
+  const kept = (session: typeof SESSION) => JSON.stringify(session);
+  const leaving = () => {
+    const did = { keys: 0, told: [] as string[] };
+    return {
+      did,
+      forgetKey: async () => {
+        did.keys += 1;
+      },
+      tellServer: (session: typeof SESSION) => void did.told.push(session.cookie),
+    };
+  };
+
+  it('forgets the key and the session, and then the note', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    const away = leaving();
+    await endSession(secret, note, SESSION, sha256, away);
+    expect(secret.text).toBeNull();
+    expect(note.text).toBeNull();
+    expect(away.did.keys).toBe(1);
+  });
+
+  it('keeps the note when the store won’t clear the session, and the next start finishes it', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    secret.stuck = true;
+    await endSession(secret, note, SESSION, sha256, leaving());
+    expect(secret.text).toBe(kept(SESSION));
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+
+    // Still stuck at the next start: nobody is signed in, and the note stays.
+    const first = leaving();
+    expect(await startingSession(secret, note, sha256, first)).toBeNull();
+    expect(first.did.told).toEqual([SESSION.cookie]);
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+
+    // The store works again: the sign-out is finished, and the note goes.
+    secret.stuck = false;
+    expect(await startingSession(secret, note, sha256, leaving())).toBeNull();
+    expect(secret.text).toBeNull();
+    expect(note.text).toBeNull();
+  });
+
+  it('opens a later session, and drops a note about another one', async () => {
+    const later = { ...SESSION, cookie: 'wikistow.session_token=later' };
+    const secret = store(kept(later));
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256);
+    const away = leaving();
+    expect(await startingSession(secret, note, sha256, away)).toEqual(later);
+    expect(note.text).toBeNull();
+    expect(away.did.told).toEqual([]);
+  });
+
+  it('keeps the note when the store doesn’t answer at the start', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256);
+    secret.failRead = true;
+    expect(await startingSession(secret, note, sha256, leaving())).toBeNull();
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+  });
+
+  it('opens nobody on a note that can’t be read, and finishes the sign-out it may be about', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256);
+    note.failRead = true;
+    const away = leaving();
+    expect(await startingSession(secret, note, sha256, away)).toBeNull();
+    expect(away.did.told).toEqual([SESSION.cookie]);
+    expect(secret.text).toBeNull();
+    // The session gone, so is the note: the next sign-in is kept.
+    note.failRead = false;
+    expect(note.text).toBeNull();
+  });
+
+  it('trusts a read-back only after a clear or overwrite the store made', async () => {
+    // As Android's store: what it reads comes from memory, which a failed
+    // commit to disk has already changed.
+    const durable = { text: kept(SESSION) as string | null };
+    let memory: string | null = durable.text;
+    const secret = {
+      read: async () => memory,
+      write: async (next: string) => {
+        memory = next;
+        throw new Error('not committed');
+      },
+      clear: async () => {
+        memory = null;
+        throw new Error('not committed');
+      },
+    };
+    const note = plainNote();
+    await endSession(secret, note, SESSION, sha256, leaving());
+    expect(memory).toBe('');
+    expect(durable.text).toBe(kept(SESSION));
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
   });
 });

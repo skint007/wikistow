@@ -63,6 +63,7 @@ export function wordsFor(language: string): Words {
     account: { ...en.account, ...catalog.account },
     unlock: { ...en.unlock, ...catalog.unlock },
     biometrics: { ...en.biometrics, ...catalog.biometrics },
+    pages: { ...en.pages, ...catalog.pages },
   };
 }
 

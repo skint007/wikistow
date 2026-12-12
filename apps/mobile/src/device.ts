@@ -2,14 +2,16 @@
 // check, its browser, its random bytes, its language, and the client
 // library once libsodium is ready. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
+import { File, Paths } from 'expo-file-system';
 import * as Linking from 'expo-linking';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
-import type { SecretText } from './session';
+import type { PlainNote, SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
+import type { PagesLibrary } from './pages';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
 // The Keychain on iOS, and a key in the Android Keystore that encrypts the
@@ -117,17 +119,50 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
   };
 }
 
+/** The client library's calls the Pages tab makes, once libsodium is ready. */
+export async function pagesLibrary(): Promise<PagesLibrary> {
+  await ready;
+  const client = await import('@wikistow/client');
+  return {
+    loadSpaces: client.spaceOperations.loadSpaces,
+    sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
+    loadTree: client.spaceOperations.loadTree,
+    childrenInOrder: client.childrenInOrder,
+  };
+}
+
+/**
+ * The note that a sign-out was begun (`noteSigningOut`): a file in the app's
+ * own documents, which the secure store's line never holds up.
+ */
+export function signingOutNote(): PlainNote {
+  const file = new File(Paths.document, 'signing-out');
+  return {
+    read: () => (file.exists ? file.textSync() : null),
+    write: (text) => {
+      if (!file.exists) file.create();
+      file.writeSync(text);
+    },
+    clear: () => {
+      if (file.exists) file.delete();
+    },
+  };
+}
+
 /** Opens `url` in the person's own browser. */
 export const openInBrowser = (url: string): Promise<void> => Linking.openURL(url).then(() => {});
 
 /** `fetch` that sends none of the phone's cookies. Call after `sodium.ts`'s `ready`. */
 export const send: typeof fetch = (input, init) => fetch(input, { ...init, credentials: 'omit' });
 
+/** SHA-256, from libsodium's JavaScript: quick enough for the few short inputs it gets. */
+export const sha256 = (bytes: Uint8Array): Uint8Array => js.crypto_hash_sha256(bytes);
+
 export const signInTools: SignInTools = {
   send,
   randomBytes: (length) => sodium.randombytes_buf(length),
   // Once a sign-in, over 43 bytes: libsodium's JavaScript is quick enough.
-  sha256: (bytes) => js.crypto_hash_sha256(bytes),
+  sha256,
   // The system's own sign-in browser: a sheet over the app on iOS, a tab of
   // the person's browser on Android. It shares that browser's cookies and
   // passkeys, and ends when a page opens the app's link.

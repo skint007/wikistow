@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ClientContext } from '@wikistow/client';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -12,6 +13,7 @@ import type { Session } from '../session';
 import { colors, space } from '../theme';
 import {
   forget,
+  keyChanges,
   lock,
   open,
   openRemembered,
@@ -59,9 +61,18 @@ type State =
   | { kind: 'open'; remembered: boolean; busy: boolean; notice?: Notice };
 
 /**
- * The vault, on the signed-in screen: locked, with the passphrase and the
- * face or finger check; or open, with Lock. The keys never outlive the
- * panel: leaving it, as by signing out, locks the vault.
+ * Where the panel's card goes: on the locked screen, or, once the vault is
+ * open, with the session it opened, wherever the open app shows it.
+ */
+export interface VaultFrame {
+  locked(card: ReactNode): ReactNode;
+  open(ctx: ClientContext, card: ReactNode): ReactNode;
+}
+
+/**
+ * The vault: locked, with the passphrase and the face or finger check; or
+ * open, with Lock, and the app around it (`frame`). The keys never outlive
+ * the panel: leaving it, as by signing out, locks the vault.
  */
 export function VaultPanel({
   words,
@@ -69,6 +80,8 @@ export function VaultPanel({
   accountId,
   tools,
   signedOut,
+  leaving,
+  frame,
 }: {
   words: Words;
   session: Session;
@@ -77,6 +90,12 @@ export function VaultPanel({
   tools: VaultTools;
   /** The server no longer knows the session. */
   signedOut: () => void;
+  /**
+   * Whether the account is being left, as by signing out: true from the
+   * moment it starts, before the panel is gone. No key is kept from then on.
+   */
+  leaving: () => boolean;
+  frame: VaultFrame;
 }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
   const [passphrase, setPassphrase] = useState('');
@@ -195,6 +214,9 @@ export function VaultPanel({
     if (state.kind !== 'locked' || state.busy) return;
     const remembered = state.remembered;
     const mine = ++step.current;
+    // A key kept or forgotten from here on, as by signing out, means this
+    // unlock keeps none.
+    const since = keyChanges(tools.stores);
     setState({ kind: 'locked', remembered, busy: true });
     const lib = (library.current ??= await tools.library());
     const result = await open(
@@ -214,13 +236,15 @@ export function VaultPanel({
     // With no face or finger to ask for now, what is kept stays as it is.
     if (check) {
       const already = await rememberedFor(tools.stores, session, accountId);
+      // Gone meanwhile, as by signing out: the stores are no longer this panel's.
+      if (gone.current || leaving() || mine !== step.current) return;
       if (rememberNext && already?.version === result.unlocked.version) {
         // Kept already, as after a cancelled check: writing it again would
         // ask for the finger on Android, and cancelling would lose it.
         kept = true;
       } else if (rememberNext) {
         try {
-          await remember(tools.stores, session, result.unlocked);
+          await remember(tools.stores, session, result.unlocked, since);
           kept = true;
         } catch {
           notice = 'notKept';
@@ -262,6 +286,8 @@ export function VaultPanel({
     if (unlocked.current && library.current) lock(unlocked.current, library.current);
     unlocked.current = null;
     setPassphrase('');
+    // The open app goes at once, while the phone is asked what it can check.
+    setState({ kind: 'checking' });
     // Asked again: a face or finger set up, or a lockout ended, since the
     // panel last asked. Only asked, not used: nobody is prompted here.
     const found = await tools.check();
@@ -273,14 +299,16 @@ export function VaultPanel({
 
   /** The switch under an open vault: remember its key now, or forget it. */
   const setRemembered = async (on: boolean) => {
-    if (state.kind !== 'open' || state.busy || !unlocked.current) return;
+    // A tap that comes in as the account is left keeps nothing.
+    if (state.kind !== 'open' || state.busy || !unlocked.current || leaving()) return;
     const mine = ++step.current;
+    const since = keyChanges(tools.stores);
     setState({ kind: 'open', remembered: state.remembered, busy: true });
     let kept = false;
     let notice: Notice | undefined;
     if (on) {
       try {
-        await remember(tools.stores, session, unlocked.current);
+        await remember(tools.stores, session, unlocked.current, since);
         kept = true;
       } catch {
         notice = 'notKept';
@@ -311,20 +339,21 @@ export function VaultPanel({
   const inBrowser = (path: string) =>
     void tools.openInBrowser(`${session.server}${path}`).catch(() => {});
 
-  if (state.kind === 'checking') {
-    return (
+  const checking = () =>
+    frame.locked(
       <View
         style={styles.card}
         accessibilityLabel={words.unlock.checking}
         accessibilityRole="progressbar"
       >
         <ActivityIndicator color={colors.primary} />
-      </View>
+      </View>,
     );
-  }
+
+  if (state.kind === 'checking') return checking();
 
   if (state.kind === 'stopped') {
-    return (
+    return frame.locked(
       <View style={styles.card}>
         <Problem>
           {state.problem === 'unreachable'
@@ -346,12 +375,15 @@ export function VaultPanel({
             onPress={() => void start()}
           />
         )}
-      </View>
+      </View>,
     );
   }
 
   if (state.kind === 'open') {
-    return (
+    // Open with no vault held is only ever the moment Lock takes it.
+    if (!unlocked.current) return checking();
+    return frame.open(
+      unlocked.current.ctx,
       <View style={styles.card}>
         <Text testID="vault-open" style={styles.title}>
           {words.unlock.open}
@@ -367,11 +399,11 @@ export function VaultPanel({
           />
         )}
         <Button testID="lock" quiet label={words.unlock.lock} onPress={() => void lockNow()} />
-      </View>
+      </View>,
     );
   }
 
-  return (
+  return frame.locked(
     <View style={styles.card}>
       <Text style={styles.title} accessibilityRole="header">
         {words.unlock.title}
@@ -426,7 +458,7 @@ export function VaultPanel({
         label={words.unlock.openBrowser}
         onPress={() => inBrowser('/vault/recover')}
       />
-    </View>
+    </View>,
   );
 }
 
