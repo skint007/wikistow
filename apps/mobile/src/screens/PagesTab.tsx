@@ -197,10 +197,19 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
  * would show offline what the phone doesn't have; or unless the server
  * said it is gone or closed to this person, as after a share ended.
  */
+/**
+ * The server's own refusal: gone, or closed to this person. Not a page a
+ * proxy between answered with, which WikiStow's error body doesn't come in.
+ */
+const refusal = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  [403, 404, 410].includes(error.status) &&
+  error.code !== 'unreadable-response';
+
 function shownData<T>(query: UseQueryResult<T>): T | undefined {
   const notKept = query.error instanceof Error && query.error.name === 'NotKept';
   // Gone, or closed to this person: what was loaded before isn't theirs to read now.
-  const refused = query.error instanceof ApiError && [403, 404, 410].includes(query.error.status);
+  const refused = refusal(query.error);
   return notKept || refused ? undefined : query.data;
 }
 
@@ -653,8 +662,7 @@ async function pageInfo(
     at = tick();
   } catch (error) {
     at = tick();
-    const refused = error instanceof ApiError && [403, 404, 410].includes(error.status);
-    if (!online || !refused || error !== answeredWith) throw error;
+    if (!online || !refusal(error) || error !== answeredWith) throw error;
     // Taken only as the newest answer; where the page went is asked either
     // way, so a load whose refusal a newer one took still follows a move.
     if (newestAnswer(ctx, pageId, asked, signal)) {
@@ -904,12 +912,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : null,
     [opened, server, shownTitle, shownEmoji, linked, words, library],
   );
-  // Moved meanwhile: the page where it is now takes this one's place.
+  // Moved meanwhile: the page where it is now takes this one's place. Or
+  // in another space than the link named: the screen follows that space's
+  // changes, as the server places it.
   useEffect(() => {
     if (opened?.kind === 'moved') {
       navigation.replace('Page', { spaceId: opened.spaceId, pageId: opened.pageId, title, emoji });
+    } else if (opened?.kind === 'page' && opened.spaceId !== spaceId) {
+      navigation.setParams({ spaceId: opened.spaceId });
     }
-  }, [opened, navigation, title, emoji]);
+  }, [opened, navigation, title, emoji, spaceId]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
