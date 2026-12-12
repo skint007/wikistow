@@ -269,15 +269,25 @@ export async function startingSession(
     if ((await forgetSession(secret, session)) && deleted) clearSigningOut(note);
     return null;
   }
-  // A note left with no session: the session went, and what's kept didn't.
-  // Its delete is finished now, as the note says who began it.
-  const left = read && session === null ? leftOver(note) : null;
-  if (left) {
-    if (await leaving.forgetKept(left === 'server').catch(() => false)) clearSigningOut(note);
-    return null;
-  }
-  if (read && (session === null || noted === false)) clearSigningOut(note);
+  // A note about no session kept now, or another one: that session went,
+  // and what's kept may not have. Its delete is finished first.
+  if (read && (session === null || noted === false)) await finishLeftOver(note, leaving);
   return session;
+}
+
+/**
+ * Finish a sign-out whose session is gone but whose delete of what's kept
+ * may not have been done, as the note says who began it, then drop the
+ * note; it stays if the delete fails again. Run at the start, and before a
+ * new session is kept, so signing in again never leaves it undone.
+ */
+export async function finishLeftOver(
+  note: PlainNote,
+  leaving: Pick<Leaving, 'forgetKept'>,
+): Promise<void> {
+  const left = leftOver(note);
+  if (left && !(await leaving.forgetKept(left === 'server').catch(() => false))) return;
+  clearSigningOut(note);
 }
 
 /**

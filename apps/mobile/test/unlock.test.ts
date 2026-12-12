@@ -837,6 +837,25 @@ describe('opening with what the phone kept', () => {
     expect((await keptUnlock(kept.content).anchor())?.successor).toEqual(third);
   });
 
+  it('refuses keys of another identity than the one it anchored', async () => {
+    const { lib, kept } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const stranger = generateIdentity({ kind: 'human', id: IdentityId.parse('someone-else') });
+    const theirs = createVault({
+      accountId: ACCOUNT,
+      identity: stranger,
+      passphrase: PASSPHRASE,
+      kdf: FAST_KDF,
+    });
+    const result = await open(SESSION, passphrase(), {
+      send: server(() => Response.json({ wrapper: theirs.wrapper, version: 4 })).send,
+      library: lib,
+      kept,
+    });
+    expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(identity.public);
+  });
+
   it('opens with the remembered key offline, at the version kept', async () => {
     const { lib, kept, started } = keeping();
     const first = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });

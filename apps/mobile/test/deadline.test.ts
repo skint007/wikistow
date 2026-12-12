@@ -159,6 +159,27 @@ describe('answerWithin', () => {
     expect(heard).toBe(2);
   });
 
+  it('hears nothing of the server in a proxy’s page for it', async () => {
+    let heard = 0;
+    const proxy = server({ status: 502, parts: [{ after: 5, text: '<html>Bad gateway</html>' }] });
+    const send: typeof fetch = async (input, init) => {
+      const answer = await proxy.send(input, init);
+      return new RealResponse(answer.body, {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    const answer = await answerWithin(
+      send,
+      WAIT,
+      undefined,
+      undefined,
+      () => (heard += 1),
+    )('https://w');
+    await answer.text();
+    expect(heard).toBe(0);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(

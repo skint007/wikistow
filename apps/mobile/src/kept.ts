@@ -262,8 +262,10 @@ export function phoneKept(
       stillThen(since, async () => {
         const kept = await whose();
         if (kept?.id === me.account.id && kept.server === session.server) {
-          await writeJson(folders.unlock, ME_SESSION, { session: tagOf(session) });
+          // The tag last, so it never names an answer it didn't come with.
+          await folders.unlock.remove(ME_SESSION);
           await writeJson(folders.unlock, ME, me);
+          await writeJson(folders.unlock, ME_SESSION, { session: tagOf(session) });
         }
       })
         .then(() => {})

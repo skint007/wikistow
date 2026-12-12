@@ -149,4 +149,19 @@ describe('what the phone keeps', () => {
     await expect(content.unlock.write('vault', bytes('wrapper'))).rejects.toThrow();
     expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
   });
+
+  it('never tags an answer with a session it didn’t come to', async () => {
+    const folders = memoryFolders();
+    const kept = phoneKept(folders, tag);
+    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keepMe(me(PAT), SESSION, kept.signOuts());
+    const later = { ...SESSION, cookie: 'wikistow.session_token=two' };
+    const files = folders.unlock.files;
+    folders.unlock.write = async (name, value) => {
+      if (name === 'me') throw new Error('No room');
+      files.set(name, value.slice());
+    };
+    await kept.keepMe(me(PAT), later, kept.signOuts());
+    expect(await kept.keptMe(later)).toBeNull();
+  });
 });

@@ -418,4 +418,19 @@ describe('signing out and starting with the note', () => {
     expect(next.did).toMatchObject({ kept: 1, keptByServer: 0 });
     expect(note.text).toBeNull();
   });
+
+  it('finishes a delete an earlier sign-out left undone before a new session opens', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    const away = leaving();
+    away.did.failKept = true;
+    await endSession(secret, note, SESSION, sha256, away);
+    // Signed in again before any restart: the new session is kept, the note isn't about it.
+    const later = { ...SESSION, cookie: 'wikistow.session_token=later' };
+    secret.text = kept(later);
+    const next = leaving();
+    expect(await startingSession(secret, note, sha256, next)).toEqual(later);
+    expect(next.did).toMatchObject({ kept: 1 });
+    expect(note.text).toBeNull();
+  });
 });

@@ -70,22 +70,24 @@ function useFollowing(
     if (!live || !active) return;
     keeper.changed(ctx);
     const stop = new AbortController();
+    // Each given up first if it is loading, so the change isn't lost to an older load.
+    const again = (queryKey: string[]) =>
+      void queries.cancelQueries({ queryKey }).then(() => queries.invalidateQueries({ queryKey }));
     const lists = () => {
-      void queries.invalidateQueries({ queryKey: ['spaces'] });
-      void queries.invalidateQueries({ queryKey: ['shared'] });
+      again(['spaces']);
+      again(['shared']);
     };
     void library.watchTreeChanges({
       baseUrl: server,
       fetch,
       signal: stop.signal,
       onChange: (spaceIds) => {
-        for (const spaceId of spaceIds)
-          void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
+        for (const spaceId of spaceIds) again(['tree', spaceId]);
         lists();
         keeper.changed(ctx, spaceIds);
       },
       onMissed: () => {
-        void queries.invalidateQueries({ queryKey: ['tree'] });
+        again(['tree']);
         lists();
         keeper.changed(ctx);
       },

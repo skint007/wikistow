@@ -332,8 +332,10 @@ async function judged(
   const unlock = lib.keptUnlock(keeping.content);
   let kept = await unlock.anchor();
   const at = vault.identity.public;
-  // Only this person's anchor says anything of these keys.
-  const mine = kept !== null && kept.anchor.id === at.id;
+  // What the phone keeps is this account's on this server (`keptFor`), so
+  // its anchor is this person's: keys of another identity aren't theirs.
+  if (kept && kept.anchor.id !== at.id) return 'rollback';
+  const mine = kept !== null;
   // The newest keys the directory showed with a chain from the anchor.
   let reached: PublicIdentity | null = null;
   if (online && kept && mine) {
@@ -799,6 +801,9 @@ export async function openRemembered(
       { ...tools, version: marker.version },
     );
     if (opened.ok) return opened;
+    // Moved while the face or finger was asked for: what the directory says
+    // of the keys is noted first, as for a version moved before.
+    if (opened.problem === 'changed') await checkKept(session, tools);
     // Moved meanwhile, or a key that doesn't open the vault any more.
     if (opened.problem === 'changed' || opened.problem === 'wrongPassphrase') {
       await forgetNow();

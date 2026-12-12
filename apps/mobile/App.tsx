@@ -26,6 +26,7 @@ import { SignInScreen } from './src/screens/SignInScreen';
 import { signOutSession } from '@wikistow/client/app-sign-in';
 import {
   endSession,
+  finishLeftOver,
   keepSession,
   type Leaving,
   SERVER_WAIT_MS,
@@ -115,11 +116,16 @@ export default function App() {
     // Both are made once, so this runs once.
   }, [note, leaving]);
 
-  const keep = useCallback(async (session: Session) => {
-    await keepSession(sessionSecret, session);
-    // From the sign-in screen only: the checks may have been opened meanwhile.
-    setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
-  }, []);
+  const keep = useCallback(
+    async (session: Session) => {
+      // What an earlier sign-out left undone, before a new session is kept.
+      await finishLeftOver(note, leaving);
+      await keepSession(sessionSecret, session);
+      // From the sign-in screen only: the checks may have been opened meanwhile.
+      setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
+    },
+    [note, leaving],
+  );
 
   /** The account screen's session is over: forgets it, then asks to sign in. */
   const signedOut = useCallback(

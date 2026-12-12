@@ -141,6 +141,12 @@ export function answerWithin(
       waiting.end();
       throw error;
     }
+    // A proxy's page for a server that is down says nothing of the server:
+    // only WikiStow's own answers, and its own JSON errors, are heard.
+    const own =
+      response.status < 500 ||
+      (response.headers.get('content-type')?.includes('application/json') ?? false);
+    if (!own) heard = undefined;
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();
