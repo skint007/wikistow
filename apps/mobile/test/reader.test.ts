@@ -309,5 +309,7 @@ describe('the reader', () => {
     expect(page.images).toEqual(new Map([[SVG.id, 1]]));
     const { html } = render('<a id="reference"></a>Notes\n\n[jump](#reference)');
     expect(html).toMatch(/<span id="[^"]*reference"><\/span>/);
+    const empty = render('<a id="notes" href="">Notes</a>').html;
+    expect(empty).toMatch(/<span id="[^"]*notes">Notes<\/span>/);
   });
 });

@@ -306,7 +306,8 @@ export function pageDocument(
     const children = walk(node.children, true);
     // An anchor a link in the page goes to (`<a id>`): its place kept.
     const id = node.properties['id'];
-    if (typeof href !== 'string' && typeof id === 'string') {
+    // An empty address is none, as the web's reader takes it.
+    if ((typeof href !== 'string' || href === '') && typeof id === 'string') {
       return element('span', { id }, children);
     }
     if (typeof href !== 'string' || inLink) return children;
