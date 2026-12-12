@@ -509,9 +509,9 @@ type Opened =
       extensions: Record<string, unknown>;
     }
   /** Nothing published yet, for someone who reads only the publication. */
-  | { kind: 'empty' }
+  | { kind: 'empty'; asked: number }
   /** Saved by a newer version of WikiStow. */
-  | { kind: 'newer' }
+  | { kind: 'newer'; asked: number }
   /** Moved to another space, where this person can open it. */
   | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
 
@@ -654,7 +654,10 @@ async function pageInfo(
   } catch (error) {
     at = tick();
     const refused = error instanceof ApiError && [403, 404, 410].includes(error.status);
-    if (online && refused && error === answeredWith && newestAnswer(ctx, pageId, asked, signal)) {
+    if (!online || !refused || error !== answeredWith) throw error;
+    // Taken only as the newest answer; where the page went is asked either
+    // way, so a load whose refusal a newer one took still follows a move.
+    if (newestAnswer(ctx, pageId, asked, signal)) {
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
@@ -663,14 +666,14 @@ async function pageInfo(
       // the space kept afresh.
       await keepAccess(ctx, spaceId, pageId, { refused: true }, at).catch(() => {});
       tools.keepSpace(spaceId);
-      // Moved to another space, where this person can open it: there instead.
-      const place =
-        error.status === 404
-          ? await library.movedTo(ctx, { spaceId, nodeId: pageId }).catch(() => null)
-          : null;
-      if (place?.kind === 'page')
-        return { kind: 'moved', spaceId: place.spaceId, pageId: place.nodeId };
     }
+    // Moved to another space, where this person can open it: there instead.
+    const place =
+      error.status === 404
+        ? await library.movedTo(ctx, { spaceId, nodeId: pageId }).catch(() => null)
+        : null;
+    if (place?.kind === 'page')
+      return { kind: 'moved', spaceId: place.spaceId, pageId: place.nodeId };
     throw error;
   }
   // An answer given up, or older than one already taken, changes nothing:
@@ -745,7 +748,7 @@ async function openPage(
     revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
     audience = 'published';
   }
-  if (!revisionId) return { kind: 'empty' };
+  if (!revisionId) return { kind: 'empty', asked };
   let revision;
   try {
     revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
@@ -754,7 +757,7 @@ async function openPage(
     if (!online && noWord(error)) throw new library.NotKept();
     throw error;
   }
-  if (revision.opened.kind !== 'current') return { kind: 'newer' };
+  if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
   const { payload } = revision.opened;
   const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
     id,
@@ -812,11 +815,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // What the server took away since the page shown was asked for isn't
   // drawn, the cached copy included, until a newer one has opened.
   const taken = withdrawals.get(tools.ctx)?.get(pageId);
+  const data = query.data;
   const gone =
-    query.data?.kind === 'page' &&
+    data !== undefined &&
+    data.kind !== 'moved' &&
     taken !== undefined &&
-    taken.at > query.data.asked &&
-    (taken.refused || query.data.audience === 'draft');
+    taken.at > data.asked &&
+    (taken.refused || (data.kind === 'page' && data.audience === 'draft'));
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   const opened = gone ? undefined : query.data;
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;

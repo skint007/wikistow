@@ -49,6 +49,9 @@ function useFollowing(
   keeper: Keeper,
 ) {
   const { ctx, library, server, connection } = tools;
+  // The tools as now, without hearing the stream afresh each time they're made.
+  const current = useRef(tools);
+  current.current = tools;
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const active = useSyncExternalStore(onAppState, () => AppState.currentState === 'active');
   // What's shown reads the server only once the session is confirmed too.
@@ -98,7 +101,7 @@ function useFollowing(
     const checkLoading = (queryKey: string[]) => {
       for (const query of cache.findAll({ queryKey })) {
         const [, spaceId, pageId] = query.queryKey as [string, SpaceId, PageId];
-        if (query.state.fetchStatus === 'fetching') checkOpenPage(tools, spaceId, pageId);
+        if (query.state.fetchStatus === 'fetching') checkOpenPage(current.current, spaceId, pageId);
       }
     };
     const lists = () => {
@@ -119,8 +122,9 @@ function useFollowing(
         for (const spaceId of spaceIds) {
           again(['tree', spaceId]);
           // Its open pages too: a save, or access taken away.
-          again(['page', spaceId]);
+          // Those already loading asked at once, before the others load again.
           checkLoading(['page', spaceId]);
+          again(['page', spaceId]);
         }
         // Where moved pages are now, wherever they went.
         again(['moves']);
@@ -129,8 +133,8 @@ function useFollowing(
       },
       onMissed: () => {
         again(['tree']);
-        again(['page']);
         checkLoading(['page']);
+        again(['page']);
         again(['moves']);
         lists();
         keeper.changed(ctx);
@@ -140,7 +144,7 @@ function useFollowing(
       stop.abort();
       settled();
     };
-  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper, tools]);
+  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper]);
 }
 
 type TabParams = { Pages: undefined; You: undefined };
