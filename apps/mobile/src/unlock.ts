@@ -634,9 +634,10 @@ export async function open(
     }
     const vaultVersion = version ?? served.version;
     let ctx: ClientContext;
-    // Known offline, the session opens from what's kept at once.
+    // With the kept wrapper, the session opens from what's kept first: the
+    // server gave no answer for the wrapper, and isn't waited on again.
     const keptFirst =
-      keeping?.offline && !online
+      keeping && !online
         ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
         : null;
     try {
@@ -905,7 +906,8 @@ export async function openRemembered(
     const opened = await open(
       session,
       { kind: 'vault-key', vaultKey },
-      { ...tools, version: marker.version },
+      // The wrapper served got no answer: the unlock goes on from what's kept.
+      { ...tools, version: marker.version, offline: tools.offline || served.keptAt !== null },
     );
     if (opened.ok) return opened;
     // Moved while the face or finger was asked for: what the directory says

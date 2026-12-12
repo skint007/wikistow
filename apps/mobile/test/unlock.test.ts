@@ -824,6 +824,22 @@ describe('opening with what the phone kept', () => {
     expect(keys.marker.text).not.toBeNull();
   });
 
+  it('asks the server for the wrapper once, with the remembered key, when it gets no answer', async () => {
+    const { lib, kept } = keeping();
+    const first = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const keys = stores();
+    await remember(keys.stores, SESSION, first.ok ? first.unlocked : (null as never));
+    const marker = (await rememberedFor(keys.stores, SESSION, ACCOUNT)) as Marker;
+    const quiet = silent();
+    const result = await openRemembered(SESSION, marker, keys.stores, {
+      send: quiet.send,
+      library: lib,
+      kept,
+    });
+    expect(result.ok && result.unlocked.keptAt).toEqual(expect.any(String));
+    expect(quiet.asked).toHaveLength(1);
+  });
+
   it('can’t be reached with nothing kept', async () => {
     const { lib, kept } = keeping();
     const result = await open(SESSION, passphrase(), { send: silent().send, library: lib, kept });
