@@ -55,15 +55,22 @@ export async function keepSession(secret: SecretText, session: Session): Promise
 /**
  * Forgets `session`, if it is the one kept: a later sign-in's session is
  * left alone. If the store won't remove it, it is written over with nothing,
- * which reads back as no session.
+ * which reads back as no session. True once the store says `session` is no
+ * longer the one kept; false if it still is, or the store can't say.
  */
-export async function forgetSession(secret: SecretText, session: Session): Promise<void> {
+export async function forgetSession(secret: SecretText, session: Session): Promise<boolean> {
   const kept = await keptSession(secret).catch(() => null);
-  if (kept && kept.cookie !== session.cookie) return;
+  if (kept && kept.cookie !== session.cookie) return true;
   try {
     await secret.clear();
   } catch {
     await secret.write('').catch(() => {});
+  }
+  try {
+    const after = await keptSession(secret);
+    return after === null || after.cookie !== session.cookie;
+  } catch {
+    return false;
   }
 }
 
@@ -88,32 +95,36 @@ const signingOutTag = (session: Session, sha256: (bytes: Uint8Array) => Uint8Arr
 
 /**
  * Notes that the phone is signing out of `session`, before anything is
- * cleared: an app closed while the clearing waits finishes it at the next
- * start (`signingOut`). A note that can't be written leaves the sign-out as
- * it was without one.
+ * cleared: an app closed while the clearing waits, or one whose store
+ * wouldn't clear, finishes it at the next start (`signingOut`). False if the
+ * note couldn't be written; the clearing goes on without it.
  */
 export function noteSigningOut(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
-): void {
+): boolean {
   try {
     note.write(signingOutTag(session, sha256));
+    return true;
   } catch {
-    // The clearing goes on; only a close in the middle of it is left uncovered.
+    return false;
   }
 }
 
-/** Whether a sign-out of `session` was begun and not finished. */
+/**
+ * Whether a sign-out of `session` was begun and not finished, or null if
+ * the note can't be read: then nobody can tell, and it stays.
+ */
 export function signingOut(
   note: PlainNote,
   session: Session,
   sha256: (bytes: Uint8Array) => Uint8Array,
-): boolean {
+): boolean | null {
   try {
     return note.read() === signingOutTag(session, sha256);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -124,6 +135,67 @@ export function clearSigningOut(note: PlainNote): void {
   } catch {
     // Left, it names a session that is gone, and matches none.
   }
+}
+
+/** What signing out and starting do besides the session, which the app supplies. */
+export interface Leaving {
+  /** Forget the remembered vault key. */
+  forgetKey(): Promise<unknown>;
+  /** Tell the server the session is over; nobody waits for the answer. */
+  tellServer(session: Session): void;
+}
+
+/**
+ * Sign the phone out of `session`: noted first (`noteSigningOut`), then the
+ * remembered key and the session forgotten. The note goes only once the
+ * session has; a store that wouldn't clear it is tried again at the next
+ * start (`startingSession`), and once more now when there is no note either.
+ */
+export async function endSession(
+  secret: SecretText,
+  note: PlainNote,
+  session: Session,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+  leaving: Pick<Leaving, 'forgetKey'>,
+): Promise<void> {
+  const noted = noteSigningOut(note, session, sha256);
+  await leaving.forgetKey().catch(() => {});
+  let gone = await forgetSession(secret, session);
+  if (!gone && !noted) gone = await forgetSession(secret, session);
+  if (gone) clearSigningOut(note);
+}
+
+/**
+ * The session to open the app on, or null to ask for a sign-in. A kept
+ * session whose sign-out was begun and not finished (`signingOut`) is
+ * finished first: the server told again in case it never heard, the key and
+ * the session forgotten, and null. The note stays until the session is
+ * gone. It is dropped only once the store said what it keeps, and that is
+ * no session or another one: a store or note that didn't answer may still
+ * hold the session the note is about.
+ */
+export async function startingSession(
+  secret: SecretText,
+  note: PlainNote,
+  sha256: (bytes: Uint8Array) => Uint8Array,
+  leaving: Leaving,
+): Promise<Session | null> {
+  let session: Session | null = null;
+  let read = true;
+  try {
+    session = await keptSession(secret);
+  } catch {
+    read = false;
+  }
+  const noted = session ? signingOut(note, session, sha256) : null;
+  if (session && noted) {
+    leaving.tellServer(session);
+    await leaving.forgetKey().catch(() => {});
+    if (await forgetSession(secret, session)) clearSigningOut(note);
+    return null;
+  }
+  if (read && (session === null || noted === false)) clearSigningOut(note);
+  return session;
 }
 
 /**

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   clearSigningOut,
+  endSession,
   forgetSession,
   keepSession,
   keptSession,
   noteSigningOut,
   signingOut,
+  startingSession,
   type SecretText,
   sessionFetch,
   whoAmI,
@@ -229,5 +231,120 @@ describe('the note that a sign-out was begun', () => {
     note.fail = true;
     expect(() => noteSigningOut(note, SIGNED, sha256)).not.toThrow();
     expect(signingOut(note, SIGNED, sha256)).toBe(false);
+  });
+});
+
+describe('signing out and starting with the note', () => {
+  const sha256 = (bytes: Uint8Array) => {
+    const out = new Uint8Array(32);
+    bytes.forEach((byte, at) => {
+      out[at % 32] = ((out[at % 32] ?? 0) * 31 + byte + at) & 255;
+    });
+    return out;
+  };
+  const plainNote = () => {
+    const note = {
+      text: null as string | null,
+      failRead: false,
+      read: () => {
+        if (note.failRead) throw new Error('unreadable');
+        return note.text;
+      },
+      write: (text: string) => {
+        note.text = text;
+      },
+      clear: () => {
+        note.text = null;
+      },
+    };
+    return note;
+  };
+  /** A secure store that, when `stuck`, neither clears nor writes, as a full or broken one. */
+  const store = (text: string | null) => {
+    const held = {
+      text,
+      stuck: false,
+      failRead: false,
+      read: async () => {
+        if (held.failRead) throw new Error('no answer');
+        return held.text;
+      },
+      write: async (next: string) => {
+        if (held.stuck) throw new Error('stuck');
+        held.text = next;
+      },
+      clear: async () => {
+        if (held.stuck) throw new Error('stuck');
+        held.text = null;
+      },
+    };
+    return held;
+  };
+  const kept = (session: typeof SESSION) => JSON.stringify(session);
+  const leaving = () => {
+    const did = { keys: 0, told: [] as string[] };
+    return {
+      did,
+      forgetKey: async () => {
+        did.keys += 1;
+      },
+      tellServer: (session: typeof SESSION) => void did.told.push(session.cookie),
+    };
+  };
+
+  it('forgets the key and the session, and then the note', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    const away = leaving();
+    await endSession(secret, note, SESSION, sha256, away);
+    expect(secret.text).toBeNull();
+    expect(note.text).toBeNull();
+    expect(away.did.keys).toBe(1);
+  });
+
+  it('keeps the note when the store won’t clear the session, and the next start finishes it', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    secret.stuck = true;
+    await endSession(secret, note, SESSION, sha256, leaving());
+    expect(secret.text).toBe(kept(SESSION));
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+
+    // Still stuck at the next start: nobody is signed in, and the note stays.
+    const first = leaving();
+    expect(await startingSession(secret, note, sha256, first)).toBeNull();
+    expect(first.did.told).toEqual([SESSION.cookie]);
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+
+    // The store works again: the sign-out is finished, and the note goes.
+    secret.stuck = false;
+    expect(await startingSession(secret, note, sha256, leaving())).toBeNull();
+    expect(secret.text).toBeNull();
+    expect(note.text).toBeNull();
+  });
+
+  it('opens a later session, and drops a note about another one', async () => {
+    const later = { ...SESSION, cookie: 'wikistow.session_token=later' };
+    const secret = store(kept(later));
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256);
+    const away = leaving();
+    expect(await startingSession(secret, note, sha256, away)).toEqual(later);
+    expect(note.text).toBeNull();
+    expect(away.did.told).toEqual([]);
+  });
+
+  it('keeps the note when the store or the note doesn’t answer at the start', async () => {
+    const secret = store(kept(SESSION));
+    const note = plainNote();
+    noteSigningOut(note, SESSION, sha256);
+    secret.failRead = true;
+    expect(await startingSession(secret, note, sha256, leaving())).toBeNull();
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
+    secret.failRead = false;
+    note.failRead = true;
+    await startingSession(secret, note, sha256, leaving());
+    note.failRead = false;
+    expect(signingOut(note, SESSION, sha256)).toBe(true);
   });
 });
