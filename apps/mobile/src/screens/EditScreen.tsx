@@ -733,8 +733,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // go, and the server sweeps a file no version lists.
       // Saving may have stopped meanwhile, or the editor that asked ended,
       // and with it the link it would put in.
-      if (stopped() || asking !== renderer.current || !editing.canAttach(ref))
+      if (stopped() || asking !== renderer.current || !editing.canAttach(ref)) {
+        // Kept in the queue if it went there: let go of, as the server sweeps one.
+        void current.current.ctx.keptContent?.queue.sent([ref]).catch(() => {});
         throw new Error('Not taken');
+      }
       files.current = [...files.current, ref];
       editing.attach(ref);
       return ref;
@@ -792,9 +795,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (event.kind === 'saved') {
       if (event.entry.id === pageId) setFailure(event.entry.failure);
     } else if (event.kind === 'discarded' && event.pageId === pageId) {
-      // Dropped elsewhere (under You): what this editor holds went with it.
-      // It opens again on the draft as the server has it, saving nothing.
-      if (!dropping.current) reopenFresh();
+      // Dropped elsewhere (under You): what this editor holds went with it,
+      // save what it couldn't save into it (as when the phone's storage
+      // refused), which is kept to copy, as text the server wouldn't take
+      // is (`rescueEdits`). It opens again on the draft as the server has it.
+      if (!dropping.current) void rescueEdits().finally(reopenFresh);
     } else {
       lookAtQueue();
     }

@@ -729,20 +729,22 @@ export function checkOpenPage(tools: PagesTools, spaceId: SpaceId, pageId: PageI
 function withPicks(
   extensions: Record<string, unknown>,
   picks: Record<string, string>,
+  /** Its table as the client reads it (`linkTableOf`): empty for none, or one it can't. */
+  table: ReadonlyMap<string, string>,
 ): Record<string, unknown> {
   const keys = Object.keys(picks);
   if (keys.length === 0) return extensions;
-  const table = extensions[LINKS] as { format?: unknown; links?: { key: string }[] } | undefined;
-  // A table in a format this app doesn't know is left as it is.
-  if (table !== undefined && table.format !== 1) return extensions;
-  const kept = Array.isArray(table?.links)
-    ? table.links.filter((link) => !keys.includes(link.key))
-    : [];
+  // A table this app can't read (another format, or malformed) is left as it is.
+  if (extensions[LINKS] !== undefined && table.size === 0) return extensions;
+  const kept = [...table].filter(([key]) => !keys.includes(key));
   return {
     ...extensions,
     [LINKS]: {
       format: 1,
-      links: [...kept, ...keys.map((key) => ({ key, pageId: picks[key] }))],
+      links: [
+        ...kept.map(([key, pageId]) => ({ key, pageId })),
+        ...keys.map((key) => ({ key, pageId: picks[key] })),
+      ],
     },
   };
 }
@@ -844,7 +846,13 @@ async function openPage(
     attachments,
     audience,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
-    extensions: waiting ? withPicks(payload.extensions, waiting.picks) : payload.extensions,
+    extensions: waiting
+      ? withPicks(
+          payload.extensions,
+          waiting.picks,
+          library.reader.linkTableOf({ extensions: payload.extensions as never }),
+        )
+      : payload.extensions,
     editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
     onDevice: waiting !== null,
   };
