@@ -48,6 +48,9 @@ const EDITOR_BASE = 'https://editor.wikistow.invalid/';
 
 /** The largest image the editor is given, as the reader's (`PagesTab.tsx`). */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
+/** All the images it is given together, and how many are read at once, as the reader's. */
+const IMAGES_LIMIT = 24 * 1024 * 1024;
+const IMAGES_AT_ONCE = 4;
 
 /** How long the editor may take to say its text before leaving goes on without it. */
 const READ_MS = 2_000;
@@ -204,10 +207,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (session.current) return;
     const mine = (loads.current += 1);
     setFailed(false);
-    openedAt.current = tick();
+    // Not counted while it loads: what `pageInfo` notes meanwhile, as a
+    // move's refusal of the old place, is the load's own to follow.
+    openedAt.current = Number.POSITIVE_INFINITY;
     void Promise.all([loadEditor(), prepare(current.current, pageInfo, spaceId, pageId)]).then(
       ([page, draft]) => {
         if (mine !== loads.current) return;
+        openedAt.current = tick();
         if (draft.kind === 'draft') {
           session.current = new EditSession(
             current.current.library.editing,
@@ -237,7 +243,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               // Refused, as after a move or a share changed: saving stops
               // and the text stays, to copy or take to the browser. Only
               // what the page's screen confirms closes the editor.
-              if (now === 'error' && refused(error)) setRefusal(true);
+              if (now === 'error' && refused(error)) {
+                stoppedByRefusal.current = true;
+                setRefusal(true);
+              }
             },
           );
         }
@@ -272,9 +281,25 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const withdrawn = lost || (taken !== undefined && taken.at > openedAt.current);
   useEffect(() => {
     if (!withdrawn) return;
-    session.current?.close();
-    navigation.goBack();
-  }, [withdrawn, navigation]);
+    const editing = session.current;
+    editing?.close();
+    const leave = () => navigation.goBack();
+    // Text typed and not saved stays the person's own to copy, as the draft goes.
+    const unsaved = editing?.unsaved() ?? null;
+    if (unsaved === null || unsaved === editing?.saved) return leave();
+    Alert.alert(
+      words.edit.error,
+      words.edit.leaveUnsaved,
+      [
+        {
+          text: words.edit.copyText,
+          onPress: () => void Share.share({ message: unsaved }).finally(leave),
+        },
+        { text: words.edit.discard, style: 'destructive', onPress: leave },
+      ],
+      { cancelable: false },
+    );
+  }, [withdrawn, navigation, words]);
 
   // Back online, what failed is saved again.
   useEffect(
@@ -370,17 +395,30 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     navigation.setOptions({ title: words.edit.edit });
   }, [navigation, words]);
 
+  // The images given, as the reader gives a page's (`readImages`): a few
+  // read at a time, and all of them together within its limit.
+  const images = useRef({ spent: 0, reading: 0, waiting: [] as (() => void)[] });
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const attachment = prepared.attachments.find((each) => each.id === id);
+    const given = images.current;
     if (!attachment || attachment.size > IMAGE_LIMIT) return null;
+    if (given.spent + attachment.size > IMAGES_LIMIT) return null;
+    if (given.reading >= IMAGES_AT_ONCE) {
+      await new Promise<void>((resolve) => given.waiting.push(resolve));
+    }
+    given.reading += 1;
     try {
       const { library, ctx } = current.current;
       const bytes = await library.readAttachment(ctx, prepared.ref, 'draft', attachment);
-      if (bytes.length > IMAGE_LIMIT) return null;
+      if (bytes.length > IMAGE_LIMIT || given.spent + bytes.length > IMAGES_LIMIT) return null;
+      given.spent += bytes.length;
       return `data:${attachment.mediaType};base64,${base64(bytes)}`;
     } catch {
       return null;
+    } finally {
+      given.reading -= 1;
+      given.waiting.shift()?.();
     }
   };
 
