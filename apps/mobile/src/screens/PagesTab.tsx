@@ -672,8 +672,17 @@ async function pageInfo(
       withdraw(ctx, pageId, true, { refused: true, at });
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
-      await keepAccess(ctx, spaceId, pageId, { refused: true }, at).catch(() => {});
-      tools.keepSpace(spaceId);
+      // In the space it's kept in, which a link may not name, as one from
+      // before the page moved.
+      let keptIn = spaceId;
+      try {
+        keptIn = library.keptPageInfo(ctx, pageId).spaceId;
+      } catch {
+        keptIn = spaceId;
+      }
+      await keepAccess(ctx, keptIn, pageId, { refused: true }, at).catch(() => {});
+      tools.keepSpace(keptIn);
+      if (keptIn !== spaceId) tools.keepSpace(spaceId);
     }
     // Moved to another space, where this person can open it: there instead.
     const place =
@@ -739,6 +748,10 @@ async function openPage(
   const found = await pageInfo(tools, spaceId, pageId, signal);
   if (found.kind === 'moved') return found;
   const { info, served, asked } = found;
+  // In another space than the link named, as one from before the page
+  // moved: opened there, before its version loads, so the screen follows
+  // that space's changes.
+  if (info.spaceId !== spaceId) return { kind: 'moved', spaceId: info.spaceId, pageId };
   // Offline, a page the server last gave this person to read, and nothing
   // the keeper listed since says otherwise (`access.ts`), reads the
   // publication the server named, whatever the kept tree says: not a
@@ -912,16 +925,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : null,
     [opened, server, shownTitle, shownEmoji, linked, words, library],
   );
-  // Moved meanwhile: the page where it is now takes this one's place. Or
-  // in another space than the link named: the screen follows that space's
-  // changes, as the server places it.
+  // Moved meanwhile, or in another space than the link named: the page
+  // where it is takes this one's place.
   useEffect(() => {
     if (opened?.kind === 'moved') {
       navigation.replace('Page', { spaceId: opened.spaceId, pageId: opened.pageId, title, emoji });
-    } else if (opened?.kind === 'page' && opened.spaceId !== spaceId) {
-      navigation.setParams({ spaceId: opened.spaceId });
     }
-  }, [opened, navigation, title, emoji, spaceId]);
+  }, [opened, navigation, title, emoji]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
