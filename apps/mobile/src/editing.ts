@@ -140,6 +140,12 @@ export class EditSession {
       // keeps it, link table and region included.
       base = await this.#reopen(attempt.revisionId);
       this.#retire(attempt.linkChoices, base.payload);
+      // Its links worked out, as far as its table shows: no pick it went
+      // with lost to an entry carried from before.
+      const table = this.#library.linkTableOf(base.payload);
+      worked = [...(attempt.linkChoices ?? [])].every(
+        ([key, pageId]) => !table.has(key) || table.get(key) === pageId,
+      );
     }
     this.#attempt = null;
     this.#base = base;
@@ -198,9 +204,13 @@ export class EditSession {
     this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
   }
 
-  /** The link table the next save starts from, with the picks it will send. */
-  links(): Map<string, PageId> {
-    return new Map([...this.#library.linkTableOf(this.#base.payload), ...this.#picks]);
+  /**
+   * The link table the next save starts from, with the picks it will send
+   * that a link here may still name (`allowed`), as the web's shows it.
+   */
+  links(allowed: ReadonlySet<PageId> | null): Map<string, PageId> {
+    const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
+    return new Map([...this.#library.linkTableOf(this.#base.payload), ...holding]);
   }
   /** The files the next save lists: the draft's, and those added since. */
   #files(): AttachmentRef[] {

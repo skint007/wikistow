@@ -246,7 +246,7 @@ describe('editing a page on the phone', () => {
     const { editing } = session(save);
     const peas = 'page-peas' as never;
     editing.chooseLink('peas', peas);
-    expect(editing.links().get('peas')).toBe(peas);
+    expect(editing.links(new Set([peas])).get('peas')).toBe(peas);
     await editing.flush();
     expect(sent).toHaveLength(1);
     expect(sent[0]?.linkChoices?.get('peas')).toBe(peas);
@@ -255,7 +255,7 @@ describe('editing a page on the phone', () => {
     await editing.flush();
     expect(sent).toHaveLength(2);
     expect(sent[1]?.linkChoices).toBeUndefined();
-    expect(editing.links().get('peas')).toBe(peas);
+    expect(editing.links(new Set([peas])).get('peas')).toBe(peas);
     editing.edit('# Beds\n\n[[Peas]]');
     await editing.flush();
     expect(sent).toHaveLength(2);
@@ -321,6 +321,40 @@ describe('editing a page on the phone', () => {
     await editing.retry();
     expect(calls).toBe(2);
     expect(sent).toHaveLength(1);
+    expect(editing.done).toBe(true);
+  });
+
+  it('sends a pick again when the save found made carried the old entry', async () => {
+    const { sent, save: landing } = server();
+    let calls = 0;
+    const save: SaveDraft = async (input) => {
+      calls += 1;
+      // Landed with the table carried as it was, the pick not in it; its answer lost.
+      if (calls === 1) {
+        landed.set(input.revisionId, {
+          revisionId: input.revisionId,
+          region: REGION,
+          payload: input.payload,
+        });
+        throw new ApiError(0, 'network', 'No answer');
+      }
+      if (calls === 2) throw new ApiError(409, 'duplicate', 'Made already');
+      return landing(input);
+    };
+    const opened = base('draft-0', '# Beds\n\n[[Peas]]');
+    opened.payload = {
+      ...opened.payload,
+      extensions: {
+        'wikistow.links': { format: 1, links: [{ key: 'peas', pageId: 'page-old' }] },
+      },
+    };
+    const editing = new EditSession(library, opened, save, reopen, () => {});
+    editing.chooseLink('peas', 'page-new' as never);
+    await editing.flush();
+    await editing.retry();
+    // Its table held the old page: the pick went again, and that save took it.
+    expect(calls).toBe(3);
+    expect(sent[0]?.linkChoices?.get('peas')).toBe('page-new');
     expect(editing.done).toBe(true);
   });
 

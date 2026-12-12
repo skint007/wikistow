@@ -34,6 +34,7 @@ export type ToEditor =
       pages: LinkablePage[] | null;
       targets: string[] | null;
       table: [string, string][];
+      canCreate: boolean;
     };
 
 /** To the app. */

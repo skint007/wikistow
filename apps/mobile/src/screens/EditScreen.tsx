@@ -107,8 +107,6 @@ type Prepared =
       tree: Tree | null;
       /** The draft's title, which what a link may name depends on. */
       title: string;
-      /** The page's folder, where a page made for a link goes. */
-      parentId: FolderId | null;
     }
   /** Saved by a newer version of WikiStow. */
   | { kind: 'newer' }
@@ -153,13 +151,21 @@ async function prepare(
     table: [...table],
     tree,
     title: payload.title,
-    parentId: tree?.pages.find((page) => page.id === pageId)?.parentId ?? null,
   };
 }
 
-/** Whether a page can be made for a link here: not at the top of a space whose own name failed its checks, as on the web. */
-const canCreate = (draft: Extract<Prepared, { kind: 'draft' }>) =>
-  draft.tree !== null && (draft.parentId !== null || !!draft.tree.space?.metadata);
+/**
+ * Where a page made for a link from `pageId` goes, as the space's tree now
+ * has it: the page's own folder. Null where none can be made: no tree, the
+ * page not in it, or the top of a space whose own name failed its checks,
+ * as on the web.
+ */
+function madeIn(tree: Tree | null, pageId: PageId): { parentId: FolderId | null } | null {
+  const entry = tree?.pages.find((page) => page.id === pageId);
+  if (!tree || !entry) return null;
+  if (entry.parentId === null && !tree.space?.metadata) return null;
+  return { parentId: entry.parentId };
+}
 
 const base64 = (bytes: Uint8Array): string => {
   let text = '';
@@ -653,8 +659,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const linksNow = () => {
     const { pages, targets } = linking.current;
     const table =
-      session.current?.links() ?? new Map(prepared?.kind === 'draft' ? prepared.table : []);
-    return { pages, targets: targets ? [...targets] : null, table: [...table] };
+      session.current?.links(targets) ?? new Map(prepared?.kind === 'draft' ? prepared.table : []);
+    const canCreate =
+      prepared?.kind === 'draft' && madeIn(linking.current.tree, prepared.ref.pageId) !== null;
+    return { pages, targets: targets ? [...targets] : null, table: [...table], canCreate };
   };
   // Given to the editor when it changed: a page made, a pick, or a save whose
   // table dropped a link's entry, its link gone from the text.
@@ -687,40 +695,47 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // The latest asked for stands: one asked before it waits for it, so an
   // older answer can't put an older tree back. Pages made here that it
   // lists are made: the links written for them mean them.
-  const reloadLinks = async (): Promise<void> => {
+  const reloadLinks = (): Promise<void> => {
     const editing = session.current;
-    if (prepared?.kind !== 'draft' || !editing) return;
+    if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
     const { library, ctx } = current.current;
     const asked = (refreshes.current += 1);
-    const loading = library.loadTree(ctx, prepared.ref.spaceId);
-    latestReload.current = loading.then(
-      () => {},
-      () => {},
-    );
-    let fresh: Tree;
-    try {
-      fresh = await loading;
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'unauthenticated') {
-        current.current.signedOut();
+    const reload = (async () => {
+      let fresh: Tree;
+      try {
+        fresh = await library.loadTree(ctx, prepared.ref.spaceId);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'unauthenticated') {
+          current.current.signedOut();
+        }
+        // The tree it had stays; a page made here keeps its IDs.
+        return;
       }
-      // The tree it had stays; a page made here keeps its IDs.
-      return;
-    }
-    if (asked !== refreshes.current) return latestReload.current;
-    if (session.current !== editing || editing.closed) return;
-    linking.current = {
-      tree: fresh,
-      pages: library.reader.linkablePages(fresh),
-      targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
-    };
-    for (const [key, made] of making.current) {
-      if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
-      making.current.delete(key);
-      // Even where another page this draft can't name has its title, as on the web.
-      if (linking.current.targets?.has(made.pageId)) editing.chooseLink(key, made.pageId);
-    }
-    sendLinks();
+      if (asked !== refreshes.current) return;
+      if (session.current !== editing || editing.closed) return;
+      linking.current = {
+        tree: fresh,
+        pages: library.reader.linkablePages(fresh),
+        targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
+      };
+      for (const [key, made] of making.current) {
+        if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
+        making.current.delete(key);
+        // Even where another page this draft can't name has its title, as on the web.
+        if (linking.current.targets?.has(made.pageId)) editing.chooseLink(key, made.pageId);
+      }
+      sendLinks();
+    })();
+    latestReload.current = reload;
+    // Done once the latest asked for is, whichever that is by then.
+    return (async () => {
+      let waiting = reload;
+      await waiting;
+      while (latestReload.current !== waiting) {
+        waiting = latestReload.current;
+        await waiting;
+      }
+    })();
   };
 
   // A page made for a link to one that doesn't exist, next to this one, as
@@ -728,7 +743,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const create = async (title: string) => {
     const editing = session.current;
     const { tree, pages } = linking.current;
-    if (prepared?.kind !== 'draft' || !editing || !tree || !canCreate(prepared)) return;
+    if (prepared?.kind !== 'draft' || !editing || !tree) return;
+    // In the page's folder as the tree has it now: moved since it opened, there.
+    const place = madeIn(tree, prepared.ref.pageId);
+    if (!place) return;
     const { library, ctx } = current.current;
     const key = library.reader.linkKey({ target: title });
     // As the editor offers it: a title a link can be written with, that no
@@ -753,7 +771,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       await library
         .createPage(ctx, {
           spaceId,
-          parentId: prepared.parentId,
+          parentId: place.parentId,
           title: made.title,
           tree,
           pageId: made.pageId,
@@ -842,7 +860,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
           attachments: files.current,
           ...links,
-          canCreate: canCreate(prepared),
           language: catalogFor(phoneLanguage()),
         },
       });

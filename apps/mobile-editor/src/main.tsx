@@ -31,7 +31,7 @@ function attachmentLink(ref: AttachmentRef) {
 }
 
 /** What links may name, and the table the next save starts from (`Opening`). */
-type Linking = Pick<Opening, 'pages' | 'targets' | 'table'>;
+type Linking = Pick<Opening, 'pages' | 'targets' | 'table' | 'canCreate'>;
 
 function Editor({
   opening,
@@ -44,6 +44,15 @@ function Editor({
   // As opened, then as the app says after a page is made, a link picked or a save.
   const linking = opening;
   const [choosing, setChoosing] = useState<{ key: string; target: string } | null>(null);
+  // Not while held: the chooser is outside what holding makes inert, and a
+  // pick then would come after the text leaving saves was read.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type === 'hold' && message.on) setChoosing(null);
+      }),
+    [],
+  );
   const targets = useMemo(
     () => (linking.targets ? new Set(linking.targets) : null),
     [linking.targets],
@@ -190,9 +199,9 @@ function Root() {
     () =>
       listen((message) => {
         if (message.type === 'links') {
-          const { pages, targets, table } = message;
-          early.current = { pages, targets, table };
-          onLinks(() => ({ pages, targets, table }));
+          const { pages, targets, table, canCreate } = message;
+          early.current = { pages, targets, table, canCreate };
+          onLinks(() => ({ pages, targets, table, canCreate }));
           return;
         }
         if (message.type === 'hold') {
