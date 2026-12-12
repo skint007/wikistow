@@ -30,10 +30,9 @@ import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { pageAddress } from '../pages';
 import { colors, space } from '../theme';
-import { editorOpened } from '../unsaved';
+import { editorOpened, rescue } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor } from '../words';
-import { offerCopy } from './ask-to-drop';
 import { Button, Problem } from './parts';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
@@ -335,9 +334,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (!live) return;
       setReleased(true);
       const text = read ?? held;
-      const leave = () => setFree(true);
-      if (text === null || text === editing?.saved) return leave();
-      void offerCopy(words, text).then(leave);
+      // Kept to copy over whatever shows next (`RecoveryScreen`); the editor goes at once.
+      if (text !== null && text !== editing?.saved) rescue(text);
+      setFree(true);
     });
     return () => {
       live = false;
@@ -363,7 +362,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // Drawn afresh after its renderer ended (`redraw`).
   const [drawn, setDrawn] = useState(0);
+  const renderer = useRef(0);
   const redraw = () => {
+    renderer.current += 1;
     readied.current = false;
     loaded.current = false;
     // The images the renderer that ended was given went with it.
@@ -421,6 +422,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         unsaved: () => !answered.current || !(session.current?.done ?? true),
         close: () => session.current?.close(),
         resume,
+        expired: () => expiredNow.current,
         capture: async () => {
           post({ type: 'hold', on: true });
           const editing = session.current;
@@ -492,7 +494,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (given.closed || bytes.length > attachment.size) return null;
       kept = bytes.length;
       return `data:${attachment.mediaType};base64,${base64(bytes)}`;
-    } catch {
+    } catch (error) {
+      // The session ended: signed out, as a save's would.
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        expiredNow.current = true;
+        setExpired(true);
+      }
       return null;
     } finally {
       // Only what was given stays counted.
@@ -531,7 +538,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'changed') {
       session.current?.edit(message.markdown);
     } else if (message.type === 'attachment') {
-      void image(message.id).then((url) => post({ type: 'attachment', id: message.id, url }));
+      // To the renderer that asked: one drawn afresh since asks again.
+      const asking = renderer.current;
+      void image(message.id).then((url) => {
+        if (asking === renderer.current) post({ type: 'attachment', id: message.id, url });
+      });
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);

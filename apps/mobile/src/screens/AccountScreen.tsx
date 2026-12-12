@@ -14,7 +14,7 @@ import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
-import { askToDrop, offerCopy } from './ask-to-drop';
+import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
@@ -99,13 +99,15 @@ export function AccountScreen({
     [signedOut],
   );
   // The server ended the session: an open editor's text that can't be
-  // saved now is offered to copy first (`rescueEdits`), once.
+  // saved now is read and kept first (`rescueEdits`, at most the editor's
+  // short read), then the phone signs out at once; the text is offered to
+  // copy over whatever shows next (`RecoveryScreen`).
   const rescuing = useRef(false);
   const serverLeave = useCallback(() => {
     if (over.current || rescuing.current) return;
     rescuing.current = true;
-    void rescueEdits((text) => offerCopy(words, text)).finally(() => leave(true));
-  }, [leave, words]);
+    void rescueEdits().finally(() => leave(true));
+  }, [leave]);
 
   // Counts the questions put to the server, so that only the newest one's
   // answer is shown: an older one can come in later, as when it timed out.

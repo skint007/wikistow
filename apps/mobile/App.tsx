@@ -21,6 +21,7 @@ import {
   vaultLibrary,
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { signOutSession } from '@wikistow/client/app-sign-in';
@@ -185,6 +186,8 @@ export default function App() {
           kept={kept}
         />
       )}
+      {/* Over everything: what couldn't be saved, until copied or discarded. */}
+      <RecoveryScreen words={words} />
       <StatusBar style="dark" />
     </SafeAreaProvider>
   );

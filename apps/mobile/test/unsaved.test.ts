@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  dismissRescued,
+  editorOpened,
+  rescue,
+  rescueEdits,
+  rescuedTexts,
+  settleEdits,
+  type OpenEditor,
+} from '../src/unsaved.ts';
+
+/** An editor as lock, sign-out and the server's sign-out see it. */
+function editor(state: { unsaved?: boolean; expired?: boolean; text?: string | null } = {}) {
+  const calls: string[] = [];
+  const open: OpenEditor = {
+    settle: async () => void calls.push('settle'),
+    unsaved: () => state.unsaved ?? false,
+    expired: () => state.expired ?? false,
+    close: () => void calls.push('close'),
+    resume: () => void calls.push('resume'),
+    capture: async () => {
+      calls.push('capture');
+      return state.text ?? null;
+    },
+  };
+  const closing = editorOpened(open);
+  return { calls, closing };
+}
+
+describe('what lock and sign-out do with an open editor', () => {
+  it('goes on once everything is saved, asking nothing', async () => {
+    const { calls, closing } = editor();
+    let asked = false;
+    expect(await settleEdits(async () => (asked = true))).toBe(true);
+    expect(asked).toBe(false);
+    expect(calls).toEqual(['settle']);
+    closing();
+  });
+
+  it('asks before losing what isn’t saved, and lets the editor go on if the person stays', async () => {
+    const { calls, closing } = editor({ unsaved: true });
+    expect(await settleEdits(async () => false)).toBe(false);
+    expect(calls).toEqual(['settle', 'resume']);
+    expect(await settleEdits(async () => true)).toBe(true);
+    expect(calls.at(-1)).toBe('close');
+    closing();
+  });
+
+  it('leaves the choice to the server’s sign-out once the session ended', async () => {
+    const { closing } = editor({ unsaved: true, expired: true });
+    let asked = false;
+    expect(await settleEdits(async () => (asked = true))).toBe(false);
+    expect(asked).toBe(false);
+    closing();
+  });
+});
+
+describe('text kept when it can’t be saved', () => {
+  it('reads what the editor holds, closes it, and keeps the text until it is dismissed', async () => {
+    const { calls, closing } = editor({ text: '# Unsaved' });
+    await rescueEdits();
+    expect(calls).toEqual(['capture', 'close']);
+    rescue('# Another');
+    expect(rescuedTexts()).toEqual(['# Unsaved', '# Another']);
+    dismissRescued();
+    expect(rescuedTexts()).toEqual(['# Another']);
+    dismissRescued();
+    expect(rescuedTexts()).toEqual([]);
+    closing();
+  });
+
+  it('keeps nothing when the editor held nothing unsaved, or none is open', async () => {
+    const { closing } = editor({ text: null });
+    await rescueEdits();
+    closing();
+    await rescueEdits();
+    expect(rescuedTexts()).toEqual([]);
+  });
+});

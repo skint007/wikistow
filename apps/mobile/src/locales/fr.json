@@ -124,6 +124,7 @@
     "discard": "Abandonner",
     "cancel": "Annuler",
     "lockUnsaved": "Vos dernières modifications de cette page ne sont pas enregistrées. Verrouiller quand même et les perdre ?",
-    "copyText": "Copier le texte"
+    "copyText": "Copier le texte",
+    "notSaved": "Le brouillon n’a pas pu être enregistré"
   }
 }
