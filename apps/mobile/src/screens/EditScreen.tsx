@@ -1,4 +1,5 @@
 import { usePreventRemove } from '@react-navigation/native';
+import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AttachmentRef, LinkablePage, RevisionId } from '@wikistow/client';
@@ -17,6 +18,7 @@ import {
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Share,
@@ -192,6 +194,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const current = useRef(tools);
   current.current = tools;
   const queries = useQueryClient();
+  const headerHeight = useHeaderHeight();
   const [html, setHtml] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [failed, setFailed] = useState(false);
@@ -593,7 +596,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         ? words.edit.tooLarge
         : words.edit[status];
   return (
-    <View style={styles.grow}>
+    // Above the keyboard: the editor's page shrinks to what shows, so its
+    // format toolbar, fixed to the bottom while typing, rides the keyboard.
+    <KeyboardAvoidingView
+      style={styles.grow}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
         {status === 'error' && !refusal && (
@@ -634,6 +643,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         {...(Platform.OS === 'ios' && {
           allowsLinkPreview: false,
           dataDetectorTypes: 'none' as const,
+          // The format toolbar rides the keyboard in its place.
+          hideKeyboardAccessoryView: true,
         })}
       />
       {withdrawn && (
@@ -642,7 +653,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           <ActivityIndicator color={colors.primary} />
         </View>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

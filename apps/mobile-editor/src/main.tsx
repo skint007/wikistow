@@ -9,9 +9,11 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import '@wikistow/ui/styles.css';
+import './keyboard.css';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { imageUrl, listen, send, type Opening } from './bridge';
+import { followKeyboard } from './keyboard';
 
 function Editor({ opening }: { opening: Opening }) {
   const links = useMemo<LinkAssist>(
@@ -103,6 +105,9 @@ document.addEventListener(
   true,
 );
 window.open = () => null;
+
+// The format toolbar rides the keyboard while typing (`keyboard.css`).
+followKeyboard();
 
 // The UI's links are the router's (`Link`), as in the web app: here a
 // router of its own, in memory, whose one route is the editor.
