@@ -1,0 +1,41 @@
+/*
+ * The visual editor's format toolbar, on the keyboard while typing: fixed
+ * to the bottom of what shows, above the keyboard (the Edit screen
+ * shrinks the page to that; `--keyboard` where it isn't), in one row that
+ * scrolls sideways. The editor's own scrolling part, after it, scrolls on
+ * past its end by the toolbar's height, keeping its own height, so the
+ * last line can come out from under it.
+ */
+html.typing [role='toolbar'][aria-controls='page-visual'] {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--keyboard, 0px);
+  z-index: 40;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  border-bottom: none;
+  padding-bottom: 12px;
+}
+
+html.typing [role='toolbar'][aria-controls='page-visual'] + * {
+  scroll-padding-bottom: 60px;
+}
+
+/* On the text itself: the wrappers around it keep their height. */
+html.typing #page-visual {
+  padding-bottom: 60px;
+}
+
+/*
+ * On a short screen (the keyboard up, typing in the source side of split),
+ * the toolbar where it is stays one row too, leaving the visual side room.
+ */
+@media (max-height: 420px) {
+  [role='toolbar'][aria-controls='page-visual'] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}
