@@ -1408,6 +1408,30 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('Kindly review XPlan A before the meeting!\n');
       });
 
+      it('leaves a cursor at the start of a selection across paragraphs, one of them split (#1056)', async () => {
+        const m = await mount(
+          'I called Alex. Then we called Alex. We left!\n\nNext week\n\nMore\n',
+        );
+        m.dom.focus();
+        const view = viewOf(m.dom);
+        const { doc } = view.state;
+        let [from, to] = [-1, -1];
+        doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          const text = node.text ?? '';
+          if (text.startsWith('I called')) from = pos + text.lastIndexOf('Alex');
+          if (text === 'Next week') to = pos + 4;
+        });
+        act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from, to))));
+        await act(async () => {
+          expect(await m.handle.take?.('She called Alex.\n\nMore!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        // Their `Alex.` and `More!` both kept.
+        expect(m.handle.read()).toBe('She called XAlex.\n\nMore!\n');
+      });
+
       it('replaces a link selected though another changed the text either side of it (#1056)', async () => {
         const m = await mount('An early [Meeting](https://a.test/) tonight.\n');
         m.dom.focus();

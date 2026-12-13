@@ -286,7 +286,11 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
     if (k === places?.step && from < to) {
       const was = (tr.docs[k] ?? tr.doc).resolve(from);
       const inSplit = places.split.some(([lo, hi]) => lo < was.end() && hi > was.start());
-      if (inSplit && was.parent.isTextblock && was.end() >= to) {
+      const one = was.parent.isTextblock && was.end() >= to;
+      // Across blocks, with a split edit in it: which of a split block's
+      // text it still holds can't be told by one block's text.
+      if (!one && places.split.some(([lo, hi]) => lo < to && hi > from)) to = from;
+      else if (inSplit && one) {
         const at = from - was.start();
         wanted = unitsIn(was.parent, at, to - was.start(), known);
         const all = unitsIn(was.parent, 0, was.parent.content.size, known);
