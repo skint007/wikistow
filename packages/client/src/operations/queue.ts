@@ -2177,13 +2177,7 @@ export class OfflineQueue {
         // now goes on top of it, or in its place, never the refused file
         // again. Not known, it stays recorded, as it may have landed.
         if (failure && !asked && entry.sending && !entry.newPage) {
-          const landed = await openRevisionOf(ctx, page, 'draft', attempt.revisionId, {
-            fresh: true,
-          }).then(
-            () => true,
-            (error: unknown) =>
-              error instanceof ApiError && error.code === 'not-found' ? false : null,
-          );
+          const landed = await this.#triedLanded(ctx, entry, attempt.revisionId);
           if (landed) {
             await this.#landed(entry, attempt);
             return;
@@ -2195,6 +2189,29 @@ export class OfflineQueue {
       }
     }
     await this.#landed(entry, attempt);
+  }
+
+  /**
+   * Whether the try recorded as `revisionId` for `entry` landed: true if the
+   * server's draft head is it, or opens; false only while the head is still
+   * the draft it was based on, so nothing landed since; else not known, as
+   * for one the person can't read now, or a draft head out of reach.
+   */
+  async #triedLanded(
+    ctx: ClientContext,
+    entry: QueuedPage,
+    revisionId: RevisionId,
+  ): Promise<boolean | null> {
+    const page = { spaceId: entry.spaceId, pageId: entry.id };
+    try {
+      const { draftHead } = (await loadPage(ctx, entry.id)).heads;
+      if (draftHead === revisionId) return true;
+      if (draftHead !== null && draftHead === entry.basedOn) return false;
+      await openRevisionOf(ctx, page, 'draft', revisionId, { fresh: true });
+      return true;
+    } catch {
+      return null;
+    }
   }
 
   // What was recorded as `revisionId` was never sent: it goes, unless recorded again since.
@@ -2260,10 +2277,11 @@ export class OfflineQueue {
         sending: null,
         live: null,
       });
-      // Files only what landed named, which nothing names now, are let go of.
-      const named = new Set((await this.entries()).flatMap(filesOf));
-      const loose = sent.payload.attachments.filter((ref) => !named.has(ref.blobHash));
-      await this.#store.queue.remove(loose.map((ref) => this.#blobName(ref.blobHash)));
+      // What landed named is on the server now, listed by it: what was typed
+      // after needn't send those files again, and this device lets them go.
+      await this.#store.queue.remove(
+        sent.payload.attachments.map((ref) => this.#blobName(ref.blobHash)),
+      );
     });
     this.#emit({
       kind: 'landed',

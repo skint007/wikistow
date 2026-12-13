@@ -298,6 +298,26 @@ describe('changes made offline', () => {
     expect(now.attachments).toEqual([]);
   });
 
+  it('keep a recorded try refused at its file when the server can’t say it didn’t land', async () => {
+    const { ctx, queue, page, based, refusing, payload, attach } = await device();
+    const big = await attach('big.txt');
+    const revisionId = newId(RevisionId);
+    await queue.lost({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a big file'), attachments: [big] },
+      revisionId,
+    });
+    // Saved over elsewhere since: the head isn't its base any more, so only
+    // the try's own version could say it landed, and that is not found.
+    await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('elsewhere') });
+    expect(await queue.send(refusing)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure?.kind).toBe('refused');
+    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(revisionId);
+  });
+
   it('record afresh a change whose file got no answer, its draft never sent', async () => {
     const { ctx, person, queue, page, based, draft, payload, attach } = await device();
     const removed = await attach('removed.txt');
@@ -396,8 +416,7 @@ describe('changes made offline', () => {
   });
 
   it('hand a publish’s draft refused at its file to the page’s change, to land under its ID', async () => {
-    const { ctx, queue, page, based, head, draft, losing, refusing, payload, attach } =
-      await device();
+    const { queue, page, based, head, draft, losing, refusing, payload, attach } = await device();
     const ref = await attach('map.txt');
     const first = await queue.saveDraft({
       page,
@@ -423,19 +442,18 @@ describe('changes made offline', () => {
     expect(await head()).toBe(recorded);
 
     // Refused at its file, the publish's draft goes to the page's change,
-    // whose own send finds it landed: what was typed after goes on top of it.
+    // whose own send finds it landed: what was typed after goes on top of
+    // it, its file there already, so the uploads refused still don't stop it.
     expect(await queue.send(refusing)).toBe('sent');
-    const change = await queue.entryNow(page.pageId);
-    expect(change?.basedOn).toBe(recorded);
-    expect(change?.sending).toBeNull();
-
-    await queue.discard({ kind: 'publish', id: page.pageId });
-    await queue.retry(change!);
-    expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
+    expect(await queue.entryNow(page.pageId)).toBeNull();
     const now = await draft();
     expect(now.markdown).toBe('half typed');
     expect(now.basedOn).toBe(recorded);
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    // The publish itself stopped, for the person to press again.
+    const [stopped, ...rest] = await queue.entries();
+    expect(rest).toEqual([]);
+    expect(stopped).toMatchObject({ kind: 'publish', failure: { kind: 'refused' } });
   });
 
   it('make a page whose answer was lost only once', async () => {
