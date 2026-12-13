@@ -354,6 +354,27 @@ const UPLOADED_MS = 60 * 60 * 1000;
 // they are, so they can be counted before anyone unlocks.
 const ENTRY = 'e';
 const BLOB = 'b';
+// When each file no entry names was first seen so (`reclaim`).
+const LOOSE = 'l';
+
+// How long a file no entry names stays, from when a session first saw it
+// so: a draft view may hold one it attached, about to save it, for as long
+// as it is open, and longer than the day the server keeps an upload nothing
+// lists, so a save from that view can still send it.
+const LOOSE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Files held by what outlives a session in this process, as a phone share
+// held across a lock (`OfflineQueue.hold`), by holder: never reclaimed while
+// held, and carried along when the queue is sealed under a new key.
+// Each holds the files' hashes, and the names they are stored under, the
+// earlier key's too while a rotation hasn't moved them.
+const heldFiles = new Map<
+  object,
+  { installationId: InstallationId; hashes: Set<string>; names: Set<string> }
+>();
+const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
+
+const LooseJson = z.record(z.string(), z.number());
 
 /**
  * How many changes `store` holds that haven't been sent, read before any
@@ -474,6 +495,33 @@ export async function sealQueueAgain(
     await store.queue.remove([name]);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
+  // Files held for what outlives a session (`hold`), which no change names
+  // yet, move too, so the session under `to` can send them. Best effort:
+  // one that doesn't move stays under `from`, where its hold keeps it.
+  const heldMoved: string[] = [];
+  for (const held of heldFiles.values()) {
+    for (const blobHash of held.hashes) {
+      const old = blobNameOf(from, blobHash);
+      if (!listed.has(old) || moved.has(old)) continue;
+      // Its name now, kept from reclaim should the move fail.
+      held.names.add(old);
+      try {
+        const opened = from.open(old, await readListed(store.queue, old));
+        if (!opened) continue;
+        const renamed = blobNameOf(to, blobHash);
+        await store.queue.write(renamed, to.seal(renamed, opened));
+        held.names.add(renamed);
+        heldMoved.push(old);
+      } catch {
+        // Left as it was.
+      }
+    }
+  }
+  if (heldMoved.length > 0) await store.queue.remove(heldMoved).catch(() => {});
+  // The earlier key's reclaim marks go, as best effort: under `to`, each
+  // loose file is seen afresh.
+  const oldMarks = loosesName(from);
+  if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
 }
 
 /** An item `list` showed: its bytes, or a throw when it can't be read. */
@@ -537,6 +585,14 @@ type DraftSave = {
    * left as it was when absent.
    */
   stopped?: boolean;
+  /**
+   * An ID a request for this very save may have gone under already, its
+   * answer lost or unreadable: the change waits as being sent under it, as
+   * `lost` keeps one, so it goes again under it and a `duplicate` says it
+   * landed (#1049). Not where the change is being sent already, nor for a
+   * page made offline, whose drafts can't have gone before it was made.
+   */
+  revisionId?: RevisionId;
   /**
    * The payload is `basedOn`'s own, changed (a page renamed from its menu,
    * #816): never moved onto a change of the page that landed meanwhile, whose
@@ -739,6 +795,11 @@ export class OfflineQueue {
   async saveDraft(save: DraftSave): Promise<number> {
     const { entry, made } = await this.#store.queueExclusive(() => this.#saveDraft(save));
     this.#saved(entry, made);
+    // Kept as sent under the caller's ID, as `lost` keeps one.
+    if (save.revisionId && entry.sending?.revisionId === save.revisionId) {
+      const { spaceId, pageId } = save.page;
+      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId });
+    }
     return entry.version;
   }
 
@@ -795,6 +856,7 @@ export class OfflineQueue {
     live,
     stopped,
     asBased = false,
+    revisionId: tried,
   }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
     const picks = Object.fromEntries(linkChoices ?? []);
     // Read strictly: one that fails to read for now isn't written over.
@@ -859,8 +921,15 @@ export class OfflineQueue {
           at: this.#at(),
           live: live ?? null,
         };
+    const sent: QueuedPage =
+      tried && !entry.sending && !entry.newPage
+        ? {
+            ...entry,
+            sending: { revisionId: tried, version: entry.version, payload, partial: false },
+          }
+        : entry;
     const kept: QueuedPage =
-      stopped === undefined ? entry : { ...entry, failure: stopped ? { kind: 'conflict' } : null };
+      stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     await this.#write(kept);
     return { entry: kept, made: !before || rebased || stopped !== undefined };
   }
@@ -1293,6 +1362,30 @@ export class OfflineQueue {
   }
 
   /**
+   * Keep the files of `refs` from `reclaim` for `holder`, something that
+   * outlives this session in this process, as a phone share held across a
+   * lock, until `release(holder)`, from this or a later session's queue. A view of one session needs none:
+   * reclaim runs as a session opens, and its views go with the session.
+   */
+  hold(holder: object, refs: readonly AttachmentRef[]) {
+    const held = heldFiles.get(holder) ?? {
+      installationId: this.#installationId,
+      hashes: new Set<string>(),
+      names: new Set<string>(),
+    };
+    for (const ref of refs) {
+      held.hashes.add(ref.blobHash);
+      held.names.add(this.#blobName(ref.blobHash));
+    }
+    heldFiles.set(holder, held);
+  }
+
+  /** Let go of what `holder` held (`hold`): `reclaim`'s again, once no change names it. */
+  release(holder: object) {
+    heldFiles.delete(holder);
+  }
+
+  /**
    * A file added to `page`'s draft online: sealed for the draft, uploaded
    * (`put`) at once, so the server says then whether it takes it, and kept
    * here too until a save naming it lands, or it is let go of (`sent`). A
@@ -1365,10 +1458,13 @@ export class OfflineQueue {
    * name any of them, so nothing goes on its account. Only from within
    * `queueExclusive`.
    */
-  async #namedFiles(except: ReadonlySet<string> = new Set()): Promise<Set<string> | null> {
-    const names = (await this.#store.queue.list())
-      .map((item) => item.name)
-      .filter((name) => name.startsWith(ENTRY) && !except.has(name));
+  async #namedFiles(
+    except: ReadonlySet<string> = new Set(),
+    listed?: readonly string[],
+  ): Promise<Set<string> | null> {
+    const names = (listed ?? (await this.#store.queue.list()).map((item) => item.name)).filter(
+      (name) => name.startsWith(ENTRY) && !except.has(name),
+    );
     const named = new Set<string>();
     for (const name of names) {
       const entry = await this.#read(name);
@@ -1376,6 +1472,67 @@ export class OfflineQueue {
       for (const blobHash of filesOf(entry)) named.add(blobHash);
     }
     return named;
+  }
+
+  /**
+   * Reclaim the files this queue holds that no entry names (#1049), as one
+   * attached for a draft never saved, the app killed between. As a session
+   * opens, before it writes anything. Another tab or window may hold one
+   * it attached and is about to save, so none goes at once: each is noted
+   * when first seen so, and goes once it has been so for `LOOSE_FOR_MS`.
+   * Only what session openings see counts: one named and left out again
+   * between two keeps its first note. One held for what outlives a
+   * session (`hold`) is never noted. An entry that can't be read may name
+   * any, so then nothing goes. How many went.
+   */
+  async reclaim(now = Date.now()): Promise<number> {
+    return this.#store.queueExclusive(async () => {
+      // One listing for entries and files alike, so a file is never seen
+      // without the entries listed beside it. With an entry that can't be
+      // read, which may name any file, nothing goes.
+      const names = (await this.#store.queue.list()).map((item) => item.name);
+      const files = await this.#namedFiles(new Set(), names);
+      if (!files) return 0;
+      const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
+      // Nor one held for what outlives a session (`hold`): under this
+      // session's key, as one held mid-lock may have been named under none,
+      // and any other name it is stored by.
+      for (const held of heldFiles.values()) {
+        if (held.installationId !== this.#installationId) continue;
+        for (const blobHash of held.hashes) named.add(this.#blobName(blobHash));
+        for (const name of held.names) named.add(name);
+      }
+      const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
+      const marksName = loosesName(this.#sealer);
+      const sealed = names.includes(marksName)
+        ? await this.#store.queue.read(marksName).catch(() => null)
+        : null;
+      const opened = sealed && this.#sealer.open(marksName, sealed);
+      let seen: Record<string, number> = {};
+      try {
+        if (opened) seen = LooseJson.parse(JSON.parse(decodeUtf8(opened, 'loose files')));
+      } catch {
+        // Unreadable: each is seen afresh.
+      }
+      const marks: Record<string, number> = {};
+      const gone: string[] = [];
+      for (const name of loose) {
+        const since = seen[name];
+        // A clock set back counts from now.
+        if (since !== undefined && since <= now && now - since >= LOOSE_FOR_MS) gone.push(name);
+        else marks[name] = since !== undefined && since <= now ? since : now;
+      }
+      await this.#store.queue.remove(gone);
+      if (Object.keys(marks).length > 0) {
+        await this.#writable().write(
+          marksName,
+          this.#sealer.seal(marksName, utf8(JSON.stringify(marks))),
+        );
+      } else if (sealed !== null || names.includes(marksName)) {
+        await this.#store.queue.remove([marksName]);
+      }
+      return gone.length;
+    });
   }
 
   /** Those of `refs` whose files this queue holds, added offline and not sent yet. */

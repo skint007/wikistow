@@ -54,8 +54,9 @@ export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revision
   revisionId?: RevisionId;
   /**
    * With `revisionId`: a request under it may have gone already, its answer
-   * lost or unreadable. One whose file then gets no answer waits in the
-   * queue as sent under that ID, so it reads as landed if it did.
+   * lost or unreadable. Into the queue, the save then waits as being sent
+   * under that ID, so it reads as landed if it did, not as a conflict with
+   * itself (#1049). Without it, the queue sends it under an ID of its own.
    */
   sent?: boolean;
 };
@@ -378,6 +379,7 @@ export function createPageWriter({
                 ...entryOf(input),
                 seen,
                 onTop: onTop === input.basedOn,
+                ...(input.sent && input.revisionId && { revisionId: input.revisionId }),
               });
             } catch (error) {
               otherWindow = error instanceof ApiError && error.code === 'stale-head';

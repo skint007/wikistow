@@ -36,6 +36,8 @@ export type ShareProgress = {
   dropped: boolean;
   /** A save under way, which another waits for first. */
   running: Promise<unknown> | null;
+  /** Lets go of the files the queue keeps from reclaiming for this share (`OfflineQueue.hold`). */
+  release: (() => void) | null;
 };
 
 export type HeldShare = { shared: Shared; progress: ShareProgress };
@@ -83,6 +85,7 @@ export function nextShare(
             saved: false,
             dropped: false,
             running: null,
+            release: null,
           },
         };
       } else if (found.refused > 0) unreadable();
@@ -96,12 +99,15 @@ export function nextShare(
 /** Done with `share`, saved or dropped: its copies deleted, and it no longer held. */
 export function letGo(share: HeldShare) {
   for (const file of share.shared.files) dropShared(file.path);
+  // Its files are the queue's to reclaim again, once no change names them.
+  share.progress.release?.();
   if (held === share) held = null;
 }
 
 /** Signing out: the share held and every one waiting go, with all their copies. */
 export function forgetShares() {
   generation += 1;
+  held?.progress.release?.();
   held = null;
   clearShared();
 }

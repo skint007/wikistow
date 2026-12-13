@@ -683,6 +683,25 @@ describe('changes made offline', () => {
     expect(now.attachments.map((a) => a.name)).toEqual(['map.txt', 'added.txt']);
   });
 
+  it('send a save sent before under its ID from the queue as landed, never as a conflict with itself (#1049)', async () => {
+    const { ctx, queue, page, based, head, draft, payload } = await device();
+    const revisionId = newId(RevisionId);
+    // Sent online, it landed, and its answer couldn't be read.
+    await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('mine'), revisionId });
+    // Sent again offline, as the editor does, under its ID.
+    let online = false;
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => online });
+    await writer
+      .draft(page, { seen: null })
+      .save({ basedOn: based, payload: payload('mine'), revisionId, sent: true });
+
+    online = true;
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await head()).toBe(revisionId);
+    expect((await draft()).markdown).toBe('mine');
+  });
+
   it('make a page whose answer was lost only once', async () => {
     const { ctx, queue, spaceId, losing, draft } = await device();
     const made = await queue.newPage({

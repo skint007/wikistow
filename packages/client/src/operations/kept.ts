@@ -349,6 +349,8 @@ export class KeptContent {
   ): Promise<KeptContent> {
     const kept = new KeptContent(store, keptSealer(who), who.installationId);
     await kept.reload();
+    // Before anything is written: files no queued change names, long enough (#1049).
+    await kept.queue.reclaim().catch(() => {});
     return kept;
   }
 
