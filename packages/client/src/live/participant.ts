@@ -2209,7 +2209,10 @@ export class LiveParticipant {
   /**
    * Send a request from one of this app's joins, again unchanged after a
    * lost answer or a refusal to hurry, until it is answered, or given up
-   * once `cutoff` aborts.
+   * once `cutoff` aborts. A change (an `update`) is never sent again once
+   * the session stopped or closed meanwhile, whatever stopped it (#1074):
+   * no Saved notice would come after it, which a fold placed without a save
+   * needs. A Saved notice still goes again, as the change it follows is in.
    */
   async #sendAgain(body: Parameters<LiveTransport['send']>[0], cutoff?: AbortSignal) {
     for (let tries = 0; ; tries++) {
@@ -2222,6 +2225,9 @@ export class LiveParticipant {
           error instanceof ApiError && (outcomeUnknown(error) || error.code === 'rate-limited');
         if (!again || tries >= 20 || !this.#keyed() || cutoff?.aborted) throw error;
         await sleep(Math.min(250 * 2 ** tries, 2_000), this.#abort.signal, cutoff);
+        if (!this.#keyed() && body.messages.some(({ message }) => message.kind === 'update')) {
+          throw new CryptoError('malformed', 'This app is no longer in the session');
+        }
       }
     }
   }
