@@ -3,9 +3,10 @@ import type { Transaction } from '@milkdown/kit/prose/state';
 import { Mapping, Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { withoutEndBreaks } from './config';
-import { mapFromOutside, PLACES, sameButIds, type Places } from './plugins';
+import { mapFromOutside, onlyAt, PLACES, sameButIds, type Places } from './plugins';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
+import { placesText, wordEnd } from './words';
 
 // Text from outside taken into the visual editor a block at a time (ADR
 // 0015 decision 3, step 2): only the top-level blocks a change touches are
@@ -329,10 +330,13 @@ function apart(
   const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
   if (!slice) return null;
   const whole: Edit = { from: a, to: aEnd, slice };
-  // Only put in, or only taken out: no text between changes to keep.
-  if (a === aEnd || b === bEnd) return whole;
   const pairs = partsOf(mine, read, [a, aEnd], [b, bEnd], budget);
-  if (!pairs || pairs.length < 2) return whole;
+  if (!pairs) return whole;
+  const [one] = pairs;
+  // Just the edit itself.
+  const itself = (range: Range, [from, to]: Range) => range[0] === from && range[1] === to;
+  if (pairs.length === 1 && one && itself(one[0], [a, aEnd]) && itself(one[1], [b, bEnd]))
+    return whole;
   const parts: Edit[] = [];
   const check = new Transform(doc);
   for (const [range, rangeB] of pairs.toReversed()) {
@@ -371,17 +375,29 @@ function linksSame(a: Node, b: Node): boolean {
   return ours.length === theirs.length && ours.every((at, i) => at === theirs[i]);
 }
 
+// A run both have: where it starts in each, and its length.
+type Kept = readonly [at: number, atB: number, length: number];
+// Part of each to compare: from and to in ours, then in theirs.
+type Window = readonly [i: number, endI: number, j: number, endJ: number];
+
 // A run of text this long, at least, found once each side, is text both
 // have, which stayed: shorter, as a letter two words share, it can't be told.
 const RUN_MIN = 3;
 
 /**
  * The parts, in order, of `mine` from `a` to `aEnd` and of `read` from `b`
- * to `bEnd` that differ, either side of the longest run both have that is
- * found once in each (`sharedRun`), and so on within each side while
- * `budget` lasts. Null if what's between holds an inline node with
- * content, whose places aren't one each, or the two are too long to
- * compare.
+ * to `bEnd` that differ, either side of text both have, kept in whole
+ * words (#1067). What's compared goes out first, through the text both
+ * have, to a word end in both (`wordEnd`): the greedy edges of a diff can
+ * stop inside a word, as `eet` of `Meeting`. Inside it, the parts go either
+ * side of the longest run found once in each (`sharedRun`), one of whole
+ * words if there is one, and so on within each side while `budget` lasts.
+ * Text only put in, or only taken out, leaves just one word to keep, the
+ * one it went in or came out of: that word, if the other has it once,
+ * whole (`onlyAt`), as `May` in `My May holiday` (#1065). Each part is then
+ * without the text it starts and ends with the same in both. Null if no
+ * run is kept, what's compared holds an inline node with content, whose
+ * places aren't one each, or comparing them costs more than is left.
  */
 function partsOf(
   mine: Node,
@@ -390,29 +406,82 @@ function partsOf(
   [b, bEnd]: Range,
   budget: Budget,
 ): [Range, Range][] | null {
-  // No run fits, or comparing them costs more than is left (`sharedRun`).
-  const [n, m] = [aEnd - a, bEnd - b];
-  if (n < RUN_MIN || m < RUN_MIN || n * m > budget.pairs) return null;
+  const [said, says] = [placesText(mine), placesText(read)];
+  let [from, fromB, to, toB] = [a, b, aEnd, bEnd];
+  const put = a === aEnd || b === bEnd;
+  // What comparing them costs: a pass each for text only put in or taken
+  // out, every pair otherwise.
+  const cost = () => (put ? to - from + toB - fromB : (to - from) * (toB - fromB));
+  // Both have the same text before the change and after it, so each moves
+  // as far; no further once comparing would cost more than is left.
+  while (
+    from > 0 &&
+    fromB > 0 &&
+    cost() <= budget.pairs &&
+    !(wordEnd(said, from) && wordEnd(says, fromB))
+  )
+    [from, fromB] = [from - 1, fromB - 1];
+  while (
+    to < said.length &&
+    toB < says.length &&
+    cost() <= budget.pairs &&
+    !(wordEnd(said, to) && wordEnd(says, toB))
+  )
+    [to, toB] = [to + 1, toB + 1];
+  const [n, m] = [to - from, toB - fromB];
+  // No run fits, or comparing them costs more than is left.
+  if (n < RUN_MIN || m < RUN_MIN || cost() > budget.pairs) return null;
   const known = new Map<string, number>();
-  const [ours, theirs] = [unitsOf(mine, a, aEnd, known), unitsOf(read, b, bEnd, known)];
+  const [ours, theirs] = [unitsOf(mine, from, to, known), unitsOf(read, fromB, toB, known)];
   if (!ours || !theirs) return null;
+  // Where words end, at each place of each, the text either side read too.
+  const endsIn = (text: string, start: number, length: number) =>
+    Uint8Array.from({ length: length + 1 }, (_, k) => (wordEnd(text, start + k) ? 1 : 0));
+  const [oursEnd, theirsEnd] = [endsIn(said, from, n), endsIn(says, fromB, m)];
   const pairs: [Range, Range][] = [];
-  const split = (i: number, endI: number, j: number, endJ: number) => {
-    const run = sharedRun(ours, theirs, [i, endI], [j, endJ], budget);
-    if (!run) {
+  const push = (i: number, endI: number, j: number, endJ: number) => {
+    // Without what it starts and ends with the same in both.
+    while (i < endI && j < endJ && ours[i] === theirs[j]) [i, j] = [i + 1, j + 1];
+    while (endI > i && endJ > j && ours[endI - 1] === theirs[endJ - 1])
+      [endI, endJ] = [endI - 1, endJ - 1];
+    // A side with nothing in either, between two runs, is no part.
+    if (i < endI || j < endJ)
       pairs.push([
-        [a + i, a + endI],
-        [b + j, b + endJ],
+        [from + i, from + endI],
+        [fromB + j, fromB + endJ],
       ]);
-      return;
-    }
-    const [at, atB, length] = run;
-    split(i, at, j, atB);
-    split(at + length, endI, atB + length, endJ);
   };
-  split(0, ours.length, 0, theirs.length);
-  // A side with nothing in either, between two runs, is no part.
-  return pairs.filter(([[from, to], [fromB, toB]]) => from < to || fromB < toB);
+  if (put) {
+    budget.pairs -= cost();
+    // One side is the word: where the other has it once, at word ends.
+    const [word, other, otherEnd] =
+      a === aEnd ? [ours, theirs, theirsEnd] : [theirs, ours, oursEnd];
+    const at = onlyAt(other, word, (k) => !!otherEnd[k] && !!otherEnd[k + word.length]);
+    if (at < 0) return null;
+    if (a === aEnd) {
+      push(0, 0, 0, at);
+      push(n, n, at + n, m);
+    } else {
+      push(0, at, 0, 0);
+      push(at + m, n, m, m);
+    }
+    return pairs;
+  }
+  const runIn = (i: number, endI: number, j: number, endJ: number) =>
+    sharedRun([ours, oursEnd], [theirs, theirsEnd], [i, endI], [j, endJ], budget);
+  const around = ([at, atB, length]: Kept, [i, endI, j, endJ]: Window) => {
+    split([i, at, j, atB]);
+    split([at + length, endI, atB + length, endJ]);
+  };
+  const split = (window: Window) => {
+    const run = runIn(...window);
+    if (run) around(run, window);
+    else push(...window);
+  };
+  const first = runIn(0, n, 0, m);
+  if (!first) return null;
+  around(first, [0, n, 0, m]);
+  return pairs;
 }
 
 /**
@@ -471,53 +540,93 @@ function pointAt(text: string, at: number): number {
 /**
  * The longest run `ours` from `i` to `endI` and `theirs` from `j` to
  * `endJ` both have, found once in each, as where it starts in each and its
- * length; of those as long, the first in `ours`. Null if none is at least
- * `RUN_MIN` long, or comparing them would cost more than `budget` has left.
+ * length; of those as long, the first in `ours`. One of whole words, which
+ * starts and ends at a word end in both (`ends`, a flag a place), if there
+ * is one; else any. Null if none is at least `RUN_MIN` long, or comparing
+ * them would cost more than `budget` has left.
  *
  * One pass of the longest common suffixes, a row of `ours` at a time: the
  * run both have ending at `x` in `ours` and `y` in `theirs` is found once
  * in each just when no other ending in row `x` or column `y` is as long,
  * for one in `theirs` ending elsewhere would be one there too, and one in
  * `ours` too. So the two longest each row and column has say which are, and
- * nothing is looked for again.
+ * nothing is looked for again. The longest of whole words ending there
+ * starts at the first word end both have along the run, kept as it goes on
+ * (`firsts`); and found once so, among those of whole words, by the same
+ * rule, for one ending elsewhere as long is of whole words there too: its
+ * text starts as ours does, after the same character.
  */
 function sharedRun(
-  ours: readonly number[],
-  theirs: readonly number[],
+  [ours, oursEnd]: readonly [readonly number[], Uint8Array],
+  [theirs, theirsEnd]: readonly [readonly number[], Uint8Array],
   [i, endI]: Range,
   [j, endJ]: Range,
   budget: Budget,
-): [number, number, number] | null {
+): Kept | null {
   const [n, m] = [endI - i, endJ - j];
   if (n < RUN_MIN || m < RUN_MIN || n * m > budget.pairs) return null;
   budget.pairs -= n * m;
   let [before, row] = [new Uint32Array(m + 1), new Uint32Array(m + 1)];
-  const [columnTop, columnNext] = [new Uint32Array(m), new Uint32Array(m)];
-  const [rowTop, rowNext, rowAt] = [new Uint32Array(n), new Uint32Array(n), new Uint32Array(n)];
+  // Where the longest run of whole words ending at each starts in `ours`, or -1.
+  let [firstsBefore, firsts] = [new Int32Array(m + 1), new Int32Array(m + 1)];
+  const [rows, columns] = [new Longest(n), new Longest(m)];
+  const [wordRows, wordColumns] = [new Longest(n), new Longest(m)];
   for (let x = 0; x < n; x++) {
     const unit = ours[i + x];
-    let [top, next, at] = [0, 0, 0];
+    const [starts, ends] = [oursEnd[i + x] === 1, oursEnd[i + x + 1] === 1];
     for (let y = 0; y < m; y++) {
       const run = unit === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
       row[y + 1] = run;
       if (run === 0) continue;
-      if (run > top) [next, top, at] = [top, run, y];
-      else if (run > next) next = run;
-      const [first, second] = [columnTop[y] ?? 0, columnNext[y] ?? 0];
-      if (run > first) [columnNext[y], columnTop[y]] = [first, run];
-      else if (run > second) columnNext[y] = run;
+      rows.note(x, run, y);
+      columns.note(y, run);
+      let first = run > 1 ? (firstsBefore[y] ?? -1) : -1;
+      if (first < 0 && starts && theirsEnd[j + y] === 1) first = x;
+      firsts[y + 1] = first;
+      if (first < 0 || !ends || theirsEnd[j + y + 1] !== 1) continue;
+      wordRows.note(x, x + 1 - first, y);
+      wordColumns.note(y, x + 1 - first);
     }
-    [rowTop[x], rowNext[x], rowAt[x]] = [top, next, at];
     [before, row] = [row, before];
+    [firstsBefore, firsts] = [firsts, firstsBefore];
   }
-  let found: [number, number, number] | null = null;
-  for (let x = 0; x < n; x++) {
-    const [run, y] = [rowTop[x] ?? 0, rowAt[x] ?? 0];
-    if (run < RUN_MIN || run <= (found?.[2] ?? 0) || rowNext[x] === run) continue;
-    if (columnTop[y] !== run || columnNext[y] === run) continue;
-    found = [i + x + 1 - run, j + y + 1 - run, run];
+  const pick = (along: Longest, across: Longest): Kept | null => {
+    let found: Kept | null = null;
+    for (let x = 0; x < n; x++) {
+      const [run, y] = [along.top[x] ?? 0, along.at[x] ?? 0];
+      if (run < RUN_MIN || run <= (found?.[2] ?? 0)) continue;
+      if (along.only(x, run) && across.only(y, run))
+        found = [i + x + 1 - run, j + y + 1 - run, run];
+    }
+    return found;
+  };
+  return pick(wordRows, wordColumns) ?? pick(rows, columns);
+}
+
+/** The two longest runs ending in each of a number of rows or columns, and where the longest is. */
+class Longest {
+  readonly top: Uint32Array;
+  readonly next: Uint32Array;
+  readonly at: Uint32Array;
+  constructor(size: number) {
+    [this.top, this.next, this.at] = [
+      new Uint32Array(size),
+      new Uint32Array(size),
+      new Uint32Array(size),
+    ];
   }
-  return found;
+  note(k: number, run: number, at = 0) {
+    const top = this.top[k] ?? 0;
+    if (run > top) {
+      this.next[k] = top;
+      this.top[k] = run;
+      this.at[k] = at;
+    } else if (run > (this.next[k] ?? 0)) this.next[k] = run;
+  }
+  /** Whether `run`, ending in `k`, is the longest there, and no other as long. */
+  only(k: number, run: number): boolean {
+    return this.top[k] === run && (this.next[k] ?? 0) < run;
+  }
 }
 
 // Past this many edits, one is made where it can be (`within`): applying
@@ -672,9 +781,12 @@ export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Tran
     if (sameButIds(apart.doc, tr.doc)) {
       const mapping = new Mapping([...tr.mapping.maps.slice(0, before), ...apart.mapping.maps]);
       // The edits split, in the document as `before` steps left it.
-      const split = edits.flatMap((edit) =>
-        edit.parts ? [[at + edit.from, at + edit.to] as const] : [],
-      );
+      // Its parts can reach past it, out to word ends (`partsOf`).
+      const split = edits.flatMap(({ from, to, parts }) => {
+        const [first, last] = [parts?.[0], parts?.at(-1)];
+        if (!first || !last) return [];
+        return [[at + Math.min(from, first.from), at + Math.max(to, last.to)] as const];
+      });
       tr.setMeta(PLACES, { mapping, steps: tr.steps.length, split, step: before } satisfies Places);
     }
   }
