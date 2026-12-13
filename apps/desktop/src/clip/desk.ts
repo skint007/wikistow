@@ -54,8 +54,6 @@ const PATH_CHARS = 200;
 const SEARCH_MS = 5_000;
 /** Settings lists this session's last ten clips. */
 const RECENT_CLIPS = 10;
-/** Screenshot pages kept partly made, for a retry to finish: this many at most, the oldest going first. */
-const KEPT_PAGES = 20;
 const MINUTE = 60_000;
 
 /** The window's page, as main reaches it: Electron's `webContents`. */
@@ -132,11 +130,11 @@ const Made = z.strictObject({
   revisionId: RevisionId.optional(),
   partial: z.boolean().optional(),
   version: z.number().int().nullable().optional(),
+  clipped: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
-
-/** What a retry of a screenshot clip is told apart by: its address and the folder it was sent to. */
-const retryKey = (clip: Pick<DesktopClip, 'url' | 'folder'>) =>
-  JSON.stringify([clip.url, clip.folder.spaceId, clip.folder.folderId]);
 export const PageState = z.strictObject({
   vault: z.enum(['locked', 'unlocked']),
   offline: z.boolean(),
@@ -174,13 +172,6 @@ export function clipDesk(options: DeskOptions) {
   const recent: ClippedPage[] = [];
   /** Drafts clipped this session, which `show` opens and no others. */
   const clipped = new Set<string>();
-  /**
-   * Pages of screenshot clips that failed this session, kept made partly,
-   * with their note and link (#1059), by `retryKey`: the next screenshot
-   * clip of that address to that folder adds its screenshot there, as a
-   * reload would, rather than make a second page.
-   */
-  const kept = new Map<string, DesktopClip['made']>();
 
   function state(): ClipAppState {
     const session = options.session();
@@ -228,11 +219,6 @@ export function clipDesk(options: DeskOptions) {
       return refuse(connection, message.id, screenshot.code, screenshot.message);
     }
     const waits = at === 'ready' ? null : at === 'starting' ? 'starting' : 'unlock';
-    const folder = { spaceId: message.folder.spaceId, folderId: message.folder.folderId };
-    // Tried again after its page was kept without the screenshot: it goes in that page.
-    const again = screenshot ? retryKey({ url: message.url, folder }) : null;
-    const made = again ? (kept.get(again) ?? null) : null;
-    if (again) kept.delete(again);
     const desk: DesktopClip = {
       id: randomUUID(),
       mode: message.mode,
@@ -243,10 +229,10 @@ export function clipDesk(options: DeskOptions) {
       html: message.html,
       text: message.text,
       byline: message.byline,
-      folder,
+      folder: { spaceId: message.folder.spaceId, folderId: message.folder.folderId },
       screenshot,
       waited: waits !== null,
-      made,
+      made: null,
     };
     held.set(desk.id, {
       clip: desk,
@@ -341,7 +327,6 @@ export function clipDesk(options: DeskOptions) {
     if (gone.length > 0) ask({ kind: 'dropped', clipIds: gone.map((one) => one.clip.id) });
     recent.length = 0;
     clipped.clear();
-    kept.clear();
   }
 
   /** End a held clip, telling the extension if it's still there. */
@@ -404,17 +389,6 @@ export function clipDesk(options: DeskOptions) {
       if (!one) return;
       const outcome: ClipOutcome = Outcome.parse(input);
       if (!outcome.ok) {
-        // A screenshot's page kept made partly, still the clip's: a retry finishes it.
-        const { made } = one.clip;
-        if (one.clip.mode === 'screenshot' && made?.partial && !made.making) {
-          const key = retryKey(one.clip);
-          kept.delete(key);
-          kept.set(key, made);
-          for (const old of kept.keys()) {
-            if (kept.size <= KEPT_PAGES) break;
-            kept.delete(old);
-          }
-        }
         return finish(one, { type: 'error', code: outcome.code, message: outcome.message });
       }
       const { spaceId, pageId, title, path, images, faithful } = outcome;

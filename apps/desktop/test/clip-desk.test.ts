@@ -434,50 +434,13 @@ describe('a screenshot', () => {
     desk.made(request.clip.id, { ...page, partial: false });
     expect(desk.waiting()[0]?.made).toEqual({ ...page, partial: false });
     expect(() => desk.made(request.clip.id, { ...page, partial: 'no' })).toThrow();
-  });
-
-  it('that failed keeps its page made partly for a retry of it: the same address, to the same folder (#1059)', () => {
-    const { desk, requests, signIn } = setup();
-    desk.setPageState({ vault: 'unlocked', offline: false });
-    const shot = (fields: Record<string, unknown> = {}) =>
-      clipMessage({ mode: 'screenshot', html: '', screenshot: base64(PNG), ...fields });
-    const FAILED = { ok: false, code: 'failed', message: 'No' } as const;
-    // Each clip as the page gets it, told `made`, then how it went.
-    const send = (message: ClipMessage, made: Record<string, unknown> | null, outcome: unknown) => {
-      desk.answer(message, connection().open);
-      const request = requests.at(-1)!;
-      if (request.kind !== 'clip') throw new Error('Not a clip');
-      if (made) desk.made(request.clip.id, made);
-      desk.done(request.clip.id, outcome);
-      return request.clip;
-    };
-    const partly = {
-      spaceId: 'space1',
-      pageId: 'page1',
-      path: 'Home',
-      revisionId: 'rev1',
-      version: 7,
-      partial: true,
-    };
-    expect(send(shot(), partly, FAILED).made).toBeNull();
-    // Another address, another folder, or not a screenshot: a page of its own.
-    expect(send(shot({ url: 'https://other.example/' }), null, SAVED).made).toBeNull();
-    const elsewhere = { folder: { spaceId: 'space1', folderId: 'folder2' } };
-    expect(send(shot(elsewhere), null, SAVED).made).toBeNull();
-    expect(send(clipMessage(), null, SAVED).made).toBeNull();
-    // The retry gets it, and fails again: the next gets it too.
-    expect(send(shot(), null, FAILED).made).toEqual(partly);
-    expect(send(shot(), null, SAVED).made).toEqual(partly);
-    // Saved, or no longer the clip's (made, not partly): nothing to retry on.
-    expect(send(shot(), null, SAVED).made).toBeNull();
-    send(shot(), { ...partly, partial: false }, FAILED);
-    expect(send(shot(), null, SAVED).made).toBeNull();
-    // Signing out lets go of it.
-    send(shot(), partly, FAILED);
-    signIn('signed-out');
-    desk.signedOut();
-    signIn('signed-in');
-    expect(send(shot(), null, SAVED).made).toBeNull();
+    // With what says the page is still as the clip left it (#1059).
+    const own = { ...page, revisionId: 'rev1', version: 7, clipped: '2026-11-13', partial: true };
+    desk.made(request.clip.id, own);
+    expect(desk.waiting()[0]?.made).toEqual(own);
+    desk.made(request.clip.id, { ...own, version: null });
+    expect(desk.waiting()[0]?.made).toEqual({ ...own, version: null });
+    expect(() => desk.made(request.clip.id, { ...own, clipped: 'today' })).toThrow();
   });
 
   it('goes to the page as its bytes, told PNG or JPEG by them', () => {

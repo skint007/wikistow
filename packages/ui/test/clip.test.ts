@@ -296,7 +296,8 @@ function fakeWriter({
       return {
         waitingChange: async () =>
           waiting && { version: 1, head: waiting.head, payload: waiting.payload },
-        entryNow: async () => entry,
+        entryNow: async () =>
+          entry ?? (waiting && { version: 1, payload: waiting.payload, failure: null }),
         save: async (input: DraftSave) => {
           calls.push({ call: 'save', input });
           seen.push(opened.seen);
@@ -747,8 +748,14 @@ describe('saving a screenshot', () => {
     });
     // Theirs: never trashed, nor its change dropped.
     expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'save', 'letGo']);
-    // Not made partly any more, so nothing tries again on it.
-    expect(told.at(-1)).toEqual({ spaceId, pageId: expect.any(String), path: 'Home / News' });
+    // Still made partly to main, so a lock that hid this meets the same refusal at the unlock.
+    expect(told.at(-1)).toMatchObject({ partial: true });
+    const again = fakeWriter({ refuse: 'save' });
+    const unlocked = await saveClip(shot({ made: told.at(-1)! }), deps({ writer: again.writer }));
+    expect(unlocked.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
   });
 
   it('says its page is made only partly until the screenshot is saved in it', async () => {
@@ -799,7 +806,15 @@ describe('saving a screenshot', () => {
     expect(save.basedOn).toBe(revisionId);
     expect(save.payload.markdown).toContain('![Screenshot](attachment:att1)');
     expect(told).toEqual([
-      { spaceId, pageId, path: 'Home / News', revisionId, version: null, partial: true },
+      {
+        spaceId,
+        pageId,
+        path: 'Home / News',
+        revisionId,
+        version: null,
+        clipped: '2026-11-13',
+        partial: true,
+      },
       { spaceId, pageId, path: 'Home / News' },
     ]);
   });
@@ -856,7 +871,7 @@ describe('saving a screenshot', () => {
     const { writer, revisionId } = fakeWriter({ version: 3 });
     const told: ClipMade[] = [];
     await saveClip(shot(), deps({ writer, made: async (page) => void told.push(page) }));
-    expect(told[1]).toMatchObject({ revisionId, version: 3, partial: true });
+    expect(told[1]).toMatchObject({ revisionId, version: 3, clipped: '2026-11-13', partial: true });
   });
 
   // A page made partly is never put in the trash (#681): a person who can
@@ -935,17 +950,20 @@ describe('saving a screenshot', () => {
       return { first: { ...newPayload(first), attachments: [] }, whole };
     }
 
-    it('adds it on its first draft alone, with the properties it was made with, never on a newer one', async () => {
-      const { first } = await written();
-      // Its first draft, as the server has it, made the day before.
-      const markdown = first.markdown.replace('clipped: 2026-11-13', 'clipped: 2026-11-12');
+    it('adds it on its first draft alone, with the day it was clipped, never on a newer one', async () => {
       const { writer, calls, seen } = fakeWriter();
       const saved = await saveClip(
-        partly(),
-        deps({
-          writer,
-          current: async () => ({ head: revisionId, payload: { ...first, markdown } }),
+        partly({
+          made: {
+            spaceId,
+            pageId,
+            revisionId,
+            path: 'Home / News',
+            partial: true,
+            clipped: '2026-11-12',
+          },
         }),
+        deps({ writer, today: '2026-11-14' }),
       );
       expect(saved.outcome).toMatchObject({ ok: true, pageId });
       expect(calls.map((c) => c.call)).toEqual(['attach', 'save']);
@@ -981,7 +999,7 @@ describe('saving a screenshot', () => {
         expect(calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
         // On its first draft, whatever was read: the server, not the read, says it's theirs.
         expect((calls[1]!.input as DraftSave).basedOn).toBe(revisionId);
-        expect(told).toEqual([{ spaceId, pageId, path: 'Home / News' }]);
+        expect(told).toEqual([]);
       }
     });
 
@@ -999,6 +1017,18 @@ describe('saving a screenshot', () => {
       const here = await saveClip(partly(), deps({ writer: offline.writer }));
       expect(here.outcome).toMatchObject({ ok: true, pageId });
       expect(offline.calls).toEqual([]);
+    });
+
+    it('fails, keeping it, if its change waiting here was refused, screenshot and all', async () => {
+      const { whole } = await written();
+      for (const payload of [whole, (await written()).first]) {
+        const { writer, calls } = fakeWriter({
+          entry: { version: 1, payload, failure: { kind: 'refused', message: 'No' } } as never,
+        });
+        const saved = await saveClip(partly(), deps({ writer }));
+        expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
+        expect(calls).toEqual([]);
+      }
     });
 
     it('makes it again if the server says it’s gone, and adds it offline, unseen, on its first draft', async () => {
@@ -1308,8 +1338,8 @@ describe('a lock while an offline clip saves', () => {
     });
     const [page] = (await pages(again.kept)) as QueuedPage[];
     expect(page!.payload).toEqual({ ...waiting.payload, extensions });
-    // Theirs now: main's copy is made, not partly, so nothing tries again on it.
-    expect(main.copy()).not.toMatchObject({ partial: true });
+    // Still made partly to main: tried again, it meets the same refusal.
+    expect(main.copy()).toMatchObject({ partial: true });
   });
 
   it('finds the screenshot saved already when a reload came just after, adding no other', async () => {
