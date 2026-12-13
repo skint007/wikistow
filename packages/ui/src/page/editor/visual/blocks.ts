@@ -90,16 +90,6 @@ export type Edit = {
   readonly to: number;
   readonly slice: Slice;
   readonly parts?: readonly Edit[] | undefined;
-  /**
-   * Of a part only putting text in or only taking it out, where in the
-   * document before it could have done the same instead, along text the
-   * same either side of it: which it did can't be told. For text put in,
-   * from the first place it could go in at to the last; for text taken
-   * out, from just after where the first it could take starts to just
-   * before where the last ends, so a range it touches is one it could
-   * have taken some of. None for text taken out that can't move.
-   */
-  readonly slides?: Range | undefined;
 };
 
 // `edit` moved by `by`, its parts too.
@@ -108,7 +98,6 @@ const moved = (edit: Edit, by: (at: number) => number): Edit => ({
   to: by(edit.to),
   slice: edit.slice,
   parts: edit.parts?.map((part) => moved(part, by)),
-  slides: edit.slides && [by(edit.slides[0]), by(edit.slides[1])],
 });
 
 // Where `mine` and `read`, with no link ids, differ in `content`: the
@@ -346,10 +335,10 @@ function apart(
   if (!pairs || pairs.length < 2) return whole;
   const parts: Edit[] = [];
   const check = new Transform(doc);
-  for (const [range, rangeB, slides] of pairs.toReversed()) {
+  for (const [range, rangeB] of pairs.toReversed()) {
     const part = inPlace(doc, next, range, rangeB);
     if (!part) return whole;
-    parts.unshift({ from: range[0], to: range[1], slice: part, slides });
+    parts.unshift({ from: range[0], to: range[1], slice: part });
     check.replace(range[0], range[1], part);
   }
   // The parts put in make what was read, its links each where they are, or
@@ -400,7 +389,7 @@ function partsOf(
   [a, aEnd]: Range,
   [b, bEnd]: Range,
   budget: Budget,
-): [Range, Range, Range?][] | null {
+): [Range, Range][] | null {
   // No run fits, or comparing them costs more than is left (`sharedRun`).
   const [n, m] = [aEnd - a, bEnd - b];
   if (n < RUN_MIN || m < RUN_MIN || n * m > budget.pairs) return null;
@@ -423,32 +412,7 @@ function partsOf(
   };
   split(0, ours.length, 0, theirs.length);
   // A side with nothing in either, between two runs, is no part.
-  const parts = pairs.filter(([[from, to], [fromB, toB]]) => from < to || fromB < toB);
-  // Where text only put in or only taken out could have been instead
-  // (`slides`): back while the character before is its last, on while the
-  // one after is its first, within the text the same between it and the
-  // parts beside it. Each character is looked at once a side, so this is
-  // no more than `n` more.
-  return parts.map(([[from, to], [fromB, toB]], k): [Range, Range, Range?] => {
-    const pair: [Range, Range] = [
-      [from, to],
-      [fromB, toB],
-    ];
-    const [put, taken] = [from === to, fromB === toB];
-    if (!put && !taken) return pair;
-    const [i, endI, j, endJ] = [from - a, to - a, fromB - b, toB - b];
-    const lo = (parts[k - 1]?.[0][1] ?? a) - a;
-    const hi = (parts[k + 1]?.[0][0] ?? aEnd) - a;
-    let [back, on] = [0, 0];
-    if (put) {
-      while (i - back > lo && ours[i - back - 1] === theirs[endJ - back - 1]) back++;
-      while (i + on < hi && ours[i + on] === theirs[j + on]) on++;
-      return [...pair, [from - back, from + on]];
-    }
-    while (i - back > lo && ours[i - back - 1] === ours[endI - back - 1]) back++;
-    while (endI + on < hi && ours[i + on] === ours[endI + on]) on++;
-    return back + on > 0 ? [...pair, [from - back + 1, to + on - 1]] : pair;
-  });
+  return pairs.filter(([[from, to], [fromB, toB]]) => from < to || fromB < toB);
 }
 
 /**
@@ -707,13 +671,11 @@ export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Tran
     // and each part's links were checked (`apart`).
     if (sameButIds(apart.doc, tr.doc)) {
       const mapping = new Mapping([...tr.mapping.maps.slice(0, before), ...apart.mapping.maps]);
-      // Where text put in could have gone instead, in the document as `before` steps left it.
-      const loose = edits.flatMap((edit) =>
-        (edit.parts ?? []).flatMap(({ slides }) =>
-          slides ? [[at + slides[0], at + slides[1]] as const] : [],
-        ),
+      // The edits split, in the document as `before` steps left it.
+      const split = edits.flatMap((edit) =>
+        edit.parts ? [[at + edit.from, at + edit.to] as const] : [],
       );
-      tr.setMeta(PLACES, { mapping, steps: tr.steps.length, loose, step: before } satisfies Places);
+      tr.setMeta(PLACES, { mapping, steps: tr.steps.length, split, step: before } satisfies Places);
     }
   }
   // Only through what this put in: `was` has been through the steps before.

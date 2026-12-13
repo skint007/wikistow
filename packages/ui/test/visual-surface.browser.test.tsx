@@ -905,8 +905,8 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('# First\n\n# Changed\n')).toBe(true);
       });
-      await expect.poll(() => m.handle.read()).toContain(long);
-      expect(m.handle.read().startsWith('# First\n')).toBe(true);
+      // In place of `Second`, which became their `Changed`: before it, both headings kept.
+      await expect.poll(() => m.handle.read()).toBe(`# First\n\n# ${long}Changed\n`);
     });
 
     it('puts long text pasted before a selection whose end another replaced, replacing none (#1056)', async () => {
@@ -1371,6 +1371,18 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(
           `Kindly review the attached ${LINK}[[Plan]] for May and [[Plan]] for June!\n`,
         );
+      });
+
+      it('leaves a cursor at the start of a selection whose text another put in again beside it (#1056)', async () => {
+        const m = await mount('Please review Plan A.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        await act(async () => {
+          expect(await m.handle.take?.('Kindly review Plan B and Plan A!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Kindly review XPlan B and Plan A!\n');
       });
 
       it('replaces a link selected though another changed the text either side of it (#1056)', async () => {

@@ -64,11 +64,11 @@ export type Places = {
   mapping: Mapping;
   steps: number;
   /**
-   * Ranges, in the document after the first `step` maps, along which text
-   * put in could have gone in anywhere: a selection one touches holds
-   * text that can't be told for certain to be the person's.
+   * The edits that went in in parts (`replaceIn`), in the document after
+   * the first `step` maps: in their textblocks, a selection keeps to its
+   * text only where that is found once before and after (`foundOnce`).
    */
-  loose: readonly (readonly [number, number])[];
+  split: readonly (readonly [number, number])[];
   step: number;
 };
 
@@ -276,15 +276,30 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
 function keptText(selection: Selection, tr: Transaction, step = 0): Selection | null {
   if (!keepable(selection)) return null;
   let [from, to] = [selection.from, selection.to];
+  let wanted: string[] | null = null;
   const places = placesOf(tr);
   const { maps } = places?.mapping ?? tr.mapping;
   for (let k = step; k < maps.length; k++) {
-    // Text put in that could as well have gone in it or at its ends: a place at its start.
-    if (k === places?.step && places.loose.some(([lo, hi]) => lo <= to && hi >= from)) to = from;
+    // In a textblock split, its text found more than once: which is the
+    // person's can't be told for certain, so a place at its start.
+    if (k === places?.step && from < to) {
+      const was = (tr.docs[k] ?? tr.doc).resolve(from);
+      const inSplit = places.split.some(([lo, hi]) => lo < was.end() && hi > was.start());
+      if (inSplit && was.parent.isTextblock && was.end() >= to) {
+        wanted = unitsIn(was.parent, from - was.start(), to - was.start());
+        if (!foundOnce(unitsIn(was.parent, 0, was.parent.content.size), wanted)) to = from;
+      }
+    }
     const map = maps[k];
     if (map) [from, to] = inward(from, to, map);
   }
   const { doc } = tr;
+  // And found once after, in the textblock it's in now.
+  if (wanted && from < to) {
+    const $now = doc.resolve(from);
+    const block = $now.parent;
+    if (!block.isTextblock || !foundOnce(unitsIn(block, 0, block.content.size), wanted)) to = from;
+  }
   // A node selected, still there whole, or a place before it.
   if (selection instanceof NodeSelection) {
     const node = from < to ? doc.nodeAt(from) : null;
@@ -336,6 +351,57 @@ export function sameButIds(a: Node, b: Node): boolean {
   }
   for (let i = 0; i < a.childCount; i++) if (!sameButIds(a.child(i), b.child(i))) return false;
   return true;
+}
+
+/**
+ * `block`'s inline content from `from` to `to`, one string a place: a
+ * code unit with its marks, a link's without its id, which each reading
+ * gives anew, or an inline leaf as its JSON.
+ */
+function unitsIn(block: Node, from: number, to: number): string[] {
+  const units: string[] = [];
+  const marksOf = (node: Node) =>
+    JSON.stringify(
+      node.marks.map((mark) =>
+        mark.type.name === 'link'
+          ? { ...mark.toJSON(), attrs: { ...mark.attrs, id: null } }
+          : mark.toJSON(),
+      ),
+    );
+  block.forEach((child, offset) => {
+    const end = offset + child.nodeSize;
+    if (end <= from || offset >= to) return;
+    if (!child.isText) {
+      units.push(`leaf:${JSON.stringify({ ...child.toJSON(), marks: marksOf(child) })}`);
+      return;
+    }
+    const [marks, text] = [marksOf(child), child.text ?? ''];
+    for (let p = Math.max(from, offset); p < Math.min(to, end); p++)
+      units.push(`${marks}:${text.charCodeAt(p - offset)}`);
+  });
+  return units;
+}
+
+/** Whether `wanted` is found in `units` just once (Knuth–Morris–Pratt, so each unit is looked at a few times at most). */
+function foundOnce(units: readonly string[], wanted: readonly string[]): boolean {
+  if (wanted.length === 0) return false;
+  const back = new Int32Array(wanted.length);
+  for (let k = 1, length = 0; k < wanted.length;) {
+    if (wanted[k] === wanted[length]) back[k++] = ++length;
+    else if (length > 0) length = back[length - 1] ?? 0;
+    else back[k++] = 0;
+  }
+  let found = 0;
+  for (let k = 0, length = 0; k < units.length;) {
+    if (units[k] === wanted[length]) {
+      [k, length] = [k + 1, length + 1];
+      if (length < wanted.length) continue;
+      if (++found > 1) return false;
+      length = back[length - 1] ?? 0;
+    } else if (length > 0) length = back[length - 1] ?? 0;
+    else k++;
+  }
+  return found === 1;
 }
 
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
