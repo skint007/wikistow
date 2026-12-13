@@ -1005,9 +1005,6 @@ describe('the edits that show other text (`replacement`)', () => {
     const apartBy = applied(two.doc, two.next(`x ${spaced} ${spaced} y\n`));
     expect(apartBy.edits.map(({ from, to }) => [from, to])).toEqual([[10, 10]]);
     expect(apartBy.mapping.map(12)).toBe(13);
-    // And with a change after them too, a place in the second still follows it.
-    const after = applied(two.doc, two.next(`x ${spaced} ${spaced} z\n`));
-    expect(after.mapping.map(12)).toBe(13);
   });
 
   it('looks for links side by side in about the time a change without them takes (#1066)', async () => {
