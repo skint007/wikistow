@@ -210,6 +210,12 @@ async function saveShare(
       // there only.
       const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
       progress.attached.set(file.path, ref);
+      // Held across locks, as this share is, until it's let go of (`letGo`).
+      const queue = ctx.keptContent?.queue;
+      if (queue) {
+        queue.hold(progress, [ref]);
+        progress.release = () => queue.release(progress);
+      }
     } catch (error) {
       // Refused for good, as one too large: the rest go on without it. Any
       // other failure, as a time-out or too many requests, is tried again.

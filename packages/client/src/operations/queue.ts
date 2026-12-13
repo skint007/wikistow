@@ -363,19 +363,16 @@ const LOOSE = 'l';
 // lists, so a save from that view can still send it.
 const LOOSE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
-// The files a view in this process attached and hasn't let go of yet, by
-// installation and hash, as a share held across a lock: never reclaimed,
-// whatever sessions open meanwhile. Gone with the process, which is when
-// a file attached and never saved is left for `reclaim`.
-const heldInProcess = new Set<string>();
-const heldKey = (installationId: InstallationId, blobHash: string) =>
-  `${installationId} ${blobHash}`;
+// Files held by what outlives a session in this process, as a phone share
+// held across a lock (`OfflineQueue.hold`), by holder: never reclaimed while
+// held, and carried along when the queue is sealed under a new key.
+const heldFiles = new Map<object, { installationId: InstallationId; hashes: Set<string> }>();
 const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
 
-/** Forget the files views in this process hold, as the process ending does: for tests. */
-export function forgetHeldFiles() {
-  heldInProcess.clear();
-}
+const heldHashes = (installationId?: InstallationId) =>
+  [...heldFiles.values()].flatMap((held) =>
+    installationId === undefined || held.installationId === installationId ? [...held.hashes] : [],
+  );
 
 const LooseJson = z.record(z.string(), z.number());
 
@@ -497,10 +494,27 @@ export async function sealQueueAgain(
     // that stops leaves at most this one under both.
     await store.queue.remove([name]);
   }
+  // Files held for what outlives a session (`hold`), which no change names
+  // yet, move too, so `reclaim` under `to` knows them. Best effort: one
+  // that doesn't move stays under `from`, as before.
+  for (const blobHash of heldHashes()) {
+    const old = blobNameOf(from, blobHash);
+    if (!listed.has(old) || moved.has(old)) continue;
+    try {
+      const opened = from.open(old, await readListed(store.queue, old));
+      if (!opened) continue;
+      const renamed = blobNameOf(to, blobHash);
+      await store.queue.write(renamed, to.seal(renamed, opened));
+      moved.add(old);
+    } catch {
+      // Left as it was.
+    }
+  }
   if (moved.size > 0) await store.queue.remove([...moved]);
-  // The earlier key's reclaim marks go: under `to`, each loose file is seen afresh.
+  // The earlier key's reclaim marks go, as best effort: under `to`, each
+  // loose file is seen afresh.
   const oldMarks = loosesName(from);
-  if (listed.has(oldMarks)) await store.queue.remove([oldMarks]);
+  if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
 }
 
 /** An item `list` showed: its bytes, or a throw when it can't be read. */
@@ -1337,8 +1351,27 @@ export class OfflineQueue {
       ...file,
     });
     await this.#keepBlob(ref.blobHash, blob);
-    heldInProcess.add(heldKey(this.#installationId, ref.blobHash));
     return ref;
+  }
+
+  /**
+   * Keep the files of `refs` from `reclaim` for `holder`, something that
+   * outlives this session in this process, as a phone share held across a
+   * lock, until `release(holder)`, from this or a later session's queue. A view of one session needs none:
+   * reclaim runs as a session opens, and its views go with the session.
+   */
+  hold(holder: object, refs: readonly AttachmentRef[]) {
+    const held = heldFiles.get(holder) ?? {
+      installationId: this.#installationId,
+      hashes: new Set<string>(),
+    };
+    for (const ref of refs) held.hashes.add(ref.blobHash);
+    heldFiles.set(holder, held);
+  }
+
+  /** Let go of what `holder` held (`hold`): `reclaim`'s again, once no change names it. */
+  release(holder: object) {
+    heldFiles.delete(holder);
   }
 
   /**
@@ -1376,7 +1409,6 @@ export class OfflineQueue {
       throw error;
     }
     this.#uploaded.set(ref.blobHash, started);
-    heldInProcess.add(heldKey(this.#installationId, ref.blobHash));
     return ref;
   }
 
@@ -1438,8 +1470,8 @@ export class OfflineQueue {
    * it attached and is about to save, so none goes at once: each is noted
    * when first seen so, and goes once it has been so for `LOOSE_FOR_MS`.
    * Only what session openings see counts: one named and left out again
-   * between two keeps its first note. One a view in this process holds
-   * (`heldInProcess`) is never noted. An entry that can't be read may name
+   * between two keeps its first note. One held for what outlives a
+   * session (`hold`) is never noted. An entry that can't be read may name
    * any, so then nothing goes. How many went.
    */
   async reclaim(now = Date.now()): Promise<number> {
@@ -1451,13 +1483,8 @@ export class OfflineQueue {
       const files = await this.#namedFiles(new Set(), names);
       if (!files) return 0;
       const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
-      // Nor one a view in this process still holds.
-      for (const key of heldInProcess) {
-        const [installationId, blobHash] = key.split(' ');
-        if (installationId === this.#installationId && blobHash) {
-          named.add(this.#blobName(blobHash));
-        }
-      }
+      // Nor one held for what outlives a session (`hold`).
+      for (const blobHash of heldHashes(this.#installationId)) named.add(this.#blobName(blobHash));
       const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
       const marksName = loosesName(this.#sealer);
       const sealed = names.includes(marksName)
@@ -1559,8 +1586,6 @@ export class OfflineQueue {
    * unless an entry names them.
    */
   async sent(refs: readonly AttachmentRef[]): Promise<void> {
-    // Let go of by the view that held them: `reclaim`'s again.
-    for (const ref of refs) heldInProcess.delete(heldKey(this.#installationId, ref.blobHash));
     const held = await this.held(refs);
     if (held.length === 0) return;
     await this.#store.queueExclusive(() => this.#letGo(held));

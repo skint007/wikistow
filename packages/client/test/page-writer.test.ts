@@ -17,7 +17,6 @@ import {
   newId,
   newPayload,
   OWNER_REGION,
-  queueOperations,
   PageId,
   RevisionId,
   SpaceId,
@@ -806,8 +805,6 @@ describe('files no queued change names (#1049)', () => {
     const { page, basedOn, payload } = pageOnServer();
     const loose = await queue.attach(page, file);
     const listed = await queue.attach(page, file);
-    // Attached before the app was closed.
-    queueOperations.forgetHeldFiles();
     await queue.saveDraft({
       page,
       basedOn,
@@ -828,7 +825,6 @@ describe('files no queued change names (#1049)', () => {
     const { store, queue } = await open();
     const { page, basedOn, payload } = pageOnServer();
     const ref = await queue.attach(page, file);
-    queueOperations.forgetHeldFiles();
     const now = Date.now();
     expect(await queue.reclaim(now)).toBe(0);
     // A change that doesn't open may name it.
@@ -856,7 +852,6 @@ describe('files no queued change names (#1049)', () => {
     const { store, who, queue } = await open();
     const { page } = pageOnServer();
     const ref = await queue.attach(page, file);
-    queueOperations.forgetHeldFiles();
     // First seen a week and more ago.
     await queue.reclaim(Date.now() - 8 * DAY);
 
@@ -867,18 +862,20 @@ describe('files no queued change names (#1049)', () => {
     expect(await store.queue.list()).toEqual([]);
   });
 
-  it('never go while a view in this process holds them, as a share held across a lock', async () => {
+  it('never go while held for what outlives a session, as a share held across a lock', async () => {
     const { store, who, queue } = await open();
     const { page } = pageOnServer();
+    const share = {};
     const held = await queue.attach(page, file);
+    queue.hold(share, [held]);
     const later = Date.now() + 30 * DAY;
     await queue.reclaim(Date.now());
 
     const next = await keptOperations.KeptContent.open(store, who);
     expect(await next.queue.reclaim(later)).toBe(0);
     expect(await next.queue.held([held])).toEqual([held]);
-    // Once the process ends, it is noted afresh.
-    queueOperations.forgetHeldFiles();
+    // Let go of, it is noted afresh.
+    next.queue.release(share);
     expect(await next.queue.reclaim(later)).toBe(0);
     expect(await next.queue.reclaim(later + 7 * DAY)).toBe(1);
   });
@@ -887,7 +884,6 @@ describe('files no queued change names (#1049)', () => {
     const { store, queue } = await open();
     const { page, basedOn, payload } = pageOnServer();
     const ref = await queue.attach(page, file);
-    queueOperations.forgetHeldFiles();
     await queue.reclaim(Date.now() - 8 * DAY);
     await queue.saveDraft({
       page,
