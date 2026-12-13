@@ -1308,6 +1308,57 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
   });
 });
 
+describe('a file’s change that only deletes, its save landed but never sent (#1073)', () => {
+  it('is folded in by the window still there, which stays live', async () => {
+    const { owner, page } = await sharedPage(t);
+    // The filing window closes without leaving, as a crash does, once the
+    // save taking out an `x` lands: before its change goes out.
+    let filer: LiveParticipant | null = null;
+    filer = await join(owner, page, (ports) => {
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) =>
+          String(url).endsWith('/leave')
+            ? Promise.reject(new TypeError('closed'))
+            : send(url, init),
+      };
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = async (input) => {
+        const saved = await save(input);
+        if (input.payload.markdown.includes('[[x]]')) filer?.close();
+        return saved;
+      };
+    });
+    // The other window types the text the change deletes from.
+    const other = await join(owner, page);
+    type(other, '[[xx]]\n');
+    const markdown = async () => (await draftOf(owner.ctx, page)).payload.markdown;
+    await expect.poll(markdown, { timeout: 30_000 }).toContain('[[xx]]');
+    for (const one of [filer, other]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toContain('[[xx]]');
+      await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
+    }
+    const typed = body(other);
+
+    expect(
+      await filer.commitOwn((document) => {
+        const text = document.text('body');
+        text.delete(text.toJSON().indexOf('[[xx]]') + 2, 1);
+      }),
+    ).toBe('landed');
+    // Folded in once the filer's join lapses, and saved, the session going on.
+    const filed = typed.replace('[[xx]]', '[[x]]');
+    await expect
+      .poll(() => ({ body: body(other), state: other.status().state }), { timeout: 90_000 })
+      .toEqual({ body: filed, state: { kind: 'live' } });
+    await expect.poll(() => other.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(other.status().state).toEqual({ kind: 'live' });
+    expect(await markdown()).toBe(filed);
+  }, 150_000);
+});
+
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
   it('stops within 30 s though each stream breaks before its backlog is in', async () => {
     const { owner, page } = await sharedPage(t);

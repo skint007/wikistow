@@ -835,7 +835,6 @@
       "shotFailedKept": "WikiStow couldn’t save the screenshot. Try again. Its page keeps your note and link.",
       "shotUnreadable": "WikiStow couldn’t read this screenshot.",
       "shotUnreadableKept": "WikiStow couldn’t read this screenshot. Its page keeps your note and link.",
-      "shotTooLarge": "This screenshot is larger than your WikiStow server takes. Choose a smaller area.",
       "shotTooLargeKept": "This screenshot is larger than your WikiStow server takes. Its page keeps your note and link.",
       "noFolders": "WikiStow couldn’t load your folders.",
       "noChoice": "The clip wasn’t saved: no folder was chosen.",

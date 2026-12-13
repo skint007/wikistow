@@ -1122,6 +1122,52 @@ describe('changes made offline', () => {
     expect(sent.basedOn).toBe(revisionId);
   });
 
+  it('make a page typed into before it went under its first draft, and keep a save on that draft to it once theirs lands (#1059)', async () => {
+    const { ctx, queue, spaceId, head, draft } = await device();
+    const server = serverWrites(ctx);
+    const offline = createPageWriter({ queue, server, isOnline: () => false });
+    // A clip's page, made offline under the IDs it chose.
+    const ids = { pageId: newId(PageId), revisionId: newId(RevisionId), sent: false };
+    const made = await offline.newPageDraft({
+      spaceId,
+      parentId: null,
+      title: 'Clip',
+      markdown: 'clipped',
+      ids,
+    });
+    const at = { spaceId, pageId: made.pageId };
+    // Another window types into it before it goes: its first draft holds
+    // their text, so a clip sent since reads it before saving on it.
+    const theirs = offline.draft(at, { seen: null });
+    await theirs.save({
+      basedOn: (await theirs.waitingHead())!,
+      payload: newPayload({ title: 'Clip', markdown: 'typed' }),
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await head(at)).toBe(made.revisionId);
+    expect((await draft(at)).markdown).toBe('typed');
+    // Their next change lands from the queue on that draft.
+    await theirs.save({
+      basedOn: made.revisionId,
+      payload: newPayload({ title: 'Clip', markdown: 'typed more' }),
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    const typedHead = await head(at);
+    expect(typedHead).not.toBe(made.revisionId);
+    // The clip's save on its first draft, just after, waits on that draft,
+    // never moved onto what just landed, and meets it as a conflict.
+    await offline.draft(at, { seen: made.version }).save({
+      basedOn: made.revisionId,
+      payload: newPayload({ title: 'Clip', markdown: 'clipped with images' }),
+      asBased: true,
+    });
+    expect((await queue.entryNow(made.pageId))?.basedOn).toBe(made.revisionId);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entryNow(made.pageId))?.failure).toEqual({ kind: 'conflict' });
+    expect(await head(at)).toBe(typedHead);
+    expect((await draft(at)).markdown).toBe('typed more');
+  });
+
   it('wait as a conflict when someone saved since, and go on top once the person chooses', async () => {
     const { ctx, queue, page, based, head, draft, payload } = await device();
     await queue.saveDraft({

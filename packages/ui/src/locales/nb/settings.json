@@ -835,7 +835,6 @@
       "shotFailedKept": "WikiStow kunne ikke lagre skjermbildet. Prøv igjen. Siden beholder notatet og lenken din.",
       "shotUnreadable": "WikiStow kunne ikke lese dette skjermbildet.",
       "shotUnreadableKept": "WikiStow kunne ikke lese dette skjermbildet. Siden beholder notatet og lenken din.",
-      "shotTooLarge": "Dette skjermbildet er større enn WikiStow-serveren din tar imot. Velg et mindre område.",
       "shotTooLargeKept": "Dette skjermbildet er større enn WikiStow-serveren din tar imot. Siden beholder notatet og lenken din.",
       "noFolders": "WikiStow kunne ikke laste inn mappene dine.",
       "noChoice": "Klippet ble ikke lagret: ingen mappe ble valgt.",

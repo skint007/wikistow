@@ -835,7 +835,6 @@
       "shotFailedKept": "WikiStow konnte den Screenshot nicht speichern. Versuche es erneut. Seine Seite behält deine Notiz und den Link.",
       "shotUnreadable": "WikiStow konnte diesen Screenshot nicht lesen.",
       "shotUnreadableKept": "WikiStow konnte diesen Screenshot nicht lesen. Seine Seite behält deine Notiz und den Link.",
-      "shotTooLarge": "Dieser Screenshot ist größer, als dein WikiStow-Server annimmt. Wähle einen kleineren Bereich.",
       "shotTooLargeKept": "Dieser Screenshot ist größer, als dein WikiStow-Server annimmt. Seine Seite behält deine Notiz und den Link.",
       "noFolders": "WikiStow konnte deine Ordner nicht laden.",
       "noChoice": "Der Clip wurde nicht gespeichert: Es wurde kein Ordner gewählt.",
