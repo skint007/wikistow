@@ -31,7 +31,8 @@ type Connection = 'online' | 'offline' | 'no answer' | 'refused';
 async function writerOn(connection: Connection) {
   const installationId = newId(InstallationId);
   const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
-  const kept = await keptOperations.KeptContent.open(memoryKeptStore(), {
+  const store = memoryKeptStore();
+  const kept = await keptOperations.KeptContent.open(store, {
     identity,
     installationId,
   });
@@ -81,7 +82,7 @@ async function writerOn(connection: Connection) {
     deleteNode: () => answer('deleteNode', undefined),
   };
   const writer = createPageWriter({ queue, server, isOnline: () => connection !== 'offline' });
-  return { writer, queue, sent, calls: () => asked };
+  return { writer, queue, sent, calls: () => asked, kept: { store } };
 }
 
 const file = { name: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array([1, 2, 3]) };
@@ -319,22 +320,27 @@ describe('the page writer', () => {
     });
 
     it('adds a file', async () => {
-      const { writer, queue, calls } = await writerOn(row.connection);
+      const { writer, queue, calls, kept } = await writerOn(row.connection);
       const { page, basedOn, payload } = pageOnServer();
       if (row.waiting) await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
 
       const added = writer.attach(page, file);
 
       if (expected === 'lost' || expected === 'refused') {
-        // A file is no change to send later: it fails, as the upload did.
+        // A file is no change to send later: it fails, as the upload did,
+        // and nothing of it is kept.
         await expect(added).rejects.toBeInstanceOf(ApiError);
-        expect(calls()).toEqual(['uploadAttachment']);
+        expect(calls()).toEqual(['uploadBlob']);
+        expect((await kept.store.queue.list()).filter((item) => item.name.startsWith('b'))).toEqual(
+          [],
+        );
         return;
       }
       const ref = await added;
       if (expected === 'server') {
-        expect(calls()).toEqual(['uploadAttachment']);
-        expect(await queue.held([ref])).toEqual([]);
+        // Uploaded, and kept here too until a save naming it lands (#1048).
+        expect(calls()).toEqual(['uploadBlob']);
+        expect(await queue.held([ref])).toEqual([ref]);
       } else {
         // Sealed for the draft now, and kept here until a save naming it lands.
         expect(calls()).toEqual([]);
@@ -354,6 +360,348 @@ describe('the page writer', () => {
 
     expect(calls()).toEqual(['uploadBlob', 'saveDraft']);
     await expect.poll(() => queue.held([ref])).toEqual([]);
+  });
+
+  it('keeps a file uploaded online until a save naming it lands, without uploading it again (#1048)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await writer.attach(page, file);
+    const drafts = writer.draft(page, { seen: null });
+
+    await drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } });
+
+    // Uploaded just now: not again before the save.
+    expect(calls()).toEqual(['uploadBlob', 'saveDraft']);
+    await expect.poll(() => queue.held([ref])).toEqual([]);
+  });
+
+  it('refuses a file online that this device can’t keep, uploading nothing (#1048)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page } = pageOnServer();
+    queue.close();
+
+    await expect(writer.attach(page, file)).rejects.toMatchObject({ name: 'QueueClosed' });
+
+    expect(calls()).toEqual([]);
+  });
+
+  it('refuses a save whose answer was lost over a change another window queued meanwhile', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    // The server took the save, and another window queued its own before the answer was lost.
+    const server = {
+      saveDraft: async () => {
+        await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+        throw new ApiError(0, 'network', 'No answer');
+      },
+      uploadBlob: async () => {},
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const mine = { ...payload, markdown: 'Mine' };
+
+    await expect(drafts.save({ basedOn, payload: mine })).rejects.toMatchObject({
+      code: 'stale-head',
+    });
+
+    // Theirs stays as it was, and this view keeps its draft, to merge with it.
+    expect(drafts.conflictWithDevice()).toBe(true);
+    const theirs = await queue.entry(page.pageId);
+    expect(theirs?.kind === 'page' && theirs.payload).toEqual(payload);
+  });
+
+  it('keeps a file uploaded for a live session too, as the session may end before its save', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page } = pageOnServer();
+
+    const ref = await writer.draft(page, { seen: null }).attach(file, { server: true });
+
+    expect(calls()).toEqual(['uploadBlob']);
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('lets go of the files of a save found landed under its ID before', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new ApiError(409, 'duplicate', 'That version exists');
+      },
+      uploadBlob: async () => {},
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+
+    const saving = drafts.save({
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: newId(RevisionId),
+    });
+
+    await expect(saving).rejects.toMatchObject({ code: 'duplicate' });
+    await expect.poll(() => queue.held([ref])).toEqual([]);
+  });
+
+  it('uploads nothing for a session that ended while the file was being kept', async () => {
+    const { queue } = await writerOn('online');
+    const { page } = pageOnServer();
+    const put: Uint8Array[] = [];
+
+    const attaching = queue.attachOnline(page, file, async (blob) => void put.push(blob));
+    queue.close();
+
+    await expect(attaching).rejects.toMatchObject({ name: 'QueueClosed' });
+    expect(put).toEqual([]);
+  });
+
+  it('keeps a save whose file got no answer as one never sent', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new Error('Never asked');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(0, 'network', 'No answer');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+
+    await drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } });
+
+    // Waiting here, its ID the queue's to pick once it is sent.
+    const entry = await queue.entryNow(page.pageId);
+    expect(entry?.payload.attachments).toEqual([ref]);
+    expect(entry?.sending).toBeNull();
+  });
+
+  it('keeps a retry whose file got no answer as sent under its ID', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new Error('Never asked');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(0, 'network', 'No answer');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const given = newId(RevisionId);
+
+    await drafts.save({
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: given,
+      sent: true,
+    });
+
+    expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
+  });
+
+  it('keeps a retry whose file was refused as sent under its ID, to learn whether it landed', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new Error('Never asked');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(429, 'rate-limited', 'Too many');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const given = newId(RevisionId);
+
+    await drafts.save({
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: given,
+      sent: true,
+    });
+
+    expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
+    // A retry refused for the page or the session itself is the caller's to show.
+    const gone = {
+      ...server,
+      uploadBlob: async () => {
+        throw new ApiError(404, 'not-found', 'Gone');
+      },
+    } as unknown as ServerWrites;
+    const lostPage = pageOnServer();
+    const ref3 = await queue.attach(lostPage.page, file);
+    const refusedRetry = createPageWriter({ queue, server: gone, isOnline: () => true }).draft(
+      lostPage.page,
+      { seen: null },
+    );
+    await expect(
+      refusedRetry.save({
+        basedOn: lostPage.basedOn,
+        payload: { ...lostPage.payload, attachments: [ref3] },
+        revisionId: newId(RevisionId),
+        sent: true,
+      }),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    expect(await queue.entryNow(lostPage.page.pageId)).toBeNull();
+    // A first try refused so is the caller's to show.
+    const other = pageOnServer();
+    const ref2 = await queue.attach(other.page, file);
+    const fresh = createPageWriter({ queue, server, isOnline: () => true }).draft(other.page, {
+      seen: null,
+    });
+    await expect(
+      fresh.save({ basedOn: other.basedOn, payload: { ...other.payload, attachments: [ref2] } }),
+    ).rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
+  it('sends a save whose file is refused for good, to learn whether it landed', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const given = newId(RevisionId);
+    // A server that takes no hash refuses the stored file as too large, though the try landed.
+    let landed = false;
+    const asked: RevisionId[] = [];
+    const server = {
+      saveDraft: async ({ revisionId }: { revisionId: RevisionId }) => {
+        asked.push(revisionId);
+        throw landed
+          ? new ApiError(409, 'duplicate', 'Landed')
+          : new ApiError(422, 'missing-blob', 'No such file');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(413, 'payload-too-large', 'Too large');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const retry = {
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: given,
+      sent: true,
+    };
+
+    // Never landed: the file's refusal, and nothing is queued.
+    await expect(drafts.save(retry)).rejects.toMatchObject({ code: 'payload-too-large' });
+    expect(asked).toEqual([given]);
+    expect(await queue.entryNow(page.pageId)).toBeNull();
+    // A first try refused so goes too, as the server may have its file.
+    await expect(
+      drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } }),
+    ).rejects.toMatchObject({ code: 'payload-too-large' });
+    expect(asked).toHaveLength(2);
+    asked.pop();
+    // Landed: as for any duplicate, the caller learns so.
+    landed = true;
+    await expect(drafts.save(retry)).rejects.toMatchObject({ code: 'duplicate' });
+    expect(asked).toEqual([given, given]);
+  });
+
+  it('keeps a lost answer from writing over a change that fails to read for now', async () => {
+    const { queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+
+    await expect(
+      queue.lost({
+        page,
+        basedOn,
+        region: null,
+        payload: { ...payload, markdown: 'Mine' },
+        revisionId: newId(RevisionId),
+      }),
+    ).rejects.toThrow('Busy for now');
+
+    kept.store.queue.read = read;
+    const entry = await queue.entryNow(page.pageId);
+    expect(entry?.payload.markdown).toBe('Hi');
+    expect(entry?.sending).toBeNull();
+  });
+
+  it('keeps a save from writing over a change that fails to read for now', async () => {
+    const { queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+
+    await expect(
+      queue.saveDraft({
+        page,
+        basedOn,
+        region: null,
+        payload: { ...payload, markdown: 'Mine' },
+        seen: null,
+        asBased: true,
+      }),
+    ).rejects.toThrow('Busy for now');
+
+    kept.store.queue.read = read;
+    expect((await queue.entryNow(page.pageId))?.payload.markdown).toBe('Hi');
+  });
+
+  it('tells the files only this device has from those it uploaded just now', async () => {
+    const { writer, queue } = await writerOn('online');
+    const { page } = pageOnServer();
+    const uploaded = await writer.attach(page, file);
+    const here = await queue.attach(page, { ...file, name: 'b.txt', bytes: new Uint8Array([4]) });
+
+    expect(await queue.notUploaded([uploaded, here])).toEqual([here]);
+  });
+
+  it('lets go of no file while a waiting change can’t be read, which may name it', async () => {
+    const { writer, queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await writer.attach(page, file);
+    await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload: { ...payload, attachments: [ref] },
+      seen: null,
+    });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+
+    await writer.letGo([ref]);
+
+    kept.store.queue.read = read;
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('lets go of a file uploaded online that no draft will list', async () => {
+    const { writer, queue } = await writerOn('online');
+    const { page } = pageOnServer();
+    const ref = await writer.attach(page, file);
+
+    await writer.letGo([ref]);
+
+    expect(await queue.held([ref])).toEqual([]);
   });
 
   it('saves a draft under the revision ID given, and keeps one with no answer under it', async () => {

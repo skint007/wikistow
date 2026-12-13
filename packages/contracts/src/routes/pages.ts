@@ -299,10 +299,20 @@ export const emptyTrash = {
 
 /**
  * Blob bytes aren't JSON, so these two are described here but registered
- * as binary routes: PUT `/api/pages/:pageId/blobs?audience=draft|published`
+ * as binary routes: PUT `/api/pages/:pageId/blobs?audience=draft|published[&hash=]`
  * with the encrypted bytes, and GET `/api/blobs/:hash` for them back.
  */
 export const BLOB_UPLOAD_PATH = '/api/pages/:pageId/blobs';
 export const BLOB_DOWNLOAD_PATH = '/api/blobs/:hash';
-export const BlobUploadQuery = z.object({ audience: z.enum(['draft', 'published']) });
+/**
+ * `hash`, if given, is the upload's own blob hash: bytes the server stores
+ * already for that page and audience go again whatever the limits are now,
+ * up to their stored size, and reserve no storage, as a replay after a lost
+ * answer or from the offline queue (#1048, #1049). Bytes that hash otherwise
+ * are refused.
+ */
+export const BlobUploadQuery = z.object({
+  audience: z.enum(['draft', 'published']),
+  hash: BlobHash.optional(),
+});
 export const BlobUploadResult = z.strictObject({ hash: BlobHash, size: z.number().int() });

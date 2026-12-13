@@ -1209,6 +1209,8 @@ export async function uploadBlob(
     /** The upload's Content-Length: reserved before any byte is stored, and enforced. */
     declaredSize: number;
     limits: { uploadBytes: number; storageBytes: number };
+    /** The upload's own hash, as the client says it: checked against its bytes. */
+    hash?: string;
   },
 ) {
   const caller = await requireCaller(db, input.actor);
@@ -1220,22 +1222,44 @@ export async function uploadBlob(
     : await requirePageAccess(db, caller, page);
   if (!access || !canWrite(access)) throw new ContentError('not-found');
   if (input.audience === 'published' && !access.canPublish) throw new ContentError('forbidden');
-  if (input.declaredSize > input.limits.uploadBytes) {
+  // Bytes stored already for this page and audience, sent again after a
+  // lost answer or from the offline queue, count already: they go again
+  // whatever the limits are now, up to their own size, and reserve nothing,
+  // so a replay learns whether its draft landed, and a later change that
+  // still lists them goes, even if the account is full or the upload limit
+  // was lowered since (#1048, #1049). Should the row go meanwhile, they are
+  // stored as new bytes, within the limits (`storeBlob`).
+  const [stored] =
+    input.hash === undefined
+      ? []
+      : await db
+          .select({ size: blobs.size })
+          .from(blobs)
+          .where(
+            and(
+              eq(blobs.hash, input.hash),
+              eq(blobs.pageId, page.id),
+              eq(blobs.audience, input.audience),
+            ),
+          );
+  if (input.declaredSize > (stored ? stored.size : input.limits.uploadBytes)) {
     throw new ContentError('too-large', 'Attachment is too large');
   }
-
-  const release = await reserve(db, accountId, input.declaredSize, input.limits);
+  const release = await reserve(db, accountId, stored ? 0 : input.declaredSize, input.limits);
   try {
     const staged = await store.stage(input.body, input.declaredSize).catch((error: unknown) => {
       if (error instanceof BlobTooLarge) throw new ContentError('too-large', error.message);
       throw error;
     });
     try {
+      if (input.hash !== undefined && staged.hash !== input.hash) {
+        throw new ContentError('invalid-request', 'The upload doesn’t match its hash');
+      }
       await storeBlob(db, staged, {
         page,
         accountId,
         audience: input.audience,
-        storageBytes: input.limits.storageBytes,
+        limits: input.limits,
       });
     } finally {
       await staged.discard();
@@ -1275,12 +1299,12 @@ async function storeBlob(
     page,
     accountId,
     audience,
-    storageBytes,
+    limits,
   }: {
     page: { id: string; spaceId: string };
     accountId: string;
     audience: Audience;
-    storageBytes: number;
+    limits: { uploadBytes: number; storageBytes: number };
   },
 ) {
   await db.transaction(async (tx) => {
@@ -1305,7 +1329,11 @@ async function storeBlob(
         .where(eq(blobs.hash, staged.hash));
       return;
     }
-    await charge(tx, writer, staged.size, storageBytes);
+    // New bytes, as ones taken as stored that went meanwhile: within the limits.
+    if (staged.size > limits.uploadBytes) {
+      throw new ContentError('too-large', 'Attachment is too large');
+    }
+    await charge(tx, writer, staged.size, limits.storageBytes);
     // File first: a failure after this leaves an unreferenced file for the
     // sweep, never a row without bytes.
     await staged.commit();
@@ -1338,7 +1366,8 @@ async function reserve(
   if (current.uploads >= MAX_UPLOADS_IN_FLIGHT) {
     throw new ContentError('busy', 'Too many uploads at once; wait for one to finish');
   }
-  if (used + current.bytes + bytes > limits.storageBytes) {
+  // Nothing to hold, as for bytes stored already: never full.
+  if (bytes > 0 && used + current.bytes + bytes > limits.storageBytes) {
     throw new ContentError('storage-full', 'Your storage is full');
   }
   inFlight.set(accountId, { bytes: current.bytes + bytes, uploads: current.uploads + 1 });

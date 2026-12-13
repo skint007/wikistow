@@ -126,6 +126,12 @@ export type DraftPorts = {
     options?: { server?: boolean },
   ): Promise<AttachmentRef>;
   /**
+   * Files a save that bypassed the draft writer landed, or that no draft
+   * will list: what this device kept of them since they were uploaded goes,
+   * unless a change waiting here names them (#1048).
+   */
+  letGo?(refs: readonly AttachmentRef[]): void;
+  /**
    * Keep the draft on this device as a change waiting for the page, online
    * too, beside what `live` keeps (ADR 0015 decision 10): its version.
    */
@@ -1074,9 +1080,11 @@ export class DraftSession {
     // no draft on screen to add it to, and no keys to save one with.
     const epoch = this.#ports.epoch();
     const live = () => this.#live && this.#ports.epoch() === epoch;
+    const added: AttachmentRef[] = [];
+    // Those the draft lists, which its saves let go of here once they land.
+    let listed = false;
     try {
       this.checkSize();
-      const added: AttachmentRef[] = [];
       for (const file of files) {
         added.push(
           await this.#ports.uploadAttachment(
@@ -1090,9 +1098,11 @@ export class DraftSession {
           ),
         );
       }
+      // No draft on screen to list them: what this device kept of them goes.
       if (!live()) return;
       if (this.#participant) {
-        // Its uploader's own save commits the file; only then does it go to the others.
+        // Its uploader's own save commits the file; only then does it go to the
+        // others. Saved by it, or not added, nothing here waits to send it.
         const committed = await this.#participant.commitOwn({
           entries: added.map((ref) => ({
             root: 'attachments' as const,
@@ -1119,9 +1129,14 @@ export class DraftSession {
         return;
       }
       this.#change({ attachments: [...this.#content.attachments, ...added] });
+      listed = true;
       place(added.map(attachmentLink));
     } catch (caught) {
       this.#set({ uploadError: () => uploadMessage(caught) });
+    } finally {
+      // Kept on this device since they went up (#1048): the draft's saves
+      // let go of those it lists; any other goes now.
+      if (!listed && added.length > 0) this.#ports.letGo?.(added);
     }
   }
 
@@ -2478,7 +2493,9 @@ export class DraftSession {
           if (!committed) {
             this.#set({ uploadError: () => said('draft.imageNotAdded') });
           }
-        }),
+        })
+        // Saved by this app's own save, or not added: nothing here waits to send it.
+        .finally(() => this.#ports.letGo?.(added)),
     );
   }
 }

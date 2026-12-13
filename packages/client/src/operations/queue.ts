@@ -345,6 +345,11 @@ export type QueueEvent =
 // How long after a change landed a save on its base still goes on top of it.
 const LANDING_MS = 10_000;
 
+// How long after this session uploaded a file a save online leaves it out
+// of the uploads before it: well within the day the server keeps an upload
+// no version lists.
+const UPLOADED_MS = 60 * 60 * 1000;
+
 // Entries and their files share the queue's store. Names start with what
 // they are, so they can be counted before anyone unlocks.
 const ENTRY = 'e';
@@ -580,6 +585,8 @@ export class OfflineQueue {
   #last = 0;
   // While a send runs: whether a tab is in a page's live session.
   #held: ((pageId: PageId) => Promise<boolean>) | undefined;
+  // When each file held here was last uploaded from this session, by hash.
+  readonly #uploaded = new Map<string, number>();
 
   constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
     this.#store = store;
@@ -640,6 +647,16 @@ export class OfflineQueue {
     } catch {
       return null;
     }
+  }
+
+  // The entry under `name`, or null only if there's none: one that can't
+  // be read or opened throws, as for a caller about to write over it.
+  async #readStrict(name: string): Promise<QueueEntry | null> {
+    const sealed = await this.#store.queue.read(name);
+    if (sealed === null) return null;
+    const plaintext = this.#sealer.open(name, sealed);
+    if (!plaintext) throw new Error(`The queued change ${name} could not be opened`);
+    return QueueEntryJson.parse(JSON.parse(decodeUtf8(plaintext, 'queued change')));
   }
 
   async #write(entry: QueueEntry) {
@@ -780,7 +797,9 @@ export class OfflineQueue {
     asBased = false,
   }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
     const picks = Object.fromEntries(linkChoices ?? []);
-    const before = await this.#page(page.pageId);
+    // Read strictly: one that fails to read for now isn't written over.
+    const read = await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }));
+    const before = read?.kind === 'page' ? read : null;
     if (before && before.version !== seen) {
       throw new ApiError(409, 'stale-head', 'This page was changed in another window');
     }
@@ -849,7 +868,10 @@ export class OfflineQueue {
   /**
    * A draft view's save of `page` got no answer: keep it as an entry
    * already being sent under `revisionId`, so the next send resends it under
-   * the same ID, and a `duplicate` then says it landed.
+   * the same ID, and a `duplicate` then says it landed. Refused
+   * (`stale-head`) where another tab or window made an entry for the page
+   * meanwhile, which this save, sent with none waiting, never saw: the
+   * caller keeps its draft, to merge with that change.
    */
   async lost({
     page,
@@ -870,8 +892,10 @@ export class OfflineQueue {
   }): Promise<number> {
     const first = this.#firstVersion();
     const entry = await this.#store.queueExclusive(async () => {
-      const before = await this.#page(page.pageId);
-      if (before) return before;
+      // Read strictly: one that fails to read for now isn't written over.
+      if (await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }))) {
+        throw new ApiError(409, 'stale-head', 'This page was changed in another window');
+      }
       const entry: QueuedPage = {
         kind: 'page',
         id: page.pageId,
@@ -1268,6 +1292,44 @@ export class OfflineQueue {
     return ref;
   }
 
+  /**
+   * A file added to `page`'s draft online: sealed for the draft, uploaded
+   * (`put`) at once, so the server says then whether it takes it, and kept
+   * here too until a save naming it lands, or it is let go of (`sent`). A
+   * draft that goes into this queue after, offline or after a lost answer,
+   * then sends it again before it, as the server lets go of an upload no
+   * version lists after a day (#1048). Kept first: one this device can't
+   * keep, as when its storage is full or the session ended (`QueueClosed`),
+   * isn't uploaded, and the attach fails, so no draft can wait here naming
+   * a file it doesn't hold. A refused upload keeps nothing.
+   */
+  async attachOnline(
+    page: PageRef,
+    file: { name: string; mediaType: string; bytes: Uint8Array },
+    put: (blob: Uint8Array) => Promise<void>,
+  ): Promise<AttachmentRef> {
+    const { spaceId, pageId } = page;
+    const { ref, blob } = sealAttachment({
+      target: { installationId: this.#installationId, spaceId, pageId, audience: 'draft' },
+      ...file,
+    });
+    await this.#keepBlob(ref.blobHash, blob);
+    // Locked while it was kept: nothing goes up for a session that ended.
+    if (this.#closed) {
+      await this.sent([ref]).catch(() => {});
+      throw new QueueClosed();
+    }
+    const started = Date.now();
+    try {
+      await put(blob);
+    } catch (error) {
+      await this.sent([ref]).catch(() => {});
+      throw error;
+    }
+    this.#uploaded.set(ref.blobHash, started);
+    return ref;
+  }
+
   async #keepBlob(blobHash: string, blob: Uint8Array) {
     const items = this.#writable();
     const name = this.#blobName(blobHash);
@@ -1287,13 +1349,33 @@ export class OfflineQueue {
    * about to name it. Only from within `queueExclusive`.
    */
   async #remove(...gone: QueueEntry[]) {
-    const others = (await this.entries()).filter(
-      (other) => !gone.some((entry) => other.id === entry.id && other.kind === entry.kind),
-    );
-    const named = new Set(others.flatMap(filesOf));
+    const entryNames = gone.map((entry) => this.#entryName(entry));
+    const named = await this.#namedFiles(new Set(entryNames));
     const own = [...new Set(gone.flatMap(filesOf))];
-    const names = own.filter((blobHash) => !named.has(blobHash)).map((h) => this.#blobName(h));
-    await this.#store.queue.remove([...gone.map((entry) => this.#entryName(entry)), ...names]);
+    // With an entry that can't be read, which may name any of them, they stay.
+    const names = named
+      ? own.filter((blobHash) => !named.has(blobHash)).map((h) => this.#blobName(h))
+      : [];
+    await this.#store.queue.remove([...entryNames, ...names]);
+  }
+
+  /**
+   * The files the entries name, by hash, but those `except` names, or null
+   * if any listed entry can't be read, as when a read fails for now: it may
+   * name any of them, so nothing goes on its account. Only from within
+   * `queueExclusive`.
+   */
+  async #namedFiles(except: ReadonlySet<string> = new Set()): Promise<Set<string> | null> {
+    const names = (await this.#store.queue.list())
+      .map((item) => item.name)
+      .filter((name) => name.startsWith(ENTRY) && !except.has(name));
+    const named = new Set<string>();
+    for (const name of names) {
+      const entry = await this.#read(name);
+      if (!entry) return null;
+      for (const blobHash of filesOf(entry)) named.add(blobHash);
+    }
+    return named;
   }
 
   /** Those of `refs` whose files this queue holds, added offline and not sent yet. */
@@ -1305,32 +1387,81 @@ export class OfflineQueue {
 
   /**
    * Upload (`put`) the files of `refs` this queue holds, before a save of
-   * their page's draft that names them: staged uploads last a day on the server.
+   * their page's draft that names them: staged uploads last a day on the
+   * server. With `skipRecent`, not those this queue uploaded within the
+   * hour (`UPLOADED_MS`), which the server still has, as for a save online
+   * just after its files were attached.
    */
   async upload(
     refs: readonly AttachmentRef[],
     put: (blob: Uint8Array) => Promise<void>,
+    { skipRecent = false }: { skipRecent?: boolean } = {},
   ): Promise<void> {
+    // The first refusal for good, thrown once the rest went up: a server
+    // that takes no `hash` may refuse one it has, and the draft's own
+    // request, sent anyway, says whether it needs it (`missing-blob`).
+    let refused: { error: unknown } | null = null;
     for (const ref of await this.held(refs)) {
+      // From when it started, so one whose answer came late, as in a tab
+      // suspended meanwhile, never counts as fresher than it is.
+      const at = this.#uploaded.get(ref.blobHash);
+      const since = at === undefined ? Infinity : Date.now() - at;
+      if (skipRecent && since >= 0 && since < UPLOADED_MS) continue;
       const blob = await this.blob(ref.blobHash);
-      if (blob) await put(blob);
+      if (!blob) continue;
+      const started = Date.now();
+      try {
+        await put(blob);
+      } catch (error) {
+        // No answer, or a session that ended: the rest wait too.
+        if (!failureOf(error)) throw error;
+        refused ??= { error };
+        continue;
+      }
+      this.#uploaded.set(ref.blobHash, started);
     }
+    // Only the recent are kept: the rest would be uploaded again anyway.
+    for (const [blobHash, at] of this.#uploaded) {
+      if (Date.now() - at >= UPLOADED_MS) this.#uploaded.delete(blobHash);
+    }
+    if (refused) throw refused.error;
   }
 
   /**
-   * After a save from the draft view landed online naming `refs`: let go of
-   * their files here, unless an entry names them.
+   * Those of `refs` held here that this session hasn't uploaded within the
+   * hour (`UPLOADED_MS`), which the server took and still has: the files
+   * only this device has, as for finding which one the server refuses.
+   */
+  async notUploaded(refs: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
+    return (await this.held(refs)).filter((ref) => {
+      const at = this.#uploaded.get(ref.blobHash);
+      const since = at === undefined ? Infinity : Date.now() - at;
+      return !(since >= 0 && since < UPLOADED_MS);
+    });
+  }
+
+  /**
+   * After a save from the draft view landed online naming `refs`, or for
+   * files attached that no draft will list: let go of their files here,
+   * unless an entry names them.
    */
   async sent(refs: readonly AttachmentRef[]): Promise<void> {
     const held = await this.held(refs);
     if (held.length === 0) return;
-    await this.#store.queueExclusive(async () => {
-      const named = new Set((await this.entries()).flatMap(filesOf));
-      const names = held
-        .filter((ref) => !named.has(ref.blobHash))
-        .map((ref) => this.#blobName(ref.blobHash));
-      await this.#store.queue.remove(names);
-    });
+    await this.#store.queueExclusive(() => this.#letGo(held));
+  }
+
+  // Inside `queueExclusive`: the files of `refs` held here go, unless an
+  // entry names them, as one waiting still or one to save as a new page, or
+  // one can't be read, which may.
+  async #letGo(refs: readonly AttachmentRef[]) {
+    if (refs.length === 0) return;
+    const named = await this.#namedFiles();
+    if (!named) return;
+    const names = refs
+      .filter((ref) => !named.has(ref.blobHash))
+      .map((ref) => this.#blobName(ref.blobHash));
+    await this.#store.queue.remove(names);
   }
 
   /**
@@ -1961,8 +2092,21 @@ export class OfflineQueue {
     if (recorded.draft?.version !== draft.version) return;
     const { revisionId } = recorded.sending;
     this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
+    let asked = false;
+    // What refused its files for good, its request sent without them.
+    let refusedFiles: unknown = null;
     try {
-      await this.upload(draft.payload.attachments, (blob) => uploadBlob(ctx, page, 'draft', blob));
+      // As for a page's change (`#sendPage`): files refused for good don't
+      // stop its request, whose answer says whether it landed.
+      try {
+        await this.upload(draft.payload.attachments, (blob) =>
+          uploadBlob(ctx, page, 'draft', blob),
+        );
+      } catch (error) {
+        if (!failureOf(error)) throw error;
+        refusedFiles = error;
+      }
+      asked = true;
       await saveDraft(ctx, {
         page,
         basedOn: change.basedOn,
@@ -1974,9 +2118,33 @@ export class OfflineQueue {
       });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        const failure = failureOf(error);
-        if (!failure) return 'offline';
-        return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
+        // Not landed, and its files can't go: stopped for them, as refused.
+        const missing = refusedFiles && error instanceof ApiError && error.code === 'missing-blob';
+        const failure = failureOf(missing ? refusedFiles : error);
+        if (asked) {
+          if (!failure) return 'offline';
+          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
+        }
+        // Its draft never went, its files unanswered. An earlier try waits
+        // as it is. Recorded just now, it is no try at all: the next is
+        // recorded afresh.
+        if (entry.sending) return 'offline';
+        await this.#store.queueExclusive(async () => {
+          const current = await this.#publish(entry.id);
+          // Published again meanwhile, this attempt handed to the page's
+          // change (`#handOver`): it never went, so it goes from there too.
+          // The new publish is the next round's.
+          if (current?.sending?.revisionId !== revisionId) {
+            const change = await this.#page(entry.id);
+            if (change?.sending?.revisionId === revisionId) {
+              await this.#write({ ...change, sending: null });
+            }
+            return;
+          }
+          await this.#write({ ...current, sending: null });
+        });
+        this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+        return 'offline';
       }
     }
     await this.#store.queueExclusive(async () => {
@@ -1988,10 +2156,12 @@ export class OfflineQueue {
       if (after?.basedOn === change.basedOn && !after.sending) {
         await this.#write({ ...after, basedOn: revisionId });
       }
-      // Files the draft as it stood named, and nothing names now, are let go of.
-      const named = new Set((await this.entries()).flatMap(filesOf));
-      const loose = draft.payload.attachments.filter((ref) => !named.has(ref.blobHash));
-      await this.#store.queue.remove(loose.map((ref) => this.#blobName(ref.blobHash)));
+      // The files the draft as it stood named are on the server now, listed
+      // by it: they go from here, unless what was typed after names them
+      // still, which sends them again, as the server takes bytes it stores
+      // whatever its limits now (as `#landed`).
+      // Best effort: it landed all the same, and a file left goes later.
+      await this.#letGo(draft.payload.attachments).catch(() => {});
     });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
@@ -2033,8 +2203,13 @@ export class OfflineQueue {
       pageId: entry.id,
       revisionId: attempt.revisionId,
     });
+    // Whether its own request went.
+    let asked = false;
+    // What refused an earlier try's files, whose request went without them.
+    let refusedFiles: unknown = null;
     try {
       if (entry.newPage) {
+        asked = true;
         const { title, markdown, extensions } = attempt.payload;
         await createPage(ctx, {
           spaceId: entry.spaceId,
@@ -2048,10 +2223,21 @@ export class OfflineQueue {
         });
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
-        // up again before each save that names them.
-        await this.upload(attempt.payload.attachments, (blob) =>
-          uploadBlob(ctx, page, 'draft', blob),
-        );
+        // up again before each save that names them. Refused for good, as
+        // one too large or an account full, even by a server that takes no
+        // `hash` for bytes it has: the request goes anyway, under its ID,
+        // so the server says, in turn with any save of it still under way,
+        // whether it landed (`duplicate`), whether it has the files (as
+        // ones uploaded online), or, without them, that it didn't.
+        try {
+          await this.upload(attempt.payload.attachments, (blob) =>
+            uploadBlob(ctx, page, 'draft', blob),
+          );
+        } catch (error) {
+          if (!failureOf(error)) throw error;
+          refusedFiles = error;
+        }
+        asked = true;
         await saveDraft(ctx, {
           page,
           basedOn: entry.basedOn,
@@ -2066,10 +2252,26 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
+        // Recorded just now, and its own request never went: no try at all,
+        // so the next is recorded from the change as it is then.
+        if (!asked && !entry.sending) await this.#unrecord(entry.id, attempt.revisionId);
+        // Not landed, and its files can't go: stopped for them, as refused.
+        if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
+          return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
+        }
         return failure ? this.#stop(entry, failure) : 'offline';
       }
     }
     await this.#landed(entry, attempt);
+  }
+
+  // What was recorded as `revisionId` was never sent: it goes, unless recorded again since.
+  async #unrecord(pageId: PageId, revisionId: RevisionId) {
+    await this.#store.queueExclusive(async () => {
+      const current = await this.#page(pageId);
+      if (current?.sending?.revisionId === revisionId)
+        await this.#write({ ...current, sending: null });
+    });
   }
 
   // Record what the next request sends, before it is sent: unless a tab in
@@ -2102,7 +2304,14 @@ export class OfflineQueue {
       // A publish of the draft as it stood then publishes what landed.
       const publish = await this.#publish(entry.id);
       if (publish?.draft?.version === sent.version && !sent.partial) {
-        await this.#write({ ...publish, draftHead: sent.revisionId, draft: null });
+        // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
+        const own = publish.sending?.revisionId === sent.revisionId;
+        await this.#write({
+          ...publish,
+          draftHead: sent.revisionId,
+          draft: null,
+          ...(own && { sending: null }),
+        });
       }
       const current = await this.#page(entry.id);
       if (!current) return;
@@ -2119,6 +2328,13 @@ export class OfflineQueue {
         sending: null,
         live: null,
       });
+      // What landed named is on the server now, listed by it: those files
+      // go from here, unless what was typed after names them still. That
+      // change sends them again, which the server takes whatever its limits
+      // now, as bytes it stores for the page, and, should it never land, a
+      // copy saved as a new page keeps them.
+      // Best effort: it landed all the same, and a file left goes later.
+      await this.#letGo(sent.payload.attachments).catch(() => {});
     });
     this.#emit({
       kind: 'landed',

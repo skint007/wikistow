@@ -38,6 +38,10 @@ import { createFolderAs, updateMetadata } from './spaces.ts';
 
 type File = { name: string; mediaType: string; bytes: Uint8Array };
 
+// A refusal that says nothing of the change itself, tried again later.
+const forNow = (error: unknown) =>
+  error instanceof ApiError && (error.status === 429 || error.status >= 500);
+
 /**
  * A draft save as the draft view asks for it; the writer picks its revision
  * ID, unless the caller gives one (`revisionId`), as a caller that sends a
@@ -48,6 +52,12 @@ type File = { name: string; mediaType: string; bytes: Uint8Array };
 export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revisionId'> & {
   live?: KeptLive | null;
   revisionId?: RevisionId;
+  /**
+   * With `revisionId`: a request under it may have gone already, its answer
+   * lost or unreadable. One whose file then gets no answer waits in the
+   * queue as sent under that ID, so it reads as landed if it did.
+   */
+  sent?: boolean;
 };
 
 /** The server operations the writer writes through, as `serverWrites` gives them for a session. */
@@ -108,7 +118,11 @@ export type DraftWriter = {
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
   }): Promise<number>;
-  /** A file for the draft, as `PageWriter.attach` takes it; to the server at once with `server`. */
+  /**
+   * A file for the draft, as `PageWriter.attach` takes it; to the server at
+   * once with `server`, as in a live session, kept here too all the same, as
+   * the session may end before its save and the draft go into the queue.
+   */
   attach(file: File, options?: { server?: boolean }): Promise<AttachmentRef>;
   /** The page's draft entry as it is now, read in turn with the queue's sending (`OfflineQueue.entryNow`). */
   entryNow(): Promise<QueuedPage | null>;
@@ -187,10 +201,14 @@ export type PageWriter = {
   }): Promise<FolderId>;
   /**
    * Seal a file for a page's draft and upload it, or, where the draft saves
-   * into the queue, keep it there until the change is sent. Add the
-   * returned ref to the draft's attachments to keep it.
+   * into the queue, keep it there until the change is sent. Uploaded, it
+   * is kept in the queue too until a save naming it lands, so a draft that
+   * goes into the queue after can send it again (#1048). Add the returned
+   * ref to the draft's attachments to keep it, or let go of it (`letGo`).
    */
   attach(page: PageRef, file: File): Promise<AttachmentRef>;
+  /** Files attached that no draft will list: what the queue holds of them goes, unless a change there names it. */
+  letGo(refs: readonly AttachmentRef[]): Promise<void>;
   /** Saves of `page`'s draft, by a view that opened its waiting change at version `seen`, or none. */
   draft(page: PageRef, { seen }: { seen: number | null }): DraftWriter;
   /**
@@ -312,7 +330,16 @@ export function createPageWriter({
 
     async attach(page, file) {
       const device = await onDevice(page.pageId);
-      return device ? device.attach(page, file) : server.uploadAttachment(page, file);
+      if (device) return device.attach(page, file);
+      // Online, kept here too until a save naming it lands, in case that
+      // save goes into the queue after all (#1048).
+      return queue
+        ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
+        : server.uploadAttachment(page, file);
+    },
+
+    async letGo(refs) {
+      await queue?.sent(refs);
     },
 
     draft(page, { seen: opened }) {
@@ -361,17 +388,69 @@ export function createPageWriter({
           }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
-          const { live: _live, revisionId: _given, ...save } = input;
+          const { live: _live, revisionId: _given, sent: _sent, ...save } = input;
+          // Whether the save's own request went, so may have landed.
+          let asked = false;
+          // What refused a retry's files, whose request went without them.
+          let refusedFiles: unknown = null;
           try {
-            // Files added while the page's changes went into the queue are
-            // there only: they go up first, and are let go of once saved.
-            await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob));
+            // Files the queue holds go up first, and are let go of once
+            // saved: added while the page's changes went into the queue,
+            // there only, or kept since they were uploaded, unless uploaded
+            // just now.
+            try {
+              await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob), {
+                skipRecent: true,
+              });
+            } catch (error) {
+              // A file refused as too large or the account full, as by a
+              // server that takes no `hash` for bytes it has: the server may
+              // have it, as one uploaded online, and a retry's earlier try
+              // under its ID may have landed with it, which only the save's
+              // own request can tell, as the queue's sending does. It goes
+              // anyway; `missing-blob` says it didn't, and the file's
+              // refusal is the caller's.
+              if (!(error instanceof ApiError && error.status === 413)) throw error;
+              refusedFiles = error;
+            }
+            asked = true;
             const written = await server.saveDraft({ page, ...save, revisionId });
             void queue?.sent(attachments).catch(() => {});
             return written;
           } catch (error) {
-            if (!queue || !noAnswer(error)) throw error;
-            seen = await queue.lost({ ...entryOf(input), revisionId });
+            if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
+              throw refusedFiles;
+            }
+            // Landed under its ID before, as the caller takes it: its files are there.
+            if (error instanceof ApiError && error.code === 'duplicate') {
+              void queue?.sent(attachments).catch(() => {});
+            }
+            // A retry whose file was refused for now (too many requests, the
+            // server failing) before it went: an earlier try under its ID may
+            // have landed, which only sending it under that ID can tell, so
+            // it waits here as sent under it. Any other refusal, as of the
+            // session, the page or the file itself, is the caller's to show.
+            const retry = !asked && input.sent === true && input.revisionId !== undefined;
+            if (!queue || (!noAnswer(error) && !(retry && forNow(error)))) throw error;
+            try {
+              // No answer to a file before it: this try never went, and waits
+              // here as one made offline, on its own base, never moved onto a
+              // change that landed meanwhile (`asBased`), unless an earlier
+              // try under its ID may have (`sent`). Else as sent under its ID.
+              seen =
+                asked || (input.sent && input.revisionId)
+                  ? await queue.lost({ ...entryOf(input), revisionId })
+                  : await queue.saveDraft({
+                      ...entryOf(input),
+                      seen,
+                      onTop: onTop === input.basedOn,
+                      asBased: true,
+                    });
+            } catch (lost) {
+              // Another tab or window's change went in meanwhile: theirs, to merge with.
+              otherWindow = lost instanceof ApiError && lost.code === 'stale-head';
+              throw lost;
+            }
             return asTyped(input);
           }
         },
@@ -390,8 +469,12 @@ export function createPageWriter({
           });
           return seen;
         },
-        attach: (file, options) =>
-          options?.server ? server.uploadAttachment(page, file) : writer.attach(page, file),
+        attach: (file, options) => {
+          if (!options?.server) return writer.attach(page, file);
+          return queue
+            ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
+            : server.uploadAttachment(page, file);
+        },
         entryNow: async () => (queue ? queue.entryNow(page.pageId) : null),
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);

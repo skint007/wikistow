@@ -205,8 +205,9 @@ async function saveShare(
     }
     try {
       // As the editor and the clipper attach: online, to the server at
-      // once, which says then if it won't take this one; offline, held in
-      // this phone's queue.
+      // once, which says then if it won't take this one, and held in this
+      // phone's queue too until the draft naming it lands; offline, held
+      // there only.
       const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
       progress.attached.set(file.path, ref);
     } catch (error) {
@@ -239,11 +240,12 @@ async function saveShare(
       return { kind: 'tooLong' };
     }
     if (!live(tools)) {
-      // Offline, the draft waits in the queue, which sends only the files it
-      // holds: one uploaded while online isn't, and the server lets go of
-      // it in a day (#1048). Nor is an earlier try whose answer was lost
-      // known as landed there, as it gets an ID of its own. Both wait to be online.
+      // Offline, an earlier try whose answer was lost isn't known as landed
+      // in the queue, as it gets an ID of its own: that waits to be online.
       if (progress.filesSent) return { kind: 'failed' };
+      // So does a file the queue doesn't hold, as one attached in an earlier
+      // session that kept nothing on this phone: each attached since is
+      // held there, those uploaded online too (#1048).
       const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
       if (held.length < refs.length) return { kind: 'failed' };
     }
@@ -256,7 +258,9 @@ async function saveShare(
     if (progress.refusal === 'check') {
       const queue = ctx.keptContent?.queue;
       let found = false;
-      for (const ref of (await queue?.held(refs)) ?? []) {
+      // Not those uploaded from here just now, which the server took then,
+      // and which a server that takes no hash may refuse again (#1048).
+      for (const ref of (await queue?.notUploaded(refs)) ?? []) {
         // One that can't be read can't be checked, nor sent: tried again.
         const blob = await queue?.blob(ref.blobHash).catch(() => null);
         if (!blob) return { kind: 'failed' };
@@ -289,7 +293,7 @@ async function saveShare(
         // with no answer, it's tried again.
         if (waitingHead) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
-        for (const ref of (await queue?.held(refs)) ?? []) {
+        for (const ref of (await queue?.notUploaded(refs)) ?? []) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
           await library.uploadHeld(ctx, page, blob);
@@ -308,6 +312,7 @@ async function saveShare(
           basedOn: waitingHead ?? progress.ids.revisionId,
           payload,
           revisionId: progress.ids.filesRevisionId,
+          sent: filesBefore,
         });
       }
     } catch (error) {

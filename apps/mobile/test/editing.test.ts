@@ -160,6 +160,8 @@ describe('editing a page on the phone', () => {
       sent[0]!.revisionId,
       sent[0]!.revisionId,
     ]);
+    // Said to have gone before, so the queue keeps its ID if it goes there (#1049).
+    expect(sent.map((input) => input.sent ?? false)).toEqual([false, true]);
     expect(editing.status).toBe('saved');
   });
 

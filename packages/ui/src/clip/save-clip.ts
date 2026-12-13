@@ -227,8 +227,15 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
         payload: { ...newPayload({ title, markdown: shown(ref.id) }), attachments: [ref] },
       });
     } catch (error) {
+      // Its file, kept on this device since it went up (#1048), is listed nowhere.
+      await deps.writer.letGo([ref]).catch(() => {});
       // Locked meanwhile: as above, the page waits for the unlock.
       if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
+      // Changed in another window meanwhile, its answer lost: theirs, never
+      // trashed nor dropped, as for a clip made partly before a reload.
+      if (error instanceof ApiError && error.code === 'stale-head') {
+        return failed('failed', CHANGED());
+      }
       await deps.writer
         .deleteNode({ spaceId, nodeId: made.pageId, node: 'page', name: title, dropChanges: true })
         .catch(() => {});
@@ -279,6 +286,8 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       // The page keeps its text, its images as links, as when a lock
       // closed the queue first (#670): main's fetches of them wouldn't
       // last until the unlock, so the clip isn't saved again for them.
+      // What this device kept of them goes (#1048).
+      await deps.writer.letGo(refs).catch(() => {});
       attached.clear();
       refs.length = 0;
     }
@@ -466,15 +475,20 @@ async function finishPartly(
       ? failed('too-large', i18n.t('clip.saved.shotTooLargeKept'))
       : failed('failed', SHOT_FAILED_KEPT());
   }
+  // Not listed after all: what this device kept of it goes (#1048).
+  const unlisted = async <T>(result: T): Promise<T> => {
+    await deps.writer.letGo([ref]).catch(() => {});
+    return result;
+  };
   // Looked at again once the file is in, as the queue may have sent the
   // page meanwhile, or been refused it: the save goes on it as it is now.
   const now = await standing();
-  if (typeof now === 'string' || 'outcome' in now) return now;
+  if (typeof now === 'string' || 'outcome' in now) return unlisted(now);
   const { stands } = now;
   // On the page as it stands, keeping all it has but the text, or else,
   // with no `current`, on the first draft it was made with.
   const basedOn = stands?.head ?? made.revisionId;
-  if (!basedOn) return failed('failed', SHOT_FAILED_KEPT());
+  if (!basedOn) return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   const shown = text.shown(ref.id);
   const payload = stands
     ? {
@@ -486,10 +500,10 @@ async function finishPartly(
   try {
     await drafts.save({ basedOn, payload });
   } catch (error) {
-    if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
+    if (error instanceof QueueClosed) return unlisted(failed('failed', SHOT_FAILED()));
     if (error instanceof ApiError && error.code === 'stale-head')
-      return failed('failed', CHANGED());
-    return failed('failed', SHOT_FAILED_KEPT());
+      return unlisted(failed('failed', CHANGED()));
+    return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   }
   await deps.made?.({ spaceId, pageId, path }).catch(() => {});
   return done;

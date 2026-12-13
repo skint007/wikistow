@@ -3,7 +3,9 @@
 // told from a change that never landed, and a page changed or trashed
 // meanwhile waits for the person rather than being overwritten.
 import {
+  ApiError,
   createApiClient,
+  createPageWriter,
   memoryKeptStore,
   newId,
   newFolderMetadata,
@@ -20,7 +22,9 @@ import {
   type FolderId,
   type SpaceId,
   RevisionId,
+  serverWrites,
   spaceOperations as spaces,
+  type ServerWrites,
   trashOperations as trash,
   utf8,
   type ClientContext,
@@ -32,6 +36,8 @@ import {
   sharingRoutes,
   structureRoutes,
 } from '@wikistow/contracts';
+import { fileBlobStore, schema, sweepBlobs } from '@wikistow/server';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
@@ -45,7 +51,8 @@ afterAll(() => t.drop());
 /** A person whose session keeps a queue on the device, with a page in a space of theirs. */
 async function device() {
   const person = await personWithVault(t);
-  const ctx = await openSession(person.api, person.vault, { content: memoryKeptStore() });
+  const store = memoryKeptStore();
+  const ctx = await openSession(person.api, person.vault, { content: store });
   const queue = ctx.keptContent?.queue;
   if (!queue) throw new Error('The session keeps nothing');
   const spaceId = await spaces.createSpace(ctx, { name: 'Notes' });
@@ -80,7 +87,73 @@ async function device() {
     return { ...opened.opened.payload, basedOn: opened.record.basedOn };
   };
   const payload = (markdown: string) => newPayload({ title: 'Plan', markdown });
-  return { person, ctx, queue, spaceId, page, based, head, draft, losing, payload };
+  // The same session, whose uploads of new bytes are refused, as by a full
+  // account or a lowered upload limit. Bytes the server stores already, named
+  // by their hash, go, as the server takes them whatever its limits.
+  const refusing: ClientContext = {
+    ...ctx,
+    api: createApiClient({
+      fetch: async (url, init) => {
+        const at = new URL(url, 'http://app');
+        const given = at.searchParams.get('hash');
+        const stored =
+          given !== null &&
+          (
+            await t.db
+              .select({ hash: schema.blobs.hash })
+              .from(schema.blobs)
+              .where(eq(schema.blobs.hash, given))
+          ).length > 0;
+        if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !stored) {
+          return Response.json(
+            { error: { code: 'storage-full', message: 'Full' } },
+            { status: 413 },
+          );
+        }
+        return person.browser.fetch(url, init);
+      },
+    }),
+  };
+  // The same session, as a server that takes no `hash` sees it with a full
+  // account: its first `times` draft uploads are refused, stored bytes too.
+  const oldServer = (times = Infinity): ClientContext => {
+    let refusals = 0;
+    return {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          const draftUpload =
+            at.pathname.endsWith('/blobs') && at.searchParams.get('audience') === 'draft';
+          if (init?.method === 'PUT' && draftUpload && refusals++ < times) {
+            return Response.json(
+              { error: { code: 'storage-full', message: 'Full' } },
+              { status: 413 },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+  };
+  const attach = (name: string) =>
+    queue.attach(page, { name, mediaType: 'text/plain', bytes: utf8(name) });
+  return {
+    person,
+    store,
+    ctx,
+    queue,
+    spaceId,
+    page,
+    based,
+    head,
+    draft,
+    losing,
+    refusing,
+    oldServer,
+    attach,
+    payload,
+  };
 }
 
 describe('changes made offline', () => {
@@ -132,6 +205,37 @@ describe('changes made offline', () => {
     expect(new TextDecoder().decode(file)).toBe('tent');
   });
 
+  it('send a file uploaded online again with a draft queued after, once the server let go of it (#1048)', async () => {
+    const { ctx, queue, page, based, draft, payload } = await device();
+    let online = true;
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => online });
+    const ref = await writer.attach(page, {
+      name: 'map.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('north'),
+    });
+    // Offline before the draft naming it is saved: it waits in the queue.
+    online = false;
+    await writer
+      .draft(page, { seen: null })
+      .save({ basedOn: based, payload: { ...payload('with a map'), attachments: [ref] } });
+    // A day on, the server lets go of the upload no version lists.
+    await sweepBlobs(t.db, fileBlobStore(t.blobDir), { graceMs: 0 });
+    const row = () => t.db.select().from(schema.blobs).where(eq(schema.blobs.hash, ref.blobHash));
+    expect(await row()).toEqual([]);
+
+    online = true;
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const sent = await draft();
+    expect(sent.markdown).toBe('with a map');
+    expect(sent.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    // Let go of here once it landed: read from the server.
+    expect(await queue.held([ref])).toEqual([]);
+    const file = await pages.readAttachment(ctx, page, 'draft', sent.attachments[0]!);
+    expect(new TextDecoder().decode(file)).toBe('north');
+  });
+
   it('resend a version whose answer was lost under its recorded ID, and land it once', async () => {
     const { ctx, queue, page, based, head, draft, losing, payload } = await device();
     await queue.saveDraft({
@@ -163,6 +267,420 @@ describe('changes made offline', () => {
     const now = await draft();
     expect(now.markdown).toBe('and more');
     expect(now.basedOn).toBe(recorded);
+  });
+
+  it('ask whether a recorded try landed when its file is refused before its draft goes', async () => {
+    const { queue, page, based, head, draft, losing, refusing, oldServer, payload, attach } =
+      await device();
+    // Recorded just now and refused at its file: it never went, so nothing stays recorded.
+    const unsent = await attach('unsent.txt');
+    const fresh = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('never sent'), attachments: [unsent] },
+      seen: null,
+    });
+    expect(await queue.send(refusing)).toBe('sent');
+    const [refused] = await queue.entries();
+    expect(refused?.failure?.kind).toBe('refused');
+    expect(refused?.kind === 'page' && refused.sending).toBeNull();
+    await queue.discard(refused!, { version: fresh });
+    const ref = await attach('map.txt');
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
+    expect(await head()).toBe(recorded);
+
+    // Sent again, its file is refused before the draft goes, as by a server
+    // that takes no hash with a full account: it landed, which the server
+    // says, so it goes as landed.
+    expect(await queue.send(oldServer())).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await head()).toBe(recorded);
+    expect((await draft()).attachments.map((a) => a.name)).toEqual(['map.txt']);
+
+    // One recorded that never landed, refused so: it goes, and the change as
+    // the person puts it right, without the file, is sent in its place.
+    const big = await attach('big.txt');
+    const kept = await queue.lost({
+      page,
+      basedOn: recorded!,
+      region: null,
+      payload: { ...payload('with a big file'), attachments: [big] },
+      revisionId: newId(RevisionId),
+    });
+    expect(await queue.send(refusing)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure?.kind).toBe('refused');
+    expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
+    await queue.saveDraft({
+      page,
+      basedOn: recorded!,
+      region: null,
+      payload: payload('without it'),
+      seen: kept,
+    });
+    await queue.retry(stopped!);
+    expect(await queue.send(refusing)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('without it');
+    expect(now.attachments).toEqual([]);
+  });
+
+  it('meet a change saved elsewhere as one when a recorded try’s file is refused', async () => {
+    const { ctx, queue, page, based, refusing, payload, attach } = await device();
+    const big = await attach('big.txt');
+    const revisionId = newId(RevisionId);
+    await queue.lost({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a big file'), attachments: [big] },
+      revisionId,
+    });
+    // Saved over elsewhere since: its own request, sent without the file,
+    // is refused as a conflict, so the person sorts it out, the file left behind.
+    await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('elsewhere') });
+    expect(await queue.send(refusing)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure).toEqual({ kind: 'conflict' });
+    expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
+  });
+
+  it('keep the files of a publish’s landed draft that what is typed after names, to save as a new page', async () => {
+    const { ctx, person, queue, spaceId, page, based, draft, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('ready'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('typed after'), attachments: [ref] },
+      seen: first,
+    });
+    // The publish's draft lands; the page is out of reach for what goes after.
+    const savePath = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let saves = 0;
+    const cut: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          const sending = init?.method !== undefined && init.method !== 'GET';
+          if (sending && at.pathname === savePath && ++saves > 1) {
+            return Response.json({ error: { code: 'forbidden', message: 'No' } }, { status: 403 });
+          }
+          if (sending && at.pathname.endsWith('/publications')) {
+            return Response.json({ error: { code: 'forbidden', message: 'No' } }, { status: 403 });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    await queue.send(cut);
+    expect((await draft()).markdown).toBe('ready');
+    // The change typed after still names the file, so it stays here, and a
+    // copy saved as a new page keeps it.
+    expect(await queue.held([ref])).toEqual([ref]);
+    const copy = await queue.saveAsNewPage(ctx, page.pageId, spaceId);
+    expect(await queue.send(ctx)).toBe('sent');
+    const saved = await draft({ spaceId, pageId: copy });
+    expect(saved.markdown).toBe('typed after');
+    expect(saved.attachments.map((a) => a.name)).toEqual(['map.txt']);
+  });
+
+  it('keep the files of a landed try that what is typed after names, while it can’t land', async () => {
+    const { ctx, person, queue, page, based, head, losing, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    const savePath = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(savePath))).toBe('offline');
+    const landed = await head();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('typed after'), attachments: [ref] },
+      seen: first,
+    });
+    // The try is found landed; what goes on top of it is refused.
+    let saves = 0;
+    const cut: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const sending = init?.method !== undefined && init.method !== 'GET';
+          if (sending && new URL(url, 'http://app').pathname === savePath && ++saves > 1) {
+            return Response.json({ error: { code: 'forbidden', message: 'No' } }, { status: 403 });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    await queue.send(cut);
+    const [stopped] = await queue.entries();
+    expect(stopped?.kind === 'page' && stopped.basedOn).toBe(landed);
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('send what was typed after a landed try though its files fail to go from here', async () => {
+    const { ctx, store, queue, page, based, draft, losing, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    const savePath = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(savePath))).toBe('offline');
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('without it'),
+      seen: first,
+    });
+    // The device fails to delete files for now.
+    const remove = store.queue.remove.bind(store.queue);
+    store.queue.remove = async (names) => {
+      if (names.some((name) => name.startsWith('b'))) throw new Error('Busy for now');
+      return remove(names);
+    };
+
+    expect(await queue.send(ctx)).toBe('sent');
+
+    store.queue.remove = remove;
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft()).markdown).toBe('without it');
+  });
+
+  it('send again the files of a landed draft that what is typed after names, and then let go of them', async () => {
+    const { ctx, queue, page, based, draft, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('ready'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('typed after'), attachments: [ref] },
+      seen: first,
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('typed after');
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    expect(await queue.held([ref])).toEqual([]);
+  });
+
+  it('record afresh a change whose file got no answer, its draft never sent', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const removed = await attach('removed.txt');
+    const version = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [removed] },
+      seen: null,
+    });
+    const unanswered: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            throw new TypeError('No answer');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(unanswered)).toBe('offline');
+    expect((await queue.entryNow(page.pageId))?.sending).toBeNull();
+
+    // The file taken out meanwhile goes with nothing.
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('without it'),
+      seen: version,
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('without it');
+    expect(now.attachments).toEqual([]);
+  });
+
+  it('let go of a file only a landed version named once what came after lands', async () => {
+    const { ctx, queue, page, based, losing, payload, attach } = await device();
+    const ref = await attach('first.txt');
+    const version = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with it'), attachments: [ref] },
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('without it'),
+      seen: waiting?.kind === 'page' ? waiting.version : version,
+    });
+
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await queue.held([ref])).toEqual([]);
+  });
+
+  it('wait on its own base when a file gets no answer while another window’s change lands', async () => {
+    const { ctx, queue, page, based, head, payload, attach } = await device();
+    const ref = await attach('mine.txt');
+    const server: ServerWrites = {
+      ...serverWrites(ctx),
+      // While the file goes up, another window's change on the same base
+      // goes into the queue and lands; then the upload's answer is lost.
+      uploadBlob: async () => {
+        await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: payload('theirs'),
+          seen: null,
+        });
+        await queue.send(ctx);
+        throw new ApiError(0, 'network', 'No answer');
+      },
+    };
+    const writer = createPageWriter({ queue, server, isOnline: () => true });
+    await writer
+      .draft(page, { seen: null })
+      .save({ basedOn: based, payload: { ...payload('mine'), attachments: [ref] } });
+    const theirs = await head();
+
+    // Mine waits on the base it was typed on, so it meets theirs as a conflict.
+    expect((await queue.entryNow(page.pageId))?.basedOn).toBe(based);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entryNow(page.pageId))?.failure).toEqual({ kind: 'conflict' });
+    expect(await head()).toBe(theirs);
+  });
+
+  it('send a publish’s draft refused at its file under its ID, to learn it landed', async () => {
+    const { ctx, queue, page, based, head, draft, losing, oldServer, payload, attach } =
+      await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('ready'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('half typed'), attachments: [ref] },
+      seen: first,
+    });
+    // The publish's draft lands, its answer lost.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    const recorded = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+    expect(recorded).toBeDefined();
+    expect(await head()).toBe(recorded);
+
+    // Refused at its file once, as by a server that takes no hash, the
+    // publish's draft goes all the same under its ID, and the server says it
+    // landed: the publish goes, and what was typed after goes on top of it.
+    expect(await queue.send(oldServer(1))).toBe('sent');
+    expect(await queue.entryNow(page.pageId)).toBeNull();
+    const now = await draft();
+    expect(now.markdown).toBe('half typed');
+    expect(now.basedOn).toBe(recorded);
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    expect(await queue.entries()).toEqual([]);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).not.toBeNull();
+  });
+
+  it('send a change whose file uploaded online a server that takes no hash refuses again', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => true });
+    const ref = await writer.attach(page, {
+      name: 'map.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('north'),
+    });
+    // Saved offline with a file added offline too: the first is held, and
+    // the server has it; the second only this device has.
+    const added = await attach('added.txt');
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref, added] },
+      seen: null,
+    });
+    // A server that takes no hash, with no room for the first again.
+    const old: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.searchParams.get('hash') === ref.blobHash) {
+            return Response.json(
+              { error: { code: 'storage-full', message: 'Full' } },
+              { status: 413 },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(old)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('with a map');
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt', 'added.txt']);
   });
 
   it('make a page whose answer was lost only once', async () => {
@@ -681,6 +1199,54 @@ describe('moves and publishes made offline', () => {
       ? { markdown: opened.opened.payload.markdown, count: heads.publishedCount }
       : null;
   };
+
+  it('send nothing of a publish’s draft replaced while its file went up unanswered', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const ref = await attach('removed.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // Typed after: the publish's own draft goes first.
+    const typed = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file, and more'), attachments: [ref] },
+      seen: first,
+    });
+    // As the file goes up, the person takes it out and publishes again.
+    const replacing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            await queue.saveDraft({
+              page,
+              basedOn: based,
+              region: null,
+              payload: payload('without it'),
+              seen: typed,
+            });
+            await queue.publish({ page, title: 'Plan', draftHead: based });
+            throw new TypeError('No answer');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(replacing)).toBe('offline');
+    // Handed to the page's change as the publish was replaced, it never went: nothing stays recorded.
+    expect((await queue.entryNow(page.pageId))?.sending).toBeNull();
+
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'without it' });
+  });
 
   it('move a page after its draft, into a folder made offline, landing a lost answer once', async () => {
     const { ctx, queue, spaceId, page, based, draft, losing, payload } = await device();
