@@ -281,10 +281,35 @@ async function saveShare(
     progress.filesSent = true;
     try {
       const drafts = writer.draft(page, { seen: null });
-      const basedOn = (await drafts.waitingHead()) ?? progress.ids.revisionId;
-      // Under the ID chosen once: sent again after an answer was lost, it
-      // is found landed (`duplicate`) rather than refused as stale.
-      await drafts.save({ basedOn, payload, revisionId: progress.ids.filesRevisionId });
+      const waitingHead = await drafts.waitingHead();
+      if (progress.refusal === 'online') {
+        // Refused for a file none of those held was found to be alone: to
+        // the server only, never into the queue, where it would be refused
+        // again once the share is gone. Its files go up first, as held;
+        // with no answer, it's tried again.
+        if (waitingHead) return { kind: 'failed' };
+        const queue = ctx.keptContent?.queue;
+        for (const ref of (await queue?.held(refs)) ?? []) {
+          const blob = await queue?.blob(ref.blobHash).catch(() => null);
+          if (!blob) return { kind: 'failed' };
+          await library.uploadHeld(ctx, page, blob);
+        }
+        await library.saveDraft(ctx, {
+          page,
+          basedOn: progress.ids.revisionId,
+          payload,
+          revisionId: progress.ids.filesRevisionId,
+        });
+        void queue?.sent(refs).catch(() => {});
+      } else {
+        // Under the ID chosen once: sent again after an answer was lost, it
+        // is found landed (`duplicate`) rather than refused as stale.
+        await drafts.save({
+          basedOn: waitingHead ?? progress.ids.revisionId,
+          payload,
+          revisionId: progress.ids.filesRevisionId,
+        });
+      }
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         // Refused, so this try didn't land; one before it still may have.
