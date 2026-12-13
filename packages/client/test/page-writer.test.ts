@@ -375,6 +375,42 @@ describe('the page writer', () => {
     await expect.poll(() => queue.held([ref])).toEqual([]);
   });
 
+  it('refuses a file online that this device can’t keep, uploading nothing (#1048)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page } = pageOnServer();
+    queue.close();
+
+    await expect(writer.attach(page, file)).rejects.toMatchObject({ name: 'QueueClosed' });
+
+    expect(calls()).toEqual([]);
+  });
+
+  it('refuses a save whose answer was lost over a change another window queued meanwhile', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    // The server took the save, and another window queued its own before the answer was lost.
+    const server = {
+      saveDraft: async () => {
+        await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+        throw new ApiError(0, 'network', 'No answer');
+      },
+      uploadBlob: async () => {},
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const mine = { ...payload, markdown: 'Mine' };
+
+    await expect(drafts.save({ basedOn, payload: mine })).rejects.toMatchObject({
+      code: 'stale-head',
+    });
+
+    // Theirs stays as it was, and this view keeps its draft, to merge with it.
+    expect(drafts.conflictWithDevice()).toBe(true);
+    const theirs = await queue.entry(page.pageId);
+    expect(theirs?.kind === 'page' && theirs.payload).toEqual(payload);
+  });
+
   it('lets go of a file uploaded online that no draft will list', async () => {
     const { writer, queue } = await writerOn('online');
     const { page } = pageOnServer();

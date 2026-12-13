@@ -1238,6 +1238,7 @@ export function mountContentRoutes(
         actor,
         pageId: pageId.data,
         audience: query.data.audience,
+        ...(query.data.hash && { hash: query.data.hash }),
         body,
         declaredSize,
         limits,

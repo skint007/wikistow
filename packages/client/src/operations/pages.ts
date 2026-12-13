@@ -1,3 +1,4 @@
+import { hash } from '../encoding.ts';
 import {
   pageRoutes,
   structureRoutes,
@@ -1117,7 +1118,12 @@ export async function uploadBlob(
   blob: Uint8Array,
 ) {
   const path = pageRoutes.BLOB_UPLOAD_PATH.replace(':pageId', encodeURIComponent(page.pageId));
-  await ctx.api.upload(`${path}?audience=${audience}`, blob, pageRoutes.BlobUploadResult);
+  // With its hash, so bytes the server has already, as a replay's, reserve no storage (#1049).
+  await ctx.api.upload(
+    `${path}?audience=${audience}&hash=${hash(blob)}`,
+    blob,
+    pageRoutes.BlobUploadResult,
+  );
 }
 
 /** An attachment's blob as the server serves it: from the device where it keeps it (ADR 0009), else the server. */

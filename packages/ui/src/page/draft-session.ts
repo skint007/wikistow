@@ -126,6 +126,12 @@ export type DraftPorts = {
     options?: { server?: boolean },
   ): Promise<AttachmentRef>;
   /**
+   * Files a save that bypassed the draft writer landed, or that no draft
+   * will list: what this device kept of them since they were uploaded goes,
+   * unless a change waiting here names them (#1048).
+   */
+  letGo?(refs: readonly AttachmentRef[]): void;
+  /**
    * Keep the draft on this device as a change waiting for the page, online
    * too, beside what `live` keeps (ADR 0015 decision 10): its version.
    */
@@ -1090,7 +1096,8 @@ export class DraftSession {
           ),
         );
       }
-      if (!live()) return;
+      // No draft on screen to list them: what this device kept of them goes.
+      if (!live()) return this.#ports.letGo?.(added);
       if (this.#participant) {
         // Its uploader's own save commits the file; only then does it go to the others.
         const committed = await this.#participant.commitOwn({
@@ -2478,7 +2485,9 @@ export class DraftSession {
           if (!committed) {
             this.#set({ uploadError: () => said('draft.imageNotAdded') });
           }
-        }),
+        })
+        // Saved by this app's own save, or not added: nothing here waits to send it.
+        .finally(() => this.#ports.letGo?.(added)),
     );
   }
 }

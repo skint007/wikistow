@@ -344,6 +344,8 @@ function session(
   const openings: { revisionId: RevisionId; payload: PagePayload }[] = [];
   const kept: { payload: PagePayload; live: KeptLive; basedOn: RevisionId }[] = [];
   const withdrawn: number[] = [];
+  // Files let go of, by ID.
+  const letGo: string[] = [];
   const marked: { version: number; putIn: KeptLive['putIn'] }[] = [];
   let held = 0;
   let joinable = true;
@@ -410,6 +412,7 @@ function session(
         blobHash: 'A'.repeat(43),
       } as AttachmentRef;
     },
+    letGo: (refs) => void letGo.push(...refs.map((ref) => ref.id)),
     draftHead: async () => R0,
     generation: () => 0,
     epoch: () => epoch,
@@ -487,6 +490,7 @@ function session(
     openings,
     kept,
     withdrawn,
+    letGo,
     marked,
     held: () => held,
     noJoining: () => (joinable = false),
@@ -954,6 +958,23 @@ describe('a draft session in a live session', () => {
       expect(draft.snapshot().markdown.includes('(attachment:a-photo_png)')).toBe(sent);
     });
   }
+
+  it('lets go of what this device kept of a cover image once its own save committed it (#1048)', async () => {
+    const { draft, joins, letGo } = session();
+    await draft.joinLive();
+    const banner = {
+      id: 'a-banner',
+      name: 'banner.png',
+      mediaType: 'image/png',
+      size: 1,
+      key: 'A'.repeat(43),
+      blobHash: 'B'.repeat(43),
+    } as AttachmentRef;
+    draft.revise((current) => ({ attachments: [...current.attachments, banner] }));
+    await draft.flush();
+    expect([...(joins[0]?.document.map('attachments').keys() ?? [])]).toEqual(['a-banner']);
+    expect(letGo).toEqual(['a-banner']);
+  });
 
   it('keeps body text that reads like frontmatter in the body', async () => {
     const { draft, surface, joins } = session();

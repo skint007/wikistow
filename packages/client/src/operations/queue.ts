@@ -856,7 +856,10 @@ export class OfflineQueue {
   /**
    * A draft view's save of `page` got no answer: keep it as an entry
    * already being sent under `revisionId`, so the next send resends it under
-   * the same ID, and a `duplicate` then says it landed.
+   * the same ID, and a `duplicate` then says it landed. Refused
+   * (`stale-head`) where another tab or window made an entry for the page
+   * meanwhile, which this save, sent with none waiting, never saw: the
+   * caller keeps its draft, to merge with that change.
    */
   async lost({
     page,
@@ -877,8 +880,9 @@ export class OfflineQueue {
   }): Promise<number> {
     const first = this.#firstVersion();
     const entry = await this.#store.queueExclusive(async () => {
-      const before = await this.#page(page.pageId);
-      if (before) return before;
+      if (await this.#page(page.pageId)) {
+        throw new ApiError(409, 'stale-head', 'This page was changed in another window');
+      }
       const entry: QueuedPage = {
         kind: 'page',
         id: page.pageId,
@@ -1281,9 +1285,10 @@ export class OfflineQueue {
    * here too until a save naming it lands, or it is let go of (`sent`). A
    * draft that goes into this queue after, offline or after a lost answer,
    * then sends it again before it, as the server lets go of an upload no
-   * version lists after a day (#1048). Kept only if this device can keep
-   * it: one it can't, as when its storage is full, is uploaded alone. A
-   * refused upload keeps nothing.
+   * version lists after a day (#1048). Kept first: one this device can't
+   * keep, as when its storage is full or the session ended (`QueueClosed`),
+   * isn't uploaded, and the attach fails, so no draft can wait here naming
+   * a file it doesn't hold. A refused upload keeps nothing.
    */
   async attachOnline(
     page: PageRef,
@@ -1295,17 +1300,15 @@ export class OfflineQueue {
       target: { installationId: this.#installationId, spaceId, pageId, audience: 'draft' },
       ...file,
     });
-    const kept = await this.#keepBlob(ref.blobHash, blob).then(
-      () => true,
-      () => false,
-    );
+    await this.#keepBlob(ref.blobHash, blob);
+    const started = Date.now();
     try {
       await put(blob);
     } catch (error) {
-      if (kept) await this.sent([ref]).catch(() => {});
+      await this.sent([ref]).catch(() => {});
       throw error;
     }
-    this.#uploaded.set(ref.blobHash, Date.now());
+    this.#uploaded.set(ref.blobHash, started);
     return ref;
   }
 
@@ -1357,12 +1360,16 @@ export class OfflineQueue {
     { skipRecent = false }: { skipRecent?: boolean } = {},
   ): Promise<void> {
     for (const ref of await this.held(refs)) {
+      // From when it started, so one whose answer came late, as in a tab
+      // suspended meanwhile, never counts as fresher than it is.
       const at = this.#uploaded.get(ref.blobHash);
-      if (skipRecent && at !== undefined && Date.now() - at < UPLOADED_MS) continue;
+      const since = at === undefined ? Infinity : Date.now() - at;
+      if (skipRecent && since >= 0 && since < UPLOADED_MS) continue;
       const blob = await this.blob(ref.blobHash);
       if (!blob) continue;
+      const started = Date.now();
       await put(blob);
-      this.#uploaded.set(ref.blobHash, Date.now());
+      this.#uploaded.set(ref.blobHash, started);
     }
   }
 
@@ -2083,8 +2090,12 @@ export class OfflineQueue {
       pageId: entry.id,
       revisionId: attempt.revisionId,
     });
+    // Whether its own request went: a refusal before it, as of a file, leaves
+    // what was recorded, which an earlier try may have landed under.
+    let asked = false;
     try {
       if (entry.newPage) {
+        asked = true;
         const { title, markdown, extensions } = attempt.payload;
         await createPage(ctx, {
           spaceId: entry.spaceId,
@@ -2102,6 +2113,7 @@ export class OfflineQueue {
         await this.upload(attempt.payload.attachments, (blob) =>
           uploadBlob(ctx, page, 'draft', blob),
         );
+        asked = true;
         await saveDraft(ctx, {
           page,
           basedOn: entry.basedOn,
@@ -2116,7 +2128,7 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        return failure ? this.#stop(entry, failure) : 'offline';
+        return failure ? this.#stop(entry, failure, { recorded: !asked }) : 'offline';
       }
     }
     await this.#landed(entry, attempt);
@@ -2179,8 +2191,9 @@ export class OfflineQueue {
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
-  // Stopped, waiting for the person. What was recorded didn't land.
-  async #stop(entry: QueueEntry, failure: QueueFailure) {
+  // Stopped, waiting for the person. What was recorded didn't land, unless
+  // its request never went (`recorded`): then it stays, to go again under its ID.
+  async #stop(entry: QueueEntry, failure: QueueFailure, { recorded = false } = {}) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
       if (!current) return;
@@ -2197,7 +2210,11 @@ export class OfflineQueue {
       }
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
-      await this.#write({ ...current, failure: rebased ? null : failure, sending: null });
+      await this.#write({
+        ...current,
+        failure: rebased ? null : failure,
+        sending: recorded && !rebased ? current.sending : null,
+      });
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep.
       const publish = await this.#publish(current.id);

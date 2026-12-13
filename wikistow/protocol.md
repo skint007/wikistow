@@ -610,7 +610,7 @@ The **AttachmentRef** lives inside the encrypted payload (`payload.ts`): `{id, n
 
 **Publishing re-encrypts every attachment** for the published audience under a fresh key, keeping its ID (`resealAttachment`). Restoring a published version to a draft does the same in reverse. A key from one audience never opens the other audience's blobs. Reuse of an earlier copy follows section 12.
 
-On the server, a blob is labelled with its page and audience when it is uploaded. It stays staged until a revision that lists it commits, and those labels never change (`uploadBlob`, `attachBlobs`).
+On the server, a blob is labelled with its page and audience when it is uploaded. It stays staged until a revision that lists it commits, and those labels never change (`uploadBlob`, `attachBlobs`). An upload reserves its declared size against the uploader's storage before any byte is stored. The app names the blob's hash in the upload's query (`?audience=draft&hash=…`): bytes the server stores already under that hash, for that page and audience, reserve nothing, so a replay after a lost answer, or from the offline queue, isn't refused as `storage-full` for a file the account has (#1049). Bytes that hash to anything else are refused (`invalid-request`).
 
 ### 5.4 Metadata (space and folder names)
 

@@ -200,6 +200,54 @@ describe('changes made offline', () => {
     expect(now.basedOn).toBe(recorded);
   });
 
+  it('keep the recorded ID when a file is refused before its draft goes, landing it once allowed', async () => {
+    const { ctx, person, queue, page, based, head, draft, losing, payload } = await device();
+    const ref = await queue.attach(page, {
+      name: 'map.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('north'),
+    });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
+    expect(await head()).toBe(recorded);
+
+    // Sent again, its file is refused before the draft goes, as by a full account.
+    const refusing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            return Response.json(
+              { error: { code: 'storage-full', message: 'Full' } },
+              { status: 413 },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(refusing)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure?.kind).toBe('refused');
+    // What may have landed stays recorded, to go again under its ID.
+    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(recorded);
+
+    await queue.retry(stopped!);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await head()).toBe(recorded);
+    expect((await draft()).attachments.map((a) => a.name)).toEqual(['map.txt']);
+  });
+
   it('make a page whose answer was lost only once', async () => {
     const { ctx, queue, spaceId, losing, draft } = await device();
     const made = await queue.newPage({

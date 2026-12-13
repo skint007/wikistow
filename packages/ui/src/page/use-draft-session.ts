@@ -231,6 +231,7 @@ export function appPorts(
     mergedWith: (version) => drafts.mergedWith(version),
     readLinks: readOpeningLinks,
     uploadAttachment: (file, options) => drafts.attach(file, options),
+    letGo: (refs) => void ctx.keptContent?.queue.sent(refs).catch(() => {}),
     // After a conflict with a change another window saved, this one's goes on top of it.
     draftHead: async () =>
       (await drafts.waitingHead()) ??

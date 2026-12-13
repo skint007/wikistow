@@ -95,8 +95,12 @@ export function useCoverEditor({
     const work = (async () => {
       try {
         handle.checkSize();
-        const ref = await pageWriter(ctx).attach(page, await bannerImage(file));
-        if (vaultStore.epoch() !== epoch || bannerChoices.current !== choices) return;
+        const writer = pageWriter(ctx);
+        const ref = await writer.attach(page, await bannerImage(file));
+        // Overtaken: what this device kept of it goes (#1048).
+        if (vaultStore.epoch() !== epoch || bannerChoices.current !== choices) {
+          return void writer.letGo([ref]).catch(() => {});
+        }
         apply({ banner: { kind: 'image', attachmentId: ref.id, focal: 50 } }, ref);
       } catch (caught) {
         setError(uploadMessage(caught));
@@ -120,8 +124,11 @@ export function useCoverEditor({
     const work = (async () => {
       try {
         handle.checkSize();
-        const ref = await pageWriter(ctx).attach(page, await icon());
-        if (vaultStore.epoch() !== epoch || iconChoices.current !== choices) return;
+        const writer = pageWriter(ctx);
+        const ref = await writer.attach(page, await icon());
+        if (vaultStore.epoch() !== epoch || iconChoices.current !== choices) {
+          return void writer.letGo([ref]).catch(() => {});
+        }
         apply({ icon: { attachmentId: ref.id }, symbol: null }, ref);
       } catch (caught) {
         throw new Error(uploadMessage(caught));

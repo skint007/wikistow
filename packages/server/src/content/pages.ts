@@ -1209,6 +1209,8 @@ export async function uploadBlob(
     /** The upload's Content-Length: reserved before any byte is stored, and enforced. */
     declaredSize: number;
     limits: { uploadBytes: number; storageBytes: number };
+    /** The upload's own hash, as the client says it: checked against its bytes. */
+    hash?: string;
   },
 ) {
   const caller = await requireCaller(db, input.actor);
@@ -1224,13 +1226,34 @@ export async function uploadBlob(
     throw new ContentError('too-large', 'Attachment is too large');
   }
 
-  const release = await reserve(db, accountId, input.declaredSize, input.limits);
+  // Bytes stored already for this page and audience, sent again after a
+  // lost answer or from the offline queue, count already: nothing is
+  // reserved for them, so a full account still learns its draft landed
+  // (#1049). Should the row go meanwhile, storing it charges as for new bytes.
+  const stored =
+    input.hash !== undefined &&
+    (
+      await db
+        .select({ hash: blobs.hash })
+        .from(blobs)
+        .where(
+          and(
+            eq(blobs.hash, input.hash),
+            eq(blobs.pageId, page.id),
+            eq(blobs.audience, input.audience),
+          ),
+        )
+    ).length > 0;
+  const release = await reserve(db, accountId, stored ? 0 : input.declaredSize, input.limits);
   try {
     const staged = await store.stage(input.body, input.declaredSize).catch((error: unknown) => {
       if (error instanceof BlobTooLarge) throw new ContentError('too-large', error.message);
       throw error;
     });
     try {
+      if (input.hash !== undefined && staged.hash !== input.hash) {
+        throw new ContentError('invalid-request', 'The upload doesn’t match its hash');
+      }
       await storeBlob(db, staged, {
         page,
         accountId,
@@ -1338,7 +1361,8 @@ async function reserve(
   if (current.uploads >= MAX_UPLOADS_IN_FLIGHT) {
     throw new ContentError('busy', 'Too many uploads at once; wait for one to finish');
   }
-  if (used + current.bytes + bytes > limits.storageBytes) {
+  // Nothing to hold, as for bytes stored already: never full.
+  if (bytes > 0 && used + current.bytes + bytes > limits.storageBytes) {
     throw new ContentError('storage-full', 'Your storage is full');
   }
   inFlight.set(accountId, { bytes: current.bytes + bytes, uploads: current.uploads + 1 });

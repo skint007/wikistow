@@ -388,7 +388,13 @@ export function createPageWriter({
             return written;
           } catch (error) {
             if (!queue || !noAnswer(error)) throw error;
-            seen = await queue.lost({ ...entryOf(input), revisionId });
+            try {
+              seen = await queue.lost({ ...entryOf(input), revisionId });
+            } catch (lost) {
+              // Another tab or window's change went in meanwhile: theirs, to merge with.
+              otherWindow = lost instanceof ApiError && lost.code === 'stale-head';
+              throw lost;
+            }
             return asTyped(input);
           }
         },

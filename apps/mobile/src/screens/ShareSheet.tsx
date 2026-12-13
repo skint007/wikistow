@@ -240,14 +240,10 @@ async function saveShare(
       return { kind: 'tooLong' };
     }
     if (!live(tools)) {
-      // Offline, the draft waits in the queue, which sends only the files it
-      // holds: each file uploaded online is kept there too (#1048), unless
-      // this phone couldn't keep it, and the server lets go of one in a
-      // day. Nor is an earlier try whose answer was lost known as landed
-      // there, as it gets an ID of its own. Both wait to be online.
+      // Offline, an earlier try whose answer was lost isn't known as landed
+      // in the queue, as it gets an ID of its own: that waits to be online.
+      // Its files are all held there, those uploaded online too (#1048).
       if (progress.filesSent) return { kind: 'failed' };
-      const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
-      if (held.length < refs.length) return { kind: 'failed' };
     }
     // A file refused with the draft, not yet put down to one: each file
     // held here goes up again alone, as held, sealed already, to the
