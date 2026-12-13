@@ -258,7 +258,7 @@ function keptText(selection: Selection, tr: Transaction): TextSelection | null {
 /**
  * Where in `doc`, from `from` to `to`, all in one textblock, what `was`
  * had from `wasFrom` to `wasTo` is found whole, marks and all, if it's
- * there once and that range has more: the text another put in inside a
+ * there just once and that range has more: the text another put in inside a
  * selection, as `ia and Alic` in `Alice` when `Alice now` became `Alicia
  * and Alice now`, isn't the person's to replace. Null if it isn't so.
  */
@@ -268,21 +268,64 @@ function wholeIn(
   doc: Node,
   [from, to]: readonly [number, number],
 ): number | null {
-  const $from = doc.resolve(from);
-  if (!$from.parent.isTextblock || !$from.sameParent(doc.resolve(to))) return null;
-  const slice = was.slice(wasFrom, wasTo);
-  if (to - from <= wasTo - wasFrom || doc.slice(from, to).eq(slice)) return null;
-  // A character a place, a leaf as one: the text's places are the document's.
-  const leaf = '\ufffc';
-  const [text, wanted] = [
-    doc.textBetween(from, to, '', leaf),
-    was.textBetween(wasFrom, wasTo, '', leaf),
-  ];
-  if (text.length !== to - from || wanted.length !== wasTo - wasFrom) return null;
-  const found = text.indexOf(wanted);
-  if (found < 0 || text.includes(wanted, found + 1)) return null;
-  const at = from + found;
-  return doc.slice(at, at + wanted.length).eq(slice) ? at : null;
+  if (to - from <= wasTo - wasFrom) return null;
+  const known = new Map<string, number>();
+  const [text, wanted] = [placesOf(doc, from, to, known), placesOf(was, wasFrom, wasTo, known)];
+  if (!text || !wanted || wanted.length === 0) return null;
+  // Knuth–Morris–Pratt: each place compared a bounded number of times.
+  const back = new Int32Array(wanted.length);
+  for (let k = 1, length = 0; k < wanted.length;) {
+    if (wanted[k] === wanted[length]) back[k++] = ++length;
+    else if (length > 0) length = back[length - 1] ?? 0;
+    else back[k++] = 0;
+  }
+  let found = -1;
+  for (let k = 0, length = 0; k < text.length;) {
+    if (text[k] === wanted[length]) {
+      [k, length] = [k + 1, length + 1];
+      if (length < wanted.length) continue;
+      if (found >= 0) return null;
+      found = k - length;
+      length = back[length - 1] ?? 0;
+    } else if (length > 0) length = back[length - 1] ?? 0;
+    else k++;
+  }
+  return found < 0 ? null : from + found;
+}
+
+/**
+ * `node`'s inline content from `from` to `to`, in one textblock, a number
+ * a place: a code unit with its marks, or an inline leaf, the same where
+ * they're the same, as `known` numbers marks and leaves by their JSON.
+ * Null if it's not all in one textblock, or holds an inline node with
+ * content.
+ */
+function placesOf(
+  node: Node,
+  from: number,
+  to: number,
+  known: Map<string, number>,
+): number[] | null {
+  const $from = node.resolve(from);
+  if (!$from.parent.isTextblock || !$from.sameParent(node.resolve(to))) return null;
+  const idOf = (key: string) => {
+    if (!known.has(key)) known.set(key, known.size);
+    return known.get(key) ?? 0;
+  };
+  const places: number[] = [];
+  let flat = true;
+  node.nodesBetween(from, to, (child, pos) => {
+    if (!flat || !child.isInline) return flat;
+    if (child.isText) {
+      const marks = idOf(`marks:${JSON.stringify(child.marks.map((mark) => mark.toJSON()))}`);
+      const text = child.text ?? '';
+      for (let p = Math.max(from, pos); p < Math.min(to, pos + child.nodeSize); p++)
+        places.push(marks * 0x10000 + text.charCodeAt(p - pos));
+    } else if (child.isLeaf) places.push(-1 - idOf(`leaf:${JSON.stringify(child.toJSON())}`));
+    else flat = false;
+    return false;
+  });
+  return flat ? places : null;
 }
 
 /**

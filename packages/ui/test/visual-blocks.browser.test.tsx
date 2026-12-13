@@ -917,6 +917,9 @@ describe('the edits that show other text (`replacement`)', () => {
       });
       const [from, to] = [tr.mapping.map(at, 1), tr.mapping.map(at + kept.length, -1)];
       expect(shown.textBetween(from, to), text).toBe(kept);
+      // And each place in it to the same place, not to an edit's edge.
+      for (let k = 1; k < kept.length; k++)
+        for (const assoc of [-1, 1]) expect(tr.mapping.map(at + k, assoc), text).toBe(from + k);
     }
   }
 

@@ -1254,6 +1254,18 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('We should phone Alicia and Bob now!\n');
       });
 
+      it('keeps the selection to its text, though the same text another put in has other marks (#1056)', async () => {
+        const m = await mount('Please call Alice Smith.\n');
+        m.dom.focus();
+        select(m, 'Alice Smith');
+        await act(async () => {
+          const read = 'We should call Alice **Smith** and Alice Smith!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        await type('Bob');
+        expect(m.handle.read()).toBe('We should call Alice **Smith** and Bob!\n');
+      });
+
       it('replaces just its text, not text another put in inside it (#1056)', async () => {
         const m = await mount('Please phone Alice now.\n');
         m.dom.focus();
