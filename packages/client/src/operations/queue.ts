@@ -773,14 +773,13 @@ export class OfflineQueue {
    * typed after goes on top of it, never as a conflict with itself. Only
    * from within `queueExclusive`.
    */
-  async #handOver(publish: QueuedPublish): Promise<boolean> {
-    if (!publish.draft || !publish.sending) return false;
+  async #handOver(publish: QueuedPublish) {
+    if (!publish.draft || !publish.sending) return;
     const change = await this.#page(publish.id);
-    if (!change || change.sending) return false;
+    if (!change || change.sending) return;
     const { revisionId } = publish.sending;
     const { version, payload } = publish.draft;
     await this.#write({ ...change, sending: { revisionId, version, payload, partial: false } });
-    return true;
   }
 
   /**
@@ -2251,8 +2250,6 @@ export class OfflineQueue {
     const { revisionId } = recorded.sending;
     this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
     let asked = false;
-    // How its own request failed, if it went (`requestFailed`).
-    let own: unknown = NOT_SENT;
     // What refused its files for good, its request sent without them.
     let refusedFiles: unknown = null;
     try {
@@ -2275,9 +2272,6 @@ export class OfflineQueue {
         ...(change.region && { tableRegion: change.region }),
         linkChoices: new Map(Object.entries(change.picks)),
         ...(read && { read }),
-        requestFailed: (error) => {
-          own = error;
-        },
       });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
@@ -2286,11 +2280,7 @@ export class OfflineQueue {
         const failure = failureOf(missing ? refusedFiles : error);
         if (asked) {
           if (!failure) return 'offline';
-          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure, {
-            tried: tryMayHaveLanded(error, own === error, entry.sending !== null)
-              ? revisionId
-              : null,
-          });
+          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
         }
         // Its draft never went, its files unanswered. An earlier try waits
         // as it is. Recorded just now, it is no try at all: the next is
@@ -2524,8 +2514,9 @@ export class OfflineQueue {
   }
 
   // Stopped, waiting for the person. What was recorded didn't land, unless
-  // it may have (`tried`, its ID): then it stays recorded, and goes again
-  // under that ID, as one whose answer was lost does (#1061).
+  // a page's change may have (`tried`, its ID): then it stays recorded, and
+  // goes again under that ID, as one whose answer was lost does (#1061).
+  // A publish's own try isn't kept so (#1083).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
@@ -2542,26 +2533,18 @@ export class OfflineQueue {
       ) {
         return this.#write({ ...current, failure });
       }
-      if (current.kind === 'rename') return this.#write({ ...current, failure, sending: null });
-      // Only as recorded still: one recorded again or moved meanwhile is no longer this try.
-      const keep = <S extends { revisionId: RevisionId }>(sending: S | null) =>
-        tried !== null && sending?.revisionId === tried ? sending : null;
-      if (current.kind === 'publish') {
-        const sending = keep(current.sending);
-        // Its draft may have landed: the page's change takes that try over,
-        // and goes first, so what was typed after goes on top of it, never
-        // as a conflict with it. The publish keeps it no more, so the try
-        // is the change's alone, gone with it if it is discarded or moved
-        // onto another base, never handed over again.
-        const handed = sending !== null && (await this.#handOver(current));
-        return this.#write({ ...current, failure, sending: handed ? null : sending });
+      if (current.kind === 'rename' || current.kind === 'publish') {
+        return this.#write({ ...current, failure, sending: null });
       }
+      // Only as recorded still: one recorded again or moved meanwhile is no longer this try.
+      const sending =
+        tried !== null && current.sending?.revisionId === tried ? current.sending : null;
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
       await this.#write({
         ...current,
         failure: rebased ? null : failure,
-        sending: rebased ? null : keep(current.sending),
+        sending: rebased ? null : sending,
       });
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep.
@@ -2644,14 +2627,16 @@ function failureOf(error: unknown): QueueFailure | null {
 const NOT_SENT: unique symbol = Symbol('not sent');
 
 /**
- * Whether a try under a recorded ID that failed with `error` may have
- * landed, so its ID is kept. Only the server's answer to the request
- * itself (`own`) says it didn't, and only one given after its check for a
- * replay: not one for now (429, 5xx), nor one it couldn't read, nor that
- * the page is out of reach (`not-found`, `forbidden`), which the server
- * checks first. A failure before the request went, as opening its base,
- * says nothing of an earlier try (`earlier`), whose request went before
- * (#1061, #1075).
+ * Whether a page's change, tried under a recorded ID, that failed with
+ * `error` may have landed, so its ID is kept. A first try did only if its
+ * request went and its outcome is unknown (`outcomeUnknown`): a refusal of
+ * a new ID, for now (429) or not, says it didn't. An earlier try, whose
+ * request went before (`earlier`), did unless the server's answer to this
+ * request itself (`own`) says so, and only one given after its check for a
+ * replay does: not one for now (429, 5xx), nor one it couldn't read, nor
+ * that the page is out of reach (`not-found`, `forbidden`), which the
+ * server checks first. A failure before the request went, as opening its
+ * base, says nothing (#1061, #1075).
  */
 function tryMayHaveLanded(error: unknown, own: boolean, earlier: boolean): boolean {
   if (own && outcomeUnknown(error)) return true;

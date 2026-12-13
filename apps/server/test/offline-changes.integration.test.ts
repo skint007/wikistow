@@ -149,9 +149,8 @@ async function device() {
           : person.browser.fetch(url, init),
     }),
   };
-  // The same session, whose requests to `path` the server refuses as
-  // `code`, saving nothing: by default, as it fails.
-  const failing = (path: string, code = 'internal', status = 500): ClientContext => ({
+  // The same session, whose requests to `path` the server refuses as `code`, saving nothing.
+  const failing = (path: string, code: string, status: number): ClientContext => ({
     ...ctx,
     api: createApiClient({
       fetch: async (url, init) =>
@@ -1569,91 +1568,6 @@ describe('moves and publishes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toEqual({ markdown: 'final', count: 1 });
-  });
-
-  it('keep a publish’s recorded draft when it fails before its request goes, and land it as itself (#1061)', async () => {
-    const { ctx, queue, page, based, head, draft, losing, busyReading, payload } = await device();
-    const ready = await queue.saveDraft({
-      page,
-      basedOn: based,
-      region: null,
-      payload: payload('ready'),
-      seen: null,
-    });
-    await queue.publish({ page, title: 'Plan', draftHead: based });
-    await queue.saveDraft({
-      page,
-      basedOn: based,
-      region: null,
-      payload: payload('more'),
-      seen: ready,
-    });
-    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
-    expect(await queue.send(losing(path))).toBe('offline');
-    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
-    const recorded = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
-    expect(await head()).toBe(recorded);
-
-    // Sent again, opening its base is refused for now, before its request
-    // goes. The publish stops, and the page's change takes the try over, to
-    // send under its ID first: refused for now too, it keeps it.
-    expect(await queue.send(busyReading)).toBe('sent');
-    const stopped = await queue.entries();
-    expect(stopped.map((entry) => entry.kind)).toEqual(['page', 'publish']);
-    for (const entry of stopped) expect(entry.failure?.kind).toBe('refused');
-    const [change, publishing] = stopped;
-    expect(change?.kind === 'page' && change.sending?.revisionId).toBe(recorded);
-    expect(publishing?.kind === 'publish' && publishing.sending).toBeNull();
-
-    for (const entry of stopped) await queue.retry(entry);
-    expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    expect(await published(ctx, page)).toEqual({ markdown: 'ready', count: 1 });
-    const now = await draft();
-    expect(now.markdown).toBe('more');
-    expect(now.basedOn).toBe(recorded);
-  });
-
-  it('send nothing of a stopped publish’s try once the change that took it over is discarded', async () => {
-    const { ctx, queue, page, based, draft, failing, payload } = await device();
-    const ready = await queue.saveDraft({
-      page,
-      basedOn: based,
-      region: null,
-      payload: payload('ready'),
-      seen: null,
-    });
-    await queue.publish({ page, title: 'Plan', draftHead: based });
-    await queue.saveDraft({
-      page,
-      basedOn: based,
-      region: null,
-      payload: payload('more'),
-      seen: ready,
-    });
-    // The publish's draft fails on the server, which may have saved it: the
-    // publish stops, and the page's change takes its try over, failing too.
-    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
-    expect(await queue.send(failing(path))).toBe('sent');
-    const [change, publish] = await queue.entries();
-    expect(change?.kind === 'page' && change.sending).not.toBeNull();
-    expect(publish?.kind === 'publish' && publish.sending).toBeNull();
-
-    // The person discards the change, writes another, and dismisses the publish.
-    await queue.discard(change!);
-    await queue.saveDraft({
-      page,
-      basedOn: based,
-      region: null,
-      payload: payload('anew'),
-      seen: null,
-    });
-    await queue.discard(publish!);
-    expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    const now = await draft();
-    expect(now.markdown).toBe('anew');
-    expect(now.basedOn).toBe(based);
   });
 
   it('stop a publish of a page changed meanwhile, or given a public link, with why', async () => {
