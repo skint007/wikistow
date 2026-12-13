@@ -148,9 +148,8 @@ class WikistowShareModule : Module() {
           continue
         }
         val type = resolver.getType(uri) ?: intent.type ?: "application/octet-stream"
-        // Only the name's last part, kept to what a file name can hold here.
-        val safe = name.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80)
-        val file = File(dir, "${System.currentTimeMillis()}-$at-$safe")
+        // A name of its own, short whatever the file's: the file's name goes with it.
+        val file = File.createTempFile("share-$at-", ".part", dir)
         out = file
         var copied = 0L
         resolver.openInputStream(uri)?.use { input ->

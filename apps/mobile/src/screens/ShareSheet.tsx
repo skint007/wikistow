@@ -38,7 +38,8 @@ const refused = (error: unknown) =>
  */
 const fileRefused = (error: unknown) =>
   error instanceof ApiError &&
-  (error.code === 'payload-too-large' || error.code === 'unsupported-image');
+  // A proxy's own 413, with a page of its own for an answer, counts too.
+  ((error.status === 413 && error.code !== 'storage-full') || error.code === 'unsupported-image');
 
 const placeKey = (place: { spaceId: string; folderId: string | null }) =>
   `${place.spaceId}/${place.folderId ?? ''}`;
@@ -144,6 +145,8 @@ async function saveShare(
   place: SharePlace,
   title: string,
   gone: () => boolean,
+  /** Files held here were sent again one at a time once already. */
+  again = false,
 ): Promise<Outcome> {
   const { ctx, library } = tools;
   const { shared, progress } = share;
@@ -256,6 +259,22 @@ async function saveShare(
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         // Refused, so this try didn't land; one before it still may have.
         if (refused(error) && !filesBefore) progress.filesSent = false;
+        // A file held here, uploaded with the draft, was refused, not
+        // knowing which: those held go up again one at a time, as attached
+        // online, so the one refused is left out and the rest stay.
+        if (fileRefused(error) && !again && live(tools)) {
+          const queue = ctx.keptContent?.queue;
+          const held = new Set(((await queue?.held(refs)) ?? []).map((ref) => ref.blobHash));
+          const heldFiles = shared.files.filter((file) =>
+            held.has(progress.attached.get(file.path)?.blobHash ?? ''),
+          );
+          if (heldFiles.length > 0) {
+            const heldRefs = heldFiles.flatMap((file) => progress.attached.get(file.path) ?? []);
+            for (const file of heldFiles) progress.attached.delete(file.path);
+            void queue?.sent(heldRefs).catch(() => {});
+            return saveShare(tools, share, place, title, gone, true);
+          }
+        }
         return failure(error);
       }
       // Landed by an earlier try: its files held here go, as after any save that lands.
@@ -355,6 +374,7 @@ export function ShareSheet({
   // offline before the phone kept anything: the server's answer stands.
   const online = live(tools);
   const loads = useRef(0);
+  const defaulted = useRef(false);
   useEffect(() => {
     // Only the newest load is shown: an older one, as a slow read of
     // what's kept, never replaces the server's answer.
@@ -367,12 +387,18 @@ export function ShareSheet({
         setPlaces(found);
         const first =
           found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
-        // The place chosen, while it is still one.
+        // The home space's top is chosen first, once. A place chosen that
+        // is gone since is let go, for the person to choose again, rather
+        // than another chosen for them.
+        const defaulting = !defaulted.current;
+        defaulted.current = true;
         setChosen((now) =>
-          now !== null && found.some((each) => placeKey(each) === now)
-            ? now
-            : first
+          defaulting && now === null
+            ? first
               ? placeKey(first)
+              : null
+            : now !== null && found.some((each) => placeKey(each) === now)
+              ? now
               : null,
         );
       },
