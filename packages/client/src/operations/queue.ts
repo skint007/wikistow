@@ -345,6 +345,11 @@ export type QueueEvent =
 // How long after a change landed a save on its base still goes on top of it.
 const LANDING_MS = 10_000;
 
+// How long after this session uploaded a file a save online leaves it out
+// of the uploads before it: well within the day the server keeps an upload
+// no version lists.
+const UPLOADED_MS = 60 * 60 * 1000;
+
 // Entries and their files share the queue's store. Names start with what
 // they are, so they can be counted before anyone unlocks.
 const ENTRY = 'e';
@@ -580,6 +585,8 @@ export class OfflineQueue {
   #last = 0;
   // While a send runs: whether a tab is in a page's live session.
   #held: ((pageId: PageId) => Promise<boolean>) | undefined;
+  // When each file held here was last uploaded from this session, by hash.
+  readonly #uploaded = new Map<string, number>();
 
   constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
     this.#store = store;
@@ -1268,6 +1275,40 @@ export class OfflineQueue {
     return ref;
   }
 
+  /**
+   * A file added to `page`'s draft online: sealed for the draft, uploaded
+   * (`put`) at once, so the server says then whether it takes it, and kept
+   * here too until a save naming it lands, or it is let go of (`sent`). A
+   * draft that goes into this queue after, offline or after a lost answer,
+   * then sends it again before it, as the server lets go of an upload no
+   * version lists after a day (#1048). Kept only if this device can keep
+   * it: one it can't, as when its storage is full, is uploaded alone. A
+   * refused upload keeps nothing.
+   */
+  async attachOnline(
+    page: PageRef,
+    file: { name: string; mediaType: string; bytes: Uint8Array },
+    put: (blob: Uint8Array) => Promise<void>,
+  ): Promise<AttachmentRef> {
+    const { spaceId, pageId } = page;
+    const { ref, blob } = sealAttachment({
+      target: { installationId: this.#installationId, spaceId, pageId, audience: 'draft' },
+      ...file,
+    });
+    const kept = await this.#keepBlob(ref.blobHash, blob).then(
+      () => true,
+      () => false,
+    );
+    try {
+      await put(blob);
+    } catch (error) {
+      if (kept) await this.sent([ref]).catch(() => {});
+      throw error;
+    }
+    this.#uploaded.set(ref.blobHash, Date.now());
+    return ref;
+  }
+
   async #keepBlob(blobHash: string, blob: Uint8Array) {
     const items = this.#writable();
     const name = this.#blobName(blobHash);
@@ -1305,21 +1346,30 @@ export class OfflineQueue {
 
   /**
    * Upload (`put`) the files of `refs` this queue holds, before a save of
-   * their page's draft that names them: staged uploads last a day on the server.
+   * their page's draft that names them: staged uploads last a day on the
+   * server. With `skipRecent`, not those this queue uploaded within the
+   * hour (`UPLOADED_MS`), which the server still has, as for a save online
+   * just after its files were attached.
    */
   async upload(
     refs: readonly AttachmentRef[],
     put: (blob: Uint8Array) => Promise<void>,
+    { skipRecent = false }: { skipRecent?: boolean } = {},
   ): Promise<void> {
     for (const ref of await this.held(refs)) {
+      const at = this.#uploaded.get(ref.blobHash);
+      if (skipRecent && at !== undefined && Date.now() - at < UPLOADED_MS) continue;
       const blob = await this.blob(ref.blobHash);
-      if (blob) await put(blob);
+      if (!blob) continue;
+      await put(blob);
+      this.#uploaded.set(ref.blobHash, Date.now());
     }
   }
 
   /**
-   * After a save from the draft view landed online naming `refs`: let go of
-   * their files here, unless an entry names them.
+   * After a save from the draft view landed online naming `refs`, or for
+   * files attached that no draft will list: let go of their files here,
+   * unless an entry names them.
    */
   async sent(refs: readonly AttachmentRef[]): Promise<void> {
     const held = await this.held(refs);

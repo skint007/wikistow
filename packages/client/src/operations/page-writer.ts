@@ -187,10 +187,14 @@ export type PageWriter = {
   }): Promise<FolderId>;
   /**
    * Seal a file for a page's draft and upload it, or, where the draft saves
-   * into the queue, keep it there until the change is sent. Add the
-   * returned ref to the draft's attachments to keep it.
+   * into the queue, keep it there until the change is sent. Uploaded, it
+   * is kept in the queue too until a save naming it lands, so a draft that
+   * goes into the queue after can send it again (#1048). Add the returned
+   * ref to the draft's attachments to keep it, or let go of it (`letGo`).
    */
   attach(page: PageRef, file: File): Promise<AttachmentRef>;
+  /** Files attached that no draft will list: what the queue holds of them goes, unless a change there names it. */
+  letGo(refs: readonly AttachmentRef[]): Promise<void>;
   /** Saves of `page`'s draft, by a view that opened its waiting change at version `seen`, or none. */
   draft(page: PageRef, { seen }: { seen: number | null }): DraftWriter;
   /**
@@ -312,7 +316,16 @@ export function createPageWriter({
 
     async attach(page, file) {
       const device = await onDevice(page.pageId);
-      return device ? device.attach(page, file) : server.uploadAttachment(page, file);
+      if (device) return device.attach(page, file);
+      // Online, kept here too until a save naming it lands, in case that
+      // save goes into the queue after all (#1048).
+      return queue
+        ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
+        : server.uploadAttachment(page, file);
+    },
+
+    async letGo(refs) {
+      await queue?.sent(refs);
     },
 
     draft(page, { seen: opened }) {
@@ -363,9 +376,13 @@ export function createPageWriter({
           const { attachments } = input.payload;
           const { live: _live, revisionId: _given, ...save } = input;
           try {
-            // Files added while the page's changes went into the queue are
-            // there only: they go up first, and are let go of once saved.
-            await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob));
+            // Files the queue holds go up first, and are let go of once
+            // saved: added while the page's changes went into the queue,
+            // there only, or kept since they were uploaded, unless uploaded
+            // just now.
+            await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob), {
+              skipRecent: true,
+            });
             const written = await server.saveDraft({ page, ...save, revisionId });
             void queue?.sent(attachments).catch(() => {});
             return written;

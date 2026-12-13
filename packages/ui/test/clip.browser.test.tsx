@@ -31,6 +31,7 @@ async function save(fields: Partial<DesktopClip>) {
     async attach(_page: unknown, file: { name: string; mediaType: string }) {
       return { id: 'A1', name: file.name, mediaType: file.mediaType } as AttachmentRef;
     },
+    letGo: async () => {},
     draft: () => ({
       waitingHead: async () => null,
       save: async (input: DraftSave) => void (writes[0]!.saved = input),

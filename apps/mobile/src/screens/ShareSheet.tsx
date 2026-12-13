@@ -205,8 +205,9 @@ async function saveShare(
     }
     try {
       // As the editor and the clipper attach: online, to the server at
-      // once, which says then if it won't take this one; offline, held in
-      // this phone's queue.
+      // once, which says then if it won't take this one, and held in this
+      // phone's queue too until the draft naming it lands; offline, held
+      // there only.
       const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
       progress.attached.set(file.path, ref);
     } catch (error) {
@@ -240,9 +241,10 @@ async function saveShare(
     }
     if (!live(tools)) {
       // Offline, the draft waits in the queue, which sends only the files it
-      // holds: one uploaded while online isn't, and the server lets go of
-      // it in a day (#1048). Nor is an earlier try whose answer was lost
-      // known as landed there, as it gets an ID of its own. Both wait to be online.
+      // holds: each file uploaded online is kept there too (#1048), unless
+      // this phone couldn't keep it, and the server lets go of one in a
+      // day. Nor is an earlier try whose answer was lost known as landed
+      // there, as it gets an ID of its own. Both wait to be online.
       if (progress.filesSent) return { kind: 'failed' };
       const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
       if (held.length < refs.length) return { kind: 'failed' };

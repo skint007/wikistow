@@ -31,7 +31,8 @@ type Connection = 'online' | 'offline' | 'no answer' | 'refused';
 async function writerOn(connection: Connection) {
   const installationId = newId(InstallationId);
   const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
-  const kept = await keptOperations.KeptContent.open(memoryKeptStore(), {
+  const store = memoryKeptStore();
+  const kept = await keptOperations.KeptContent.open(store, {
     identity,
     installationId,
   });
@@ -81,7 +82,7 @@ async function writerOn(connection: Connection) {
     deleteNode: () => answer('deleteNode', undefined),
   };
   const writer = createPageWriter({ queue, server, isOnline: () => connection !== 'offline' });
-  return { writer, queue, sent, calls: () => asked };
+  return { writer, queue, sent, calls: () => asked, kept: { store } };
 }
 
 const file = { name: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array([1, 2, 3]) };
@@ -319,22 +320,27 @@ describe('the page writer', () => {
     });
 
     it('adds a file', async () => {
-      const { writer, queue, calls } = await writerOn(row.connection);
+      const { writer, queue, calls, kept } = await writerOn(row.connection);
       const { page, basedOn, payload } = pageOnServer();
       if (row.waiting) await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
 
       const added = writer.attach(page, file);
 
       if (expected === 'lost' || expected === 'refused') {
-        // A file is no change to send later: it fails, as the upload did.
+        // A file is no change to send later: it fails, as the upload did,
+        // and nothing of it is kept.
         await expect(added).rejects.toBeInstanceOf(ApiError);
-        expect(calls()).toEqual(['uploadAttachment']);
+        expect(calls()).toEqual(['uploadBlob']);
+        expect((await kept.store.queue.list()).filter((item) => item.name.startsWith('b'))).toEqual(
+          [],
+        );
         return;
       }
       const ref = await added;
       if (expected === 'server') {
-        expect(calls()).toEqual(['uploadAttachment']);
-        expect(await queue.held([ref])).toEqual([]);
+        // Uploaded, and kept here too until a save naming it lands (#1048).
+        expect(calls()).toEqual(['uploadBlob']);
+        expect(await queue.held([ref])).toEqual([ref]);
       } else {
         // Sealed for the draft now, and kept here until a save naming it lands.
         expect(calls()).toEqual([]);
@@ -354,6 +360,29 @@ describe('the page writer', () => {
 
     expect(calls()).toEqual(['uploadBlob', 'saveDraft']);
     await expect.poll(() => queue.held([ref])).toEqual([]);
+  });
+
+  it('keeps a file uploaded online until a save naming it lands, without uploading it again (#1048)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await writer.attach(page, file);
+    const drafts = writer.draft(page, { seen: null });
+
+    await drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } });
+
+    // Uploaded just now: not again before the save.
+    expect(calls()).toEqual(['uploadBlob', 'saveDraft']);
+    await expect.poll(() => queue.held([ref])).toEqual([]);
+  });
+
+  it('lets go of a file uploaded online that no draft will list', async () => {
+    const { writer, queue } = await writerOn('online');
+    const { page } = pageOnServer();
+    const ref = await writer.attach(page, file);
+
+    await writer.letGo([ref]);
+
+    expect(await queue.held([ref])).toEqual([]);
   });
 
   it('saves a draft under the revision ID given, and keeps one with no answer under it', async () => {

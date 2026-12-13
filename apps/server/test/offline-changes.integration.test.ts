@@ -4,6 +4,7 @@
 // meanwhile waits for the person rather than being overwritten.
 import {
   createApiClient,
+  createPageWriter,
   memoryKeptStore,
   newId,
   newFolderMetadata,
@@ -20,6 +21,7 @@ import {
   type FolderId,
   type SpaceId,
   RevisionId,
+  serverWrites,
   spaceOperations as spaces,
   trashOperations as trash,
   utf8,
@@ -32,6 +34,8 @@ import {
   sharingRoutes,
   structureRoutes,
 } from '@wikistow/contracts';
+import { fileBlobStore, schema, sweepBlobs } from '@wikistow/server';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
@@ -130,6 +134,37 @@ describe('changes made offline', () => {
     expect(sent.basedOn).toBe(made.newPage.revisionId);
     const file = await pages.readAttachment(ctx, at, 'draft', sent.attachments[0]!);
     expect(new TextDecoder().decode(file)).toBe('tent');
+  });
+
+  it('send a file uploaded online again with a draft queued after, once the server let go of it (#1048)', async () => {
+    const { ctx, queue, page, based, draft, payload } = await device();
+    let online = true;
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => online });
+    const ref = await writer.attach(page, {
+      name: 'map.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('north'),
+    });
+    // Offline before the draft naming it is saved: it waits in the queue.
+    online = false;
+    await writer
+      .draft(page, { seen: null })
+      .save({ basedOn: based, payload: { ...payload('with a map'), attachments: [ref] } });
+    // A day on, the server lets go of the upload no version lists.
+    await sweepBlobs(t.db, fileBlobStore(t.blobDir), { graceMs: 0 });
+    const row = () => t.db.select().from(schema.blobs).where(eq(schema.blobs.hash, ref.blobHash));
+    expect(await row()).toEqual([]);
+
+    online = true;
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const sent = await draft();
+    expect(sent.markdown).toBe('with a map');
+    expect(sent.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    // Let go of here once it landed: read from the server.
+    expect(await queue.held([ref])).toEqual([]);
+    const file = await pages.readAttachment(ctx, page, 'draft', sent.attachments[0]!);
+    expect(new TextDecoder().decode(file)).toBe('north');
   });
 
   it('resend a version whose answer was lost under its recorded ID, and land it once', async () => {
