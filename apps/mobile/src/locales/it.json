@@ -176,6 +176,8 @@
     "unreadable": "WikiStow non è riuscito a leggere ciò che è stato condiviso.",
     "where": "Salva in",
     "ok": "OK",
-    "nowhere": "Non c’è nessun posto in cui puoi aggiungere pagine."
+    "nowhere": "Non c’è nessun posto in cui puoi aggiungere pagine.",
+    "tooLong": "È troppo lungo per una sola pagina.",
+    "emptyLeft": "Non è stato possibile salvare niente, e la pagina vuota «{{title}}» è ancora in {{path}}. Eliminala lì se non ti serve."
   }
 }

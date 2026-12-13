@@ -13,7 +13,8 @@ import { clearShared, dropShared, takeShared, type Shared } from '../modules/wik
  * attached, or left out for good, by its copy's path.
  */
 export type ShareProgress = {
-  ids: { pageId: PageId; revisionId: RevisionId };
+  /** The page's, its first draft's, and the draft with the files', so that one sent again is known too. */
+  ids: { pageId: PageId; revisionId: RevisionId; filesRevisionId: RevisionId };
   /** A request to make the page may have gone: where, and titled what, it then stays. */
   sent: boolean;
   target: { spaceId: SpaceId; folderId: FolderId | null; title: string } | null;
@@ -31,6 +32,8 @@ export type HeldShare = { shared: Shared; progress: ShareProgress };
 
 let held: HeldShare | null = null;
 let turn: Promise<unknown> = Promise.resolve();
+// Counts sign-outs: a share taken for a session before one is let go, not held.
+let generation = 0;
 
 /** The share being saved, if one is. */
 export const heldShare = () => held;
@@ -44,10 +47,17 @@ export function nextShare(
   ids: () => ShareProgress['ids'],
   unreadable: () => void,
 ): Promise<HeldShare | null> {
+  const asked = generation;
   const next = turn.then(async (): Promise<HeldShare | null> => {
     while (!held) {
+      if (asked !== generation) return null;
       const found = await takeShared();
       if (!found) return null;
+      if (asked !== generation) {
+        // Taken as the session that asked signed out: it goes too.
+        for (const file of found.files) dropShared(file.path);
+        return null;
+      }
       if (found.text?.trim() || found.files.length > 0) {
         held = {
           shared: found,
@@ -78,6 +88,7 @@ export function letGo(share: HeldShare) {
 
 /** Signing out: the share held and every one waiting go, with all their copies. */
 export function forgetShares() {
+  generation += 1;
   held = null;
   clearShared();
 }

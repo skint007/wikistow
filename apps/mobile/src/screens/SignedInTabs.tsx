@@ -391,6 +391,7 @@ export function SignedInTabs({
         () => ({
           pageId: shareTools.current.library.newPageId() as PageId,
           revisionId: shareTools.current.library.editing.newRevisionId(),
+          filesRevisionId: shareTools.current.library.editing.newRevisionId(),
         }),
         // Nothing it could read: said, not a sheet with nothing in it.
         () => Alert.alert(shareTools.current.words.share.unreadable),

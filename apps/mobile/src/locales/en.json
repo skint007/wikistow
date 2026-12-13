@@ -176,6 +176,8 @@
     "unreadable": "WikiStow couldn’t read what was shared.",
     "where": "Save in",
     "ok": "OK",
-    "nowhere": "There’s nowhere you can add pages."
+    "nowhere": "There’s nowhere you can add pages.",
+    "tooLong": "This is too long for one page.",
+    "emptyLeft": "Nothing of it could be saved, and the empty page “{{title}}” is still in {{path}}. Delete it there if you don’t want it."
   }
 }

@@ -176,6 +176,8 @@
     "unreadable": "WikiStow konnte das Geteilte nicht lesen.",
     "where": "Speichern in",
     "ok": "OK",
-    "nowhere": "Du kannst nirgends Seiten hinzufügen."
+    "nowhere": "Du kannst nirgends Seiten hinzufügen.",
+    "tooLong": "Das ist zu lang für eine Seite.",
+    "emptyLeft": "Nichts davon konnte gespeichert werden, und die leere Seite „{{title}}“ ist noch in {{path}}. Lösche sie dort, wenn du sie nicht brauchst."
   }
 }

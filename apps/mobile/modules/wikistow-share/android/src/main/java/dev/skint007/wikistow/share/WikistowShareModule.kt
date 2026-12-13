@@ -46,6 +46,10 @@ class WikistowShareModule : Module() {
       if (receive(intent)) sendEvent("onShare", emptyMap<String, Any>())
     }
 
+    // The activity may not be there yet when the module is made: its share
+    // is taken when it comes to the front, before the vault is open.
+    OnActivityEntersForeground { appContext.currentActivity?.let(::receiveFrom) }
+
     OnDestroy { reader.shutdown() }
 
     // The oldest share waiting, its files copied, or null; each taken once.
@@ -63,9 +67,12 @@ class WikistowShareModule : Module() {
 
     // Every share waiting and every copy, as on signing out.
     Function("clear") {
-      synchronized(pending) { pending.clear() }
-      // After the reads already under way, which would write copies after it.
-      reader.execute { clearDir() }
+      // In one turn with receiving: a share after it is read after the
+      // clear, and none before it is left with its copies gone.
+      synchronized(pending) {
+        pending.clear()
+        reader.execute { clearDir() }
+      }
     }
   }
 
@@ -78,14 +85,17 @@ class WikistowShareModule : Module() {
   }
 
   /** Queues `intent`'s share to be read at once. False if it isn't one, or was taken already. */
-  private fun receive(intent: Intent): Boolean {
-    if (!isShare(intent)) return false
-    val share = Intent(intent)
-    // The same object may become the activity's intent: marked, it isn't read twice.
-    intent.putExtra(TAKEN, true)
-    synchronized(pending) { pending.addLast(reader.submit<Map<String, Any?>> { read(share) }) }
-    return true
-  }
+  private fun receive(intent: Intent): Boolean =
+    // One at a time, from the activity's thread and `take`'s: checked,
+    // marked and queued together, so none is read twice.
+    synchronized(pending) {
+      if (!isShare(intent)) return@synchronized false
+      val share = Intent(intent)
+      // The same object may become the activity's intent: marked, it isn't read twice.
+      intent.putExtra(TAKEN, true)
+      pending.addLast(reader.submit<Map<String, Any?>> { read(share) })
+      true
+    }
 
   private fun shareDir(): File {
     val context = appContext.reactContext ?: throw IllegalStateException("No context")
