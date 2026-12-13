@@ -1244,6 +1244,70 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
   });
 });
 
+describe('a further join’s send asked to wait as the session stops (#1074)', () => {
+  /**
+   * A window whose file change has its further join's first `kind` message
+   * refused, as by a server asking it to slow down; as it waits to send it
+   * again, the page moves to another region. `sent` lists the seq of each
+   * such message sent.
+   */
+  async function refusedOnce(kind: 'update' | 'saved') {
+    const { owner, page } = await sharedPage(t);
+    const sent: number[] = [];
+    let mine: LiveParticipant | null = null;
+    let refused = false;
+    mine = await join(owner, page, (ports) => {
+      const api = ports.ctx.api;
+      const call = ((route, ...args) => {
+        const [input] = args as unknown as [
+          { body?: { parent?: unknown; messages?: { message: { kind: string; seq: number } }[] } }?,
+        ];
+        const message = input?.body?.messages?.[0]?.message;
+        if (
+          (route as unknown) === liveRoutes.sendMessages &&
+          input?.body?.parent &&
+          message?.kind === kind &&
+          message.seq > 1
+        ) {
+          sent.push(message.seq);
+          if (!refused) {
+            refused = true;
+            setTimeout(() => mine?.regionIs({ kind: 'owner' }), 50);
+            return Promise.reject(new ApiError(429, 'rate-limited', 'Too many'));
+          }
+        }
+        return api.call(route, ...args);
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
+    });
+    type(mine, 'Typed.\n');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const went = await mine.commitOwn((document) => document.text('body').insert(0, 'File. '));
+    expect(mine.status().state).toEqual({
+      kind: 'stopped',
+      why: 'the page moved to another region',
+      saveOver: null,
+      rejoin: true,
+    });
+    return { went, sent };
+  }
+
+  it('never sends a change again after a stop that leaves access as it was', async () => {
+    const { went, sent } = await refusedOnce('update');
+    expect(went).toBe('landed');
+    // Sent once, refused, and never again once stopped.
+    expect(sent).toEqual([2]);
+  });
+
+  it('sends a Saved notice again after such a stop, as its change is in', async () => {
+    const { went, sent } = await refusedOnce('saved');
+    // Its further join still there: in process, the stopped window's leave
+    // never reaches the server, as a `keepalive` body can't be sent.
+    expect(went).toBe(true);
+    expect(sent).toEqual([3, 3]);
+  });
+});
+
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
   it('stops within 30 s though each stream breaks before its backlog is in', async () => {
     const { owner, page } = await sharedPage(t);
