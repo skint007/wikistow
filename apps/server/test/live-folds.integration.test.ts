@@ -961,7 +961,8 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   /**
    * A change of the page's share starts just before the fold goes in, after
    * the person's deletion of the first x is out: the session stops, and
-   * the document it stops with is the one it ends with, `wanted`. With
+   * the document it stops with, as anyone first hears of the stop, is the
+   * one it ends with, `wanted`. With
    * `recheck`, a listener checks access again at once, before the fold's
    * change goes in.
    */
@@ -998,9 +999,38 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(body(mine)).toBe(wanted);
   }
 
-  it('puts nothing back once the session stops as access to the page is in doubt', async () => {
-    // Both x deleted, as Yjs merged them.
-    await inDoubt(false, 'Inside.\n\n\n');
+  it('stops with what each meant, sending none of it, once access to the page is in doubt', async () => {
+    // The x put back, unsent, before anyone hears of the stop.
+    await inDoubt(false, 'Inside.\n\nx\n');
+  });
+
+  it('stops with what each meant once a listener closes the window as the fold goes in', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { owner, page, editor, hook, mine } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // Closed as a listener hears the fold's change, before what goes back is in.
+    mine.onChange((local) => {
+      if (!local && hook.ran() && putBack === 0) mine.close();
+    });
+    // As the draft view settles, saving, at the first it hears of the close.
+    let settling: Promise<unknown> | null = null;
+    let closedWith: string | null = null;
+    mine.subscribe(() => {
+      if (mine.status().state.kind === 'live' || settling) return;
+      closedWith = body(mine);
+      settling = mine.settle({ save: true });
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect.poll(() => settling !== null, { timeout: 30_000 }).toBe(true);
+    await settling;
+    expect(putBack).toBe(1);
+    expect(closedWith).toBe('Inside.\n\nx\n');
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('Inside.\n\nx\n');
   });
 
   it('puts no copy in once a listener stops the session just before it goes in', async () => {

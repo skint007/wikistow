@@ -1097,11 +1097,14 @@ export class LiveParticipant {
    * change of the person's own (`takenTwice`), sent after the copy's, as
    * the main join sends nothing while it is placed (#1001); not in a run
    * another window took text from meanwhile, as by deleting its line.
-   * Whether the copy path goes on: not once the session stopped, before
-   * the copy went in or as anyone heard of it or of what goes back, and
-   * then it sends none of the copy and takes no draft of it as held, as
-   * when it stops before this. `placing` runs just before it goes in, as
-   * for the note a fold shows with it.
+   *
+   * Once the copy starts going in, a stop or close asked for meanwhile, as
+   * by a listener, waits until it and what goes back are in (`#closeLater`),
+   * so the document it stops with holds what each meant. Whether the copy
+   * path goes on: not once the session stopped, and then it sends none of
+   * the copy and takes no draft of it as held, as when it stops before
+   * this. `placing` runs just before it goes in, as for the note a fold
+   * shows with it.
    */
   #placeCopy(
     update: Uint8Array,
@@ -1113,11 +1116,28 @@ export class LiveParticipant {
     // A listener may stop the session, as by checking access again: what it
     // stops with is what goes on outside it, and the copy path sends nothing.
     if (!this.#keyed() || this.#status.state.kind !== 'live') return false;
-    placing();
-    this.document.apply(update, COPY_ORIGIN);
+    this.#placingCopy = true;
+    try {
+      placing();
+      this.document.apply(update, COPY_ORIGIN);
+      this.#putBackSince(update, copied);
+    } finally {
+      this.#placingCopy = false;
+      const later = this.#closeLater;
+      this.#closeLater = null;
+      if (later) this.#close(later);
+    }
+    return this.#keyed();
+  }
+
+  // While a copy goes in (`#placeCopy`): the first close asked for meanwhile.
+  #placingCopy = false;
+  #closeLater: ParticipantState | null = null;
+
+  // What's too many, put back once a copy's `update` is in (`#placeCopy`).
+  #putBackSince(update: Uint8Array, copied: CopyBase): void {
     const since = this.#takenOut.slice(copied.made);
-    if (!this.#keyed()) return false;
-    if (!since.some((one) => one.mine)) return true;
+    if (!since.some((one) => one.mine)) return;
     let backs: TakenTwice[];
     try {
       const theirs = byClient(
@@ -1134,18 +1154,19 @@ export class LiveParticipant {
       );
     } catch {
       // This app's own copy and document always decode.
-      return this.#keyed();
+      return;
     }
-    if (backs.length === 0) return this.#keyed();
-    // Nothing goes back where nothing can go out (the access check may stop
-    // the session), so a stopped document stays as it was.
-    if (!this.#keyed() || !this.#accessHolds()) return false;
+    if (backs.length === 0) return;
+    // Sent only while access holds; once it doesn't (which stops the
+    // session), what goes back goes into the document the session stops
+    // with all the same, unsent.
+    const sending = this.#keyed() && this.#accessHolds();
     // What's put back goes in a message of its own, queued until the copy's
     // is placed, so neither the person's waiting changes nor typing made
     // since ever join it past what one message holds. Waiting changes
     // already too large for one stay as they are, and nothing goes back:
     // the session stops once the copy is placed, as it would without it.
-    if (!this.#sealPending(false)) return this.#keyed();
+    if (sending && !this.#sealPending(false)) return;
     // Those who hear of a change hear of what's put back only once it is
     // sealed: an edit made as they hear would go into its update, as Yjs
     // writes one from the client's clock before it.
@@ -1154,27 +1175,34 @@ export class LiveParticipant {
     try {
       misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
       // What's put back is at most 1,024 UTF-16 units: it fits one message.
-      if (misplaced.length === 0) this.#sealPending(false);
+      if (misplaced.length === 0 && this.#keyed()) this.#sealPending(false);
     } finally {
       this.#holding = false;
       this.#tellHeld();
     }
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
-    return this.#keyed();
   }
 
   /**
-   * Tell a listener (`subscribe`, `onChange`) of something, once those told
-   * before it have heard: never inside another's notice, so each hears in
-   * the order things happened, and never while what's put back goes in
-   * (`#holding`), so an edit made as one hears goes in a message after it
-   * (#1001). A listener's own failure stays its own.
+   * Tell a listener (`subscribe`, `onChange`) of something. While what's
+   * put back goes in (`#holding`), and while those notices are told, it
+   * waits its turn, so an edit made as one hears goes in a message after
+   * it, and each hears in the order things happened (#1001). A listener's
+   * own failure stays its own.
    */
   #tell(notice: () => void): void {
-    this.#notices.push(notice);
-    this.#tellHeld();
+    if (this.#holding || this.#telling) {
+      this.#notices.push(notice);
+      return;
+    }
+    try {
+      notice();
+    } catch {
+      // A listener's own failure stays its own.
+    }
   }
 
+  // Tell what waited while what's put back went in, in order.
   #tellHeld(): void {
     if (this.#telling || this.#holding) return;
     this.#telling = true;
@@ -2528,6 +2556,10 @@ export class LiveParticipant {
   }
 
   #close(state: ParticipantState): void {
+    if (this.#placingCopy) {
+      this.#closeLater ??= state;
+      return;
+    }
     const wasLive = this.#status.state.kind === 'live' || this.#status.state.kind === 'stopped';
     this.#abort.abort();
     for (const timer of [

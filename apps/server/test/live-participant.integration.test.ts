@@ -1204,6 +1204,23 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     await settles();
   });
 
+  it('tells each subscriber of every state in turn outside a put-back, as before', async () => {
+    const { mine } = await onRun();
+    // On an edit, one subscriber stops the session and then closes it.
+    let acted = false;
+    mine.subscribe(() => {
+      if (acted || mine.status().state.kind !== 'live') return;
+      acted = true;
+      mine.regionIs({ kind: 'owner' });
+      mine.close();
+    });
+    const heard: string[] = [];
+    mine.subscribe(() => heard.push(mine.status().state.kind));
+    mine.edit((document) => document.text('body').insert(0, 'A'));
+    // The second hears the stop, as it is told of it, before the close.
+    expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
+  });
+
   it('claims no file’s change it never put in once a listener stops the session just before', async () => {
     // The person types A as the file's change is saved. A change of the
     // page's share starts as the save lands, and a listener checks access
