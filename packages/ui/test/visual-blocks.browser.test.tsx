@@ -16,6 +16,7 @@ import {
   writesAsShown,
 } from '../src/page/editor/visual/fidelity.ts';
 import { inText, spansOf } from '../src/page/editor/visual/sources.ts';
+import { wordEndIn } from '../src/page/editor/visual/words.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
 import { viewOf } from './editor-view.ts';
@@ -853,15 +854,21 @@ describe('the edits that show other text (`replacement`)', () => {
       ['Next: May.', 'Next: My May holiday.', 'May'],
       // A vowel sign is part of the word it's in.
       ['मिलो किरण से।', 'मिलो किशोर और किरण से।', 'किरण'],
-      // However long the word.
+      // However long the word: the diff starts 45 units into it.
       [
         'Set customer_account_notification_settings_read now.',
-        'Set the customer_account_notification_settings_read flag now.',
+        'Set customer_account_notification_settings_reset and customer_account_notification_settings_read now.',
         'customer_account_notification_settings_read',
       ],
     ] as const) {
       const { doc, next } = await reading(`${page}\n`);
-      expectKept(doc, next(`${text}\n`), text, kept);
+      const read = next(`${text}\n`);
+      expectKept(doc, read, text, kept);
+      // Onto the whole word, not part of a longer one, as `Ann` of `Anna`.
+      const { doc: shown, mapping } = applied(doc, read);
+      const at = doc.textContent.indexOf(kept) + 1;
+      const [from, to] = [mapping.map(at, 1), mapping.map(at + kept.length, -1)];
+      expect(wordEndIn(shown.resolve(from)) && wordEndIn(shown.resolve(to)), text).toBe(true);
     }
   });
 
