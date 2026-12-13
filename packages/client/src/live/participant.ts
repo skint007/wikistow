@@ -1115,8 +1115,9 @@ export class LiveParticipant {
    * Status listeners each run in a `try` of their own meanwhile
    * (`#copyGoingIn`). A failure caught here (by `#heardBefore`, or as what
    * goes back goes in) that left Yjs short of its cleanup, as a doc
-   * `update` listener that throws as it hears an edit a listener made,
-   * throws out of this once the copy is in: the document then tells of no
+   * `update` listener that throws as it hears an edit a listener made, or a
+   * `beforeTransaction` listener that throws as one begins, which leaves its
+   * transaction open, throws out of this once the copy is in: the document then tells of no
    * later change, so nothing more would be sent, and the copy path stops,
    * as on its own failure to send.
    */
@@ -1137,8 +1138,11 @@ export class LiveParticipant {
     } finally {
       this.#copyGoingIn = false;
     }
-    // Yjs ends a transaction only once all before it have ended.
-    if (this.document.doc._transactionCleanups.length > 0) {
+    // Yjs ends a transaction only once all before it have ended. A
+    // transaction that failed as it began (a `beforeTransaction` listener
+    // that throws) stays open for good instead.
+    const doc = this.document.doc;
+    if (doc._transaction !== null || doc._transactionCleanups.length > 0) {
       throw new Error('Yjs never finished a transaction');
     }
   }

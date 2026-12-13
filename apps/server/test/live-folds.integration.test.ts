@@ -1065,6 +1065,33 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await yjsListenerThrows('afterTransactionCleanup');
   });
 
+  it('stops when an edit made as what goes back is seen fails as it begins', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');
+    // A body observer starts an edit as it sees what goes back, and a
+    // `beforeTransaction` listener throws as that edit begins, which leaves
+    // Yjs's transaction open for good while its cleanup still finishes.
+    let starting = false;
+    let threw = false;
+    mine.document.doc.on('beforeTransaction', () => {
+      if (!starting || threw) return;
+      threw = true;
+      throw new Error('A listener’s own failure');
+    });
+    mine.document.text('body').observe((_event, transaction) => {
+      const origin = transaction.origin;
+      if (starting || typeof origin !== 'symbol' || origin.description !== 'live-put-back') return;
+      starting = true;
+      mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
+    expect(threw).toBe(true);
+    expect(mine.document.doc._transaction).not.toBeNull();
+    expect(mine.document.doc._transactionCleanups).toEqual([]);
+  });
+
   /**
    * As the visual editor writes the deletion of the first x it holds, just
    * before the fold goes in, `how` throws each time it hears of that edit:
