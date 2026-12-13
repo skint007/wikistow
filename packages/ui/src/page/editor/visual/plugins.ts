@@ -273,8 +273,8 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
  * isn't a selection of text, or where it was is no longer in text, which
  * then maps as the editor maps any.
  */
-function keptText(selection: Selection, tr: Transaction, step = 0): TextSelection | null {
-  if (!(selection instanceof TextSelection) || selection.empty) return null;
+function keptText(selection: Selection, tr: Transaction, step = 0): Selection | null {
+  if (!keepable(selection)) return null;
   let [from, to] = [selection.from, selection.to];
   const places = placesOf(tr);
   const { maps } = places?.mapping ?? tr.mapping;
@@ -285,6 +285,13 @@ function keptText(selection: Selection, tr: Transaction, step = 0): TextSelectio
     if (map) [from, to] = inward(from, to, map);
   }
   const { doc } = tr;
+  // A node selected, still there whole, or a place before it.
+  if (selection instanceof NodeSelection) {
+    const node = from < to ? doc.nodeAt(from) : null;
+    if (node && node.isInline && from + node.nodeSize === to)
+      return NodeSelection.create(doc, from);
+    to = from;
+  }
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
   if (from === to) {
@@ -340,14 +347,19 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * (`bookmark`), and while it's one of text, as the person's maps (`text`),
  * which keeps it to the text it covered, the bookmark made again from it.
  */
-type Pending = { bookmark: SelectionBookmark; text?: TextSelection | undefined };
+type Pending = { bookmark: SelectionBookmark; text?: Selection | undefined };
+
+/** Whether `selection` keeps to what it covers from outside (`keptText`): of text, or an inline node. */
+const keepable = (selection: Selection) =>
+  (selection instanceof TextSelection && !selection.empty) ||
+  (selection instanceof NodeSelection && selection.node.isInline);
 
 function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
   const outside = !!tr.getMeta(EXTERNAL);
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
-  // Kept, or a cursor where its text was; else as the bookmark maps.
-  if (kept instanceof TextSelection && (outside || !kept.empty))
-    return { bookmark: kept.getBookmark(), text: kept.empty ? undefined : kept };
+  // Kept, or a cursor where it was; else as the bookmark maps.
+  if (kept && (outside || keepable(kept)))
+    return { bookmark: kept.getBookmark(), text: keepable(kept) ? kept : undefined };
   return { bookmark: bookmark.map(placesThrough(tr)) };
 }
 
@@ -364,12 +376,18 @@ function mapHeld(held: Held, tr: Transaction): Held {
       return { from: at, to: at };
     });
   }
-  // And a selection of text as the person's does (`keptText`), so the
-  // files and the cursor stay together.
-  if (outside && held.text && was && was.from < was.to && held.ranges.length === 1) {
-    const kept = keptText(TextSelection.create(tr.before, was.from, was.to), tr);
-    if (kept) ranges = [{ from: kept.from, to: kept.to }];
-  }
+  // And a selection of text, or an inline node, as the person's does
+  // (`keptText`), so the files and the cursor stay together.
+  const one = was && was.from < was.to && held.ranges.length === 1 ? was : null;
+  const node = one && !held.text ? tr.before.nodeAt(one.from) : null;
+  const before =
+    one && held.text
+      ? TextSelection.create(tr.before, one.from, one.to)
+      : one && node?.isInline && one.from + node.nodeSize === one.to
+        ? NodeSelection.create(tr.before, one.from)
+        : null;
+  const kept = outside && before && keptText(before, tr);
+  if (kept) ranges = [{ from: kept.from, to: kept.to }];
   return {
     ranges,
     touched,
@@ -587,7 +605,7 @@ export const pasting = (
       const { selection } = view.state;
       const pending: Pending = {
         bookmark: selection.getBookmark(),
-        text: selection instanceof TextSelection && !selection.empty ? selection : undefined,
+        text: keepable(selection) ? selection : undefined,
       };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);

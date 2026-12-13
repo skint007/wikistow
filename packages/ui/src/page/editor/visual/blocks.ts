@@ -91,9 +91,13 @@ export type Edit = {
   readonly slice: Slice;
   readonly parts?: readonly Edit[] | undefined;
   /**
-   * Of a part only putting text in, from where to where in the document
-   * before the same text could go in instead, along text the same either
-   * side of it: which of those places it went in at can't be told.
+   * Of a part only putting text in or only taking it out, where in the
+   * document before it could have done the same instead, along text the
+   * same either side of it: which it did can't be told. For text put in,
+   * from the first place it could go in at to the last; for text taken
+   * out, from just after where the first it could take starts to just
+   * before where the last ends, so a range it touches is one it could
+   * have taken some of. None for text taken out that can't move.
    */
   readonly slides?: Range | undefined;
 };
@@ -420,27 +424,30 @@ function partsOf(
   split(0, ours.length, 0, theirs.length);
   // A side with nothing in either, between two runs, is no part.
   const parts = pairs.filter(([[from, to], [fromB, toB]]) => from < to || fromB < toB);
-  // Where text only put in could go instead (`slides`): back while the
-  // character before is its last, on while the one after is its first,
-  // within the text the same between it and the parts beside it. Each
-  // character is looked at once a side, so this is no more than `n` more.
+  // Where text only put in or only taken out could have been instead
+  // (`slides`): back while the character before is its last, on while the
+  // one after is its first, within the text the same between it and the
+  // parts beside it. Each character is looked at once a side, so this is
+  // no more than `n` more.
   return parts.map(([[from, to], [fromB, toB]], k): [Range, Range, Range?] => {
-    if (from !== to)
-      return [
-        [from, to],
-        [fromB, toB],
-      ];
-    const [i, j, endJ] = [from - a, fromB - b, toB - b];
+    const pair: [Range, Range] = [
+      [from, to],
+      [fromB, toB],
+    ];
+    const [put, taken] = [from === to, fromB === toB];
+    if (!put && !taken) return pair;
+    const [i, endI, j, endJ] = [from - a, to - a, fromB - b, toB - b];
     const lo = (parts[k - 1]?.[0][1] ?? a) - a;
     const hi = (parts[k + 1]?.[0][0] ?? aEnd) - a;
     let [back, on] = [0, 0];
-    while (i - back > lo && ours[i - back - 1] === theirs[endJ - back - 1]) back++;
-    while (i + on < hi && ours[i + on] === theirs[j + on]) on++;
-    return [
-      [from, to],
-      [fromB, toB],
-      [from - back, from + on],
-    ];
+    if (put) {
+      while (i - back > lo && ours[i - back - 1] === theirs[endJ - back - 1]) back++;
+      while (i + on < hi && ours[i + on] === theirs[j + on]) on++;
+      return [...pair, [from - back, from + on]];
+    }
+    while (i - back > lo && ours[i - back - 1] === ours[endI - back - 1]) back++;
+    while (endI + on < hi && ours[i + on] === ours[endI + on]) on++;
+    return back + on > 0 ? [...pair, [from - back + 1, to + on - 1]] : pair;
   });
 }
 

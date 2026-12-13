@@ -3,7 +3,7 @@ import { readBody } from '@wikistow/client/reader';
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
-import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { act, createRef, StrictMode } from 'react';
@@ -1148,7 +1148,9 @@ describe('the visual surface', () => {
             expect(await m.handle.take?.(wider)).toBe(true);
           });
           await expect.poll(() => m.handle.read()).toContain(long);
-          expect(m.handle.read()).toContain('Farm');
+          // The cells selected replaced, the column another added as they wrote it.
+          const row = m.handle.read().trimEnd().split('\n').at(-1) ?? '';
+          expect(row.split('|').map((cell) => cell.trim())).toEqual(['', '', long, 'Farm', '']);
         });
 
         it('empties a column once placed, though another changed a cell beside it', async () => {
@@ -1332,6 +1334,42 @@ describe('the visual surface', () => {
         act(() => void m.uploads[0]?.place(LINK));
         expect(m.handle.read()).toBe(
           `Forward the invoice to ${LINK}Alex Jones and Alex Lee today!\n`,
+        );
+      });
+
+      it('leaves a cursor at the start of a selection text taken out beside it could as well have taken (#1056)', async () => {
+        const m = await mount('Send the invoice to Alex Jones and Alex Lee today.\n');
+        m.dom.focus();
+        select(m, 'Alex');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Forward the invoice to Alex Lee today!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`Forward the invoice to ${LINK}Alex Lee today!\n`);
+      });
+
+      it('leaves a cursor before a wikilink selected that text put in beside it could as well have gone over (#1056)', async () => {
+        const m = await mount('Please review the attached [[Plan]] for June.\n');
+        m.dom.focus();
+        const view = viewOf(m.dom);
+        let at = -1;
+        view.state.doc.descendants((node, pos) => {
+          if (at < 0 && node.isInline && !node.isText) at = pos;
+        });
+        act(() =>
+          view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at))),
+        );
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const read = 'Kindly review the attached [[Plan]] for May and [[Plan]] for June!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(
+          `Kindly review the attached ${LINK}[[Plan]] for May and [[Plan]] for June!\n`,
         );
       });
 
