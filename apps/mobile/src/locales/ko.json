@@ -164,5 +164,15 @@
     "progress": "오프라인용으로 페이지 보관 중: {{total}}개 중 {{done}}개",
     "pagesCount": "페이지: {{count}}",
     "notChanged": "이 설정을 변경하지 못했습니다. 다시 시도하세요."
+  },
+  "share": {
+    "heading": "WikiStow에 저장",
+    "titleLabel": "제목",
+    "save": "초안으로 저장",
+    "dontSave": "저장 안 함",
+    "savedTo": "'{{title}}'을(를) {{path}}에 저장했습니다",
+    "failed": "WikiStow에서 저장하지 못했습니다. 다시 시도하세요.",
+    "leftOut": "일부 파일을 가져올 수 없어 제외되었습니다.",
+    "unreadable": "WikiStow에서 공유된 내용을 읽을 수 없습니다."
   }
 }

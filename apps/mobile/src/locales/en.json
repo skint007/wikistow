@@ -164,5 +164,15 @@
     "progress": "Keeping pages for offline: {{done}} of {{total}}",
     "pagesCount": "Pages: {{count}}",
     "notChanged": "Couldn’t change this setting. Try again."
+  },
+  "share": {
+    "heading": "Save to WikiStow",
+    "titleLabel": "Title",
+    "save": "Save as draft",
+    "dontSave": "Don’t save it",
+    "savedTo": "Saved “{{title}}” to {{path}}",
+    "failed": "WikiStow couldn’t save it. Try again.",
+    "leftOut": "Some files couldn’t be taken, and are left out.",
+    "unreadable": "WikiStow couldn’t read what was shared."
   }
 }

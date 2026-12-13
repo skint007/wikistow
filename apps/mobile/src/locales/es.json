@@ -164,5 +164,15 @@
     "progress": "Guardando páginas sin conexión: {{done}} de {{total}}",
     "pagesCount": "Páginas: {{count}}",
     "notChanged": "No se pudo cambiar este ajuste. Inténtalo de nuevo."
+  },
+  "share": {
+    "heading": "Guardar en WikiStow",
+    "titleLabel": "Título",
+    "save": "Guardar como borrador",
+    "dontSave": "No guardarlo",
+    "savedTo": "«{{title}}» guardado en {{path}}",
+    "failed": "WikiStow no pudo guardarlo. Inténtalo de nuevo.",
+    "leftOut": "Algunos archivos no se pudieron tomar y se omiten.",
+    "unreadable": "WikiStow no pudo leer lo que se compartió."
   }
 }

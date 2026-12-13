@@ -164,5 +164,15 @@
     "progress": "Beholder sider for frakoblet bruk: {{done}} av {{total}}",
     "pagesCount": "Sider: {{count}}",
     "notChanged": "Kunne ikke endre denne innstillingen. Prøv igjen."
+  },
+  "share": {
+    "heading": "Lagre i WikiStow",
+    "titleLabel": "Tittel",
+    "save": "Lagre som utkast",
+    "dontSave": "Ikke lagre det",
+    "savedTo": "Lagret «{{title}}» i {{path}}",
+    "failed": "WikiStow kunne ikke lagre det. Prøv igjen.",
+    "leftOut": "Noen filer kunne ikke tas med og er utelatt.",
+    "unreadable": "WikiStow kunne ikke lese det som ble delt."
   }
 }

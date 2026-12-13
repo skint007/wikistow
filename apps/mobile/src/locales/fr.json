@@ -164,5 +164,15 @@
     "progress": "Pages gardées hors ligne : {{done}} sur {{total}}",
     "pagesCount": "Pages : {{count}}",
     "notChanged": "Ce réglage n’a pas pu être modifié. Réessayez."
+  },
+  "share": {
+    "heading": "Enregistrer dans WikiStow",
+    "titleLabel": "Titre",
+    "save": "Enregistrer comme brouillon",
+    "dontSave": "Ne pas l’enregistrer",
+    "savedTo": "« {{title}} » enregistré dans {{path}}",
+    "failed": "WikiStow n’a pas pu l’enregistrer. Réessayez.",
+    "leftOut": "Certains fichiers n’ont pas pu être pris et sont laissés de côté.",
+    "unreadable": "WikiStow n’a pas pu lire ce qui a été partagé."
   }
 }

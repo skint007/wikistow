@@ -80,6 +80,8 @@ export interface PagesLibrary {
   pageWriter(ctx: ClientContext, isOnline: () => boolean): PageWriter;
   /** A change's text as the person copies it: its title, then its Markdown. */
   changeText: typeof queueOperations.changeText;
+  /** A new page's payload, as a share's draft is saved (`newPayload`). */
+  newPayload: typeof import('@wikistow/client').newPayload;
   /** A page made for a link to one that doesn't exist, as the web's editor makes one. */
   createPage: typeof pageOperations.createPage;
   /** A new page's ID, made here so a page whose answer was lost can be sent again under it. */

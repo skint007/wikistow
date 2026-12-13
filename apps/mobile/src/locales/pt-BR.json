@@ -164,5 +164,15 @@
     "progress": "Mantendo páginas para uso offline: {{done}} de {{total}}",
     "pagesCount": "Páginas: {{count}}",
     "notChanged": "Não foi possível alterar esta configuração. Tente de novo."
+  },
+  "share": {
+    "heading": "Salvar no WikiStow",
+    "titleLabel": "Título",
+    "save": "Salvar como rascunho",
+    "dontSave": "Não salvar",
+    "savedTo": "“{{title}}” salvo em {{path}}",
+    "failed": "O WikiStow não conseguiu salvar. Tente de novo.",
+    "leftOut": "Alguns arquivos não puderam ser incluídos e ficaram de fora.",
+    "unreadable": "O WikiStow não conseguiu ler o que foi compartilhado."
   }
 }

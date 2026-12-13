@@ -219,6 +219,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       linkTableOf: client.linkTableOf,
     },
     createPage: client.pageOperations.createPage,
+    newPayload: client.newPayload,
     pageWriter: (ctx, isOnline) =>
       client.createPageWriter({
         queue: ctx.keptContent?.queue ?? null,
