@@ -229,6 +229,20 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The plugins and libraries Gradle downloaded, so the build doesn't
+      # fetch them from Gradle's plugin portal each run, which fails at times
+      # (#1023). Kept by the app's own dependencies, which name the React
+      # Native and Expo versions whose builds pick them, rather than by the
+      # lockfile, so each change elsewhere doesn't save another copy. A
+      # library missing from an older copy is downloaded as before.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            !~/.gradle/caches/modules-2/*.lock
+            !~/.gradle/caches/modules-2/gc.properties
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/mobile/package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
       # ANDROID_HOME is the runner's own. Its default Java is older than the
       # Android build takes.
       - run: JAVA_HOME="$JAVA_HOME_21_X64" apps/mobile/scripts/check-android.sh --emulator
