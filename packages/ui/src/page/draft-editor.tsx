@@ -474,7 +474,7 @@ export function DraftEditor({
                 className="sr-only"
                 disabled={snapshot.uploading}
                 onChange={(event) => {
-                  session.attach(Array.from(event.target.files ?? []));
+                  void session.attach(Array.from(event.target.files ?? []));
                   event.target.value = '';
                 }}
               />

@@ -374,7 +374,7 @@ describe('a draft session', () => {
     it('puts files pasted where the surface says, as images or links', async () => {
       const s = session();
       const placed: string[][] = [];
-      s.draft.attach([png, pdf], (links) => {
+      void s.draft.attach([png, pdf], (links) => {
         placed.push(links);
         return true;
       });
@@ -394,7 +394,7 @@ describe('a draft session', () => {
     it('adds files after the text when the editor they were dropped in has gone', async () => {
       const s = session(opened('Text.'));
       // The person switched editors while it uploaded.
-      s.draft.attach([pdf], () => false);
+      void s.draft.attach([pdf], () => false);
       await s.draft.flush();
       expect(s.surface.text).toBe('Text.\n\n[plan.pdf](attachment:a-plan.pdf)');
       expect(s.saves.at(-1)?.payload.markdown).toBe(s.surface.text);
@@ -404,12 +404,14 @@ describe('a draft session', () => {
       for (const leave of ['close', 'lock'] as const) {
         const s = session();
         const placed: string[][] = [];
-        s.draft.attach([pdf], (links) => {
+        const over = s.draft.attach([pdf], (links) => {
           placed.push(links);
           return true;
         });
         if (leave === 'close') s.draft.close();
         else s.lock();
+        // Over, nothing placed, which the editor is told (#1053).
+        await expect(over).resolves.toBeUndefined();
         await s.draft.flush();
         expect(placed).toEqual([]);
         expect(s.saves).toEqual([]);

@@ -2,7 +2,7 @@ import { isolateHistory } from '@codemirror/commands';
 import type { ChangeDesc, EditorSelection } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { pastedFiles } from '../pasted-files';
-import type { EditorSurfaceProps } from '../surface';
+import { whenUploaded, type EditorSurfaceProps } from '../surface';
 
 /**
  * Where files pasted or dropped are to go, moved along with edits made
@@ -61,9 +61,9 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
 
   const upload = (view: EditorView, files: File[], spot: Spot) => {
     spots.add(spot);
-    onFiles()(files, (markdown) => {
-      spots.delete(spot);
-      if (destroyed) return false;
+    const uploading = onFiles()(files, (markdown) => {
+      // Over already, or the view gone: they go elsewhere.
+      if (!spots.delete(spot) || destroyed) return false;
       const { state } = view;
       const insert = state.toText(withLineBreaks(markdown, state.lineBreak));
       const { from, to } = spot;
@@ -90,6 +90,8 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
       });
       return true;
     });
+    // Over, every file refused or placed: nothing goes there any more.
+    whenUploaded(uploading, () => spots.delete(spot));
   };
 
   return [

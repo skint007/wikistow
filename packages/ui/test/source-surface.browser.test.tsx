@@ -27,7 +27,8 @@ type Mounted = {
   handle: EditorSurfaceHandle;
   view: EditorView;
   changes: string[];
-  uploads: { files: File[]; place: (markdown: string) => boolean }[];
+  /** Each upload asked for: its files, and `place`; `over` says it's over, placed or refused. */
+  uploads: { files: File[]; place: (markdown: string) => boolean; over: () => void }[];
   unmount: () => void;
 };
 
@@ -56,7 +57,9 @@ function mount(initial: string): Mounted {
           onChange={(markdown) => changes.push(markdown)}
           links={links}
           attachments={{ list: [], url: async () => null }}
-          onFiles={(files, place) => uploads.push({ files, place })}
+          onFiles={(files, place) =>
+            new Promise<void>((over) => void uploads.push({ files, place, over }))
+          }
         />
       </StrictMode>,
     ),
@@ -221,6 +224,17 @@ describe('the source surface', () => {
       expect(m.handle.read()).toBe(LINE);
       expect(m.changes).toEqual([]);
       expect(m.view.state.selection.main).toMatchObject({ from: 0, to: 7 });
+    });
+
+    it('forget where they go once the upload is over with none added (#1053)', async () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      const [upload] = m.uploads;
+      await act(async () => upload?.over());
+      // Nothing goes there now: a place it kept would take these.
+      expect(upload?.place('![photo.png](attachment:a)')).toBe(false);
+      expect(m.handle.read()).toBe(LINE);
     });
 
     it('replace it once placed, after edits beside it, as an edit undone alone', () => {

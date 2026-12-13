@@ -93,9 +93,10 @@ function Editor({
     [files],
   );
   // Files the person chose or pasted: added through the app, then linked
-  // where the editor says, or at the end of the page where it can't.
+  // where the editor says, or at the end of the page where it can't. Done,
+  // as the editor's told, once every one is added or refused.
   const addFiles = (chosen: File[], place: (markdown: string) => boolean) =>
-    void (async () => {
+    (async () => {
       // Leaving waits until their links are in and said.
       send({ type: 'adding', on: true });
       try {

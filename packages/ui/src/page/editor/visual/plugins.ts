@@ -39,7 +39,7 @@ import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { pastedFiles } from '../pasted-files';
-import type { EditorSurfaceProps } from '../surface';
+import { whenUploaded, type EditorSurfaceProps } from '../surface';
 import { fromAnotherTab, MARKDOWN_MARK, markOf } from './copy-marks';
 import { BLOCK_TIMED, checkFidelity, fidelityOf, withLf } from './fidelity';
 import type { VisualHost } from './host';
@@ -307,11 +307,10 @@ export const pasting = (
       };
       const spot = new WeakMap<Node, Held>([[doc, kept]]);
       held.add(spot);
-      onFiles()(files, (markdown) => {
-        held.delete(spot);
-        // Gone, as when the person switched editors: Milkdown destroys its
-        // view a moment after it leaves the page.
-        if (destroyed || !view.dom.isConnected) return false;
+      const uploading = onFiles()(files, (markdown) => {
+        // Over already, or gone, as when the person switched editors:
+        // Milkdown destroys its view a moment after it leaves the page.
+        if (!held.delete(spot) || destroyed || !view.dom.isConnected) return false;
         const slice = sliceOf(ctx, markdown);
         const { state } = view;
         const range = spot.get(state.doc);
@@ -346,17 +345,26 @@ export const pasting = (
           if (!$at.parent.inlineContent) at = Selection.findFrom($at, 1, true)?.from ?? at;
         }
         const placing = tr.steps.length;
-        // Somewhere the files can't go, such as a code block, they go nearby.
-        tr.replaceRange(at, at, slice);
-        const after = tr.mapping.slice(placing).map(at);
+        // In a code block, which holds no link (a mark), only its text: after
+        // it, a paragraph of their own (#1055). Anywhere else the files can't
+        // go, they go nearby.
+        const $at = tr.doc.resolve(at);
+        const code = !!$at.parent.type.spec.code;
+        const into = code ? $at.after() : at;
+        tr.replaceRange(into, into, slice);
+        const after = tr.mapping.slice(placing).map(into);
         tr.setSelection(
-          waiting ? TextSelection.near(tr.doc.resolve(after)) : selection.map(tr.doc, tr.mapping),
+          waiting
+            ? TextSelection.near(tr.doc.resolve(after), code ? -1 : 1)
+            : selection.map(tr.doc, tr.mapping),
         );
         view.dispatch(tr.scrollIntoView());
         // And what's typed next is a step of its own too.
         view.dispatch(closeHistory(view.state.tr));
         return true;
       });
+      // Over, every file refused or placed: nothing goes there any more.
+      whenUploaded(uploading, () => held.delete(spot));
     };
     // Files in place of the selection, as pasted.
     const uploadHere = (view: EditorView, files: File[]) => {
