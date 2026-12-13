@@ -227,6 +227,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
         server: client.serverWrites(ctx),
         isOnline,
       }),
+    uploadHeld: (ctx, page, blob) => client.serverWrites(ctx).uploadBlob(page, blob),
     changeText: client.queueOperations.changeText,
     newPageId: () => client.newId(PageId),
     draftLinkTargets: client.draftLinkTargets,

@@ -260,20 +260,30 @@ async function saveShare(
         // Refused, so this try didn't land; one before it still may have.
         if (refused(error) && !filesBefore) progress.filesSent = false;
         // A file held here, uploaded with the draft, was refused, not
-        // knowing which: those held go up again one at a time, as attached
-        // online, so the one refused is left out and the rest stay.
-        if (fileRefused(error) && !again && live(tools)) {
+        // knowing which: each held goes up again alone, as the queue holds
+        // it, sealed already, to the server only, so the one it refuses is
+        // found, left out and let go of, and the rest stay as they are.
+        if (fileRefused(error) && !again) {
           const queue = ctx.keptContent?.queue;
-          const held = new Set(((await queue?.held(refs)) ?? []).map((ref) => ref.blobHash));
-          const heldFiles = shared.files.filter((file) =>
-            held.has(progress.attached.get(file.path)?.blobHash ?? ''),
-          );
-          if (heldFiles.length > 0) {
-            const heldRefs = heldFiles.flatMap((file) => progress.attached.get(file.path) ?? []);
-            for (const file of heldFiles) progress.attached.delete(file.path);
-            void queue?.sent(heldRefs).catch(() => {});
-            return saveShare(tools, share, place, title, gone, true);
+          const held = (await queue?.held(refs)) ?? [];
+          let found = false;
+          for (const ref of held) {
+            const blob = await queue?.blob(ref.blobHash);
+            if (!blob) continue;
+            try {
+              await library.uploadHeld(ctx, page, blob);
+            } catch (each) {
+              if (!fileRefused(each)) return failure(each);
+              found = true;
+              for (const file of shared.files) {
+                if (progress.attached.get(file.path)?.blobHash !== ref.blobHash) continue;
+                progress.attached.delete(file.path);
+                progress.leftOut.add(file.path);
+              }
+              void queue?.sent([ref]).catch(() => {});
+            }
           }
+          if (found) return saveShare(tools, share, place, title, gone, true);
         }
         return failure(error);
       }
@@ -390,8 +400,9 @@ export function ShareSheet({
         // The home space's top is chosen first, once. A place chosen that
         // is gone since is let go, for the person to choose again, rather
         // than another chosen for them.
+        // Not chosen for until there is somewhere to choose.
         const defaulting = !defaulted.current;
-        defaulted.current = true;
+        if (first) defaulted.current = true;
         setChosen((now) =>
           defaulting && now === null
             ? first

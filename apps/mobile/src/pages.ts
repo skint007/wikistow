@@ -80,6 +80,12 @@ export interface PagesLibrary {
    * the page has a change waiting there (`createPageWriter`).
    */
   pageWriter(ctx: ClientContext, isOnline: () => boolean): PageWriter;
+  /** Upload a draft's file as this phone's queue holds it, sealed already (`ServerWrites.uploadBlob`). */
+  uploadHeld(
+    ctx: ClientContext,
+    page: { spaceId: SpaceId; pageId: PageId },
+    blob: Uint8Array,
+  ): Promise<void>;
   /** A change's text as the person copies it: its title, then its Markdown. */
   changeText: typeof queueOperations.changeText;
   /** A new page's payload, as a share's draft is saved (`newPayload`). */
