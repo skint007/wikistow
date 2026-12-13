@@ -202,6 +202,24 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
   return changed;
 }
 
+/**
+ * `selection` through `tr`, a change from outside (`EXTERNAL`): as the
+ * editor maps any, but a selection of text keeps to the text it covered,
+ * so what someone else put in at either end stays outside it, and the
+ * person's next keystroke can't replace it (#1056). Mapped otherwise, as
+ * when what it covered went, it's as the editor maps it.
+ */
+export function mapFromOutside(selection: Selection, tr: Transaction): Selection {
+  const mapped = selection.map(tr.doc, tr.mapping);
+  if (!(selection instanceof TextSelection) || selection.empty) return mapped;
+  const [from, to] = [tr.mapping.map(selection.from, 1), tr.mapping.map(selection.to, -1)];
+  const [$from, $to] = [tr.doc.resolve(from), tr.doc.resolve(to)];
+  if (from >= to || !$from.parent.inlineContent || !$to.parent.inlineContent) return mapped;
+  return selection.anchor < selection.head
+    ? TextSelection.between($from, $to)
+    : TextSelection.between($to, $from);
+}
+
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
   for (const map of tr.mapping.maps) {
@@ -211,7 +229,10 @@ function mapHeld(held: Held, tr: Transaction): Held {
   return {
     ranges,
     touched,
-    mine: held.mine?.map(tr.doc, tr.mapping),
+    // As the editor maps the person's selection, to tell if they left it.
+    mine:
+      held.mine &&
+      (tr.getMeta(EXTERNAL) ? mapFromOutside(held.mine, tr) : held.mine.map(tr.doc, tr.mapping)),
     bookmark: held.bookmark?.map(tr.mapping),
     text: held.text,
   };

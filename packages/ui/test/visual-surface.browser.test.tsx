@@ -1015,6 +1015,19 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
       });
 
+      it('keeps the selection off text another put in at its end (#1056)', async () => {
+        const m = await mount('An early Meeting\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        await act(async () => {
+          expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
+        });
+        const { state } = viewOf(m.dom);
+        expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+        await type('Notes');
+        expect(m.handle.read()).toBe('An urgent Notes today.\n');
+      });
+
       it('leaves the cursor where the person types after deleting it', async () => {
         const m = await mount(LINE);
         m.dom.focus();

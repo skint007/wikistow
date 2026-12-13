@@ -3,6 +3,7 @@ import type { Transaction } from '@milkdown/kit/prose/state';
 import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { withoutEndBreaks } from './config';
+import { mapFromOutside } from './plugins';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
 
@@ -102,16 +103,18 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
 // end are left, and so are those the same in both between them
 // (`alikeIn`). Between those, children of the same kind each side are
 // changed inside, from either end, and those left go in whole. Each fits
-// as it is, so nothing is made that neither has.
+// as it is, so nothing is made that neither has. A textblock's change
+// goes in apart around text both have, while `budget` lasts (`apart`).
 function closed(
   [doc, mine, at]: readonly [Node, Node, number],
   [next, read, from]: readonly [Node, Node, number],
   edits: Edit[],
+  budget: Budget,
 ) {
   if (mine.isTextblock) {
     const range = differing(mine, read);
     if (!range) return;
-    const parts = apart([doc, mine], [next, read], range[0], range[1]);
+    const parts = apart([doc, mine], [next, read], range[0], range[1], budget);
     // Links joined: all it holds, as read.
     if (parts)
       for (const { from, to, slice } of parts) edits.push({ from: at + from, to: at + to, slice });
@@ -135,7 +138,7 @@ function closed(
   ends.push([endA, endB]);
   let [i, j] = [first, first];
   for (const [stop, stopB] of ends) {
-    between([doc, mine, inMine], [next, read, inRead], [i, stop], [j, stopB], edits);
+    between([doc, mine, inMine], [next, read, inRead], [i, stop], [j, stopB], edits, budget);
     [i, j] = [stop + 1, stopB + 1];
   }
 }
@@ -148,6 +151,7 @@ function between(
   [i, endA]: Range,
   [j, endB]: Range,
   edits: Edit[],
+  budget: Budget,
 ) {
   const place = (places: readonly number[], k: number) => places[k] ?? 0;
   const alike = (k: number, l: number) =>
@@ -157,6 +161,7 @@ function between(
       [doc.child(k), mine.child(k), place(inMine, k) + 1],
       [next.child(l), read.child(l), place(inRead, l) + 1],
       into,
+      budget,
     );
   // From either end in turn, so one put in between goes in whole.
   const last: Edit[][] = [];
@@ -236,6 +241,7 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   const range = differing(mine, read);
   if (!range) return [];
   const [[a, aEnd], [b, bEnd]] = range;
+  const budget: Budget = { pairs: PAIRS_MAX };
   const [$a, $aEnd, $b] = [mine.resolve(a), mine.resolve(aEnd), read.resolve(b)];
   const inText = $a.parent.isTextblock && $a.sameParent($aEnd) && $b.sameParent(read.resolve(bEnd));
   // Inside one textblock: apart, either side of text both have (`apart`).
@@ -246,6 +252,7 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
       [next.resolve(b).parent, $b.parent],
       [a - start, aEnd - start],
       [b - startB, bEnd - startB],
+      budget,
     );
     if (parts)
       return parts.map(({ from, to, slice }) => ({ from: start + from, to: start + to, slice }));
@@ -264,8 +271,14 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   };
   const single = !whole && !over && one();
   if (single) return single;
-  const edits: Edit[] = [];
-  closed([doc, mine, 0], [next, read, 0], edits);
+  const closedEdits = (budget: Budget) => {
+    const edits: Edit[] = [];
+    closed([doc, mine, 0], [next, read, 0], edits, budget);
+    return edits;
+  };
+  let edits = closedEdits(budget);
+  // Too many apart: each textblock's change whole, as one each.
+  if (edits.length > EDITS_MAX) edits = closedEdits({ pairs: 0 });
   if (edits.length <= EDITS_MAX) return edits;
   // So many, each mapped through the rest, would hold up the editor for
   // seconds: one, as before blocks were kept, if it can be, else the
@@ -302,23 +315,50 @@ function apart(
   [next, read]: readonly [Node, Node],
   [a, aEnd]: Range,
   [b, bEnd]: Range,
+  budget: Budget,
 ): Edit[] | null {
   const one = () => {
     const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
     return slice && [{ from: a, to: aEnd, slice }];
   };
   const pairs: [Range, Range][] = [];
-  if (!partsOf(mine, read, [a, aEnd], [b, bEnd], pairs) || pairs.length < 2) return one();
+  if (!partsOf(mine, read, [a, aEnd], [b, bEnd], pairs, budget) || pairs.length < 2) return one();
   const edits: Edit[] = [];
-  const check = new Transform(mine);
+  const check = new Transform(doc);
   for (const [range, rangeB] of pairs.toReversed()) {
     const slice = inPlace(doc, next, range, rangeB);
     if (!slice) return one();
     edits.unshift({ from: range[0], to: range[1], slice });
-    check.replace(range[0], range[1], read.slice(rangeB[0], rangeB[1]));
+    check.replace(range[0], range[1], slice);
   }
-  // Each part put in makes what was read, or it's one after all.
-  return check.doc.eq(read) ? edits : one();
+  // The parts put in make what was read, its links each where they are, or
+  // it's one after all: text kept between two links read may still be in
+  // one, which no id says.
+  const made = check.doc;
+  return unnumbered(made).eq(read) && linksSame(made, next) ? edits : one();
+}
+
+/** What a replacement may yet spend comparing text to split its edits (`partsOf`). */
+type Budget = { pairs: number };
+
+// Whether `a` and `b`, textblocks, have their links over the same text,
+// each told from the next by its id.
+function linksSame(a: Node, b: Node): boolean {
+  const runs = (block: Node) => {
+    const found: number[] = [];
+    let last: unknown;
+    block.forEach((child, offset) => {
+      const link = linkOf(child);
+      const id: unknown = link ? (link.attrs['id'] ?? link) : undefined;
+      const end = offset + child.nodeSize;
+      if (link && id === last && found.at(-1) === offset) found.splice(-1, 1, end);
+      else if (link) found.push(offset, end);
+      last = id;
+    });
+    return found;
+  };
+  const [ours, theirs] = [runs(a), runs(b)];
+  return ours.length === theirs.length && ours.every((at, i) => at === theirs[i]);
 }
 
 // A run of text this long, at least, found once each side, is text both
@@ -330,7 +370,7 @@ const RUN_MIN = 3;
  * `read` from `b` to `bEnd` that differ, between the runs of text both
  * have, as long as it can be, each found once each side (`RUN_MIN`). False
  * if what's between holds an inline node with content, whose places aren't
- * one each, or the two are too long to compare (`PAIRS_MAX`).
+ * one each, or the two are too long to compare (`budget`).
  */
 function partsOf(
   mine: Node,
@@ -338,8 +378,9 @@ function partsOf(
   [a, aEnd]: Range,
   [b, bEnd]: Range,
   pairs: [Range, Range][],
+  budget: Budget,
 ): boolean {
-  if ((aEnd - a) * (bEnd - b) > PAIRS_MAX) return false;
+  if ((aEnd - a) * (bEnd - b) > budget.pairs) return false;
   const marks: Mark[][] = [];
   const leaves: Node[] = [];
   const [ours, theirs] = [
@@ -348,7 +389,7 @@ function partsOf(
   ];
   if (!ours || !theirs) return false;
   const split = (i: number, endI: number, j: number, endJ: number) => {
-    const run = sharedRun(ours, theirs, [i, endI], [j, endJ]);
+    const run = sharedRun(ours, theirs, [i, endI], [j, endJ], budget);
     if (!run) {
       if (i < endI || j < endJ)
         pairs.push([
@@ -408,45 +449,59 @@ const unitIs = (unit: number | undefined, low: number, high: number) =>
 /**
  * The longest run `ours` from `i` to `endI` and `theirs` from `j` to
  * `endJ` both have, found once in each, as where it starts in each and
- * its length; null if none is at least `RUN_MIN` long. It never splits a
- * character of two code units.
+ * its length; null if none is at least `RUN_MIN` long, or comparing them
+ * would cost more than `budget` has left. Of runs as long, the first found
+ * once in each. It never splits a character of two code units.
  */
 function sharedRun(
   ours: readonly number[],
   theirs: readonly number[],
   [i, endI]: Range,
   [j, endJ]: Range,
+  budget: Budget,
 ): [number, number, number] | null {
-  const m = endJ - j;
-  if (endI - i < RUN_MIN || m < RUN_MIN) return null;
-  // Longest common substring, a row at a time.
+  const [n, m] = [endI - i, endJ - j];
+  if (n < RUN_MIN || m < RUN_MIN) return null;
+  // Comparing, then finding each run as long again in both, at most.
+  const cost = 2 * n * m;
+  if (cost > budget.pairs) return null;
+  budget.pairs -= cost;
+  // Longest common substring, a row at a time; where each as long ends.
   let [before, row] = [new Uint32Array(m + 1), new Uint32Array(m + 1)];
-  let [length, end, endB] = [0, 0, 0];
+  let length = 0;
+  let ends: [number, number][] = [];
   for (let x = i; x < endI; x++) {
     for (let y = 0; y < m; y++) {
       const run = ours[x] === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
       row[y + 1] = run;
-      if (run > length) [length, end, endB] = [run, x + 1, j + y + 1];
+      if (run > length) [length, ends] = [run, []];
+      if (run === length && run > 0 && ends.length < RUNS_TRIED) ends.push([x + 1, j + y + 1]);
     }
     [before, row] = [row, before];
   }
-  let [start, startB] = [end - length, endB - length];
-  // Not starting on a character's second half, nor ending on its first.
-  if (unitIs(ours[start], 0xdc00, 0xdfff)) [start, startB] = [start + 1, startB + 1];
-  if (unitIs(ours[end - 1], 0xd800, 0xdbff)) [end, endB] = [end - 1, endB - 1];
-  length = end - start;
-  if (length < RUN_MIN) return null;
-  const once = (units: readonly number[], from: number, to: number) => {
-    let found = 0;
-    for (let at = from; at + length <= to && found < 2; at++) {
-      let k = 0;
-      while (k < length && units[at + k] === ours[start + k]) k++;
-      if (k === length) found++;
-    }
-    return found === 1;
-  };
-  return once(ours, i, endI) && once(theirs, j, endJ) ? [start, startB, length] : null;
+  for (const [runEnd, runEndB] of ends) {
+    let [start, startB, end] = [runEnd - length, runEndB - length, runEnd];
+    // Not starting on a character's second half, nor ending on its first.
+    if (unitIs(ours[start], 0xdc00, 0xdfff)) [start, startB] = [start + 1, startB + 1];
+    if (unitIs(ours[end - 1], 0xd800, 0xdbff)) end--;
+    const size = end - start;
+    if (size < RUN_MIN) continue;
+    const once = (units: readonly number[], from: number, to: number) => {
+      let found = 0;
+      for (let at = from; at + size <= to && found < 2; at++) {
+        let k = 0;
+        while (k < size && units[at + k] === ours[start + k]) k++;
+        if (k === size) found++;
+      }
+      return found === 1;
+    };
+    if (once(ours, i, endI) && once(theirs, j, endJ)) return [start, startB, size];
+  }
+  return null;
 }
+
+// Of runs the longest both have, as many as are tried to find one found once in each.
+const RUNS_TRIED = 16;
 
 // Past this many edits, one is made where it can be (`within`): applying
 // 1,000 and mapping through them takes about a tenth of a second.
@@ -578,9 +633,16 @@ function inOrder(
   return pairs;
 }
 
-/** `tr` with `edits`, of the document from `at` in it, put in. */
+/**
+ * `tr` with `edits`, of the document from `at` in it, put in, as a change
+ * from outside: a selection of text keeps to the text it covered
+ * (`mapFromOutside`).
+ */
 export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Transaction {
+  const was = tr.selection;
   for (const edit of edits.toReversed()) tr.replace(at + edit.from, at + edit.to, edit.slice);
+  const kept = mapFromOutside(was, tr);
+  if (!kept.eq(tr.selection)) tr.setSelection(kept);
   return tr;
 }
 

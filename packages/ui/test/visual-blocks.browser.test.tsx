@@ -790,7 +790,45 @@ describe('the edits that show other text (`replacement`)', () => {
       [[0], 'Intro!\n\nAn urgent **Meeting** today.\n', 'Meeting'],
     ] as const) {
       const { doc, next } = await reading('Intro.\n\nAn early **Meeting** tonight.\n', ends);
-      const read = next(text);
+      expectKept(doc, next(text), text, kept);
+    }
+    // A run as long as one in it twice, found once itself.
+    const { doc, next } = await reading('A | red | B | red | C | May | D\n');
+    expectKept(doc, next('E | red | F | red | G | May | H\n'), 'tie', ' | May | ');
+  });
+
+  it('keeps two links read apart from text kept in one (#1056)', async () => {
+    const { doc: page, next } = await reading('Early [ABC](https://a.test/) now.\n');
+    // Typed on in the link, which keeps it: a link read from what it has now would be two.
+    const link = page.nodeAt(7)?.marks ?? [];
+    const doc = new Transform(page).insert(10, page.type.schema.text('ABC', link)).doc;
+    expect(doc.textContent).toBe('Early ABCABC now.');
+    const read = next('Late [ABC](https://a.test/)[ABC](https://a.test/) then.\n');
+    const shown = applied(doc, read).doc;
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    const ids = new Set<unknown>();
+    shown.descendants((node) => {
+      for (const mark of node.marks) if (mark.type.name === 'link') ids.add(mark.attrs['id']);
+    });
+    expect(ids.size).toBe(2);
+  });
+
+  it('splits changes in many long paragraphs in good time (#1056)', async () => {
+    const t = await transformer();
+    // Each paragraph as long as can be compared whole, each number found once in it.
+    const numbers = Array.from({ length: 100 }, (_, i) => String(100 + i));
+    const page = (sep: string) =>
+      Array.from({ length: 80 }, () => `${numbers.join(sep)}.`).join('\n\n') + '\n';
+    const [doc, read] = [t.parse(page(', ')), t.parse(page('; '))];
+    const started = performance.now();
+    const shown = applied(doc, read).doc;
+    // Split all the way, without a budget, it took a second.
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+  });
+
+  function expectKept(doc: Node, read: Node, text: string, kept: string) {
+    {
       const { doc: shown, edits } = applied(doc, read);
       expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(read)), text).toBe(true);
       // Each character of the kept text maps to the same text.
@@ -804,7 +842,7 @@ describe('the edits that show other text (`replacement`)', () => {
       const [from, to] = [tr.mapping.map(at, 1), tr.mapping.map(at + kept.length, -1)];
       expect(shown.textBetween(from, to), text).toBe(kept);
     }
-  });
+  }
 
   it('finds the blocks the same in a long page in one pass', async () => {
     // Compared each with those before it again, 80,000 took seconds.
