@@ -175,11 +175,23 @@ describe('takenTwice', () => {
   });
 
   it('puts back nothing past four times the number of runs', () => {
-    // Every run replaced in, and too many to look at: none put back, none read.
-    const count = MOST_RUNS * 4 + 1;
-    const each = (offset: number) => (body: Y.Text) => {
-      for (let run = count - 1; run >= 0; run--) body.delete(run * 3 + offset, 1);
+    // Every run but the last replaced in, so only the last would go back:
+    // within the number of runs, but with too many to look at, none is.
+    const runs = (count: number) => {
+      const text = `${'xx-'.repeat(count - 1)}xx`;
+      const theirs = (body: Y.Text) => {
+        body.delete((count - 1) * 3 + 1, 1);
+        for (let run = count - 2; run >= 0; run--) {
+          body.delete(run * 3 + 1, 1);
+          body.insert(run * 3 + 1, 'y');
+        }
+      };
+      const mine = (body: Y.Text) => {
+        for (let run = count - 1; run >= 0; run--) body.delete(run * 3, 1);
+      };
+      return placed(text, theirs, mine);
     };
-    expect(placed('xx-'.repeat(count), each(1), each(0))).toBe('-'.repeat(count));
+    expect(runs(MOST_RUNS * 4)).toBe(`${'y-'.repeat(MOST_RUNS * 4 - 1)}x`);
+    expect(runs(MOST_RUNS * 4 + 1)).toBe(`${'y-'.repeat(MOST_RUNS * 4)}`);
   });
 });

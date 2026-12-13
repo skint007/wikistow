@@ -811,6 +811,91 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await saveOutside(editor, page, () => 'new\n\nx\n\nBody.\n');
     await settles('new\n\nx\n\nBody!\n');
   });
+
+  // The most an update message holds: 512 KiB of ciphertext, less its tag,
+  // padded to 128 bytes with a clock and a 0x80 (section 5.10).
+  const MOST = 128 * Math.floor((512 * 1024 - 16) / 128) - 9;
+
+  it('sends what goes back in a message of its own, apart from typing made as the fold says it is saved', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { editor, page, hook, mine, theirs } = await foldingOn(
+      `Inside.\n\n${'x'.repeat(2_000)}\n`,
+    );
+    // What goes back, as the app puts it in.
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // Almost as much as one message holds, but not with what goes back too.
+    const typing = 'a'.repeat(MOST - 600);
+    let typed = 0;
+    const typeLots = () => {
+      const listen = (update: Uint8Array, origin: unknown) => {
+        if (origin === mine.localOrigin) typed = update.length;
+      };
+      mine.document.doc.on('update', listen);
+      mine.edit((document) => document.text('body').insert(0, typing));
+      mine.document.doc.off('update', listen);
+    };
+    // The person deletes the run's first half as the fold, deleting its
+    // second, goes out, then types while it is saved and not yet said to be.
+    hook.arm(() => {
+      mine.edit((document) => document.text('body').delete(at, 1_000));
+      hook.arm(typeLots, 'notice');
+    });
+    await saveOutside(editor, page, () => `Inside.\n\n${'x'.repeat(1_000)}\n`);
+    const wanted = `${typing}Inside.\n\n${'x'.repeat(1_000)}\n`;
+    // Each window goes on, and the other gets the typing.
+    await expect
+      .poll(
+        () => (mine.status().state.kind === 'live' ? body(theirs) === wanted : mine.status().state),
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBe(true);
+    expect(putBack).toBe(1_000);
+    expect(typed).toBeGreaterThan(0);
+    expect(typed).toBeLessThanOrEqual(MOST);
+    expect(typed + putBack).toBeGreaterThan(MOST);
+    expect(body(mine)).toBe(wanted);
+    for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
+  });
+
+  it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { editor, page, hook, mine, theirs } = await foldingOn('Inside.\n\nxx\n');
+    // As the visual editor writes what it holds just before the fold, by
+    // the editor, goes in: the first x deleted, and more typed than one
+    // message holds, none of it sent yet.
+    let held = false;
+    mine.onBeforeRemote((senderId) => {
+      if (!held || senderId !== editor.ctx.identity.public.id) return;
+      held = false;
+      mine.edit((document) => {
+        const text = document.text('body');
+        text.delete(at, 1);
+        text.insert(0, 'a'.repeat(MOST + 1));
+      });
+    });
+    hook.arm(() => (held = true));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect
+      .poll(() => mine.status().state, { timeout: 30_000 })
+      .toEqual({
+        kind: 'stopped',
+        why: 'a change is too large to send',
+        saveOver: null,
+        rejoin: false,
+      });
+    // The fold went in for everyone, said to be saved, before the stop.
+    const further = hook.sent.filter((one) => one.further).flatMap((one) => one.kinds);
+    expect(further).toEqual(expect.arrayContaining(['update', 'saved']));
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe('Inside.\n\nx\n');
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(theirs.status().state).toEqual({ kind: 'live' });
+  });
 });
 
 /** Where the character at `at` went, by a Yjs text delta; null once deleted. */

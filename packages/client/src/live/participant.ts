@@ -1128,12 +1128,18 @@ export class LiveParticipant {
       return;
     }
     if (backs.length === 0) return;
-    // The person's own waiting changes go in a message of their own first,
-    // queued until the copy's is placed: what's put back never takes them
-    // past what one message holds.
-    if (this.#keyed() && this.#accessHolds() && !this.#sealPending()) return;
+    // What's put back goes in a message of its own, queued until the copy's
+    // is placed, so neither the person's waiting changes nor typing made
+    // while the copy is placed ever join it past what one message holds.
+    // Waiting changes already too large for one stay as they are, and
+    // nothing goes back: the session stops once the copy is placed, as it
+    // would without it.
+    const sealing = this.#keyed() && this.#accessHolds();
+    if (sealing && !this.#sealPending(false)) return;
     const misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
+    // What's put back is at most 1,024 UTF-16 units: it fits one message.
+    else if (sealing) this.#sealPending(false);
   }
 
   /** Hear every change to the document, `local` for this app's own. */
@@ -4899,12 +4905,12 @@ export class LiveParticipant {
 
   /**
    * Seal the changes waiting to be sent as one message, queued; false once
-   * they're too large for one, which stops the session.
+   * they're too large for one, which stops the session, or with `stop`
+   * false leaves them waiting.
    */
-  #sealPending(): boolean {
+  #sealPending(stop = true): boolean {
     if (this.#pending.length === 0) return true;
     const merged = Y.mergeUpdates(this.#pending);
-    this.#pending = [];
     const clock = Y.getState(this.document.doc.store, this.#clientId);
     let message: LiveMessage;
     try {
@@ -4918,11 +4924,12 @@ export class LiveParticipant {
     } catch (error) {
       if (error instanceof CryptoError) {
         // Too large for one message: it can't go into the session.
-        this.#stop('a change is too large to send', null, false);
+        if (stop) this.#stop('a change is too large to send', null, false);
         return false;
       }
       throw error;
     }
+    this.#pending = [];
     this.#clock = clock;
     this.#clocks.set(this.#seq, clock);
     this.#ownLog.push({ seq: this.#seq, update: merged });
