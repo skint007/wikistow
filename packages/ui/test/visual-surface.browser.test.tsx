@@ -4,6 +4,8 @@ import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
@@ -763,6 +765,271 @@ describe('the visual surface', () => {
       await type('x');
       act(() => void m.uploads[0]?.place('![bed.png](attachment:a1)'));
       await expect.poll(() => m.handle.read()).toBe('Before![bed.png](attachment:a1)x\n');
+    });
+
+    describe('over a selection (#1037)', () => {
+      const LINE = 'Meeting notes I want to keep.\n';
+      const bed = () => new File([PNG], 'bed.png', { type: 'image/png' });
+      const LINK = '![bed.png](attachment:a1)';
+
+      /** Select the first `text` in `m`, by the editor's selection. */
+      const select = (m: Mounted, text: string) => {
+        const view = viewOf(m.dom);
+        let at = -1;
+        view.state.doc.descendants((node, pos) => {
+          const found = node.isText ? (node.text ?? '').indexOf(text) : -1;
+          if (at < 0 && found >= 0) at = pos + found;
+        });
+        if (at < 0) throw new Error(`No text ${text}`);
+        const { doc, tr } = view.state;
+        act(() => view.dispatch(tr.setSelection(TextSelection.create(doc, at, at + text.length))));
+      };
+
+      it('leaves the text as it was while the files upload, and when none is added', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        expect(m.uploads).toHaveLength(1);
+        // Every file refused: `place` is never called.
+        await act(async () => {});
+        expect(m.handle.read()).toBe(LINE);
+        expect(m.changes).toEqual([]);
+        expect(m.editing).toEqual([]);
+        const { state } = viewOf(m.dom);
+        expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+      });
+
+      it('replaces it once the files are placed, as an edit undone alone', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        // Typed just before, which a step of its own leaves.
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.insertText('My ', 1, 1)));
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`My ${LINK} notes I want to keep.\n`);
+        act(() => void undo(view.state, view.dispatch));
+        expect(m.handle.read()).toBe(`My ${LINE}`);
+        act(() => void undo(view.state, view.dispatch));
+        expect(m.handle.read()).toBe(LINE);
+      });
+
+      it('puts the cursor that was on it after the files', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`${LINK}x notes I want to keep.\n`);
+        // What's typed straight after is undone alone.
+        const view = viewOf(m.dom);
+        act(() => void undo(view.state, view.dispatch));
+        expect(m.handle.read()).toBe(`${LINK} notes I want to keep.\n`);
+      });
+
+      it('puts it after the files though another typed just after it meanwhile', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        // Another's comma, which the selection takes in as the editor maps it.
+        const view = viewOf(m.dom);
+        const end = view.state.selection.to;
+        act(() =>
+          view.dispatch(
+            view.state.tr.insert(end, view.state.schema.text(',')).setMeta('addToHistory', false),
+          ),
+        );
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`${LINK}x, notes I want to keep.\n`);
+      });
+
+      describe('of table cells', () => {
+        const TABLE = '| Day | Task |\n| --- | --- |\n| Mon | Sow |\n';
+
+        /** Select the cells `a` to `b`, by their text, as a drag across them does. */
+        const cells = (m: Mounted, a: string, b: string) => {
+          const view = viewOf(m.dom);
+          const cell = (text: string) => {
+            let found = -1;
+            view.state.doc.descendants((node, pos) => {
+              if (
+                found < 0 &&
+                node.type.spec.tableRole?.includes('cell') &&
+                node.textContent === text
+              )
+                found = pos;
+            });
+            if (found < 0) throw new Error(`No cell ${text}`);
+            return found;
+          };
+          const { doc, tr } = view.state;
+          act(() => view.dispatch(tr.setSelection(CellSelection.create(doc, cell(a), cell(b)))));
+          expect(view.state.selection).toBeInstanceOf(CellSelection);
+        };
+
+        const cellCount = (m: Mounted) => {
+          let count = 0;
+          viewOf(m.dom).state.doc.descendants((node) => {
+            if (node.type.spec.tableRole?.includes('cell')) count++;
+          });
+          return count;
+        };
+
+        it('leaves them as they were when none is added, and empties them once placed', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          const was = m.handle.read();
+          cells(m, 'Mon', 'Sow');
+          paste(m, {}, [bed()]);
+          expect(m.uploads).toHaveLength(1);
+          await act(async () => {});
+          expect(m.handle.read()).toBe(was);
+          act(() => void m.uploads[0]?.place(LINK));
+          const now = m.handle.read();
+          expect(now).toContain(LINK);
+          expect(now).not.toContain('Mon');
+          expect(now).not.toContain('Sow');
+        });
+
+        it.each(['Mon', 'Sow'])(
+          'leaves them all, the table as it was, once another changed %s',
+          async (changed) => {
+            const m = await mount(TABLE);
+            m.dom.focus();
+            cells(m, 'Mon', 'Sow');
+            paste(m, {}, [bed()]);
+            const edited = m.handle.read().replace(changed, 'Reap');
+            await act(async () => {
+              expect(await m.handle.take?.(edited)).toBe(true);
+            });
+            act(() => void m.uploads[0]?.place(LINK));
+            const now = m.handle.read();
+            expect(now).toContain(LINK);
+            for (const text of ['Mon', 'Sow'].filter((cell) => cell !== changed))
+              expect(now).toContain(text);
+            expect(now).toContain('Reap');
+            // In the first cell's text, not a column of their own.
+            expect(cellCount(m)).toBe(4);
+          },
+        );
+
+        it('puts the person still on a row after the files, though another added a column', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          cells(m, 'Mon', 'Sow');
+          paste(m, {}, [bed()]);
+          await act(async () => {
+            const wider = '| Day | Task | Where |\n| --- | --- | --- |\n| Mon | Sow | Farm |\n';
+            expect(await m.handle.take?.(wider)).toBe(true);
+          });
+          expect(cellCount(m)).toBe(6);
+          act(() => void m.uploads[0]?.place(LINK));
+          await type('x');
+          const now = m.handle.read();
+          expect(now).toContain(`${LINK}x`);
+          expect(now).toContain('Farm');
+        });
+
+        it('empties a column once placed, though another changed a cell beside it', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          cells(m, 'Day', 'Mon');
+          paste(m, {}, [bed()]);
+          const edited = m.handle.read().replace('Task', 'Job');
+          await act(async () => {
+            expect(await m.handle.take?.(edited)).toBe(true);
+          });
+          act(() => void m.uploads[0]?.place(LINK));
+          const now = m.handle.read();
+          expect(now).toContain(LINK);
+          expect(now).toContain('Job');
+          expect(now).toContain('Sow');
+          expect(now).not.toContain('Day');
+          expect(now).not.toContain('Mon');
+          expect(cellCount(m)).toBe(4);
+        });
+      });
+
+      it('still replaces it after edits beside it and elsewhere', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        // Typed just before it and just after it, and taken in from outside, as another's edit.
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.insertText('My ', 1, 1)));
+        select(m, 'Meeting');
+        const end = view.state.selection.to;
+        act(() => view.dispatch(view.state.tr.insertText(',', end, end)));
+        expect(m.handle.read()).toBe('My Meeting, notes I want to keep.\n');
+        await act(async () => {
+          expect(await m.handle.take?.('My Meeting, notes I want to keep, said Ann.\n')).toBe(true);
+        });
+        expect(m.handle.read()).toBe('My Meeting, notes I want to keep, said Ann.\n');
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`My ${LINK}, notes I want to keep, said Ann.\n`);
+      });
+
+      it('leaves the cursor where the person types after deleting it', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.deleteSelection()));
+        act(() => view.dispatch(view.state.tr.insertText('Call')));
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('s');
+        expect(m.handle.read()).toBe(`${LINK}Calls notes I want to keep.\n`);
+      });
+
+      it('keeps it, with the files before it, once typed over with the same text', async () => {
+        const m = await mount('A day\n');
+        m.dom.focus();
+        select(m, 'A');
+        paste(m, {}, [bed()]);
+        const view = viewOf(m.dom);
+        // The first key puts back the very letter it replaces.
+        act(() => view.dispatch(view.state.tr.insertText('A')));
+        act(() => view.dispatch(view.state.tr.insertText('nother')));
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`${LINK}Another day\n`);
+      });
+
+      it.each([
+        [
+          'typed over by the person',
+          (view: EditorView) => view.state.tr.insertText('Call'),
+          // The person left it, typing: the cursor stays after what they typed.
+          'Callx notes I want to keep.',
+        ],
+        [
+          'changed inside by another',
+          (view: EditorView) => {
+            const { from } = view.state.selection;
+            const s = view.state.schema.text('s');
+            return view.state.tr.insert(from + 4, s).setMeta('addToHistory', false);
+          },
+          // The person still on it: the cursor goes after the files, and
+          // what they type next leaves the other's edit.
+          'xMeetsing notes I want to keep.',
+        ],
+      ])('keeps it, with the files before it, once %s', async (_how, edit, now) => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(edit(view)));
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`${LINK}${now}\n`);
+      });
     });
 
     it('says files had nowhere to go once the editor has gone', async () => {

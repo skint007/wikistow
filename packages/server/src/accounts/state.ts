@@ -19,23 +19,30 @@ export async function accountState(
  * Which of `sessionIds` are still signed in: not signed out, revoked or
  * expired, for an account that isn't suspended. A stream that outlives its
  * session asks this to know when to end (the tree and comment change
- * feeds, live sessions).
+ * feeds, live sessions). Asked in reads of `SESSIONS_PER_READ`, well
+ * inside what one statement may bind.
  */
 export async function liveSessionIds(
   db: Database,
   sessionIds: readonly string[],
 ): Promise<Set<string>> {
-  if (sessionIds.length === 0) return new Set();
-  const rows = await db
-    .select({ id: sessions.id })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(
-      and(
-        inArray(sessions.id, [...sessionIds]),
-        gt(sessions.expiresAt, new Date()),
-        isNull(users.suspendedAt),
-      ),
-    );
-  return new Set(rows.map((row) => row.id));
+  const live = new Set<string>();
+  const now = new Date();
+  for (let at = 0; at < sessionIds.length; at += SESSIONS_PER_READ) {
+    const rows = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .where(
+        and(
+          inArray(sessions.id, sessionIds.slice(at, at + SESSIONS_PER_READ)),
+          gt(sessions.expiresAt, now),
+          isNull(users.suspendedAt),
+        ),
+      );
+    for (const row of rows) live.add(row.id);
+  }
+  return live;
 }
+
+const SESSIONS_PER_READ = 5000;

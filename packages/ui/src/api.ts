@@ -2,13 +2,14 @@ import { ApiError, createApiClient } from '@wikistow/client/api';
 import {
   accountRoutes,
   ANSWER_WAIT_HEADER,
+  ApiErrorBody,
   contactsRoutes,
   pageRoutes,
   peopleRoutes,
   systemRoutes,
   vaultRoutes,
 } from '@wikistow/contracts';
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
@@ -220,6 +221,74 @@ export const meQuery = queryOptions({
   },
   staleTime: 30_000,
 });
+
+/**
+ * `fetch` for a change stream (`watchTreeChanges`, `watchCommentChanges`).
+ * A stream WikiStow refuses for want of a session, as when another device
+ * revoked this one's and the server ended the stream (#1029), or for a
+ * suspended account, re-checks who is signed in, as a refused query does
+ * (`createAppRouter`), which sends this tab back to sign-in. A refusal
+ * that isn't WikiStow's, as a proxy's 401 page, leaves the session be.
+ */
+export function streamFetch(queryClient: QueryClient) {
+  return async (url: string, init: RequestInit) => {
+    const response = await globalThis.fetch(url, init);
+    const ended = SESSION_ENDED.get(response.status);
+    if (ended !== undefined && (await refusalCode(response)) === ended) {
+      void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    }
+    return response;
+  };
+}
+
+// The refusals that say the session is over, by the status WikiStow sends each with.
+const SESSION_ENDED = new Map<number, string>([
+  [401, 'unauthenticated'],
+  [403, 'account-suspended'],
+]);
+
+// WikiStow's error code in a refusal, read from a copy so the caller still
+// has the body; null for an answer that isn't WikiStow's: not JSON, as a
+// proxy's page, larger than a refusal is, or not all there within
+// `REFUSAL_READ_MS`. A copy given up is cancelled, so the caller's cancel
+// ends the request.
+async function refusalCode(response: Response): Promise<string | null> {
+  if (!response.headers.get('content-type')?.includes('json')) return null;
+  const reader = response.clone().body?.getReader();
+  if (!reader) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(resolve, REFUSAL_READ_MS, LATE);
+  });
+  const parts: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const part = await Promise.race([reader.read(), late]);
+      if (part !== LATE && part.done) break;
+      if (part !== LATE) {
+        bytes += part.value.byteLength;
+        parts.push(part.value);
+      }
+      if (part === LATE || bytes > REFUSAL_BYTES) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+    }
+    const text = new TextDecoder().decode(await new Blob(parts as BlobPart[]).arrayBuffer());
+    const body = ApiErrorBody.safeParse(JSON.parse(text));
+    return body.success ? body.data.error.code : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// WikiStow's refusals are a few hundred bytes, sent at once.
+const REFUSAL_READ_MS = 5_000;
+const REFUSAL_BYTES = 64 * 1024;
+const LATE = Symbol('late');
 
 /** Public facts about the installation, such as whether anyone may register. */
 export const installationQuery = queryOptions({

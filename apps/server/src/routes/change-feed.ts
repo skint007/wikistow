@@ -15,6 +15,15 @@ import type { Routes } from '../http/mount.ts';
 const GATHER_MS = 1000;
 const BUSY_GATHER_MS = 3000;
 
+/**
+ * How often the open streams' sessions are checked while nothing is told,
+ * as often as a quiet stream sends its blank line (`STREAM_KEEPALIVE_MS`).
+ * One read asks of every open stream at once, so the check costs a feed
+ * one query each time for up to 5,000 sessions (`liveSessionIds`), not one
+ * a stream (#1029).
+ */
+export const SESSION_CHECK_MS = 15_000;
+
 /** One open stream, as an audience rule sees it: whose it is, and what it keeps. */
 export type FeedStream<S> = { readonly accountId: string; readonly state: S };
 
@@ -60,7 +69,9 @@ type Listener<S> = FeedStream<S> & {
  * soon after, with the others gathered meanwhile, it is told. A stream
  * lasts only as long as its session: each gathering, as it is told, first
  * ends the streams whose session was signed out, revoked or suspended by
- * then, before they hear of it.
+ * then, before they hear of it, and while streams are open they are
+ * checked so every `SESSION_CHECK_MS` too, so a quiet one ends within
+ * that and its app's next try is refused.
  * `close` ends every stream, so the server can stop.
  */
 export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
@@ -113,19 +124,43 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
     };
   }
 
+  // Ends the open streams whose session was signed out, revoked or
+  // suspended, all asked of in one read. Only those asked about end: one
+  // opening meanwhile was checked as it opened.
+  async function endSignedOut() {
+    const open = [...listeners];
+    const live = await liveSessionIds(db, [...new Set(open.map((listener) => listener.sessionId))]);
+    for (const listener of open) if (!live.has(listener.sessionId)) listener.end();
+  }
+
+  // The check between gatherings, on a timer kept only while a stream is
+  // open, and never two of the timer's at once (a gathering checks for
+  // itself as well).
+  let checkTimer: ReturnType<typeof setInterval> | null = null;
+  let checking = false;
+  function checkSessions() {
+    if (checkTimer) return;
+    checkTimer = setInterval(() => {
+      if (checking) return;
+      checking = true;
+      endSignedOut()
+        .catch(failed)
+        .finally(() => (checking = false));
+    }, SESSION_CHECK_MS);
+    checkTimer.unref?.();
+  }
+  function stopCheckingSessions() {
+    if (checkTimer) clearInterval(checkTimer);
+    checkTimer = null;
+  }
+
   async function tell(changes: Map<string, C>) {
     if (feed.slowWhenBusy) {
       const now = Date.now();
       for (const [key, at] of lastTold) if (now - at >= BUSY_GATHER_MS) lastTold.delete(key);
       for (const key of changes.keys()) lastTold.set(key, now);
     }
-    // Only those asked about end: one opening meanwhile was checked as it opened.
-    const open = [...listeners];
-    const live = await liveSessionIds(
-      db,
-      open.map((listener) => listener.sessionId),
-    );
-    for (const listener of open) if (!live.has(listener.sessionId)) listener.end();
+    await endSignedOut();
     const accounts = new Set([...listeners].map((listener) => listener.accountId));
     const told = [...changes.values()];
     await Promise.all(
@@ -160,10 +195,12 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
     // the server stops.
     if (!ended.aborted) {
       listeners.add(listener);
+      checkSessions();
       ended.addEventListener(
         'abort',
         () => {
           listeners.delete(listener);
+          if (listeners.size === 0) stopCheckingSessions();
           wake?.();
         },
         { once: true },
@@ -199,6 +236,7 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
     close: () => {
       quick.stop();
       busy.stop();
+      stopCheckingSessions();
       closing.abort();
     },
   };
