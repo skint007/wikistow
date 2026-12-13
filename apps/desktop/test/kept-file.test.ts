@@ -98,7 +98,7 @@ describe('keptJson', () => {
 });
 
 describe('keptFolder', () => {
-  it('lists nothing for a folder not made yet, and fails rather than leave an item out (#1049)', async () => {
+  it('lists nothing for a folder not made yet, and never leaves out an item it can’t look at (#1049)', async () => {
     const path = join(await newFolder(), 'items');
     const folder = keptFolder(path);
     expect(await folder.list()).toEqual([]);
@@ -106,7 +106,7 @@ describe('keptFolder', () => {
     expect(await folder.list()).toEqual([{ name: 'a', size: 1 }]);
     unreadable.path = join(path, 'a');
     try {
-      await expect(folder.list()).rejects.toThrow('EIO');
+      expect(await folder.list()).toEqual([{ name: 'a', size: 0 }]);
     } finally {
       unreadable.path = '';
     }

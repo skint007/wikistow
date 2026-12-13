@@ -503,6 +503,8 @@ export async function sealQueueAgain(
     for (const blobHash of held.hashes) {
       const old = blobNameOf(from, blobHash);
       if (!listed.has(old) || moved.has(old)) continue;
+      // Its name now, kept from reclaim should the move fail.
+      held.names.add(old);
       try {
         const opened = from.open(old, await readListed(store.queue, old));
         if (!opened) continue;

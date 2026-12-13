@@ -624,7 +624,12 @@ describe('after replacing keys (section 4.6)', () => {
       mediaType: 'text/plain',
       bytes: utf8('a'),
     });
-    before.queue.hold(share, [ref]);
+    // Held as a lock zeroed the keys: under a name that isn't the file's.
+    const locked = await keptOperations.KeptContent.open(store, {
+      identity: generateIdentity({ kind: 'human', id: IdentityId.parse('another') }),
+      installationId,
+    });
+    locked.queue.hold(share, [ref]);
     const files = async () =>
       (await store.queue.list()).filter((item) => item.name.startsWith('b')).length;
     // Its copy under the new key can't be written.
