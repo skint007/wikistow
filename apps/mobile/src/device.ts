@@ -56,6 +56,13 @@ function secretText(key: string): SecretText {
 export const sessionSecret = secretText('wikistow.session');
 
 /**
+ * **Keep for offline**, as chosen on this phone: `'0'` for the pages opened
+ * here, anything else (none chosen) for every page (ADR 0009, decision 1).
+ * Not a secret; kept where the session is, so it is this phone's own.
+ */
+export const keepChoice = secretText('wikistow.keep.every');
+
+/**
  * The phone's check that guards a remembered vault key (`unlock.ts`), as
  * the words name it: Face ID or Touch ID on iOS, a fingerprint or a face on
  * Android. Null when it has none set up that the secure store takes: on
@@ -163,8 +170,14 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
-    keep: async (ctx, spaces) => {
-      await keptOperations.keep(ctx, { scope: 'every', spaces, source: listedSource(ctx) });
+    keep: async (ctx, spaces, scope, opened, onProgress) => {
+      await keptOperations.keep(ctx, {
+        scope,
+        spaces,
+        opened,
+        source: listedSource(ctx),
+        ...(onProgress && { onProgress }),
+      });
       const kept = ctx.keptContent;
       if (spaces === 'all' || !kept || kept.closed) return;
       // A space shared, unshared or renamed names only itself in the tree's
@@ -175,9 +188,11 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       const same = listed.ids.length === before.size && listed.ids.every((id) => before.has(id));
       if (!same) {
         return keptOperations.keep(ctx, {
-          scope: 'every',
+          scope,
           spaces: 'all',
+          opened,
           source: listedSource(ctx),
+          ...(onProgress && { onProgress }),
         });
       }
       await kept.store.exclusive(async () => {

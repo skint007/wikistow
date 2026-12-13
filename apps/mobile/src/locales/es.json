@@ -153,5 +153,16 @@
     "draft": "Borrador",
     "unpublished": "Sin publicar",
     "leaveEditor": "Estás editando una página. Sal primero del editor y luego abre esta."
+  },
+  "keep": {
+    "name": "Guardar sin conexión",
+    "explanation": "Todas las páginas, o solo las que abres aquí. Las páginas siguen legibles en este dispositivo después de que alguien te quite el acceso, hasta que la app vuelva a estar en línea.",
+    "every": "Todas las páginas",
+    "opened": "Las páginas que abro",
+    "everyState": "Todas las páginas que puedes abrir",
+    "openedState": "Solo las páginas que abres aquí",
+    "progress": "Guardando páginas sin conexión: {{done}} de {{total}}",
+    "pagesCount": "Páginas: {{count}}",
+    "notChanged": "No se pudo cambiar este ajuste. Inténtalo de nuevo."
   }
 }

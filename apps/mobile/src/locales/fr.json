@@ -153,5 +153,16 @@
     "draft": "Brouillon",
     "unpublished": "Non publiée",
     "leaveEditor": "Vous modifiez une page. Quittez d’abord l’éditeur, puis ouvrez celle-ci."
+  },
+  "keep": {
+    "name": "Garder hors ligne",
+    "explanation": "Toutes les pages, ou seulement celles que vous ouvrez ici. Les pages restent lisibles sur cet appareil après qu’on vous en a retiré l’accès, jusqu’à ce que l’application soit de nouveau en ligne.",
+    "every": "Toutes les pages",
+    "opened": "Pages que j’ouvre",
+    "everyState": "Toutes les pages que vous pouvez ouvrir",
+    "openedState": "Seulement les pages que vous ouvrez ici",
+    "progress": "Pages gardées hors ligne : {{done}} sur {{total}}",
+    "pagesCount": "Pages : {{count}}",
+    "notChanged": "Ce réglage n’a pas pu être modifié. Réessayez."
   }
 }

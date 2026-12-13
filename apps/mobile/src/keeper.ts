@@ -1,7 +1,8 @@
 // Keeping what the phone keeps current (ADR 0009, decision 3), as the
-// browser's keeper does (`packages/ui/src/data/keeper.ts`): every page, as
-// the desktop app keeps them, since a phone is carried where there is no
-// connection. It runs after each unlock while online, once back online, and
+// browser's keeper does (`packages/ui/src/data/keeper.ts`): every page by
+// default, as the desktop app keeps them, since a phone is carried where
+// there is no connection, or the pages opened on it, as Keep for offline
+// chooses. It runs after each unlock while online, once back online, and
 // for the spaces the server says changed (`tree-changes`).
 import type { ClientContext, SpaceId } from '@wikistow/client';
 

@@ -67,7 +67,8 @@ function MarkedText({ marked, style }: { marked: Found['title']; style: object }
  * person can read, searched on the phone (the client library's
  * `PageIndex`), as the web searches them. Online and confirmed, the index
  * is built from the server, taking again what the last build read;
- * offline, from what the phone keeps, which is every page (ADR 0009). The
+ * offline, from what the phone keeps (every page, or those opened on it,
+ * as Keep for offline chooses; ADR 0009). The
  * drafts waiting on this phone go into it. Built when the tab is first
  * shown, and again after what it holds changed. A result opens its page
  * in the Pages tab, unless an editor is open.

@@ -83,6 +83,8 @@ export type PagesTools = {
   confirmed: boolean;
   /** Tells `listener` after each pass of the keeper (`keeper`'s `kept`), as Search checks again. */
   onKept?: (listener: () => void) => () => void;
+  /** A page was opened here: kept, where the phone keeps only the pages opened on it. */
+  pageOpened?: (page: { spaceId: SpaceId; pageId: PageId }) => void;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -902,6 +904,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
+  // Opened here: kept, where the phone keeps only the pages opened on it.
+  const shownPage = opened?.kind === 'page';
+  useEffect(() => {
+    if (shownPage) tools.pageOpened?.({ spaceId: pageSpace, pageId });
+  }, [shownPage, pageSpace, pageId, tools]);
   // The space's pages, for its wikilinks: the tree the Pages tab loads.
   const tree = useQuery(treeOptions(tools, pageSpace));
   const resolved = useMemo(

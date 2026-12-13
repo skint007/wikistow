@@ -153,5 +153,16 @@
     "draft": "草稿",
     "unpublished": "未发布",
     "leaveEditor": "你正在编辑一个页面。请先退出编辑器，再打开这个页面。"
+  },
+  "keep": {
+    "name": "离线保留",
+    "explanation": "所有页面，或只保留你在这里打开的页面。即使有人移除了你的访问权限，页面在这台设备上仍可阅读，直到应用重新联网。",
+    "every": "所有页面",
+    "opened": "我打开的页面",
+    "everyState": "你能打开的所有页面",
+    "openedState": "仅你在这里打开的页面",
+    "progress": "正在离线保留页面：{{done}} / {{total}}",
+    "pagesCount": "页面：{{count}}",
+    "notChanged": "无法更改此设置。请重试。"
   }
 }

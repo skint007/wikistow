@@ -44,7 +44,15 @@ export interface PagesLibrary {
   keptTree: typeof keptOperations.keptTree;
   NotKept: typeof keptOperations.NotKept;
   /** Keep every page of `spaces`, or of every space, current (`keptOperations.keep`). */
-  keep(ctx: ClientContext, spaces: 'all' | readonly SpaceId[]): Promise<void>;
+  keep(
+    ctx: ClientContext,
+    spaces: 'all' | readonly SpaceId[],
+    /** Every page, or those opened on this phone (`opened` now, and those marked before). */
+    scope: keptOperations.KeepScope,
+    opened: readonly { spaceId: SpaceId; pageId: PageId }[],
+    /** How far it got, as the keeper keeps pages. */
+    onProgress?: (progress: keptOperations.KeepProgress) => void,
+  ): Promise<void>;
   watchTreeChanges: typeof watchTreeChanges;
   /** What a page's screen reads it with (`reader.ts`). */
   reader: ReaderLibrary;
@@ -383,4 +391,17 @@ export async function readImages<A>(
     ask();
   }
   return images;
+}
+
+/** `bytes` as a person reads a size, in the units every language here writes so. */
+export function sizeText(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let size = bytes;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  const shown = unit === 0 || size >= 10 ? Math.round(size) : Math.round(size * 10) / 10;
+  return `${shown} ${units[unit]}`;
 }

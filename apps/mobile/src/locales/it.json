@@ -153,5 +153,16 @@
     "draft": "Bozza",
     "unpublished": "Non pubblicata",
     "leaveEditor": "Stai modificando una pagina. Esci prima dall’editor, poi apri questa."
+  },
+  "keep": {
+    "name": "Conserva offline",
+    "explanation": "Tutte le pagine, o solo quelle che apri qui. Le pagine restano leggibili su questo dispositivo dopo che qualcuno ti toglie l’accesso, finché l’app non torna online.",
+    "every": "Tutte le pagine",
+    "opened": "Pagine che apro",
+    "everyState": "Tutte le pagine che puoi aprire",
+    "openedState": "Solo le pagine che apri qui",
+    "progress": "Pagine conservate offline: {{done}} di {{total}}",
+    "pagesCount": "Pagine: {{count}}",
+    "notChanged": "Non è stato possibile cambiare questa impostazione. Riprova."
   }
 }

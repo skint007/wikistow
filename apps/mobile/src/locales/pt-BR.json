@@ -153,5 +153,16 @@
     "draft": "Rascunho",
     "unpublished": "Não publicada",
     "leaveEditor": "Você está editando uma página. Saia do editor primeiro e depois abra esta."
+  },
+  "keep": {
+    "name": "Manter para uso offline",
+    "explanation": "Todas as páginas, ou só as que você abre aqui. As páginas continuam legíveis neste dispositivo depois que alguém remove seu acesso, até o app voltar a ficar online.",
+    "every": "Todas as páginas",
+    "opened": "Páginas que eu abro",
+    "everyState": "Todas as páginas que você pode abrir",
+    "openedState": "Só as páginas que você abre aqui",
+    "progress": "Mantendo páginas para uso offline: {{done}} de {{total}}",
+    "pagesCount": "Páginas: {{count}}",
+    "notChanged": "Não foi possível alterar esta configuração. Tente de novo."
   }
 }
