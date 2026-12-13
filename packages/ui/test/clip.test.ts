@@ -238,7 +238,14 @@ function fakeWriter({
   savedSince = false,
   whileAttaching,
 }: {
-  refuse?: 'page' | 'attach' | 'attach-failed' | 'save' | 'delete' | 'delete-forbidden';
+  refuse?:
+    | 'page'
+    | 'attach'
+    | 'attach-failed'
+    | 'save'
+    | 'save-failed'
+    | 'delete'
+    | 'delete-forbidden';
   /** Pages made already, which making again is refused as. */
   made?: PageId[];
   /** Pages in the trash, which attaching to is refused as not found. */
@@ -297,6 +304,7 @@ function fakeWriter({
         save: async (input: DraftSave) => {
           calls.push({ call: 'save', input });
           if (refuse === 'save') throw new ApiError(409, 'stale-head', 'Stale');
+          if (refuse === 'save-failed') throw new ApiError(500, 'internal', 'Failed');
           return {} as never;
         },
       };
@@ -705,7 +713,7 @@ describe('saving a screenshot', () => {
   });
 
   it('lets go of the screenshot if its save fails, putting the page in the trash', async () => {
-    const { writer, calls } = fakeWriter({ refuse: 'save' });
+    const { writer, calls } = fakeWriter({ refuse: 'save-failed' });
     const saved = await saveClip(shot(), deps({ writer }));
     expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
     // Kept on this device since it went up (#1048), and listed nowhere.
@@ -716,6 +724,17 @@ describe('saving a screenshot', () => {
       'letGo',
       'deleteNode',
     ]);
+  });
+
+  it('leaves the page to another window that saved into it meanwhile, its answer lost', async () => {
+    const { writer, calls } = fakeWriter({ refuse: 'save' });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    // Theirs: never trashed, nor its change dropped.
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'save', 'letGo']);
   });
 
   it('says its page is made only partly until the screenshot is saved in it', async () => {

@@ -231,6 +231,11 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       await deps.writer.letGo([ref]).catch(() => {});
       // Locked meanwhile: as above, the page waits for the unlock.
       if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
+      // Changed in another window meanwhile, its answer lost: theirs, never
+      // trashed nor dropped, as for a clip made partly before a reload.
+      if (error instanceof ApiError && error.code === 'stale-head') {
+        return failed('failed', CHANGED());
+      }
       await deps.writer
         .deleteNode({ spaceId, nodeId: made.pageId, node: 'page', name: title, dropChanges: true })
         .catch(() => {});

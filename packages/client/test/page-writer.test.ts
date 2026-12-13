@@ -411,6 +411,40 @@ describe('the page writer', () => {
     expect(theirs?.kind === 'page' && theirs.payload).toEqual(payload);
   });
 
+  it('keeps a file uploaded for a live session too, as the session may end before its save', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page } = pageOnServer();
+
+    const ref = await writer.draft(page, { seen: null }).attach(file, { server: true });
+
+    expect(calls()).toEqual(['uploadBlob']);
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('lets go of the files of a save found landed under its ID before', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new ApiError(409, 'duplicate', 'That version exists');
+      },
+      uploadBlob: async () => {},
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+
+    const saving = drafts.save({
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: newId(RevisionId),
+    });
+
+    await expect(saving).rejects.toMatchObject({ code: 'duplicate' });
+    await expect.poll(() => queue.held([ref])).toEqual([]);
+  });
+
   it('lets go of a file uploaded online that no draft will list', async () => {
     const { writer, queue } = await writerOn('online');
     const { page } = pageOnServer();

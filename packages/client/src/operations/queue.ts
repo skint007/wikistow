@@ -2018,8 +2018,10 @@ export class OfflineQueue {
     if (recorded.draft?.version !== draft.version) return;
     const { revisionId } = recorded.sending;
     this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
+    let asked = false;
     try {
       await this.upload(draft.payload.attachments, (blob) => uploadBlob(ctx, page, 'draft', blob));
+      asked = true;
       await saveDraft(ctx, {
         page,
         basedOn: change.basedOn,
@@ -2033,6 +2035,15 @@ export class OfflineQueue {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
         if (!failure) return 'offline';
+        // Refused before its draft went, as of a file, after an earlier try
+        // that may have landed: the page's change takes that save on, to go
+        // again under its ID, as the publish stops.
+        if (!asked && entry.sending) {
+          await this.#store.queueExclusive(async () => {
+            const current = await this.#publish(entry.id);
+            if (current?.sending?.revisionId === revisionId) await this.#handOver(current);
+          });
+        }
         return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
       }
     }
@@ -2091,7 +2102,7 @@ export class OfflineQueue {
       revisionId: attempt.revisionId,
     });
     // Whether its own request went: a refusal before it, as of a file, leaves
-    // what was recorded, which an earlier try may have landed under.
+    // what an earlier try recorded, which it may have landed under.
     let asked = false;
     try {
       if (entry.newPage) {
@@ -2128,7 +2139,9 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        return failure ? this.#stop(entry, failure, { recorded: !asked }) : 'offline';
+        // Only an earlier try's: one recorded just now never went at all.
+        const recorded = !asked && entry.sending !== null;
+        return failure ? this.#stop(entry, failure, { recorded }) : 'offline';
       }
     }
     await this.#landed(entry, attempt);

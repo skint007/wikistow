@@ -108,7 +108,11 @@ export type DraftWriter = {
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
   }): Promise<number>;
-  /** A file for the draft, as `PageWriter.attach` takes it; to the server at once with `server`. */
+  /**
+   * A file for the draft, as `PageWriter.attach` takes it; to the server at
+   * once with `server`, as in a live session, kept here too all the same, as
+   * the session may end before its save and the draft go into the queue.
+   */
   attach(file: File, options?: { server?: boolean }): Promise<AttachmentRef>;
   /** The page's draft entry as it is now, read in turn with the queue's sending (`OfflineQueue.entryNow`). */
   entryNow(): Promise<QueuedPage | null>;
@@ -387,6 +391,10 @@ export function createPageWriter({
             void queue?.sent(attachments).catch(() => {});
             return written;
           } catch (error) {
+            // Landed under its ID before, as the caller takes it: its files are there.
+            if (error instanceof ApiError && error.code === 'duplicate') {
+              void queue?.sent(attachments).catch(() => {});
+            }
             if (!queue || !noAnswer(error)) throw error;
             try {
               seen = await queue.lost({ ...entryOf(input), revisionId });
@@ -413,8 +421,12 @@ export function createPageWriter({
           });
           return seen;
         },
-        attach: (file, options) =>
-          options?.server ? server.uploadAttachment(page, file) : writer.attach(page, file),
+        attach: (file, options) => {
+          if (!options?.server) return writer.attach(page, file);
+          return queue
+            ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
+            : server.uploadAttachment(page, file);
+        },
         entryNow: async () => (queue ? queue.entryNow(page.pageId) : null),
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);

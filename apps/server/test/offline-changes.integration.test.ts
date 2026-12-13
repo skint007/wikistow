@@ -84,7 +84,37 @@ async function device() {
     return { ...opened.opened.payload, basedOn: opened.record.basedOn };
   };
   const payload = (markdown: string) => newPayload({ title: 'Plan', markdown });
-  return { person, ctx, queue, spaceId, page, based, head, draft, losing, payload };
+  // The same session, whose uploads are refused, as by a full account.
+  const refusing: ClientContext = {
+    ...ctx,
+    api: createApiClient({
+      fetch: async (url, init) => {
+        if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+          return Response.json(
+            { error: { code: 'storage-full', message: 'Full' } },
+            { status: 413 },
+          );
+        }
+        return person.browser.fetch(url, init);
+      },
+    }),
+  };
+  const attach = (name: string) =>
+    queue.attach(page, { name, mediaType: 'text/plain', bytes: utf8(name) });
+  return {
+    person,
+    ctx,
+    queue,
+    spaceId,
+    page,
+    based,
+    head,
+    draft,
+    losing,
+    refusing,
+    attach,
+    payload,
+  };
 }
 
 describe('changes made offline', () => {
@@ -201,12 +231,23 @@ describe('changes made offline', () => {
   });
 
   it('keep the recorded ID when a file is refused before its draft goes, landing it once allowed', async () => {
-    const { ctx, person, queue, page, based, head, draft, losing, payload } = await device();
-    const ref = await queue.attach(page, {
-      name: 'map.txt',
-      mediaType: 'text/plain',
-      bytes: utf8('north'),
+    const { ctx, queue, page, based, head, draft, losing, refusing, payload, attach } =
+      await device();
+    // Recorded just now and refused at its file: it never went, so nothing stays recorded.
+    const unsent = await attach('unsent.txt');
+    const fresh = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('never sent'), attachments: [unsent] },
+      seen: null,
     });
+    expect(await queue.send(refusing)).toBe('sent');
+    const [refused] = await queue.entries();
+    expect(refused?.failure?.kind).toBe('refused');
+    expect(refused?.kind === 'page' && refused.sending).toBeNull();
+    await queue.discard(refused!, { version: fresh });
+    const ref = await attach('map.txt');
     await queue.saveDraft({
       page,
       basedOn: based,
@@ -221,20 +262,6 @@ describe('changes made offline', () => {
     expect(await head()).toBe(recorded);
 
     // Sent again, its file is refused before the draft goes, as by a full account.
-    const refusing: ClientContext = {
-      ...ctx,
-      api: createApiClient({
-        fetch: async (url, init) => {
-          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
-            return Response.json(
-              { error: { code: 'storage-full', message: 'Full' } },
-              { status: 413 },
-            );
-          }
-          return person.browser.fetch(url, init);
-        },
-      }),
-    };
     expect(await queue.send(refusing)).toBe('sent');
     const [stopped] = await queue.entries();
     expect(stopped?.failure?.kind).toBe('refused');
@@ -246,6 +273,46 @@ describe('changes made offline', () => {
     expect(await queue.entries()).toEqual([]);
     expect(await head()).toBe(recorded);
     expect((await draft()).attachments.map((a) => a.name)).toEqual(['map.txt']);
+  });
+
+  it('hand a publish’s draft refused at its file to the page’s change, to land under its ID', async () => {
+    const { ctx, queue, page, based, head, draft, losing, refusing, payload, attach } =
+      await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('ready'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('half typed'), attachments: [ref] },
+      seen: first,
+    });
+    // The publish's draft lands, its answer lost.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    const recorded = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+    expect(recorded).toBeDefined();
+    expect(await head()).toBe(recorded);
+
+    expect(await queue.send(refusing)).toBe('sent');
+    const change = await queue.entryNow(page.pageId);
+    expect(change?.sending?.revisionId).toBe(recorded);
+
+    await queue.discard({ kind: 'publish', id: page.pageId });
+    await queue.retry(change!);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('half typed');
+    expect(now.basedOn).toBe(recorded);
   });
 
   it('make a page whose answer was lost only once', async () => {

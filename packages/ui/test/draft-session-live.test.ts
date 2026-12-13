@@ -402,6 +402,7 @@ function session(
       } satisfies pageOperations.Written;
     },
     async uploadAttachment(file): Promise<AttachmentRef> {
+      if (file.name === 'refused.png') throw new Error('Too large');
       // A whole ref, as the document takes only those.
       return {
         id: `a-${file.name.replace(/[^\w-]/g, '_')}`,
@@ -974,6 +975,17 @@ describe('a draft session in a live session', () => {
     await draft.flush();
     expect([...(joins[0]?.document.map('attachments').keys() ?? [])]).toEqual(['a-banner']);
     expect(letGo).toEqual(['a-banner']);
+  });
+
+  it('lets go of the files a refused upload leaves out of the draft (#1048)', async () => {
+    const { draft, letGo } = session();
+    draft.attach([
+      new File(['x'], 'photo.png', { type: 'image/png' }),
+      new File(['y'], 'refused.png', { type: 'image/png' }),
+    ]);
+    await draft.flush();
+    expect(draft.snapshot().attachments).toEqual([]);
+    expect(letGo).toEqual(['a-photo_png']);
   });
 
   it('keeps body text that reads like frontmatter in the body', async () => {

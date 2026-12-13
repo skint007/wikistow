@@ -1080,9 +1080,11 @@ export class DraftSession {
     // no draft on screen to add it to, and no keys to save one with.
     const epoch = this.#ports.epoch();
     const live = () => this.#live && this.#ports.epoch() === epoch;
+    const added: AttachmentRef[] = [];
+    // Those the draft lists, which its saves let go of here once they land.
+    let listed = false;
     try {
       this.checkSize();
-      const added: AttachmentRef[] = [];
       for (const file of files) {
         added.push(
           await this.#ports.uploadAttachment(
@@ -1097,9 +1099,10 @@ export class DraftSession {
         );
       }
       // No draft on screen to list them: what this device kept of them goes.
-      if (!live()) return this.#ports.letGo?.(added);
+      if (!live()) return;
       if (this.#participant) {
-        // Its uploader's own save commits the file; only then does it go to the others.
+        // Its uploader's own save commits the file; only then does it go to the
+        // others. Saved by it, or not added, nothing here waits to send it.
         const committed = await this.#participant.commitOwn({
           entries: added.map((ref) => ({
             root: 'attachments' as const,
@@ -1126,9 +1129,14 @@ export class DraftSession {
         return;
       }
       this.#change({ attachments: [...this.#content.attachments, ...added] });
+      listed = true;
       place(added.map(attachmentLink));
     } catch (caught) {
       this.#set({ uploadError: () => uploadMessage(caught) });
+    } finally {
+      // Kept on this device since they went up (#1048): the draft's saves
+      // let go of those it lists; any other goes now.
+      if (!listed && added.length > 0) this.#ports.letGo?.(added);
     }
   }
 
