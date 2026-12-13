@@ -136,6 +136,9 @@
     "notSent": "Konnte nicht gespeichert werden.",
     "tryAgain": "Noch einmal versuchen",
     "notSentYet": "Auf diesem Gerät gespeichert, noch nicht gesendet",
-    "changesHere": "Offline gemachte Änderungen"
+    "changesHere": "Offline gemachte Änderungen",
+    "saveAsNew": "Als neue Seite in meinem Bereich speichern",
+    "saveAsNewNote": "„<1/>“ kommt ganz oben in deinen eigenen Bereich, mit seinem Text und den Dateien, die dieses Gerät hat.",
+    "filesMissing": "Diese Dateien sind nicht auf diesem Gerät und werden deshalb weggelassen:"
   }
 }

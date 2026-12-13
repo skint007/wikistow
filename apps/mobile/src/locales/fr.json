@@ -136,6 +136,9 @@
     "notSent": "N’a pas pu être enregistré.",
     "tryAgain": "Réessayer",
     "notSentYet": "Enregistré sur cet appareil, pas encore envoyé",
-    "changesHere": "Modifications faites hors ligne"
+    "changesHere": "Modifications faites hors ligne",
+    "saveAsNew": "Enregistrer comme nouvelle page dans mon espace",
+    "saveAsNewNote": "« <1/> » va en haut de votre propre espace, avec son texte et les fichiers que possède cet appareil.",
+    "filesMissing": "Ces fichiers ne sont pas sur cet appareil, ils sont donc omis :"
   }
 }

@@ -523,7 +523,7 @@ type Opened =
       audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
-      /** Whether this person may edit it, as the server said just now. */
+      /** Whether this person may edit it, as the server said just now, or offline as what's kept says. */
       editable: boolean;
       /** Shown from this person's change waiting on this phone, not yet sent. */
       onDevice: boolean;
@@ -861,7 +861,9 @@ async function openPage(
           library.reader.linkTableOf({ extensions: payload.extensions as never }),
         )
       : payload.extensions,
-    editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
+    // As the server said just now, or, offline, as what's kept says: the
+    // draft is edited from what's kept, and saved into the queue.
+    editable: (served || !online) && info.role !== 'reader' && draft !== null,
     onDevice: waiting !== null,
   };
 }
@@ -992,7 +994,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       title: gone || refusedHere ? '' : shown(shownTitle),
       headerRight: () => (
         <View style={{ flexDirection: 'row', gap: 20 }}>
-          {opened?.kind === 'page' && opened.editable && live(tools) && (
+          {opened?.kind === 'page' && opened.editable && (
             <Pressable
               testID="page-edit"
               accessibilityRole="button"

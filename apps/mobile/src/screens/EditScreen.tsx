@@ -33,7 +33,7 @@ import {
   View,
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { tick } from '../access';
+import { accessOfPage, tick } from '../access';
 import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { isolated, pageAddress, type Tree } from '../pages';
@@ -42,7 +42,7 @@ import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
-import { failureText } from './WaitingChanges';
+import { failureText, saveAsNewPage } from './WaitingChanges';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -147,7 +147,11 @@ async function prepare(
   if (found.kind === 'moved') return found;
   const { info, served, asked } = found;
   const draftHead = info.heads.draftHead as RevisionId | null;
-  if (!served || info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
+  if (info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
+  // Offline, as what's kept says: unless the server last gave this person
+  // the page to read only (`access.ts`), as the page's screen reads it.
+  const holding = served ? undefined : accessOfPage(ctx, pageId);
+  if (holding && !holding.refused) return { kind: 'readOnly' };
   const ref = { spaceId: info.spaceId, pageId };
   // A change waiting on this phone is what the draft is here: edits go on
   // in it, as the web's draft view opens one, until it is sent.
@@ -157,13 +161,22 @@ async function prepare(
   if (waiting?.basedOn) {
     base = { revisionId: waiting.basedOn, region: waiting.region, payload: waiting.payload };
   } else {
-    // From the server, not what's kept: the draft edits build on is the newest.
-    const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
+    // From the server, not what's kept: the draft edits build on is the
+    // newest. Offline, the draft kept, whose saves go into the queue.
+    const revision = await library.openRevisionOf(
+      ctx,
+      ref,
+      'draft',
+      draftHead,
+      served ? { fresh: true } : {},
+    );
     if (revision.opened.kind !== 'current') return { kind: 'newer' };
     base = { revisionId: draftHead, region: revision.region, payload: revision.opened.payload };
   }
   const { payload } = base;
-  const tree = await library.loadTree(ctx, info.spaceId).catch((error: unknown) => {
+  const tree = await (
+    served ? library.loadTree(ctx, info.spaceId) : library.keptTree(ctx, info.spaceId)
+  ).catch((error: unknown) => {
     // The session ended stands; anything else only leaves links unhelped.
     if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
     return null;
@@ -756,8 +769,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const { pages, targets } = linking.current;
     const table =
       session.current?.links(targets) ?? new Map(prepared?.kind === 'draft' ? prepared.table : []);
+    // Online only: a page is made on the server (`createPage`).
     const canCreate =
-      prepared?.kind === 'draft' && madeIn(linking.current.tree, prepared.ref.pageId) !== null;
+      prepared?.kind === 'draft' &&
+      current.current.connection.get().online &&
+      madeIn(linking.current.tree, prepared.ref.pageId) !== null;
     return { pages, targets: targets ? [...targets] : null, table: [...table], canCreate };
   };
   // Given to the editor when it changed: a page made, a pick, or a save whose
@@ -1125,6 +1141,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     ]);
   };
 
+  // The change waiting here, its page gone or out of reach, kept as a page
+  // of its own in the home space, as under You; the editor then goes, as
+  // after Discard. Its session stops once the person says so, its last
+  // save into the change done first, so the new page has it.
+  const saveWaitingAsNew = () =>
+    void (async () => {
+      const queue = current.current.ctx.keptContent?.queue;
+      await session.current?.flush().catch(() => {});
+      const entry = await queue?.entryNow(pageId).catch(() => null);
+      if (!entry) return;
+      const saved = await saveAsNewPage(current.current, entry, async () => {
+        dropping.current = true;
+        const editing = session.current;
+        editing?.close();
+        await editing?.flush().catch(() => {});
+      });
+      if (saved) {
+        setFree(true);
+        setDropped(true);
+      } else if (dropping.current) {
+        // Not saved after all: kept, and this editor's session closed: opened again on it.
+        reopenFresh();
+      }
+    })();
+
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
     void readText().then((read) => {
@@ -1200,6 +1241,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           <Text style={[styles.statusText, styles.stoppedText]}>{failureText(words, failure)}</Text>
           {(failure.kind === 'refused' || failure.kind === 'gone') && (
             <Button label={words.edit.tryAgain} quiet onPress={retryWaiting} />
+          )}
+          {failure.kind === 'gone' && (
+            <Button label={words.edit.saveAsNew} quiet onPress={saveWaitingAsNew} />
           )}
           <Button label={words.edit.copyText} quiet onPress={copyText} />
           <Button label={words.edit.discard} quiet onPress={discardWaiting} />

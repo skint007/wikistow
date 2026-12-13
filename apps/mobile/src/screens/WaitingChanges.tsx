@@ -1,7 +1,7 @@
 import type { queueOperations } from '@wikistow/client';
 import { useEffect, useState } from 'react';
 import { Alert, Share, StyleSheet, Text, View } from 'react-native';
-import { shown } from '../pages';
+import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
@@ -17,6 +17,68 @@ export const failureText = (words: Words, failure: QueueFailure | null): string 
     : failure?.kind === 'gone'
       ? words.edit.goneWhileAway
       : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
+
+/** The person's home space, from the server, or offline as kept: where a change saved as a new page goes. */
+async function homeSpace(tools: PagesTools): Promise<string | null> {
+  const { ctx, library, connection } = tools;
+  if (connection.get().online) {
+    const order = await library.loadSpaceOrder(ctx).catch(() => null);
+    if (order) return order.homeId;
+  }
+  try {
+    return library.keptSpaceList(ctx).order.homeId;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A change whose page is gone, or out of reach, saved as a new page at the
+ * top of the person's home space, with its text and the files this phone
+ * has (`saveAsNewPage`), as the web's offline note offers it: asked first,
+ * naming the files it leaves out. True once saved; the change for the page
+ * that's gone goes with it.
+ */
+export async function saveAsNewPage(
+  tools: PagesTools,
+  entry: QueuedPage,
+  /** Once the person said so, before it is saved: an editor on it stops, its last save done. */
+  confirmed: () => Promise<void> = async () => {},
+): Promise<boolean> {
+  const { ctx, words } = tools;
+  const queue = ctx.keptContent?.queue;
+  const homeId = await homeSpace(tools);
+  if (!queue || !homeId) {
+    Alert.alert(words.edit.notSaved);
+    return false;
+  }
+  const files = await queue.filesHere(ctx, entry).catch(() => null);
+  const title = isolated(shown(entry.payload.title) || words.pages.untitled);
+  const missing = files?.missing.map((ref) => isolated(shown(ref.name))) ?? [];
+  const note =
+    words.edit.saveAsNewNote.replace('<1/>', title) +
+    (missing.length > 0 ? `\n\n${words.edit.filesMissing} ${missing.join(', ')}` : '');
+  const go = await new Promise<boolean>((resolve) =>
+    Alert.alert(
+      words.edit.saveAsNew,
+      note,
+      [
+        { text: words.edit.cancel, style: 'cancel', onPress: () => resolve(false) },
+        { text: words.edit.saveAsNew, onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ),
+  );
+  if (!go) return false;
+  await confirmed();
+  try {
+    await queue.saveAsNewPage(ctx, entry.id, homeId as QueuedPage['spaceId']);
+    return true;
+  } catch {
+    Alert.alert(words.edit.notSaved);
+    return false;
+  }
+}
 
 /**
  * The changes made on this phone that wait to be sent, under You, as the
@@ -80,6 +142,14 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
                 label={words.edit.tryAgain}
                 quiet
                 onPress={() => void queue.retry({ kind: 'page', id: entry.id }).catch(() => {})}
+              />
+            )}
+            {/* Kept as a page of its own where its page is gone, or out of reach. */}
+            {entry.failure?.kind === 'gone' && (
+              <Button
+                label={words.edit.saveAsNew}
+                quiet
+                onPress={() => void saveAsNewPage(tools, entry)}
               />
             )}
             <Button

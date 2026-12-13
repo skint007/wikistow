@@ -136,6 +136,9 @@
     "notSent": "无法保存。",
     "tryAgain": "重试",
     "notSentYet": "已保存在此设备上，尚未发送",
-    "changesHere": "离线时所做的更改"
+    "changesHere": "离线时所做的更改",
+    "saveAsNew": "在我的空间中另存为新页面",
+    "saveAsNewNote": "“<1/>”会放在你自己空间的最上方，附带其文本和此设备上已有的文件。",
+    "filesMissing": "这些文件不在此设备上，因此会被略过："
   }
 }
