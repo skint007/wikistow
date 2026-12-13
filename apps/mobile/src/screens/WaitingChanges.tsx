@@ -1,11 +1,12 @@
 import type { queueOperations } from '@wikistow/client';
-import { useEffect, useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
-import { shown } from '../pages';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Modal, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '@wikistow/client/api';
+import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
-import type { PagesTools } from './PagesTab';
+import { live, type PagesTools } from './PagesTab';
 
 type QueueFailure = queueOperations.QueueFailure;
 type QueuedPage = queueOperations.QueuedPage;
@@ -17,6 +18,156 @@ export const failureText = (words: Words, failure: QueueFailure | null): string 
     : failure?.kind === 'gone'
       ? words.edit.goneWhileAway
       : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
+
+/** The person's home space, from the server, or offline as kept: where a change saved as a new page goes. */
+async function homeSpace(tools: PagesTools): Promise<string | null> {
+  const { ctx, library } = tools;
+  // From the server once the session is confirmed (`live`), else as kept.
+  if (live(tools)) {
+    const order = await library.loadSpaceOrder(ctx).catch((error: unknown) => {
+      // The session ended stands: the caller signs out.
+      if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
+      return null;
+    });
+    if (order) return order.homeId;
+  }
+  try {
+    return library.keptSpaceList(ctx).order.homeId;
+  } catch {
+    return null;
+  }
+}
+
+/** Ask whether to go on, with `title` and `message`, `go` saying yes: true to go on. */
+export type Ask = (title: string, message: string, go: string) => Promise<boolean>;
+
+/**
+ * A question asked in the screen itself, not a system alert: it goes with
+ * the screen, as at Lock or a sign-out, which an alert on Android outlives,
+ * showing what it names over what comes next. Gone unanswered, it is no.
+ */
+export function useConfirm(words: Words): [ReactNode, Ask] {
+  const [asking, setAsking] = useState<{
+    title: string;
+    message: string;
+    go: string;
+    resolve: (go: boolean) => void;
+  } | null>(null);
+  const open = useRef<((go: boolean) => void) | null>(null);
+  // Gone, a question asked after is no at once: nobody could answer it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      open.current?.(false);
+    };
+  }, []);
+  const ask = useCallback<Ask>(
+    (title, message, go) =>
+      new Promise<boolean>((resolve) => {
+        if (!mounted.current) return resolve(false);
+        open.current?.(false);
+        open.current = resolve;
+        setAsking({ title, message, go, resolve });
+      }),
+    [],
+  );
+  const answer = (go: boolean) => {
+    asking?.resolve(go);
+    open.current = null;
+    setAsking(null);
+  };
+  const element = (
+    <Modal
+      visible={asking !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => answer(false)}
+    >
+      <View style={styles.backdrop}>
+        <View style={styles.sheet} testID="confirm">
+          <Text style={styles.sheetTitle}>{asking?.title}</Text>
+          {/* However long the files it names: the choices stay in reach. */}
+          <ScrollView style={styles.sheetText}>
+            <Text style={styles.detail}>{asking?.message}</Text>
+          </ScrollView>
+          <View style={styles.actions}>
+            <Button label={words.edit.cancel} quiet onPress={() => answer(false)} />
+            <Button label={asking?.go ?? ''} onPress={() => answer(true)} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+  return [element, ask];
+}
+
+/**
+ * One recovery at a time (`saveAsNew`), across the screens: two would make
+ * two pages of one change. Null, without running, while one runs.
+ */
+export async function oneRecovery<T>(run: () => Promise<T>): Promise<T | null> {
+  if (recovering) return null;
+  recovering = true;
+  try {
+    return await run();
+  } finally {
+    recovering = false;
+  }
+}
+let recovering = false;
+
+/**
+ * A change whose page is gone, or out of reach, saved as a new page at the
+ * top of the person's home space, with its text and the files this phone
+ * has (`saveAsNewPage`), as the web's offline note offers it: asked first
+ * (`ask`), naming the files it leaves out. True once saved; the change for
+ * the page that's gone goes with it. Within `oneRecovery`.
+ */
+export async function saveAsNew(
+  tools: PagesTools,
+  entry: QueuedPage,
+  ask: Ask,
+  /** Once the person said so, before it is saved: an editor on it stops. */
+  confirmed: () => void = () => {},
+): Promise<boolean> {
+  const { ctx, words } = tools;
+  const kept = ctx.keptContent;
+  const queue = kept?.queue;
+  if (!kept || !queue) return false;
+  let homeId: string | null;
+  try {
+    homeId = await homeSpace(tools);
+  } catch {
+    // The session ended: its sign-out goes on, and nothing is shown.
+    tools.signedOut();
+    return false;
+  }
+  // Locked meanwhile: no name of it shown over the locked vault.
+  if (kept.closed) return false;
+  const files = await queue.filesHere(ctx, entry).catch(() => null);
+  if (kept.closed) return false;
+  if (!homeId || !files) {
+    Alert.alert(words.edit.notSaved);
+    return false;
+  }
+  const title = isolated(shown(entry.payload.title) || words.pages.untitled);
+  const missing = files.missing.map((ref) => isolated(shown(ref.name)));
+  const note =
+    words.edit.saveAsNewNote.replace('<1/>', () => title) +
+    (missing.length > 0 ? `\n\n${words.edit.filesMissing} ${missing.join(', ')}` : '');
+  const go = await ask(words.edit.saveAsNew, note, words.edit.saveAsNew);
+  if (!go || kept.closed) return false;
+  confirmed();
+  try {
+    await queue.saveAsNewPage(ctx, entry.id, homeId as QueuedPage['spaceId']);
+    return true;
+  } catch {
+    Alert.alert(words.edit.notSaved);
+    return false;
+  }
+}
 
 /**
  * The changes made on this phone that wait to be sent, under You, as the
@@ -32,6 +183,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   const { ctx, words, library } = tools;
   const queue = ctx.keptContent?.queue ?? null;
   const [entries, setEntries] = useState<QueuedPage[]>([]);
+  const [confirm, ask] = useConfirm(words);
   useEffect(() => {
     if (!queue) return;
     let gone = false;
@@ -50,7 +202,8 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       stop();
     };
   }, [queue]);
-  if (!queue || entries.length === 0) return null;
+  // A question still open stays, its list gone or not, until answered.
+  if (!queue || entries.length === 0) return confirm;
   const discard = (entry: QueuedPage) =>
     Alert.alert(words.edit.discard, failureText(words, entry.failure), [
       { text: words.edit.cancel, style: 'cancel' },
@@ -66,6 +219,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
     ]);
   return (
     <View style={styles.card} testID="changes-here">
+      {confirm}
       <Text style={styles.label}>{words.edit.changesHere}</Text>
       {entries.map((entry) => (
         <View key={entry.id} style={styles.change} testID={`change-${entry.id}`}>
@@ -80,6 +234,14 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
                 label={words.edit.tryAgain}
                 quiet
                 onPress={() => void queue.retry({ kind: 'page', id: entry.id }).catch(() => {})}
+              />
+            )}
+            {/* Kept as a page of its own where its page is gone, or out of reach. */}
+            {entry.failure?.kind === 'gone' && (
+              <Button
+                label={words.edit.saveAsNew}
+                quiet
+                onPress={() => void oneRecovery(() => saveAsNew(tools, entry, ask))}
               />
             )}
             <Button
@@ -115,4 +277,19 @@ const styles = StyleSheet.create({
   detail: { fontSize: 13, color: colors.muted },
   stopped: { fontSize: 13, color: colors.problem },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  backdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: space.edge,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+  },
+  sheet: {
+    maxHeight: '90%',
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    padding: space.medium,
+    gap: space.medium,
+  },
+  sheetTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground },
+  sheetText: { flexGrow: 0, flexShrink: 1 },
 });

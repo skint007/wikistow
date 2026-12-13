@@ -136,6 +136,9 @@
     "notSent": "Kunne ikke lagres.",
     "tryAgain": "Prøv igjen",
     "notSentYet": "Lagret på denne enheten, ikke sendt ennå",
-    "changesHere": "Endringer gjort frakoblet"
+    "changesHere": "Endringer gjort frakoblet",
+    "saveAsNew": "Lagre som ny side i området mitt",
+    "saveAsNewNote": "«<1/>» havner øverst i ditt eget område, med teksten og filene denne enheten har.",
+    "filesMissing": "Disse filene er ikke på denne enheten, så de blir utelatt:"
   }
 }

@@ -84,7 +84,9 @@ export type PagesTools = {
 };
 
 /** Whether the tab reads from the server now, rather than what the phone kept. */
-const live = ({ connection, ctx }: PagesTools) => connection.get().online && !ctx.unconfirmed;
+/** Online, and the session confirmed: what reads and writes the server go by. */
+export const live = ({ connection, ctx }: PagesTools) =>
+  connection.get().online && !ctx.unconfirmed;
 
 const Tools = createContext<PagesTools | null>(null);
 
@@ -523,7 +525,7 @@ type Opened =
       audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
-      /** Whether this person may edit it, as the server said just now. */
+      /** Whether this person may edit it, as the server said just now, or offline as what's kept says. */
       editable: boolean;
       /** Shown from this person's change waiting on this phone, not yet sent. */
       onDevice: boolean;
@@ -861,7 +863,9 @@ async function openPage(
           library.reader.linkTableOf({ extensions: payload.extensions as never }),
         )
       : payload.extensions,
-    editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
+    // As the server said just now, or, offline, as what's kept says: the
+    // draft is edited from what's kept, and saved into the queue.
+    editable: (served || !online) && info.role !== 'reader' && draft !== null,
     onDevice: waiting !== null,
   };
 }
@@ -894,7 +898,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     taken.at > data.asked &&
     (taken.refused || (data.kind === 'page' && data.audience === 'draft'));
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
-  const opened = gone ? undefined : query.data;
+  // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
+  const opened = gone ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // The space's pages, for its wikilinks: the tree the Pages tab loads.
   const tree = useQuery(treeOptions(tools, pageSpace));
@@ -992,7 +997,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       title: gone || refusedHere ? '' : shown(shownTitle),
       headerRight: () => (
         <View style={{ flexDirection: 'row', gap: 20 }}>
-          {opened?.kind === 'page' && opened.editable && live(tools) && (
+          {opened?.kind === 'page' && opened.editable && (
             <Pressable
               testID="page-edit"
               accessibilityRole="button"

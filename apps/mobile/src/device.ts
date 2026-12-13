@@ -155,6 +155,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
     loadTree: client.spaceOperations.loadTree,
+    loadSpaceOrder: client.spaceOperations.loadSpaceOrder,
     childrenInOrder: client.childrenInOrder,
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,

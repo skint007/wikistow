@@ -33,7 +33,7 @@ import {
   View,
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { tick } from '../access';
+import { accessOfPage, tick } from '../access';
 import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { isolated, pageAddress, type Tree } from '../pages';
@@ -42,8 +42,8 @@ import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
-import { failureText } from './WaitingChanges';
-import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
+import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
+import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -147,7 +147,11 @@ async function prepare(
   if (found.kind === 'moved') return found;
   const { info, served, asked } = found;
   const draftHead = info.heads.draftHead as RevisionId | null;
-  if (!served || info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
+  if (info.role === 'reader' || !draftHead) return { kind: 'readOnly' };
+  // Offline, as what's kept says: unless the server last gave this person
+  // the page to read only (`access.ts`), as the page's screen reads it.
+  const holding = served ? undefined : accessOfPage(ctx, pageId);
+  if (holding && !holding.refused) return { kind: 'readOnly' };
   const ref = { spaceId: info.spaceId, pageId };
   // A change waiting on this phone is what the draft is here: edits go on
   // in it, as the web's draft view opens one, until it is sent.
@@ -157,13 +161,22 @@ async function prepare(
   if (waiting?.basedOn) {
     base = { revisionId: waiting.basedOn, region: waiting.region, payload: waiting.payload };
   } else {
-    // From the server, not what's kept: the draft edits build on is the newest.
-    const revision = await library.openRevisionOf(ctx, ref, 'draft', draftHead, { fresh: true });
+    // From the server, not what's kept: the draft edits build on is the
+    // newest. Offline, the draft kept, whose saves go into the queue.
+    const revision = await library.openRevisionOf(
+      ctx,
+      ref,
+      'draft',
+      draftHead,
+      served ? { fresh: true } : {},
+    );
     if (revision.opened.kind !== 'current') return { kind: 'newer' };
     base = { revisionId: draftHead, region: revision.region, payload: revision.opened.payload };
   }
   const { payload } = base;
-  const tree = await library.loadTree(ctx, info.spaceId).catch((error: unknown) => {
+  const tree = await (
+    served ? library.loadTree(ctx, info.spaceId) : library.keptTree(ctx, info.spaceId)
+  ).catch((error: unknown) => {
     // The session ended stands; anything else only leaves links unhelped.
     if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
     return null;
@@ -286,7 +299,8 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
 /**
  * A page's draft in the web app's editor (`apps/mobile-editor`), in a
  * WebView with script: the source and visual editors, and Properties.
- * Saved as drafts as the web saves them (`EditSession`), online only.
+ * Saved as drafts as the web saves them (`EditSession`): to the server, or
+ * into this phone's queue offline (`createPageWriter`).
  * Opened once: the tools made afresh, as when the connection comes back,
  * keep the draft and what saving it has done.
  */
@@ -305,6 +319,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // waiting stopped, if it did (someone else saved first, the page gone, or
   // refused): the person chooses what becomes of it.
   const [onDevice, setOnDevice] = useState(false);
+  // Questions asked in this screen, which go with it (`useConfirm`).
+  const [confirm, ask] = useConfirm(words);
   const [failure, setFailure] = useState<QueueFailure | null>(null);
   // The page's draft writer (`createPageWriter`), which files go through too.
   const drafts = useRef<DraftWriter | null>(null);
@@ -400,9 +416,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // Saves go as the web's do (`createPageWriter`): to the server, or
           // into this phone's queue offline, with no answer, or while the
           // page has a change waiting, which this opened on.
-          const { library: lib, ctx: opened, connection } = current.current;
-          const writer = lib
-            .pageWriter(opened, () => connection.get().online)
+          // Online as reads go (`live`): a session opened offline and not yet
+          // confirmed saves into the queue, as it may be about to lock.
+          const writer = current.current.library
+            .pageWriter(current.current.ctx, () => live(current.current))
             .draft(draft.ref, { seen: draft.waiting?.version ?? null });
           drafts.current = writer;
           setFailure(draft.waiting?.failure ?? null);
@@ -756,8 +773,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const { pages, targets } = linking.current;
     const table =
       session.current?.links(targets) ?? new Map(prepared?.kind === 'draft' ? prepared.table : []);
+    // Online only: a page is made on the server (`createPage`).
     const canCreate =
-      prepared?.kind === 'draft' && madeIn(linking.current.tree, prepared.ref.pageId) !== null;
+      prepared?.kind === 'draft' &&
+      live(current.current) &&
+      madeIn(linking.current.tree, prepared.ref.pageId) !== null;
     return { pages, targets: targets ? [...targets] : null, table: [...table], canCreate };
   };
   // Given to the editor when it changed: a page made, a pick, or a save whose
@@ -823,6 +843,18 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // Once, for the screen: what it calls reads only refs and setters.
   }, []);
 
+  // Going offline or back: Create page is offered only online (`canCreate`),
+  // as this render says it, not the first's.
+  const sendLinksNow = useRef(sendLinks);
+  sendLinksNow.current = sendLinks;
+  useEffect(
+    () =>
+      current.current.connection.subscribe(() => {
+        if (readied.current) sendLinksNow.current();
+      }),
+    [],
+  );
+
   // After each save: its table keeps only the entries its links use.
   useEffect(() => {
     if (status === 'saved' && readied.current) sendLinks();
@@ -836,7 +868,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     return queries.getQueryCache().subscribe((event) => {
       const [kind, space] = event.query.queryKey as unknown[];
       if (event.type !== 'updated' || event.action.type !== 'success') return;
-      if (kind === 'tree' && space === spaceId) void reloadLinks();
+      // From the server only: offline, the tree kept stays as it opened.
+      if (kind === 'tree' && space === spaceId && live(current.current)) {
+        void reloadLinks();
+      }
     });
   }, [prepared, queries]);
 
@@ -847,7 +882,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // lists are made: the links written for them mean them.
   const reloadLinks = (): Promise<void> => {
     const editing = session.current;
-    if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
+    // From the server only, as reads go: offline, the tree it has stays.
+    if (prepared?.kind !== 'draft' || !editing || !live(current.current)) {
+      return Promise.resolve();
+    }
     const { library, ctx } = current.current;
     const asked = (refreshes.current += 1);
     const reload = (async () => {
@@ -894,6 +932,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const editing = session.current;
     const { tree, pages } = linking.current;
     if (prepared?.kind !== 'draft' || !editing || !tree) return;
+    // Made on the server: offline, not made, and the editor told it can't be.
+    if (!live(current.current)) {
+      Alert.alert(filled(words.edit.pageNotMade, { title: isolated(title) }));
+      lastLinks.current = '';
+      sendLinks();
+      return;
+    }
     // In the page's folder as the tree has it now: moved since it opened, there.
     const place = madeIn(tree, prepared.ref.pageId);
     if (!place) return;
@@ -1125,6 +1170,39 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     ]);
   };
 
+  // The change waiting here, its page gone or out of reach, kept as a page
+  // of its own in the home space, as under You; the editor then goes, as
+  // after Discard. Everything the editor holds is saved into the change
+  // first, held while the person chooses (`settle`), so the new page has
+  // it; not saved, or the person stays, and the editor goes on.
+  const saveWaitingAsNew = () =>
+    void oneRecovery(async () => {
+      const queue = current.current.ctx.keptContent?.queue;
+      const spoke = await settle();
+      const editing = session.current;
+      const entry = await queue?.entryNow(pageId).catch(() => null);
+      if (!editing || editing.closed) return;
+      if (!spoke || !editing.done || !entry) {
+        if (!spoke || !editing.done) Alert.alert(words.edit.notSaved);
+        resume();
+        return;
+      }
+      const saved = await saveAsNew(current.current, entry, ask, () => {
+        dropping.current = true;
+        editing.close();
+      });
+      if (saved) {
+        setFree(true);
+        setDropped(true);
+      } else if (dropping.current) {
+        // Not saved after all, and this editor's session closed: opened again on the change.
+        dropping.current = false;
+        reopenFresh();
+      } else {
+        resume();
+      }
+    });
+
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
     void readText().then((read) => {
@@ -1181,6 +1259,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={headerHeight}
     >
+      {confirm}
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
         {status === 'error' && !refusal && (
@@ -1200,6 +1279,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           <Text style={[styles.statusText, styles.stoppedText]}>{failureText(words, failure)}</Text>
           {(failure.kind === 'refused' || failure.kind === 'gone') && (
             <Button label={words.edit.tryAgain} quiet onPress={retryWaiting} />
+          )}
+          {failure.kind === 'gone' && (
+            <Button label={words.edit.saveAsNew} quiet onPress={saveWaitingAsNew} />
           )}
           <Button label={words.edit.copyText} quiet onPress={copyText} />
           <Button label={words.edit.discard} quiet onPress={discardWaiting} />

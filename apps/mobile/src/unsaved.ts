@@ -56,6 +56,21 @@ export async function settleEdits(
 }
 
 /**
+ * Before a lock the person didn't ask for, as when the passphrase changed
+ * elsewhere (ADR 0009, decision 5): what the editor holds is saved, into
+ * the queue offline, and what still can't be is kept to copy
+ * (`rescueEdits`), nothing asked.
+ */
+export async function keepEditsBeforeLock(): Promise<void> {
+  const editor = open;
+  if (!editor) return;
+  await editor.settle();
+  if (editor.expired() || rescues.has(editor)) return;
+  if (editor.unsaved()) await rescueEdits();
+  else editor.close();
+}
+
+/**
  * Text the phone couldn't save, kept until the person copies or discards
  * it (`RecoveryScreen`), whatever happens to the session meanwhile. In
  * memory only: it is a page's text, which the phone keeps nowhere else

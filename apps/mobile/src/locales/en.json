@@ -136,6 +136,9 @@
     "notSent": "Couldn’t be saved.",
     "tryAgain": "Try again",
     "notSentYet": "Saved on this device, not sent yet",
-    "changesHere": "Changes made offline"
+    "changesHere": "Changes made offline",
+    "saveAsNew": "Save as a new page in my space",
+    "saveAsNewNote": "“<1/>” goes at the top of your own space, with its text and the files this device has.",
+    "filesMissing": "These files aren’t on this device, so they are left out:"
   }
 }

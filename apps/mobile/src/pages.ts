@@ -28,6 +28,8 @@ export interface PagesLibrary {
   loadSpaces(ctx: ClientContext): Promise<Space[]>;
   sharedWithMe(ctx: ClientContext): Promise<SharedItem[]>;
   loadTree(ctx: ClientContext, spaceId: SpaceId): Promise<Tree>;
+  /** The person's spaces in order, with their home space (`homeId`). */
+  loadSpaceOrder: typeof spaceOperations.loadSpaceOrder;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;
   /** The space list and Shared with me as last kept; throws `NotKept` with none. */
   keptSpaceList: typeof keptOperations.keptSpaceList;

@@ -136,6 +136,9 @@
     "notSent": "Impossibile salvare.",
     "tryAgain": "Riprova",
     "notSentYet": "Salvato su questo dispositivo, non ancora inviato",
-    "changesHere": "Modifiche fatte offline"
+    "changesHere": "Modifiche fatte offline",
+    "saveAsNew": "Salva come nuova pagina nel mio spazio",
+    "saveAsNewNote": "«<1/>» va in cima al tuo spazio, con il suo testo e i file presenti su questo dispositivo.",
+    "filesMissing": "Questi file non sono su questo dispositivo, quindi vengono esclusi:"
   }
 }

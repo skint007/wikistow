@@ -136,6 +136,9 @@
     "notSent": "No se pudo guardar.",
     "tryAgain": "Reintentar",
     "notSentYet": "Guardado en este dispositivo, aún sin enviar",
-    "changesHere": "Cambios hechos sin conexión"
+    "changesHere": "Cambios hechos sin conexión",
+    "saveAsNew": "Guardar como página nueva en mi espacio",
+    "saveAsNewNote": "«<1/>» va al principio de tu propio espacio, con su texto y los archivos que tiene este dispositivo.",
+    "filesMissing": "Estos archivos no están en este dispositivo, así que se omiten:"
   }
 }

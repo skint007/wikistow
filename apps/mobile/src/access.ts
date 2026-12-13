@@ -40,11 +40,15 @@ export async function listedNow<T extends object>(
  * against a tree from before it, as a keeper run already under way writes,
  * and against what's kept: a refused page goes from the tree and its pages,
  * a reader's page keeps no draft, and only the publication the server named.
+ * The version a change waiting on this phone is based on (`bases`) stays,
+ * with its files, out of the tree, as the keeper keeps it (ADR 0009,
+ * decision 3): saved as a new page, the change takes them with it.
  */
 export function allowed(
   spaceId: SpaceId,
   space: KeptSpace,
   access: ReadonlyMap<PageId, Access>,
+  bases: ReadonlyMap<PageId, string> = new Map(),
 ): { space: KeptSpace; superseded: PageId[] } {
   const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
   const superseded: PageId[] = [];
@@ -61,20 +65,76 @@ export function allowed(
     pages: space.tree.pages.flatMap((page) => {
       const held = holding.get(page.id);
       if (!held) return [page];
+      const base = bases.get(page.id);
+      const kept = pages.get(page.id);
       if (held.refused) {
-        pages.delete(page.id);
+        const based = kept?.versions.filter((version) => version.id === base) ?? [];
+        if (kept && based.length > 0) pages.set(page.id, { ...kept, versions: based });
+        else pages.delete(page.id);
         return [];
       }
       const publishedHead = held.publishedHead as typeof page.publishedHead;
-      const kept = pages.get(page.id);
       if (kept) {
-        const versions = kept.versions.filter((version) => version.id === publishedHead);
+        const versions = kept.versions.filter(
+          (version) => version.id === publishedHead || version.id === base,
+        );
         pages.set(page.id, { ...kept, versions });
       }
       return [{ ...page, draftHead: null, draftChanges: false, publishedHead }];
     }),
   };
+  // A refused page the tree no longer lists, kept for a change waiting
+  // on it: only its base while the change waits, and nothing once it's resolved.
+  for (const [pageId, held] of holding) {
+    if (!held.refused || tree.pages.some((page) => page.id === pageId)) continue;
+    const kept = pages.get(pageId);
+    if (!kept) continue;
+    const base = bases.get(pageId);
+    const based = kept.versions.filter((version) => version.id === base);
+    if (based.length > 0) pages.set(pageId, { ...kept, versions: based });
+    else pages.delete(pageId);
+  }
   return { space: { ...space, tree, pages }, superseded };
+}
+
+/**
+ * A change waiting on this phone for `pageId` was resolved (sent as a new
+ * page, or discarded): what was kept for it out of what the server took
+ * away (`allowed`) goes now, with the files nothing else keeps (decision
+ * 3), not at the space's next listing, which may never come.
+ */
+export async function changeResolved(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  pageId: PageId,
+): Promise<void> {
+  const kept = ctx.keptContent;
+  if (!kept || kept.closed) return;
+  // In the keeper's turn, from what's kept then: never over a listing it
+  // wrote meanwhile. Whatever the phone remembers of the server's answers,
+  // the page keeps only the versions its tree lists and those changes still
+  // waiting are based on.
+  await kept.store.exclusive(async () => {
+    if (kept.closed) return;
+    const space = kept.space(spaceId);
+    const page = space?.pages.get(pageId);
+    if (!space || !page) return;
+    const bases = await kept.queue.bases().catch(() => null);
+    if (!bases || kept.closed) return;
+    const listed = space.tree.pages.find((each) => each.id === pageId);
+    const needed = new Set<string>(
+      [listed?.draftHead, listed?.publishedHead, bases.get(pageId)].filter(
+        (id): id is NonNullable<typeof id> => !!id,
+      ),
+    );
+    const versions = page.versions.filter((version) => needed.has(version.id));
+    if (versions.length === page.versions.length) return;
+    const pages = new Map(space.pages);
+    if (versions.length > 0) pages.set(pageId, { ...page, versions });
+    else pages.delete(pageId);
+    await kept.keepSpace(spaceId, { ...space, pages });
+    await kept.collect();
+  });
 }
 
 /** For each session's kept content, what the server answered of its pages. */
@@ -96,14 +156,19 @@ export function accessOf(kept: Kept): Map<PageId, Access> {
   writing.set(kept, under);
   kept.keepSpace = (spaceId, space) => {
     const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
-    const shown = allowed(spaceId, space, access);
-    const done = write(spaceId, shown.space).then(() => {
+    const done = (async () => {
+      // What changes waiting on this phone are based on, kept for them. Not
+      // read, nothing is written: taken for none, their bases would go.
+      const bases: ReadonlyMap<PageId, string> =
+        access.size > 0 ? await kept.queue.bases() : new Map();
+      const shown = allowed(spaceId, space, access, bases);
+      await write(spaceId, shown.space);
       for (const pageId of shown.superseded) {
         // Unless answered again meanwhile.
         const held = access.get(pageId);
         if (held && held.spaceId === spaceId && held.at < listedAt) access.delete(pageId);
       }
-    });
+    })();
     let these = under.get(spaceId);
     if (!these) under.set(spaceId, (these = new Set()));
     these.add(done);
