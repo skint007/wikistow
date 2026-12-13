@@ -28,6 +28,15 @@ BOOT_WAIT=${WIKISTOW_BOOT_SECONDS:-600}
 # How many times the build is tried, and how long to wait between tries.
 BUILD_TRIES=${WIKISTOW_BUILD_TRIES:-3}
 BUILD_PAUSE=${WIKISTOW_BUILD_PAUSE_SECONDS:-60}
+# Checked here: a count that isn't a number would never end the tries.
+[[ $BUILD_TRIES =~ ^[1-9][0-9]*$ ]] || {
+  echo "WIKISTOW_BUILD_TRIES must be a whole number, 1 or more" >&2
+  exit 2
+}
+[[ $BUILD_PAUSE =~ ^[0-9]+$ ]] || {
+  echo "WIKISTOW_BUILD_PAUSE_SECONDS must be a whole number of seconds" >&2
+  exit 2
+}
 # The emulator --emulator makes: a small image without Google's apps, for
 # this computer's processor.
 case "$(uname -m)" in
