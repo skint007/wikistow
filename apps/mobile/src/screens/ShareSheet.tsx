@@ -201,14 +201,10 @@ async function saveShare(
       continue;
     }
     try {
-      // Sealed and held on this phone, online too, as offline: the draft's
-      // save uploads what the queue holds first, and it is let go of once
-      // the draft lands. So a draft that ends up waiting, as when its
-      // answer was lost, still has its files when it is sent, though the
-      // server lets go of an upload nothing names after a day (#1048).
-      const input = { name: file.name, mediaType: file.mediaType, bytes };
-      const queue = ctx.keptContent?.queue;
-      const ref = queue ? await queue.attach(page, input) : await writer.attach(page, input);
+      // As the editor and the clipper attach: online, to the server at
+      // once, which says then if it won't take this one; offline, held in
+      // this phone's queue.
+      const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
       progress.attached.set(file.path, ref);
     } catch (error) {
       // Refused for good, as one too large: the rest go on without it. Any
@@ -239,9 +235,15 @@ async function saveShare(
     } catch {
       return { kind: 'tooLong' };
     }
-    // Offline, an earlier try whose answer was lost isn't known as landed
-    // in the queue, which sends it under an ID of its own: it waits to be online.
-    if (progress.filesSent && !live(tools)) return { kind: 'failed' };
+    if (!live(tools)) {
+      // Offline, the draft waits in the queue, which sends only the files it
+      // holds: one uploaded while online isn't, and the server lets go of
+      // it in a day (#1048). Nor is an earlier try whose answer was lost
+      // known as landed there, as it gets an ID of its own. Both wait to be online.
+      if (progress.filesSent) return { kind: 'failed' };
+      const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
+      if (held.length < refs.length) return { kind: 'failed' };
+    }
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
     try {
@@ -352,17 +354,30 @@ export function ShareSheet({
   // Loaded again once online and confirmed, as when the sheet opened
   // offline before the phone kept anything: the server's answer stands.
   const online = live(tools);
+  const loads = useRef(0);
   useEffect(() => {
+    // Only the newest load is shown: an older one, as a slow read of
+    // what's kept, never replaces the server's answer.
+    loads.current += 1;
+    const mine = loads.current;
+    const current = () => !gone.current && mine === loads.current;
     void loadPlaces(toolsNow.current).then(
       ({ places: found, home }) => {
-        if (gone.current) return;
+        if (!current()) return;
         setPlaces(found);
         const first =
           found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
-        setChosen((now) => now ?? (first ? placeKey(first) : null));
+        // The place chosen, while it is still one.
+        setChosen((now) =>
+          now !== null && found.some((each) => placeKey(each) === now)
+            ? now
+            : first
+              ? placeKey(first)
+              : null,
+        );
       },
       (error: unknown) => {
-        if (gone.current) return;
+        if (!current()) return;
         if (signedOutError(error)) toolsNow.current.signedOut();
         else setPlaces([]);
       },
