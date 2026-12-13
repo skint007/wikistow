@@ -34,6 +34,8 @@ The server exits with status `1` whenever it cannot be sure no restore is runnin
 
 The server never waits for Postgres to return. Without a restart policy, every Postgres restart leaves WikiStow down until you start it manually.
 
+Losing one of its other sessions, as `pg_terminate_backend` or `idle_in_transaction_session_timeout` causes, fails only the request or sweep using it, and the server runs on.
+
 ### First administrator
 
 A fresh server has no accounts. Anyone who can reach it can claim the administrator account until it exists, so complete setup right after first start, before sharing the address:

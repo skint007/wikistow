@@ -16,7 +16,8 @@ async function freePort(): Promise<number> {
 /**
  * The real server, src/main.ts, started in a process of its own on
  * `databaseUrl` and `blobDir`, as the container starts it.
- * It applies pending migrations itself, and sends no mail. Call it in a test:
+ * It applies pending migrations itself, sends no mail, and follows no plugin
+ * catalog, so it reaches nothing outside this machine. Call it in a test:
  * it is stopped when the test ends, if it still runs.
  */
 export async function startServer(databaseUrl: string, blobDir: string) {
@@ -31,6 +32,7 @@ export async function startServer(databaseUrl: string, blobDir: string) {
       BETTER_AUTH_SECRET: 'test-secret-that-is-longer-than-32-characters',
       SMTP_URL: 'smtp://127.0.0.1:1',
       SMTP_FROM: 'WikiStow <test@localhost>',
+      PLUGIN_CATALOG: 'off',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
