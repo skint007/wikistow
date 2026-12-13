@@ -653,25 +653,25 @@ function sharedRun(
     };
     return found(ours, i, endI) && found(theirs, j, endJ);
   };
+  // First as found or moved in to where words end, in either, if what's
+  // left is still found once in each: one ending inside a word, as `call
+  // Alic` of `call Alice`, or `Ann` of `Anna`, leaves the rest of it to the
+  // change beside it, which a selection of the word then takes in. Only
+  // then any as found, words or not.
+  const inside = (k: number, start: number, startB: number) =>
+    inWord(ours, k, beside) || inWord(theirs, startB + k - start, besideB);
   for (const [runEnd, runEndB] of ends) {
     const [start, startB] = [runEnd - length, runEndB - length];
-    // With its ends moved in to where words end, if what's left is still
-    // found once in each: one ending inside a word, as `call Alic` of
-    // `call Alice`, leaves the rest of it to the change beside it, which a
-    // selection of the word then takes in.
-    // In either: the same text can end a word in one and not the other, as
-    // `Ann` of `Ann now` and of `Anna`.
-    const inside = (k: number) =>
-      inWord(ours, k, beside) || inWord(theirs, startB + k - start, besideB);
     let [inner, innerEnd] = [start, runEnd];
-    while (inner < innerEnd && inside(inner)) inner++;
-    while (innerEnd > inner && inside(innerEnd)) innerEnd--;
-    const moved = inner > start || innerEnd < runEnd;
-    if (moved && innerEnd - inner >= RUN_MIN) {
-      const fits = once(inner, innerEnd - inner);
-      if (fits === null) return null;
-      if (fits) return [inner, startB + inner - start, innerEnd - inner];
-    }
+    while (inner < innerEnd && inside(inner, start, startB)) inner++;
+    while (innerEnd > inner && inside(innerEnd, start, startB)) innerEnd--;
+    if (innerEnd - inner < RUN_MIN) continue;
+    const fits = once(inner, innerEnd - inner);
+    if (fits === null) return null;
+    if (fits) return [inner, startB + inner - start, innerEnd - inner];
+  }
+  for (const [runEnd, runEndB] of ends) {
+    const [start, startB] = [runEnd - length, runEndB - length];
     const fits = once(start, length);
     if (fits === null) return null;
     if (fits) return [start, startB, length];

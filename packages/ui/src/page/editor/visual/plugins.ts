@@ -203,40 +203,56 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
 }
 
 /**
+ * The range `from` to `to` through `map`, a step of a change from outside,
+ * keeping to the text it covered: an end a change touches, from inside or
+ * at it, goes to that change's far side, so text put in or put in place of
+ * any at either end is never in it. Covered whole, or once empty, it's a
+ * place, as close to where it was as can be, before what went in there.
+ */
+function inward(from: number, to: number, map: StepMap): [number, number] {
+  if (from >= to) {
+    const at = map.map(from, -1);
+    return [at, at];
+  }
+  let [start, end]: (number | null)[] = [null, null];
+  map.forEach((oldStart, oldEnd, newStart, newEnd) => {
+    if (start === null && oldStart <= from && from <= oldEnd) start = newEnd;
+    if (end === null && oldStart <= to && to <= oldEnd) end = newStart;
+  });
+  const [mapped, mappedEnd] = [start ?? map.map(from, 1), end ?? map.map(to, -1)];
+  return mapped < mappedEnd ? [mapped, mappedEnd] : [mappedEnd, mappedEnd];
+}
+
+/**
  * `selection` through `tr`, a change from outside (`EXTERNAL`): as the
- * editor maps any, but a selection of text keeps to the text it covered,
- * so what someone else put in at either end stays outside it, and the
- * person's next keystroke can't replace it (#1056). Mapped otherwise, as
- * when what it covered went, it's as the editor maps it.
+ * editor maps any, but a selection of text keeps to the text it covered
+ * (`inward`), so the person's next keystroke can't replace what someone
+ * else put in (#1056). Once none of its text is left, it's a cursor where
+ * it was, in text, as files uploading there go (`textAt`).
  */
 export function mapFromOutside(selection: Selection, tr: Transaction): Selection {
   const mapped = selection.map(tr.doc, tr.mapping);
   if (!(selection instanceof TextSelection) || selection.empty) return mapped;
-  // Step by step: a step replacing all it covers leaves it a cursor before
-  // what goes in, where ProseMirror keeps the ends of a range replaced whole.
   let [from, to] = [selection.from, selection.to];
-  for (const map of tr.mapping.maps) {
-    let whole: number | null = null;
-    map.forEach((start, end, newStart) => {
-      if (whole === null && end > start && start <= from && to <= end) whole = newStart;
-    });
-    [from, to] = whole === null ? [map.map(from, 1), map.map(to, -1)] : [whole, whole];
-  }
-  // What it covered gone: a cursor where it was, in text, before what's put
-  // in there, as files uploading there go (`upload`).
-  const cursor = () => {
-    const $at = tr.doc.resolve(Math.min(from, to));
-    if ($at.parent.inlineContent) return TextSelection.create(tr.doc, $at.pos);
-    return Selection.findFrom($at, 1, true) ?? Selection.findFrom($at, -1, true) ?? mapped;
-  };
-  if (from >= to) return cursor();
+  for (const map of tr.mapping.maps) [from, to] = inward(from, to, map);
+  const cursor = () => TextSelection.create(tr.doc, textAt(tr.doc, from)) as Selection;
+  if (from >= to)
+    return tr.doc.resolve(textAt(tr.doc, from)).parent.inlineContent ? cursor() : mapped;
   // An end whose text went is the nearest text inside it.
   const [$from, $to] = [tr.doc.resolve(from), tr.doc.resolve(to)];
   const kept =
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
       : TextSelection.between($to, $from);
-  return kept.from >= from && kept.to <= to && !kept.empty ? kept : cursor();
+  if (kept.from >= from && kept.to <= to && !kept.empty) return kept;
+  return tr.doc.resolve(textAt(tr.doc, from)).parent.inlineContent ? cursor() : mapped;
+}
+
+/** `at` in `doc`, or the nearest place in text after it, else before it. */
+function textAt(doc: Node, at: number): number {
+  const $at = doc.resolve(at);
+  if ($at.parent.inlineContent) return at;
+  return (Selection.findFrom($at, 1, true) ?? Selection.findFrom($at, -1, true))?.from ?? at;
 }
 
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
@@ -263,9 +279,15 @@ function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
 
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
+  // From outside, kept to the text it covered, as the person's selection is (`inward`).
+  const outside = !!tr.getMeta(EXTERNAL);
   for (const map of tr.mapping.maps) {
     touched ||= ranges.some((range) => changesIn(range, map));
-    ranges = ranges.map((range) => mapSpan(range, map));
+    ranges = ranges.map((range) => {
+      if (!outside || range.from === range.to) return mapSpan(range, map);
+      const [from, to] = inward(range.from, range.to, map);
+      return { from, to };
+    });
   }
   return {
     ranges,
@@ -392,7 +414,8 @@ export const pasting = (
         // Collapsed, as by Backspace, it's the person's cursor wherever they
         // type, which the files don't take after them.
         const waiting =
-          (selection.empty && selection.from === start) ||
+          (selection.empty &&
+            (selection.from === start || selection.from === textAt(state.doc, start))) ||
           (!!range.mine && !range.mine.empty && range.mine.eq(selection));
         // One step to undo, of its own: what was selected comes back with it.
         const tr = closeHistory(state.tr);

@@ -900,6 +900,31 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe(`Kindly send ${long}List by Friday.\n`);
     });
 
+    it('puts long text pasted in its own paragraph, though another changed the one before too (#1056)', async () => {
+      const m = await mount('First\n\nSecond\n');
+      m.dom.focus();
+      selectText(m, 'Second');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('# First\n\n# Changed\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toContain(long);
+      expect(m.handle.read().startsWith('# First\n')).toBe(true);
+    });
+
+    it('keeps long text pasted off what another put in place of the end of its selection (#1056)', async () => {
+      const m = await mount('Please send Plan by Monday.\n');
+      m.dom.focus();
+      selectText(m, 'send Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Kindly ${long}List by Friday.\n`);
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
@@ -1209,6 +1234,32 @@ describe('the visual surface', () => {
         act(() => void m.uploads[0]?.place(LINK));
         await type('x');
         expect(m.handle.read()).toBe(`Before\n\n# ${LINK}xAfter\n`);
+      });
+
+      it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
+        const m = await mount('Please send the Plan by Monday.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Kindly send ${LINK}xList by Friday.\n`);
+      });
+
+      it('puts the cursor after the files once another took out what was selected before code (#1056)', async () => {
+        const m = await mount('Before\n\nSelected\n\n```\nAfter\n```\n');
+        m.dom.focus();
+        select(m, 'Selected');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Before\n\n```\nAfter\n```\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Before\n\n\`\`\`\nAfter\n\`\`\`\n\n${LINK}x\n`);
       });
 
       it('leaves the cursor where the person types after deleting it', async () => {
