@@ -41,6 +41,13 @@ export const outcomeUnknown = (error: unknown): boolean =>
   (error.code === 'network' || error.code === 'unreadable-response' || error.status >= 500);
 
 /**
+ * Whether the server's refusal `error` says nothing of the change itself,
+ * which may go if tried later: too many requests (429), or the server failed (5xx).
+ */
+export const refusedForNow = (error: unknown): boolean =>
+  error instanceof ApiError && (error.status === 429 || error.status >= 500);
+
+/**
  * Whether `error` means no answer from the server (ADR 0009, decision 4):
  * none at all, or a 5xx that isn't WikiStow's own JSON error, as a proxy or
  * tunnel gives when the server behind it is down (Cloudflare's 521 to 530
