@@ -145,7 +145,7 @@ async function saveShare(
   place: SharePlace,
   title: string,
   gone: () => boolean,
-  /** Files held here were sent again one at a time once already. */
+  /** Tried again once already, after a file was refused with the draft. */
   again = false,
 ): Promise<Outcome> {
   const { ctx, library } = tools;
@@ -247,6 +247,36 @@ async function saveShare(
       const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
       if (held.length < refs.length) return { kind: 'failed' };
     }
+    // A file refused with the draft, not yet put down to one: each file
+    // held here goes up again alone, as held, sealed already, to the
+    // server only, so the one it refuses is left out and let go of, and
+    // the rest stay as they are. Online only, and finished before the
+    // draft is tried again, so a refused file never waits in the queue.
+    if (progress.refusal !== null && !live(tools)) return { kind: 'failed' };
+    if (progress.refusal === 'check') {
+      const queue = ctx.keptContent?.queue;
+      let found = false;
+      for (const ref of (await queue?.held(refs)) ?? []) {
+        // One that can't be read can't be checked, nor sent: tried again.
+        const blob = await queue?.blob(ref.blobHash).catch(() => null);
+        if (!blob) return { kind: 'failed' };
+        try {
+          await library.uploadHeld(ctx, page, blob);
+        } catch (error) {
+          if (!fileRefused(error)) return failure(error);
+          found = true;
+          for (const file of shared.files) {
+            if (progress.attached.get(file.path)?.blobHash !== ref.blobHash) continue;
+            progress.attached.delete(file.path);
+            progress.leftOut.add(file.path);
+          }
+          void queue?.sent([ref]).catch(() => {});
+        }
+      }
+      progress.refusal = found ? null : 'online';
+      // Saved again without the one refused.
+      if (found) return saveShare(tools, share, place, title, gone, again);
+    }
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
     try {
@@ -259,37 +289,17 @@ async function saveShare(
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         // Refused, so this try didn't land; one before it still may have.
         if (refused(error) && !filesBefore) progress.filesSent = false;
-        // A file held here, uploaded with the draft, was refused, not
-        // knowing which: each held goes up again alone, as the queue holds
-        // it, sealed already, to the server only, so the one it refuses is
-        // found, left out and let go of, and the rest stay as they are.
-        if (fileRefused(error) && !again) {
-          const queue = ctx.keptContent?.queue;
-          const held = (await queue?.held(refs)) ?? [];
-          let found = false;
-          for (const ref of held) {
-            const blob = await queue?.blob(ref.blobHash);
-            if (!blob) continue;
-            try {
-              await library.uploadHeld(ctx, page, blob);
-            } catch (each) {
-              if (!fileRefused(each)) return failure(each);
-              found = true;
-              for (const file of shared.files) {
-                if (progress.attached.get(file.path)?.blobHash !== ref.blobHash) continue;
-                progress.attached.delete(file.path);
-                progress.leftOut.add(file.path);
-              }
-              void queue?.sent([ref]).catch(() => {});
-            }
-          }
-          if (found) return saveShare(tools, share, place, title, gone, true);
+        // A file refused with the draft: found before it's tried again.
+        if (fileRefused(error)) {
+          progress.refusal = 'check';
+          if (!again) return saveShare(tools, share, place, title, gone, true);
         }
         return failure(error);
       }
       // Landed by an earlier try: its files held here go, as after any save that lands.
       void ctx.keptContent?.queue.sent(refs).catch(() => {});
     }
+    progress.refusal = null;
     progress.saved = true;
   }
   // Anything of it still in this phone's queue: not on the server yet, so

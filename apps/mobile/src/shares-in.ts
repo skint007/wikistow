@@ -24,6 +24,12 @@ export type ShareProgress = {
   leftOut: Set<string>;
   /** A request to save the draft with the files may have gone. */
   filesSent: boolean;
+  /**
+   * A refusal of the files' draft for one of its files, not yet put down to
+   * which (`check`), or found to be none of those held (`online`): either
+   * way, settled online before the draft is tried again.
+   */
+  refusal: 'check' | 'online' | null;
   /** The draft with the files is saved. */
   saved: boolean;
   /** The person chose not to save it, after its page may have been made. */
@@ -73,6 +79,7 @@ export function nextShare(
             attached: new Map(),
             leftOut: new Set(),
             filesSent: false,
+            refusal: null,
             saved: false,
             dropped: false,
             running: null,
