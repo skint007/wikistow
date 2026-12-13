@@ -23,9 +23,14 @@ type Following = {
  * while it runs, go in one run after. A run that fails waits for the next
  * change; one for a session that keeps nothing, or is closed, does nothing.
  * `ran` is told each time a run ends, as the Pages tab loads what's shown
- * again.
+ * again; `kept` after each pass of it, done or not, as Search checks its
+ * results against what was kept at once.
  */
-export function keeper(keep: Keep, ran: (ctx: ClientContext) => void = () => {}) {
+export function keeper(
+  keep: Keep,
+  ran: (ctx: ClientContext) => void = () => {},
+  kept: (ctx: ClientContext) => void = () => {},
+) {
   const following = new WeakMap<ClientContext, Following>();
 
   async function run(ctx: ClientContext, state: Following) {
@@ -40,6 +45,9 @@ export function keeper(keep: Keep, ran: (ctx: ClientContext) => void = () => {})
           // Locked: nothing more to keep for this session. No answer, or
           // access changed: the next change, or coming back online, keeps it.
           if (ctx.keptContent?.closed) return;
+        } finally {
+          // What it wrote, whole or in part.
+          if (!ctx.keptContent?.closed) kept(ctx);
         }
       }
     } finally {

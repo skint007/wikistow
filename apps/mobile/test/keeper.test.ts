@@ -54,6 +54,32 @@ describe('the keeper', () => {
     expect(runs).toEqual(['all', [space('c'), space('d')]]);
   });
 
+  it('says each pass it kept, a failed one too, and the run once it ends', async () => {
+    vi.useFakeTimers();
+    const said: string[] = [];
+    let finish = () => {};
+    let passes = 0;
+    const keep = keeper(
+      async () => {
+        passes += 1;
+        if (passes === 1) {
+          await new Promise<void>((resolve) => (finish = resolve));
+          throw new Error('no answer');
+        }
+      },
+      () => void said.push('ran'),
+      () => void said.push('kept'),
+    );
+    const ctx = session();
+    keep.changed(ctx);
+    await vi.advanceTimersByTimeAsync(GATHER_MS);
+    // A change while it runs: a second pass, after the first is said.
+    keep.changed(ctx, [space('c')]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said).toEqual(['kept', 'kept', 'ran']);
+  });
+
   it('keeps nothing for a session that keeps nothing, is closed, or waits to be confirmed', async () => {
     vi.useFakeTimers();
     const runs: unknown[] = [];

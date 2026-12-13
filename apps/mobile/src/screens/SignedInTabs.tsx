@@ -288,9 +288,12 @@ export function SignedInTabs({
       makeKeeper(
         (ctx, spaces) => given.library.keep(ctx, spaces),
         () => {
-          for (const listener of kept) listener();
           if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
+        },
+        // After each pass, not only the run's end: a run of changes keeps passing.
+        () => {
+          for (const listener of kept) listener();
         },
       ),
     [given.library, given.connection, queries, kept],

@@ -25,7 +25,7 @@ import { editorOpen } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 
-/** How long after the last of a run of changes the shown index is built again. */
+/** How long after the first of a run of changes the shown index is built again. */
 const REBUILD_MS = 1_000;
 
 type PageIndex = searchOperations.PageIndex;
@@ -110,6 +110,7 @@ export function SearchTab({
     const builtAt = tick();
     const startedAt = Date.now();
     const keptThen = new Set<string>(current.current.ctx.keptContent?.spaceIds() ?? []);
+    seen.current = new Set(keptThen);
     setIndexing((now) => (now?.state === 'ready' ? now : { state: 'building' }));
     const tools = current.current;
     const { ctx: opened } = tools;
@@ -172,10 +173,12 @@ export function SearchTab({
   // What changed since it was built: the pages kept (the keeper's runs), a
   // space's tree loaded again, the changes waiting on this phone, or what
   // the server took away. Built again at once while shown, a moment after
-  // the last of a run of changes; otherwise when next shown.
+  // the first of a run of changes; otherwise when next shown.
   const shownNow = useRef(false);
-  // Each keeper run: results are held against the trees it kept at once.
+  // Each keeper pass: results are held against the trees it kept at once.
   const [keptRuns, setKeptRuns] = useState(0);
+  // The spaces kept since the last build began, as well as then (`keptThen`).
+  const seen = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const changed = useCallback(() => {
     stale.current = true;
@@ -195,6 +198,8 @@ export function SearchTab({
         }
       }),
       current.current.onKept?.(() => {
+        // Spaces kept since the build began, which a later removal holds against.
+        for (const id of current.current.ctx.keptContent?.spaceIds() ?? []) seen.current.add(id);
         setKeptRuns((count) => count + 1);
         changed();
       }) ?? (() => {}),
@@ -250,7 +255,7 @@ export function SearchTab({
       if (trees.has(spaceId)) return trees.get(spaceId) ?? null;
       const space = ctx.keptContent?.space(spaceId as SpaceId);
       const found = !space
-        ? indexing.keptThen.has(spaceId)
+        ? indexing.keptThen.has(spaceId) || seen.current.has(spaceId)
           ? ('gone' as const)
           : null
         : Date.parse(space.listedAt) > indexing.startedAt

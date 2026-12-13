@@ -81,7 +81,7 @@ export type PagesTools = {
    * the server's answers would be judged by what opening skipped.
    */
   confirmed: boolean;
-  /** Tells `listener` each time the keeper ends a run (`keeper`'s `ran`), as Search builds again. */
+  /** Tells `listener` after each pass of the keeper (`keeper`'s `kept`), as Search checks again. */
   onKept?: (listener: () => void) => () => void;
 };
 
