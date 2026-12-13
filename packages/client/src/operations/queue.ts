@@ -11,10 +11,10 @@ import {
   publicLinkRoutes,
   RevisionId,
   SpaceId,
-  type pageRoutes,
+  pageRoutes,
 } from '@wikistow/contracts';
 import { z } from 'zod';
-import { ApiError, noAnswer } from '../api/client.ts';
+import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
 import { COVER_NAMESPACE, coverLeftBehind, reviseCover } from '../cover.ts';
 import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
@@ -2351,22 +2351,31 @@ export class OfflineQueue {
     held?: (pageId: PageId) => Promise<boolean>,
   ): Promise<'offline' | 'held' | void> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
-    const attempt = entry.sending ?? (await this.#record(entry, held));
-    if (attempt === 'held') return 'held';
-    if (!attempt) return;
+    const recorded = entry.sending
+      ? { sending: entry.sending, made: false }
+      : await this.#record(entry, held);
+    if (recorded === 'held') return 'held';
+    if (!recorded) return;
+    const attempt = recorded.sending;
+    // Recorded before this round, as by a try whose answer was lost, or by
+    // a window that saved under its own ID meanwhile: it may have landed.
+    const earlier = !recorded.made;
     this.#emit({
       kind: 'recorded',
       spaceId: entry.spaceId,
       pageId: entry.id,
       revisionId: attempt.revisionId,
     });
-    // Whether its own request went.
-    let asked = false;
+    // Whether it may have landed, as each of its requests' answers says
+    // (`requestFailed`): a failure before or between them says nothing.
+    let unsure = earlier;
+    const requestFailed = (error: unknown) => {
+      unsure = mayStillHaveLanded(unsure, error);
+    };
     // What refused an earlier try's files, whose request went without them.
     let refusedFiles: unknown = null;
     try {
       if (entry.newPage) {
-        asked = true;
         const { title, markdown, extensions } = attempt.payload;
         await createPage(ctx, {
           spaceId: entry.spaceId,
@@ -2394,7 +2403,6 @@ export class OfflineQueue {
           if (!failureOf(error)) throw error;
           refusedFiles = error;
         }
-        asked = true;
         await saveDraft(ctx, {
           page,
           basedOn: entry.basedOn,
@@ -2404,25 +2412,49 @@ export class OfflineQueue {
           ...(entry.region && { tableRegion: entry.region }),
           linkChoices: new Map(Object.entries(entry.picks)),
           ...(read && { read }),
+          requestFailed,
         });
       }
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        // Recorded just now, and its own request never went: no try at all,
-        // so the next is recorded from the change as it is then.
-        if (!asked && !entry.sending) await this.#unrecord(entry.id, attempt.revisionId);
+        // A page made offline goes under the IDs it was made with in any case.
+        if (entry.newPage) return failure ? this.#stop(entry, failure) : 'offline';
+        // A draft: its try goes only once known not to have landed
+        // (`unsure`), and stopped, it goes in the stop's own write, which
+        // touches no other try, as one a window recorded meanwhile.
+        const own = { attempt: attempt.revisionId, keep: unsure };
         // Not landed, and its files can't go: stopped for them, as refused.
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
-          return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
+          return this.#stop(entry, failureOf(refusedFiles) ?? refused(error), own);
         }
-        return failure ? this.#stop(entry, failure) : 'offline';
+        // A conflict met before its request was answered, as when draft
+        // retention removed the base it opens first: it may be with its own
+        // save, which the page's draft head, or the version itself, shows (#1060).
+        let landed = false;
+        if (failure?.kind === 'conflict' && unsure) {
+          try {
+            landed = await landedAs(ctx, page, attempt.revisionId, error);
+          } catch (check) {
+            // Unanswered: it waits as it is, its ID kept.
+            if (!failureOf(check)) return 'offline';
+          }
+        }
+        if (!landed) {
+          if (failure) return this.#stop(entry, failure, own);
+          // No answer: known not to have landed, whatever came after, it
+          // goes, so the next round never takes it for one that may have.
+          // Else it waits as it is, its ID kept.
+          if (!unsure) await this.#unrecord(entry.id, attempt.revisionId);
+          return 'offline';
+        }
       }
     }
     await this.#landed(entry, attempt);
   }
 
-  // What was recorded as `revisionId` was never sent: it goes, unless recorded again since.
+  // What was recorded as `revisionId` is known not to have landed: it goes,
+  // unless recorded again since.
   async #unrecord(pageId: PageId, revisionId: RevisionId) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#page(pageId);
@@ -2436,11 +2468,12 @@ export class OfflineQueue {
   async #record(
     entry: QueuedPage,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sending | 'held' | null> {
+  ): Promise<{ sending: Sending; made: boolean } | 'held' | null> {
     return this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
       if (!current || current.failure) return null;
-      if (current.sending) return current.sending;
+      // Recorded meanwhile, as by a window's save under its own ID: not made here.
+      if (current.sending) return { sending: current.sending, made: false };
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
       const partial = current.newPage !== null && hasFiles(current.payload);
       const sending: Sending = {
@@ -2450,7 +2483,7 @@ export class OfflineQueue {
         partial,
       };
       await this.#write({ ...current, sending });
-      return sending;
+      return { sending, made: true };
     });
   }
 
@@ -2502,8 +2535,15 @@ export class OfflineQueue {
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
-  // Stopped, waiting for the person. What was recorded didn't land.
-  async #stop(entry: QueueEntry, failure: QueueFailure) {
+  // Stopped, waiting for the person. What was recorded didn't land, unless
+  // a page's draft may have (`own.keep`): then it stays recorded, and goes
+  // again under that ID, as one whose answer was lost does (#1061).
+  // A publish's own try isn't kept so (#1083).
+  async #stop(
+    entry: QueueEntry,
+    failure: QueueFailure,
+    own?: { attempt: RevisionId; keep: boolean },
+  ) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
       if (!current) return;
@@ -2520,7 +2560,11 @@ export class OfflineQueue {
       }
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
-      await this.#write({ ...current, failure: rebased ? null : failure, sending: null });
+      // A draft's own try (`own`) goes unless kept; any other recorded
+      // meanwhile, as by a window's save under its own ID, stays as it is.
+      const sending =
+        own && (current.sending?.revisionId !== own.attempt || own.keep) ? current.sending : null;
+      await this.#write({ ...current, failure: rebased ? null : failure, sending });
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep.
       const publish = await this.#publish(current.id);
@@ -2596,6 +2640,55 @@ function failureOf(error: unknown): QueueFailure | null {
   if (code === 'stale-head') return { kind: 'conflict' };
   if (code === 'not-found' || code === 'forbidden') return { kind: 'gone' };
   return { kind: 'refused', message: error instanceof Error ? error.message : String(error) };
+}
+
+/**
+ * Whether a draft of a page the server has, tried under a recorded ID, may
+ * have landed (`unsure`, before: whether it was sent before), once one of
+ * its requests failed with `error`. An answer whose outcome is unknown
+ * (`outcomeUnknown`: none, none it could read, or a 5xx) says it may have.
+ * Only a refusal the server gives after its check for a replay says it
+ * didn't: not one for now (429), nor a session that ended (401), nor that
+ * the page is out of reach (`not-found`, `forbidden`), which it checks
+ * first; those leave it as it was. So does a
+ * failure before or between its requests, as opening its base, which
+ * `requestFailed` never hears (#1061, #1075).
+ */
+function mayStillHaveLanded(unsure: boolean, error: unknown): boolean {
+  if (outcomeUnknown(error)) return true;
+  const before =
+    error instanceof ApiError &&
+    (error.status === 401 || error.code === 'not-found' || error.code === 'forbidden');
+  return refusedForNow(error) || before ? unsure : false;
+}
+
+/**
+ * Whether a draft sent under `revisionId` landed, as a conflict met before
+ * its request was answered (`error`) may hide: the page's draft head is
+ * that version, or the server holds it, as a draft of this page. Read as
+ * the server lists it, not opened, so no key or contacts read can count
+ * for it. Only that, never a guess from its absence, as a save of it may
+ * still be under way.
+ */
+async function landedAs(
+  ctx: ClientContext,
+  page: PageRef,
+  revisionId: RevisionId,
+  error: unknown,
+): Promise<boolean> {
+  if (error instanceof ApiError && error.detail.draftHead === revisionId) return true;
+  const { revisions } = await ctx.api.call(pageRoutes.fetchRevisions, {
+    body: { ids: [revisionId] },
+  });
+  return revisions.some(({ revision: { record } }) => {
+    return (
+      record.revisionId === revisionId &&
+      record.installationId === ctx.installationId &&
+      record.spaceId === page.spaceId &&
+      record.pageId === page.pageId &&
+      record.audience === 'draft'
+    );
+  });
 }
 
 /** The server's refusal, as the person reads it. */

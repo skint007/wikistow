@@ -852,7 +852,6 @@
       "shotFailedKept": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez. Sa page garde votre note et le lien.",
       "shotUnreadable": "WikiStow n’a pas pu lire cette capture d’écran.",
       "shotUnreadableKept": "WikiStow n’a pas pu lire cette capture d’écran. Sa page garde votre note et le lien.",
-      "shotTooLarge": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Choisissez une zone plus petite.",
       "shotTooLargeKept": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Sa page garde votre note et le lien.",
       "noFolders": "WikiStow n’a pas pu charger vos dossiers.",
       "noChoice": "L’extrait n’a pas été enregistré : aucun dossier n’a été choisi.",

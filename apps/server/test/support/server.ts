@@ -16,7 +16,8 @@ async function freePort(): Promise<number> {
 /**
  * The real server, src/main.ts, started in a process of its own on
  * `databaseUrl` and `blobDir`, as the container starts it.
- * It applies pending migrations itself, and sends no mail. Call it in a test:
+ * It applies pending migrations itself, sends no mail, and follows no plugin
+ * catalog, so it reaches nothing outside this machine. Call it in a test:
  * it is stopped when the test ends, if it still runs.
  */
 export async function startServer(databaseUrl: string, blobDir: string) {
@@ -31,6 +32,7 @@ export async function startServer(databaseUrl: string, blobDir: string) {
       BETTER_AUTH_SECRET: 'test-secret-that-is-longer-than-32-characters',
       SMTP_URL: 'smtp://127.0.0.1:1',
       SMTP_FROM: 'WikiStow <test@localhost>',
+      PLUGIN_CATALOG: 'off',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -46,24 +48,34 @@ export async function startServer(databaseUrl: string, blobDir: string) {
     child.kill('SIGKILL');
     await exited;
   });
+  /**
+   * Wait until it has logged each of `events`, and, for each of `ended`,
+   * that event or its `<event>-failed`, as a sweep that ran, whichever way
+   * it went. Starting takes seconds on an idle machine and many times that
+   * on a runner shared with other pipelines, so this waits up to 45 seconds.
+   */
+  async function waitForEnd(events: string[], ended: string[]) {
+    const logged = (...names: string[]) => logs.some((line) => names.includes(line.event));
+    const until = Date.now() + 45_000;
+    while (
+      !events.every((event) => logged(event)) ||
+      !ended.every((event) => logged(event, `${event}-failed`))
+    ) {
+      if (child.exitCode !== null || Date.now() > until) {
+        throw new Error(
+          `never logged ${[...events, ...ended].join(', ')}: ${JSON.stringify(logs)}`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
   return {
     logs,
     /** Its exit status, once it stops. */
     exited,
-    /**
-     * Wait until it has logged each of `events`. Starting takes seconds on
-     * an idle machine and many times that on a runner shared with other
-     * pipelines, so this waits up to 45 seconds.
-     */
-    async waitFor(...events: string[]) {
-      const until = Date.now() + 45_000;
-      while (!events.every((event) => logs.some((line) => line.event === event))) {
-        if (child.exitCode !== null || Date.now() > until) {
-          throw new Error(`never logged ${events.join(', ')}: ${JSON.stringify(logs)}`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    },
+    /** Wait until it has logged each of `events` (see `waitForEnd`). */
+    waitFor: (...events: string[]) => waitForEnd(events, []),
+    waitForEnd,
     /** Stop it as Docker does, and give its exit status. */
     async stop() {
       child.kill('SIGTERM');

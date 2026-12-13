@@ -1704,14 +1704,7 @@ export class LiveParticipant {
       const misplaced = copy.edit(() => {
         writeTarget(copy, targetOf(restored));
         chooseAsIn(copy, linkTableOf(restored));
-        // A character put in and taken out again: the change always holds a
-        // struct of this further join's own, which nobody else can hold. So
-        // a restore that only deleted others' text, its writer gone before
-        // sending it, is still told from a present join's deletion on its
-        // way, and once folded in, never counted as the session's own (#998).
-        const body = copy.text('body');
-        body.insert(body.length, '\n');
-        body.delete(body.length - 1, 1);
+        holdOwnStruct(copy);
       }, LOCAL_ORIGIN);
       if (misplaced.length > 0) throw new Error('The version doesn’t fit the live page');
       const written = this.#payload(restored, copy);
@@ -1964,6 +1957,10 @@ export class LiveParticipant {
         let placed = true;
         const misplaced = copy.edit(() => (placed = make(copy, tries > 0)), LOCAL_ORIGIN);
         if (!placed || misplaced.length > 0 || updates.length === 0) return null;
+        // Only deletions: then with a struct of its own, as a restore's (#1073).
+        if (Y.getState(copy.doc.store, clientId) === 0) {
+          copy.edit(() => holdOwnStruct(copy), LOCAL_ORIGIN);
+        }
         return {
           copy,
           copied,
@@ -2568,8 +2565,23 @@ export class LiveParticipant {
     }
   }
 
-  // Someone else's change, or a copy's, as Yjs placed it: into the acknowledged copy's log.
+  /**
+   * Someone else's change, or a copy's, as Yjs placed it: into the
+   * acknowledged copy's log. Without anything under this join's own
+   * client: Yjs writes a transaction's update from the store once its
+   * observers have run, so it also holds a local edit an observer made as
+   * it saw the change, which Yjs tells of again as the person's own, and
+   * which is acknowledged only once sent (#1077). Nothing of others' or a
+   * copy's is ever under that client.
+   */
   #tookIn(update: Uint8Array): void {
+    try {
+      // As if every clock of that client were known already.
+      const known = Y.encodeStateVector(new Map([[this.#clientId, Number.MAX_SAFE_INTEGER]]));
+      update = Y.diffUpdate(update, known);
+    } catch {
+      // Yjs's own output always diffs.
+    }
     this.#othersLog.push(update);
     if (this.#othersLog.length >= 256) {
       try {
@@ -3900,10 +3912,14 @@ export class LiveParticipant {
         false,
       );
     }
-    const update = updates.length > 0 ? Y.mergeUpdates(updates) : new Uint8Array([0, 0]);
     const written = this.#payload(draft.payload, copy);
     // Nothing of the session's since the base, and theirs is what the document then writes.
     const unsaved = !sameState(before, base.state) || !samePayload(written, draft.payload);
+    // Saved with only deletions: then with a struct of its own, as a restore's (#1073).
+    if (unsaved && updates.length > 0 && Y.getState(copy.doc.store, clientId) === 0) {
+      copy.edit(() => holdOwnStruct(copy), LOCAL_ORIGIN);
+    }
+    const update = updates.length > 0 ? Y.mergeUpdates(updates) : new Uint8Array([0, 0]);
     // A draft from outside published, or saved on one that was: who edited
     // before it was published with it.
     const people =
@@ -5388,6 +5404,20 @@ function toBase64Url(bytes: Uint8Array): string {
  * before it is given up: a minute, as long as a restore's resend waits.
  */
 const BEAT_MS = 60_000;
+
+/**
+ * A character put in at the end of a copy's body and taken out again, so
+ * the copy's change holds a struct of its further join's own, which nobody
+ * else can hold. So a change that only deleted others' text, saved but
+ * never sent as its writer went, is still told from a present join's
+ * deletion on its way, and folded in, and once folded in, never counted as
+ * the session's own (#998, #1073). Made inside the copy's local edit.
+ */
+function holdOwnStruct(copy: LiveDocument): void {
+  const body = copy.text('body');
+  body.insert(body.length, '\n');
+  body.delete(body.length - 1, 1);
+}
 
 function sleep(ms: number, signal: AbortSignal, also?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
