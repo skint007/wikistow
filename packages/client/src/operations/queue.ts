@@ -2422,22 +2422,27 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        // Recorded just now, and its own request never went: no try at all,
-        // so the next is recorded from the change as it is then. So too a
-        // draft known not to have landed (`unsure`), whatever came after,
-        // such as no answer: the next round never takes it for one that may have.
-        const tryGone = entry.newPage ? !asked && !earlier : !unsure;
-        if (tryGone) await this.#unrecord(entry.id, attempt.revisionId);
+        if (entry.newPage) {
+          // Recorded just now, and its own request never went: no try at
+          // all, so the next is recorded from the change as it is then. A
+          // page made offline goes under the IDs it was made with in any case.
+          if (!asked && !earlier) await this.#unrecord(entry.id, attempt.revisionId);
+          return failure ? this.#stop(entry, failure) : 'offline';
+        }
+        // A draft: its try goes only once known not to have landed
+        // (`unsure`), and stopped, it goes in the stop's own write, which
+        // touches no other try, as one a window recorded meanwhile.
+        const own = { attempt: attempt.revisionId, keep: unsure };
         // Not landed, and its files can't go: stopped for them, as refused.
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
-          return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
+          return this.#stop(entry, failureOf(refusedFiles) ?? refused(error), own);
         }
-        if (!failure) return 'offline';
-        // A draft stopped, its ID kept while it may have landed: the next
-        // try goes under it again, and `duplicate` then says so. A page made
-        // offline is sent under the IDs it was made with whatever is kept.
-        const tried = !entry.newPage && unsure;
-        return this.#stop(entry, failure, { tried: tried ? attempt.revisionId : null });
+        if (failure) return this.#stop(entry, failure, own);
+        // No answer: known not to have landed, whatever came after, it goes,
+        // so the next round never takes it for one that may have. Else it
+        // waits as it is, its ID kept.
+        if (!unsure) await this.#unrecord(entry.id, attempt.revisionId);
+        return 'offline';
       }
     }
     await this.#landed(entry, attempt);
@@ -2525,13 +2530,13 @@ export class OfflineQueue {
   }
 
   // Stopped, waiting for the person. What was recorded didn't land, unless
-  // a page's draft may have (`tried`, its ID): then it stays recorded, and
-  // goes again under that ID, as one whose answer was lost does (#1061).
+  // a page's draft may have (`own.keep`): then it stays recorded, and goes
+  // again under that ID, as one whose answer was lost does (#1061).
   // A publish's own try isn't kept so (#1083).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
-    { tried = null }: { tried?: RevisionId | null } = {},
+    own?: { attempt: RevisionId; keep: boolean },
   ) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
@@ -2547,16 +2552,13 @@ export class OfflineQueue {
       if (current.kind === 'rename' || current.kind === 'publish') {
         return this.#write({ ...current, failure, sending: null });
       }
-      // Only as recorded still: one recorded again or moved meanwhile is no longer this try.
-      const sending =
-        tried !== null && current.sending?.revisionId === tried ? current.sending : null;
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
-      await this.#write({
-        ...current,
-        failure: rebased ? null : failure,
-        sending: rebased ? null : sending,
-      });
+      // A draft's own try (`own`) goes unless kept; any other recorded
+      // meanwhile, as by a window's save under its own ID, stays as it is.
+      const sending =
+        own && (current.sending?.revisionId !== own.attempt || own.keep) ? current.sending : null;
+      await this.#write({ ...current, failure: rebased ? null : failure, sending });
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep.
       const publish = await this.#publish(current.id);
