@@ -8,6 +8,7 @@ import {
   keptOperations,
   memoryKeptStore,
   newId,
+  newFolderMetadata,
   newPayload,
   PageId,
   queueOperations,
@@ -237,6 +238,7 @@ function fakeWriter({
   waiting = null,
   savedSince = false,
   whileAttaching,
+  version = null,
 }: {
   refuse?:
     | 'page'
@@ -256,8 +258,12 @@ function fakeWriter({
   savedSince?: boolean;
   /** The waiting change once a file is attached, as the queue sent it or was refused it meanwhile. */
   whileAttaching?: { waiting: { head: RevisionId | null; payload: PagePayload } | null };
+  /** The version of the change a new page is made as on this device, or null for one made on the server. */
+  version?: number | null;
 } = {}) {
   const calls: { call: string; input: unknown }[] = [];
+  /** The version each save was told the clip's change was made at (`seen`). */
+  const seen: (number | null)[] = [];
   const revisionId = newId(RevisionId);
   let n = 0;
   const writer = {
@@ -267,7 +273,7 @@ function fakeWriter({
       if (input.ids && made.includes(input.ids.pageId)) {
         throw new ApiError(409, 'duplicate', 'That page ID is taken');
       }
-      return { pageId: input.ids?.pageId ?? newId(PageId), revisionId };
+      return { pageId: input.ids?.pageId ?? newId(PageId), revisionId, version };
     },
     async attach(
       page: { pageId: PageId },
@@ -290,7 +296,7 @@ function fakeWriter({
       if (refuse === 'delete-forbidden') throw new ApiError(403, 'forbidden', 'No');
       return 'trashed';
     },
-    draft() {
+    draft(_page: unknown, opened: { seen: number | null }) {
       return {
         waitingHead: async () => waiting?.head ?? null,
         // Version 1, refused by the server without a head, or saved into after the head was read.
@@ -303,6 +309,7 @@ function fakeWriter({
         seen: () => (waiting?.head ? 1 : null),
         save: async (input: DraftSave) => {
           calls.push({ call: 'save', input });
+          seen.push(opened.seen);
           if (refuse === 'save') throw new ApiError(409, 'stale-head', 'Stale');
           if (refuse === 'save-failed') throw new ApiError(500, 'internal', 'Failed');
           return {} as never;
@@ -310,7 +317,7 @@ function fakeWriter({
       };
     },
   } as unknown as PageWriter;
-  return { writer, calls, revisionId };
+  return { writer, calls, revisionId, seen };
 }
 
 // A space's tree as the queue shows it (`withQueued`): folders by ID, each at the top, and pages in them.
@@ -417,7 +424,7 @@ function deps(overrides: Partial<SaveClipDeps> = {}): SaveClipDeps & { asked: st
 
 describe('saving a clip', () => {
   it('makes the page with its text, attaches its images, then points them at the attachments', async () => {
-    const { writer, calls, revisionId } = fakeWriter();
+    const { writer, calls, revisionId, seen } = fakeWriter();
     const run = deps({ writer });
     const saved = await saveClip(
       clip({
@@ -448,8 +455,11 @@ describe('saving a clip', () => {
       },
     });
     expect(calls[1]?.input).toBe('a.png');
+    // On its first draft as the clip left it, never moved onto a change that landed.
     const save = calls[2]?.input as DraftSave;
     expect(save.basedOn).toBe(revisionId);
+    expect(save.asBased).toBe(true);
+    expect(seen).toEqual([null]);
     expect(save.payload.markdown).toBe(
       '---\nsource: https://news.example/story?id=1\nclipped: 2026-11-13\n---\nHi![](attachment:att1)[](https://cdn.test/broken.png)\n',
     );
@@ -478,18 +488,28 @@ describe('saving a clip', () => {
     expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach']);
   });
 
-  it('keeps the text if the save pointing at the images fails, letting go of the images', async () => {
-    const { writer, calls } = fakeWriter({ refuse: 'save' });
-    const saved = await saveClip(
-      clip({ html: '<img src="https://cdn.test/a.png">' }),
-      deps({ writer }),
-    );
-    expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 0, skipped: 1 } });
-    // Kept on this device since they went up (#1048), and listed nowhere now.
-    expect(calls.slice(-2)).toEqual([
-      { call: 'save', input: expect.anything() },
-      { call: 'letGo', input: ['att1'] },
-    ]);
+  it('keeps the text if the save pointing at the images fails, or the page is another window’s by then, letting go of the images', async () => {
+    for (const refuse of ['save', 'save-failed'] as const) {
+      const { writer, calls } = fakeWriter({ refuse });
+      const saved = await saveClip(
+        clip({ html: '<img src="https://cdn.test/a.png">' }),
+        deps({ writer }),
+      );
+      expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 0, skipped: 1 } });
+      // Kept on this device since they went up (#1048), and listed nowhere now.
+      expect(calls.slice(-2)).toEqual([
+        { call: 'save', input: expect.anything() },
+        { call: 'letGo', input: ['att1'] },
+      ]);
+    }
+  });
+
+  it('saves its images into its change waiting here only as it made it', async () => {
+    // Its change still waiting here, as made.
+    const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
+    const { writer, seen } = fakeWriter({ version: 1, waiting });
+    await saveClip(clip({ html: '<img src="https://cdn.test/a.png">' }), deps({ writer }));
+    expect(seen).toEqual([1]);
   });
 
   it('refuses a page too long for one version before making anything', async () => {
@@ -697,44 +717,180 @@ describe('saving a screenshot', () => {
     expect(calls[1]?.input).toBe('Screenshot.jpg');
   });
 
-  it('refuses one the server won’t take as too large, putting the page it made in the trash', async () => {
-    const { writer, calls } = fakeWriter({ refuse: 'attach' });
-    const saved = await saveClip(shot(), deps({ writer }));
-    expect(saved.outcome).toMatchObject({ ok: false, code: 'too-large' });
-    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'deleteNode']);
-    expect(calls[2]?.input).toMatchObject({ spaceId, node: 'page', dropChanges: true });
+  // Never in the trash (#1059): a trash can't be refused as a save is if
+  // another window wrote to the page just before. The page keeps its note
+  // and link, made partly, which a reload or a lock finishes; trying the
+  // clip again makes a second page.
+  it('keeps the page made partly if the screenshot can’t be attached, or saved', async () => {
+    for (const [refuse, code] of [
+      ['attach', 'too-large'],
+      ['attach-failed', 'failed'],
+      ['save-failed', 'failed'],
+    ] as const) {
+      const { writer, calls } = fakeWriter({ refuse });
+      const told: ClipMade[] = [];
+      const saved = await saveClip(
+        shot(),
+        deps({ writer, made: async (page) => void told.push(page) }),
+      );
+      expect(saved.outcome).toMatchObject({
+        ok: false,
+        code,
+        message: expect.stringContaining('Its page keeps your note and link.'),
+      });
+      expect(calls.map((c) => c.call)).not.toContain('deleteNode');
+      expect(told.at(-1)).toMatchObject({ partial: true });
+      // Its file, kept on this device since it went up (#1048), is listed nowhere.
+      if (refuse === 'save-failed')
+        expect(calls.at(-1)).toEqual({ call: 'letGo', input: ['att1'] });
+    }
   });
 
-  it('fails, putting the page in the trash, if the screenshot can’t be attached', async () => {
-    const { writer, calls } = fakeWriter({ refuse: 'attach-failed' });
-    const saved = await saveClip(shot(), deps({ writer }));
-    expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
-    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'deleteNode']);
-  });
-
-  it('lets go of the screenshot if its save fails, putting the page in the trash', async () => {
-    const { writer, calls } = fakeWriter({ refuse: 'save-failed' });
-    const saved = await saveClip(shot(), deps({ writer }));
-    expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
-    // Kept on this device since it went up (#1048), and listed nowhere.
-    expect(calls.map((c) => c.call)).toEqual([
-      'newPageDraft',
-      'attach',
-      'save',
-      'letGo',
-      'deleteNode',
-    ]);
-  });
-
-  it('leaves the page to another window that saved into it meanwhile, its answer lost', async () => {
+  it('leaves the page to another window that wrote to it meanwhile, for good', async () => {
     const { writer, calls } = fakeWriter({ refuse: 'save' });
-    const saved = await saveClip(shot(), deps({ writer }));
+    const told: ClipMade[] = [];
+    const saved = await saveClip(
+      shot(),
+      deps({ writer, made: async (page) => void told.push(page) }),
+    );
     expect(saved.outcome).toMatchObject({
       ok: false,
       message: expect.stringContaining('Its page changed since WikiStow made it'),
     });
     // Theirs: never trashed, nor its change dropped.
     expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'save', 'letGo']);
+    // Still made partly to main, so a lock that hid this meets the same refusal at the unlock.
+    expect(told.at(-1)).toMatchObject({ partial: true });
+    const again = fakeWriter({ refuse: 'save' });
+    const unlocked = await saveClip(shot({ made: told.at(-1)! }), deps({ writer: again.writer }));
+    expect(unlocked.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    // Unlocked offline: unseen, never said saved.
+    const offline = fakeWriter();
+    const unseen = await saveClip(
+      shot({ made: told.at(-1)! }),
+      deps({
+        writer: offline.writer,
+        current: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
+      }),
+    );
+    expect(unseen.outcome).toMatchObject({ ok: false, code: 'failed' });
+    expect(offline.calls).toEqual([]);
+  });
+
+  // Made on this device and sent before the screenshot went in: what was
+  // typed into it before it went may have gone under its first draft.
+  it('saves on a page made here and sent since only while its first draft is the clip’s text', async () => {
+    const first = async () => {
+      const { writer, calls } = fakeWriter();
+      await saveClip(shot(), deps({ writer }));
+      return { ...newPayload(calls[0]!.input as { title: string; markdown: string }) };
+    };
+    const clipped = await first();
+    const typed = { ...clipped, markdown: `${clipped.markdown}Mine\n` };
+    const cover = { ...clipped, extensions: { 'wikistow.cover': { emoji: '🌲' } } };
+    for (const [answer, outcome] of [
+      [(head: RevisionId) => ({ head, payload: clipped }), { ok: true }],
+      // With the link table the server's save works out from its text.
+      [
+        (head: RevisionId) => ({
+          head,
+          payload: { ...clipped, extensions: { 'wikistow.links': { v: 1, links: [] } } },
+        }),
+        { ok: true },
+      ],
+      [
+        (head: RevisionId) => ({ head, payload: typed }),
+        { ok: false, message: expect.stringContaining('Its page changed') },
+      ],
+      [
+        (head: RevisionId) => ({ head, payload: cover }),
+        { ok: false, message: expect.stringContaining('Its page changed') },
+      ],
+      [
+        () => ({ head: newId(RevisionId), payload: clipped }),
+        { ok: false, message: expect.stringContaining('Its page changed') },
+      ],
+      [
+        () => Promise.reject(new ApiError(0, 'network', 'No answer')),
+        { ok: false, message: expect.stringContaining('couldn’t see its page offline') },
+      ],
+      // A server that answers with a failure isn't offline.
+      [
+        () => Promise.reject(new ApiError(500, 'internal', 'Failed')),
+        { ok: false, message: expect.stringContaining('Its page keeps your note and link.') },
+      ],
+    ] as const) {
+      const { writer, calls, revisionId } = fakeWriter({ version: 5 });
+      const saved = await saveClip(
+        shot(),
+        deps({ writer, current: async () => answer(revisionId) }),
+      );
+      expect(saved.outcome).toMatchObject(outcome);
+      expect(calls.map((c) => c.call)).toEqual(
+        outcome.ok ? ['newPageDraft', 'attach', 'save'] : ['newPageDraft', 'attach', 'letGo'],
+      );
+    }
+    // Made on the server, its first draft is the clip's: nothing is read.
+    const online = fakeWriter();
+    const saved = await saveClip(
+      shot(),
+      deps({ writer: online.writer, current: () => Promise.reject(new Error('Not read')) }),
+    );
+    expect(saved.outcome).toMatchObject({ ok: true });
+  });
+
+  it('adds nothing on a change waiting here that another window saved into, however soon it goes', async () => {
+    // Version 1 waits, saved into since the clip made it at 5.
+    const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
+    const { writer, calls } = fakeWriter({ version: 5, waiting });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+  });
+
+  it('adds nothing to a page made here again after a reload, which the server may have already', async () => {
+    // Its change made afresh here, waiting as made.
+    const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
+    const { writer, calls } = fakeWriter({ version: 1, waiting });
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / News',
+      making: true,
+    };
+    const saved = await saveClip(shot({ made: making }), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('couldn’t see its page offline'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+    // Made again on the server, it wasn't there: its first draft is the clip's.
+    const online = fakeWriter();
+    const again = await saveClip(shot({ made: making }), deps({ writer: online.writer }));
+    expect(again.outcome).toMatchObject({ ok: true });
+  });
+
+  it('adds nothing if its change waiting here is refused while the screenshot goes in', async () => {
+    const payload = newPayload({ title: 'A [story]', markdown: 'Look at this\n' });
+    const { writer, calls } = fakeWriter({
+      version: 1,
+      whileAttaching: { waiting: { head: null, payload } },
+    });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: expect.stringContaining('Its page keeps your note and link.'),
+    });
+    // Its file is let go of, and nothing saved into the refused change.
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
   });
 
   it('says its page is made only partly until the screenshot is saved in it', async () => {
@@ -1371,5 +1527,85 @@ describe('a lock while an offline clip saves', () => {
     expect(page).toMatchObject({ id: (saved.outcome as { pageId: PageId }).pageId });
     expect((page as QueuedPage).payload.markdown).toContain('Hi[](https://cdn.test/a.png)');
     expect(kept.closed).toBe(true);
+  });
+});
+
+// Another window writing to the clip's new page while its files go up
+// (#1059): the clip's save names the page as the clip left it, so it meets
+// theirs as a conflict, and the page stays as they wrote it.
+describe('another window’s change to a clip’s page', () => {
+  const who = {
+    identity: generateIdentity({ id: newId(IdentityId), kind: 'human' }),
+    installationId: newId(InstallationId),
+  };
+  async function online() {
+    const kept = await keptOperations.KeptContent.open(memoryKeptStore(), who);
+    const saves: unknown[] = [];
+    const server = {
+      createPage: async () => {},
+      uploadBlob: async () => {},
+      saveDraft: async (input: unknown) => {
+        saves.push(input);
+        return {} as never;
+      },
+    } as unknown as ServerWrites;
+    const writer = createPageWriter({ queue: kept.queue, server, isOnline: () => true });
+    return { kept, writer, saves };
+  }
+  // A writer whose `attach` lets another window, offline, queue its change to the page first.
+  const typedIntoWhileAttaching = (writer: PageWriter, kept: keptOperations.KeptContent) =>
+    ({
+      ...writer,
+      attach: async (page, file) => {
+        const ref = await writer.attach(page, file);
+        const theirs = createPageWriter({
+          queue: kept.queue,
+          server: {} as ServerWrites,
+          isOnline: () => false,
+        }).draft(page, { seen: null });
+        const basedOn = (await theirs.waitingHead()) ?? newId(RevisionId);
+        await theirs.save({ basedOn, payload: newPayload({ title: 'Mine', markdown: 'Mine\n' }) });
+        return ref;
+      },
+    }) as PageWriter;
+
+  it('isn’t taken for the clip’s own, nor written over, made online or here', async () => {
+    for (const parentWaits of [false, true]) {
+      const { kept, writer, saves } = await online();
+      // A folder made here and not sent yet: the page is made here too.
+      const parentId = parentWaits
+        ? (
+            await kept.queue.newFolder({
+              spaceId,
+              parentId: null,
+              metadata: newFolderMetadata('News'),
+            })
+          ).id
+        : folderId;
+      const place = { spaceId, folderId: parentId, path: ['News'] };
+      const saved = await saveClip(
+        clip({
+          mode: 'screenshot',
+          html: '',
+          note: 'Look',
+          screenshot: { bytes: PNG, mediaType: 'image/png' },
+          folder: { spaceId, folderId: parentId },
+        }),
+        deps({
+          writer: typedIntoWhileAttaching(writer, kept),
+          places: async () => ({ places: [place], unread: new Set() }),
+        }),
+      );
+      expect(saved.outcome).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('Its page changed since WikiStow made it'),
+      });
+      expect(saves).toEqual([]);
+      const [page, ...others] = await kept.queue
+        .entries()
+        .then((all) => all.filter((entry): entry is QueuedPage => entry.kind === 'page'));
+      expect(others).toEqual([]);
+      expect(page!.payload).toMatchObject({ title: 'Mine', markdown: 'Mine\n', attachments: [] });
+    }
   });
 });

@@ -12,7 +12,7 @@ import {
   type Position,
   type SpaceId,
 } from '@wikistow/contracts';
-import { ApiError, noAnswer } from '../api/client.ts';
+import { ApiError, noAnswer, refusedForNow } from '../api/client.ts';
 import { newId } from '../ids.ts';
 import {
   ICON_NAMESPACE,
@@ -38,10 +38,6 @@ import { createFolderAs, updateMetadata } from './spaces.ts';
 
 type File = { name: string; mediaType: string; bytes: Uint8Array };
 
-// A refusal that says nothing of the change itself, tried again later.
-const forNow = (error: unknown) =>
-  error instanceof ApiError && (error.status === 429 || error.status >= 500);
-
 /**
  * A draft save as the draft view asks for it; the writer picks its revision
  * ID, unless the caller gives one (`revisionId`), as a caller that sends a
@@ -59,6 +55,13 @@ export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revision
    * itself (#1049). Without it, the queue sends it under an ID of its own.
    */
   sent?: boolean;
+  /**
+   * Into the queue, never moved onto a change of the page that landed
+   * meanwhile (`OfflineQueue.saveDraft`'s `asBased`): a draft on `basedOn`
+   * alone, which meets any draft saved since as a conflict, on the server
+   * as it would online (a clip's, #1059).
+   */
+  asBased?: boolean;
 };
 
 /** The server operations the writer writes through, as `serverWrites` gives them for a session. */
@@ -184,6 +187,9 @@ export type PageWriter = {
    * is refused as `duplicate` (an `ApiError`). `sent`: a request under
    * them may have gone already, as before a reload, so one kept on this
    * device is kept as sent, to be taken as made if the server has it.
+   *
+   * `version`: the version of its change waiting on this device, if it was
+   * made there, for a save into it as made (`draft`'s `seen`), or null.
    */
   newPageDraft(input: {
     spaceId: SpaceId;
@@ -191,7 +197,7 @@ export type PageWriter = {
     title: string;
     markdown: string;
     ids?: { pageId: PageId; revisionId: RevisionId; sent: boolean };
-  }): Promise<{ pageId: PageId; revisionId: RevisionId }>;
+  }): Promise<{ pageId: PageId; revisionId: RevisionId; version: number | null }>;
   /** A new folder, made where `newPage` would make a page. */
   newFolder(input: {
     spaceId: SpaceId;
@@ -295,7 +301,7 @@ export function createPageWriter({
       const device = await onDevice(parentId);
       if (device) {
         const entry = await device.newPage({ spaceId, parentId, payload, ...ids });
-        return { pageId: entry.id, revisionId: entry.newPage!.revisionId };
+        return { pageId: entry.id, revisionId: entry.newPage!.revisionId, version: entry.version };
       }
       const pageId = ids?.pageId ?? newId(PageId);
       const revisionId = ids?.revisionId ?? newId(RevisionId);
@@ -310,9 +316,10 @@ export function createPageWriter({
         });
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
-        await queue.newPage({ spaceId, parentId, payload, pageId, revisionId });
+        const entry = await queue.newPage({ spaceId, parentId, payload, pageId, revisionId });
+        return { pageId, revisionId, version: entry.version };
       }
-      return { pageId, revisionId };
+      return { pageId, revisionId, version: null };
     },
 
     async newFolder({ spaceId, parentId, name, look, picture }) {
@@ -380,6 +387,7 @@ export function createPageWriter({
                 seen,
                 onTop: onTop === input.basedOn,
                 ...(input.sent && input.revisionId && { revisionId: input.revisionId }),
+                ...(input.asBased && { asBased: true }),
               });
             } catch (error) {
               otherWindow = error instanceof ApiError && error.code === 'stale-head';
@@ -390,7 +398,13 @@ export function createPageWriter({
           }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
-          const { live: _live, revisionId: _given, sent: _sent, ...save } = input;
+          const {
+            live: _live,
+            revisionId: _given,
+            sent: _sent,
+            asBased: _asBased,
+            ...save
+          } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
           // What refused a retry's files, whose request went without them.
@@ -433,7 +447,7 @@ export function createPageWriter({
             // it waits here as sent under it. Any other refusal, as of the
             // session, the page or the file itself, is the caller's to show.
             const retry = !asked && input.sent === true && input.revisionId !== undefined;
-            if (!queue || (!noAnswer(error) && !(retry && forNow(error)))) throw error;
+            if (!queue || (!noAnswer(error) && !(retry && refusedForNow(error)))) throw error;
             try {
               // No answer to a file before it: this try never went, and waits
               // here as one made offline, on its own base, never moved onto a

@@ -15,6 +15,7 @@ import {
   participantPorts,
   sessionState,
   type LiveParticipant,
+  type ParticipantPorts,
 } from '@wikistow/client/live';
 import { pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
@@ -56,12 +57,15 @@ async function join(
     landed,
     ctx = person.ctx,
     leaves = false,
+    ports: change = () => {},
   }: {
     held?: Promise<void>;
     landed?: () => void;
     ctx?: Person['ctx'];
     /** Whether its leave reaches the server: in process, a `keepalive` body can't be sent. */
     leaves?: boolean;
+    /** A change to its ports, made before it joins. */
+    ports?: (ports: ParticipantPorts) => void;
   } = {},
 ) {
   const draft = await draftOf(person.ctx, page);
@@ -80,6 +84,7 @@ async function join(
       return result;
     };
   }
+  change(ports);
   const joined = await joinLive(ports, draft);
   if (!('start' in joined)) throw new Error(`not joined: ${JSON.stringify(joined)}`);
   joined.start();
@@ -287,6 +292,50 @@ describe('a draft saved from outside a live session', () => {
     await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
     expect(theirs.status().state).toEqual({ kind: 'live' });
   }, 240_000);
+
+  it('folds in a saved fold that only deleted text, its writer gone before sending it (#1073)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // The saver holds its autosave of the other window's latest typing, so
+    // the fold saves; and it goes once the fold's save lands, before sending
+    // the fold's change, which only deletes.
+    let mine: LiveParticipant | null = null;
+    let typedMore = false;
+    mine = await join(owner, page, {
+      ports: (ports) => {
+        const save = ports.saveDraft.bind(ports);
+        ports.saveDraft = async (input) => {
+          const { markdown } = input.payload;
+          if (typedMore && markdown.includes('Theirs.')) await new Promise(() => {});
+          const saved = await save(input);
+          if (typedMore && !markdown.includes('Theirs.')) mine?.close();
+          return saved;
+        };
+      },
+    });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    setBody(theirs, `${body(theirs)}\n\nTheirs.\n`);
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(body(theirs));
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    typedMore = true;
+    setBody(theirs, `More.\n\n${body(theirs)}`);
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(body(theirs));
+
+    // From outside, on the head without `More.`, the other window's line goes.
+    await saveOutside(owner, page, (now) => now.replace('Theirs.\n', ''));
+    const left = body(theirs).replace('Theirs.\n', '');
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('left');
+    const markdown = async () => (await draftOf(editor.ctx, page)).payload.markdown;
+    expect(await markdown()).toBe(left);
+    // Folded in once the saver's join lapses, the session going on.
+    await expect
+      .poll(() => ({ body: body(theirs), state: theirs.status().state }), { timeout: 90_000 })
+      .toEqual({ body: left, state: { kind: 'live' } });
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(theirs.status().state).toEqual({ kind: 'live' });
+    expect(await markdown()).toBe(left);
+  }, 180_000);
 
   it('folds without a save when the session changed nothing since', async () => {
     const { owner, editor, page } = await sharedPage(t);
