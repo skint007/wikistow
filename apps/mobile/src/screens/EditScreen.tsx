@@ -42,7 +42,7 @@ import { editorOpened, rescueEdits } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
-import { failureText, saveAsNewPage } from './WaitingChanges';
+import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -318,6 +318,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // waiting stopped, if it did (someone else saved first, the page gone, or
   // refused): the person chooses what becomes of it.
   const [onDevice, setOnDevice] = useState(false);
+  // Questions asked in this screen, which go with it (`useConfirm`).
+  const [confirm, ask] = useConfirm(words);
   const [failure, setFailure] = useState<QueueFailure | null>(null);
   // The page's draft writer (`createPageWriter`), which files go through too.
   const drafts = useRef<DraftWriter | null>(null);
@@ -852,7 +854,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     return queries.getQueryCache().subscribe((event) => {
       const [kind, space] = event.query.queryKey as unknown[];
       if (event.type !== 'updated' || event.action.type !== 'success') return;
-      if (kind === 'tree' && space === spaceId) void reloadLinks();
+      // From the server only: offline, the tree kept stays as it opened.
+      if (kind === 'tree' && space === spaceId && current.current.connection.get().online) {
+        void reloadLinks();
+      }
     });
   }, [prepared, queries]);
 
@@ -1154,7 +1159,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // first, held while the person chooses (`settle`), so the new page has
   // it; not saved, or the person stays, and the editor goes on.
   const saveWaitingAsNew = () =>
-    void (async () => {
+    void oneRecovery(async () => {
       const queue = current.current.ctx.keptContent?.queue;
       const spoke = await settle();
       const editing = session.current;
@@ -1165,7 +1170,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         resume();
         return;
       }
-      const saved = await saveAsNewPage(current.current, entry, () => {
+      const saved = await saveAsNew(current.current, entry, ask, () => {
         dropping.current = true;
         editing.close();
       });
@@ -1179,7 +1184,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       } else {
         resume();
       }
-    })();
+    });
 
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
@@ -1237,6 +1242,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={headerHeight}
     >
+      {confirm}
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
         {status === 'error' && !refusal && (

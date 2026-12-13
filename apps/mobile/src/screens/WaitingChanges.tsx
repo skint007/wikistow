@@ -1,6 +1,6 @@
 import type { queueOperations } from '@wikistow/client';
-import { useEffect, useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Modal, Share, StyleSheet, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
@@ -37,35 +37,87 @@ async function homeSpace(tools: PagesTools): Promise<string | null> {
   }
 }
 
+/** Ask whether to go on, with `title` and `message`, `go` saying yes: true to go on. */
+export type Ask = (title: string, message: string, go: string) => Promise<boolean>;
+
 /**
- * A change whose page is gone, or out of reach, saved as a new page at the
- * top of the person's home space, with its text and the files this phone
- * has (`saveAsNewPage`), as the web's offline note offers it: asked first,
- * naming the files it leaves out. True once saved; the change for the page
- * that's gone goes with it.
+ * A question asked in the screen itself, not a system alert: it goes with
+ * the screen, as at Lock or a sign-out, which an alert on Android outlives,
+ * showing what it names over what comes next. Gone unanswered, it is no.
  */
-export async function saveAsNewPage(
-  tools: PagesTools,
-  entry: QueuedPage,
-  /** Once the person said so, before it is saved: an editor on it stops. */
-  confirmed: () => void = () => {},
-): Promise<boolean> {
-  const queue = tools.ctx.keptContent?.queue;
-  // One at a time: two would make two pages of one change.
-  if (!queue || recovering) return false;
+export function useConfirm(words: Words): [ReactNode, Ask] {
+  const [asking, setAsking] = useState<{
+    title: string;
+    message: string;
+    go: string;
+    resolve: (go: boolean) => void;
+  } | null>(null);
+  const open = useRef<((go: boolean) => void) | null>(null);
+  useEffect(() => () => open.current?.(false), []);
+  const ask = useCallback<Ask>(
+    (title, message, go) =>
+      new Promise<boolean>((resolve) => {
+        open.current?.(false);
+        open.current = resolve;
+        setAsking({ title, message, go, resolve });
+      }),
+    [],
+  );
+  const answer = (go: boolean) => {
+    asking?.resolve(go);
+    open.current = null;
+    setAsking(null);
+  };
+  const element = (
+    <Modal
+      visible={asking !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => answer(false)}
+    >
+      <View style={styles.backdrop}>
+        <View style={styles.sheet} testID="confirm">
+          <Text style={styles.sheetTitle}>{asking?.title}</Text>
+          <Text style={styles.detail}>{asking?.message}</Text>
+          <View style={styles.actions}>
+            <Button label={words.edit.cancel} quiet onPress={() => answer(false)} />
+            <Button label={asking?.go ?? ''} onPress={() => answer(true)} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+  return [element, ask];
+}
+
+/**
+ * One recovery at a time (`saveAsNew`), across the screens: two would make
+ * two pages of one change. Null, without running, while one runs.
+ */
+export async function oneRecovery<T>(run: () => Promise<T>): Promise<T | null> {
+  if (recovering) return null;
   recovering = true;
   try {
-    return await saveAsNew(tools, entry, confirmed);
+    return await run();
   } finally {
     recovering = false;
   }
 }
 let recovering = false;
 
-async function saveAsNew(
+/**
+ * A change whose page is gone, or out of reach, saved as a new page at the
+ * top of the person's home space, with its text and the files this phone
+ * has (`saveAsNewPage`), as the web's offline note offers it: asked first
+ * (`ask`), naming the files it leaves out. True once saved; the change for
+ * the page that's gone goes with it. Within `oneRecovery`.
+ */
+export async function saveAsNew(
   tools: PagesTools,
   entry: QueuedPage,
-  confirmed: () => void,
+  ask: Ask,
+  /** Once the person said so, before it is saved: an editor on it stops. */
+  confirmed: () => void = () => {},
 ): Promise<boolean> {
   const { ctx, words } = tools;
   const kept = ctx.keptContent;
@@ -90,19 +142,9 @@ async function saveAsNew(
   const title = isolated(shown(entry.payload.title) || words.pages.untitled);
   const missing = files.missing.map((ref) => isolated(shown(ref.name)));
   const note =
-    words.edit.saveAsNewNote.replace('<1/>', title) +
+    words.edit.saveAsNewNote.replace('<1/>', () => title) +
     (missing.length > 0 ? `\n\n${words.edit.filesMissing} ${missing.join(', ')}` : '');
-  const go = await new Promise<boolean>((resolve) =>
-    Alert.alert(
-      words.edit.saveAsNew,
-      note,
-      [
-        { text: words.edit.cancel, style: 'cancel', onPress: () => resolve(false) },
-        { text: words.edit.saveAsNew, onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
+  const go = await ask(words.edit.saveAsNew, note, words.edit.saveAsNew);
   if (!go || kept.closed) return false;
   confirmed();
   try {
@@ -128,6 +170,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   const { ctx, words, library } = tools;
   const queue = ctx.keptContent?.queue ?? null;
   const [entries, setEntries] = useState<QueuedPage[]>([]);
+  const [confirm, ask] = useConfirm(words);
   useEffect(() => {
     if (!queue) return;
     let gone = false;
@@ -146,7 +189,8 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       stop();
     };
   }, [queue]);
-  if (!queue || entries.length === 0) return null;
+  // A question still open stays, its list gone or not, until answered.
+  if (!queue || entries.length === 0) return confirm;
   const discard = (entry: QueuedPage) =>
     Alert.alert(words.edit.discard, failureText(words, entry.failure), [
       { text: words.edit.cancel, style: 'cancel' },
@@ -162,6 +206,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
     ]);
   return (
     <View style={styles.card} testID="changes-here">
+      {confirm}
       <Text style={styles.label}>{words.edit.changesHere}</Text>
       {entries.map((entry) => (
         <View key={entry.id} style={styles.change} testID={`change-${entry.id}`}>
@@ -183,7 +228,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
               <Button
                 label={words.edit.saveAsNew}
                 quiet
-                onPress={() => void saveAsNewPage(tools, entry)}
+                onPress={() => void oneRecovery(() => saveAsNew(tools, entry, ask))}
               />
             )}
             <Button
@@ -219,4 +264,17 @@ const styles = StyleSheet.create({
   detail: { fontSize: 13, color: colors.muted },
   stopped: { fontSize: 13, color: colors.problem },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  backdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: space.edge,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+  },
+  sheet: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    padding: space.medium,
+    gap: space.medium,
+  },
+  sheetTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground },
 });

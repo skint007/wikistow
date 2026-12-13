@@ -43,7 +43,7 @@ import {
 } from '../unlock';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
-import { settleEdits } from '../unsaved';
+import { keepEditsBeforeLock, settleEdits } from '../unsaved';
 import { Button, Problem } from './parts';
 
 // Sessions being confirmed, so each is confirmed once at a time.
@@ -482,14 +482,19 @@ export function VaultPanel({
         if (!current()) return;
         if (outcome === 'confirmed') setConfirmations((count) => count + 1);
         else if (outcome === 'update-app') {
+          await keepEditsBeforeLock();
+          if (!current()) return;
           lock(opened, vaultLib);
           unlocked.current = null;
           step.current += 1;
           setState({ kind: 'stopped', problem: 'newerFormat' });
         } else {
-          // Locked at once; the passphrase is asked for only once the
+          // Locked at once, once the editor's text is saved or kept;
+          // the passphrase is asked for only once the
           // directory has said what became of the keys, so older ones don't
           // open after a rotation elsewhere (`checkKept`).
+          await keepEditsBeforeLock();
+          if (!current()) return;
           await lockNow({
             forgetting: true,
             notice: outcome === 'passphrase-changed' ? 'changedElsewhere' : 'otherInstallation',
@@ -503,8 +508,12 @@ export function VaultPanel({
         if (!current()) return;
         // The server's word that the session is over, as anywhere in the app.
         if (error instanceof ApiError && error.code === 'unauthenticated') signedOutNow.current();
-        else if (error instanceof lib.CryptoError) void lockNow({ notice: 'failed' });
-        else if (!over) retry = setTimeout(() => setConfirmations((count) => count + 1), PROBE_MS);
+        else if (error instanceof lib.CryptoError) {
+          void keepEditsBeforeLock().then(() => {
+            if (current()) void lockNow({ notice: 'failed' });
+          });
+        } else if (!over)
+          retry = setTimeout(() => setConfirmations((count) => count + 1), PROBE_MS);
       })
       .finally(() => {
         confirming.delete(opened.ctx);
