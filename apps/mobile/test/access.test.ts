@@ -36,12 +36,14 @@ const listed = (published = 'pub-1'): KeptSpace =>
   }) as unknown as KeptSpace;
 
 /** What's kept, in memory: the spaces as last written. */
-function keptWith(space: KeptSpace) {
+function keptWith(space: KeptSpace, bases: Map<PageId, string> = new Map()) {
   const spaces = new Map<SpaceId, KeptSpace>([[SPACE, space]]);
   const kept = {
     closed: false,
     space: (id: SpaceId) => spaces.get(id),
     keepSpace: async (id: SpaceId, written: KeptSpace) => void spaces.set(id, written),
+    // The versions changes waiting on this phone are based on.
+    queue: { bases: async () => bases },
   } as unknown as Kept;
   const ctx = { keptContent: kept } as unknown as ClientContext;
   const ids = () => spaces.get(SPACE)!.tree.pages.map((page) => page.id);
@@ -72,6 +74,22 @@ describe('access the server took away', () => {
     await kept.keepSpace(SPACE, await listedAfter());
     expect(ids()).toEqual([SHARED, OTHER]);
     expect(accessOfPage(ctx, SHARED)).toBeUndefined();
+  });
+
+  it('keeps the version a waiting change is based on, out of the tree', async () => {
+    // A change made offline on the draft, waiting to be sent.
+    const { ctx, spaces, ids } = keptWith(listed(), new Map([[SHARED, 'draft-1']]));
+    await keepAccess(ctx, SPACE, SHARED, { refused: true });
+    expect(ids()).toEqual([OTHER]);
+    // Its base stays, with its files, for the change to be saved as a new page.
+    const kept = spaces.get(SPACE)!.pages.get(SHARED);
+    expect(kept?.versions.map((each) => each.id)).toEqual(['draft-1']);
+
+    // Moved to reader instead: the publication, and the change's base.
+    const reader = keptWith(listed(), new Map([[SHARED, 'draft-1']]));
+    await keepAccess(reader.ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
+    const both = reader.spaces.get(SPACE)!.pages.get(SHARED);
+    expect(both?.versions.map((each) => each.id).sort()).toEqual(['draft-1', 'pub-1']);
   });
 
   it('lets go once the server opens the page to an editor again', async () => {

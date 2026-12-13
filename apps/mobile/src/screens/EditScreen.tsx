@@ -843,13 +843,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // Once, for the screen: what it calls reads only refs and setters.
   }, []);
 
-  // Going offline or back: Create page is offered only online (`canCreate`).
+  // Going offline or back: Create page is offered only online (`canCreate`),
+  // as this render says it, not the first's.
+  const sendLinksNow = useRef(sendLinks);
+  sendLinksNow.current = sendLinks;
   useEffect(
     () =>
       current.current.connection.subscribe(() => {
-        if (readied.current) sendLinks();
+        if (readied.current) sendLinksNow.current();
       }),
-    // Once: what it calls reads refs.
     [],
   );
 
