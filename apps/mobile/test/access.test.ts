@@ -4,6 +4,7 @@ import type { PageId, SpaceId } from '@wikistow/contracts';
 import {
   accessOf,
   accessOfPage,
+  changeResolved,
   accessRestored,
   keepAccess,
   listedNow,
@@ -44,6 +45,8 @@ function keptWith(space: KeptSpace, bases: Map<PageId, string> = new Map()) {
     keepSpace: async (id: SpaceId, written: KeptSpace) => void spaces.set(id, written),
     // The versions changes waiting on this phone are based on.
     queue: { bases: async () => bases },
+    store: { exclusive: async <T>(work: () => Promise<T>) => work() },
+    collect: async () => {},
   } as unknown as Kept;
   const ctx = { keptContent: kept } as unknown as ClientContext;
   const ids = () => spaces.get(SPACE)!.tree.pages.map((page) => page.id);
@@ -90,6 +93,17 @@ describe('access the server took away', () => {
     await keepAccess(reader.ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
     const both = reader.spaces.get(SPACE)!.pages.get(SHARED);
     expect(both?.versions.map((each) => each.id).sort()).toEqual(['draft-1', 'pub-1']);
+  });
+
+  it('lets go of what it kept for a change once the change is resolved', async () => {
+    const bases = new Map<PageId, string>([[SHARED, 'draft-1']]);
+    const { ctx, spaces } = keptWith(listed(), bases);
+    await keepAccess(ctx, SPACE, SHARED, { refused: true });
+    expect(spaces.get(SPACE)!.pages.has(SHARED)).toBe(true);
+    // Saved as a new page, or discarded: nothing waits on it now.
+    bases.clear();
+    await changeResolved(ctx, SPACE, SHARED);
+    expect(spaces.get(SPACE)!.pages.has(SHARED)).toBe(false);
   });
 
   it('lets go once the server opens the page to an editor again', async () => {

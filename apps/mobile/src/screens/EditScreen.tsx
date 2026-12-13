@@ -776,7 +776,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // Online only: a page is made on the server (`createPage`).
     const canCreate =
       prepared?.kind === 'draft' &&
-      current.current.connection.get().online &&
+      live(current.current) &&
       madeIn(linking.current.tree, prepared.ref.pageId) !== null;
     return { pages, targets: targets ? [...targets] : null, table: [...table], canCreate };
   };
@@ -869,7 +869,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const [kind, space] = event.query.queryKey as unknown[];
       if (event.type !== 'updated' || event.action.type !== 'success') return;
       // From the server only: offline, the tree kept stays as it opened.
-      if (kind === 'tree' && space === spaceId && current.current.connection.get().online) {
+      if (kind === 'tree' && space === spaceId && live(current.current)) {
         void reloadLinks();
       }
     });
@@ -930,7 +930,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const { tree, pages } = linking.current;
     if (prepared?.kind !== 'draft' || !editing || !tree) return;
     // Made on the server: offline, not made, and the editor told it can't be.
-    if (!current.current.connection.get().online) {
+    if (!live(current.current)) {
       Alert.alert(filled(words.edit.pageNotMade, { title: isolated(title) }));
       lastLinks.current = '';
       sendLinks();

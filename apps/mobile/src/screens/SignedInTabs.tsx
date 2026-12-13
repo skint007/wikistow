@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState, ScrollView, StyleSheet } from 'react-native';
+import { changeResolved } from '../access';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -168,10 +169,14 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     if (!queue) return;
     return queue.subscribe((event) => {
       if (event.kind === 'saved') return;
+      // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
+      if (event.kind === 'discarded') {
+        void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});
+      }
       void queries.invalidateQueries({ queryKey: ['tree', event.spaceId] });
       void queries.invalidateQueries({ queryKey: ['page', event.spaceId] });
     });
-  }, [queue, queries]);
+  }, [ctx, queue, queries]);
   const sending = online && confirmed;
   useEffect(() => {
     if (!queue || !sending) return;

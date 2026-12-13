@@ -83,7 +83,40 @@ export function allowed(
       return [{ ...page, draftHead: null, draftChanges: false, publishedHead }];
     }),
   };
+  // A refused page the tree no longer lists, kept for a change waiting
+  // on it: only its base while the change waits, and nothing once it's resolved.
+  for (const [pageId, held] of holding) {
+    if (!held.refused || tree.pages.some((page) => page.id === pageId)) continue;
+    const kept = pages.get(pageId);
+    if (!kept) continue;
+    const base = bases.get(pageId);
+    const based = kept.versions.filter((version) => version.id === base);
+    if (based.length > 0) pages.set(pageId, { ...kept, versions: based });
+    else pages.delete(pageId);
+  }
   return { space: { ...space, tree, pages }, superseded };
+}
+
+/**
+ * A change waiting on this phone for `pageId` was resolved (sent as a new
+ * page, or discarded): what was kept for it out of what the server took
+ * away (`allowed`) goes now, with the files nothing else keeps (decision
+ * 3), not at the space's next listing, which may never come.
+ */
+export async function changeResolved(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  pageId: PageId,
+): Promise<void> {
+  const kept = ctx.keptContent;
+  if (!kept || kept.closed || !answered.get(kept)?.has(pageId)) return;
+  const space = kept.space(spaceId);
+  if (!space) return;
+  await kept.store.exclusive(async () => {
+    if (kept.closed) return;
+    await kept.keepSpace(spaceId, space);
+    await kept.collect();
+  });
 }
 
 /** For each session's kept content, what the server answered of its pages. */
