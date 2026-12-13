@@ -173,6 +173,9 @@
     "savedTo": "「{{title}}」を {{path}} に保存しました",
     "failed": "WikiStow で保存できませんでした。もう一度お試しください。",
     "leftOut": "一部のファイルは取り込めなかったため、含まれていません。",
-    "unreadable": "共有された内容を WikiStow で読み取れませんでした。"
+    "unreadable": "共有された内容を WikiStow で読み取れませんでした。",
+    "where": "保存先",
+    "ok": "OK",
+    "nowhere": "ページを追加できる場所がありません。"
   }
 }

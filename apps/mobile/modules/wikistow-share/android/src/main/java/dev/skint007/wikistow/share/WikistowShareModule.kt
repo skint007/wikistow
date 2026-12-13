@@ -1,10 +1,12 @@
 // What another app shares to WikiStow (#1046): the text, link or images of
 // an ACTION_SEND or ACTION_SEND_MULTIPLE, as the intent filters in
-// app.config.js take them. The files are copied into the app's own cache at
-// once, so they are still there after the sharing app lets go of them; the
-// app reads them from there, and deletes them once saved or dropped.
+// app.config.js take them. Each share's files are copied into the app's own
+// cache as soon as it comes, locked or not, while the sharing app still lets
+// them be read; the app takes the shares in the order they came, and deletes
+// the copies once saved or dropped.
 package dev.skint007.wikistow.share
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -12,56 +14,89 @@ import android.provider.OpenableColumns
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
-/** Larger than this, a file isn't taken: the most a page's file may be, as the app uploads them. */
-private const val FILE_LIMIT = 25L * 1024 * 1024
+/** Larger than this, a file isn't taken: the most a page's file may be, less what sealing adds, as the editor takes them. */
+private const val FILE_LIMIT = 25L * 1024 * 1024 - 40
+
+/** Marks an intent this module took, so the activity's intent isn't taken again. */
+private const val TAKEN = "dev.skint007.wikistow.share.TAKEN"
 
 class WikistowShareModule : Module() {
-  // A share the app hasn't taken yet: the one that opened it, or one since.
-  private var pending: Intent? = null
+  // One at a time, in order: a share's copies, then the next's, then any clear.
+  private val reader: ExecutorService = Executors.newSingleThreadExecutor()
+
+  // The shares not taken yet, in the order they came, each being read.
+  private val pending = ArrayDeque<Future<Map<String, Any?>>>()
 
   override fun definition() = ModuleDefinition {
     Name("WikistowShare")
     Events("onShare")
 
     OnCreate {
-      appContext.currentActivity?.intent?.takeIf(::isShare)?.let { pending = it }
+      // Copies from before the app was last closed: nothing holds them now.
+      reader.execute { clearDir() }
+      appContext.currentActivity?.let(::receiveFrom)
     }
 
-    // A share while the app runs (it is one task, `singleTask`): said at once.
+    // A share while the app runs (it is one task, `singleTask`): read at once, and said.
     OnNewIntent { intent ->
-      if (isShare(intent)) {
-        pending = intent
-        sendEvent("onShare", emptyMap<String, Any>())
-      }
+      if (receive(intent)) sendEvent("onShare", emptyMap<String, Any>())
     }
 
-    // The share waiting, read and copied, or null; taken once.
+    OnDestroy { reader.shutdown() }
+
+    // The oldest share waiting, its files copied, or null; each taken once.
     AsyncFunction("take") {
-      val activity = appContext.currentActivity
-      val intent = pending ?: activity?.intent?.takeIf(::isShare)
-      pending = null
-      // Not taken again when the activity is made afresh.
-      if (activity != null && activity.intent != null && isShare(activity.intent)) {
-        activity.intent = Intent(activity.intent).setAction(Intent.ACTION_MAIN)
-      }
-      intent?.let { read(it) }
+      appContext.currentActivity?.let(::receiveFrom)
+      val next = synchronized(pending) { pending.removeFirstOrNull() }
+      next?.get()
     }
 
     // A file copied here, deleted once the app is done with it.
     Function("drop") { path: String ->
       val file = File(path)
-      val cache = shareDir()
-      if (file.canonicalPath.startsWith(cache.canonicalPath)) file.delete()
+      if (file.canonicalPath.startsWith(shareDir().canonicalPath + File.separator)) file.delete()
+    }
+
+    // Every share waiting and every copy, as on signing out.
+    Function("clear") {
+      synchronized(pending) { pending.clear() }
+      // After the reads already under way, which would write copies after it.
+      reader.execute { clearDir() }
     }
   }
 
   private fun isShare(intent: Intent) =
-    intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
+    (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) &&
+      !intent.getBooleanExtra(TAKEN, false)
+
+  private fun receiveFrom(activity: Activity) {
+    activity.intent?.let(::receive)
+  }
+
+  /** Queues `intent`'s share to be read at once. False if it isn't one, or was taken already. */
+  private fun receive(intent: Intent): Boolean {
+    if (!isShare(intent)) return false
+    val share = Intent(intent)
+    // The same object may become the activity's intent: marked, it isn't read twice.
+    intent.putExtra(TAKEN, true)
+    synchronized(pending) { pending.addLast(reader.submit<Map<String, Any?>> { read(share) }) }
+    return true
+  }
 
   private fun shareDir(): File {
     val context = appContext.reactContext ?: throw IllegalStateException("No context")
     return File(context.cacheDir, "shared").apply { mkdirs() }
+  }
+
+  private fun clearDir() {
+    try {
+      shareDir().listFiles()?.forEach { it.delete() }
+    } catch (_: Exception) {
+    }
   }
 
   private fun streams(intent: Intent): List<Uri> {
@@ -86,6 +121,7 @@ class WikistowShareModule : Module() {
     val files = mutableListOf<Map<String, Any>>()
     var refused = 0
     for ((at, uri) in streams(intent).withIndex()) {
+      var out: File? = null
       try {
         var name = "file"
         var size = -1L
@@ -104,10 +140,11 @@ class WikistowShareModule : Module() {
         val type = resolver.getType(uri) ?: intent.type ?: "application/octet-stream"
         // Only the name's last part, kept to what a file name can hold here.
         val safe = name.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80)
-        val out = File(dir, "${System.currentTimeMillis()}-$at-$safe")
+        val file = File(dir, "${System.currentTimeMillis()}-$at-$safe")
+        out = file
         var copied = 0L
         resolver.openInputStream(uri)?.use { input ->
-          out.outputStream().use { output ->
+          file.outputStream().use { output ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
               val read = input.read(buffer)
@@ -118,14 +155,19 @@ class WikistowShareModule : Module() {
             }
           }
         } ?: throw IllegalStateException("Not readable")
-        files.add(mapOf("path" to out.absolutePath, "name" to name, "mediaType" to type, "size" to copied))
+        files.add(mapOf("path" to file.absolutePath, "name" to name, "mediaType" to type, "size" to copied))
+        out = null
       } catch (error: Exception) {
         refused += 1
+      } finally {
+        // A copy cut short, too large or unreadable partway, isn't left behind.
+        out?.delete()
       }
     }
     return mapOf(
-      "text" to intent.getStringExtra(Intent.EXTRA_TEXT),
-      "subject" to intent.getStringExtra(Intent.EXTRA_SUBJECT),
+      // A CharSequence, which styled text from some apps is: read as plain text.
+      "text" to intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+      "subject" to intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString(),
       "files" to files,
       "refused" to refused,
     )

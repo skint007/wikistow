@@ -173,6 +173,9 @@
     "savedTo": "Lagret «{{title}}» i {{path}}",
     "failed": "WikiStow kunne ikke lagre det. Prøv igjen.",
     "leftOut": "Noen filer kunne ikke tas med og er utelatt.",
-    "unreadable": "WikiStow kunne ikke lese det som ble delt."
+    "unreadable": "WikiStow kunne ikke lese det som ble delt.",
+    "where": "Lagre i",
+    "ok": "OK",
+    "nowhere": "Det finnes ingen steder du kan legge til sider."
   }
 }

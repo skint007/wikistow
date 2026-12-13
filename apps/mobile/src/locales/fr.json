@@ -173,6 +173,9 @@
     "savedTo": "« {{title}} » enregistré dans {{path}}",
     "failed": "WikiStow n’a pas pu l’enregistrer. Réessayez.",
     "leftOut": "Certains fichiers n’ont pas pu être pris et sont laissés de côté.",
-    "unreadable": "WikiStow n’a pas pu lire ce qui a été partagé."
+    "unreadable": "WikiStow n’a pas pu lire ce qui a été partagé.",
+    "where": "Enregistrer dans",
+    "ok": "OK",
+    "nowhere": "Vous ne pouvez ajouter de pages nulle part."
   }
 }

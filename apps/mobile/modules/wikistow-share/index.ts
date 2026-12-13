@@ -18,17 +18,21 @@ export type Shared = {
 type Native = {
   take(): Promise<Shared | null>;
   drop(path: string): void;
+  clear(): void;
   addListener(event: 'onShare', listener: () => void): EventSubscription;
 };
 
 const native =
   Platform.OS === 'android' ? requireOptionalNativeModule<Native>('WikistowShare') : null;
 
-/** The share waiting, taken once, or null. */
+/** The oldest share waiting, its files copied, taken once; or null. */
 export const takeShared = (): Promise<Shared | null> => native?.take() ?? Promise.resolve(null);
 
 /** A shared file's copy, deleted once the app is done with it. */
 export const dropShared = (path: string): void => native?.drop(path);
+
+/** Every share waiting and every copy deleted, as on signing out. */
+export const clearShared = (): void => native?.clear();
 
 /** Calls `listener` when something is shared while the app runs. Answers how to stop. */
 export function onShared(listener: () => void): () => void {

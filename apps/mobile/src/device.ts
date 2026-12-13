@@ -162,6 +162,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
     loadTree: client.spaceOperations.loadTree,
+    loadStructure: client.spaceOperations.loadStructure,
     loadSpaceOrder: client.spaceOperations.loadSpaceOrder,
     indexSpaces: client.searchOperations.indexSpaces,
     updateIndex: client.searchOperations.updateIndex,

@@ -173,6 +173,9 @@
     "savedTo": "«{{title}}» guardado en {{path}}",
     "failed": "WikiStow no pudo guardarlo. Inténtalo de nuevo.",
     "leftOut": "Algunos archivos no se pudieron tomar y se omiten.",
-    "unreadable": "WikiStow no pudo leer lo que se compartió."
+    "unreadable": "WikiStow no pudo leer lo que se compartió.",
+    "where": "Guardar en",
+    "ok": "Aceptar",
+    "nowhere": "No hay ningún lugar donde puedas añadir páginas."
   }
 }

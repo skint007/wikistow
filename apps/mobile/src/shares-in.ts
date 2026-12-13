@@ -1,0 +1,83 @@
+// What another app shared (#1046), from when the app takes it until it is
+// saved or dropped. Held here, outside the screens, so a lock or a
+// restart of the signed-in screens mid-save comes back to the same share
+// and the same page once the vault opens again; deleted on signing out.
+import type { AttachmentRef } from '@wikistow/client';
+import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import { clearShared, dropShared, takeShared, type Shared } from '../modules/wikistow-share';
+
+/**
+ * How far saving a share got, so trying again goes on from there: the IDs
+ * its page is made under, chosen once, so a page whose answer was lost
+ * isn't made twice (`sent`), where and as what it was made, and each file
+ * attached, or left out for good, by its copy's path.
+ */
+export type ShareProgress = {
+  ids: { pageId: PageId; revisionId: RevisionId };
+  /** A request to make the page may have gone: where, and titled what, it then stays. */
+  sent: boolean;
+  target: { spaceId: SpaceId; folderId: FolderId | null; title: string } | null;
+  /** The page is made, here or on the server. */
+  made: boolean;
+  attached: Map<string, AttachmentRef>;
+  leftOut: Set<string>;
+  /** The draft with the files is saved. */
+  saved: boolean;
+  /** A save under way, which another waits for first. */
+  running: Promise<unknown> | null;
+};
+
+export type HeldShare = { shared: Shared; progress: ShareProgress };
+
+let held: HeldShare | null = null;
+let turn: Promise<unknown> = Promise.resolve();
+
+/** The share being saved, if one is. */
+export const heldShare = () => held;
+
+/**
+ * The share to show: the one held, or the oldest the app hasn't taken yet,
+ * then held. One with nothing the app could read is let go, `unreadable`
+ * told, and the next looked at. Taken one at a time.
+ */
+export function nextShare(
+  ids: () => ShareProgress['ids'],
+  unreadable: () => void,
+): Promise<HeldShare | null> {
+  const next = turn.then(async (): Promise<HeldShare | null> => {
+    while (!held) {
+      const found = await takeShared();
+      if (!found) return null;
+      if (found.text?.trim() || found.files.length > 0) {
+        held = {
+          shared: found,
+          progress: {
+            ids: ids(),
+            sent: false,
+            target: null,
+            made: false,
+            attached: new Map(),
+            leftOut: new Set(),
+            saved: false,
+            running: null,
+          },
+        };
+      } else if (found.refused > 0) unreadable();
+    }
+    return held;
+  });
+  turn = next.catch(() => null);
+  return next;
+}
+
+/** Done with `share`, saved or dropped: its copies deleted, and it no longer held. */
+export function letGo(share: HeldShare) {
+  for (const file of share.shared.files) dropShared(file.path);
+  if (held === share) held = null;
+}
+
+/** Signing out: the share held and every one waiting go, with all their copies. */
+export function forgetShares() {
+  held = null;
+  clearShared();
+}

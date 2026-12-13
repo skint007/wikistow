@@ -173,6 +173,9 @@
     "savedTo": "„{{title}}“ in {{path}} gespeichert",
     "failed": "WikiStow konnte es nicht speichern. Versuche es erneut.",
     "leftOut": "Einige Dateien konnten nicht übernommen werden und fehlen.",
-    "unreadable": "WikiStow konnte das Geteilte nicht lesen."
+    "unreadable": "WikiStow konnte das Geteilte nicht lesen.",
+    "where": "Speichern in",
+    "ok": "OK",
+    "nowhere": "Du kannst nirgends Seiten hinzufügen."
   }
 }

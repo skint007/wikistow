@@ -173,6 +173,9 @@
     "savedTo": "Saved “{{title}}” to {{path}}",
     "failed": "WikiStow couldn’t save it. Try again.",
     "leftOut": "Some files couldn’t be taken, and are left out.",
-    "unreadable": "WikiStow couldn’t read what was shared."
+    "unreadable": "WikiStow couldn’t read what was shared.",
+    "where": "Save in",
+    "ok": "OK",
+    "nowhere": "There’s nowhere you can add pages."
   }
 }

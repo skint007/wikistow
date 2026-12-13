@@ -29,6 +29,8 @@ export interface PagesLibrary {
   loadSpaces(ctx: ClientContext): Promise<Space[]>;
   sharedWithMe(ctx: ClientContext): Promise<SharedItem[]>;
   loadTree(ctx: ClientContext, spaceId: SpaceId): Promise<Tree>;
+  /** A space's folders and their names, without opening its pages, as a share's places need. */
+  loadStructure: typeof spaceOperations.loadStructure;
   /** The pages this person can read, indexed for the Search tab, from the server or what's kept. */
   indexSpaces: typeof searchOperations.indexSpaces;
   /** An index with drafts saved since, as those waiting on this phone (`updateIndex`). */
@@ -214,6 +216,9 @@ const FOLDER_EMOJI = '⭐';
 
 const opened = (metadata: Metadata) =>
   metadata?.opened.kind === 'current' ? metadata.opened.metadata : null;
+
+/** A space's or folder's own name, as written, if it opened. */
+export const openedName = (metadata: Metadata) => opened(metadata)?.name ?? null;
 
 function place(
   key: string,

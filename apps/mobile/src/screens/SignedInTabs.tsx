@@ -27,7 +27,8 @@ import { SearchTab } from './SearchTab';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
 import { ShareSheet } from './ShareSheet';
-import { dropShared, onShared, takeShared, type Shared } from '../../modules/wikistow-share';
+import { onShared } from '../../modules/wikistow-share';
+import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
 import { keepChoice } from '../device';
 
@@ -376,41 +377,37 @@ export function SignedInTabs({
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the
-  // app comes back to the front, and when one comes while it runs, then
-  // saved from the sheet (`ShareSheet`).
-  const [shared, setShared] = useState<Shared | null>(null);
-  // The one the sheet shows, as the effect sees it: a share while one is
-  // open is let go, its copies deleted, not kept with nothing to show it.
-  const showing = useRef<Shared | null>(null);
-  showing.current = shared;
-  const shareWords = useRef(pages.words.share);
-  shareWords.current = pages.words.share;
+  // app comes back to the front, and when one comes while it runs, one at a
+  // time, the next once the sheet is done (`shares-in.ts`), then saved from
+  // the sheet (`ShareSheet`). One held from before a lock comes back.
+  const [share, setShare] = useState<HeldShare | null>(heldShare);
+  const lookForShare = useRef(() => {});
+  const shareTools = useRef(pages);
+  shareTools.current = pages;
   useEffect(() => {
     let gone = false;
-    const take = () =>
-      void takeShared()
+    const look = () =>
+      void nextShare(
+        () => ({
+          pageId: shareTools.current.library.newPageId() as PageId,
+          revisionId: shareTools.current.library.editing.newRevisionId(),
+        }),
+        // Nothing it could read: said, not a sheet with nothing in it.
+        () => Alert.alert(shareTools.current.words.share.unreadable),
+      )
         .then((found) => {
-          if (!found) return;
-          if (gone || showing.current) {
-            for (const file of found.files) dropShared(file.path);
-            return;
-          }
-          if (found.text || found.files.length > 0) {
-            showing.current = found;
-            setShared(found);
-          } else if (found.refused > 0) {
-            // Nothing it could read: said, not a sheet with nothing in it.
-            Alert.alert(shareWords.current.unreadable);
-          }
+          if (!gone && found) setShare(found);
         })
         .catch(() => {});
-    take();
-    const stopShared = onShared(take);
+    lookForShare.current = look;
+    look();
+    const stopShared = onShared(look);
     const listening = AppState.addEventListener('change', (state) => {
-      if (state === 'active') take();
+      if (state === 'active') look();
     });
     return () => {
       gone = true;
+      lookForShare.current = () => {};
       stopShared();
       listening.remove();
     };
@@ -486,11 +483,16 @@ export function SignedInTabs({
             )}
           </Tab.Screen>
         </Tab.Navigator>
-        {shared && (
+        {share && (
           <ShareSheet
+            key={share.progress.ids.pageId}
             tools={pages}
-            shared={shared}
-            done={() => setShared(null)}
+            share={share}
+            done={() => {
+              letGo(share);
+              setShare((now) => (now === share ? null : now));
+              lookForShare.current();
+            }}
             opened={(page) => {
               // An editor open stays where it is.
               if (editorOpen() || !navigation.isReady()) return;
