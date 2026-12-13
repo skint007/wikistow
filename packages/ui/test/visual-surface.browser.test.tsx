@@ -800,6 +800,24 @@ describe('the visual surface', () => {
       expect(m.handle.read()).toContain('\n---\n');
     });
 
+    it('puts long text pasted where it was, though another put text after it and took it out (#1056)', async () => {
+      const m = await mount('Book Plan\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6, 10))),
+      );
+      expect(view.state.doc.textBetween(6, 10)).toBe('Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Book Plan soon\n')).toBe(true);
+        expect(await m.handle.take?.('Book soon\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toContain(long);
+      expect(m.handle.read()).toContain('soon');
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');

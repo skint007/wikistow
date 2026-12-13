@@ -234,10 +234,10 @@ type Pending = { bookmark: SelectionBookmark; text?: TextSelection | undefined }
 
 function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
   const mapped = text && mapSelection(text, tr);
-  return {
-    bookmark: bookmark.map(tr.mapping),
-    text: mapped instanceof TextSelection && !mapped.empty ? mapped : undefined,
-  };
+  // Made again from the text while there is some, which never grew over another's.
+  if (mapped instanceof TextSelection && !mapped.empty)
+    return { bookmark: mapped.getBookmark(), text: mapped };
+  return { bookmark: bookmark.map(tr.mapping) };
 }
 
 function mapHeld(held: Held, tr: Transaction): Held {

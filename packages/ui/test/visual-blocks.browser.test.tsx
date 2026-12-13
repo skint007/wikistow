@@ -798,6 +798,18 @@ describe('the edits that show other text (`replacement`)', () => {
     // Text they share both sides of where they differ.
     const edges = await reading('Next: Meeting.\n');
     expectKept(edges.doc, edges.next('Next: My Meeting this evening.\n'), 'edges', 'Meeting');
+    // Though what's the same at either end is longer than the run between.
+    const longer = await reading('Next up: Meeting tonight.\n');
+    const read = longer.next('Next up: My Meeting this evening tonight.\n');
+    expectKept(longer.doc, read, 'longer edges', 'Meeting');
+    // Compared past where they differ, but never from inside a character of two code units.
+    const P = `\u{1F600}${'x'.repeat(31)}`;
+    const wide = await reading(`${P}abcd\n`);
+    expectKept(wide.doc, wide.next(`${P}Q${P}abcd!\n`), 'emoji edge', '\u{1F600}');
+    // Text only put in a block before spends nothing of what the rest may use.
+    const spent = await reading(`${'y'.repeat(50)}\n\nAn early Meeting tonight.\n`, [0]);
+    const put = `${'y'.repeat(25)}${'z'.repeat(4_950)}${'y'.repeat(25)}\n\nAn urgent Meeting today.\n`;
+    expectKept(spent.doc, spent.next(put), 'budget', 'Meeting');
     // A character of two code units the same in both only in its first half.
     const pairs = await reading('A: red\u{1F605} B: red\u{1F605} C: May!\n');
     const emoji = 'Q: red\u{1F60E} R: red\u{1F60E} S: May?\n';

@@ -321,15 +321,24 @@ function apart(
     const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
     return slice && [{ from: a, to: aEnd, slice }];
   };
+  // Only put in, or only taken out: no text between changes to keep.
+  if (a === aEnd || b === bEnd) return one();
   // A little of the text the same at either end too: where they differ
   // starts and ends as early and late as can be, which can cut into text
   // they share, as the `M` and `ing` of `Meeting` when `My ` goes before it
-  // and `this evening` after it.
-  const [before, after] = [Math.min(EDGE, a, b), Math.min(EDGE, mine.content.size - aEnd)];
+  // and `this evening` after it. Whole characters, never from between the
+  // halves of one.
+  const [same, sameAfter] = [Math.min(a, b), mine.content.size - aEnd];
+  let [before, after] = [Math.min(EDGE, same), Math.min(EDGE, sameAfter)];
+  if (before < same && secondHalfAt(mine, a - before)) before++;
+  if (after < sameAfter && secondHalfAt(mine, aEnd + after)) after++;
   const [from, to] = [a - before, aEnd + after];
   const [fromB, toB] = [b - before, bEnd + after];
   const pairs: [Range, Range][] = [];
-  if (!partsOf(mine, read, [from, to], [fromB, toB], pairs, budget) || pairs.length === 0)
+  // Of the runs both have, only those reaching where they differ count:
+  // the text the same at either end is no run of its own.
+  const differ: Range = [before, before + aEnd - a];
+  if (!partsOf(mine, read, [from, to], [fromB, toB], differ, pairs, budget) || !pairs.length)
     return one();
   const edits: Edit[] = [];
   const check = new Transform(doc);
@@ -348,6 +357,12 @@ function apart(
 
 // How far past where two blocks differ the text they share is compared (`apart`).
 const EDGE = 32;
+
+// Whether `at`, in `block`'s content, is between the halves of a character of two code units.
+function secondHalfAt(block: Node, at: number): boolean {
+  const unit = block.textBetween(at, at + 1).charCodeAt(0);
+  return unit >= 0xdc00 && unit <= 0xdfff;
+}
 
 /** What a replacement may yet spend comparing text to split its edits (`partsOf`). */
 type Budget = { pairs: number };
@@ -388,6 +403,7 @@ function partsOf(
   read: Node,
   [a, aEnd]: Range,
   [b, bEnd]: Range,
+  differ: Range,
   pairs: [Range, Range][],
   budget: Budget,
 ): boolean {
@@ -398,7 +414,7 @@ function partsOf(
   const [ours, theirs] = [unitsOf(mine, a, aEnd, known), unitsOf(read, b, bEnd, known)];
   if (!ours || !theirs) return false;
   const split = (i: number, endI: number, j: number, endJ: number) => {
-    const run = sharedRun(ours, theirs, [i, endI], [j, endJ], budget);
+    const run = sharedRun(ours, theirs, [i, endI], [j, endJ], differ, budget);
     if (!run) {
       // Without what it starts and ends with the same, as the edges
       // compared past where they differ (`apart`).
@@ -485,6 +501,7 @@ function sharedRun(
   theirs: readonly number[],
   [i, endI]: Range,
   [j, endJ]: Range,
+  [differ, differEnd]: Range,
   budget: Budget,
 ): [number, number, number] | null {
   const [n, m] = [endI - i, endJ - j];
@@ -500,6 +517,10 @@ function sharedRun(
     for (let y = 0; y < m; y++) {
       const run = ours[x] === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
       row[y + 1] = run;
+      // Reaching into where they differ, in `ours`, or it isn't counted:
+      // a run before it, or after it, is one each shorter run ending
+      // there is too.
+      if (x + 1 <= differ || x + 1 - run >= differEnd) continue;
       if (run > length) [length, ends] = [run, []];
       // One a place in `ours`: those it pairs with in `theirs` are the same run.
       if (run === length && run > 0 && ends.length < RUNS_TRIED && ends.at(-1)?.[0] !== x + 1)
