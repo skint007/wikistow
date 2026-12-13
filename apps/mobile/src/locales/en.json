@@ -140,5 +140,18 @@
     "saveAsNew": "Save as a new page in my space",
     "saveAsNewNote": "“<1/>” goes at the top of your own space, with its text and the files this device has.",
     "filesMissing": "These files aren’t on this device, so they are left out:"
+  },
+  "search": {
+    "title": "Search",
+    "description": "Titles, text and properties of the pages you can read, searched on this device.",
+    "finding": "Finding your pages…",
+    "nothing": "There are no pages to search yet.",
+    "noMatch": "No pages match.",
+    "searchPages": "Search pages",
+    "indexFailed": "Couldn’t index your pages: {{error}}",
+    "tryAgain": "Try again",
+    "draft": "Draft",
+    "unpublished": "Unpublished",
+    "leaveEditor": "You’re editing a page. Leave the editor first, then open this one."
   }
 }

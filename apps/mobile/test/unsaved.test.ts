@@ -73,6 +73,22 @@ describe('what lock and sign-out do with an open editor', () => {
     ).toBe(false);
   });
 
+  it('asks of every editor open, one over another, and keeps the one under when the top closes', async () => {
+    const under = editor({ unsaved: true });
+    const over = editor();
+    // The one over goes: the one under is still asked of.
+    over.closing();
+    expect(await settleEdits(async () => false)).toBe(false);
+    expect(under.calls).toEqual(['settle', 'resume']);
+    // Both open: both settled, and the unsaved one closed if the person goes on.
+    const again = editor();
+    expect(await settleEdits(async () => true)).toBe(true);
+    expect(again.calls).toEqual(['settle']);
+    expect(under.calls.at(-1)).toBe('close');
+    again.closing();
+    under.closing();
+  });
+
   it('leaves the choice to the server’s sign-out once the session ended', async () => {
     const { closing } = editor({ unsaved: true, expired: true });
     let asked = false;

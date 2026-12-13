@@ -140,5 +140,18 @@
     "saveAsNew": "在我的空间中另存为新页面",
     "saveAsNewNote": "“<1/>”会放在你自己空间的最上方，附带其文本和此设备上已有的文件。",
     "filesMissing": "这些文件不在此设备上，因此会被略过："
+  },
+  "search": {
+    "title": "搜索",
+    "description": "在此设备上搜索你可读页面的标题、正文和属性。",
+    "finding": "正在查找你的页面…",
+    "nothing": "还没有可搜索的页面。",
+    "noMatch": "没有匹配的页面。",
+    "searchPages": "搜索页面",
+    "indexFailed": "无法为你的页面建立索引：{{error}}",
+    "tryAgain": "重试",
+    "draft": "草稿",
+    "unpublished": "未发布",
+    "leaveEditor": "你正在编辑一个页面。请先退出编辑器，再打开这个页面。"
   }
 }

@@ -38,7 +38,7 @@ import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { colors, space } from '../theme';
-import { editorOpened, rescueEdits } from '../unsaved';
+import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
@@ -551,7 +551,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     for (const wake of images.current.waiting.splice(0)) wake();
     // Its text read and kept, once, however else it is taken away
     // (`rescueEdits`); then the editor goes.
-    void rescueEdits().then(() => {
+    void rescueEdits(registered.current ?? undefined).then(() => {
       if (!live) return;
       setReleased(true);
       setFree(true);
@@ -663,27 +663,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
-  // Lock and sign-out ask it first.
+  // Lock and sign-out ask it first. Kept, so what takes this page alone
+  // away keeps this editor's text alone (`rescueEdits`).
+  const registered = useRef<OpenEditor | null>(null);
   useEffect(
     () =>
-      editorOpened({
-        settle: async () => {
-          answered.current = await settle(true);
-        },
-        unsaved: () => !answered.current || !(session.current?.done ?? true),
-        close: () => session.current?.close(),
-        resume,
-        expired: () => expiredNow.current,
-        capture: async () => {
-          post({ type: 'hold', on: true });
-          const editing = session.current;
-          const held = editing?.unsaved() ?? null;
-          // Nothing more saved meanwhile: what it holds is what is kept.
-          editing?.close();
-          const text = (await readText()) ?? held;
-          return text !== null && text !== editing?.saved ? text : null;
-        },
-      }),
+      editorOpened(
+        (registered.current = {
+          settle: async () => {
+            answered.current = await settle(true);
+          },
+          unsaved: () => !answered.current || !(session.current?.done ?? true),
+          close: () => session.current?.close(),
+          resume,
+          expired: () => expiredNow.current,
+          capture: async () => {
+            post({ type: 'hold', on: true });
+            const editing = session.current;
+            const held = editing?.unsaved() ?? null;
+            // Nothing more saved meanwhile: what it holds is what is kept.
+            editing?.close();
+            const text = (await readText()) ?? held;
+            return text !== null && text !== editing?.saved ? text : null;
+          },
+        }),
+      ),
     [settle, resume, post, readText],
   );
 
@@ -821,7 +825,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // save what it couldn't save into it (as when the phone's storage
       // refused), which is kept to copy, as text the server wouldn't take
       // is (`rescueEdits`). It opens again on the draft as the server has it.
-      if (!dropping.current) void rescueEdits().finally(reopenFresh);
+      if (!dropping.current) void rescueEdits(registered.current ?? undefined).finally(reopenFresh);
     } else {
       lookAtQueue();
     }

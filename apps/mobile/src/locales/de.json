@@ -140,5 +140,18 @@
     "saveAsNew": "Als neue Seite in meinem Bereich speichern",
     "saveAsNewNote": "„<1/>“ kommt ganz oben in deinen eigenen Bereich, mit seinem Text und den Dateien, die dieses Gerät hat.",
     "filesMissing": "Diese Dateien sind nicht auf diesem Gerät und werden deshalb weggelassen:"
+  },
+  "search": {
+    "title": "Suchen",
+    "description": "Titel, Text und Eigenschaften der Seiten, die du lesen kannst, durchsucht auf diesem Gerät.",
+    "finding": "Deine Seiten werden gesucht…",
+    "nothing": "Es gibt noch keine Seiten zum Durchsuchen.",
+    "noMatch": "Keine Seite passt.",
+    "searchPages": "Seiten durchsuchen",
+    "indexFailed": "Deine Seiten konnten nicht indiziert werden: {{error}}",
+    "tryAgain": "Noch einmal versuchen",
+    "draft": "Entwurf",
+    "unpublished": "Unveröffentlicht",
+    "leaveEditor": "Du bearbeitest gerade eine Seite. Verlasse zuerst den Editor und öffne dann diese."
   }
 }

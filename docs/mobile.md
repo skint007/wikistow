@@ -1,6 +1,6 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, reads and edits a page, and keeps them on the phone so they show offline: search comes next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, reads, edits and searches them, and keeps them on the phone so they show offline: the You tab comes next. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
@@ -10,6 +10,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [The Pages tab](#the-pages-tab)
 - [Reading a page](#reading-a-page)
 - [Editing a page](#editing-a-page)
+- [Searching](#searching)
 - [Offline](#offline)
 - [The checks](#the-checks)
 - [What a phone lacks](#what-a-phone-lacks)
@@ -106,7 +107,7 @@ On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pi
 
 ## The Pages tab
 
-Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages** and **You** for now (`src/screens/SignedInTabs.tsx`). Search and New come with their steps, so no tab is there with nothing in it. **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**.
+Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages**, **Search** and **You** for now (`src/screens/SignedInTabs.tsx`). New comes with its step, so no tab is there with nothing in it. **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**.
 
 **Pages** (`src/screens/PagesTab.tsx`) lists the spaces in the order the server gives them, the home space first, then **Shared with me**, as the web's page of that name lists it: each shared space or folder by its own name, with who shared it. A space or shared folder opens to its folders and pages, a folder to its own, each level in the web's order (`childrenInOrder`): a folder's own order where it has one, otherwise by name, folders first. Back is the system's. A page opens to the reader ([Reading a page](#reading-a-page)).
 
@@ -143,6 +144,10 @@ On Android, the WebView's iOS-only props (`allowsLinkPreview`, `dataDetectorType
 **Links.** After `[[`, the editor offers the pages a link here may name, as the web works them out for the draft's title (`draftLinkTargets`), and **Create page** for a title no page has. The app makes that page next to this one (`pageOperations.createPage`), under IDs it keeps until the page is made, so one whose answer was lost is refused as made rather than made twice; it then loads the space's tree again, and the link just written means the new page, as on the web. A page that can't be made says so. A link several pages have the title of shows the web's mark, which opens its chooser in the editor; the page picked there, or in the list after `[[`, is sent with every save (`linkChoices`) until a saved link table holds it, as the web's session sends it, and saved with the text unchanged too.
 
 **Not yet on the phone.** New pages and folders made offline, and moves, have no screens on the phone yet.
+
+## Searching
+
+**Search** finds the pages this person can read by their titles, text and properties, searched on the phone as the web searches them: the client library's `PageIndex`, built with `indexSpaces` (`src/screens/SearchTab.tsx`). Online and confirmed, it is built from the server, as the web builds it, taking again what the last build read (`keptPages`); offline, from what's kept, which is every page (ADR 0009), asking the server nothing. The drafts waiting on this phone go into it at the version they're based on (`updateIndex`), as the page shows them. It is built when the tab is first shown, and again a moment after things change while it's shown (the keeper's runs, a space's tree loaded again, the changes waiting, what the server took away), or when next shown. A page the server took away since the index was built isn't found, one this person reads now is found at its publication only (`access.ts`), and each result is held against the space's tree as kept, where the keeper listed it after the index was built: a page it no longer lists, or lists at other versions, isn't found, and nothing is found of a space kept then and gone since. A space not kept yet, as at first unlock, leaves the index as built. Results are checked again at once after each keeper run. A build that is running finishes, and changes meanwhile make one more after it, so changes elsewhere never keep the index from being built. Each result shows its title and the words around the match, bold where they matched, and where the page is: its space and folders, a folder whose name doesn't open as **Unreadable folder**, and **Draft** or **Unpublished** as the web marks them (`src/search.ts`). A name with a character shown otherwise (`[U+…]`) is shown unmarked, rather than marked in the wrong place. A result opens its page in the Pages tab, over its spaces; while an editor is open, it shows that editor and asks the person to leave it first, so no two editors are open at once. A build with no answer from the server falls back to what's kept, and one the server refused for want of a session signs the phone out, as anywhere. The web's filters and search by meaning aren't on the phone yet.
 
 ## Offline
 

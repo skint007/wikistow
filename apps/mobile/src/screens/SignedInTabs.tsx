@@ -1,6 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
+import {
+  DefaultTheme,
+  NavigationContainer,
+  type NavigatorScreenParams,
+  type Theme,
+} from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useCallback,
@@ -16,7 +21,8 @@ import { changeResolved } from '../access';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { checkOpenPage, PagesTab, type PagesTools } from './PagesTab';
+import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
+import { SearchTab } from './SearchTab';
 import { WaitingChanges } from './WaitingChanges';
 
 /** What following the server needs besides the tab's tools. */
@@ -168,7 +174,11 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   useEffect(() => {
     if (!queue) return;
     return queue.subscribe((event) => {
-      if (event.kind === 'saved') return;
+      // Saved into a change waiting: the page, which shows it, loads again.
+      if (event.kind === 'saved') {
+        void queries.invalidateQueries({ queryKey: ['page', event.entry.spaceId] });
+        return;
+      }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
       if (event.kind === 'discarded') {
         void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});
@@ -215,7 +225,11 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   }, [ctx, queue, sending]);
 }
 
-type TabParams = { Pages: undefined; You: undefined };
+type TabParams = {
+  Pages: NavigatorScreenParams<PagesParams> | undefined;
+  Search: undefined;
+  You: undefined;
+};
 
 const Tab = createBottomTabNavigator<TabParams>();
 
@@ -233,7 +247,7 @@ const THEME: Theme = {
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
- * Pages and You for now; Search and New come with their steps. Everything
+ * Pages, Search and You for now; New comes with its step. Everything
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
@@ -267,6 +281,8 @@ export function SignedInTabs({
   // Every page, as the desktop keeps them (ADR 0009, decision 1).
   // A run that ends once the app is offline kept what's shown meanwhile:
   // it loads again from what's kept.
+  // Told each time the keeper ends a run, as Search builds again (`onKept`).
+  const kept = useMemo(() => new Set<() => void>(), []);
   const keeper = useMemo(
     () =>
       makeKeeper(
@@ -275,13 +291,24 @@ export function SignedInTabs({
           if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
         },
+        // After each pass, not only the run's end: a run of changes keeps passing.
+        () => {
+          for (const listener of kept) listener();
+        },
       ),
-    [given.library, given.connection, queries],
+    [given.library, given.connection, queries, kept],
   );
   // The tab keeps a space at once when access to it changed under it.
   const pages = useMemo<PagesTools>(
-    () => ({ ...given, keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]) }),
-    [given, keeper],
+    () => ({
+      ...given,
+      keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]),
+      onKept: (listener) => {
+        kept.add(listener);
+        return () => void kept.delete(listener);
+      },
+    }),
+    [given, keeper, kept],
   );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
@@ -314,6 +341,18 @@ export function SignedInTabs({
             }}
           >
             {() => <PagesTab tools={pages} />}
+          </Tab.Screen>
+          <Tab.Screen
+            name="Search"
+            options={{
+              title: words.search.title,
+              tabBarButtonTestID: 'tab-search',
+              tabBarIcon: ({ color, size, focused }) => (
+                <Ionicons name={focused ? 'search' : 'search-outline'} size={size} color={color} />
+              ),
+            }}
+          >
+            {({ navigation }) => <SearchTab tools={pages} navigation={navigation} />}
           </Tab.Screen>
           <Tab.Screen
             name="You"
