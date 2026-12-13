@@ -246,15 +246,43 @@ export function streamFetch(queryClient: QueryClient) {
 const SESSION_ENDED = new Set<string>(['unauthenticated', 'account-suspended']);
 
 // WikiStow's error code in a refusal, read from a copy so the caller still
-// has the body; null for an answer that isn't WikiStow's.
+// has the body; null for an answer that isn't WikiStow's: not JSON, as a
+// proxy's page, larger than a refusal is, or not all there within
+// `REFUSAL_READ_MS`. A copy given up is cancelled, so the caller's cancel
+// ends the request.
 async function refusalCode(response: Response): Promise<string | null> {
+  if (!response.headers.get('content-type')?.includes('json')) return null;
+  const reader = response.clone().body?.getReader();
+  if (!reader) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(resolve, REFUSAL_READ_MS, LATE);
+  });
+  const decoder = new TextDecoder();
+  let text = '';
   try {
-    const body = ApiErrorBody.safeParse(await response.clone().json());
+    for (;;) {
+      const part = await Promise.race([reader.read(), late]);
+      if (part === LATE || text.length > REFUSAL_CHARS) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      if (part.done) break;
+      text += decoder.decode(part.value, { stream: true });
+    }
+    const body = ApiErrorBody.safeParse(JSON.parse(text + decoder.decode()));
     return body.success ? body.data.error.code : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
+
+// WikiStow's refusals are a few hundred bytes, sent at once.
+const REFUSAL_READ_MS = 5_000;
+const REFUSAL_CHARS = 64 * 1024;
+const LATE = Symbol('late');
 
 /** Public facts about the installation, such as whether anyone may register. */
 export const installationQuery = queryOptions({

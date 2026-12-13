@@ -43,6 +43,9 @@ const unmounts: (() => void)[] = [];
 afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  heard.onChange = null;
+  heard.fetch = null;
 });
 
 async function listening(ctx: ClientContext, queryClient: QueryClient) {
@@ -108,4 +111,37 @@ it('asks again who is signed in when WikiStow refuses the stream for want of a s
   );
   expect(await checks(refusal(500, 'internal'))).toBe(false);
   expect(await checks(refusal(403, 'forbidden'))).toBe(false);
+});
+
+// A refusal whose body stops coming, as a stalled proxy's, is given up, so
+// the stream is tried again rather than waiting on it for ever.
+it('gives up reading a refusal that stalls, and leaves the session be', async () => {
+  const queryClient = new QueryClient();
+  await listening({} as ClientContext, queryClient);
+  await expect.poll(() => heard.fetch).not.toBeNull();
+  // The read's deadline only.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  queryClient.setQueryData(meQuery.queryKey, null);
+  let cancelled = false;
+  const stalled = new ReadableStream<Uint8Array>({
+    start: (controller) => controller.enqueue(new TextEncoder().encode('{"error":')),
+    cancel: () => {
+      cancelled = true;
+    },
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(stalled, { status: 401, headers: { 'content-type': 'application/json' } }),
+    ),
+  );
+  const answer = heard.fetch!('/api/me/tree-changes', {});
+  await vi.advanceTimersByTimeAsync(5_000);
+  const response = await answer;
+  expect(response.status).toBe(401);
+  expect(queryClient.getQueryState(meQuery.queryKey)?.isInvalidated).toBe(false);
+  // The caller's cancel, as `watchStream` makes, ends the request.
+  await response.body?.cancel();
+  expect(cancelled).toBe(true);
 });
