@@ -1,7 +1,7 @@
 // The source zip Mozilla Add-ons takes with each version, which its
 // reviewers build into the same files (ADR 0017, decision 8): this
-// folder, the workspace's root files and lockfile, and a README saying
-// how. Run after scripts/assemble.ts, with the same CLIPPER_FIREFOX_ID:
+// folder, the workspace's root files, lockfile and dependency patches,
+// and a README saying how. Run after scripts/assemble.ts, with the same CLIPPER_FIREFOX_ID:
 //
 //   node scripts/source.ts
 //
@@ -36,6 +36,11 @@ const ROOT = [
  * links as they install.
  */
 const PROJECTS = ['apps/clipper', 'packages/contracts', 'packages/plugin-sdk'];
+/**
+ * The patches pnpm-workspace.yaml names, which pnpm reads to install, though
+ * the clipper builds from none of them.
+ */
+const PATCHES = 'patches';
 /** What a project's folder holds that isn't its source. */
 const SKIP = ['dist', 'node_modules', 'test-results', 'playwright-report'];
 
@@ -117,7 +122,7 @@ const root = JSON.parse(await readFile(join(workspace, 'package.json'), 'utf8'))
 const pnpm = root.packageManager.replace(/^pnpm@/, '');
 const node = (await readFile(join(workspace, '.node-version'), 'utf8')).trim();
 const paths = [...ROOT];
-for (const project of PROJECTS) paths.push(...(await projectFiles(project)));
+for (const project of [PATCHES, ...PROJECTS]) paths.push(...(await projectFiles(project)));
 const zip = join(clipper, 'dist', `wikistow-clipper-${version}-source.zip`);
 await writeZip(zip, workspace, paths, {
   'README.md': new TextEncoder().encode(

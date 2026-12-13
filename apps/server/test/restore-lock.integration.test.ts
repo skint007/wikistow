@@ -139,19 +139,39 @@ afterAll(async () => {
 describe('the restore lock', () => {
   it('a restore refuses while a server runs, though the server has no pooled connection open', async () => {
     const server = await startServer(testDb.url, t.blobDir);
-    await server.waitFor('listening', 'blob-sweep', 'draft-sweep', 'password-budget-sweep');
+    // Idle once what it does on starting is done, or failed, as on a
+    // database short of connections. Test servers follow no plugin catalog,
+    // whose fetch would end at a time of its own.
+    await server.waitForEnd(
+      ['listening'],
+      [
+        'blob-sweep',
+        'plugin-sweep',
+        'draft-sweep',
+        'password-budget-sweep',
+        'public-link-sweep',
+        'trash-sweep',
+        'public-rerender',
+      ],
+    );
     // As postgres.js leaves an idle server once its pooled connections reach
     // their max_lifetime: only the lock's session and the tree listener's,
-    // which never close, are open. Nothing reconnects, as the sweeps run
-    // again only in an hour. Without a timeout, pg_terminate_backend only
-    // signals each backend, and on a busy runner one can still be listed
-    // after, so wait up to 15 seconds for each to exit.
-    const kept = [DATABASE_LOCK_APPLICATION, TREE_LISTENER_APPLICATION];
-    await withAdmin(
-      (sql) => sql`select pg_terminate_backend(pid, 15000) from pg_stat_activity
-        where datname = ${database()} and application_name <> all(${kept})`,
-    );
-    expect((await sessions()).map(({ name }) => name).toSorted()).toEqual(kept.toSorted());
+    // which never close, are open. The live sweep, which logs nothing when
+    // it finds nothing, still runs every 15 seconds and opens a pooled
+    // session again, so end the others until only those two are left. A
+    // sweep under way just fails, and the server runs on (#1072). Without a
+    // timeout, pg_terminate_backend only signals each backend, and on a
+    // busy runner one can still be listed after, so wait up to 15 seconds
+    // for each to exit.
+    const kept = [DATABASE_LOCK_APPLICATION, TREE_LISTENER_APPLICATION].toSorted();
+    await until('left only the lock and listener sessions', async () => {
+      await withAdmin(
+        (sql) => sql`select pg_terminate_backend(pid, 15000) from pg_stat_activity
+          where datname = ${database()} and application_name <> all(${kept})`,
+      );
+      const names = (await sessions()).map(({ name }) => name).toSorted();
+      return JSON.stringify(names) === JSON.stringify(kept);
+    });
 
     await expect(script('restore.sh', t, ['--server-stopped', backup])).rejects.toThrow(
       /The WikiStow server, its migrations or another restore is using the database/,
