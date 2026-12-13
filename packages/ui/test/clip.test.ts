@@ -1244,6 +1244,15 @@ describe('a lock while an offline clip saves', () => {
     faithful: true,
   });
 
+  it('saves a screenshot clip offline on the page it made, as the queue keeps it', async () => {
+    const { kept, writer } = await unlock(memoryKeptStore());
+    const saved = await saveClip(screenshotClip(), deps({ writer, convert: plainText }));
+    expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 1, skipped: 0 } });
+    const [page, ...others] = await pages(kept);
+    expect(others).toEqual([]);
+    expect((page as QueuedPage).payload.attachments).toHaveLength(1);
+  });
+
   it('keeps a screenshot clip for the unlock, and saves it with its screenshot then', async () => {
     const { before, after, kept } = await saveAcrossLock(screenshotClip(), plainText);
     expect(before.outcome).toMatchObject({ ok: false, code: 'failed' });

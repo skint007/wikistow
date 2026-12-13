@@ -320,6 +320,26 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   };
 }
 
+/** Two JSON values equal: an object's members whatever their order, as the queue may keep them. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, i) => sameJson(item, b[i]))
+    );
+  }
+  const left = Object.entries(a);
+  const right = new Map(Object.entries(b));
+  return (
+    left.length === right.size &&
+    left.every(([key, value]) => right.has(key) && sameJson(value, right.get(key)))
+  );
+}
+
 /**
  * What the clip's next save goes on: the page's change waiting here, as the
  * clip made it, or else its first draft. A change another window saved into
@@ -334,7 +354,7 @@ async function onItsOwn(
   if (!head) return first;
   const entry = await drafts.entryNow();
   // Whole, its cover and properties too.
-  if (entry && JSON.stringify(entry.payload) !== JSON.stringify(made)) {
+  if (entry && !sameJson(entry.payload, made)) {
     throw new ApiError(409, 'stale-head', 'This page was changed in another window');
   }
   return head;
@@ -356,9 +376,7 @@ async function ownPage(
     const drafts = deps.writer.draft(page, { seen: null });
     const entry = await drafts.entryNow();
     if (entry) {
-      return JSON.stringify(entry.payload) === JSON.stringify(made)
-        ? { version: entry.version }
-        : null;
+      return sameJson(entry.payload, made) ? { version: entry.version } : null;
     }
     if (!deps.current) return { version: null };
     // Saved over since it was made, the head moves on.
