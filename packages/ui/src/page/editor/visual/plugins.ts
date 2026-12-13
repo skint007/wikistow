@@ -302,7 +302,8 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
     const $now = doc.resolve(from);
     const block = $now.parent;
     const all = block.isTextblock ? unitsIn(block, 0, block.content.size, known) : [];
-    if (onlyAt(all, wanted) !== from - $now.start()) to = from;
+    // Whole: an end another cut short leaves the rest to them.
+    if (to - from !== wanted.length || onlyAt(all, wanted) !== from - $now.start()) to = from;
   }
   // A node selected, still there whole, or a place before it.
   if (selection instanceof NodeSelection) {

@@ -815,8 +815,7 @@ describe('the visual surface', () => {
         expect(await m.handle.take?.('Before\n\n---\n\nAfter\n')).toBe(true);
       });
       // Near where it was, the rule after it left as it is.
-      await expect.poll(() => m.handle.read()).toContain(long);
-      expect(m.handle.read()).toContain('\n---\n');
+      await expect.poll(() => m.handle.read()).toBe(`Before\n\n---\n\n${long}After\n`);
     });
 
     it('puts long text pasted where it was, though another put text after it and took it out (#1056)', async () => {
@@ -879,8 +878,7 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('Before\n\n---\n\n# After\n')).toBe(true);
       });
-      await expect.poll(() => m.handle.read()).toContain(long);
-      expect(m.handle.read()).toContain('\n---\n');
+      await expect.poll(() => m.handle.read()).toBe(`Before\n\n---\n\n# ${long}After\n`);
     });
 
     it('puts long text pasted before what another put in place of all it was over (#1056)', async () => {
@@ -930,8 +928,7 @@ describe('the visual surface', () => {
         expect(await m.handle.take?.('---\n')).toBe(true);
         expect(await m.handle.take?.('---\n\nAfter\n')).toBe(true);
       });
-      await expect.poll(() => m.handle.read()).toContain(long);
-      expect(m.handle.read()).toContain('---');
+      await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}After\n`);
     });
 
     it('attaches files, and puts their Markdown where they landed', async () => {
@@ -1397,6 +1394,18 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(
           'Kindly review XPlan before the meeting and Plan A after lunch!\n',
         );
+      });
+
+      it('leaves a cursor at the start of a selection whose end another took out (#1056)', async () => {
+        const m = await mount('Please review Plan A and Annex A before the meeting.\n');
+        m.dom.focus();
+        select(m, 'Plan A');
+        await act(async () => {
+          expect(await m.handle.take?.('Kindly review Plan A before the meeting!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Kindly review XPlan A before the meeting!\n');
       });
 
       it('replaces a link selected though another changed the text either side of it (#1056)', async () => {
