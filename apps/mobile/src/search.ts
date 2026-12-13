@@ -42,11 +42,17 @@ export function found(
    * Whether the page, at the version indexed, is this person's to see now:
    * what the server took away since the index was built isn't found.
    */
-  allowed: (page: { pageId: PageId; revisionId: string; draft: boolean }) => boolean = () => true,
+  allowed: (page: {
+    spaceId: SpaceId;
+    pageId: PageId;
+    revisionId: string;
+    draft: boolean;
+    unpublished: boolean;
+  }) => boolean = () => true,
 ): Found[] {
   // Those not allowed are left out before the most are taken, so none crowds one out.
   const hits = index
-    .search(query, { limit: MOST_FOUND * 4 })
+    .search(query, { limit: Math.max(index.size, MOST_FOUND) })
     .filter((hit) => allowed(hit.doc))
     .slice(0, MOST_FOUND);
   return hits.map((hit) => {

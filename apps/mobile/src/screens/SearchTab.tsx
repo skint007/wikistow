@@ -23,7 +23,7 @@ import { accessOfPage, tick } from '../access';
 import { noWord } from '../connection';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
-import type { PageId } from '@wikistow/contracts';
+import type { PageId, SpaceId } from '@wikistow/contracts';
 
 /** How long after the last of a run of changes the shown index is built again. */
 const REBUILD_MS = 1_000;
@@ -58,11 +58,12 @@ function MarkedText({ marked, style }: { marked: Found['title']; style: object }
 /**
  * The Search tab: the titles, text and properties of every page this
  * person can read, searched on the phone (the client library's
- * `PageIndex`), as the web searches them. The index is built from what the
- * phone keeps, which is every page (ADR 0009), so it works offline and asks
- * the server nothing; from the server where nothing is kept. Built when the
- * tab is first shown, and again when it is shown after a space's pages
- * changed. A result opens its page in the Pages tab.
+ * `PageIndex`), as the web searches them. Online and confirmed, the index
+ * is built from the server, taking again what the last build read;
+ * offline, from what the phone keeps, which is every page (ADR 0009). The
+ * drafts waiting on this phone go into it. Built when the tab is first
+ * shown, and again after what it holds changed. A result opens its page
+ * in the Pages tab, unless an editor is open.
  */
 export function SearchTab({
   tools,
@@ -83,8 +84,17 @@ export function SearchTab({
 
   // The index last built, whose pages the next build takes again (`keptPages`).
   const last = useRef<PageIndex | null>(null);
+  // A build running, and whether something changed while it ran: it
+  // finishes, and one more follows, so a run of changes elsewhere never
+  // keeps the index from being built.
+  const running = useRef(false);
+  const again = useRef(false);
   const build = useCallback(() => {
-    building.current?.abort();
+    if (running.current) {
+      again.current = true;
+      return;
+    }
+    running.current = true;
     const stop = new AbortController();
     building.current = stop;
     stale.current = false;
@@ -115,27 +125,38 @@ export function SearchTab({
       return saved.length === 0
         ? built
         : library.updateIndex(opened, built, { spaces: [], saved }, { signal: stop.signal });
-    })().then(
-      (index) => {
-        if (stop.signal.aborted) return;
-        last.current = index;
-        setIndexing({ state: 'ready', index, builtAt });
-      },
-      (error: unknown) => {
-        if (stop.signal.aborted) return;
+    })()
+      .then(
+        (index) => {
+          if (stop.signal.aborted) return;
+          last.current = index;
+          setIndexing({ state: 'ready', index, builtAt });
+        },
+        (error: unknown) => {
+          if (stop.signal.aborted) return;
+          stale.current = true;
+          // The server ended the session: signed out, as anywhere in the app.
+          if (error instanceof ApiError && error.code === 'unauthenticated') {
+            current.current.signedOut();
+            return;
+          }
+          setIndexing({
+            state: 'failed',
+            why: error instanceof Error ? error.message : String(error),
+          });
+        },
+      )
+      .finally(() => {
+        running.current = false;
+        if (stop.signal.aborted || !again.current) return;
+        again.current = false;
+        // Built again now if shown, or when next shown.
         stale.current = true;
-        // The server ended the session: signed out, as anywhere in the app.
-        if (error instanceof ApiError && error.code === 'unauthenticated') {
-          current.current.signedOut();
-          return;
-        }
-        setIndexing({
-          state: 'failed',
-          why: error instanceof Error ? error.message : String(error),
-        });
-      },
-    );
+        if (shownNow.current) buildAgain.current();
+      });
   }, [library]);
+  const buildAgain = useRef(build);
+  buildAgain.current = build;
   useEffect(() => () => building.current?.abort(), []);
 
   // What changed since it was built: the pages kept (the keeper's runs), a
@@ -190,7 +211,39 @@ export function SearchTab({
   const results = useMemo(() => {
     if (indexing?.state !== 'ready' || query.trim() === '') return [];
     const { ctx } = current.current;
-    const allowed = (doc: { pageId: PageId; revisionId: string; draft: boolean }) => {
+    // The trees as kept now, which the keeper keeps current: a page they no
+    // longer list, or list at other versions, isn't found from an index
+    // built before.
+    const listed = new Map<
+      string,
+      Map<string, { draftHead: string | null; publishedHead: string | null }>
+    >();
+    const listing = (spaceId: string) => {
+      let pages = listed.get(spaceId);
+      if (!pages) {
+        const space = ctx.keptContent?.space(spaceId as SpaceId);
+        pages = new Map(space?.tree.pages.map((page) => [page.id, page]) ?? []);
+        listed.set(spaceId, pages);
+      }
+      return pages;
+    };
+    type Indexed = {
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: string;
+      draft: boolean;
+      unpublished: boolean;
+    };
+    const inTree = (doc: Indexed) => {
+      if (!ctx.keptContent) return true;
+      const page = listing(doc.spaceId).get(doc.pageId);
+      if (!page) return false;
+      if (doc.unpublished) return page.draftHead === null && page.publishedHead === null;
+      if (doc.draft) return page.draftHead !== null;
+      return doc.revisionId === page.publishedHead || doc.revisionId === page.draftHead;
+    };
+    const allowed = (doc: Indexed) => {
+      if (!inTree(doc)) return false;
       const away = takenAway(ctx, doc.pageId);
       if (away && away.at >= indexing.builtAt && (away.refused || doc.draft)) return false;
       const held = accessOfPage(ctx, doc.pageId);
