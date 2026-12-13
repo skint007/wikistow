@@ -81,9 +81,10 @@ export type PagesTools = {
    * the server's answers would be judged by what opening skipped.
    */
   confirmed: boolean;
+  /** Tells `listener` each time the keeper ends a run (`keeper`'s `ran`), as Search builds again. */
+  onKept?: (listener: () => void) => () => void;
 };
 
-/** Whether the tab reads from the server now, rather than what the phone kept. */
 /** Online, and the session confirmed: what reads and writes the server go by. */
 export const live = ({ connection, ctx }: PagesTools) =>
   connection.get().online && !ctx.unconfirmed;

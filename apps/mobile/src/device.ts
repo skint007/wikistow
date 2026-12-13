@@ -157,6 +157,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     loadTree: client.spaceOperations.loadTree,
     loadSpaceOrder: client.spaceOperations.loadSpaceOrder,
     indexSpaces: client.searchOperations.indexSpaces,
+    updateIndex: client.searchOperations.updateIndex,
+    keptPages: client.searchOperations.keptPages,
     childrenInOrder: client.childrenInOrder,
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,

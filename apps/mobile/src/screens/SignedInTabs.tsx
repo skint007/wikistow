@@ -277,21 +277,31 @@ export function SignedInTabs({
   // Every page, as the desktop keeps them (ADR 0009, decision 1).
   // A run that ends once the app is offline kept what's shown meanwhile:
   // it loads again from what's kept.
+  // Told each time the keeper ends a run, as Search builds again (`onKept`).
+  const kept = useMemo(() => new Set<() => void>(), []);
   const keeper = useMemo(
     () =>
       makeKeeper(
         (ctx, spaces) => given.library.keep(ctx, spaces),
         () => {
+          for (const listener of kept) listener();
           if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
         },
       ),
-    [given.library, given.connection, queries],
+    [given.library, given.connection, queries, kept],
   );
   // The tab keeps a space at once when access to it changed under it.
   const pages = useMemo<PagesTools>(
-    () => ({ ...given, keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]) }),
-    [given, keeper],
+    () => ({
+      ...given,
+      keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]),
+      onKept: (listener) => {
+        kept.add(listener);
+        return () => void kept.delete(listener);
+      },
+    }),
+    [given, keeper, kept],
   );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);

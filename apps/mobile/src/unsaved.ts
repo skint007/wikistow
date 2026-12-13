@@ -14,13 +14,17 @@ export type OpenEditor = {
   capture(): Promise<string | null>;
 };
 
-let open: OpenEditor | null = null;
+/**
+ * The editors open now, oldest first: one open under another, as when a
+ * page opened from Search goes over an editor, is asked too.
+ */
+let open: readonly OpenEditor[] = [];
 
 /** The editor opened: lock and sign-out ask it first. Returns its closing. */
 export function editorOpened(editor: OpenEditor): () => void {
-  open = editor;
+  open = [...open, editor];
   return () => {
-    if (open === editor) open = null;
+    open = open.filter((each) => each !== editor);
   };
 }
 
@@ -39,19 +43,20 @@ export async function settleEdits(
    */
   andThen: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
-  const editor = open;
-  if (!editor) return andThen();
-  await editor.settle();
+  const editors = open;
+  if (editors.length === 0) return andThen();
+  await Promise.all(editors.map((editor) => editor.settle()));
   // Ended meanwhile, or its text already being kept: the server's sign-out decides.
-  if (editor.expired() || rescues.has(editor)) return false;
-  const unsaved = editor.unsaved();
-  const drop = unsaved ? await ask() : true;
+  const taken = () => editors.some((editor) => editor.expired() || rescues.has(editor));
+  if (taken()) return false;
+  const unsaved = editors.filter((editor) => editor.unsaved());
+  const drop = unsaved.length > 0 ? await ask() : true;
   // Taken over while asking: the server's sign-out decides, as above.
-  if (editor.expired() || rescues.has(editor)) return false;
+  if (taken()) return false;
   const go = drop && (await andThen());
-  if (editor.expired() || rescues.has(editor)) return false;
-  if (!go) editor.resume();
-  else if (unsaved) editor.close();
+  if (taken()) return false;
+  if (!go) for (const editor of editors) editor.resume();
+  else for (const editor of unsaved) editor.close();
   return go;
 }
 
@@ -62,12 +67,14 @@ export async function settleEdits(
  * (`rescueEdits`), nothing asked.
  */
 export async function keepEditsBeforeLock(): Promise<void> {
-  const editor = open;
-  if (!editor) return;
-  await editor.settle();
-  if (editor.expired() || rescues.has(editor)) return;
-  if (editor.unsaved()) await rescueEdits();
-  else editor.close();
+  await Promise.all(
+    open.map(async (editor) => {
+      await editor.settle();
+      if (editor.expired() || rescues.has(editor)) return;
+      if (editor.unsaved()) await rescueEdits(editor);
+      else editor.close();
+    }),
+  );
 }
 
 /**
@@ -106,12 +113,16 @@ export function dismissRescued() {
 
 /**
  * Before a sign-out the server made, as when it ended the session, or
- * anything else that takes the editor away unsaved: what it holds that
- * isn't saved is read from it and kept (`rescue`), and it closes.
+ * anything else that takes the editors away unsaved: what each holds that
+ * isn't saved is read from it and kept (`rescue`), and it closes. With
+ * `editor`, that one alone, as when its page alone was taken away.
  */
-export function rescueEdits(): Promise<void> {
-  const editor = open;
-  if (!editor) return Promise.resolve();
+export function rescueEdits(editor?: OpenEditor): Promise<void> {
+  if (!editor) return Promise.all(open.map((each) => rescueOne(each))).then(() => {});
+  return rescueOne(editor);
+}
+
+function rescueOne(editor: OpenEditor): Promise<void> {
   // Once for each editor, however many ask: its text is kept once.
   let rescuing = rescues.get(editor);
   if (!rescuing) {

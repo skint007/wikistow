@@ -31,6 +31,10 @@ export interface PagesLibrary {
   loadTree(ctx: ClientContext, spaceId: SpaceId): Promise<Tree>;
   /** The pages this person can read, indexed for the Search tab, from the server or what's kept. */
   indexSpaces: typeof searchOperations.indexSpaces;
+  /** An index with drafts saved since, as those waiting on this phone (`updateIndex`). */
+  updateIndex: typeof searchOperations.updateIndex;
+  /** What an index read, by version, for the next build to take again (`keptPages`). */
+  keptPages: typeof searchOperations.keptPages;
   /** The person's spaces in order, with their home space (`homeId`). */
   loadSpaceOrder: typeof spaceOperations.loadSpaceOrder;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;

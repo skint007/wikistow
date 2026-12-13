@@ -34,7 +34,7 @@ describe('what the Search tab finds', () => {
     const hits = found(index, 'peas', WORDS);
     expect(hits.map((hit) => hit.pageId)).toEqual(['a']);
     expect(hits[0]?.place).toBe('Home / Garden');
-    const matched = runs(hits[0]!.snippet).filter((run) => run.match);
+    const matched = runs(hits[0]!.snippet()).filter((run) => run.match);
     expect(matched.map((run) => run.text.toLowerCase())).toContain('peas');
   });
 
@@ -50,5 +50,14 @@ describe('what the Search tab finds', () => {
     const [hit] = found(index, 'peas', WORDS);
     expect(hit?.title.text).toContain('[U+202E]');
     expect(hit?.title.highlights).toEqual([]);
+  });
+
+  it('finds nothing the server took away since the index was built', () => {
+    const index = indexOf(
+      page('a', 'Beds', 'Peas', ['Home']),
+      page('b', 'Peas notes', 'More', ['Home']),
+    );
+    const hits = found(index, 'peas', WORDS, (doc) => doc.pageId !== 'b');
+    expect(hits.map((hit) => hit.pageId)).toEqual(['a']);
   });
 });

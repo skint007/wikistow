@@ -15,8 +15,8 @@ export type Found = {
   title: Marked;
   /** Where it is: its space, then each folder down to its own. */
   place: string;
-  /** The words around the match, marked. */
-  snippet: Marked;
+  /** The words around the match, marked: worked out when a result is drawn. */
+  snippet: () => Marked;
   /** A draft readers don't see, or a copy unpublished where it is. */
   draft: boolean;
   unpublished: boolean;
@@ -34,8 +34,18 @@ export const MOST_FOUND = 50;
  * shown as the tree shows them (`shown`), and a folder whose name doesn't
  * open by the unreadable word.
  */
-export function found(index: PageIndex, query: string, words: FoundWords): Found[] {
-  return index.search(query, { limit: MOST_FOUND }).map((hit) => {
+export function found(
+  index: PageIndex,
+  query: string,
+  words: FoundWords,
+  /**
+   * Whether the page, at the version indexed, is this person's to see now:
+   * what the server took away since the index was built isn't found.
+   */
+  allowed: (page: { pageId: PageId; revisionId: string; draft: boolean }) => boolean = () => true,
+): Found[] {
+  const hits = index.search(query, { limit: MOST_FOUND }).filter((hit) => allowed(hit.doc));
+  return hits.map((hit) => {
     const { doc } = hit;
     const title =
       hit.title.text.trim() === '' ? { text: words.untitled, highlights: [] } : safe(hit.title);
@@ -46,7 +56,7 @@ export function found(index: PageIndex, query: string, words: FoundWords): Found
       place: doc.path
         .map((name) => (name === null ? words.unreadableFolder : shown(name)))
         .join(' / '),
-      snippet: safe(hit.snippet()),
+      snippet: () => safe(hit.snippet()),
       draft: doc.draft && !doc.restored,
       unpublished: doc.unpublished,
     };
