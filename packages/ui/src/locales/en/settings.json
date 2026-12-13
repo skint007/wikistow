@@ -843,7 +843,8 @@
       "failed": "WikiStow couldn’t save the clip. Try again.",
       "unreadable": "WikiStow couldn’t read this clip.",
       "properties": "This clip’s address or tags can’t be written as its properties.",
-      "changed": "Its page changed since WikiStow made it, so the screenshot wasn’t added. Check whether it shows it."
+      "changed": "Its page changed since WikiStow made it, so the screenshot wasn’t added. Check whether it shows it.",
+      "offline": "WikiStow couldn’t see its page offline, so the screenshot wasn’t added. Its page keeps your note and link."
     },
     "receiver": {
       "failed": "WikiStow couldn’t save the clip.",

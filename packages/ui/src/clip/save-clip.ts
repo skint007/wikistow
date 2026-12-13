@@ -17,6 +17,7 @@ import {
   QueueClosed,
   RevisionId,
   linkSpans,
+  noAnswer,
   splitFrontmatter,
   queueOperations,
   type AttachmentRef,
@@ -151,7 +152,10 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       : failed('no-folder', i18n.t('clip.saved.folderGone'));
   }
 
-  const text = await pageText(clip, shot, deps);
+  // The day it's clipped, kept with main from before its page is made, so
+  // a page made or finished after a reload keeps it.
+  const clipped = clip.made?.clipped ?? deps.today;
+  const text = await pageText(clip, shot, { ...deps, today: clipped });
   if ('outcome' in text) return text;
   const { plan, first, faithful } = text;
 
@@ -169,7 +173,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   if (!making) {
     const { pageId, revisionId } = ids;
     const path = savedTo(place.path);
-    await deps.made?.({ spaceId, pageId, revisionId, path, making: true }).catch(() => {});
+    await deps.made?.({ spaceId, pageId, revisionId, path, clipped, making: true }).catch(() => {});
   }
   let made: { pageId: PageId; revisionId: RevisionId; version: number | null };
   try {
@@ -190,7 +194,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       const found = { spaceId: was, pageId, path };
       if (!shot) return saveClip({ ...clip, made: found }, deps);
       const version = await madeHere(deps.writer, { spaceId: was, pageId }, revisionId);
-      const partly = { ...found, revisionId, version, clipped: deps.today, partial: true };
+      const partly = { ...found, revisionId, version, clipped, partial: true };
       await deps.made?.(partly).catch(() => {});
       return saveClip({ ...clip, made: partly }, deps);
     }
@@ -210,7 +214,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       ...madeAs,
       revisionId: made.revisionId,
       version: made.version,
-      clipped: deps.today,
+      clipped,
       partial: true,
     };
     await deps.made?.(partly).catch(() => {});
@@ -300,15 +304,20 @@ type Own = {
  *
  * The trash can't be told the same, as the server's trash checks no
  * draft, and a page kept as sent can't be dropped here: so the clip never
- * puts its page there. Throws as the save does otherwise, `QueueClosed`
- * for a lock.
+ * puts its page there. A change waiting here that the server refused
+ * stops the save (`'refused'`), for the person to sort out first. Throws
+ * as the save does otherwise, `QueueClosed` for a lock.
  */
 async function saveOwn(
   writer: PageWriter,
   own: Own,
   payload: PagePayload,
-): Promise<'saved' | 'theirs'> {
+): Promise<'saved' | 'theirs' | 'refused'> {
   const drafts = writer.draft(own.page, { seen: own.version });
+  // A change waiting here that the server refused, as the clip's page
+  // itself: the person sorts it out first. Read only to stop the save,
+  // never to let it go.
+  if ((await drafts.entryNow())?.failure) return 'refused';
   try {
     await drafts.save({ basedOn: own.revisionId, payload, asBased: true });
     return 'saved';
@@ -379,7 +388,7 @@ async function addShot(
     await deps.writer.letGo([ref]).catch(() => {});
     return result;
   };
-  let saved: 'saved' | 'theirs';
+  let saved: 'saved' | 'theirs' | 'refused';
   try {
     const payload = { ...newPayload({ title, markdown: text.shown(ref.id) }), attachments: [ref] };
     saved = await saveOwn(deps.writer, own, payload);
@@ -389,6 +398,7 @@ async function addShot(
   }
   // Someone else's now: never written over.
   if (saved === 'theirs') return unlisted(failed('failed', CHANGED()));
+  if (saved === 'refused') return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   await deps.made?.({ spaceId, pageId, path }).catch(() => {});
   return {
     outcome: {
@@ -462,6 +472,8 @@ async function pageText(
 
 const CHANGED = () => i18n.t('clip.saved.changed');
 
+const OFFLINE = () => i18n.t('clip.saved.offline');
+
 /** A screenshot that couldn't be added to its page, which keeps the note and link. */
 const SHOT_FAILED_KEPT = () => i18n.t('clip.saved.shotFailedKept');
 
@@ -492,6 +504,10 @@ async function finishPartly(
   if (!revisionId) return failed('failed', SHOT_FAILED_KEPT());
   const read = await readPage(page, deps);
   if (read === 'gone') return 'gone';
+  // Offline, with nothing waiting here: the page may have moved since, into
+  // a folder others can read, which a save waiting on its first draft
+  // would follow once sent. Nothing is added unseen.
+  if (read === 'offline') return failed('failed', OFFLINE());
   // A change the server refused, which the person sorts out first.
   if (read === 'refused') return failed('failed', SHOT_FAILED_KEPT());
   const body = read && read.title === title ? bodyOf(read.markdown) : null;
@@ -520,14 +536,15 @@ async function finishPartly(
  * it here, or else its draft on the server; `'refused'` for a change
  * waiting here that the server refused; or `'gone'`: in the trash here,
  * or in a folder there, which the server hasn't heard yet, or there, so
- * the clip's folder is looked for again. Null where it can't be read, as
- * offline. Only read, to tell it done, stopped or gone: never whether the
- * clip may write to it, which another window may change just after.
+ * the clip's folder is looked for again; `'offline'` where nothing waits
+ * here and the server can't be heard; or null where it can't be read
+ * otherwise. Only read, to tell it done, stopped, gone or unseen: it may
+ * stop a write, never let one go, which another window may meet just after.
  */
 async function readPage(
   page: Own['page'],
   deps: SaveClipDeps,
-): Promise<PagePayload | 'refused' | 'gone' | null> {
+): Promise<PagePayload | 'refused' | 'gone' | 'offline' | null> {
   if (await deps.trashedHere?.(page).catch(() => false)) return 'gone';
   try {
     const waiting = await deps.writer.draft(page, { seen: null }).entryNow();
@@ -540,7 +557,8 @@ async function readPage(
   try {
     return (await deps.current(page)).payload;
   } catch (error) {
-    return isGone(error) ? 'gone' : null;
+    if (isGone(error)) return 'gone';
+    return noAnswer(error) ? 'offline' : null;
   }
 }
 

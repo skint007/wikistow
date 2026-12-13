@@ -860,7 +860,8 @@
       "failed": "WikiStow non è riuscito a salvare il ritaglio. Riprova.",
       "unreadable": "WikiStow non è riuscito a leggere questo ritaglio.",
       "properties": "L’indirizzo o i tag di questo ritaglio non si possono scrivere come sue proprietà.",
-      "changed": "La sua pagina è cambiata da quando WikiStow l’ha creata, quindi lo screenshot non è stato aggiunto. Controlla se lo mostra."
+      "changed": "La sua pagina è cambiata da quando WikiStow l’ha creata, quindi lo screenshot non è stato aggiunto. Controlla se lo mostra.",
+      "offline": "WikiStow non è riuscito a vedere la sua pagina offline, quindi lo screenshot non è stato aggiunto. La sua pagina mantiene la tua nota e il link."
     },
     "receiver": {
       "failed": "WikiStow non è riuscito a salvare il ritaglio.",

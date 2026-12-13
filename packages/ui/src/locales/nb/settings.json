@@ -843,7 +843,8 @@
       "failed": "WikiStow kunne ikke lagre klippet. Prøv igjen.",
       "unreadable": "WikiStow kunne ikke lese dette klippet.",
       "properties": "Adressen eller taggene til dette klippet kan ikke skrives som egenskaper.",
-      "changed": "Siden ble endret etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Sjekk om den viser det."
+      "changed": "Siden ble endret etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Sjekk om den viser det.",
+      "offline": "WikiStow kunne ikke se siden uten nett, så skjermbildet ble ikke lagt til. Siden beholder notatet og lenken din."
     },
     "receiver": {
       "failed": "WikiStow kunne ikke lagre klippet.",

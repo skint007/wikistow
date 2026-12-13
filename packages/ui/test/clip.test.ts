@@ -238,6 +238,7 @@ function fakeWriter({
   waiting = null,
   version = null,
   entry = null,
+  whileAttaching,
 }: {
   refuse?:
     | 'page'
@@ -257,6 +258,8 @@ function fakeWriter({
   version?: number | null;
   /** The page's change as the queue holds it, sending and all (`entryNow`). */
   entry?: Partial<QueuedPage> | null;
+  /** The page's change as the queue holds it once a file is attached, as one refused meanwhile. */
+  whileAttaching?: Partial<QueuedPage>;
 } = {}) {
   const calls: { call: string; input: unknown }[] = [];
   /** The version each save was told the clip's change was made at (`seen`). */
@@ -277,6 +280,7 @@ function fakeWriter({
       file: { name: string; mediaType: string; bytes: Uint8Array },
     ) {
       calls.push({ call: 'attach', input: file.name });
+      if (whileAttaching) entry = whileAttaching;
       if (gone.includes(page.pageId)) throw new ApiError(404, 'not-found', 'Not found');
       if (refuse === 'attach') throw new ApiError(413, 'payload-too-large', 'Too large');
       if (refuse === 'attach-failed') throw new Error('Gone');
@@ -573,7 +577,7 @@ describe('saving a clip', () => {
     const { pageId, revisionId } = ids;
     expect(ids).toEqual({ pageId, revisionId, sent: true });
     expect(told).toEqual([
-      { spaceId, pageId, revisionId, path: 'Home / News', making: true },
+      { spaceId, pageId, revisionId, path: 'Home / News', clipped: '2026-11-13', making: true },
       { spaceId, pageId, path: 'Home / News' },
     ]);
     expect(when).toEqual(['', 'newPageDraft']);
@@ -597,6 +601,24 @@ describe('saving a clip', () => {
     // As sent: the server, or this device, may have it under them.
     expect(calls[0]?.input).toMatchObject({ ids: { pageId, revisionId, sent: true } });
     expect(told).toEqual([{ spaceId, pageId, path: 'Home / News' }]);
+  });
+
+  it('makes a page a reload cut short with the day it was clipped, not today', async () => {
+    const { writer, calls } = fakeWriter();
+    const pageId = newId(PageId);
+    const revisionId = newId(RevisionId);
+    const made = {
+      spaceId,
+      pageId,
+      revisionId,
+      path: 'Home / News',
+      making: true,
+      clipped: '2026-11-12',
+    };
+    await saveClip(clip({ made }), deps({ writer, today: '2026-11-14' }));
+    expect(calls[0]?.input).toMatchObject({
+      markdown: expect.stringContaining('clipped: 2026-11-12'),
+    });
   });
 
   it('finishes a clip whose page a reload cut short just after it was made, making no other', async () => {
@@ -756,6 +778,17 @@ describe('saving a screenshot', () => {
       ok: false,
       message: expect.stringContaining('Its page changed since WikiStow made it'),
     });
+    // Unlocked offline: unseen, never said saved.
+    const offline = fakeWriter();
+    const unseen = await saveClip(
+      shot({ made: told.at(-1)! }),
+      deps({
+        writer: offline.writer,
+        current: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
+      }),
+    );
+    expect(unseen.outcome).toMatchObject({ ok: false, code: 'failed' });
+    expect(offline.calls).toEqual([]);
   });
 
   it('says its page is made only partly until the screenshot is saved in it', async () => {
@@ -1031,7 +1064,7 @@ describe('saving a screenshot', () => {
       }
     });
 
-    it('makes it again if the server says it’s gone, and adds it offline, unseen, on its first draft', async () => {
+    it('makes it again if the server says it’s gone, and adds nothing offline, unseen', async () => {
       const gone = fakeWriter();
       const remade = await saveClip(
         partly(),
@@ -1043,7 +1076,8 @@ describe('saving a screenshot', () => {
       expect(remade.outcome).toMatchObject({ ok: true });
       expect(remade.outcome).not.toMatchObject({ pageId });
       expect(gone.calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'save']);
-      // The server's draft can't be seen, but the save, on the clip's first draft, is checked as it goes.
+      // It may have moved since, into a folder others read, which a save
+      // waiting on its first draft would follow: nothing is added unseen.
       const offline = fakeWriter();
       const added = await saveClip(
         partly(),
@@ -1052,9 +1086,30 @@ describe('saving a screenshot', () => {
           current: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
         }),
       );
-      expect(added.outcome).toMatchObject({ ok: true, pageId });
-      expect(offline.calls.map((c) => c.call)).toEqual(['attach', 'save']);
-      expect(offline.calls[1]?.input).toMatchObject({ basedOn: revisionId, asBased: true });
+      expect(added.outcome).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('couldn’t see its page offline'),
+      });
+      expect(offline.calls).toEqual([]);
+    });
+
+    it('adds nothing if its change waiting here is refused while the screenshot goes in', async () => {
+      const { first } = await written();
+      const { writer, calls } = fakeWriter({
+        entry: { version: 1, payload: first, failure: null },
+        whileAttaching: { version: 1, payload: first, failure: { kind: 'refused', message: 'No' } },
+      });
+      const saved = await saveClip(
+        partly({ made: { ...partly().made!, version: 1 } }),
+        deps({ writer }),
+      );
+      expect(saved.outcome).toMatchObject({
+        ok: false,
+        code: 'failed',
+        message: expect.stringContaining('Its page keeps your note and link.'),
+      });
+      // Its file is let go of, and nothing saved into the refused change.
+      expect(calls.map((c) => c.call)).toEqual(['attach', 'letGo']);
     });
 
     it('saves into its change waiting here only at the version the clip made it at', async () => {
@@ -1267,11 +1322,11 @@ describe('a lock while an offline clip saves', () => {
     expect((page as QueuedPage).payload.markdown).toContain('![Screenshot](attachment:');
   });
 
-  it('adds the screenshot offline to a page made partly that was sent, on its first draft alone', async () => {
+  it('keeps a page made partly that was sent, putting nothing in the trash and making no other', async () => {
     // Sent before going offline: a trash waiting here would be refused once
     // sent, to a person who can add pages but not trash them (#681). Its
-    // draft on the server can't be seen offline, so the save waits on the
-    // clip's first draft, never moved onto another, for the server to check.
+    // draft on the server can't be seen offline, and it may have moved
+    // since, so nothing is written on it.
     const pageId = newId(PageId);
     const revisionId = newId(RevisionId);
     const { kept, writer } = await unlock(memoryKeptStore());
@@ -1286,11 +1341,8 @@ describe('a lock while an offline clip saves', () => {
         current: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
       }),
     );
-    expect(saved.outcome).toMatchObject({ ok: true, pageId });
-    const entries = await kept.queue.entries();
-    expect(entries).toEqual([
-      expect.objectContaining({ kind: 'page', id: pageId, basedOn: revisionId }),
-    ]);
+    expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
+    expect(await kept.queue.entries()).toEqual([]);
   });
 
   it('leaves the page a lock cut short as the person changed it, rather than write over it', async () => {
