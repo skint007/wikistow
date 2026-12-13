@@ -451,8 +451,7 @@ describe('saving a clip', () => {
       ids: {
         pageId: (saved.outcome as { pageId: PageId }).pageId,
         revisionId: expect.any(String),
-        // Kept as sent if it waits here, so its first draft holds the clip's text alone.
-        sent: true,
+        sent: false,
       },
     });
     expect(calls[1]?.input).toBe('a.png');
@@ -506,7 +505,9 @@ describe('saving a clip', () => {
   });
 
   it('saves its images into its change waiting here only as it made it', async () => {
-    const { writer, seen } = fakeWriter({ version: 7 });
+    // Its change still waiting here, as made.
+    const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
+    const { writer, seen } = fakeWriter({ version: 7, waiting });
     await saveClip(clip({ html: '<img src="https://cdn.test/a.png">' }), deps({ writer }));
     expect(seen).toEqual([7]);
   });
@@ -580,7 +581,7 @@ describe('saving a clip', () => {
     );
     const { ids } = calls[0]!.input as { ids: { pageId: PageId; revisionId: RevisionId } };
     const { pageId, revisionId } = ids;
-    expect(ids).toEqual({ pageId, revisionId, sent: true });
+    expect(ids).toEqual({ pageId, revisionId, sent: false });
     expect(told).toEqual([
       { spaceId, pageId, revisionId, path: 'Home / News', making: true },
       { spaceId, pageId, path: 'Home / News' },
@@ -779,6 +780,55 @@ describe('saving a screenshot', () => {
     expect(offline.calls).toEqual([]);
   });
 
+  // Made on this device and sent before the screenshot went in: what was
+  // typed into it before it went may have gone under its first draft.
+  it('saves on a page made here and sent since only while its first draft is the clip’s text', async () => {
+    const first = async () => {
+      const { writer, calls } = fakeWriter();
+      await saveClip(shot(), deps({ writer }));
+      return { ...newPayload(calls[0]!.input as { title: string; markdown: string }) };
+    };
+    const clipped = await first();
+    const typed = { ...clipped, markdown: `${clipped.markdown}Mine\n` };
+    const cover = { ...clipped, extensions: { 'wikistow.cover': { emoji: '🌲' } } };
+    for (const [answer, outcome] of [
+      [(head: RevisionId) => ({ head, payload: clipped }), { ok: true }],
+      [
+        (head: RevisionId) => ({ head, payload: typed }),
+        { ok: false, message: expect.stringContaining('Its page changed') },
+      ],
+      [
+        (head: RevisionId) => ({ head, payload: cover }),
+        { ok: false, message: expect.stringContaining('Its page changed') },
+      ],
+      [
+        () => ({ head: newId(RevisionId), payload: clipped }),
+        { ok: false, message: expect.stringContaining('Its page changed') },
+      ],
+      [
+        () => Promise.reject(new ApiError(0, 'network', 'No answer')),
+        { ok: false, message: expect.stringContaining('couldn’t see its page offline') },
+      ],
+    ] as const) {
+      const { writer, calls, revisionId } = fakeWriter({ version: 5 });
+      const saved = await saveClip(
+        shot(),
+        deps({ writer, current: async () => answer(revisionId) }),
+      );
+      expect(saved.outcome).toMatchObject(outcome);
+      expect(calls.map((c) => c.call)).toEqual(
+        outcome.ok ? ['newPageDraft', 'attach', 'save'] : ['newPageDraft', 'attach', 'letGo'],
+      );
+    }
+    // Made on the server, its first draft is the clip's: nothing is read.
+    const online = fakeWriter();
+    const saved = await saveClip(
+      shot(),
+      deps({ writer: online.writer, current: () => Promise.reject(new Error('Not read')) }),
+    );
+    expect(saved.outcome).toMatchObject({ ok: true });
+  });
+
   it('adds nothing if its change waiting here is refused while the screenshot goes in', async () => {
     const payload = newPayload({ title: 'A [story]', markdown: 'Look at this\n' });
     const { writer, calls } = fakeWriter({
@@ -868,7 +918,7 @@ describe('saving a screenshot', () => {
       ids: { pageId: PageId; revisionId: RevisionId; sent: boolean };
     };
     expect(again.pageId).not.toBe(pageId);
-    expect(again.sent).toBe(true);
+    expect(again.sent).toBe(false);
   });
 
   it('says a partly made page’s first draft, so a reload can add the screenshot to it', async () => {
@@ -1508,8 +1558,6 @@ describe('another window’s change to a clip’s page', () => {
         .then((all) => all.filter((entry): entry is QueuedPage => entry.kind === 'page'));
       expect(others).toEqual([]);
       expect(page!.payload).toMatchObject({ title: 'Mine', markdown: 'Mine\n', attachments: [] });
-      // Made here, its first draft still goes with the clip's text alone, theirs after it.
-      if (parentWaits) expect(page!.sending?.payload.markdown).toContain('Look');
     }
   });
 });

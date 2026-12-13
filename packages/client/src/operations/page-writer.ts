@@ -191,10 +191,6 @@ export type PageWriter = {
    * is refused as `duplicate` (an `ApiError`). `sent`: a request under
    * them may have gone already, as before a reload, so one kept on this
    * device is kept as sent, to be taken as made if the server has it.
-   * Kept as sent, its first draft also holds `markdown` alone, whatever is
-   * typed into it before it goes, which goes after, on top of it: the
-   * first draft landing then says no one else wrote to the page (a clip's,
-   * #1059).
    *
    * `version`: the version of its change waiting on this device, if it was
    * made there, for a save into it as made (`draft`'s `seen`), or null.

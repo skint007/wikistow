@@ -745,13 +745,12 @@ describe('changes made offline', () => {
     expect(sent.basedOn).toBe(revisionId);
   });
 
-  it('make a page kept as sent with its first text alone, so a save on that draft meets what was typed into it before it went (#1059)', async () => {
+  it('make a page typed into before it went under its first draft, and keep a save on that draft to it once theirs lands (#1059)', async () => {
     const { ctx, queue, spaceId, head, draft } = await device();
     const server = serverWrites(ctx);
     const offline = createPageWriter({ queue, server, isOnline: () => false });
-    const online = createPageWriter({ queue, server, isOnline: () => true });
-    // A clip's page, made offline under the IDs it chose, kept as sent.
-    const ids = { pageId: newId(PageId), revisionId: newId(RevisionId), sent: true };
+    // A clip's page, made offline under the IDs it chose.
+    const ids = { pageId: newId(PageId), revisionId: newId(RevisionId), sent: false };
     const made = await offline.newPageDraft({
       spaceId,
       parentId: null,
@@ -760,34 +759,36 @@ describe('changes made offline', () => {
       ids,
     });
     const at = { spaceId, pageId: made.pageId };
-    // Another window types into it before it goes.
+    // Another window types into it before it goes: its first draft holds
+    // their text, so a clip sent since reads it before saving on it.
     const theirs = offline.draft(at, { seen: null });
     await theirs.save({
       basedOn: (await theirs.waitingHead())!,
       payload: newPayload({ title: 'Clip', markdown: 'typed' }),
     });
     expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    // Its first draft holds the clip's text; what was typed is on top of it.
-    const typed = await draft(at);
-    expect(typed).toMatchObject({ markdown: 'typed', basedOn: made.revisionId });
+    expect(await head(at)).toBe(made.revisionId);
+    expect((await draft(at)).markdown).toBe('typed');
+    // Their next change lands from the queue on that draft.
+    await theirs.save({
+      basedOn: made.revisionId,
+      payload: newPayload({ title: 'Clip', markdown: 'typed more' }),
+    });
+    expect(await queue.send(ctx)).toBe('sent');
     const typedHead = await head(at);
-    const clipped = (markdown: string) => newPayload({ title: 'Clip', markdown });
-    // The clip's save on its first draft is refused online,
-    await expect(
-      online
-        .draft(at, { seen: made.version })
-        .save({ basedOn: made.revisionId, payload: clipped('online'), asBased: true }),
-    ).rejects.toMatchObject({ code: 'stale-head' });
-    // and, offline, waits on that draft, never moved onto what just landed, to meet it as a conflict.
-    await offline
-      .draft(at, { seen: made.version })
-      .save({ basedOn: made.revisionId, payload: clipped('offline'), asBased: true });
+    expect(typedHead).not.toBe(made.revisionId);
+    // The clip's save on its first draft, just after, waits on that draft,
+    // never moved onto what just landed, and meets it as a conflict.
+    await offline.draft(at, { seen: made.version }).save({
+      basedOn: made.revisionId,
+      payload: newPayload({ title: 'Clip', markdown: 'clipped with images' }),
+      asBased: true,
+    });
     expect((await queue.entryNow(made.pageId))?.basedOn).toBe(made.revisionId);
     expect(await queue.send(ctx)).toBe('sent');
     expect((await queue.entryNow(made.pageId))?.failure).toEqual({ kind: 'conflict' });
     expect(await head(at)).toBe(typedHead);
-    expect((await draft(at)).markdown).toBe('typed');
+    expect((await draft(at)).markdown).toBe('typed more');
   });
 
   it('wait as a conflict when someone saved since, and go on top once the person chooses', async () => {

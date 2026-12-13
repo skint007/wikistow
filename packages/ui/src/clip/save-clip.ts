@@ -61,10 +61,12 @@ export type SaveClipDeps = {
    */
   made?: (page: ClipMade) => Promise<void>;
   /**
-   * A page's draft on the server now, its head and what it holds, so a
-   * screenshot's page made partly is found finished already, or gone. Only
-   * read: what decides whether the screenshot may go in is the save
-   * (`saveOwn`). Throws as the server answers: `404` for one in the trash.
+   * A page's draft on the server now, its head and what it holds: so a
+   * screenshot added to its page made partly writes over nothing the person
+   * changed since, and a page the clip made on this device, sent since, is
+   * still its first draft as the clip wrote it (`saveOwn`). Throws as the
+   * server answers: `404` for one in the trash. Without it, a resumed
+   * page's first draft is taken as it stands, and a sent one isn't saved on.
    */
   current?: (page: { spaceId: SpaceId; pageId: PageId }) => Promise<{
     head: RevisionId;
@@ -159,13 +161,11 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   const { spaceId, folderId } = place;
   // Its IDs, kept with main before the page is made, so a reload makes it
   // under the same ones: the writer then finds it, if it was made (#486).
-  // Kept as sent on this device, whether or not a request went, so its
-  // first draft holds the clip's text alone (`saveOwn`).
   const making = clip.made?.making ? clip.made : null;
   const ids = {
     pageId: making?.pageId ?? newId(PageId),
     revisionId: making?.revisionId ?? newId(RevisionId),
-    sent: true,
+    sent: making !== null,
   };
   if (!making) {
     const { pageId, revisionId } = ids;
@@ -197,7 +197,12 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     return failed('failed', i18n.t('clip.saved.failed'));
   }
   const page = { spaceId, pageId: made.pageId };
-  const own: Own = { page, revisionId: made.revisionId, version: made.version };
+  const own: Own = {
+    page,
+    revisionId: made.revisionId,
+    version: made.version,
+    first: newPayload({ title, markdown: first }),
+  };
   const madeAs = { spaceId, pageId: made.pageId, path: savedTo(place.path) };
 
   if (shot) {
@@ -236,7 +241,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       ...newPayload({ title, markdown: plan.written(attached) }),
       attachments: refs,
     };
-    const saved = await saveOwn(deps.writer, own, payload).catch(() => 'failed' as const);
+    const saved = await saveOwn(deps, own, payload).catch(() => 'failed' as const);
     if (saved !== 'saved') {
       await deps.writer.letGo(refs).catch(() => {});
       attached.clear();
@@ -266,6 +271,8 @@ type Own = {
   page: { spaceId: SpaceId; pageId: PageId };
   revisionId: RevisionId;
   version: number | null;
+  /** Its first draft as the clip wrote it. */
+  first: PagePayload;
 };
 
 /**
@@ -275,34 +282,45 @@ type Own = {
  *
  * The rule: the clip's page is its own until anything else writes to it.
  * While it is, the clip may save this draft on it. Once it isn't, the
- * clip writes nothing more to it, never puts it in the trash, and says the
- * page changed. Nothing is read first to tell, as another window may write
- * just after: the save names the page as the clip left it, and is refused
- * (`stale-head`) in turn with any other write if it has moved. On this
- * device, the change waiting for the page is the one the clip made, at the
- * version it made it (`seen`), or there's none; on the server, the page's
- * draft is still the clip's first (`basedOn`), and the save, if it waits
- * here, is never moved onto a change that landed meanwhile (`asBased`).
- * That first draft holds the clip's text alone, as a page made on this
- * device is kept as sent under it (`newPageDraft`'s `sent`): what is
- * typed into it before it goes goes after it, as a draft on top.
+ * clip writes nothing more to it and never puts it in the trash. The save
+ * itself names the page as the clip left it, and is refused
+ * (`stale-head`) in turn with any other write if it has moved: on this
+ * device, the change waiting for the page is the one the clip made, at
+ * the version it made it (`seen`), or there's none; on the server, the
+ * page's draft is still the clip's first (`basedOn`), and the save, if it
+ * waits here, is never moved onto a change that landed meanwhile
+ * (`asBased`).
  *
- * The trash can't be told the same, as the server's trash checks no
- * draft, and a page kept as sent can't be dropped here: so the clip never
- * puts its page there. A change waiting here that the server refused
- * stops the save (`'refused'`), for the person to sort out first. Throws
+ * A read may stop the save, never let it go. A change waiting here that
+ * the server refused stops it (`'refused'`), for the person to sort out
+ * first. And a page the clip made on this device, sent since, may have
+ * gone with what another window typed into it before it went, under the
+ * clip's first draft: then the server's draft must be that first draft,
+ * holding the clip's text, which no one can change once saved
+ * (`'theirs'` otherwise), or, unread, as offline, nothing is saved
+ * (`'unseen'`). The trash can't be told any of this, as the server's
+ * trash checks no draft: so the clip never puts its page there. Throws
  * as the save does otherwise, `QueueClosed` for a lock.
  */
 async function saveOwn(
-  writer: PageWriter,
+  deps: Pick<SaveClipDeps, 'writer' | 'current'>,
   own: Own,
   payload: PagePayload,
-): Promise<'saved' | 'theirs' | 'refused'> {
-  const drafts = writer.draft(own.page, { seen: own.version });
-  // A change waiting here that the server refused, as the clip's page
-  // itself: the person sorts it out first. Read only to stop the save,
-  // never to let it go.
-  if ((await drafts.entryNow())?.failure) return 'refused';
+): Promise<'saved' | 'theirs' | 'refused' | 'unseen'> {
+  const drafts = deps.writer.draft(own.page, { seen: own.version });
+  const waiting = await drafts.entryNow();
+  if (waiting?.failure) return 'refused';
+  if (own.version !== null && !waiting) {
+    if (!deps.current) return 'unseen';
+    const now = await deps.current(own.page).catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === 'not-found') return 'gone' as const;
+      return null;
+    });
+    if (now === null) return 'unseen';
+    if (now === 'gone' || now.head !== own.revisionId || !isFirst(now.payload, own.first)) {
+      return 'theirs';
+    }
+  }
   try {
     await drafts.save({ basedOn: own.revisionId, payload, asBased: true });
     return 'saved';
@@ -311,6 +329,13 @@ async function saveOwn(
     throw error;
   }
 }
+
+/** Whether `payload` is the clip's first draft, `first`, as written: its title, text, no files nor cover. */
+const isFirst = (payload: PagePayload, first: PagePayload) =>
+  payload.title === first.title &&
+  payload.markdown === first.markdown &&
+  payload.attachments.length === 0 &&
+  Object.keys(payload.extensions).length === 0;
 
 /**
  * Add the screenshot to the page the clip made just now, with its note and
@@ -350,10 +375,10 @@ async function addShot(
     await deps.writer.letGo([ref]).catch(() => {});
     return result;
   };
-  let saved: 'saved' | 'theirs' | 'refused';
+  let saved: 'saved' | 'theirs' | 'refused' | 'unseen';
   try {
     const payload = { ...newPayload({ title, markdown: text.shown(ref.id) }), attachments: [ref] };
-    saved = await saveOwn(deps.writer, own, payload);
+    saved = await saveOwn(deps, own, payload);
   } catch (error) {
     if (error instanceof QueueClosed) return unlisted(failed('failed', SHOT_FAILED()));
     return unlisted(failed('failed', SHOT_FAILED_KEPT()));
@@ -361,6 +386,7 @@ async function addShot(
   // Someone else's now: never written over.
   if (saved === 'theirs') return unlisted(failed('failed', CHANGED()));
   if (saved === 'refused') return unlisted(failed('failed', SHOT_FAILED_KEPT()));
+  if (saved === 'unseen') return unlisted(failed('failed', OFFLINE()));
   await deps.made?.({ spaceId, pageId, path }).catch(() => {});
   return {
     outcome: {
