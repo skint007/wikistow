@@ -201,7 +201,14 @@ async function saveShare(
       continue;
     }
     try {
-      const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
+      // Sealed and held on this phone, online too, as offline: the draft's
+      // save uploads what the queue holds first, and it is let go of once
+      // the draft lands. So a draft that ends up waiting, as when its
+      // answer was lost, still has its files when it is sent, though the
+      // server lets go of an upload nothing names after a day (#1048).
+      const input = { name: file.name, mediaType: file.mediaType, bytes };
+      const queue = ctx.keptContent?.queue;
+      const ref = queue ? await queue.attach(page, input) : await writer.attach(page, input);
       progress.attached.set(file.path, ref);
     } catch (error) {
       // Refused for good, as one too large: the rest go on without it. Any
@@ -232,15 +239,10 @@ async function saveShare(
     } catch {
       return { kind: 'tooLong' };
     }
-    if (!live(tools)) {
-      // Offline, the draft waits in the queue, which sends only the files it
-      // holds: one uploaded while online isn't, and the server lets go of
-      // it in a day. Nor is an earlier try whose answer was lost known as
-      // landed there, as it gets an ID of its own. Both wait to be online.
-      if (progress.filesSent) return { kind: 'failed' };
-      const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
-      if (held.length < refs.length) return { kind: 'failed' };
-    }
+    // Offline, an earlier try whose answer was lost isn't known as landed
+    // in the queue, which sends it under an ID of its own: it waits to be online.
+    if (progress.filesSent && !live(tools)) return { kind: 'failed' };
+    const filesBefore = progress.filesSent;
     progress.filesSent = true;
     try {
       const drafts = writer.draft(page, { seen: null });
@@ -250,10 +252,12 @@ async function saveShare(
       await drafts.save({ basedOn, payload, revisionId: progress.ids.filesRevisionId });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        // Refused: it didn't land, so it may be tried offline too.
-        if (refused(error)) progress.filesSent = false;
+        // Refused, so this try didn't land; one before it still may have.
+        if (refused(error) && !filesBefore) progress.filesSent = false;
         return failure(error);
       }
+      // Landed by an earlier try: its files held here go, as after any save that lands.
+      void ctx.keptContent?.queue.sent(refs).catch(() => {});
     }
     progress.saved = true;
   }
@@ -345,6 +349,9 @@ export function ShareSheet({
   const toolsNow = useRef(tools);
   toolsNow.current = tools;
 
+  // Loaded again once online and confirmed, as when the sheet opened
+  // offline before the phone kept anything: the server's answer stands.
+  const online = live(tools);
   useEffect(() => {
     void loadPlaces(toolsNow.current).then(
       ({ places: found, home }) => {
@@ -360,7 +367,7 @@ export function ShareSheet({
         else setPlaces([]);
       },
     );
-  }, []);
+  }, [online]);
 
   // Where it goes once a request to make it may have gone: that place, listed or not.
   const fixed = progress.target;
@@ -436,15 +443,24 @@ export function ShareSheet({
       done();
       return;
     }
+    // Dropped for good: a lock before OK brings back this, not the form.
+    progress.dropped = true;
     if (!progress.saved) {
       void ctx.keptContent?.queue.sent([...progress.attached.values()]).catch(() => {});
     }
     setSaid({ title: stays(progress.target?.title ?? title), notes: [], open: null });
   };
 
+  // What the sheet says: what it was told to, or, dropped before a lock, that again.
+  const saying =
+    said ??
+    (progress.dropped
+      ? { title: stays(progress.target?.title ?? title), notes: [], open: null }
+      : null);
+
   const dismiss = () => {
     if (busy) return;
-    if (said) finish(said.open, progress.target?.title ?? title);
+    if (saying) finish(saying.open, progress.target?.title ?? title);
     else dontSave();
   };
 
@@ -461,12 +477,12 @@ export function ShareSheet({
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          {said ? (
+          {saying ? (
             <View style={styles.result} testID="share-result">
               <Text style={styles.heading} accessibilityRole="header">
-                {said.title}
+                {saying.title}
               </Text>
-              {said.notes.map((note) => (
+              {saying.notes.map((note) => (
                 <Text key={note} style={styles.note}>
                   {note}
                 </Text>

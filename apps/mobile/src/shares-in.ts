@@ -26,6 +26,8 @@ export type ShareProgress = {
   filesSent: boolean;
   /** The draft with the files is saved. */
   saved: boolean;
+  /** The person chose not to save it, after its page may have been made. */
+  dropped: boolean;
   /** A save under way, which another waits for first. */
   running: Promise<unknown> | null;
 };
@@ -72,6 +74,7 @@ export function nextShare(
             leftOut: new Set(),
             filesSent: false,
             saved: false,
+            dropped: false,
             running: null,
           },
         };

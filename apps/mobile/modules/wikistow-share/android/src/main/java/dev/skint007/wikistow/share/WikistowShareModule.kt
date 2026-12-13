@@ -165,6 +165,8 @@ class WikistowShareModule : Module() {
             }
           }
         } ?: throw IllegalStateException("Not readable")
+        // Fewer bytes than the provider said, as a download that stopped: not the file.
+        if (size >= 0 && copied < size) throw IllegalStateException("Cut short")
         files.add(mapOf("path" to file.absolutePath, "name" to name, "mediaType" to type, "size" to copied))
         out = null
       } catch (error: Exception) {
