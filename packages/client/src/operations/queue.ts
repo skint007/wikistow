@@ -649,6 +649,16 @@ export class OfflineQueue {
     }
   }
 
+  // The entry under `name`, or null only if there's none: one that can't
+  // be read or opened throws, as for a caller about to write over it.
+  async #readStrict(name: string): Promise<QueueEntry | null> {
+    const sealed = await this.#store.queue.read(name);
+    if (sealed === null) return null;
+    const plaintext = this.#sealer.open(name, sealed);
+    if (!plaintext) throw new Error(`The queued change ${name} could not be opened`);
+    return QueueEntryJson.parse(JSON.parse(decodeUtf8(plaintext, 'queued change')));
+  }
+
   async #write(entry: QueueEntry) {
     const items = this.#writable();
     const name = this.#entryName(entry);
@@ -880,7 +890,8 @@ export class OfflineQueue {
   }): Promise<number> {
     const first = this.#firstVersion();
     const entry = await this.#store.queueExclusive(async () => {
-      if (await this.#page(page.pageId)) {
+      // Read strictly: one that fails to read for now isn't written over.
+      if (await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }))) {
         throw new ApiError(409, 'stale-head', 'This page was changed in another window');
       }
       const entry: QueuedPage = {
@@ -2054,8 +2065,19 @@ export class OfflineQueue {
     const { revisionId } = recorded.sending;
     this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
     let asked = false;
+    // What refused its files for good, its request sent without them.
+    let refusedFiles: unknown = null;
     try {
-      await this.upload(draft.payload.attachments, (blob) => uploadBlob(ctx, page, 'draft', blob));
+      // As for a page's change (`#sendPage`): files refused for good don't
+      // stop its request, whose answer says whether it landed.
+      try {
+        await this.upload(draft.payload.attachments, (blob) =>
+          uploadBlob(ctx, page, 'draft', blob),
+        );
+      } catch (error) {
+        if (!failureOf(error)) throw error;
+        refusedFiles = error;
+      }
       asked = true;
       await saveDraft(ctx, {
         page,
@@ -2068,38 +2090,33 @@ export class OfflineQueue {
       });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        const failure = failureOf(error);
+        // Not landed, and its files can't go: stopped for them, as refused.
+        const missing = refusedFiles && error instanceof ApiError && error.code === 'missing-blob';
+        const failure = failureOf(missing ? refusedFiles : error);
         if (asked) {
           if (!failure) return 'offline';
           return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
         }
-        // Its draft never went. Recorded just now, that is no try at all: the
-        // next is recorded afresh. After an earlier try, which may have
-        // landed, refused: the page's change takes that save on first, to
-        // go again under its ID, and then the publish stops (a lock between
-        // leaves the publish to `#landed`). With no answer, it waits as it is.
-        if (!failure && entry.sending) return 'offline';
+        // Its draft never went, its files unanswered. An earlier try waits
+        // as it is. Recorded just now, it is no try at all: the next is
+        // recorded afresh.
+        if (entry.sending) return 'offline';
         await this.#store.queueExclusive(async () => {
           const current = await this.#publish(entry.id);
           // Published again meanwhile, this attempt handed to the page's
-          // change (`#handOver`): recorded just now, it never went, so it
-          // goes from there too. The new publish is the next round's.
+          // change (`#handOver`): it never went, so it goes from there too.
+          // The new publish is the next round's.
           if (current?.sending?.revisionId !== revisionId) {
-            const change = entry.sending ? null : await this.#page(entry.id);
+            const change = await this.#page(entry.id);
             if (change?.sending?.revisionId === revisionId) {
               await this.#write({ ...change, sending: null });
             }
             return;
           }
-          if (entry.sending) await this.#handOver(current);
-          await this.#write({
-            ...current,
-            sending: null,
-            ...(failure && { failure: failure.kind === 'conflict' ? PUBLISH_CHANGED : failure }),
-          });
+          await this.#write({ ...current, sending: null });
         });
         this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
-        return failure ? undefined : 'offline';
+        return 'offline';
       }
     }
     await this.#store.queueExclusive(async () => {
@@ -2177,17 +2194,18 @@ export class OfflineQueue {
         });
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
-        // up again before each save that names them. An earlier try's
-        // refused for good, as one too large or an account full: its own
-        // request goes anyway, under its ID, so the server says, in turn
-        // with any save of it still under way, whether it landed
-        // (`duplicate`) or, without the files, that it didn't.
+        // up again before each save that names them. Refused for good, as
+        // one too large or an account full, even by a server that takes no
+        // `hash` for bytes it has: the request goes anyway, under its ID,
+        // so the server says, in turn with any save of it still under way,
+        // whether it landed (`duplicate`), whether it has the files (as
+        // ones uploaded online), or, without them, that it didn't.
         try {
           await this.upload(attempt.payload.attachments, (blob) =>
             uploadBlob(ctx, page, 'draft', blob),
           );
         } catch (error) {
-          if (!entry.sending || !failureOf(error)) throw error;
+          if (!failureOf(error)) throw error;
           refusedFiles = error;
         }
         asked = true;

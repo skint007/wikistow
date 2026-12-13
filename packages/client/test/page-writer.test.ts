@@ -566,7 +566,7 @@ describe('the page writer', () => {
     ).rejects.toMatchObject({ code: 'rate-limited' });
   });
 
-  it('sends a retry whose file is refused for good under its ID, to learn whether it landed', async () => {
+  it('sends a save whose file is refused for good, to learn whether it landed', async () => {
     const { queue } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();
     const ref = await queue.attach(page, file);
@@ -599,15 +599,42 @@ describe('the page writer', () => {
     await expect(drafts.save(retry)).rejects.toMatchObject({ code: 'payload-too-large' });
     expect(asked).toEqual([given]);
     expect(await queue.entryNow(page.pageId)).toBeNull();
-    // A first try refused so never sends its draft.
+    // A first try refused so goes too, as the server may have its file.
     await expect(
       drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } }),
     ).rejects.toMatchObject({ code: 'payload-too-large' });
-    expect(asked).toEqual([given]);
+    expect(asked).toHaveLength(2);
+    asked.pop();
     // Landed: as for any duplicate, the caller learns so.
     landed = true;
     await expect(drafts.save(retry)).rejects.toMatchObject({ code: 'duplicate' });
     expect(asked).toEqual([given, given]);
+  });
+
+  it('keeps a lost answer from writing over a change that fails to read for now', async () => {
+    const { queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+
+    await expect(
+      queue.lost({
+        page,
+        basedOn,
+        region: null,
+        payload: { ...payload, markdown: 'Mine' },
+        revisionId: newId(RevisionId),
+      }),
+    ).rejects.toThrow('Busy for now');
+
+    kept.store.queue.read = read;
+    const entry = await queue.entryNow(page.pageId);
+    expect(entry?.payload.markdown).toBe('Hi');
+    expect(entry?.sending).toBeNull();
   });
 
   it('lets go of no file while a waiting change can’t be read, which may name it', async () => {

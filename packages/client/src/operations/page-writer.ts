@@ -403,13 +403,14 @@ export function createPageWriter({
                 skipRecent: true,
               });
             } catch (error) {
-              // A retry's file refused as too large or the account full, as
-              // by a server that takes no `hash`: a try under its ID may have
-              // landed with it, which only that ID's own request can tell, as
-              // the queue's sending does. It goes anyway; `missing-blob` says
-              // it didn't, and the file's refusal is the caller's.
-              const retry = input.sent === true && input.revisionId !== undefined;
-              if (!(retry && error instanceof ApiError && error.status === 413)) throw error;
+              // A file refused as too large or the account full, as by a
+              // server that takes no `hash` for bytes it has: the server may
+              // have it, as one uploaded online, and a retry's earlier try
+              // under its ID may have landed with it, which only the save's
+              // own request can tell, as the queue's sending does. It goes
+              // anyway; `missing-blob` says it didn't, and the file's
+              // refusal is the caller's.
+              if (!(error instanceof ApiError && error.status === 413)) throw error;
               refusedFiles = error;
             }
             asked = true;

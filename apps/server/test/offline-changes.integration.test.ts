@@ -567,8 +567,9 @@ describe('changes made offline', () => {
     expect(await head()).toBe(theirs);
   });
 
-  it('hand a publish’s draft refused at its file to the page’s change, to land under its ID', async () => {
-    const { queue, page, based, head, draft, losing, oldServer, payload, attach } = await device();
+  it('send a publish’s draft refused at its file under its ID, to learn it landed', async () => {
+    const { ctx, queue, page, based, head, draft, losing, oldServer, payload, attach } =
+      await device();
     const ref = await attach('map.txt');
     const first = await queue.saveDraft({
       page,
@@ -594,18 +595,39 @@ describe('changes made offline', () => {
     expect(await head()).toBe(recorded);
 
     // Refused at its file once, as by a server that takes no hash, the
-    // publish's draft goes to the page's change, whose own send finds it
-    // landed: what was typed after goes on top of it.
+    // publish's draft goes all the same under its ID, and the server says it
+    // landed: the publish goes, and what was typed after goes on top of it.
     expect(await queue.send(oldServer(1))).toBe('sent');
     expect(await queue.entryNow(page.pageId)).toBeNull();
     const now = await draft();
     expect(now.markdown).toBe('half typed');
     expect(now.basedOn).toBe(recorded);
     expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
-    // The publish itself stopped, for the person to press again.
-    const [stopped, ...rest] = await queue.entries();
-    expect(rest).toEqual([]);
-    expect(stopped).toMatchObject({ kind: 'publish', failure: { kind: 'refused' } });
+    expect(await queue.entries()).toEqual([]);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).not.toBeNull();
+  });
+
+  it('send a change whose file uploaded online a server that takes no hash refuses again', async () => {
+    const { ctx, queue, page, based, draft, oldServer, payload } = await device();
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => true });
+    const ref = await writer.attach(page, {
+      name: 'map.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('north'),
+    });
+    // Saved offline: its file is held, and the server has it.
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    expect(await queue.send(oldServer())).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('with a map');
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
   });
 
   it('make a page whose answer was lost only once', async () => {
