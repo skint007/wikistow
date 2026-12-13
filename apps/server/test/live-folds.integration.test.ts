@@ -1073,9 +1073,15 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
       if (transaction.origin === mine.localOrigin) return;
       for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
     });
+    const before = (await draftOf(editor.ctx, page)).revisionId;
     // As the app learns, on hearing what goes back, that the page moved.
     mine.onChange((local) => {
       if (!local && putBack > 0) mine.regionIs({ kind: 'owner' });
+    });
+    // The draft it goes on from, as it is when the stop is first heard of.
+    let first: string | null = null;
+    mine.subscribe(() => {
+      if (mine.status().state.kind !== 'live') first ??= mine.status().checked;
     });
     hook.arm(() => deleteAt(mine, at));
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
@@ -1087,9 +1093,12 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     const further = hook.sent.filter((one) => one.further).flatMap((one) => one.kinds);
     expect(further).toEqual(['update']);
     expect(theirs.status().state).toEqual({ kind: 'live' });
-    // What it saves next goes on from the fold's draft, which its document holds.
-    const settled = await mine.settle();
-    expect(settled.base?.payload.markdown).toBe('Inside.\n\nx\n');
+    // It goes on from the draft before the fold, as when it stops before the
+    // fold goes in, from the first it is heard of: what it saves next meets
+    // the fold's draft as a conflict.
+    expect(first).toBe(before);
+    expect(mine.status().checked).toBe(before);
+    expect((await mine.settle()).base?.revisionId).toBe(before);
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
