@@ -213,14 +213,16 @@ export function mapFromOutside(selection: Selection, tr: Transaction): Selection
   const mapped = selection.map(tr.doc, tr.mapping);
   if (!(selection instanceof TextSelection) || selection.empty) return mapped;
   const [from, to] = [tr.mapping.map(selection.from, 1), tr.mapping.map(selection.to, -1)];
-  if (from >= to) return mapped;
+  // What it covered gone: a cursor where it was, before what's put in there.
+  const cursor = () => Selection.near(tr.doc.resolve(Math.min(from, to)), -1);
+  if (from >= to) return cursor();
   // An end whose text went is the nearest text inside it.
   const [$from, $to] = [tr.doc.resolve(from), tr.doc.resolve(to)];
   const kept =
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
       : TextSelection.between($to, $from);
-  return kept.from >= from && kept.to <= to && !kept.empty ? kept : mapped;
+  return kept.from >= from && kept.to <= to && !kept.empty ? kept : cursor();
 }
 
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
@@ -237,9 +239,11 @@ type Pending = { bookmark: SelectionBookmark; text?: TextSelection | undefined }
 
 function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
   const mapped = text && mapSelection(text, tr);
-  // Made again from the text while there is some, which never grew over another's.
+  // Made again from the text, which never grew over another's, while there
+  // is some, and from where it was once it went.
   if (mapped instanceof TextSelection && !mapped.empty)
     return { bookmark: mapped.getBookmark(), text: mapped };
+  if (mapped) return { bookmark: mapped.getBookmark() };
   return { bookmark: bookmark.map(tr.mapping) };
 }
 

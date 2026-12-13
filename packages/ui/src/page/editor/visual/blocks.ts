@@ -330,6 +330,11 @@ function apart(
   // halves of one.
   const [same, sameAfter] = [Math.min(a, b), mine.content.size - aEnd];
   let [before, after] = [Math.min(EDGE, same), Math.min(EDGE, sameAfter)];
+  // And on to where a word ends, if one does soon: an edge inside one
+  // would count as where it ends (`slid`).
+  const inside = (at: number) => wordyAt(mine, at - 1) && wordyAt(mine, at);
+  while (before < Math.min(same, EDGE_WORD) && inside(a - before)) before++;
+  while (after < Math.min(sameAfter, EDGE_WORD) && inside(aEnd + after)) after++;
   if (before < same && secondHalfAt(mine, a - before)) before++;
   if (after < sameAfter && secondHalfAt(mine, aEnd + after)) after++;
   const [from, to] = [a - before, aEnd + after];
@@ -357,8 +362,17 @@ function apart(
   return unnumbered(made).eq(read) && linksSame(made, next) ? edits : one();
 }
 
-// How far past where two blocks differ the text they share is compared (`apart`).
+// How far past where two blocks differ the text they share is compared
+// (`apart`), and how far, at most, to reach the end of a word there.
 const EDGE = 32;
+const EDGE_WORD = 64;
+
+// Whether the character at `at`, in `block`'s content, is of a word (`wordy`).
+function wordyAt(block: Node, at: number): boolean {
+  if (at < 0 || at >= block.content.size) return false;
+  const code = block.textBetween(at, at + 1).codePointAt(0);
+  return code !== undefined && wordy(code * 2);
+}
 
 // Whether `at`, in `block`'s content, is between the halves of a character of two code units.
 function secondHalfAt(block: Node, at: number): boolean {
@@ -414,10 +428,14 @@ function partsOf(
   if (n < RUN_MIN || m < RUN_MIN || n * m > budget.pairs) return false;
   const known = new Map<string, number>();
   const [ours, theirs] = [unitsOf(mine, a, aEnd, known), unitsOf(read, b, bEnd, known)];
+  // The characters just outside what's compared, which say where a word there ends.
+  const outside = (at: number) =>
+    (at >= 0 && at < mine.content.size ? unitsOf(mine, at, at + 1, known)?.[0] : undefined) ?? -1;
+  const beside: Range = [outside(a - 1), outside(aEnd)];
   if (!ours || !theirs) return false;
   const parts: [Range, Range][] = [];
   const split = (i: number, endI: number, j: number, endJ: number) => {
-    const run = sharedRun(ours, theirs, [i, endI], [j, endJ], differ, budget);
+    const run = sharedRun(ours, theirs, [i, endI], [j, endJ], differ, beside, budget);
     if (!run) {
       // Without what it starts and ends with the same, as the edges
       // compared past where they differ (`apart`).
@@ -442,7 +460,7 @@ function partsOf(
   parts.forEach((part, k) => {
     const after = parts[k + 1];
     const [hi, hiB] = after ? [after[0][0], after[1][0]] : [ours.length, theirs.length];
-    const [[i, endI], [j, endJ]] = slid(ours, theirs, part, [lo, hi], [loB, hiB]);
+    const [[i, endI], [j, endJ]] = slid(ours, theirs, part, [lo, hi], [loB, hiB], beside);
     pairs.push([
       [a + i, a + endI],
       [b + j, b + endJ],
@@ -467,13 +485,12 @@ function slid(
   [[i, endI], [j, endJ]]: readonly [Range, Range],
   [lo, hi]: Range,
   [loB, hiB]: Range,
+  beside: Range,
 ): [Range, Range] {
   const at = (units: readonly number[], k: number) => units[k] ?? -1;
-  const word = (unit: number) =>
-    unit >= 0 && /[\p{L}\p{N}_]/u.test(String.fromCodePoint(Math.floor((unit % UNIT) / 2)));
   // Ends in `ours` not inside a word count.
   const score = (start: number, end: number) =>
-    [start, end].filter((p) => !(word(at(ours, p - 1)) && word(at(ours, p)))).length;
+    [start, end].filter((p) => !inWord(ours, p, beside)).length;
   const back = (k: number) => {
     const [x, xEnd, y, yEnd] = [i - k, endI - k, j - k, endJ - k];
     const last = (units: readonly number[], from: number, to: number) =>
@@ -545,6 +562,17 @@ function unitsOf(
   return flat ? units : null;
 }
 
+// Whether a unit is of a word: a letter, a mark on one, a digit or `_`.
+const wordy = (unit: number) =>
+  unit >= 0 && /[\p{L}\p{M}\p{N}_]/u.test(String.fromCodePoint(Math.floor((unit % UNIT) / 2)));
+
+// Whether `at`, in `units`, is inside a word, `beside` the units just
+// before and after them all.
+function inWord(units: readonly number[], at: number, [before, after]: Range): boolean {
+  const unit = (k: number) => (k < 0 ? before : k >= units.length ? after : (units[k] ?? -1));
+  return wordy(unit(at - 1)) && wordy(unit(at));
+}
+
 // A character a place (`pointAt`): past every one.
 const UNIT = 0x220000;
 
@@ -576,6 +604,7 @@ function sharedRun(
   [i, endI]: Range,
   [j, endJ]: Range,
   [[differ, differEnd], [differB, differEndB]]: readonly [Range, Range],
+  beside: Range,
   budget: Budget,
 ): [number, number, number] | null {
   const [n, m] = [endI - i, endJ - j];
@@ -607,23 +636,40 @@ function sharedRun(
     [before, row] = [row, before];
   }
   if (length < RUN_MIN) return null;
-  const size = length;
-  for (const [runEnd, runEndB] of ends) {
-    const [start, startB] = [runEnd - size, runEndB - size];
-    // Looked for at every place in both, at most.
-    const scan = (n + m) * size;
+  // Whether `ours` from `start`, `length` long, is found once in each, paid for as it's looked for.
+  const once = (start: number, length: number) => {
+    const scan = (n + m) * length;
     if (scan > budget.pairs) return null;
     budget.pairs -= scan;
-    const once = (units: readonly number[], from: number, to: number) => {
-      let found = 0;
-      for (let at = from; at + size <= to && found < 2; at++) {
+    const found = (units: readonly number[], from: number, to: number) => {
+      let count = 0;
+      for (let at = from; at + length <= to && count < 2; at++) {
         let k = 0;
-        while (k < size && units[at + k] === ours[start + k]) k++;
-        if (k === size) found++;
+        while (k < length && units[at + k] === ours[start + k]) k++;
+        if (k === length) count++;
       }
-      return found === 1;
+      return count === 1;
     };
-    if (once(ours, i, endI) && once(theirs, j, endJ)) return [start, startB, size];
+    return found(ours, i, endI) && found(theirs, j, endJ);
+  };
+  for (const [runEnd, runEndB] of ends) {
+    const [start, startB] = [runEnd - length, runEndB - length];
+    // With its ends moved in to where words end, if what's left is still
+    // found once in each: one ending inside a word, as `call Alic` of
+    // `call Alice`, leaves the rest of it to the change beside it, which a
+    // selection of the word then takes in.
+    let [inner, innerEnd] = [start, runEnd];
+    while (inner < innerEnd && inWord(ours, inner, beside)) inner++;
+    while (innerEnd > inner && inWord(ours, innerEnd, beside)) innerEnd--;
+    const moved = inner > start || innerEnd < runEnd;
+    if (moved && innerEnd - inner >= RUN_MIN) {
+      const fits = once(inner, innerEnd - inner);
+      if (fits === null) return null;
+      if (fits) return [inner, startB + inner - start, innerEnd - inner];
+    }
+    const fits = once(start, length);
+    if (fits === null) return null;
+    if (fits) return [start, startB, length];
   }
   return null;
 }

@@ -810,6 +810,16 @@ describe('the edits that show other text (`replacement`)', () => {
     for (const [was, now, kept] of [
       ['Please call Alice.', 'We should call Andy and Alice.', 'Alice'],
       ['Call Ann tomorrow.', 'Call Ann and Joan tomorrow morning.', 'Ann'],
+      // A longer run both have ending inside the word.
+      ['Please call Alice now.', 'We should call Alicia and Alice today.', 'Alice'],
+      // A vowel sign is of its word.
+      ['Please call किरण.', 'We should call किशोर and किरण.', 'किरण'],
+      // A word longer than what's compared past where they differ.
+      [
+        'Use customer_account_notification_settings_read now.',
+        'Use customer_account_notification_settings_write and customer_account_notification_settings_read soon.',
+        'customer_account_notification_settings_read',
+      ],
     ] as const) {
       const words = await reading(`${was}\n`);
       expectKept(words.doc, words.next(`${now}\n`), was, kept);

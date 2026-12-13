@@ -840,6 +840,29 @@ describe('the visual surface', () => {
       expect(m.handle.read()).toContain(' soon');
     });
 
+    it('puts long text pasted where its selection was, once another took out what it held (#1056)', async () => {
+      const m = await mount('Before\n\nFirst\n\n---\n\nPlan\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      const starts: Record<string, number> = {};
+      view.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text) starts[node.text] = pos;
+      });
+      const [first, plan] = [starts['First'] ?? -1, starts['Plan'] ?? -1];
+      act(() =>
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, first, plan)),
+        ),
+      );
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Before\n\n---\n\nNew Plan\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toContain(long);
+      expect(m.handle.read()).toContain('New Plan');
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
