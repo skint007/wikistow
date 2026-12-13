@@ -2209,7 +2209,10 @@ export class LiveParticipant {
   /**
    * Send a request from one of this app's joins, again unchanged after a
    * lost answer or a refusal to hurry, until it is answered, or given up
-   * once `cutoff` aborts.
+   * once `cutoff` aborts. Never sent again once the session stopped or
+   * closed meanwhile, whatever stopped it (#1074): what it sends was sealed
+   * while the key was this app's, and a change sent then without its Saved
+   * notice after it would stop the others.
    */
   async #sendAgain(body: Parameters<LiveTransport['send']>[0], cutoff?: AbortSignal) {
     for (let tries = 0; ; tries++) {
@@ -2222,6 +2225,9 @@ export class LiveParticipant {
           error instanceof ApiError && (outcomeUnknown(error) || error.code === 'rate-limited');
         if (!again || tries >= 20 || !this.#keyed() || cutoff?.aborted) throw error;
         await sleep(Math.min(250 * 2 ** tries, 2_000), this.#abort.signal, cutoff);
+        if (!this.#keyed()) {
+          throw new CryptoError('malformed', 'This app is no longer in the session');
+        }
       }
     }
   }

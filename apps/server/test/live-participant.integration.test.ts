@@ -1244,6 +1244,55 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
   });
 });
 
+describe('a further join’s send asked to wait as the session stops (#1074)', () => {
+  it('sends nothing more after a stop that leaves access as it was', async () => {
+    const { owner, page } = await sharedPage(t);
+    // The file's change is refused once, as by a server asking it to slow down.
+    const updates: number[] = [];
+    let mine: LiveParticipant | null = null;
+    let refused = false;
+    mine = await join(owner, page, (ports) => {
+      const api = ports.ctx.api;
+      const call = ((route, ...args) => {
+        const [input] = args as unknown as [
+          { body?: { parent?: unknown; messages?: { message: { kind: string; seq: number } }[] } }?,
+        ];
+        const message = input?.body?.messages?.[0]?.message;
+        if (
+          (route as unknown) === liveRoutes.sendMessages &&
+          input?.body?.parent &&
+          message?.kind === 'update' &&
+          message.seq === 2
+        ) {
+          updates.push(message.seq);
+          if (!refused) {
+            refused = true;
+            // As it waits to send again, the page moves to another region.
+            setTimeout(() => mine?.regionIs({ kind: 'owner' }), 50);
+            return Promise.reject(new ApiError(429, 'rate-limited', 'Too many'));
+          }
+        }
+        return api.call(route, ...args);
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
+    });
+    type(mine, 'Typed.\n');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+
+    expect(await mine.commitOwn((document) => document.text('body').insert(0, 'File. '))).toBe(
+      'landed',
+    );
+    expect(mine.status().state).toEqual({
+      kind: 'stopped',
+      why: 'the page moved to another region',
+      saveOver: null,
+      rejoin: true,
+    });
+    // Sent once, refused, and never again once stopped.
+    expect(updates).toEqual([2]);
+  });
+});
+
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
   it('stops within 30 s though each stream breaks before its backlog is in', async () => {
     const { owner, page } = await sharedPage(t);
