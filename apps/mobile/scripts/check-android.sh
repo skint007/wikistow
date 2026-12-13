@@ -25,6 +25,18 @@ TAG=WS1014
 WAIT=${WIKISTOW_CHECK_SECONDS:-240}
 # How long a device may take to finish starting.
 BOOT_WAIT=${WIKISTOW_BOOT_SECONDS:-600}
+# How many times the build is tried, and how long to wait between tries.
+BUILD_TRIES=${WIKISTOW_BUILD_TRIES:-3}
+BUILD_PAUSE=${WIKISTOW_BUILD_PAUSE_SECONDS:-60}
+# Checked here: a count that isn't a number would never end the tries.
+[[ $BUILD_TRIES =~ ^[1-9][0-9]*$ ]] || {
+  echo "WIKISTOW_BUILD_TRIES must be a whole number, 1 or more" >&2
+  exit 2
+}
+[[ $BUILD_PAUSE =~ ^[0-9]+$ ]] || {
+  echo "WIKISTOW_BUILD_PAUSE_SECONDS must be a whole number of seconds" >&2
+  exit 2
+}
 # The emulator --emulator makes: a small image without Google's apps, for
 # this computer's processor.
 case "$(uname -m)" in
@@ -168,16 +180,25 @@ grep -q 'android:scheme="wikistow"' android/app/src/main/AndroidManifest.xml || 
   echo "  npx expo prebuild --platform android --clean" >&2
   exit 1
 }
-# Once more if it fails: the build fetches its plugins and libraries from
-# Gradle's and Google's servers, and a moment's trouble there shouldn't fail
-# the check. A build that is really broken fails both times.
+# Again if it fails, after a pause: the build fetches its plugins and
+# libraries from Gradle's and Google's servers, and trouble there can last a
+# minute or two (#1023), so trying again at once meets the same trouble. A
+# build that is really broken fails every time; Gradle skips what it already
+# built, so each try after the first fails quickly.
 build() {
   (cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abis" --console=plain)
 }
-build || {
-  echo "The build failed. Trying it once more." >&2
-  build
-}
+try=1
+until build; do
+  if [ "$try" -ge "$BUILD_TRIES" ]; then
+    echo "The build failed on all $BUILD_TRIES tries." >&2
+    exit 1
+  fi
+  echo "The build failed on try $try of $BUILD_TRIES. Trying again in $BUILD_PAUSE seconds." >&2
+  sleep "$BUILD_PAUSE"
+  try=$((try + 1))
+done
+echo "The build passed on try $try of $BUILD_TRIES"
 
 device install -r android/app/build/outputs/apk/release/app-release.apk
 device shell am force-stop "$APP_ID"
