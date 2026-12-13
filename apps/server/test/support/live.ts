@@ -389,3 +389,48 @@ export async function openStream(
 }
 
 export type OpenStream = Awaited<ReturnType<typeof openStream>>;
+
+/**
+ * `person`'s context, through which what a test arms runs once (section
+ * 5.10, **The document**). By default, as the app's next further join
+ * first sends: after a copy of the document is made, and before the copy's
+ * change goes into it. With `'notice'`, as the copy's Saved notice goes
+ * out, its change already in. The send waits for what it returns. `sent` lists each request's message
+ * kinds, by whether a further join sent it.
+ */
+export function atFurtherJoin(person: Person) {
+  type At = 'join' | 'notice';
+  let armed: { run: () => unknown; at: At } | null = null;
+  let ran = false;
+  const sent: { further: boolean; kinds: string[] }[] = [];
+  const api = person.ctx.api;
+  const fire = async (at: At) => {
+    if (armed?.at !== at) return;
+    const { run } = armed;
+    armed = null;
+    ran = true;
+    await run();
+  };
+  const call = (async (route, ...args) => {
+    const [input] = args as unknown as [
+      { body?: { parent?: unknown; messages?: { message: { kind: string } }[] } }?,
+    ];
+    if ((route as unknown) === liveRoutes.sendMessages) {
+      const further = Boolean(input?.body?.parent);
+      const kinds = (input?.body?.messages ?? []).map(({ message }) => message.kind);
+      sent.push({ further, kinds });
+      if (further) await fire(kinds.includes('saved') ? 'notice' : 'join');
+    }
+    return api.call(route, ...args);
+  }) as typeof api.call;
+  return {
+    ctx: { ...person.ctx, api: { ...api, call } },
+    arm(run: () => unknown, at: At = 'join') {
+      armed = { run, at };
+      ran = false;
+    },
+    /** Whether what was armed last ran. */
+    ran: () => ran,
+    sent,
+  };
+}

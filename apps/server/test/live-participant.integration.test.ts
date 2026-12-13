@@ -21,7 +21,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
-import { sharedPage } from './support/live.ts';
+import { atFurtherJoin, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -1145,6 +1145,103 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
       reconnects: { at: 33, untilGone: true },
     });
   }, 240_000);
+});
+
+describe('the person’s edit while a copy’s change goes in (#1001)', () => {
+  /**
+   * A window on a page whose body, saved, reads `xx`, and whose publication
+   * reads `x`; `landed` runs as each of its saves lands.
+   */
+  async function onRun(landed = () => {}) {
+    const { owner, page, shareId } = await sharedPage(t);
+    const draft = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: draft.revisionId,
+      payload: { ...draft.payload, markdown: 'x\n' },
+    });
+    await pages.publishPage(owner.ctx, page);
+    const { publishedHead } = (await pages.loadPage(owner.ctx, page.pageId)).heads;
+    if (!publishedHead) throw new Error('not published');
+    // The copy's further join first sends after the copy is made.
+    const hook = atFurtherJoin(owner);
+    const mine = await join({ ...owner, ctx: hook.ctx }, page, (ports) => {
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = async (input) => {
+        const result = await save(input);
+        landed();
+        return result;
+      };
+    });
+    mine.edit((document) => changeText(document.text('body'), 'xx\n'));
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // The person deletes the first x as the copy is saved.
+    hook.arm(() => mine.edit((document) => document.text('body').delete(0, 1)));
+    const settles = async () => {
+      expect(hook.ran()).toBe(true);
+      expect(body(mine)).toBe('x\n');
+      await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+      expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
+      expect(mine.status().state).toEqual({ kind: 'live' });
+    };
+    return { owner, page, shareId, publishedHead, hook, mine, settles };
+  }
+
+  it('keeps a restore and an edit meanwhile from deleting more than either meant', async () => {
+    const { owner, page, publishedHead, mine, settles } = await onRun();
+    // The restore deletes the second x.
+    const restored = await mine.restoreThrough((input) =>
+      pages.restorePublished(owner.ctx, page, publishedHead, input),
+    );
+    expect(restored).toBe(true);
+    await settles();
+  });
+
+  it('keeps a file’s change and an edit meanwhile from deleting more than either meant', async () => {
+    const { mine, settles } = await onRun();
+    // The copy's change deletes the second x.
+    expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe(true);
+    await settles();
+  });
+
+  it('tells each subscriber of every state in turn outside a put-back, as before', async () => {
+    const { mine } = await onRun();
+    // On an edit, one subscriber stops the session and then closes it.
+    let acted = false;
+    mine.subscribe(() => {
+      if (acted || mine.status().state.kind !== 'live') return;
+      acted = true;
+      mine.regionIs({ kind: 'owner' });
+      mine.close();
+    });
+    const heard: string[] = [];
+    mine.subscribe(() => heard.push(mine.status().state.kind));
+    mine.edit((document) => document.text('body').insert(0, 'A'));
+    // The second hears the stop, as it is told of it, before the close.
+    expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
+  });
+  it('puts nothing back once access to the page is in doubt as a file’s change goes in, as before', async () => {
+    // A change of the page's share starts as the file's save lands (#1076).
+    let typed = false;
+    let changing = false;
+    const { owner, page, shareId, hook, mine } = await onRun(() => (changing = typed));
+    const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
+    marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    hook.arm(() => {
+      mine.edit((document) => document.text('body').delete(0, 1));
+      typed = true;
+    });
+    expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe('landed');
+    expect(mine.status().state).toEqual({
+      kind: 'stopped',
+      why: 'A change of the share is waiting for its answer',
+      saveOver: null,
+      rejoin: true,
+    });
+    // What Yjs merged stays, as without the rule (#1001).
+    expect(body(mine)).toBe('\n');
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
+  });
 });
 
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
