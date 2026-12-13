@@ -11,7 +11,7 @@ import {
   publicLinkRoutes,
   RevisionId,
   SpaceId,
-  type pageRoutes,
+  pageRoutes,
 } from '@wikistow/contracts';
 import { z } from 'zod';
 import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
@@ -35,7 +35,6 @@ import {
   deleteNode,
   labelCover,
   loadPage,
-  openRevisionOf,
   publishPage,
   saveDraft,
   uploadBlob,
@@ -2666,8 +2665,10 @@ function mayStillHaveLanded(unsure: boolean, error: unknown): boolean {
 /**
  * Whether a draft sent under `revisionId` landed, as a conflict met before
  * its request was answered (`error`) may hide: the page's draft head is
- * that version, or the version is on the server. Only that, never a guess
- * from its absence, as a save of it may still be under way.
+ * that version, or the server holds it, as a draft of this page. Read as
+ * the server lists it, not opened, so no key or contacts read can count
+ * for it. Only that, never a guess from its absence, as a save of it may
+ * still be under way.
  */
 async function landedAs(
   ctx: ClientContext,
@@ -2676,15 +2677,18 @@ async function landedAs(
   error: unknown,
 ): Promise<boolean> {
   if (error instanceof ApiError && error.detail.draftHead === revisionId) return true;
-  try {
-    await openRevisionOf(ctx, page, 'draft', revisionId, { fresh: true });
-    return true;
-  } catch (missing) {
-    if (missing instanceof ApiError && missing.code === 'not-found') return false;
-    // On the server, if not one this device can open.
-    if (missing instanceof CryptoError) return true;
-    throw missing;
-  }
+  const { revisions } = await ctx.api.call(pageRoutes.fetchRevisions, {
+    body: { ids: [revisionId] },
+  });
+  return revisions.some(({ revision: { record } }) => {
+    return (
+      record.revisionId === revisionId &&
+      record.installationId === ctx.installationId &&
+      record.spaceId === page.spaceId &&
+      record.pageId === page.pageId &&
+      record.audience === 'draft'
+    );
+  });
 }
 
 /** The server's refusal, as the person reads it. */
