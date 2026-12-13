@@ -1,9 +1,9 @@
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
-import { Transform } from '@milkdown/kit/prose/transform';
+import { Mapping, Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { withoutEndBreaks } from './config';
-import { mapFromOutside } from './plugins';
+import { mapFromOutside, PLACES, type Places } from './plugins';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
 
@@ -79,8 +79,26 @@ function inPlace(doc: Node, next: Node, [a, aEnd]: Range, [b, bEnd]: Range): Sli
 
 type Range = readonly [from: number, to: number];
 
-/** Part of a document, from `from` to `to`, and what goes in its place. */
-export type Edit = { readonly from: number; readonly to: number; readonly slice: Slice };
+/**
+ * Part of a document, from `from` to `to`, and what goes in its place;
+ * with `parts`, the edits, in order, that make the same apart, either side
+ * of text both have (`apart`), which places in that text map through
+ * (`replaceIn`).
+ */
+export type Edit = {
+  readonly from: number;
+  readonly to: number;
+  readonly slice: Slice;
+  readonly parts?: readonly Edit[] | undefined;
+};
+
+// `edit` moved by `by`, its parts too.
+const moved = (edit: Edit, by: (at: number) => number): Edit => ({
+  from: by(edit.from),
+  to: by(edit.to),
+  slice: edit.slice,
+  parts: edit.parts?.map((part) => moved(part, by)),
+});
 
 // Where `mine` and `read`, with no link ids, differ in `content`: the
 // range in each, null if they don't.
@@ -114,10 +132,9 @@ function closed(
   if (mine.isTextblock) {
     const range = differing(mine, read);
     if (!range) return;
-    const parts = apart([doc, mine], [next, read], range[0], range[1], budget);
+    const edit = apart([doc, mine], [next, read], range[0], range[1], budget);
     // Links joined: all it holds, as read.
-    if (parts)
-      for (const { from, to, slice } of parts) edits.push({ from: at + from, to: at + to, slice });
+    if (edit) edits.push(moved(edit, (place) => at + place));
     else edits.push({ from: at, to: at + mine.content.size, slice: next.slice(0) });
     return;
   }
@@ -224,11 +241,7 @@ export function replacement(doc: Node, next: Node): readonly Edit[] | null {
   if (edits.length === 0) return null;
   // Back in `doc`, each edit ends before the breaks where it ends at them.
   const back = bare.mapping.invert();
-  return edits.map(({ from, to, slice }) => ({
-    from: back.map(from, -1),
-    to: back.map(to, -1),
-    slice,
-  }));
+  return edits.map((edit) => moved(edit, (at) => back.map(at, -1)));
 }
 
 // The edits that make `doc` `next`, as `replacement` says: one, if it's
@@ -247,15 +260,14 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   // Inside one textblock: apart, either side of text both have (`apart`).
   if (inText) {
     const [start, startB] = [$a.start(), $b.start()];
-    const parts = apart(
+    const edit = apart(
       [doc.resolve(a).parent, $a.parent],
       [next.resolve(b).parent, $b.parent],
       [a - start, aEnd - start],
       [b - startB, bEnd - startB],
       budget,
     );
-    if (parts)
-      return parts.map(({ from, to, slice }) => ({ from: start + from, to: start + to, slice }));
+    if (edit) return [moved(edit, (place) => start + place)];
   }
   let whole = false;
   if (!inText)
@@ -271,15 +283,12 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   };
   const single = !whole && !over && one();
   if (single) return single;
-  const closedEdits = (budget: Budget) => {
-    const edits: Edit[] = [];
-    closed([doc, mine, 0], [next, read, 0], edits, budget);
-    return edits;
-  };
-  let edits = closedEdits(budget);
-  // Too many apart: each textblock's change whole, as one each.
-  if (edits.length > EDITS_MAX) edits = closedEdits({ pairs: 0 });
-  if (edits.length <= EDITS_MAX) return edits;
+  const edits: Edit[] = [];
+  closed([doc, mine, 0], [next, read, 0], edits, budget);
+  // Too many parts to map places through quickly: each edit whole.
+  const parts = edits.reduce((count, edit) => count + (edit.parts?.length ?? 1), 0);
+  if (edits.length <= EDITS_MAX)
+    return parts > EDITS_MAX ? edits.map(({ from, to, slice }) => ({ from, to, slice })) : edits;
   // So many, each mapped through the rest, would hold up the editor for
   // seconds: one, as before blocks were kept, if it can be, else the
   // top-level blocks from the first that differs to the last put in whole.
@@ -301,14 +310,14 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
 }
 
 /**
- * The edits that make a textblock's inline content, `mine` from `a` to
- * `aEnd`, what `read` has from `b` to `bEnd`, the slices from `doc` and
- * `next`, `mine` and `read` with their links' ids (`inPlace`): one on each
- * side of each run of text both have that is certain to have stayed
- * (`partsOf`), else one over it all. A place in such a run then stays
- * where it was, as the person's cursor or where files uploading go, not at
- * the edge of one edit over both of someone else's changes (#1056). Null
- * if links were joined or split (`inPlace`).
+ * The edit that makes a textblock's inline content, `mine` from `a` to
+ * `aEnd`, what `read` has from `b` to `bEnd`, the slice from `next`, with
+ * the links' ids `doc` has (`inPlace`); and, where it's certain some text
+ * both have stayed (`partsOf`), its `parts`, one on each side of each such
+ * run. A place in that text then stays where it was, as the person's
+ * cursor or where files uploading go, not at the edge of one edit over
+ * both of someone else's changes (#1056). Null if links were joined or
+ * split (`inPlace`).
  */
 function apart(
   [doc, mine]: readonly [Node, Node],
@@ -316,28 +325,27 @@ function apart(
   [a, aEnd]: Range,
   [b, bEnd]: Range,
   budget: Budget,
-): Edit[] | null {
-  const one = () => {
-    const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
-    return slice && [{ from: a, to: aEnd, slice }];
-  };
+): Edit | null {
+  const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
+  if (!slice) return null;
+  const whole: Edit = { from: a, to: aEnd, slice };
   // Only put in, or only taken out: no text between changes to keep.
-  if (a === aEnd || b === bEnd) return one();
+  if (a === aEnd || b === bEnd) return whole;
   const pairs = partsOf(mine, read, [a, aEnd], [b, bEnd], budget);
-  if (!pairs || pairs.length < 2) return one();
-  const edits: Edit[] = [];
+  if (!pairs || pairs.length < 2) return whole;
+  const parts: Edit[] = [];
   const check = new Transform(doc);
   for (const [range, rangeB] of pairs.toReversed()) {
-    const slice = inPlace(doc, next, range, rangeB);
-    if (!slice) return one();
-    edits.unshift({ from: range[0], to: range[1], slice });
-    check.replace(range[0], range[1], slice);
+    const part = inPlace(doc, next, range, rangeB);
+    if (!part) return whole;
+    parts.unshift({ from: range[0], to: range[1], slice: part });
+    check.replace(range[0], range[1], part);
   }
   // The parts put in make what was read, its links each where they are, or
-  // it's one after all: text kept between two links read may still be in
-  // one, which no id says.
+  // there are none: text kept between two links read may still be in one,
+  // which no id says.
   const made = check.doc;
-  return unnumbered(made).eq(read) && linksSame(made, next) ? edits : one();
+  return unnumbered(made).eq(read) && linksSame(made, next) ? { ...whole, parts } : whole;
 }
 
 /** What a replacement may yet spend comparing text to split its edits (`sharedRun`). */
@@ -644,12 +652,25 @@ function inOrder(
 
 /**
  * `tr` with `edits`, of the document from `at` in it, put in, as a change
- * from outside: a selection of text keeps to the text it covered
- * (`mapFromOutside`).
+ * from outside. Each goes in whole, as undo and the rest map through it;
+ * places, as the person's selection and where files uploading go, map as
+ * if it went in in its parts (`PLACES`), and a selection of text keeps to
+ * the text it covered (`mapFromOutside`).
  */
 export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Transaction {
   const was = tr.selection;
+  const [start, before] = [tr.doc, tr.mapping.maps.length];
   for (const edit of edits.toReversed()) tr.replace(at + edit.from, at + edit.to, edit.slice);
+  if (edits.some((edit) => edit.parts)) {
+    const apart = new Transform(start);
+    for (const edit of edits.toReversed())
+      for (const part of (edit.parts ?? [edit]).toReversed())
+        apart.replace(at + part.from, at + part.to, part.slice);
+    if (apart.doc.eq(tr.doc)) {
+      const mapping = new Mapping([...tr.mapping.maps.slice(0, before), ...apart.mapping.maps]);
+      tr.setMeta(PLACES, { mapping, steps: tr.steps.length } satisfies Places);
+    }
+  }
   const kept = mapFromOutside(was, tr);
   if (!kept.eq(tr.selection)) tr.setSelection(kept);
   return tr;

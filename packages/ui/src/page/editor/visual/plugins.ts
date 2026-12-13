@@ -30,6 +30,7 @@ import {
   AddMarkStep,
   canSplit,
   dropPoint,
+  type Mapping,
   RemoveMarkStep,
   type StepMap,
 } from '@milkdown/kit/prose/transform';
@@ -52,6 +53,20 @@ import type { Writer } from './writer';
 
 /** Meta on a change the session made (`replace`), which isn't reported as an edit. */
 export const EXTERNAL = 'wikistow-external';
+
+/**
+ * Meta of a change from outside (`replaceIn`): the places in the document
+ * before it, mapped as if each edit had gone in in its parts, either side
+ * of text both versions have, while the transaction has `steps` steps.
+ */
+export const PLACES = 'wikistow-places';
+export type Places = { mapping: Mapping; steps: number };
+
+/** How places map through `tr`: as `PLACES` says, if it still holds, else by its steps. */
+export function placesThrough(tr: Transaction): Mapping {
+  const places = tr.getMeta(PLACES) as Places | undefined;
+  return places && places.steps === tr.steps.length ? places.mapping : tr.mapping;
+}
 
 const edits = new PluginKey<number>('wikistow-edits');
 
@@ -206,14 +221,13 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
 
 /**
  * The range `from` to `to` through `map`, a step of a change from outside,
- * keeping to the text it covered: an end a change touches, from inside or
- * at it, goes to that change's far side, so text put in, or put in place of
- * some, at either end is never in it. Covered whole, it's a place before
- * what went in there. Text put in strictly inside it, which the person's
- * next keystroke would replace too, leaves a place at its start instead:
- * which of its text that is can't be told for certain, as `ia and Alic`
- * put in `Alice` when `Alice now` became `Alicia and Alice now`. Once a
- * place, it maps as the person's cursor does.
+ * keeping to the text it covered. Text put in, or put in place of some,
+ * inside it or at either end, which the person's next keystroke would
+ * replace or join, leaves a place at its start instead: which text is
+ * whose can't be told for certain there, as `ia and Alic` put in `Alice`
+ * when `Alice now` became `Alicia and Alice now`, or `a` after `Ann` when
+ * it became `Anna`. Text only taken out leaves the rest. Once a place, it
+ * maps as the person's cursor does.
  */
 function inward(from: number, to: number, map: StepMap): [number, number] {
   if (from >= to) {
@@ -221,14 +235,14 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
     return [at, at];
   }
   let [start, end]: (number | null)[] = [null, null];
-  let inside = false;
+  let put = false;
   map.forEach((oldStart, oldEnd, newStart, newEnd) => {
     if (start === null && oldStart <= from && from <= oldEnd) start = newEnd;
     if (end === null && oldStart <= to && to <= oldEnd) end = newStart;
-    inside ||= newEnd > newStart && from < oldStart && oldEnd < to;
+    put ||= newEnd > newStart && oldStart <= to && oldEnd >= from;
   });
   const [mapped, mappedEnd] = [start ?? map.map(from, 1), end ?? map.map(to, -1)];
-  if (inside || mapped >= mappedEnd) {
+  if (put || mapped >= mappedEnd) {
     const at = Math.min(mapped, mappedEnd);
     return [at, at];
   }
@@ -238,18 +252,24 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
 /**
  * `selection`, of text, through `tr`, a change from outside, kept to the
  * text it covered (`inward`): what's left of it, its ends moved in to the
- * nearest text, or once none is left or another put text inside it, a
- * cursor where it was, at its start. Null if it
+ * nearest text; or once none is left, or another put text in it or at
+ * either end, a cursor at its start, in the nearest text if that's
+ * between blocks. Null if it
  * isn't a selection of text, or where it was is no longer in text, which
  * then maps as the editor maps any.
  */
 function keptText(selection: Selection, tr: Transaction): TextSelection | null {
   if (!(selection instanceof TextSelection) || selection.empty) return null;
   let [from, to] = [selection.from, selection.to];
-  for (const map of tr.mapping.maps) [from, to] = inward(from, to, map);
+  for (const map of placesThrough(tr).maps) [from, to] = inward(from, to, map);
   const { doc } = tr;
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
-  if (from === to) return $from.parent.inlineContent ? TextSelection.create(doc, from) : null;
+  // A place: there, or the nearest in text, after it first, never a block such as a rule.
+  if (from === to) {
+    if ($from.parent.inlineContent) return TextSelection.create(doc, from);
+    const near = Selection.findFrom($from, 1, true) ?? Selection.findFrom($from, -1, true);
+    return near instanceof TextSelection ? TextSelection.create(doc, near.head) : null;
+  }
   const kept =
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
@@ -266,7 +286,7 @@ function keptText(selection: Selection, tr: Transaction): TextSelection | null {
  * else put at either end of it (#1056).
  */
 export function mapFromOutside(selection: Selection, tr: Transaction): Selection {
-  return keptText(selection, tr) ?? selection.map(tr.doc, tr.mapping);
+  return keptText(selection, tr) ?? selection.map(tr.doc, placesThrough(tr));
 }
 
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
@@ -286,14 +306,14 @@ function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
   // Kept, or a cursor where its text was; else as the bookmark maps.
   if (kept instanceof TextSelection && (outside || !kept.empty))
     return { bookmark: kept.getBookmark(), text: kept.empty ? undefined : kept };
-  return { bookmark: bookmark.map(tr.mapping) };
+  return { bookmark: bookmark.map(placesThrough(tr)) };
 }
 
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
   const outside = !!tr.getMeta(EXTERNAL);
   const [was] = ranges;
-  for (const map of tr.mapping.maps) {
+  for (const map of placesThrough(tr).maps) {
     touched ||= ranges.some((range) => changesIn(range, map));
     ranges = ranges.map((range) => {
       // From outside, a place maps as the person's cursor there does.
@@ -313,7 +333,7 @@ function mapHeld(held: Held, tr: Transaction): Held {
     touched,
     // As the editor maps the person's selection, to tell if they left it.
     mine: held.mine && mapSelection(held.mine, tr),
-    bookmark: held.bookmark?.map(tr.mapping),
+    bookmark: held.bookmark?.map(placesThrough(tr)),
     text: held.text,
   };
 }
@@ -553,7 +573,7 @@ export const pasting = (
       state: {
         init: () => null,
         apply(tr) {
-          mapKept(spots, tr, (at) => tr.mapping.map(at, -1));
+          mapKept(spots, tr, (at) => placesThrough(tr).map(at, -1));
           mapKept(held, tr, (range) => mapHeld(range, tr));
           mapKept(selections, tr, (pending) => mapPending(pending, tr));
           return null;

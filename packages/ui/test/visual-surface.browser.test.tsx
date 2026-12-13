@@ -759,7 +759,7 @@ describe('the visual surface', () => {
       expect(m.unfaithful).toEqual([]);
     });
 
-    it('puts long text pasted over a selection in its place, not over text another put at its end (#1056)', async () => {
+    it('puts long text pasted before a selection another put text at the end of, replacing none (#1056)', async () => {
       const m = await mount('An early Meeting\n');
       m.dom.focus();
       const view = viewOf(m.dom);
@@ -776,7 +776,8 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
       });
-      await expect.poll(() => m.handle.read()).toBe(`An urgent ${long} today.\n`);
+      // Before it, its text and theirs both kept.
+      await expect.poll(() => m.handle.read()).toBe(`An urgent ${long}Meeting today.\n`);
     });
 
     it('puts long text pasted at the start of a selection another put text inside, replacing none (#1056)', async () => {
@@ -836,7 +837,7 @@ describe('the visual surface', () => {
       expect(m.handle.read()).toContain('soon');
     });
 
-    it('puts long text pasted over paragraphs in their place, though another took out the first (#1056)', async () => {
+    it('puts long text pasted at the start of what is left of paragraphs another changed the ends of (#1056)', async () => {
       const m = await mount('First\n\nKept\n\nPlan\n');
       m.dom.focus();
       const view = viewOf(m.dom);
@@ -854,8 +855,8 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('Kept\n\nPlan soon\n')).toBe(true);
       });
-      // In place of the paragraphs left, not of another's ` soon`.
-      await expect.poll(() => m.handle.read()).toBe(`${long} soon\n`);
+      // In text, replacing neither what's left nor another's ` soon`.
+      await expect.poll(() => m.handle.read()).toBe(`${long}Kept\n\nPlan soon\n`);
     });
 
     /** Select `text`, the first found, by the editor's selection. */
@@ -908,7 +909,7 @@ describe('the visual surface', () => {
       expect(m.handle.read().startsWith('# First\n')).toBe(true);
     });
 
-    it('keeps long text pasted off what another put in place of the end of its selection (#1056)', async () => {
+    it('puts long text pasted before a selection whose end another replaced, replacing none (#1056)', async () => {
       const m = await mount('Please send Plan by Monday.\n');
       m.dom.focus();
       selectText(m, 'send Plan');
@@ -917,7 +918,7 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
       });
-      await expect.poll(() => m.handle.read()).toBe(`Kindly ${long}List by Friday.\n`);
+      await expect.poll(() => m.handle.read()).toBe(`Kindly ${long}send List by Friday.\n`);
     });
 
     it('puts long text pasted beside a rule, though for a while there was no text (#1056)', async () => {
@@ -1205,17 +1206,31 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
       });
 
-      it('keeps the selection off text another put in at its end (#1056)', async () => {
+      it('undoes an edit without taking out text another put in it meanwhile (#1056)', async () => {
+        const m = await mount('Choose now.\n');
+        m.dom.focus();
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.insertText('red blue ', 8, 8)));
+        expect(m.handle.read()).toBe('Choose red blue now.\n');
+        await act(async () => {
+          expect(await m.handle.take?.('Pick red green blue today!\n')).toBe(true);
+        });
+        act(() => void undo(view.state, view.dispatch));
+        // Their `green`, between the words typed, stays, as on main.
+        expect(m.handle.read()).toContain('green');
+      });
+
+      it('leaves a cursor at the start of a selection another put text at the end of (#1056)', async () => {
         const m = await mount('An early Meeting\n');
         m.dom.focus();
         select(m, 'Meeting');
         await act(async () => {
           expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
         });
-        const { state } = viewOf(m.dom);
-        expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        // So the next keystroke replaces neither their ` today.` nor `Meeting`.
         await type('Notes');
-        expect(m.handle.read()).toBe('An urgent Notes today.\n');
+        expect(m.handle.read()).toBe('An urgent NotesMeeting today.\n');
       });
 
       it('puts the cursor after the files though another changed the selection and its end (#1056)', async () => {
@@ -1290,6 +1305,18 @@ describe('the visual surface', () => {
         });
         act(() => void m.uploads[0]?.place(LINK));
         expect(m.handle.read()).toBe(`Pick ${LINK}red green (red blue) orange blue now!\n`);
+      });
+
+      it('keeps both names when another made the one selected part of a longer one (#1056)', async () => {
+        const m = await mount('Please call Ann now.\n');
+        m.dom.focus();
+        select(m, 'Ann');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('We should call Anna and Ann today.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`We should call ${LINK}Anna and Ann today.\n`);
       });
 
       it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {

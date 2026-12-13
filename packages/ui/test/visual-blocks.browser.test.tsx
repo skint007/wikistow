@@ -688,7 +688,12 @@ describe('the edits that show other text (`replacement`)', () => {
     const edits = replacement(doc, next) ?? [];
     const tr = new Transform(doc);
     for (const edit of edits.toReversed()) tr.replace(edit.from, edit.to, edit.slice);
-    return { doc: tr.doc, edits };
+    // And as places map through them, each in its parts (#1056), which make the same.
+    const parts = edits.flatMap((edit) => edit.parts ?? [edit]);
+    const apart = new Transform(doc);
+    for (const part of parts.toReversed()) apart.replace(part.from, part.to, part.slice);
+    expect(apart.doc.eq(tr.doc)).toBe(true);
+    return { doc: tr.doc, edits, parts, mapping: apart.mapping };
   }
 
   const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
@@ -809,7 +814,7 @@ describe('the edits that show other text (`replacement`)', () => {
     expectKept(pairs.doc, pairs.next(emoji), 'pairs', 'May');
     // Nor split between the halves of one: `xy` and a first half the same are two characters.
     const halves = await reading('Axy\u{1F605}B\n');
-    expect(applied(halves.doc, halves.next('Qxy\u{1F60E}R\n')).edits).toHaveLength(1);
+    expect(applied(halves.doc, halves.next('Qxy\u{1F60E}R\n')).parts).toHaveLength(1);
     // However often the other is in both.
     const many = await reading('A | red | B | red | C | red | D | red | E | May | F\n');
     const changed = 'G | red | H | red | I | red | J | red | K | May | L\n';
@@ -852,24 +857,25 @@ describe('the edits that show other text (`replacement`)', () => {
       Array.from({ length: 80 }, () => `${numbers.join(sep)}.`).join('\n\n') + '\n';
     const [doc, read] = [t.parse(page(', ')), t.parse(page('; '))];
     const started = performance.now();
-    const { doc: shown, edits } = applied(doc, read);
+    const { doc: shown, parts } = applied(doc, read);
     // Split all the way, without a budget, it took about a second.
     expect(performance.now() - started).toBeLessThan(250);
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     // Some split, the rest one each.
-    expect(edits.length).toBeGreaterThan(80);
-    expect(edits.length).toBeLessThan(200);
+    expect(parts.length).toBeGreaterThan(80);
+    expect(parts.length).toBeLessThan(200);
   });
 
-  it('makes one edit a paragraph where splitting would make too many (#1056)', async () => {
+  it('maps places through one edit a paragraph where splitting would make too many (#1056)', async () => {
     const t = await transformer();
     const page = (a: string, b: string) =>
       Array.from({ length: 501 }, () => `${a} unchanged ${b}`).join('\n\n') + '\n';
     const [doc, read] = [t.parse(page('A', 'B')), t.parse(page('C', 'D'))];
-    const { doc: shown, edits } = applied(doc, read);
+    const { doc: shown, edits, parts } = applied(doc, read);
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     // Two each would be 1,002: one each, not one over them all.
     expect(edits).toHaveLength(501);
+    expect(parts).toHaveLength(501);
   });
 
   it('finds the run to keep in one pass, however many runs there are (#1056)', async () => {
@@ -896,20 +902,19 @@ describe('the edits that show other text (`replacement`)', () => {
     const images = Array.from({ length: 4_000 }, (_, i) => `![](attachment:i${i})`).join('');
     const [doc, read] = [t.parse('Start end.\n'), t.parse(`Start ${images} end.\n`)];
     const started = performance.now();
-    const { doc: shown, edits } = applied(doc, read);
+    const { doc: shown, parts } = applied(doc, read);
     // Each image compared with every other, it took most of a second.
     expect(performance.now() - started).toBeLessThan(250);
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
-    expect(edits).toHaveLength(1);
+    expect(parts).toHaveLength(1);
   });
 
   function expectKept(doc: Node, read: Node, text: string, kept: string) {
     {
-      const { doc: shown, edits } = applied(doc, read);
+      const { doc: shown, mapping } = applied(doc, read);
       expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(read)), text).toBe(true);
       // Each character of the kept text maps to the same text.
-      const tr = new Transform(doc);
-      for (const edit of edits.toReversed()) tr.replace(edit.from, edit.to, edit.slice);
+      const tr = { mapping };
       let at = -1;
       doc.descendants((node, pos) => {
         const found = node.isText ? (node.text ?? '').indexOf(kept) : -1;
