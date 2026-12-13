@@ -874,7 +874,9 @@ export class OfflineQueue {
       }
       const saved = await this.#saveDraft(save);
       try {
-        if (publish) await this.#queuePublish({ ...publish, version: saved.entry.version });
+        // The change just written, and its publish as read before it.
+        const read = { change: saved.entry, before: waiting };
+        if (publish) await this.#queuePublish({ ...publish, version: saved.entry.version }, read);
       } catch (error) {
         // Its publish couldn't be written: the entry goes back as it was, never the ticks alone.
         await (before ? this.#write(before) : this.#remove(saved.entry));
@@ -1387,21 +1389,19 @@ export class OfflineQueue {
   }
 
   // `publish` itself. Only from within `queueExclusive`.
-  async #queuePublish({
-    page,
-    title,
-    draftHead,
-    version,
-    publishedOn,
-    change: ticked,
-  }: PublishOrder) {
-    const change = await this.#page(page.pageId);
+  // `read`: the page's change and publish as a caller that wrote first,
+  // having read all it needed before, has them, so nothing is read after a write.
+  async #queuePublish(
+    { page, title, draftHead, version, publishedOn, change: ticked }: PublishOrder,
+    read?: { change: QueuedPage | null; before: QueuedPublish | null },
+  ) {
+    const change = read ? read.change : await this.#page(page.pageId);
     if (change?.newPage) throw new Error('A page made offline is published once it is made');
     if (version !== undefined && change?.version !== version) {
       throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
     }
-    const before = await this.#publish(page.pageId);
-    if (before) await this.#handOver(before);
+    const before = read ? read.before : await this.#publish(page.pageId);
+    if (before) await this.#handOver(before, change);
     await this.#write({
       kind: 'publish',
       id: page.pageId,
@@ -1827,7 +1827,11 @@ export class OfflineQueue {
         : extensions,
     };
     await this.newPage({ spaceId, parentId: null, payload, pageId });
-    await this.discard(entry);
+    // Made: the change for the page that's gone goes, if it can be read
+    // now, else stays, as one that couldn't be read did before (#1069).
+    await this.discard(entry).catch((error: unknown) => {
+      if (!(error instanceof QueueReadFailed)) throw error;
+    });
     return pageId;
   }
 

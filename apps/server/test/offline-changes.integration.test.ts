@@ -2193,6 +2193,60 @@ describe('a device whose storage fails for now', () => {
     expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['publish']);
   });
 
+  it('saves a change as a new page once, though the change can’t be read again after', async () => {
+    const { ctx, store, queue, page, spaceId, based, payload } = await device();
+    const before = await names(store);
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    const change = await added(store, before);
+    await pages.deleteNode(ctx, { spaceId, nodeId: page.pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    // Read once to be saved as a new page, then it can't be read for now.
+    let reads = 0;
+    const read = store.queue.read.bind(store.queue);
+    store.queue.read = async (name) => {
+      if (change.includes(name) && ++reads > 1) throw new Error('I/O error');
+      return read(name);
+    };
+    const copy = await queue.saveAsNewPage(ctx, page.pageId, spaceId);
+    store.queue.read = read;
+    // The new page is made, and the change it came from stays, to go later.
+    const waiting = (await queue.entries()).map((entry) => entry.id);
+    expect(waiting).toEqual([page.pageId, copy]);
+  });
+
+  it('saves what was ticked with its publish, reading nothing after it writes', async () => {
+    const { store, queue, page, based, payload } = await device();
+    const before = await names(store);
+    const seen = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('- [ ] milk'),
+      seen: null,
+    });
+    const change = await added(store, before);
+    // Read before the ticks are written, then not for now.
+    let reads = 0;
+    const read = store.queue.read.bind(store.queue);
+    store.queue.read = async (name) => {
+      if (change.includes(name) && ++reads > 2) throw new Error('I/O error');
+      return read(name);
+    };
+    await queue.saveTicked(
+      { page, basedOn: based, region: null, payload: payload('- [x] milk'), seen },
+      { page, title: 'Plan', draftHead: based, change: { ticked: 1, unticked: 0, properties: [] } },
+    );
+    store.queue.read = read;
+    const kinds = (await queue.entries()).map((entry) => entry.kind).sort();
+    expect(kinds).toEqual(['page', 'publish']);
+  });
+
   it('waits to send while a change can’t be read, never deciding without it (#1069)', async () => {
     const { ctx, store, queue, page, based, draft, payload } = await device();
     const before = await names(store);
