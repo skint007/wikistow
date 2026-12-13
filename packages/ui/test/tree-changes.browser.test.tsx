@@ -111,6 +111,16 @@ it('asks again who is signed in when WikiStow refuses the stream for want of a s
   );
   expect(await checks(refusal(500, 'internal'))).toBe(false);
   expect(await checks(refusal(403, 'forbidden'))).toBe(false);
+  // A code with a status WikiStow never sends it with isn't WikiStow's.
+  expect(await checks(refusal(403, 'unauthenticated'))).toBe(false);
+  expect(await checks(refusal(401, 'account-suspended'))).toBe(false);
+  // Nor is a refusal larger than any of WikiStow's.
+  const padded = () =>
+    Response.json(
+      { error: { code: 'unauthenticated', message: 'x'.repeat(70_000) } },
+      { status: 401 },
+    );
+  expect(await checks(padded)).toBe(false);
 });
 
 // A refusal whose body stops coming, as a stalled proxy's, is given up, so
